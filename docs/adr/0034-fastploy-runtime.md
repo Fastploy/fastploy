@@ -406,7 +406,7 @@ owner chose. The first four are the owner's own answers.
    needs a bucket of its own (amends ADR 0019). *Why:* Fastploy handles backups; a lost Server then costs seconds of
    writes, not a day.
 8. **Every Volume gets a daily Volume Backup schedule by default,** kept 7 days, as databases already do; the user can
-   change it. *Why:* without Longhorn's copies, a backup is what brings a volume App back after a Server loss.
+   change it. A database's Volume gets none: its database Backups cover it. *Why:* without Longhorn's copies, a backup is what brings a volume App back after a Server loss.
 9. **Fastploy never silently loses committed data after a Server loss, and never runs a workload twice** (the one
    exception, a guest stopped by its hypervisor, overlaps for at most P + G after its first answer and never more than
    L + P + G, 130 s; see "Server leases" above).

@@ -2674,8 +2674,13 @@ model RestoreRun {
   preRestoreSnapshot    VolumeSnapshot?     @relation("RestorePreRestoreSnapshot", fields: [preRestoreSnapshotId], references: [id], onDelete: SetNull)
   /// The new image a Volume restore writes, which replaces the Volume's in one transaction.
   replacementHandle     String?             @unique
-  /// Where a Volume restore is: CREATING | RESTORING | CLONING | SAVING | RESTORED (a recovery's, written) | SWAPPED.
+  /// Where a Volume restore is: CREATING | RESTORING | CLONING | STOPPING (its Apps stop) | SAVING | RESTORED (a
+  /// recovery's, written) | SWAPPED.
   volumePhase           String?
+  /// The Apps a Volume restore stopped before it saved the Volume; those that ran start again once it ended.
+  appIds                String[]            @default([])
+  /// When those Apps were started again; null until then.
+  appsStartedAt         DateTime?
   preRestoreBackupRunId String?             @unique
   preRestoreBackupRun   BackupRun?          @relation("RestoreSafetyBackup", fields: [preRestoreBackupRunId], references: [id], onDelete: SetNull)
   preRestoreArtifactId  String?

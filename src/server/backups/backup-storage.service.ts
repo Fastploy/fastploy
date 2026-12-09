@@ -13,10 +13,10 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import computeStorageService, { type ComputeStorage } from "../compute/compute-storage.service";
 import type { StorageConsumer } from "../compute/compute-storage.utils";
-import { JOB_STORAGE_TTL_SECONDS } from "../connections/fastploy-backups.service";
 import objectStorageConnectionService from "../connections/object-storage-connection.service";
 import backupPolicyUtils from "./backup-policy.utils";
 import { backupRunnerStorage } from "./backup-runner-storage.utils";
+import { RUNNER_STORAGE_TTL_SECONDS } from "./backup-task.utils";
 
 const partsManifest = z.object({
     version: z.literal(1),
@@ -122,7 +122,7 @@ class BackupStorageService {
             const storage = await objectStorageConnectionService.getCredentials(policy.organizationId, connection.id, {
                 policyId: policy.id,
                 ...(consumer === "BACKUP" ? { runId, use: "write" } : { use: "read" }),
-                ttlSeconds: JOB_STORAGE_TTL_SECONDS,
+                ttlSeconds: RUNNER_STORAGE_TTL_SECONDS,
             });
             return backupRunnerStorage(storage);
         }
