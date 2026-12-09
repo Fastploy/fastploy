@@ -24,8 +24,9 @@ type Config struct {
 	// ExtentSizeHint and CowExtentSizeHint, in bytes, are set on each new image while it is empty. 0 keeps
 	// XFS's default.
 	ExtentSizeHint, CowExtentSizeHint int64
-	// ThawTimer arms a transient systemd timer before each freeze that thaws the filesystem 15 s later, so an Agent
-	// killed mid-freeze cannot leave it frozen. Needs systemd-run and fsfreeze.
+	// ThawTimer arms a transient systemd service before each freeze that thaws the filesystem as it stops, and a
+	// timer that stops it 15 s later, so neither an Agent killed mid-freeze nor the Server's shutdown leaves it frozen.
+	// Needs systemd-run and fsfreeze.
 	ThawTimer bool
 	// Staging is where a volume is mounted for the containers that bind it (/run/fastploy/volumes on a Server):
 	// <Staging>/<volume>.
@@ -512,3 +513,7 @@ func (l layout) directories() []string {
 
 // thawUnit is the transient systemd timer that thaws a volume's filesystem if the Agent dies while it is frozen.
 func thawUnit(volume string) string { return "fastploy-thaw-" + volume }
+
+// thawServiceUnit is the transient systemd service whose stop thaws a volume's filesystem: the timer's, the Agent's
+// or the Server's shutdown.
+func thawServiceUnit(volume string) string { return "fastploy-frozen-" + volume }

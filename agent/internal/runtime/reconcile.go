@@ -333,7 +333,7 @@ func (r *Reconciler) sync(ctx context.Context) {
 	for id, s := range r.supervisors {
 		if !wanted[id] {
 			delete(r.supervisors, id)
-			r.retire(s, true, false)
+			r.retire(s, false)
 			r.changed(id)
 		}
 	}
@@ -361,7 +361,7 @@ func (r *Reconciler) supervise(ctx context.Context, replica v1.Replica, fence st
 	}
 	var after <-chan struct{}
 	if current != nil {
-		after = r.retire(current, false, fence != "")
+		after = r.retire(current, fence != "")
 	} else if stopping, ok := r.retiring[replica.ID]; ok {
 		after = stopping
 	}
@@ -415,8 +415,9 @@ func (r *Reconciler) Synced() bool {
 func running(state v1.ReplicaState) bool { return state != v1.ReplicaStop }
 
 // retire stops a supervisor and then its container, in the background, and returns a channel closed once the
-// container is gone, within G when the lease fenced it. Logs go too when the Replica left the document.
-func (r *Reconciler) retire(s *supervisor, dropLogs, fenced bool) <-chan struct{} {
+// container is gone, within G when the lease fenced it. Its logs stay until housekeeping removes them (logRetention),
+// so the control plane still reads how a Replica that left the document ended.
+func (r *Reconciler) retire(s *supervisor, fenced bool) <-chan struct{} {
 	gone := make(chan struct{})
 	r.retiring[s.id] = gone
 	go func() {
@@ -426,11 +427,6 @@ func (r *Reconciler) retire(s *supervisor, dropLogs, fenced bool) <-chan struct{
 		spec := s.spec()
 		signal, _ := stopSignal(spec.StopSignal)
 		r.stop(context.Background(), s.id, spec.PreStop, signal, r.stopGrace(spec, fenced))
-		if dropLogs {
-			if err := r.Logs.Remove(s.id); err != nil {
-				slog.Warn("a Replica's logs were not removed", "replica", s.id, "error", err)
-			}
-		}
 		r.mu.Lock()
 		if r.retiring[s.id] == gone {
 			delete(r.retiring, s.id)
@@ -441,7 +437,7 @@ func (r *Reconciler) retire(s *supervisor, dropLogs, fenced bool) <-chan struct{
 }
 
 // removeOrphan stops and removes a Fastploy container no Replica owns, such as one whose Replica left the document
-// while the Agent was stopped.
+// while the Agent was stopped. Its logs stay, as a retired Replica's do.
 func (r *Reconciler) removeOrphan(id string) {
 	gone := make(chan struct{})
 	r.retiring[id] = gone
@@ -449,7 +445,6 @@ func (r *Reconciler) removeOrphan(id string) {
 		defer close(gone)
 		slog.Info("removing a container no Replica owns", "container", id)
 		r.stop(context.Background(), id, nil, syscall.SIGTERM, orphanGrace)
-		_ = r.Logs.Remove(id)
 		r.mu.Lock()
 		delete(r.retiring, id)
 		r.mu.Unlock()
@@ -571,6 +566,25 @@ func (r *Reconciler) Replica(id string) (v1.Replica, bool) {
 		}
 	}
 	return v1.Replica{}, false
+}
+
+// Retired is the Environment of a Replica that left the document and whose log this Server still keeps, and a channel
+// closed once its container is gone, which ends a follow of that log.
+func (r *Reconciler) Retired(id string) (environment string, gone <-chan struct{}, ok bool) {
+	r.init()
+	environment, ok = r.Logs.owner(id)
+	if !ok {
+		return "", nil, false
+	}
+	r.mu.Lock()
+	stopping, found := r.retiring[id]
+	r.mu.Unlock()
+	if found {
+		return environment, stopping, true
+	}
+	ended := make(chan struct{})
+	close(ended)
+	return environment, ended, true
 }
 
 // EnvironmentOf is the Environment of the Replica whose container holds address on the container network: the

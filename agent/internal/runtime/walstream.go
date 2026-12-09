@@ -58,9 +58,10 @@ func credentialDirectory(secrets Secrets, id string) string {
 	return filepath.Join(secrets.container(id), "storage")
 }
 
-// Mounts makes the stream's spool, owned by its container's user, writes its current credential, and answers the
-// mounts that bind both: the spool writable, the credential's directory read-only.
-func (w *WALStreams) Mounts(secrets Secrets, id string, stream v1.WALStream, user *v1.ContainerUser) ([]Mount, error) {
+// Mounts makes the stream's spool, owned by its container's user, writes its current credential and whether it
+// drains, and answers the mounts that bind both: the spool writable, the credential's directory read-only.
+func (w *WALStreams) Mounts(secrets Secrets, id string, stream v1.WALStream, user *v1.ContainerUser,
+	draining bool) ([]Mount, error) {
 	if w == nil || w.Spool == "" {
 		return nil, errors.New("this Agent runs no WAL streams")
 	}
@@ -81,6 +82,9 @@ func (w *WALStreams) Mounts(secrets Secrets, id string, stream v1.WALStream, use
 		return nil, err
 	}
 	if _, err := w.Refresh(secrets, id, stream, user); err != nil {
+		return nil, err
+	}
+	if err := markDraining(secrets, id, draining); err != nil {
 		return nil, err
 	}
 	if _, err := os.Stat(filepath.Join(directory, filepath.Base(v1.WALCredentialPath))); err != nil {
@@ -131,6 +135,29 @@ func (w *WALStreams) Refresh(secrets Secrets, id string, stream v1.WALStream, us
 		return false, fmt.Errorf("the WAL stream's credential: %w", err)
 	}
 	return true, os.Rename(temporary, path)
+}
+
+// markDraining keeps the empty file at v1.WALDrainingPath while the stream drains, and none otherwise. A container
+// being made again gets it from Mounts.
+func markDraining(secrets Secrets, id string, draining bool) error {
+	directory := credentialDirectory(secrets, id)
+	if _, err := os.Stat(directory); err != nil {
+		return nil
+	}
+	path := filepath.Join(directory, filepath.Base(v1.WALDrainingPath))
+	if !draining {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("the WAL stream's drain: %w", err)
+		}
+		return nil
+	}
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	if err := os.WriteFile(path, nil, 0o444); err != nil {
+		return fmt.Errorf("the WAL stream's drain: %w", err)
+	}
+	return nil
 }
 
 // Collect removes the spools no WAL stream of the document names (streams, by policy): at once when they hold no
@@ -201,8 +228,15 @@ func chownTree(root string, uid, gid int) error {
 	})
 }
 
+// markDraining tells a running WAL stream whether its Replica drains.
+func (s *supervisor) markDraining(replica v1.Replica) {
+	if err := markDraining(s.r.Secrets, s.id, replica.State == v1.ReplicaDrain); err != nil && s.ctx.Err() == nil {
+		slog.Warn("a WAL stream was not told whether it drains", "replica", s.id, "error", err)
+	}
+}
+
 // keepWALCredential writes the stream's credential again each time a storage credentials document arrives, and every
-// minute besides, until ctx ends.
+// minute besides, with whether it drains, until ctx ends.
 func (s *supervisor) keepWALCredential(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
@@ -216,6 +250,7 @@ func (s *supervisor) keepWALCredential(ctx context.Context) {
 			} else if written {
 				slog.Info("a WAL stream's credential was renewed", "replica", s.id)
 			}
+			s.markDraining(replica)
 		}
 		select {
 		case <-ctx.Done():

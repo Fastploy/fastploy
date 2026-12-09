@@ -57,15 +57,18 @@ type Replica struct {
 // WALStream is a PostgreSQL database's WAL stream: the backup runner streaming the WAL of the database's
 // Continuous PostgreSQL policy, Policy. The Agent binds the policy's spool on this Server, which outlives the
 // container, at WALSpoolPath, and writes the policy's WAL storage credential (StorageConsumerWAL, subject Policy) to
-// WALCredentialPath, replacing it each time a new one arrives, without a restart.
+// WALCredentialPath, replacing it each time a new one arrives, without a restart. While the Replica's state is DRAIN,
+// the stream the database moved away from, the Agent keeps an empty file at WALDrainingPath: the runner then uploads
+// its spool and leaves the replication slot to the database's new stream.
 type WALStream struct {
 	Policy string `json:"policy"`
 }
 
-// Where a WAL stream's container finds its spool and its storage credential.
+// Where a WAL stream's container finds its spool, its storage credential and whether it drains.
 const (
 	WALSpoolPath      = "/wal/queue"
 	WALCredentialPath = "/run/fastploy/storage/credential.json"
+	WALDrainingPath   = "/run/fastploy/storage/draining"
 )
 
 // Priority orders workloads when a Server runs short: production before previews, previews before builds. The Agent
