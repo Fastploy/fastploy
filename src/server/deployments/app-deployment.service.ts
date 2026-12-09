@@ -199,7 +199,8 @@ export class AppDeploymentService {
     async run(
         appId: string,
         id: string,
-        operation: (app: AppExecutionModel, request: AppDeployment) => Promise<"BUILDING" | "DEPLOYING">,
+        /** PENDING: it waits for the worker, which runs it again once its images are copied. */
+        operation: (app: AppExecutionModel, request: AppDeployment) => Promise<"PENDING" | "BUILDING" | "DEPLOYING">,
     ): Promise<void> {
         await this.withAppLock(appId, async () => {
             const client = dataAccess.client;
@@ -244,10 +245,45 @@ export class AppDeploymentService {
     }
 
     async failBuild(appId: string, id: string, buildJobName: string, reason: string) {
+        await this.failUnstarted({ id, appId, buildJobName }, reason, "BUILD");
+    }
+
+    /** The worker copies them outside the App's lock, so a cancel never waits for a copy. */
+    async awaitImageCopy(id: string) {
+        await dataAccess.client.appDeployment.updateMany({
+            where: { id, status: "PENDING", imageCopyStartedAt: null },
+            data: { imageCopyStartedAt: new Date() },
+        });
+    }
+
+    async endImageCopy(appId: string, id: string, failure?: string) {
+        if (failure) {
+            await this.failUnstarted({ id, appId }, failure, "IMAGE");
+            return;
+        }
+        await dataAccess.client.appDeployment.updateMany({ where: { id, appId }, data: { imageCopyStartedAt: null } });
+        appChanged(appId);
+    }
+
+    /** Waiting for the worker's copy of their images, which a worker that stopped meanwhile starts again. */
+    async getAwaitingImageCopy() {
+        return dataAccess.client.appDeployment.findMany({
+            where: { status: "PENDING", imageCopyStartedAt: { not: null } },
+            orderBy: { sequence: "asc" },
+            select: { id: true, appId: true },
+        });
+    }
+
+    private async failUnstarted(
+        where: { id: string; appId: string; buildJobName?: string },
+        reason: string,
+        stage: DeploymentStage,
+    ) {
+        const { id, appId } = where;
         await this.withAppLock(appId, async () => {
             const failed = await dataAccess.client.appDeployment.updateMany({
-                where: { id, appId, buildJobName, status: { in: ["PENDING", "BUILDING"] } },
-                data: { status: "ERROR", errorMessage: reason, failedStage: "BUILD" },
+                where: { ...where, status: { in: UNSTARTED } },
+                data: { status: "ERROR", errorMessage: reason, failedStage: stage },
             });
             if (failed.count === 0) return;
             appChanged(appId);
@@ -410,6 +446,7 @@ export class AppDeploymentService {
             gitCommitHash: true,
             gitCommitMessage: true,
             buildJobName: true,
+            imageCopyStartedAt: true,
         };
         const [recent, requested] = await Promise.all([
             dataAccess.client.appDeployment.findMany({
@@ -551,6 +588,8 @@ export class AppDeploymentService {
         const pending = await dataAccess.client.appDeployment.findMany({
             where: {
                 status: { in: includeBuilding ? ["PENDING", "BUILDING"] : ["PENDING"] },
+                // The worker's image copy runs those on.
+                imageCopyStartedAt: null,
                 app: {
                     environment: { computeId },
                 },

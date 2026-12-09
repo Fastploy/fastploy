@@ -15,7 +15,13 @@ export function isRequestedRebuild(entry: {
 }
 
 /** The steps a Deployment passes, in order; a Deployment under way is at one of the first three. */
-export const DEPLOY_STEPS = ["Queued", "Build", "Deploy", "Live"] as const;
+const DEPLOY_STEPS = ["Queued", "Build", "Deploy", "Live"] as const;
+/** A database's Deployment waits for its image's copy into the Compute's registry where others wait in the queue. */
+export const COPYING_IMAGE_STEP = "Copying image";
+
+export function deploySteps(copyingImage: boolean): string[] {
+    return copyingImage ? [COPYING_IMAGE_STEP, ...DEPLOY_STEPS.slice(1)] : [...DEPLOY_STEPS];
+}
 
 const STEP_OF: Record<string, number> = { PENDING: 0, BUILDING: 1, DEPLOYING: 2 };
 

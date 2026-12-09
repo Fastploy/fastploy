@@ -10,7 +10,6 @@ import dataAccess from "../adapters/db.client";
 import { assertAppSettings } from "../apps/app-settings.utils";
 import connectionPoolerService from "../apps/connection-pooler.service";
 import { managedPostgresOf, managedPostgresSpec, postgresExtensionImages } from "../apps/managed-postgres.utils";
-import postgresImageMirrorService from "../apps/postgres-image-mirror.service";
 import { isManagedPostgresImage } from "../apps/postgres-images";
 import { ownTlsSpec } from "../apps/public-database.utils";
 import buildService from "../builds/build.service";
@@ -99,12 +98,6 @@ class DeploymentService {
             );
         const base = appRuntimeSpec(app, image, await volumeService.specVolumes(app.appVolumes));
         const postgres = await this.managedPostgres(app);
-        // Its Servers pull the database's images from the Compute's registry, which gets them first.
-        if (postgres)
-            await postgresImageMirrorService.ensure(app.environment.computeId, [
-                image,
-                ...postgresExtensionImages(postgres),
-            ]);
         const spec = postgres ? managedPostgresSpec(base, postgres) : await this.ownTls(deploymentId, app, base);
         await workloadDesiredService.saveSpec(deploymentId, spec);
         if (postgres) {
@@ -136,6 +129,15 @@ class DeploymentService {
             );
         await dlog(deploymentId, "Serves the Compute's certificate for public access over TLS.");
         return spec;
+    }
+
+    /**
+     * What its Servers pull from the Compute's registry, none for any other App. The worker copies them there before
+     * the Deployment goes on (DeploymentImageCopyService).
+     */
+    async postgresImagesOf(app: AppExecutionModel): Promise<string[]> {
+        const postgres = await this.managedPostgres(app);
+        return postgres ? [required(app.containerImageSource), ...postgresExtensionImages(postgres)] : [];
     }
 
     /**
@@ -428,6 +430,7 @@ function historyEntry(
         gitCommitMessage: request.gitCommitMessage ?? undefined,
         deploymentId: request.id,
         buildMethod,
+        copyingImage: request.status === "PENDING" && request.imageCopyStartedAt !== null ? true : undefined,
     };
 }
 

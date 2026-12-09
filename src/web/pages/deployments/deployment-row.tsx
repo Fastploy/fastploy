@@ -13,7 +13,7 @@ import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { DEPLOY_STEPS, deployStep, stoppedAt } from "./deployment-history.utils";
+import { deployStep, deploySteps, stoppedAt } from "./deployment-history.utils";
 
 /** A Deployment as its row shows it: what started it and who, and whether someone asked to rebuild. */
 export type DeploymentListRow = DeploymentRecord & {
@@ -68,11 +68,11 @@ function ShippedLine({ row }: { row: DeploymentListRow }) {
 }
 
 /** Where a Deployment under way is: the steps it passed, the one it is in with its clock, the ones to come. */
-function Steps({ at, startedAt }: { at: number; startedAt: Date }) {
+function Steps({ at, startedAt, copyingImage }: { at: number; startedAt: Date; copyingImage: boolean }) {
     const elapsed = useElapsedSeconds(startedAt);
     return (
         <ol aria-label="Progress" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-label-12">
-            {DEPLOY_STEPS.map((step, index) => (
+            {deploySteps(copyingImage).map((step, index) => (
                 <li
                     key={step}
                     aria-current={index === at ? "step" : undefined}
@@ -153,7 +153,9 @@ export function DeploymentListItem({ row }: { row: DeploymentListRow }) {
                             {[row.origin, row.rebuild && "Rebuild"].filter(Boolean).join(" · ")}
                         </p>
                     )}
-                    {step !== undefined && <Steps at={step} startedAt={row.createdAt} />}
+                    {step !== undefined && (
+                        <Steps at={step} startedAt={row.createdAt} copyingImage={row.copyingImage} />
+                    )}
                 </div>
                 <div className="flex items-start gap-3 md:gap-4">
                     <Timing row={row} />
