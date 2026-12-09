@@ -2,6 +2,7 @@ import { IconCheck, IconFileText, IconGitCommit, IconPackage } from "@tabler/ico
 import type { DeploymentRow as DeploymentRecord } from "@/shared/contracts/app/deployments";
 import { formatClock, formatRelativeTime } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
+import type { ImageCopy } from "@/shared/model/deployment-info.model";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
@@ -68,11 +69,11 @@ function ShippedLine({ row }: { row: DeploymentListRow }) {
 }
 
 /** Where a Deployment under way is: the steps it passed, the one it is in with its clock, the ones to come. */
-function Steps({ at, startedAt, copyingImage }: { at: number; startedAt: Date; copyingImage: boolean }) {
+function Steps({ at, startedAt, imageCopy }: { at: number; startedAt: Date; imageCopy: ImageCopy | null }) {
     const elapsed = useElapsedSeconds(startedAt);
     return (
         <ol aria-label="Progress" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-label-12">
-            {deploySteps(copyingImage).map((step, index) => (
+            {deploySteps(imageCopy).map((step, index) => (
                 <li
                     key={step}
                     aria-current={index === at ? "step" : undefined}
@@ -153,9 +154,7 @@ export function DeploymentListItem({ row }: { row: DeploymentListRow }) {
                             {[row.origin, row.rebuild && "Rebuild"].filter(Boolean).join(" · ")}
                         </p>
                     )}
-                    {step !== undefined && (
-                        <Steps at={step} startedAt={row.createdAt} copyingImage={row.copyingImage} />
-                    )}
+                    {step !== undefined && <Steps at={step} startedAt={row.createdAt} imageCopy={row.imageCopy} />}
                 </div>
                 <div className="flex items-start gap-3 md:gap-4">
                     <Timing row={row} />

@@ -30,7 +30,7 @@ const row = (id: string, overrides: Partial<DeploymentRow> = {}): DeploymentRow 
     imageDigest: null,
     errorMessage: null,
     failedStage: null,
-    copyingImage: false,
+    imageCopy: null,
     createdAt: new Date("2026-11-24T14:00:00Z"),
     ...overrides,
 });
@@ -121,10 +121,17 @@ it("groups by day and says what shipped, who started it, and where a failure sto
     expect(screen.getByRole("button", { name: "Copy image" })).toBeTruthy();
 });
 
-it("shows a database's Deployment copying its image where others wait in the queue", async () => {
-    renderList([row("1", { status: "PENDING", copyingImage: true, createdAt: new Date("2026-11-24T14:58:00Z") })]);
-    const progress = await screen.findByRole("list", { name: "Progress" });
-    expect(progress.textContent).toMatch(/^Copying image2:00BuildDeployLive$/);
+it("shows a database's Deployment waiting for image storage, then copying its image, where others are queued", async () => {
+    const at = new Date("2026-11-24T14:58:00Z");
+    renderList([
+        row("1", { status: "PENDING", imageCopy: "WAITING_FOR_STORAGE", createdAt: at }),
+        row("2", { status: "PENDING", imageCopy: "COPYING", createdAt: at }),
+    ]);
+    await screen.findAllByRole("list", { name: "Progress" });
+    expect(screen.getAllByRole("list", { name: "Progress" }).map(({ textContent }) => textContent)).toEqual([
+        "Waiting for image storage2:00BuildDeployLive",
+        "Copying image2:00BuildDeployLive",
+    ]);
 });
 
 it("asks the API for what the filters choose, and says when nothing matches", async () => {

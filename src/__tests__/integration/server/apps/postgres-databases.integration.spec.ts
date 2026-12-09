@@ -313,7 +313,7 @@ describe("PostgreSQL databases on the runtime", () => {
         expect(imageCopySignal.publish).toHaveBeenCalledWith({ appId, deploymentId });
         expect(await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId)).toMatchObject({
             status: "PENDING",
-            copyingImage: true,
+            imageCopy: "COPYING",
         });
         // The minute's pass over queued Deployments leaves it to the copy.
         await appService.reconcileDeploymentsForCompute(
@@ -333,9 +333,7 @@ describe("PostgreSQL databases on the runtime", () => {
             deploymentId,
             expect.stringContaining("Copying the PostgreSQL image to your Compute."),
         );
-        expect((await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId))?.copyingImage).toBe(
-            undefined,
-        );
+        expect((await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId))?.imageCopy).toBe(undefined);
     });
 
     it("fails the Deployment with the reason when its image cannot be copied to the Compute", async () => {
@@ -349,6 +347,69 @@ describe("PostgreSQL databases on the runtime", () => {
         expect(failed.errorMessage).toMatch(
             /^The PostgreSQL image could not be copied to your Compute: .+ Deploy again to retry\.$/,
         );
+    });
+
+    it("waits for the Compute's image storage to free space, then copies the image and deploys on", async () => {
+        const { appId } = await seed();
+        const { computeId } = (
+            await db().app.findUniqueOrThrow({ where: { id: appId }, select: { environment: true } })
+        ).environment;
+        const collecting = (at: Date | null) =>
+            db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: at } });
+        await collecting(new Date());
+        const deploymentId = await appService.buildAndDeploy(appId);
+        const record = () => db().appDeployment.findUniqueOrThrow({ where: { id: deploymentId } });
+
+        await deploymentImageCopyService.copy(appId, deploymentId);
+        expect(await record()).toMatchObject({ status: "PENDING", imageStorageBusySince: expect.any(Date) });
+        expect(await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId)).toMatchObject({
+            imageCopy: "WAITING_FOR_STORAGE",
+        });
+        expect(registry.references("fastploy/postgres")).toEqual([]);
+        expect(dlog).toHaveBeenCalledWith(
+            deploymentId,
+            expect.stringContaining("Waiting for your Compute's image storage"),
+        );
+
+        // The next minute's sweep, once the collection ended.
+        await collecting(null);
+        await deploymentImageCopyService.copyAwaiting();
+        expect(registry.references("fastploy/postgres")).toContain(fakeImageDigest(base).replace(":", "-"));
+        expect(await record()).toMatchObject({ status: "DEPLOYING", imageStorageBusySince: null });
+    });
+
+    it("fails a Deployment whose copy waited for the image storage past 30 minutes, saying so", async () => {
+        const { appId } = await seed();
+        const { computeId } = (
+            await db().app.findUniqueOrThrow({ where: { id: appId }, select: { environment: true } })
+        ).environment;
+        await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: new Date() } });
+        const deploymentId = await appService.buildAndDeploy(appId);
+        await db().appDeployment.update({
+            where: { id: deploymentId },
+            data: { imageStorageBusySince: new Date(Date.now() - 31 * 60_000) },
+        });
+        await deploymentImageCopyService.copy(appId, deploymentId);
+        expect(await db().appDeployment.findUniqueOrThrow({ where: { id: deploymentId } })).toMatchObject({
+            status: "ERROR",
+            failedStage: "IMAGE",
+            errorMessage:
+                "Your Compute's image storage was still freeing space after 30 minutes, so the PostgreSQL image was not copied. Deploy again once it is done.",
+        });
+    });
+
+    it("answers an extension's enabling while the image storage frees space with when to try again", async () => {
+        const { appId, server } = await seed();
+        await deploy(appId, server);
+        const { computeId } = (
+            await db().app.findUniqueOrThrow({ where: { id: appId }, select: { environment: true } })
+        ).environment;
+        await db().compute.update({ where: { id: computeId }, data: { registryCollectRequestedAt: new Date() } });
+        offered.add("vector");
+        await expect(postgresExtensionService.install(appId, "vector")).rejects.toThrow(
+            "The Compute's image storage is freeing space, which takes a few minutes. Try again then.",
+        );
+        expect(statements).not.toContain('CREATE EXTENSION IF NOT EXISTS "vector" CASCADE');
     });
 
     it("refuses to enable an extension while the database deploys", async () => {
