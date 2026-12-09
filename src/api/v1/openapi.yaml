@@ -18918,12 +18918,18 @@ paths:
                           type: boolean
                         storage:
                           type: string
+                        restorableUpTo:
+                          anyOf:
+                            - type: string
+                              format: date-time
+                            - type: "null"
                       required:
                         - name
                         - kind
                         - schedule
                         - enabled
                         - storage
+                        - restorableUpTo
                       additionalProperties: false
                   backups:
                     type: array

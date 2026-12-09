@@ -50,6 +50,7 @@ class BackupCatalogService {
 
     async getRows(organizationId: string): Promise<BackupPolicyRow[]> {
         const policies = await this.getAll(organizationId);
+        const replayed = await restorableUpTo(policies);
         return policies.map((policy) => ({
             id: policy.id,
             name: policy.name,
@@ -73,6 +74,7 @@ class BackupCatalogService {
             projectName: policy.app?.project.name ?? policy.environment?.project.name ?? "Deleted Project",
             databaseEngine: policy.databaseEngine ?? undefined,
             keptUntil: policy.deletedAt ? keptUntil(policy.deletedAt).toISOString() : undefined,
+            restorableUpTo: replayed.get(policy.id)?.toISOString(),
             storageName: policy.storageConnection.name,
             runs: policy.runs.map((run) => ({
                 id: run.id,
@@ -119,6 +121,7 @@ class BackupCatalogService {
                                   schemaCount: verification.schemaCount ?? undefined,
                                   fileCount: verification.fileCount ?? undefined,
                                   restoreVerified: verification.restoreVerified,
+                                  recoveredAt: verification.recoveredAt?.toISOString(),
                                   errorMessage: verification.errorMessage ?? undefined,
                               })),
                           }
@@ -126,6 +129,34 @@ class BackupCatalogService {
             })),
         }));
     }
+}
+
+/**
+ * A Continuous PostgreSQL schedule's: the time of the last transaction a passed Test restore replayed its WAL to, from
+ * a Backup still kept. The scheduled Test restore of the newest Backup moves it on.
+ */
+async function restorableUpTo(policies: { id: string; kind: string }[]): Promise<Map<string, Date>> {
+    const continuous = policies.filter(({ kind }) => kind === "POSTGRES_PHYSICAL");
+    const tests = await Promise.all(
+        continuous.map(({ id }) =>
+            dataAccess.client.backupVerification.findFirst({
+                where: {
+                    status: "COMPLETED",
+                    restoreVerified: true,
+                    recoveredAt: { not: null },
+                    artifact: { deletedAt: null, run: { policyId: id } },
+                },
+                orderBy: { recoveredAt: "desc" },
+                select: { recoveredAt: true },
+            }),
+        ),
+    );
+    return new Map(
+        continuous.flatMap(({ id }, index) => {
+            const recoveredAt = tests[index]?.recoveredAt;
+            return recoveredAt ? [[id, recoveredAt] as const] : [];
+        }),
+    );
 }
 
 /** Volume schedules are never in it. */
@@ -179,6 +210,7 @@ class AppBackupsService {
                 where: schedule,
                 orderBy: { createdAt: "asc" },
                 select: {
+                    id: true,
                     name: true,
                     kind: true,
                     schedule: true,
@@ -194,11 +226,13 @@ class AppBackupsService {
                 select: apiRunSelect,
             }),
         ]);
+        const replayed = await restorableUpTo(schedules);
         return {
-            schedules: schedules.map(({ storageConnection, kind, ...rest }) => ({
+            schedules: schedules.map(({ id, storageConnection, kind, ...rest }) => ({
                 ...rest,
                 kind: kind as AppBackupsApiModel["schedules"][number]["kind"],
                 storage: storageConnection.name,
+                restorableUpTo: replayed.get(id) ?? null,
             })),
             backups: runs.map(apiBackup),
         };

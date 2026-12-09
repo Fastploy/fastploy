@@ -3,6 +3,7 @@ import { createTestApi } from "@/__tests__/api-test-client";
 import { answerFileRoutes } from "@/__tests__/app-settings-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { backupsContracts as contracts } from "@/shared/contracts/app/backups";
+import { dateFormat } from "@/shared/format/date";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 
 const mocks = vi.hoisted(() => ({
@@ -132,6 +133,14 @@ const isDisabled = (element: HTMLElement) =>
 
 describe("Continuous PostgreSQL Backups", () => {
     afterEach(cleanup);
+    it("say up to when the schedule is restorable once a Test restore replayed its WAL", () => {
+        render(<BackupsTable databases={databases} data={[policy]} />);
+        expect(screen.queryByText(/Restorable up to/)).toBeNull();
+        cleanup();
+        render(<BackupsTable databases={databases} data={[{ ...policy, restorableUpTo: "2026-09-11T10:01:30Z" }]} />);
+        const upTo = `Restorable up to ${dateFormat("UTC").formatDateTime("2026-09-11T10:01:30Z")}`;
+        expect(screen.getByText(/Restorable up to/).textContent).toContain(upTo);
+    });
     it("restore, undo and test like any Backup, with nothing on the page saying restore is off", () => {
         render(<BackupsTable databases={databases} data={[policy]} />);
         expect(screen.queryByText(/isn't available/)).toBeNull();

@@ -24,6 +24,8 @@ const verificationRowZodModel = z.object({
     /** A Volume Backup's Test restore: the files it wrote, each checked against the Backup's manifest. */
     fileCount: z.number().optional(),
     restoreVerified: z.boolean(),
+    /** A Continuous PostgreSQL Test restore that replayed WAL: the time of the last transaction it replayed. */
+    recoveredAt: z.string().optional(),
     errorMessage: z.string().optional(),
 });
 
@@ -78,6 +80,8 @@ export const backupPolicyRowZodModel = z.object({
     databaseEngine: z.string().optional(),
     /** A deleted schedule's Backups are restorable until then; live schedules have none. */
     keptUntil: z.string().optional(),
+    /** A Continuous PostgreSQL schedule: the latest time a passed Test restore replayed its WAL to. */
+    restorableUpTo: z.string().optional(),
     storageName: z.string(),
     runs: z.array(runRowZodModel),
 });
