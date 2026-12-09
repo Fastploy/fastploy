@@ -49,7 +49,10 @@ func execute() error {
 	if err != nil {
 		return &application.ExecutionError{Code: application.ErrorInvalidRunSpec}
 	}
-	executor := application.Executor{ToolRoot: toolRoot, TempRoot: tempRoot, WALBackend: walBackend}
+	executor := application.Executor{
+		ToolRoot: toolRoot, TempRoot: tempRoot, WALBackend: walBackend,
+		DatabaseReadinessTimeout: application.DatabaseReadinessTimeout(spec.Action),
+	}
 	if spec.Action != run.ActionWALStream {
 		if executor.Backend, err = backendOf(spec.Storage); err != nil {
 			return fmt.Errorf("initialize storage: %w", err)
