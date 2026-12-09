@@ -8,7 +8,7 @@ This directory is the implementation contract for Fastploy backups.
   directly to the Organization's Storage Connection. Fastploy Backups, Fastploy's own R2
   bucket, holds logical database backups and is where Production databases are backed up by
   default ([ADR 0019](../adr/0019-fastploy-backups.md)), and Volume backups: every new Volume
-  but a database's, which its database backups cover, is backed up daily there by default (ADR 0034 decision 8): saved in the dashboard, the schedule
+  is backed up daily there by default, but a database's only while no enabled database backup schedule covers it (the one made by default goes once one does; one a person made or changed stays; ADR 0034 decision 8): saved in the dashboard, the schedule
   comes with it; created any other way (the REST API, a Compose Stack, `fastploy.yaml`), it comes
   once the Volume's Server made its image (`volume-work.service.ts`). Continuous PostgreSQL backups need
   the Organization's own Storage Connection.

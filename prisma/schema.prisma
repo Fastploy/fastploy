@@ -2514,6 +2514,9 @@ model BackupPolicy {
   walGeneration        Int                     @default(1)
   /// When the current WAL generation started: only a database Replica started since streams it.
   walGenerationAt      DateTime?
+  /// Made by default and never saved by a person: a database's Volume Backup that goes once an enabled database Backup
+  /// schedule covers its App.
+  byDefault            Boolean                 @default(false)
   runs                 BackupRun[]
   /// A Continuous PostgreSQL policy's WAL stream: a Replica of role BACKUP beside the database.
   walStreams           Replica[]

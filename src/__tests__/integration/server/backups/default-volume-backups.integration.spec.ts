@@ -1,0 +1,155 @@
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
+import backupPolicyService from "@/server/backups/backup-policy.service";
+import fastployBackupsService from "@/server/connections/fastploy-backups.service";
+import { EnvVarUtils } from "@/server/utils/env-var.utils";
+
+/**
+ * Every database is backed up by default: by its database Backups where an enabled schedule covers it, else by a
+ * Volume Backup of its data Volume, which goes once a database Backup schedule covers it unless a person made or
+ * edited it.
+ */
+describe("Default Volume Backups of databases", () => {
+    const ctx = createPrismaTestContext("default-volume-backups");
+    const db = () => ctx.getDataAccess().client;
+
+    /** A PostgreSQL 16 database, so it gets no Continuous Backups, with its data Volume. */
+    async function database(type: "PRODUCTION" | "STAGING") {
+        const { organization, compute } = await createTestOrganizationAndCompute("default-volume-backups");
+        const { project, environment } = await createTestProjectAndEnvironment("Shop", organization.id, compute.id);
+        await db().environment.update({ where: { id: environment.id }, data: { type } });
+        const app = await db().app.create({
+            data: {
+                name: "db",
+                projectId: project.id,
+                environmentId: environment.id,
+                appType: "POSTGRES",
+                containerImageSource: "postgres:16-alpine",
+                encryptedVariables: EnvVarUtils.encrypt(EnvVarUtils.parse("POSTGRES_PASSWORD=secret")),
+                appPorts: { create: [{ port: 5432 }] },
+            },
+        });
+        const volume = await db().appVolume.create({
+            data: { appId: app.id, containerMountPath: "/var/lib/postgresql/data", size: 1024 },
+        });
+        const storage = await db().objectStorageConnection.create({
+            data: {
+                organizationId: organization.id,
+                name: "Fastploy Backups",
+                bucketName: "fastploy-backups",
+                endpoint: "https://r2.example.com",
+                region: "auto",
+                encryptedAccessKeyId: "encrypted",
+                encryptedSecretKey: "encrypted",
+                managed: true,
+            },
+        });
+        vi.spyOn(fastployBackupsService, "ensure").mockResolvedValue(storage);
+        vi.spyOn(fastployBackupsService, "available").mockReturnValue(true);
+        return { organizationId: organization.id, computeId: compute.id, app, volume, storage };
+    }
+
+    type Database = Awaited<ReturnType<typeof database>>;
+
+    afterEach(() => vi.restoreAllMocks());
+
+    const volumeBackups = (volumeId: string) =>
+        db().backupPolicy.findMany({ where: { volumeId, kind: "VOLUME", deletedAt: null } });
+
+    const databaseSchedule = ({ organizationId, app, storage }: Database, enabled: boolean) =>
+        backupPolicyService.save(organizationId, {
+            appId: app.id,
+            storageConnectionId: storage.id,
+            name: "db nightly",
+            kind: "DATABASE_LOGICAL",
+            enabled,
+            schedule: "0 2 * * *",
+            retentionMode: "COUNT",
+            retentionCount: 7,
+        });
+
+    it("backs a staging database without a database Backup schedule up by a Volume Backup of its data", async () => {
+        const staging = await database("STAGING");
+
+        await backupPolicyService.backUpByDefault(staging.organizationId, staging.app.id);
+
+        expect(await volumeBackups(staging.volume.id)).toEqual([
+            expect.objectContaining({ name: "db /var/lib/postgresql/data backups", enabled: true, byDefault: true }),
+        ]);
+    });
+
+    it("gives a Production database its database Backups and no Volume Backup", async () => {
+        const production = await database("PRODUCTION");
+
+        await backupPolicyService.backUpByDefault(production.organizationId, production.app.id);
+
+        expect(await volumeBackups(production.volume.id)).toEqual([]);
+        expect(await db().backupPolicy.count({ where: { appId: production.app.id, kind: "DATABASE_LOGICAL" } })).toBe(
+            1,
+        );
+    });
+
+    it("removes the default Volume Backup once a database Backup schedule is enabled, saved on or turned on", async () => {
+        const saved = await database("STAGING");
+        await backupPolicyService.backUpByDefault(saved.organizationId, saved.app.id);
+        await databaseSchedule(saved, true);
+        expect(await volumeBackups(saved.volume.id)).toEqual([]);
+
+        const turnedOn = await database("STAGING");
+        await backupPolicyService.backUpByDefault(turnedOn.organizationId, turnedOn.app.id);
+        const off = await databaseSchedule(turnedOn, false);
+        expect(await volumeBackups(turnedOn.volume.id)).toHaveLength(1);
+        await backupPolicyService.setEnabled(turnedOn.organizationId, off.id, true);
+        expect(await volumeBackups(turnedOn.volume.id)).toEqual([]);
+    });
+
+    it("keeps a Volume Backup a person edited when a database Backup schedule is enabled", async () => {
+        const staging = await database("STAGING");
+        await backupPolicyService.backUpByDefault(staging.organizationId, staging.app.id);
+        const [made] = await volumeBackups(staging.volume.id);
+        if (!made) throw new Error("a default Volume Backup");
+        await backupPolicyService.save(staging.organizationId, {
+            id: made.id,
+            appId: staging.app.id,
+            volumeId: staging.volume.id,
+            storageConnectionId: staging.storage.id,
+            name: made.name,
+            kind: "VOLUME",
+            enabled: true,
+            schedule: "0 1 * * *",
+            retentionMode: "TIME",
+            retentionDays: 14,
+        });
+
+        await databaseSchedule(staging, true);
+
+        expect(await volumeBackups(staging.volume.id)).toEqual([
+            expect.objectContaining({ id: made.id, schedule: "0 1 * * *", byDefault: false }),
+        ]);
+    });
+
+    it("removes, on its maintenance pass, the default Volume Backups that a database Backup schedule covers", async () => {
+        const staging = await database("STAGING");
+        await backupPolicyService.backUpByDefault(staging.organizationId, staging.app.id);
+        await db().backupPolicy.create({
+            data: {
+                organizationId: staging.organizationId,
+                computeId: staging.computeId,
+                environmentId: staging.app.environmentId,
+                appId: staging.app.id,
+                storageConnectionId: staging.storage.id,
+                name: "db nightly",
+                kind: "DATABASE_LOGICAL",
+                schedule: "0 2 * * *",
+                encryptedRecoveryKey: "encrypted",
+            },
+        });
+
+        await backupPolicyService.backUpMissingDefaults();
+
+        expect(await volumeBackups(staging.volume.id)).toEqual([]);
+    });
+});

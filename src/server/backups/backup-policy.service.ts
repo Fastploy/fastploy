@@ -14,6 +14,12 @@ import { EnvVarUtils } from "../utils/env-var.utils";
 import backupPolicyUtils, { DEFAULT_DATABASE_BACKUP, DEFAULT_VOLUME_BACKUP } from "./backup-policy.utils";
 import postgresWalStreamService from "./postgres-wal-stream.service";
 
+/** An enabled database Backup schedule of the App, which backs its data up so its Volume needs no Volume Backup. */
+const DATABASE_BACKED_UP = {
+    appType: { in: [...DATABASE_BACKUP_APP_TYPES] },
+    backupPolicies: { some: { kind: { not: "VOLUME" }, enabled: true, deletedAt: null } },
+} satisfies Prisma.AppWhereInput;
+
 type BackupPolicyApp = Prisma.AppGetPayload<{ include: { appVolumes: true; appPorts: true; environment: true } }>;
 type BackupPolicyContext = {
     app: BackupPolicyApp;
@@ -32,7 +38,7 @@ class BackupPolicyService {
     async getForApp(organizationId: string, appId: string) {
         return dataAccess.client.backupPolicy.findMany({
             where: { organizationId, appId, deletedAt: null },
-            omit: { encryptedRecoveryKey: true, walGeneration: true, walGenerationAt: true },
+            omit: { encryptedRecoveryKey: true, walGeneration: true, walGenerationAt: true, byDefault: true },
             include: { storageConnection: { select: { name: true, managed: true } } },
             orderBy: [{ enabled: "desc" }, { createdAt: "desc" }],
         });
@@ -49,13 +55,18 @@ class BackupPolicyService {
         });
     }
 
-    /** A PostgreSQL database also gets Continuous Backups, unless it ever had them. */
+    /** Its database Backups first, so a database they cover gets no Volume Backup. */
     async backUpByDefault(organizationId: string, appId: string): Promise<void> {
+        await this.backUpDatabaseByDefault(organizationId, appId);
         const volumes = await dataAccess.client.appVolume.findMany({
             where: { appId, sharedVolumeId: null, app: { project: { organizationId } } },
             select: { id: true },
         });
         for (const { id } of volumes) await this.backUpVolumeByDefault(organizationId, id);
+    }
+
+    /** A PostgreSQL database also gets Continuous Backups, unless it ever had them. */
+    private async backUpDatabaseByDefault(organizationId: string, appId: string): Promise<void> {
         const app = await dataAccess.client.app.findFirst({
             where: { id: appId, project: { organizationId }, environment: { type: "PRODUCTION" } },
             select: {
@@ -98,23 +109,26 @@ class BackupPolicyService {
 
     /**
      * A Volume has no copy on another Server, so a Backup is what brings it back after a Server loss. A database's
-     * Volume gets none: its database Backups bring it back.
+     * Volume gets none while an enabled database Backup schedule covers the database.
      */
     async backUpVolumeByDefault(organizationId: string, volumeId: string): Promise<void> {
         const volume = await dataAccess.client.appVolume.findFirst({
-            where: { id: volumeId, sharedVolumeId: null, app: { project: { organizationId } } },
+            where: {
+                id: volumeId,
+                sharedVolumeId: null,
+                app: { project: { organizationId }, NOT: DATABASE_BACKED_UP },
+            },
             select: {
                 appId: true,
                 containerMountPath: true,
-                app: { select: { name: true, appType: true } },
+                app: { select: { name: true } },
                 _count: { select: { backupPolicies: true } },
             },
         });
-        if (!volume || volume._count.backupPolicies > 0 || DATABASE_BACKUP_APP_TYPES.includes(volume.app.appType))
-            return;
+        if (!volume || volume._count.backupPolicies > 0) return;
         const storage = await fastployBackupsService.ensure(organizationId);
         if (!storage) return;
-        await this.save(organizationId, {
+        const saved = await this.save(organizationId, {
             appId: volume.appId,
             volumeId,
             storageConnectionId: storage.id,
@@ -125,16 +139,27 @@ class BackupPolicyService {
             retentionMode: "TIME",
             retentionDays: DEFAULT_VOLUME_BACKUP.retentionDays,
         });
+        await dataAccess.client.backupPolicy.update({ where: { id: saved.id }, data: { byDefault: true } });
+    }
+
+    /** One a person made or saved stays. */
+    private async removeCoveredVolumeDefaults(where: Prisma.AppWhereInput = {}): Promise<number> {
+        const removed = await dataAccess.client.backupPolicy.updateMany({
+            where: { kind: "VOLUME", byDefault: true, deletedAt: null, app: { ...where, ...DATABASE_BACKED_UP } },
+            data: { deletedAt: new Date(), enabled: false },
+        });
+        return removed.count;
     }
 
     /** A deleted schedule counts as one, so a database or Volume whose schedule a person deleted stays without. */
     async backUpMissingDefaults(): Promise<void> {
         if (!fastployBackupsService.available()) return;
+        if ((await this.removeCoveredVolumeDefaults()) > 0) await backupSchedulesSignal.publish({});
         const volumes = await dataAccess.client.appVolume.findMany({
             where: {
                 sharedVolumeId: null,
                 backupPolicies: { none: {} },
-                app: { deletionStatus: null, appType: { notIn: [...DATABASE_BACKUP_APP_TYPES] } },
+                app: { deletionStatus: null, NOT: DATABASE_BACKED_UP },
             },
             select: { id: true, app: { select: { name: true, project: { select: { organizationId: true } } } } },
         });
@@ -181,6 +206,7 @@ class BackupPolicyService {
                     throw error;
                 }
             }
+            if (saved.enabled && saved.kind !== "VOLUME") await this.removeCoveredVolumeDefaults({ id: input.appId });
             await backupSchedulesSignal.publish({});
             return saved;
         });
@@ -189,39 +215,36 @@ class BackupPolicyService {
     async setEnabled(organizationId: string, id: string, enabled: boolean): Promise<void> {
         const target = await this.findMutationTarget(organizationId, id);
         return appDeploymentService.withMutableApp(target.appId, async () => {
-            if (enabled) {
-                const policy = await dataAccess.client.backupPolicy.findFirst({
-                    where: { id, organizationId, appId: target.appId, deletedAt: null },
-                    include: { app: { include: { appPorts: true } } },
-                });
-                if (!policy) throw new ServiceException("Backup schedule not found.");
-                if (policy.kind !== "VOLUME") {
-                    if (!policy.app) throw new ServiceException("App not found.");
-                    const source = backupPolicyUtils.databaseSource(
-                        policy.app.appType,
-                        policy.app.containerImageSource,
-                    );
-                    if (source.engine !== policy.databaseEngine || source.version !== policy.databaseVersion) {
-                        throw new ServiceException(
-                            "The database image changed. Save this schedule again, then turn it on.",
-                        );
-                    }
-                    AppTemplateUtils.getDatabaseModelFromApp({
-                        ...policy.app,
-                        variables: EnvVarUtils.decrypt(policy.app.encryptedVariables),
-                    });
-                }
-            }
+            if (enabled) await this.assertMayTurnOn(organizationId, id, target.appId);
             const result = await dataAccess.client.backupPolicy.updateMany({
                 where: { id, organizationId, appId: target.appId, deletedAt: null },
-                data: { enabled },
+                data: { enabled, byDefault: false },
             });
             if (result.count !== 1) throw new ServiceException("Backup schedule not found.");
             const policy = await dataAccess.client.backupPolicy.findFirst({
                 where: { id, organizationId, appId: target.appId },
             });
             if (policy) await this.syncProtection(policy, enabled);
+            if (enabled && target.kind !== "VOLUME") await this.removeCoveredVolumeDefaults({ id: target.appId });
             await backupSchedulesSignal.publish({});
+        });
+    }
+
+    private async assertMayTurnOn(organizationId: string, id: string, appId: string) {
+        const policy = await dataAccess.client.backupPolicy.findFirst({
+            where: { id, organizationId, appId, deletedAt: null },
+            include: { app: { include: { appPorts: true } } },
+        });
+        if (!policy) throw new ServiceException("Backup schedule not found.");
+        if (policy.kind === "VOLUME") return;
+        if (!policy.app) throw new ServiceException("App not found.");
+        const source = backupPolicyUtils.databaseSource(policy.app.appType, policy.app.containerImageSource);
+        if (source.engine !== policy.databaseEngine || source.version !== policy.databaseVersion) {
+            throw new ServiceException("The database image changed. Save this schedule again, then turn it on.");
+        }
+        AppTemplateUtils.getDatabaseModelFromApp({
+            ...policy.app,
+            variables: EnvVarUtils.decrypt(policy.app.encryptedVariables),
         });
     }
 
@@ -370,6 +393,7 @@ class BackupPolicyService {
             ...this.verificationData(input),
             ...this.retentionData(input),
             encryptedRecoveryKey: encryptedRecoveryKey ?? existing?.encryptedRecoveryKey ?? "",
+            byDefault: false,
         };
     }
 
