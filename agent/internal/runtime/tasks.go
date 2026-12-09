@@ -535,6 +535,17 @@ func (t *Tasks) startSidecars(current *task, pid int, found []Container) error {
 	return nil
 }
 
+// removeLeft removes what a task whose process is gone left: its container, its sidecars and their variables.
+func (t *Tasks) removeLeft(ctx context.Context, run v1.TaskRun) {
+	if err := t.Reconciler.Runtime.Remove(ctx, run.ID); err != nil {
+		slog.Error("a lost task's container was not removed", "task", run.ID, "error", err)
+	}
+	t.removeSidecars(ctx, run)
+	if err := t.Reconciler.Secrets.Remove(run.ID); err != nil {
+		slog.Warn("a lost task's variables were not removed from tmpfs", "task", run.ID, "error", err)
+	}
+}
+
 // removeSidecars removes the containers of the task's sidecars and their variables.
 func (t *Tasks) removeSidecars(ctx context.Context, run v1.TaskRun) {
 	for _, sidecar := range run.Sidecars {
@@ -760,11 +771,16 @@ func (t *Tasks) Resume(ctx context.Context, entries []work.Entry) {
 
 // Adopt takes over a scheduled Run of the Cron job job that a previous Agent started, from the containers listed:
 // a running one is watched to its deadline, a stopped one ends with its exit. It answers false when the Run has no
-// container, so how it ended is unknown.
+// container or its container no task, so how it ended is unknown; what such a Run left is removed.
 func (t *Tasks) Adopt(ctx context.Context, run v1.TaskRun, job string, containers []Container,
 	ended func(work.Outcome)) bool {
 	found := taskContainer(containers, run.ID, "")
-	if found == nil || found.Task == TaskNone {
+	if found == nil {
+		return false
+	}
+	if found.Task == TaskNone {
+		// Its task is gone, so how it ended is unknown; its container, sidecars and variables would stay forever.
+		t.removeLeft(ctx, run)
 		return false
 	}
 	current, err := t.add(ctx, "", run, job, ended, nil)

@@ -449,6 +449,25 @@ func TestARestartedAgentNeitherRepeatsNorLosesARun(t *testing.T) {
 	}
 }
 
+// A Run whose task is gone but whose container is left, as after `ctr tasks delete` or a crash between the two, is
+// reported lost, and its container goes with it: nothing else would ever remove it.
+func TestALostRunsLeftContainerIsRemoved(t *testing.T) {
+	c := newCronTest(t)
+	c.at(0)
+	c.running("run-1")
+	c.cancel()
+	c.fake.mu.Lock()
+	c.fake.containers["run-1"].task = TaskNone
+	c.fake.mu.Unlock()
+	c.restart()
+	if run := c.ended("run-1"); !run.Lost {
+		t.Fatalf("%+v", run)
+	}
+	if _, ok := c.fake.container("run-1"); ok {
+		t.Fatal("the lost Run's container was left behind")
+	}
+}
+
 func TestAPausedJobPilesUpNoSkippedRuns(t *testing.T) {
 	c := newCronTest(t)
 	c.at(-time.Second)
