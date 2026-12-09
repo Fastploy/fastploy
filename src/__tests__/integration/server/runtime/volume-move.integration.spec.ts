@@ -53,7 +53,7 @@ describe("A Volume move", () => {
         vi.stubEnv("BETTER_AUTH_SECRET", "volume-move-integration-secret");
         vi.stubEnv("FP_PLATFORM_DOMAIN", "fastploy.test");
         vi.stubEnv("FP_AGENT_GATEWAY_KEY", "volume-move-integration-gateway-key-0001");
-        mocks.redeploy.mockResolvedValue(undefined);
+        mocks.redeploy.mockResolvedValue(true);
         vi.spyOn(rolloutService, "stopAll").mockImplementation(mocks.stopAll);
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
     });
@@ -199,7 +199,7 @@ describe("A Volume move", () => {
         expect(keptFor).toBeGreaterThan(SOURCE_KEPT_MS - 60_000);
         expect(keptFor).toBeLessThanOrEqual(SOURCE_KEPT_MS);
         expect(await db().appEvent.findMany({ where: { appId: app.id, reason: "VOLUME_MOVED" } })).toHaveLength(1);
-        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove");
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove", expect.any(Date));
 
         // The source deletes the old image only once the day passed.
         expect((await volumeService.workFor(source.id)).filter(({ kind }) => kind === "volume.delete")).toEqual([]);
@@ -312,7 +312,7 @@ describe("A Volume move", () => {
 
         const now = await expectOnSource(setupped, /did not stop within 5 minutes/);
         expect(now.deletions).toEqual([]);
-        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove");
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove", expect.any(Date));
     });
 
     it("starts the Apps again once the source's Agent is back, when it was away as the move failed", async () => {
@@ -338,7 +338,7 @@ describe("A Volume move", () => {
         await db().agentSession.updateMany({ where: { serverId: source.id }, data: { closedAt: null } });
         await volumeMoveService.reconcileOpen();
 
-        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([setupped.app.id], "VolumeMove");
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([setupped.app.id], "VolumeMove", expect.any(Date));
         expect((await state(setupped.volume.id)).move.appsStartedAt).toBeInstanceOf(Date);
     });
 

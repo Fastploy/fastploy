@@ -6,6 +6,7 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import backupRetentionService from "./backup-retention.service";
 import {
     BACKUP_UNREADABLE,
+    RUNNER_DEADLINE_GRACE_MS,
     RUNNER_TIMEOUT_SECONDS,
     type RunnerOutcome,
     type RunnerResult,
@@ -46,8 +47,6 @@ function failureMessage(outcome: Extract<RunnerOutcome, { completed: false }>): 
     return unstartableRunnerReason(outcome) ?? FAILURE_MESSAGES[outcome.errorCode] ?? "The test restore failed.";
 }
 
-/** After a Test restore's task should have ended by its timeout, how long its Server gets to say so. */
-const DEADLINE_GRACE_MS = 15 * 60_000;
 const CONCURRENCY = 4;
 
 /**
@@ -97,7 +96,7 @@ class BackupVerificationReconcilerService {
         if (!task) return (await this.failWithoutTask(verification)) ? ended : undefined;
         if (!task.finishedAt) {
             const started = (verification.startedAt ?? verification.createdAt).getTime();
-            if (started >= Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - DEADLINE_GRACE_MS) return undefined;
+            if (started >= Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) return undefined;
             await this.fail(
                 verification.id,
                 "RUNNER_DEADLINE_EXCEEDED",

@@ -73,7 +73,7 @@ vi.mock("./postgres-wal-stream.service", () => ({
 }));
 vi.mock("../signals/backup-schedules.signal", () => ({ backupSchedulesSignal: { publish: mocks.reconcile } }));
 
-import type { BackupPolicyEditModel } from "@/shared/model/backup-policy-edit.model";
+import { type BackupPolicyEditModel, DATABASE_BACKUP_APP_TYPES } from "@/shared/model/backup-policy-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import backupPolicyService from "./backup-policy.service";
 
@@ -302,7 +302,11 @@ describe("BackupPolicyService", () => {
         await backupPolicyService.backUpMissingDefaults();
         expect(mocks.volumeFindMany).toHaveBeenLastCalledWith(
             expect.objectContaining({
-                where: expect.objectContaining({ sharedVolumeId: null, backupPolicies: { none: {} } }),
+                where: expect.objectContaining({
+                    sharedVolumeId: null,
+                    backupPolicies: { none: {} },
+                    app: { deletionStatus: null, appType: { notIn: DATABASE_BACKUP_APP_TYPES } },
+                }),
             }),
         );
         expect(volumeDefault).toHaveBeenCalledWith("org-3", "volume-1");
@@ -317,7 +321,7 @@ describe("BackupPolicyService", () => {
         mocks.volumeFind.mockResolvedValueOnce({
             appId: "app-1",
             containerMountPath: "/data",
-            app: { name: "web" },
+            app: { name: "web", appType: "APP" },
             _count: { backupPolicies: 0 },
         });
         await backupPolicyService.backUpVolumeByDefault("organization-1", "volume-1");
@@ -341,11 +345,49 @@ describe("BackupPolicyService", () => {
         mocks.volumeFind.mockResolvedValueOnce({
             appId: "app-1",
             containerMountPath: "/data",
-            app: { name: "web" },
+            app: { name: "web", appType: "APP" },
             _count: { backupPolicies: 1 },
         });
         await backupPolicyService.backUpVolumeByDefault("organization-1", "volume-1");
         expect(save).not.toHaveBeenCalled();
+    });
+
+    it.each(["POSTGRES", "MYSQL", "MARIADB", "MONGODB", "CLICKHOUSE"])(
+        "gives a %s database's Volume no Volume Backups, which its database Backups cover",
+        async (appType) => {
+            const save = vi.spyOn(backupPolicyService, "save").mockResolvedValue({} as never);
+            onTestFinished(() => save.mockRestore());
+            mocks.ensureManaged.mockResolvedValue({ id: "fastploy" });
+            mocks.volumeFind.mockResolvedValueOnce({
+                appId: "app-1",
+                containerMountPath: "/var/lib/fp-postgres",
+                app: { name: "db", appType },
+                _count: { backupPolicies: 0 },
+            });
+
+            await backupPolicyService.backUpVolumeByDefault("organization-1", "volume-1");
+
+            expect(save).not.toHaveBeenCalled();
+        },
+    );
+
+    it("backs a Redis Volume up, since no database Backup covers it", async () => {
+        const save = vi.spyOn(backupPolicyService, "save").mockResolvedValue({} as never);
+        onTestFinished(() => save.mockRestore());
+        mocks.ensureManaged.mockResolvedValue({ id: "fastploy" });
+        mocks.volumeFind.mockResolvedValueOnce({
+            appId: "app-1",
+            containerMountPath: "/data",
+            app: { name: "cache", appType: "REDIS" },
+            _count: { backupPolicies: 0 },
+        });
+
+        await backupPolicyService.backUpVolumeByDefault("organization-1", "volume-1");
+
+        expect(save).toHaveBeenCalledWith(
+            "organization-1",
+            expect.objectContaining({ kind: "VOLUME", volumeId: "volume-1" }),
+        );
     });
 
     it("lets a Volume schedule back up to Fastploy Backups, any retention", async () => {
