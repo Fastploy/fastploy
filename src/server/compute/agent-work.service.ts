@@ -398,7 +398,8 @@ class AgentWorkService {
             try {
                 const candidates = await source.pending(server, { now, unfinished, capable });
                 for (const candidate of candidates) await this.make(server, candidate, now);
-                const wanted = new Set(candidates.map((candidate) => `${candidate.kind} ${candidate.source}`));
+                const kept = (await source.kept?.(server)) ?? [];
+                const wanted = new Set([...candidates, ...kept].map(({ kind, source: key }) => `${kind} ${key}`));
                 const retired = unfinished.filter(
                     ({ kind, source: key }) =>
                         source.kinds.includes(kind as AgentWorkKind) &&

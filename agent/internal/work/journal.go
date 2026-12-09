@@ -33,6 +33,9 @@ type Entry struct {
 	Output  *string         `json:"output"`
 	Error   *string         `json:"error"`
 	Data    json.RawMessage `json:"data"`
+	// Boot is the boot an item was journalled RESTARTING in (Runner.Restarting): an Agent that starts in another one
+	// knows the Server restarted.
+	Boot string `json:"boot,omitempty"`
 	// Acknowledged is the attempt and state ("2:SUCCEEDED") the control plane last accepted, "" for none.
 	Acknowledged string `json:"acknowledged"`
 	// AcceptedAt is when the item arrived; work a stopped Agent left runs again in this order.

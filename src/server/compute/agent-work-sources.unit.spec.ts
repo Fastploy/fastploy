@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     recordAppliedFor: vi.fn(),
     operationFor: vi.fn(),
     recordOperationFor: vi.fn(),
+    restartingFor: vi.fn(),
     removalPendingFor: vi.fn(),
     recordRemovalFor: vi.fn(),
     terminalPendingFor: vi.fn(),
@@ -95,6 +96,7 @@ vi.mock("./system-update.service", () => ({
     default: {
         operationFor: mocks.operationFor,
         recordOperationFor: mocks.recordOperationFor,
+        restartingFor: mocks.restartingFor,
         runtimeCheckFor: mocks.runtimeCheckFor,
         recordRuntimeCheck: mocks.recordRuntimeCheck,
     },
@@ -802,6 +804,33 @@ describe("the sources of protocol 1's work", () => {
                 [server.id, { id: "step-1", state: "FAILED", output: "E: locked", error: "The update failed." }],
                 [server.id, { id: "step-1", state: "SUCCEEDED", output: "done", error: undefined }],
                 [server.id, { id: "step-1", state: "FAILED", output: undefined, error: "did not confirm" }],
+            ]);
+        });
+
+        it("keeps a restart's item while its Server is away, and hands the step what the Agent that came back says", async () => {
+            mocks.restartingFor.mockResolvedValueOnce({ id: "step-1", action: "RESTART" }).mockResolvedValueOnce(null);
+            expect(await source?.kept?.(server)).toEqual([{ kind: "reboot", source: "step-1:RESTART" }]);
+            expect(await source?.kept?.(server)).toEqual([]);
+
+            mocks.operationFor.mockResolvedValue(null);
+            mocks.restartingFor.mockResolvedValue({ id: "step-1", action: "RESTART" });
+            const made = { kind: "reboot", source: "step-1:RESTART", revision: null, payload: {} };
+            await source?.record(server, made, {
+                ...succeeded,
+                output: "The Server restarted on kernel 7.0.0-45-generic.",
+            });
+            await source?.record(server, made, failed("The Server did not restart."));
+            expect(mocks.recordOperationFor.mock.calls).toEqual([
+                [
+                    server.id,
+                    {
+                        id: "step-1",
+                        state: "SUCCEEDED",
+                        output: "The Server restarted on kernel 7.0.0-45-generic.",
+                        error: undefined,
+                    },
+                ],
+                [server.id, { id: "step-1", state: "FAILED", output: undefined, error: "The Server did not restart." }],
             ]);
         });
 

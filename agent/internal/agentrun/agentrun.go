@@ -30,6 +30,7 @@ import (
 	"github.com/fastploy/fastploy/agent/internal/netstack"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	"github.com/fastploy/fastploy/agent/internal/proxy"
+	"github.com/fastploy/fastploy/agent/internal/reboot"
 	"github.com/fastploy/fastploy/agent/internal/registry"
 	"github.com/fastploy/fastploy/agent/internal/release"
 	fpruntime "github.com/fastploy/fastploy/agent/internal/runtime"
@@ -187,6 +188,9 @@ func Run(ctx context.Context, config Config) error {
 	executors[v1.KindMeshConfig] = meshService.Execute
 	executors[v1.KindMeshProbe] = meshService.Expect
 	executors[v1.KindUpdate] = updater.Execute
+	// A System update's restart, which the Agent that starts after the boot reports.
+	rebooter := &reboot.Rebooter{Host: reboot.SystemHost(run)}
+	executors[v1.KindReboot] = rebooter.Execute
 	executors[v1.KindBundleApply] = applier.Execute
 	executors[v1.KindVolumesGrow] = volumes.SystemOutside().Grow()
 	images := volumes.SystemImages(func(ctx context.Context, body []byte) error {
@@ -323,7 +327,9 @@ func Run(ctx context.Context, config Config) error {
 	retired.gate(executors)
 	// A task's container outlives the Agent, so a task that was running is adopted (Tasks.Resume), not failed.
 	held := func(entry work.Entry) bool { return entry.Work.Kind == v1.KindTaskRun || updater.Held(entry) }
-	runner := work.NewRunner(work.Config{Journal: journal, Executors: executors, ControlPlane: plane, Held: held})
+	runner := work.NewRunner(work.Config{Journal: journal, Executors: executors, ControlPlane: plane, Held: held,
+		Restarted: rebooter.Restarted})
+	rebooter.Restarting, rebooter.Acknowledged = runner.Restarting, runner.Acknowledged
 	tasks.Finish, tasks.Progress = runner.Finish, runner.Progress
 	copies.Finish = runner.Finish
 	builds.Finish, builds.Progress = runner.Finish, runner.Progress
@@ -342,7 +348,7 @@ func Run(ctx context.Context, config Config) error {
 		fence = firewall.FenceOutsideSandbox
 	}
 	capabilities := func() []v1.Capability {
-		// Each hello names update once install wrote the update's unit.
+		// Each hello names update and reboot once install wrote the update's unit.
 		return Capabilities(fileExists(unit), wg0.System.SetNetwork != nil, ingress.Installed(),
 			fileExists(fpruntime.SystemInstallPaths().Unit))
 	}
@@ -652,18 +658,19 @@ func Hello(ctx context.Context, host facts.Host, id *identity.Identity, serverID
 
 // Capabilities is what this Agent can do, sorted: the security work, the Server bundle, the cleanup, the volume
 // filesystem's growth, the mesh and its outside probe, the hub's forwarding where the firewall can hold it, its own
-// update once the update's unit is installed, the proxy document and its upgrade once install step 10 put
-// fastploy-proxy's unit in place, and the workloads and network documents and the runtime check once install step 8
-// put Fastploy's containerd's unit in place. Terminal and the rest join with the items that build them, so the control plane sends this Agent nothing
-// it cannot run.
-func Capabilities(updatable, hub, ingress, containers bool) []v1.Capability {
+// update and the Server's restart once install wrote the units systemd runs it with, the proxy document and its
+// upgrade once install step 10 put fastploy-proxy's unit in place, and the workloads and network documents and the
+// runtime check once install step 8 put Fastploy's containerd's unit in place. Terminal and the rest join with the
+// items that build them, so the control plane sends this Agent nothing it cannot run.
+func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 	capabilities := append(slices.Clone(securitywork.Capabilities), v1.CapabilityBundle, v1.CapabilityCleanup,
 		v1.CapabilityVolumes, v1.CapabilityVolumeImages, v1.CapabilityMesh, v1.CapabilityMeshProbe)
 	if hub {
 		capabilities = append(capabilities, v1.CapabilityMeshHub)
 	}
-	if updatable {
-		capabilities = append(capabilities, v1.CapabilityUpdate)
+	// A restart needs systemd to start the Agent again after the boot, so that it reports the restart.
+	if installed {
+		capabilities = append(capabilities, v1.CapabilityUpdate, v1.CapabilityReboot)
 	}
 	if ingress {
 		capabilities = append(capabilities, v1.CapabilityProxy, v1.CapabilityProxyUpgrade)
