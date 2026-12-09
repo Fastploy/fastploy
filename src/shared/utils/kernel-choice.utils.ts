@@ -38,3 +38,16 @@ export function compareKernels(left: string, right: string) {
     }
     return a.length - b.length;
 }
+
+/** The kernels a Server's restarts skip: those that failed Fastploy's check on any Server, and one that did not boot on it. */
+export function skippedKernels(
+    failed: ReadonlySet<string>,
+    unbootable: string | null | undefined,
+): ReadonlySet<string> {
+    return unbootable ? new Set([...failed, unbootable]) : failed;
+}
+
+/** What a restart that came back on another kernel than the one it named tells. */
+export function unbootableKernelNote(kernel: string, running: string, server = "this Server") {
+    return `Kernel ${kernel} didn't boot on ${server}; it keeps running kernel ${running}.`;
+}
