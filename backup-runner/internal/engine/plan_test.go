@@ -105,7 +105,7 @@ func TestBuildMongoDBRestoresTheBackedUpDatabaseIntoTheTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := strings.Join(plan.Command.Args, " ")
-		if !strings.HasSuffix(args, "--drop --stopOnError --nsInclude=appdata.* --nsFrom=appdata.* --nsTo=fastploy_verify.*") {
+		if !strings.HasSuffix(args, "--stopOnError --nsInclude=appdata.* --nsFrom=appdata.* --nsTo=fastploy_verify.*") {
 			t.Fatalf("%s must select the dumped namespace and rename it: %s", action, args)
 		}
 		_ = plan.Cleanup()

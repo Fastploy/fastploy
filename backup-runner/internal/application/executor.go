@@ -236,6 +236,12 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 	}
 
 	emptyDatabase := func(ctx context.Context) error {
+		if spec.Engine == run.EngineMongoDB {
+			if err := dropMongoDBDatabase(ctx, spec.Database); err != nil {
+				return &ExecutionError{Code: ErrorDatabaseCommand, cause: err}
+			}
+			return nil
+		}
 		if err := engine.EmptyDatabase(ctx, plan.EmptyCommand); err != nil {
 			return &ExecutionError{Code: ErrorDatabaseCommand, cause: err}
 		}

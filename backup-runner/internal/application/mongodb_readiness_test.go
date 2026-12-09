@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"math"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -20,35 +19,6 @@ import (
 
 var mongoTestRestore = readinessProbe(run.ActionVerify, run.EngineMongoDB, "app", "db")
 
-// bsonDocument encodes fields of type double (float64), int32, string and an empty array (nil).
-func bsonDocument(fields ...any) []byte {
-	var body bytes.Buffer
-	for index := 0; index < len(fields); index += 2 {
-		name := fields[index].(string) + "\x00"
-		switch value := fields[index+1].(type) {
-		case float64:
-			body.WriteByte(0x01)
-			body.WriteString(name)
-			_ = binary.Write(&body, binary.LittleEndian, math.Float64bits(value))
-		case int32:
-			body.WriteByte(0x10)
-			body.WriteString(name)
-			_ = binary.Write(&body, binary.LittleEndian, value)
-		case string:
-			body.WriteByte(0x02)
-			body.WriteString(name)
-			_ = binary.Write(&body, binary.LittleEndian, int32(len(value)+1))
-			body.WriteString(value + "\x00")
-		case nil:
-			body.WriteByte(0x04)
-			body.WriteString(name)
-			body.Write([]byte{5, 0, 0, 0, 0})
-		}
-	}
-	body.WriteByte(0)
-	return append(binary.LittleEndian.AppendUint32(nil, uint32(4+body.Len())), body.Bytes()...)
-}
-
 func mongoAnswer(document []byte) []byte {
 	message := binary.LittleEndian.AppendUint32(nil, uint32(16+5+len(document)))
 	message = binary.LittleEndian.AppendUint32(message, 2)
@@ -59,13 +29,13 @@ func mongoAnswer(document []byte) []byte {
 }
 
 var (
-	mongoSetupAnswer        = bsonDocument("databases", nil, "ok", 1.0)
+	mongoSetupAnswer        = bsonDocument("databases", bsonEmbedded(bsonDocument()), "ok", 1.0)
 	mongoUnauthorizedAnswer = bsonDocument("ok", 0.0, "errmsg", "command listDatabases requires authentication", "code", int32(13), "codeName", "Unauthorized")
 )
 
-// startFakeMongoDB reads each session's listDatabases and answers it with the document answer(n) returns, n counting
-// sessions from 1.
-func startFakeMongoDB(t *testing.T, answer func(session int64) []byte) (port int, sessions *atomic.Int64) {
+// startFakeMongoDB answers each command a session sends with the document answer(n, command) returns, n counting
+// sessions from 1, and closes the session when it returns nil.
+func startFakeMongoDB(t *testing.T, answer func(session int64, command []byte) []byte) (port int, sessions *atomic.Int64) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -79,35 +49,53 @@ func startFakeMongoDB(t *testing.T, answer func(session int64) []byte) (port int
 			if acceptErr != nil {
 				return
 			}
-			go func(connection net.Conn) {
+			go func(connection net.Conn, session int64) {
 				defer connection.Close()
-				header := make([]byte, 16)
-				if _, readErr := io.ReadFull(connection, header); readErr != nil {
-					return
+				for {
+					header := make([]byte, 16)
+					if _, readErr := io.ReadFull(connection, header); readErr != nil {
+						return
+					}
+					request := make([]byte, binary.LittleEndian.Uint32(header)-16)
+					if _, readErr := io.ReadFull(connection, request); readErr != nil {
+						return
+					}
+					if binary.LittleEndian.Uint32(header[12:]) != mongoOpMsg || len(request) < 5 || request[4] != 0 {
+						return
+					}
+					document := answer(session, request[5:])
+					if document == nil {
+						return
+					}
+					if _, writeErr := connection.Write(mongoAnswer(document)); writeErr != nil {
+						return
+					}
 				}
-				request := make([]byte, binary.LittleEndian.Uint32(header)-16)
-				if _, readErr := io.ReadFull(connection, request); readErr != nil {
-					return
-				}
-				if binary.LittleEndian.Uint32(header[12:]) != mongoOpMsg || !bytes.Contains(request, []byte("listDatabases\x00")) {
-					return
-				}
-				_, _ = connection.Write(mongoAnswer(answer(sessions.Add(1))))
-			}(connection)
+			}(connection, sessions.Add(1))
 		}
 	}()
 	return listener.Addr().(*net.TCPAddr).Port, sessions
 }
 
+// answerListDatabases answers a listDatabases command with the document answer(n) returns.
+func answerListDatabases(answer func(session int64) []byte) func(int64, []byte) []byte {
+	return func(session int64, command []byte) []byte {
+		if !bytes.Contains(command, []byte("listDatabases\x00")) {
+			return nil
+		}
+		return answer(session)
+	}
+}
+
 // The MongoDB image first runs a setup server on the same port, without authentication, to create the root user, then
 // stops it and starts the server the Test restore uses: a session the setup server takes fails its authentication.
 func TestMongoDBTestRestoreWaitsUntilTheDatabaseDemandsAuthentication(t *testing.T) {
-	port, sessions := startFakeMongoDB(t, func(session int64) []byte {
+	port, sessions := startFakeMongoDB(t, answerListDatabases(func(session int64) []byte {
 		if session < 3 {
 			return mongoSetupAnswer
 		}
 		return mongoUnauthorizedAnswer
-	})
+	}))
 	if err := waitForDatabase(context.Background(), "127.0.0.1", port, mongoTestRestore, 5*time.Second, 10*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +105,7 @@ func TestMongoDBTestRestoreWaitsUntilTheDatabaseDemandsAuthentication(t *testing
 }
 
 func TestMongoDBTestRestoreReportsADatabaseStillInSetup(t *testing.T) {
-	port, _ := startFakeMongoDB(t, func(int64) []byte { return mongoSetupAnswer })
+	port, _ := startFakeMongoDB(t, answerListDatabases(func(int64) []byte { return mongoSetupAnswer }))
 	err := waitForDatabase(context.Background(), "127.0.0.1", port, mongoTestRestore, time.Second, 100*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "answers without authentication") {
 		t.Fatalf("error = %v, want a timeout naming the unauthenticated setup server", err)
@@ -125,9 +113,9 @@ func TestMongoDBTestRestoreReportsADatabaseStillInSetup(t *testing.T) {
 }
 
 func TestMongoDBTestRestoreReportsAnotherCommandError(t *testing.T) {
-	port, _ := startFakeMongoDB(t, func(int64) []byte {
+	port, _ := startFakeMongoDB(t, answerListDatabases(func(int64) []byte {
 		return bsonDocument("ok", 0.0, "errmsg", "not primary", "code", int32(10107))
-	})
+	}))
 	err := waitForDatabase(context.Background(), "127.0.0.1", port, mongoTestRestore, time.Second, 100*time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "listDatabases failed: not primary (10107)") {
 		t.Fatalf("error = %v, want the command's error", err)
