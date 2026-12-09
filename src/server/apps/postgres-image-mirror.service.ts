@@ -11,7 +11,11 @@ class PostgresImageMirrorService {
         await registryService.mirror(computeId, images, POSTGRES_REGISTRY_REPOSITORY);
     }
 
-    /** So a deploy rarely waits for a copy. */
+    async copied(computeId: string, images: string[]): Promise<boolean> {
+        return registryService.holds(computeId, images, POSTGRES_REGISTRY_REPOSITORY);
+    }
+
+    /** So a Deployment rarely waits for a copy. */
     async ensureAll(): Promise<void> {
         const revision = postgresImagesRevision();
         const computes = await dataAccess.client.compute.findMany({
