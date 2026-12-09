@@ -1,0 +1,250 @@
+import { ServiceException } from "@/shared/model/service.exception.model";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { COMPUTE_REGISTRY, COMPUTE_REGISTRY_SHARED } from "@/shared/utils/registry-host.utils";
+import containerRegistryAdapter from "../adapters/container-registry.adapter";
+import dataAccess from "../adapters/db.client";
+import { RegistryApiAdapter } from "../adapters/registry-api.adapter";
+import computeRegistryService from "../compute/compute-registry.service";
+import { gatewayKey } from "../compute/gateway-key.utils";
+import { KeyedQueue } from "../utils/keyed-queue.utils";
+import { adminAuthorization, pullCredential } from "../utils/registry-credentials.utils";
+import { copyImageInto } from "./image-copy.utils";
+
+/** A later deploy of the same build reuses them. */
+const KEPT_IMAGES = 5;
+const OPEN_DEPLOYMENTS = ["PENDING", "BUILDING", "DEPLOYING"];
+const CACHE_TAG = "buildcache";
+
+/**
+ * Each Compute's registry takes one change at a time: starting a build, copying an image, and cleaning up. A cleanup
+ * deletes tags a build may not have recorded yet, so no build starts during one. The API and the worker both make
+ * these changes, so each turn holds a PostgreSQL advisory lock as well.
+ */
+const turns = new KeyedQueue("fastploy:registry");
+/** Repositories cleaned at once; each already sends several registry requests at a time. */
+const REPOSITORY_CONCURRENCY = 2;
+/** Computes whose registries are cleaned up at once; each cleanup talks to its own registry. */
+const COMPUTE_CONCURRENCY = 4;
+
+/**
+ * Its open deployments and KEPT_IMAGES newest live ones, which a later deployment of the same commit and fingerprint
+ * reuses, each fingerprint's layer cache, and the App's own cache. An App that no longer exists needs none.
+ */
+async function imagesInUse(appIds: string[]) {
+    const [apps, deployments] = await Promise.all([
+        dataAccess.client.app.findMany({ where: { id: { in: appIds } }, select: { id: true } }),
+        dataAccess.client.appDeployment.findMany({
+            where: {
+                appId: { in: appIds },
+                buildJobName: { not: null },
+                status: { in: [...OPEN_DEPLOYMENTS, "APPLIED"] },
+            },
+            orderBy: { sequence: "desc" },
+            select: { appId: true, buildJobName: true, buildFingerprint: true, status: true },
+        }),
+    ]);
+    const inUse = new Map(apps.map(({ id }) => [id, new Set<string>([CACHE_TAG])]));
+    const live = new Map<string, number>();
+    for (const { appId, buildJobName, buildFingerprint, status } of deployments) {
+        const tags = inUse.get(appId);
+        if (!tags || !buildJobName || tags.has(buildJobName)) continue;
+        if (status === "APPLIED") {
+            if ((live.get(appId) ?? 0) >= KEPT_IMAGES) continue;
+            live.set(appId, (live.get(appId) ?? 0) + 1);
+        }
+        tags.add(buildJobName);
+        // A Dockerfile build that reads variables caches its layers under its fingerprint.
+        if (buildFingerprint) tags.add(`${CACHE_TAG}-${buildFingerprint}`);
+    }
+    return inUse;
+}
+
+/** A rollout another deploy replaced is not live in Fastploy's records, yet may be what runs. */
+async function imagesRunning(computeId: string) {
+    const replicas = await dataAccess.client.replica.findMany({
+        where: { server: { computeId }, desiredState: { not: "STOP" }, deployment: { buildJobName: { not: null } } },
+        select: { deployment: { select: { appId: true, buildJobName: true } } },
+    });
+    const running = new Map<string, Set<string>>();
+    for (const { deployment } of replicas) {
+        if (!deployment?.buildJobName) continue;
+        const tags = running.get(deployment.appId) ?? new Set<string>();
+        tags.add(deployment.buildJobName);
+        running.set(deployment.appId, tags);
+    }
+    return running;
+}
+
+/**
+ * The shared ones (`fastploy/…`) hold Fastploy's own images, which every Compute keeps while a Deployment may name
+ * them, so cleanups and purges leave them.
+ */
+async function appRepositories(registry: RegistryApiAdapter) {
+    return (await registry.getAllImages()).filter(
+        (repository) => !repository.startsWith(`${COMPUTE_REGISTRY_SHARED}/`),
+    );
+}
+
+class RegistryService {
+    takeTurn<T>(computeId: string, task: () => Promise<T>): Promise<T> {
+        return turns.run(computeId, task);
+    }
+
+    /**
+     * Their layers stay until the hourly cleanup's collection frees them. Needs no turn: a build pushes only to its own
+     * App's repository. An unreachable registry holds no deletion up: the hourly cleanup removes repositories of Apps
+     * that no longer exist.
+     */
+    async purgeAppImages(computeId: string, appId: string) {
+        try {
+            const registry = await this.registryOf(computeId);
+            if (!registry) return 0;
+            const tags = await registry.listTagsForImage(appId);
+            return tags.length === 0 ? 0 : await registry.deleteImages(appId, tags);
+        } catch (error) {
+            console.warn(`[Registry] App ${appId}'s images are left to the hourly cleanup.`, error);
+            return 0;
+        }
+    }
+
+    /** Returns the size of the deleted images; the registry collects their layers as soon as no build runs. */
+    async purgeRegistryImages(computeId: string) {
+        return this.takeTurn(computeId, async () => {
+            const registry = await this.registryOf(computeId);
+            if (!registry) return 0;
+            const sizes = await mapConcurrent(await appRepositories(registry), REPOSITORY_CONCURRENCY, (repository) =>
+                registry.deleteRepository(repository),
+            );
+            await computeRegistryService.requestCollection(computeId);
+            return sizes.reduce((total, size) => total + size, 0);
+        });
+    }
+
+    /**
+     * Nothing changes while a build runs, since its image may not be recorded on its deployment yet, and no build
+     * starts meanwhile. Undefined when there is no registry or a build runs.
+     */
+    async pruneImages(computeId: string) {
+        return this.takeTurn(computeId, async () => {
+            if (await computeRegistryService.building(computeId)) return undefined;
+            const registry = await this.registryOf(computeId);
+            if (!registry) return undefined;
+            const repositories = await appRepositories(registry);
+            const [inUse, running] = await Promise.all([imagesInUse(repositories), imagesRunning(computeId)]);
+            const freed = await mapConcurrent(repositories, REPOSITORY_CONCURRENCY, async (repository) => {
+                const builds = inUse.get(repository);
+                const runs = running.get(repository) ?? new Set<string>();
+                if (!builds && runs.size === 0) return registry.deleteRepository(repository);
+                const tags = await registry.listTagsForImage(repository);
+                const keep = tags.filter((tag) => builds?.has(tag) || runs.has(tag));
+                const unused = tags.filter((tag) => !keep.includes(tag));
+                return unused.length > 0 ? registry.deleteImages(repository, unused, keep) : 0;
+            });
+            // Collecting also frees the caches newer builds replaced, which no tag names any more.
+            await computeRegistryService.requestCollection(computeId);
+            return freed.reduce((total, size) => total + size, 0);
+        });
+    }
+
+    async pruneAll(): Promise<void> {
+        const computes = await dataAccess.client.compute.findMany({
+            where: {
+                generation: { gte: 2 },
+                status: { not: "DECOMMISSIONING" },
+                credentials: { some: { consumer: "REGISTRY", encryptedCredential: { not: null } } },
+            },
+            select: { id: true },
+        });
+        await mapConcurrent(computes, COMPUTE_CONCURRENCY, async ({ id }) => {
+            try {
+                const freed = await this.pruneImages(id);
+                if (freed) console.log(`[Registry] Freed ${freed} bytes of images in ${id}'s registry.`);
+            } catch (error) {
+                console.warn(`[Registry] Cleanup failed for ${id}.`, error);
+            }
+        });
+    }
+
+    async doesImageExist(computeId: string, image: string, tag: string) {
+        return (await this.requireRegistry(computeId).then((registry) => registry.listTagsForImage(image))).includes(
+            tag,
+        );
+    }
+
+    /**
+     * So registry cleanup, deleting either App and roll backs treat it as this App's own image. Call it in the
+     * Compute's turn: a collection would delete layers mounted before the manifest that names them.
+     */
+    async copyImage(computeId: string, source: { appId: string; tag: string }, target: { appId: string; tag: string }) {
+        const registry = await this.requireRegistry(computeId);
+        await registry.copyImage(source.appId, source.tag, target.appId, target.tag);
+    }
+
+    /**
+     * An image the repository holds already is skipped. Never while the registry collects garbage, which would delete
+     * blobs uploaded before the manifest that names them.
+     */
+    async mirror(computeId: string, images: string[], repository: string) {
+        if (!repository.startsWith(`${COMPUTE_REGISTRY_SHARED}/`))
+            throw new Error(`${repository} is not a shared repository.`);
+        await this.takeTurn(computeId, async () => {
+            if (await computeRegistryService.collecting(computeId))
+                throw new ServiceException(
+                    "The Compute's image storage is freeing space, which takes a few minutes. Try again then.",
+                );
+            const registry = await this.requireRegistry(computeId);
+            for (const image of images)
+                await copyImageInto(registry, repository, containerRegistryAdapter.reader(image), image);
+        });
+    }
+
+    async registryHostOf(computeId: string) {
+        const compute = await dataAccess.client.compute.findUniqueOrThrow({
+            where: { id: computeId },
+            select: { registryHost: true },
+        });
+        const registryHost = compute.registryHost?.trim();
+        if (!registryHost) {
+            throw new ServiceException("This Compute can't run built images yet. Try again in a minute.");
+        }
+        return registryHost;
+    }
+
+    /** Named on the registry's name every Server maps to its address. */
+    async createImmutableContainerRegistryUrlForAppId(computeId: string, appId: string, tag: string) {
+        const [digest] = await (await this.requireRegistry(computeId)).getManifestWithDigest(appId, tag);
+        if (!/^sha256:[a-f0-9]{64}$/.test(digest)) {
+            throw new ServiceException("The image store returned an invalid image. Build again.");
+        }
+        return `${COMPUTE_REGISTRY}/${appId}@${digest}`;
+    }
+
+    async pullCredential(computeId: string) {
+        return pullCredential(await computeRegistryService.key(computeId));
+    }
+
+    private async requireRegistry(computeId: string) {
+        const registry = await this.registryOf(computeId);
+        if (!registry) throw new ServiceException("This Compute has no image storage yet. Try again in a minute.");
+        return registry;
+    }
+
+    private async registryOf(computeId: string) {
+        const server = await computeRegistryService.server(computeId);
+        if (!server) return undefined;
+        if (!server.gatewayUrl)
+            throw new ServiceException(
+                "The Server that runs this Compute's image storage is not connected to Fastploy right now.",
+            );
+        const key = gatewayKey();
+        if (!key) throw new ServiceException("Fastploy cannot reach Servers: FP_AGENT_GATEWAY_KEY is not set.");
+        return new RegistryApiAdapter({
+            url: `${server.gatewayUrl}/server/${server.id}/agent/v1/system/registry/`,
+            gatewayKey: key,
+            adminAuthorization: adminAuthorization(await computeRegistryService.key(computeId)),
+        });
+    }
+}
+
+const registryService = new RegistryService();
+export default registryService;

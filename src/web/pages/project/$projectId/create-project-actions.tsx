@@ -1,0 +1,913 @@
+import {
+    IconArrowLeft as ArrowLeft,
+    IconChevronRight as ChevronRight,
+    IconPlugConnected as Connect,
+    IconDatabase as Database,
+    IconPackage as Docker,
+    IconExternalLink as External,
+    IconFileCode as FileCode,
+    IconFileImport as FileImport,
+    IconBrandGithub as GitHub,
+    IconLoader2 as Loader,
+    IconLock as Lock,
+    IconPlus as Plus,
+    IconSearch as Search,
+    IconTemplate as Stack,
+    IconBoxMultiple as Terminal,
+} from "@tabler/icons-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import type { ApiClient, InputOf } from "@/shared/api/client";
+import { appContracts } from "@/shared/contracts/app";
+import { projectsKey } from "@/shared/contracts/app/projects";
+import type { TemplateOption } from "@/shared/model/app-template.model";
+import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
+import { defaultPostgresMajor, POSTGRES_VERSIONS, type PostgresMajor } from "@/shared/postgres/postgres-catalog";
+import { appPath, environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
+import { looksLikeImageReference } from "@/shared/utils/image-reference.utils";
+import { Button } from "@/web/components/ui/button";
+import {
+    Command,
+    CommandEmpty,
+    CommandGroup,
+    CommandInput,
+    CommandItem,
+    CommandList,
+} from "@/web/components/ui/command";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/web/components/ui/dialog";
+import { useApiContext } from "@/web/lib/api/api-provider";
+import { presentFailure } from "@/web/lib/api/problem-ui";
+import { useApiMutation } from "@/web/lib/api/use-api";
+import { Actions } from "@/web/lib/utils/actions.utils";
+import { resolveTemplateIconSource } from "@/web/lib/utils/app-icon.utils";
+import { installationSettingsUrl } from "@/web/lib/utils/github-installation.utils";
+import { Toast } from "@/web/lib/utils/toast.utils";
+import { cn } from "@/web/lib/utils/utils";
+import { ContainerImagePage } from "./container-image-page";
+import { QuickActions } from "./quick-actions";
+import { pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
+
+type Page = "root" | "github" | "database" | "file" | "image" | "postgres";
+
+const PAGE_TITLES: Record<Exclude<Page, "root">, { title: string; placeholder: string }> = {
+    github: { title: "GitHub Repository", placeholder: "Search repositories…" },
+    database: { title: "Database", placeholder: "Search databases…" },
+    file: { title: "fastploy.yaml", placeholder: "Search repositories…" },
+    image: { title: "Container Image", placeholder: "Image name, like nginx:alpine or ghcr.io/acme/web:1.2" },
+    postgres: { title: "PostgreSQL", placeholder: "Search versions…" },
+};
+
+/** The template whose database chooses its PostgreSQL major on its own page. */
+const POSTGRES_TEMPLATE = "PostgreSQL";
+
+type RepositoryGroup = { installation: GitHubInstallationViewModel; repositories: GitHubRepositoryViewModel[] };
+type Repositories = { loading: boolean; groups: RepositoryGroup[]; failed: boolean };
+type QuickSource = InputOf<typeof appContracts.createAppFromQuickSource>["body"]["source"];
+type QuickCreate = (key: string, input: object, label: string, next?: QuickNext) => Promise<void>;
+type PickRepository = (
+    installation: GitHubInstallationViewModel,
+    repository: GitHubRepositoryViewModel,
+    next?: QuickNext,
+) => void;
+
+/** The App's tab a pick opens: its Deployments when it deploys now, its Variables when they come first. */
+const NEXT_TAB: Record<QuickNext, string> = { deploy: "deployments", variables: "variables" };
+
+const NO_INSTALLATIONS: GitHubInstallationViewModel[] = [];
+const LOADING_REPOSITORIES: Repositories = { loading: true, groups: [], failed: false };
+const NO_REPOSITORIES: Repositories = { loading: false, groups: [], failed: false };
+
+const openOnGitHub = (url: string) => window.open(url, "_blank", "noopener");
+
+/**
+ * Installs the GitHub App in a new tab, so the menu stays open here and lists the repositories once the person
+ * comes back. The tab opens before the install address is known: a tab opened after a wait is blocked as a popup.
+ */
+async function installGitHubApp(client: ApiClient) {
+    const tab = window.open("", "_blank");
+    try {
+        const { url } = await client.call(appContracts.getGitHubInstallUrl, {});
+        if (tab) tab.location.href = url;
+        else window.location.assign(url);
+    } catch (error) {
+        tab?.close();
+        toast.error(presentFailure(error).summary);
+    }
+}
+
+/**
+ * The repositories of every active installation, loaded when the menu first opens so one search finds them. They
+ * load again when the person returns from GitHub, where they may have installed the App or given it access.
+ */
+function useGitHubRepositories(open: boolean, installations: GitHubInstallationViewModel[], projectId: string) {
+    const { client } = useApiContext();
+    const queryClient = useQueryClient();
+    const [loaded, setLoaded] = useState<Repositories & { for: GitHubInstallationViewModel[] }>();
+    const reload = useCallback(() => setLoaded(undefined), []);
+    const loading = open && installations.length > 0 && loaded?.for !== installations;
+    useEffect(() => {
+        if (!loading) return;
+        let live = true;
+        void Promise.all(
+            installations.map(async (installation) => ({
+                installation,
+                repositories:
+                    (await Actions.reported(
+                        client.call(appContracts.listProjectRepositories, {
+                            params: { projectId },
+                            query: { installationId: installation.id },
+                        }),
+                    ).catch(() => undefined)) ?? [],
+            })),
+        ).then((groups) => {
+            if (live)
+                setLoaded({
+                    for: installations,
+                    loading: false,
+                    groups,
+                    failed: groups.every(({ repositories }) => repositories.length === 0),
+                });
+        });
+        return () => {
+            live = false;
+        };
+    }, [client, loading, installations, projectId]);
+    useEffect(() => {
+        if (!open) return;
+        // The canvas reads its GitHub installations again too: one may have been added meanwhile.
+        const returned = () => {
+            void queryClient.invalidateQueries({ queryKey: projectsKey() });
+            reload();
+        };
+        window.addEventListener("focus", returned);
+        return () => window.removeEventListener("focus", returned);
+    }, [open, queryClient, reload]);
+    if (loading) return LOADING_REPOSITORIES;
+    return loaded ?? NO_REPOSITORIES;
+}
+
+/** Whether the menu is open, the page it shows and that page's search. */
+function useMenuPages() {
+    const [open, setOpen] = useState(false);
+    const [page, setPage] = useState<Page>("root");
+    const [search, setSearch] = useState("");
+    const go = (next: Page, keepSearch = "") => {
+        setPage(next);
+        setSearch(keepSearch);
+    };
+    return {
+        open,
+        page,
+        search,
+        setSearch,
+        go,
+        back: () => go("root"),
+        close: () => setOpen(false),
+        // Reset on open rather than on close, so the closing animation finishes on the page it started from.
+        show: () => {
+            go("root");
+            setOpen(true);
+        },
+    };
+}
+
+/**
+ * The one entry point for adding anything to an Environment: a command menu whose first page lists every source,
+ * and whose search also finds every database and the repositories the GitHub App reaches. A pick creates the App at
+ * once and opens it.
+ */
+export default function CreateProjectActions({
+    projectId,
+    environmentId,
+    environmentName,
+    githubInstallations = NO_INSTALLATIONS,
+    templates,
+    canConnectGitHub = false,
+}: {
+    projectId: string;
+    environmentId: string;
+    environmentName?: string;
+    githubInstallations?: GitHubInstallationViewModel[];
+    /** Every template, passed from the server as options so the template module never reaches the browser. */
+    templates: TemplateOption[];
+    /** Admins install the GitHub App; others ask one. */
+    canConnectGitHub?: boolean;
+}) {
+    const navigate = useNavigate();
+    const quickSource = useApiMutation(appContracts.createAppFromQuickSource, { problems: "caller" });
+    const fromTemplate = useApiMutation(appContracts.createAppsFromTemplate, { problems: "caller" });
+    const linkFileStack = useApiMutation(appContracts.linkFileStack, { problems: "caller" });
+    const { open, page, search, setSearch, go, back, close, show } = useMenuPages();
+    const [busy, setBusy] = useState<string>();
+    const installations = useMemo(
+        () => githubInstallations.filter(({ suspendedAt, removedAt }) => !suspendedAt && !removedAt),
+        [githubInstallations],
+    );
+    const repositories = useGitHubRepositories(open, installations, projectId);
+
+    const openApp = async (appId: string, tab?: string) => {
+        close();
+        await navigate({ href: appPath({ projectId, environmentId, appId, tab }), resetScroll: false });
+    };
+
+    const run = async (key: string, create: () => Promise<string | undefined>, tab?: string) => {
+        if (busy) return;
+        setBusy(key);
+        try {
+            const appId = await create();
+            if (appId) await openApp(appId, tab);
+        } finally {
+            setBusy(undefined);
+        }
+    };
+
+    const quickCreate: QuickCreate = (key, input, label, next) =>
+        run(
+            key,
+            async () => {
+                const created = await Toast.fromMutation(
+                    () =>
+                        quickSource.mutateAsync({
+                            params: { projectId },
+                            body: { environmentId, source: { ...input, deploy: next === "deploy" } as QuickSource },
+                        }),
+                    ({ message }) => message,
+                    `Adding ${label}…`,
+                );
+                return created?.appId;
+            },
+            next && NEXT_TAB[next],
+        );
+
+    const createFromTemplate = (template: TemplateOption, postgresMajor?: PostgresMajor) =>
+        void run(`template:${template.name}${postgresMajor ?? ""}`, async () => {
+            const created = await Toast.fromMutation(
+                () =>
+                    fromTemplate.mutateAsync({
+                        params: { projectId },
+                        body: { environmentId, templateName: template.name, postgresMajor },
+                    }),
+                ({ message }) => message,
+                `Adding ${template.name}…`,
+            );
+            return created?.appIds[0];
+        });
+    // PostgreSQL asks for its major version first.
+    const pickTemplate = (template: TemplateOption) =>
+        template.name === POSTGRES_TEMPLATE ? go("postgres") : createFromTemplate(template);
+    const postgresTemplate = templates.find(({ name }) => name === POSTGRES_TEMPLATE);
+    const pickPostgres = (major: PostgresMajor) => postgresTemplate && createFromTemplate(postgresTemplate, major);
+
+    const pickRepository: PickRepository = (installation, repository, next = "deploy") =>
+        void quickCreate(
+            `github:${repository.id}`,
+            { kind: "github", githubAppInstallationId: installation.id, githubRepositoryId: repository.id },
+            repository.name,
+            next,
+        );
+
+    const linkFile: PickRepository = (installation, repository) => {
+        if (busy) return;
+        setBusy(`file:${repository.id}`);
+        void Toast.fromMutation(
+            () =>
+                linkFileStack.mutateAsync({
+                    params: { projectId },
+                    body: {
+                        environmentId,
+                        githubAppInstallationId: installation.id,
+                        githubRepositoryId: repository.id,
+                        githubRepositoryOwner: repository.owner,
+                        githubRepositoryName: repository.name,
+                        gitBranch: repository.defaultBranch,
+                    },
+                }),
+            `Linked ${repository.name}/fastploy.yaml`,
+            "Reading fastploy.yaml…",
+        )
+            .then((linked) => {
+                if (!linked) return;
+                close();
+                return navigate({
+                    href: stackPath({ projectId, environmentId, stackId: linked.stackId, tab: "plan" }),
+                });
+            })
+            .finally(() => setBusy(undefined));
+    };
+
+    const importCompose = () => {
+        close();
+        const query = new URLSearchParams(window.location.search);
+        query.set("import", "compose");
+        window.history.pushState(null, "", `${environmentPath({ projectId, environmentId })}?${query}`);
+    };
+
+    const onRoot = page === "root";
+    const pageInfo = onRoot ? undefined : PAGE_TITLES[page];
+
+    return (
+        <>
+            <Button onClick={show}>
+                <Plus /> New
+            </Button>
+            <Dialog open={open} onOpenChange={(next) => (next ? show() : close())}>
+                <DialogContent
+                    size="md"
+                    className="top-[14vh] translate-y-0 overflow-hidden"
+                    onEscapeKeyDown={(event) => {
+                        if (onRoot) return;
+                        event.preventDefault();
+                        back();
+                    }}
+                >
+                    <DialogTitle className="sr-only">Add to {environmentName ?? "this Environment"}</DialogTitle>
+                    <DialogDescription className="sr-only">
+                        Search sources, databases and repositories. Apps open on the canvas as soon as they are added.
+                    </DialogDescription>
+                    <Command
+                        key={page}
+                        shouldFilter={page !== "image"}
+                        onKeyDown={pressVariablesFirst}
+                        className="rounded-none bg-transparent [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-3"
+                    >
+                        {pageInfo && (
+                            <div className="flex items-center gap-2 px-2 pt-2">
+                                <Button variant="ghost" size="sm" className="h-7 gap-2 px-2" onClick={back}>
+                                    <ArrowLeft className="size-4" />
+                                    {pageInfo.title}
+                                </Button>
+                            </div>
+                        )}
+                        <CommandInput
+                            value={search}
+                            onValueChange={setSearch}
+                            placeholder={pageInfo?.placeholder ?? "Search databases, repositories…"}
+                            className="h-12 text-copy-16"
+                            onKeyDown={(event) => {
+                                if (isBackKey(event.key, search, page)) {
+                                    event.preventDefault();
+                                    back();
+                                }
+                            }}
+                        />
+                        <CommandList className="max-h-[min(440px,60vh)] p-2">
+                            {showsEmptyMessage(page, repositories) && (
+                                <CommandEmpty>Nothing matches “{search}”.</CommandEmpty>
+                            )}
+                            <PageRows
+                                page={page}
+                                search={search}
+                                busy={busy}
+                                templates={templates}
+                                installations={installations}
+                                repositories={repositories}
+                                canConnectGitHub={canConnectGitHub}
+                                go={go}
+                                importCompose={importCompose}
+                                quickCreate={quickCreate}
+                                pickTemplate={pickTemplate}
+                                pickPostgres={pickPostgres}
+                                pickRepository={pickRepository}
+                                linkFile={linkFile}
+                                setSearch={setSearch}
+                            />
+                        </CommandList>
+                        <MenuKeys page={page} />
+                    </Command>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+/** Backspace in an empty search leaves a sub-page. */
+const isBackKey = (key: string, search: string, page: Page) => key === "Backspace" && !search && page !== "root";
+
+/** Pages whose rows cmdk filters say so when nothing matches; a repository page only once it has rows. */
+function showsEmptyMessage(page: Page, repositories: Repositories) {
+    if (page === "github" || page === "file") return repositories.groups.length > 0 && !repositories.failed;
+    return page !== "image";
+}
+
+type PageRowsProps = {
+    page: Page;
+    search: string;
+    busy?: string;
+    templates: TemplateOption[];
+    installations: GitHubInstallationViewModel[];
+    repositories: Repositories;
+    canConnectGitHub: boolean;
+    go: (page: Page, keepSearch?: string) => void;
+    importCompose: () => void;
+    quickCreate: QuickCreate;
+    pickTemplate: (template: TemplateOption) => void;
+    pickPostgres: (major: PostgresMajor) => void;
+    pickRepository: PickRepository;
+    linkFile: PickRepository;
+    setSearch: (search: string) => void;
+};
+
+function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: PageRowsProps) {
+    const repositoryPage = {
+        installations: props.installations,
+        repositories: props.repositories,
+        canConnectGitHub: props.canConnectGitHub,
+        search,
+        busy,
+        searchEverything: () => props.go("root", search),
+    };
+    switch (page) {
+        case "root":
+            return <RootPage search={search} busy={busy} quickCreate={quickCreate} {...props} />;
+        case "github":
+            return <GitHubPage {...repositoryPage} busyPrefix="github" onPick={props.pickRepository} quick />;
+        case "database":
+            return <TemplateRows templates={props.templates} busy={busy} pickTemplate={props.pickTemplate} />;
+        case "file":
+            return <GitHubPage {...repositoryPage} busyPrefix="file" onPick={props.linkFile} />;
+        case "image":
+            return (
+                <ContainerImagePage image={search.trim()} busy={busy} quickCreate={quickCreate} setSearch={setSearch} />
+            );
+        case "postgres":
+            return <PostgresVersions busy={busy} pickPostgres={props.pickPostgres} />;
+    }
+}
+
+/**
+ * The ways to add an App, one row each; databases open their own page, so the first page stays short. A search here
+ * still finds every database and repository, so "clickhouse" needs no idea where it lives.
+ */
+function RootPage({
+    search,
+    busy,
+    templates,
+    repositories,
+    go,
+    importCompose,
+    quickCreate,
+    pickTemplate,
+    pickRepository,
+}: Pick<
+    PageRowsProps,
+    | "search"
+    | "busy"
+    | "templates"
+    | "repositories"
+    | "go"
+    | "importCompose"
+    | "quickCreate"
+    | "pickTemplate"
+    | "pickRepository"
+>) {
+    const image = search.trim();
+    return (
+        <>
+            {looksLikeImageReference(image) && (
+                // Its keyword is the whole search, so it matches best and leads the list.
+                <CommandGroup>
+                    <MenuRow
+                        icon={Docker}
+                        label={`Add image ${image}`}
+                        value={`add-image:${image}`}
+                        keywords={[image]}
+                        onSelect={() => go("image", image)}
+                        next
+                    />
+                </CommandGroup>
+            )}
+            <CommandGroup>
+                <MenuRow
+                    icon={GitHub}
+                    label="GitHub Repository"
+                    keywords={["git", "code", "repo"]}
+                    onSelect={() => go("github")}
+                    next
+                />
+                <MenuRow
+                    icon={Database}
+                    label="Database"
+                    hint={`${templates
+                        .slice(0, 3)
+                        .map(({ name }) => name)
+                        .join(", ")}…`}
+                    keywords={["db", "sql", "storage"]}
+                    onSelect={() => go("database")}
+                    next
+                />
+                <MenuRow
+                    icon={Docker}
+                    label="Container Image"
+                    keywords={["docker", "image", "registry"]}
+                    onSelect={() => go("image")}
+                    next
+                />
+                <MenuRow
+                    icon={FileCode}
+                    label="fastploy.yaml"
+                    hint="Apps defined in your repo"
+                    keywords={["infrastructure as code", "iac", "config", "yaml", "file"]}
+                    onSelect={() => go("file")}
+                    next
+                />
+                <MenuRow
+                    icon={FileImport}
+                    label="Import Compose"
+                    hint="Each service becomes an App"
+                    keywords={["docker compose", "yaml", "stack"]}
+                    onSelect={importCompose}
+                />
+                <MenuRow
+                    icon={Terminal}
+                    label="Empty App"
+                    hint="Choose its source later"
+                    busy={busy === "empty"}
+                    onSelect={() => void quickCreate("empty", { kind: "empty" }, "App")}
+                />
+            </CommandGroup>
+            {image && (
+                <TemplateRows heading="Databases" templates={templates} busy={busy} pickTemplate={pickTemplate} />
+            )}
+            {image && (
+                <CommandGroup heading="Repositories">
+                    {repositories.groups.flatMap(({ installation, repositories: repos }) =>
+                        repos.map((repository) => (
+                            <RepositoryRow
+                                key={`${installation.id}:${repository.id}`}
+                                repository={repository}
+                                withOwner
+                                busy={busy === `github:${repository.id}`}
+                                onSelect={() => pickRepository(installation, repository)}
+                                onVariablesFirst={() => pickRepository(installation, repository, "variables")}
+                            />
+                        )),
+                    )}
+                </CommandGroup>
+            )}
+        </>
+    );
+}
+
+/** The databases' templates; on their own page the page title names them, so they need no heading there. */
+function TemplateRows({
+    heading,
+    templates,
+    busy,
+    pickTemplate,
+}: Pick<PageRowsProps, "templates" | "busy" | "pickTemplate"> & { heading?: string }) {
+    return (
+        <CommandGroup heading={heading}>
+            {templates.map((template) => (
+                <TemplateRow
+                    key={template.name}
+                    template={template}
+                    busy={busy === `template:${template.name}`}
+                    onSelect={() => pickTemplate(template)}
+                />
+            ))}
+        </CommandGroup>
+    );
+}
+
+function versionDetail(major: PostgresMajor, version: string, recommended: PostgresMajor) {
+    if (major === recommended) return `${version}, recommended`;
+    return major > recommended ? `${version}, newest; its first fixes are still to come` : version;
+}
+
+/**
+ * PostgreSQL's major versions, the default first. A database keeps its major and runs its newest release at every
+ * deploy; moving to the next major is an upgrade of its data.
+ */
+function PostgresVersions({ busy, pickPostgres }: Pick<PageRowsProps, "busy" | "pickPostgres">) {
+    const recommended = defaultPostgresMajor();
+    const versions = [...POSTGRES_VERSIONS].sort(
+        (a, b) => Number(b.major === recommended) - Number(a.major === recommended),
+    );
+    return (
+        <CommandGroup heading="Version">
+            {versions.map(({ major, version }) => (
+                <MenuRow
+                    key={major}
+                    icon={Database}
+                    label={`PostgreSQL ${major}`}
+                    detail={versionDetail(major, version, recommended)}
+                    keywords={[String(major), version, "postgres"]}
+                    busy={busy === `template:${POSTGRES_TEMPLATE}${major}`}
+                    onSelect={() => pickPostgres(major)}
+                />
+            ))}
+        </CommandGroup>
+    );
+}
+
+type RepositoryPageProps = {
+    installations: GitHubInstallationViewModel[];
+    repositories: Repositories;
+    canConnectGitHub: boolean;
+    search: string;
+    busy?: string;
+    busyPrefix: string;
+    onPick: PickRepository;
+    /** Rows offer "Deploy now" and "Add variables first"; a fastploy.yaml link has one action. */
+    quick?: boolean;
+    searchEverything: () => void;
+};
+
+/**
+ * The repositories the GitHub App reaches, for creating an App from one or following its fastploy.yaml. It never
+ * ends in a dead end: without the App it installs it, and a missing repository is one click from GitHub's access
+ * settings.
+ */
+function GitHubPage({ installations, repositories, busy, busyPrefix, onPick, quick, ...props }: RepositoryPageProps) {
+    if (installations.length === 0) return <ConnectGitHub canConnectGitHub={props.canConnectGitHub} />;
+    if (repositories.loading) return <LoadingRows />;
+    return (
+        <>
+            {repositories.failed && (
+                <p className="px-3 pt-6 pb-3 text-center text-copy-14 text-muted-foreground">
+                    No repositories shared with Fastploy yet.
+                </p>
+            )}
+            {repositories.groups.map(({ installation, repositories: repos }) => (
+                <CommandGroup key={installation.id} heading={installation.accountLogin}>
+                    {repos.map((repository) => (
+                        <RepositoryRow
+                            key={repository.id}
+                            value={`${installation.id}:${repository.fullName}`}
+                            repository={repository}
+                            busy={busy === `${busyPrefix}:${repository.id}`}
+                            onSelect={() => onPick(installation, repository)}
+                            onVariablesFirst={quick ? () => onPick(installation, repository, "variables") : undefined}
+                        />
+                    ))}
+                </CommandGroup>
+            ))}
+            <RepositoryAccessRows installations={installations} {...props} />
+        </>
+    );
+}
+
+function ConnectGitHub({ canConnectGitHub }: { canConnectGitHub: boolean }) {
+    const { client } = useApiContext();
+    if (!canConnectGitHub)
+        return (
+            <p className="px-3 py-6 text-center text-copy-14 text-muted-foreground">
+                GitHub isn't connected yet. Ask an admin to connect it.
+            </p>
+        );
+    return <MenuRow icon={Connect} label="Install the GitHub App" onSelect={() => void installGitHubApp(client)} />;
+}
+
+/** Always shown below the repositories, whatever the search: the way to a repository that is not listed. */
+function RepositoryAccessRows({
+    installations,
+    canConnectGitHub,
+    search,
+    searchEverything,
+}: Pick<RepositoryPageProps, "installations" | "canConnectGitHub" | "search" | "searchEverything">) {
+    const { client } = useApiContext();
+    return (
+        <CommandGroup forceMount heading="Missing a repository?">
+            {installations.map((installation) => (
+                <MenuRow
+                    key={installation.id}
+                    forceMount
+                    value={`access:${installation.id}`}
+                    icon={External}
+                    label={`Add repositories on ${installation.accountLogin}`}
+                    onSelect={() => openOnGitHub(installationSettingsUrl(installation))}
+                />
+            ))}
+            {canConnectGitHub && (
+                <MenuRow
+                    forceMount
+                    value="access:install"
+                    icon={Connect}
+                    label="Connect another GitHub account"
+                    onSelect={() => void installGitHubApp(client)}
+                />
+            )}
+            {search.trim() && (
+                <MenuRow
+                    forceMount
+                    value="search:everything"
+                    icon={Search}
+                    label={`Search everything for “${search.trim()}”`}
+                    onSelect={searchEverything}
+                />
+            )}
+        </CommandGroup>
+    );
+}
+
+/** The menu's keys; on a page of repositories or an image, Enter deploys now and ⌘Enter adds variables first. */
+function MenuKeys({ page }: { page: Page }) {
+    const quick = page === "github" || page === "image";
+    return (
+        <div className="flex items-center gap-4 border-t px-4 py-3 text-label-12 text-muted-foreground">
+            <span>
+                <Kbd>↑</Kbd>
+                <Kbd>↓</Kbd> to move
+            </span>
+            <span>
+                <Kbd>↵</Kbd> {quick ? "to deploy now" : "to choose"}
+            </span>
+            {quick && (
+                <span className="max-md:hidden">
+                    <Kbd>⌘↵</Kbd> to add variables first
+                </span>
+            )}
+            <span className="ml-auto">
+                <Kbd>esc</Kbd> {page === "root" ? "to close" : "to go back"}
+            </span>
+        </div>
+    );
+}
+
+function Kbd({ children }: { children: ReactNode }) {
+    return (
+        <kbd className="mr-1 inline-flex min-w-5 items-center justify-center rounded-chip border bg-surface-active px-1 font-sans text-label-12 text-foreground">
+            {children}
+        </kbd>
+    );
+}
+
+function MenuRow({
+    icon: Icon,
+    image,
+    label,
+    detail,
+    hint,
+    value,
+    keywords,
+    next,
+    mono,
+    monoHint,
+    busy,
+    forceMount,
+    actions,
+    onSelect,
+}: {
+    icon?: ComponentType<{ className?: string }>;
+    image?: string;
+    label: string;
+    detail?: string;
+    hint?: string;
+    value?: string;
+    keywords?: string[];
+    next?: boolean;
+    mono?: boolean;
+    /** The hint is code, such as a branch name. */
+    monoHint?: boolean;
+    busy?: boolean;
+    forceMount?: boolean;
+    /** Choices shown on the selected row, such as "Add variables first". */
+    actions?: ReactNode;
+    onSelect: () => void;
+}) {
+    return (
+        <CommandItem
+            value={value ?? label}
+            keywords={keywords}
+            forceMount={forceMount}
+            onSelect={onSelect}
+            className="group h-11 gap-3 rounded-lg px-3 text-label-14 data-[selected=true]:bg-surface-active"
+        >
+            <RowIcon icon={Icon} image={image} />
+            <RowText label={label} detail={detail} mono={mono} compact={Boolean(actions)} />
+            <span className="ml-auto flex shrink-0 items-center gap-2 text-label-12 text-muted-foreground">
+                {!busy && actions}
+                <RowTrailing
+                    busy={busy}
+                    hint={hint}
+                    hintClassName={cn(monoHint && "font-mono", actions && "max-md:hidden")}
+                    next={next}
+                />
+            </span>
+        </CommandItem>
+    );
+}
+
+/** The row's name and its detail; `compact` rows leave the detail out on a phone, for their choices. */
+function RowText({
+    label,
+    detail,
+    mono,
+    compact,
+}: {
+    label: string;
+    detail?: string;
+    mono?: boolean;
+    compact: boolean;
+}) {
+    return (
+        <>
+            <span className={cn("min-w-0 truncate text-foreground", mono && "font-mono text-label-13")}>{label}</span>
+            {detail && (
+                <span className={cn("min-w-0 truncate text-copy-13 text-muted-foreground", compact && "max-md:hidden")}>
+                    {detail}
+                </span>
+            )}
+        </>
+    );
+}
+
+function RowIcon({ icon: Icon, image }: { icon?: ComponentType<{ className?: string }>; image?: string }) {
+    if (image)
+        return (
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand-mark p-1">
+                <img src={image} alt="" width={20} height={20} className="size-5 object-contain" />
+            </span>
+        );
+    return Icon ? <Icon className="text-muted-foreground" /> : null;
+}
+
+function RowTrailing({
+    busy,
+    hint,
+    hintClassName,
+    next,
+}: {
+    busy?: boolean;
+    hint?: string;
+    hintClassName?: string;
+    next?: boolean;
+}) {
+    if (busy) return <Loader className="animate-spin" />;
+    return (
+        <>
+            {hint && <span className={hintClassName}>{hint}</span>}
+            {next && <ChevronRight />}
+        </>
+    );
+}
+
+const compactCount = new Intl.NumberFormat("en", { notation: "compact" });
+const wholePercent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 0 });
+
+/** "1.2K deploys · 98% succeed", from the counts the server sends once a template has enough deploys. */
+const statsHint = (stats: TemplateOption["stats"]) =>
+    stats && `${compactCount.format(stats.deploys)} deploys · ${wholePercent.format(stats.successRate)} succeed`;
+
+/** A database, found by its name and what it is for. */
+function TemplateRow({ template, busy, onSelect }: { template: TemplateOption; busy: boolean; onSelect: () => void }) {
+    return (
+        <MenuRow
+            image={resolveTemplateIconSource(template.iconName)}
+            icon={Stack}
+            label={template.name}
+            detail={template.description}
+            hint={statsHint(template.stats)}
+            keywords={[template.description, "database"]}
+            busy={busy}
+            onSelect={onSelect}
+        />
+    );
+}
+
+/** A repository by its name; `withOwner` adds its owner where no group heading or page already names it. */
+function RepositoryRow({
+    repository,
+    value,
+    busy,
+    withOwner,
+    onSelect,
+    onVariablesFirst,
+}: {
+    repository: GitHubRepositoryViewModel;
+    value?: string;
+    busy: boolean;
+    withOwner?: boolean;
+    onSelect: () => void;
+    onVariablesFirst?: () => void;
+}) {
+    return (
+        <MenuRow
+            value={value ?? repository.fullName}
+            keywords={[repository.fullName]}
+            icon={repository.private ? Lock : GitHub}
+            label={repository.name}
+            detail={withOwner ? repository.owner : undefined}
+            hint={repository.defaultBranch}
+            monoHint
+            busy={busy}
+            actions={onVariablesFirst && <QuickActions onVariablesFirst={onVariablesFirst} />}
+            onSelect={onSelect}
+        />
+    );
+}
+
+function LoadingRows() {
+    return (
+        <div className="space-y-1 p-1" role="status" aria-label="Loading repositories">
+            {["one", "two", "three", "four"].map((row) => (
+                <div key={row} className="flex h-11 items-center gap-3 px-2">
+                    <span className="size-4 animate-pulse rounded bg-surface-active" />
+                    <span className="h-3.5 w-48 animate-pulse rounded bg-surface-active" />
+                </div>
+            ))}
+        </div>
+    );
+}

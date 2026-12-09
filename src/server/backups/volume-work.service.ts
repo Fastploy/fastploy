@@ -1,0 +1,107 @@
+import dataAccess from "../adapters/db.client";
+import postgresUpgradeService, { type UpgradeImageWork } from "../apps/postgres-upgrade.service";
+import volumeService, { type VolumeWork } from "../runtime/volume.service";
+import volumeMoveService, { type CopyWork } from "../runtime/volume-move.service";
+import volumeRelocationService, { type ReturnWork } from "../runtime/volume-relocation.service";
+import volumeSnapshotService, { type SnapshotWork } from "../runtime/volume-snapshot.service";
+import backupPolicyService from "./backup-policy.service";
+import volumeBackupService from "./volume-backup.service";
+import volumeRestoreService, { type RestoreImageWork } from "./volume-restore.service";
+import volumeVerificationService, { type TestRestoreImageWork } from "./volume-verification.service";
+
+type Outcome = { state: string; error: string | null; data?: unknown };
+
+class VolumeWorkService {
+    async workFor(
+        serverId: string,
+    ): Promise<
+        (
+            | VolumeWork
+            | RestoreImageWork
+            | TestRestoreImageWork
+            | UpgradeImageWork
+            | SnapshotWork
+            | CopyWork
+            | ReturnWork
+        )[]
+    > {
+        const [volumes, restores, testRestores, upgrades, snapshots, copies, returned] = await Promise.all([
+            volumeService.workFor(serverId),
+            volumeRestoreService.workFor(serverId),
+            volumeVerificationService.workFor(serverId),
+            postgresUpgradeService.workFor(serverId),
+            volumeSnapshotService.workFor(serverId),
+            volumeMoveService.workFor(serverId),
+            volumeRelocationService.workFor(serverId),
+        ]);
+        // Deletions and quarantines come last, after every image a Server makes or snapshots.
+        const removing = (work: VolumeWork) => work.kind === "volume.delete" || work.kind === "volume.quarantine";
+        return [
+            ...volumes.filter((work) => !removing(work)),
+            ...restores,
+            ...testRestores,
+            ...upgrades,
+            ...snapshots,
+            ...copies,
+            ...returned,
+            ...volumes.filter(removing),
+        ];
+    }
+
+    async recordResult(serverId: string, work: { kind: string; payload: unknown }, outcome: Outcome) {
+        if (work.kind === "volumes.copy") return volumeMoveService.recordCopy(serverId, work, outcome);
+        if (work.kind === "volume.return")
+            return volumeRelocationService.recordReturn(serverId, (work.payload as { volume: string }).volume, outcome);
+        if (work.kind === "volume.snapshot" || work.kind === "volume.snapshotDelete")
+            return this.recordSnapshot(serverId, work, outcome);
+        const { volume: handle } = work.payload as { volume: string };
+        if (work.kind === "volume.create" && (await volumeVerificationService.isImage(handle)))
+            return volumeVerificationService.recordImage(handle, outcome);
+        if (work.kind === "volume.clone" && (await postgresUpgradeService.isClone(handle)))
+            return postgresUpgradeService.recordClone(handle, outcome);
+        if (work.kind === "volume.clone" || (work.kind === "volume.create" && (await this.isReplacement(handle))))
+            return volumeRestoreService.recordImage(handle, work.kind, outcome);
+        if (work.kind === "volume.delete" && outcome.state === "SUCCEEDED")
+            await volumeRelocationService.recordDeleted(serverId, handle);
+        await volumeService.recordResult(serverId, work, outcome);
+        if (work.kind === "volume.create" && outcome.state === "SUCCEEDED")
+            await this.backUpByDefault(serverId, handle);
+    }
+
+    /**
+     * Whichever way it was created. One whose schedule a person deleted keeps what it has; the daily check retries a
+     * failure.
+     */
+    private async backUpByDefault(serverId: string, handle: string) {
+        const volume = await dataAccess.client.appVolume.findFirst({
+            where: { handle, serverId },
+            select: { id: true, app: { select: { project: { select: { organizationId: true } } } } },
+        });
+        if (!volume) return;
+        await backupPolicyService
+            .backUpVolumeByDefault(volume.app.project.organizationId, volume.id)
+            .catch((error: unknown) => console.warn("[Backups] No default Volume Backups yet.", volume.id, error));
+    }
+
+    private async recordSnapshot(serverId: string, work: { kind: string; payload: unknown }, outcome: Outcome) {
+        const waiting = await volumeSnapshotService.recordResult(serverId, work, {
+            ...outcome,
+            data: outcome.data ?? null,
+        });
+        if (!waiting) return;
+        if (waiting.backupRunId) await volumeBackupService.snapshotTaken(waiting.backupRunId);
+        for (const restoreId of waiting.restoreIds) await volumeRestoreService.reconcile(restoreId);
+        for (const upgradeId of waiting.upgradeIds) await postgresUpgradeService.reconcile(upgradeId);
+    }
+
+    private async isReplacement(handle: string) {
+        const restore = await dataAccess.client.restoreRun.findUnique({
+            where: { replacementHandle: handle },
+            select: { id: true },
+        });
+        return restore !== null;
+    }
+}
+
+const volumeWorkService = new VolumeWorkService();
+export default volumeWorkService;

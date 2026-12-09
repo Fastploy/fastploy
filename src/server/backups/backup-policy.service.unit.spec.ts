@@ -1,0 +1,541 @@
+const mocks = vi.hoisted(() => ({
+    countPolicies: vi.fn(),
+    appFind: vi.fn(),
+    ensureManaged: vi.fn(),
+    defaultApp: vi.fn(),
+    missingApps: vi.fn(),
+    available: vi.fn(),
+    assertKindSupported: vi.fn(),
+    assertMayHoldStorageKey: vi.fn(),
+    configurePostgres: vi.fn(),
+    createPolicy: vi.fn(),
+    deletePolicyResources: vi.fn(),
+    disablePolicy: vi.fn(),
+    updatePolicy: vi.fn(),
+    updateManyPolicies: vi.fn(),
+    databaseSource: vi.fn(),
+    encrypt: vi.fn(),
+    findExisting: vi.fn(),
+    findPolicy: vi.fn(),
+    findPolicies: vi.fn(),
+    volumeFind: vi.fn(),
+    volumeFindMany: vi.fn(),
+    reconcile: vi.fn(),
+    storageFind: vi.fn(),
+    transaction: vi.fn(),
+    withMutableApp: vi.fn(),
+}));
+
+const transactionClient = {
+    app: { findFirst: mocks.appFind },
+    objectStorageConnection: { findFirst: mocks.storageFind },
+    backupPolicy: { create: mocks.createPolicy, findFirst: mocks.findExisting, update: mocks.updatePolicy },
+};
+
+vi.mock("../adapters/db.client", () => ({
+    default: {
+        client: {
+            $transaction: mocks.transaction,
+            app: { findFirst: mocks.defaultApp, findMany: mocks.missingApps },
+            appVolume: { findFirst: mocks.volumeFind, findMany: mocks.volumeFindMany },
+            backupPolicy: {
+                findFirst: mocks.findPolicy,
+                findMany: mocks.findPolicies,
+                update: mocks.disablePolicy,
+                updateMany: mocks.updateManyPolicies,
+                count: mocks.countPolicies,
+            },
+        },
+    },
+}));
+vi.mock("../connections/fastploy-backups.service", () => ({
+    default: { ensure: mocks.ensureManaged, available: mocks.available },
+}));
+vi.mock("./backup-policy.utils", () => ({
+    DEFAULT_DATABASE_BACKUP: { schedule: "0 3 * * *", retentionCount: 7 },
+    DEFAULT_VOLUME_BACKUP: { schedule: "30 3 * * *", retentionDays: 7, testRestoreSchedule: "30 4 * * 0" },
+    default: {
+        assertKindSupported: mocks.assertKindSupported,
+        assertMayHoldStorageKey: mocks.assertMayHoldStorageKey,
+        databaseSource: mocks.databaseSource,
+    },
+}));
+vi.mock("../utils/crypto.utils", async (importOriginal) => {
+    const { CryptoUtils } = await importOriginal<typeof import("../utils/crypto.utils")>();
+    return { CryptoUtils: { ...CryptoUtils, encrypt: mocks.encrypt } };
+});
+vi.mock("../utils/env-var.utils", () => ({
+    EnvVarUtils: { decrypt: (stored: string | null) => (stored ? JSON.parse(stored) : {}) },
+}));
+vi.mock("../deployments/app-deployment.service", () => ({ default: { withMutableApp: mocks.withMutableApp } }));
+vi.mock("./postgres-wal-stream.service", () => ({
+    default: { reconcile: mocks.configurePostgres, remove: mocks.deletePolicyResources },
+}));
+vi.mock("../signals/backup-schedules.signal", () => ({ backupSchedulesSignal: { publish: mocks.reconcile } }));
+
+import type { BackupPolicyEditModel } from "@/shared/model/backup-policy-edit.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import backupPolicyService from "./backup-policy.service";
+
+const logicalPolicyInput: BackupPolicyEditModel = {
+    appId: "app-1",
+    storageConnectionId: "11111111-1111-4111-8111-111111111111",
+    name: "Database",
+    kind: "DATABASE_LOGICAL",
+    schedule: "0 2 * * *",
+    enabled: true,
+    retentionMode: "COUNT",
+    retentionCount: 14,
+};
+
+describe("BackupPolicyService", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.withMutableApp.mockImplementation((_appId, operation) => operation());
+        mocks.transaction.mockImplementation((callback) => callback(transactionClient));
+        mocks.appFind.mockResolvedValue({
+            id: "app-1",
+            appType: "POSTGRES",
+            containerImageSource: "postgres:18",
+            encryptedVariables: JSON.stringify({ POSTGRES_PASSWORD: "known-password" }),
+            appPorts: [{ port: 5432, protocol: "TCP" }],
+            environmentId: "environment-1",
+            environment: { computeId: "compute-1" },
+            appVolumes: [{ id: "volume-1" }],
+        });
+        mocks.storageFind.mockResolvedValue({ id: "11111111-1111-4111-8111-111111111111" });
+        mocks.databaseSource.mockReturnValue({ engine: "POSTGRESQL", version: "18" });
+        mocks.encrypt.mockReturnValue("encrypted-recovery-key");
+        mocks.createPolicy.mockImplementation(({ data }) => Promise.resolve({ id: "policy-1", ...data }));
+        mocks.findPolicy.mockResolvedValue({
+            id: "policy-1",
+            appId: "app-1",
+            kind: "POSTGRES_PHYSICAL",
+            databaseEngine: "POSTGRESQL",
+            databaseVersion: "18",
+            app: {
+                id: "app-1",
+                appType: "POSTGRES",
+                containerImageSource: "postgres:18",
+                encryptedVariables: JSON.stringify({ POSTGRES_PASSWORD: "known-password" }),
+                appPorts: [{ port: 5432, protocol: "TCP" }],
+            },
+            deletedAt: null,
+        });
+        mocks.updateManyPolicies.mockResolvedValue({ count: 1 });
+        mocks.volumeFindMany.mockResolvedValue([]);
+        mocks.reconcile.mockResolvedValue(undefined);
+        mocks.updatePolicy.mockImplementation(({ data }) => Promise.resolve({ id: "policy-1", ...data }));
+    });
+
+    it("persists continuous PostgreSQL protection with GFS retention", async () => {
+        const input: BackupPolicyEditModel = {
+            appId: "app-1",
+            storageConnectionId: "11111111-1111-4111-8111-111111111111",
+            name: "Production PostgreSQL",
+            kind: "POSTGRES_PHYSICAL",
+            schedule: "0 2 * * *",
+            enabled: false,
+            verificationMode: "SCHEDULED",
+            verificationSchedule: "0 4 * * 0",
+            retentionMode: "GFS",
+            keepHourly: 24,
+            keepDaily: 14,
+            keepWeekly: 8,
+            keepMonthly: 12,
+            keepYearly: 3,
+        };
+
+        const saved = await backupPolicyService.save("organization-1", input);
+
+        expect(saved).toMatchObject({
+            kind: "POSTGRES_PHYSICAL",
+            retentionMode: "GFS",
+            keepDaily: 14,
+            verificationMode: "SCHEDULED",
+            verificationSchedule: "0 4 * * 0",
+        });
+        expect(mocks.assertKindSupported).toHaveBeenCalledWith("POSTGRES_PHYSICAL", "POSTGRESQL", "18");
+        expect(mocks.withMutableApp).toHaveBeenCalledWith("app-1", expect.any(Function));
+        expect(mocks.reconcile).toHaveBeenCalledWith({});
+    });
+
+    it("refuses a Storage Connection whose key the database's Environment may not hold, saving nothing", async () => {
+        const storage = { id: "11111111-1111-4111-8111-111111111111", name: "Offsite", managed: false };
+        mocks.storageFind.mockResolvedValue(storage);
+        mocks.assertMayHoldStorageKey.mockImplementationOnce(() => {
+            throw new ServiceException("The key of Offsite reaches its whole bucket.");
+        });
+
+        await expect(backupPolicyService.save("organization-1", logicalPolicyInput)).rejects.toThrow(
+            "The key of Offsite reaches its whole bucket.",
+        );
+
+        expect(mocks.assertMayHoldStorageKey).toHaveBeenCalledWith(
+            storage,
+            expect.objectContaining({ id: "app-1", environment: { computeId: "compute-1" } }),
+        );
+        expect(mocks.createPolicy).not.toHaveBeenCalled();
+        expect(mocks.reconcile).not.toHaveBeenCalled();
+    });
+
+    it("rejects moving an existing schedule to another Storage Connection", async () => {
+        mocks.findExisting.mockResolvedValue({
+            id: "policy-1",
+            appId: "app-1",
+            kind: "DATABASE_LOGICAL",
+            storageConnectionId: "old-storage",
+        });
+        await expect(
+            backupPolicyService.save("organization-1", {
+                id: "policy-1",
+                appId: "app-1",
+                storageConnectionId: "11111111-1111-4111-8111-111111111111",
+                name: "Database",
+                kind: "DATABASE_LOGICAL",
+                schedule: "0 2 * * *",
+                enabled: false,
+                retentionMode: "COUNT",
+                retentionCount: 14,
+            }),
+        ).rejects.toThrow(
+            "A Backup schedule's Storage Connection cannot change. Create a new schedule for the new destination.",
+        );
+        expect(mocks.updatePolicy).not.toHaveBeenCalled();
+    });
+
+    it("backs a new Production database up daily to Fastploy Backups, once, and PostgreSQL continuously too", async () => {
+        const save = vi.spyOn(backupPolicyService, "save").mockResolvedValue({} as never);
+        onTestFinished(() => save.mockRestore());
+        mocks.ensureManaged.mockResolvedValue({ id: "fastploy" });
+        const database = (appType: string, kinds: string[] = [], image = "postgres:18") => ({
+            name: "db",
+            appType,
+            containerImageSource: image,
+            _count: { backupPolicies: kinds.length },
+        });
+        const continuousCount = (kinds: string[]) =>
+            mocks.countPolicies.mockResolvedValueOnce(kinds.filter((kind) => kind === "POSTGRES_PHYSICAL").length);
+        const daily = {
+            appId: "app-1",
+            storageConnectionId: "fastploy",
+            schedule: "0 3 * * *",
+            enabled: true,
+            retentionMode: "COUNT",
+            retentionCount: 7,
+        };
+        mocks.defaultApp.mockResolvedValueOnce(database("POSTGRES"));
+        await backupPolicyService.backUpByDefault("organization-1", "app-1");
+        expect(mocks.defaultApp).toHaveBeenCalledWith(
+            expect.objectContaining({ where: expect.objectContaining({ environment: { type: "PRODUCTION" } }) }),
+        );
+        expect(save.mock.calls).toEqual([
+            ["organization-1", { ...daily, name: "db backups", kind: "DATABASE_LOGICAL" }],
+            ["organization-1", { ...daily, name: "db continuous backups", kind: "POSTGRES_PHYSICAL" }],
+        ]);
+        save.mockClear();
+        mocks.defaultApp.mockResolvedValueOnce(database("POSTGRES", ["DATABASE_LOGICAL"]));
+        continuousCount(["DATABASE_LOGICAL"]);
+        await backupPolicyService.backUpByDefault("organization-1", "app-1");
+        expect(mocks.countPolicies).toHaveBeenCalledWith({ where: { appId: "app-1", kind: "POSTGRES_PHYSICAL" } });
+        expect(save.mock.calls).toEqual([
+            ["organization-1", { ...daily, name: "db continuous backups", kind: "POSTGRES_PHYSICAL" }],
+        ]);
+        save.mockClear();
+        mocks.databaseSource.mockReturnValueOnce({ engine: "MYSQL", version: "8.4" });
+        mocks.defaultApp.mockResolvedValueOnce(database("MYSQL", [], "mysql:8.4"));
+        await backupPolicyService.backUpByDefault("organization-1", "app-1");
+        expect(save.mock.calls).toEqual([
+            ["organization-1", { ...daily, name: "db backups", kind: "DATABASE_LOGICAL" }],
+        ]);
+        save.mockClear();
+        continuousCount(["POSTGRES_PHYSICAL"]);
+        for (const app of [
+            null,
+            database("APP"),
+            database("REDIS"),
+            database("POSTGRES", ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL"]),
+        ]) {
+            mocks.defaultApp.mockResolvedValueOnce(app);
+            await backupPolicyService.backUpByDefault("organization-1", "app-1");
+        }
+        mocks.defaultApp.mockResolvedValueOnce(database("POSTGRES"));
+        mocks.ensureManaged.mockResolvedValueOnce(undefined);
+        await backupPolicyService.backUpByDefault("organization-1", "app-1");
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it("backs up Production databases that never had a schedule, outside a fastploy.yaml, one by one", async () => {
+        const byDefault = vi.spyOn(backupPolicyService, "backUpByDefault");
+        onTestFinished(() => byDefault.mockRestore());
+        byDefault.mockRejectedValueOnce(new Error("latest is not a version")).mockResolvedValue(undefined);
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        onTestFinished(() => warn.mockRestore());
+        mocks.available.mockReturnValueOnce(false);
+        await backupPolicyService.backUpMissingDefaults();
+        expect(mocks.missingApps).not.toHaveBeenCalled();
+
+        mocks.available.mockReturnValue(true);
+        mocks.missingApps.mockResolvedValue([
+            { id: "old-db", name: "old", project: { organizationId: "org-1" } },
+            { id: "other-db", name: "other", project: { organizationId: "org-2" } },
+        ]);
+        await backupPolicyService.backUpMissingDefaults();
+        expect(mocks.missingApps).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    environment: { type: "PRODUCTION" },
+                    OR: [
+                        { backupPolicies: { none: { kind: { not: "VOLUME" } } } },
+                        { appType: "POSTGRES", backupPolicies: { none: { kind: "POSTGRES_PHYSICAL" } } },
+                    ],
+                    stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
+                }),
+            }),
+        );
+        expect(byDefault).toHaveBeenCalledWith("org-1", "old-db");
+        const volumeDefault = vi.spyOn(backupPolicyService, "backUpVolumeByDefault").mockResolvedValue(undefined);
+        onTestFinished(() => volumeDefault.mockRestore());
+        mocks.volumeFindMany.mockResolvedValueOnce([
+            { id: "volume-1", app: { name: "web", project: { organizationId: "org-3" } } },
+        ]);
+        await backupPolicyService.backUpMissingDefaults();
+        expect(mocks.volumeFindMany).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({ sharedVolumeId: null, backupPolicies: { none: {} } }),
+            }),
+        );
+        expect(volumeDefault).toHaveBeenCalledWith("org-3", "volume-1");
+        expect(byDefault).toHaveBeenCalledWith("org-2", "other-db");
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining("old (old-db)"), expect.any(Error));
+    });
+
+    it("backs every new Volume up daily to Fastploy Backups, kept 7 days, once, and never an attached one", async () => {
+        const save = vi.spyOn(backupPolicyService, "save").mockResolvedValue({} as never);
+        onTestFinished(() => save.mockRestore());
+        mocks.ensureManaged.mockResolvedValue({ id: "fastploy" });
+        mocks.volumeFind.mockResolvedValueOnce({
+            appId: "app-1",
+            containerMountPath: "/data",
+            app: { name: "web" },
+            _count: { backupPolicies: 0 },
+        });
+        await backupPolicyService.backUpVolumeByDefault("organization-1", "volume-1");
+        expect(mocks.volumeFind).toHaveBeenCalledWith(
+            expect.objectContaining({ where: expect.objectContaining({ id: "volume-1", sharedVolumeId: null }) }),
+        );
+        expect(save).toHaveBeenCalledWith("organization-1", {
+            appId: "app-1",
+            volumeId: "volume-1",
+            storageConnectionId: "fastploy",
+            name: "web /data backups",
+            kind: "VOLUME",
+            schedule: "30 3 * * *",
+            enabled: true,
+            retentionMode: "TIME",
+            retentionDays: 7,
+        });
+        save.mockClear();
+        mocks.volumeFind.mockResolvedValueOnce(null);
+        await backupPolicyService.backUpVolumeByDefault("organization-1", "attached");
+        mocks.volumeFind.mockResolvedValueOnce({
+            appId: "app-1",
+            containerMountPath: "/data",
+            app: { name: "web" },
+            _count: { backupPolicies: 1 },
+        });
+        await backupPolicyService.backUpVolumeByDefault("organization-1", "volume-1");
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it("lets a Volume schedule back up to Fastploy Backups, any retention", async () => {
+        mocks.storageFind.mockResolvedValueOnce({ id: "fastploy", managed: true });
+        mocks.appFind.mockResolvedValueOnce({
+            id: "app-1",
+            environmentId: "env-1",
+            environment: { computeId: "compute-1" },
+            appVolumes: [{ id: "volume-1" }],
+        });
+        mocks.createPolicy.mockResolvedValueOnce({ id: "policy-1", kind: "VOLUME", enabled: false });
+        await backupPolicyService.save("organization-1", {
+            appId: "app-1",
+            volumeId: "volume-1",
+            storageConnectionId: "11111111-1111-4111-8111-111111111111",
+            name: "Volume",
+            kind: "VOLUME",
+            schedule: "0 2 * * *",
+            enabled: false,
+            retentionMode: "TIME",
+            retentionDays: 7,
+        });
+        expect(mocks.createPolicy).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                kind: "VOLUME",
+                volumeId: "volume-1",
+                retentionMode: "TIME",
+                retentionDays: 7,
+                verificationMode: "SCHEDULED",
+                verificationSchedule: "30 4 * * 0",
+            }),
+        });
+        expect(mocks.configurePostgres).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [{ verificationMode: "MANUAL" }, { verificationMode: "MANUAL", verificationSchedule: null }],
+        [{ verificationMode: "AFTER_BACKUP" }, { verificationMode: "AFTER_BACKUP", verificationSchedule: null }],
+        [
+            { verificationMode: "SCHEDULED", verificationSchedule: "0 6 * * 1" },
+            { verificationMode: "SCHEDULED", verificationSchedule: "0 6 * * 1" },
+        ],
+    ] as const)("tests a Volume schedule's Backups as it chose: %j", async (chosen, stored) => {
+        mocks.storageFind.mockResolvedValueOnce({ id: "own", managed: false });
+        mocks.appFind.mockResolvedValueOnce({
+            id: "app-1",
+            environmentId: "env-1",
+            environment: { computeId: "compute-1" },
+            appVolumes: [{ id: "volume-1" }],
+        });
+        mocks.createPolicy.mockResolvedValueOnce({ id: "policy-1", kind: "VOLUME", enabled: false });
+        await backupPolicyService.save("organization-1", {
+            appId: "app-1",
+            volumeId: "volume-1",
+            storageConnectionId: "11111111-1111-4111-8111-111111111111",
+            name: "Volume",
+            kind: "VOLUME",
+            schedule: "0 2 * * *",
+            enabled: false,
+            retentionMode: "TIME",
+            retentionDays: 7,
+            ...chosen,
+        });
+        expect(mocks.createPolicy).toHaveBeenCalledWith({ data: expect.objectContaining(stored) });
+    });
+
+    it("streams Continuous PostgreSQL to Fastploy Backups, which counts its WAL, as soon as it is saved on", async () => {
+        mocks.storageFind.mockResolvedValueOnce({ id: "fastploy", managed: true });
+        await backupPolicyService.save("organization-1", {
+            appId: "app-1",
+            storageConnectionId: "11111111-1111-4111-8111-111111111111",
+            name: "Continuous",
+            kind: "POSTGRES_PHYSICAL",
+            schedule: "0 2 * * *",
+            enabled: true,
+            retentionMode: "COUNT",
+            retentionCount: 7,
+        });
+        expect(mocks.configurePostgres).toHaveBeenCalledWith("policy-1");
+    });
+
+    it("fences policy enablement and its PostgreSQL protection side effect on the target App", async () => {
+        await backupPolicyService.setEnabled("organization-1", "policy-1", true);
+
+        expect(mocks.withMutableApp).toHaveBeenCalledWith("app-1", expect.any(Function));
+        expect(mocks.updateManyPolicies).toHaveBeenCalledWith({
+            where: { id: "policy-1", organizationId: "organization-1", appId: "app-1", deletedAt: null },
+            data: { enabled: true },
+        });
+        expect(mocks.configurePostgres).toHaveBeenCalledWith("policy-1");
+    });
+
+    it("logs when the WAL stream cannot be put back after a failed removal", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        onTestFinished(() => error.mockRestore());
+        mocks.deletePolicyResources.mockRejectedValueOnce(new Error("Compute is offline."));
+        mocks.configurePostgres.mockRejectedValueOnce(new Error("still offline"));
+
+        await expect(backupPolicyService.setEnabled("organization-1", "policy-1", false)).rejects.toThrow(
+            "Compute is offline.",
+        );
+
+        expect(mocks.deletePolicyResources).toHaveBeenCalledWith("policy-1", { dropSlot: true });
+        expect(error).toHaveBeenCalledWith("[BackupPolicy] The WAL stream was not put back.", {
+            id: "policy-1",
+            restoreError: new Error("still offline"),
+        });
+    });
+
+    it("fences policy deletion and the WAL stream's removal on the target App", async () => {
+        await backupPolicyService.delete("organization-1", "policy-1");
+
+        expect(mocks.withMutableApp).toHaveBeenCalledWith("app-1", expect.any(Function));
+        expect(mocks.deletePolicyResources).toHaveBeenCalledWith("policy-1", { dropSlot: true });
+        expect(mocks.updateManyPolicies).toHaveBeenCalledWith({
+            where: { id: "policy-1", organizationId: "organization-1", appId: "app-1", deletedAt: null },
+            data: { deletedAt: expect.any(Date), enabled: false },
+        });
+    });
+
+    it("deletes a database schedule without Compute cleanup, even while its App is stopped", async () => {
+        mocks.findPolicy.mockResolvedValue({ appId: "app-1", kind: "DATABASE_LOGICAL" });
+
+        await backupPolicyService.delete("organization-1", "policy-1");
+
+        expect(mocks.deletePolicyResources).not.toHaveBeenCalled();
+        expect(mocks.updateManyPolicies).toHaveBeenCalledWith(
+            expect.objectContaining({ data: { deletedAt: expect.any(Date), enabled: false } }),
+        );
+    });
+
+    it("does not mutate policy or protection when an active Restore rejects admission", async () => {
+        mocks.withMutableApp.mockRejectedValueOnce(new Error("active Restore"));
+
+        await expect(
+            backupPolicyService.save("organization-1", {
+                appId: "app-1",
+                storageConnectionId: "11111111-1111-4111-8111-111111111111",
+                name: "Physical",
+                kind: "POSTGRES_PHYSICAL",
+                schedule: "0 2 * * *",
+                enabled: true,
+                retentionMode: "GFS",
+                keepHourly: 24,
+                keepDaily: 14,
+                keepWeekly: 8,
+                keepMonthly: 12,
+                keepYearly: 3,
+            }),
+        ).rejects.toThrow("active Restore");
+        expect(mocks.transaction).not.toHaveBeenCalled();
+        expect(mocks.configurePostgres).not.toHaveBeenCalled();
+        expect(mocks.reconcile).not.toHaveBeenCalled();
+    });
+
+    it("rejects a recognized database without usable connection settings before policy persistence", async () => {
+        mocks.appFind.mockResolvedValue({
+            id: "app-1",
+            appType: "POSTGRES",
+            containerImageSource: "postgres:18",
+            encryptedVariables: JSON.stringify({ POSTGRES_PASSWORD_FILE: "/run/secrets/database" }),
+            appPorts: [{ port: 5432, protocol: "TCP" }],
+            appVolumes: [],
+        });
+        mocks.createPolicy.mockClear();
+        await expect(backupPolicyService.save("organization-1", logicalPolicyInput)).rejects.toThrow(
+            "POSTGRES_PASSWORD_FILE",
+        );
+        expect(mocks.createPolicy).not.toHaveBeenCalled();
+    });
+
+    it("does not enable a policy after its database credentials become unknown", async () => {
+        mocks.findPolicy.mockResolvedValue({
+            id: "policy-1",
+            appId: "app-1",
+            kind: "DATABASE_LOGICAL",
+            databaseEngine: "POSTGRESQL",
+            databaseVersion: "18",
+            app: {
+                id: "app-1",
+                appType: "POSTGRES",
+                containerImageSource: "postgres:18",
+                encryptedVariables: null,
+                appPorts: [{ port: 5432, protocol: "TCP" }],
+            },
+        });
+        mocks.updateManyPolicies.mockClear();
+        await expect(backupPolicyService.setEnabled("organization-1", "policy-1", true)).rejects.toThrow(
+            "POSTGRES_PASSWORD",
+        );
+        expect(mocks.updateManyPolicies).not.toHaveBeenCalled();
+    });
+});

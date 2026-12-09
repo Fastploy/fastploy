@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Fastploy control-plane, Compute, deployment, backup, and dependency architecture map.">
+  <title>Fastploy platform map</title>
+  <style>
+    @font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+    @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+    :root {
+      color-scheme: dark;
+      --surface-canvas: 217.038616 13.506619% 4.962363%;
+      --surface-raised: 217.038423 10.801674% 7.814577%;
+      --surface-floating: 217.039755 10.753382% 9.355042%;
+      --surface-input: 217.038789 9.932485% 10.252067%;
+      --surface-hover: 217.037988 9.231360% 11.159369%;
+      --surface-active: 217.038844 9.215745% 13.046868%;
+      --text-primary: 214.017053 12.999276% 94.914934%;
+      --text-secondary: 215.787016 4.967359% 60.201276%;
+      --text-disabled: 0 0% 33.3%;
+      --stroke-subtle: 217.037353 8.085418% 15.214988%;
+      --stroke-strong: 217.037947 8.121222% 17.377514%;
+      --brand-tone: 13.86792453 90.59829060% 54.11764706%;
+      --brand-fill-tone: 13.86792453 78.76080567% 46%;
+      --brand-strong-tone: 13.86792453 78.76080567% 42.44286013%;
+      --success: 158 64% 52%;
+      --warning: 45 93% 58%;
+      --danger: 5 89% 69%;
+      --info: 213 94% 68%;
+      --sidebar-background: 218.49203 17.443688% 3.382951%;
+      --background: var(--surface-canvas);
+      --card: var(--surface-raised);
+      --foreground: var(--text-primary);
+      --border: var(--stroke-subtle);
+      --paper: hsl(var(--background));
+      --panel: hsl(var(--card));
+      --ink: hsl(var(--foreground));
+      --muted: hsl(var(--text-secondary));
+      --line: hsl(var(--border));
+      --dark: hsl(var(--sidebar-background));
+      --brand: hsl(var(--brand-tone));
+      --brand-fill: hsl(var(--brand-fill-tone));
+      --brand-strong: hsl(var(--brand-strong-tone));
+      --blue: hsl(var(--info));
+      --orange: hsl(var(--warning));
+      --green: hsl(var(--success));
+      --red: hsl(var(--danger));
+      --shadow: 0 14px 40px hsl(0 0% 0% / .32);
+      --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: Geist, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--paper); color: var(--ink); line-height: 1.55; font-feature-settings: "ss01", "cv11"; -webkit-font-smoothing: antialiased; }
+    h1, h2, h3 { text-wrap: balance; }
+    .progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 6; background: var(--brand); transform-origin: 0 50%; transform: scaleX(var(--progress, 0)); pointer-events: none; }
+    a { color: hsl(var(--info)); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: var(--ink); }
+    a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    code { font-family: var(--mono); font-size: .9em; }
+    header { background: radial-gradient(120% 90% at 0% 0%, hsl(var(--brand-tone) / .08), transparent 55%), var(--dark); color: var(--ink); padding: 54px max(24px, calc((100vw - 1380px)/2)) 42px; position: relative; border-bottom: 1px solid var(--line); }
+    .eyebrow { font-size: .75rem; color: var(--muted); font-weight: 550; }
+    .hero { max-width: 1380px; margin: auto; }
+    .hero h1 { font-size: clamp(2.25rem, 4.8vw, 3.8rem); letter-spacing: -.035em; line-height: 1.08; margin: 18px 0; max-width: 900px; }
+    details p { color: var(--muted); margin: 0 0 14px; }
+    .hero p { font-size: 1.05rem; color: var(--muted); max-width: 900px; margin: 0; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 25px; }
+    .chip { border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-size: .8rem; color: var(--muted); background: hsl(var(--surface-raised)); }
+    .chip b { color: var(--ink); font-weight: 600; }
+    .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 40px 0 0; border-top: 1px solid var(--line); }
+    .facts div { padding: 16px 20px 0 0; }
+    .facts div + div { padding-left: 20px; border-left: 1px solid var(--line); }
+    .facts dt { font-size: .78rem; color: var(--muted); }
+    .facts dd { margin: 4px 0 0; color: var(--ink); font-size: .95rem; font-weight: 500; }
+    @media (max-width: 850px) { .facts { grid-template-columns: 1fr 1fr; } .facts div:nth-child(3) { padding-left: 0; border-left: 0; } .facts div:nth-child(n+3) { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 16px; } }
+    .page { max-width: 1380px; margin: auto; padding: 20px 24px 76px; }
+    .jump { position: sticky; top: 0; z-index: 4; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin: 0 -24px; padding: 0 24px; background: hsl(var(--surface-canvas) / .8); backdrop-filter: saturate(1.4) blur(16px); -webkit-backdrop-filter: saturate(1.4) blur(16px); border-bottom: 1px solid var(--line); mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+    .jump::-webkit-scrollbar { display: none; }
+    .jump a { position: relative; flex: 0 0 auto; padding: 15px 11px 14px; font-size: .84rem; text-decoration: none; color: var(--muted); transition: color 180ms ease; }
+    .jump a::after { content: ""; position: absolute; left: 11px; right: 11px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--brand); transform: scaleX(0); transition: transform 240ms cubic-bezier(.2, .7, .2, 1); }
+    .jump a:hover { color: var(--ink); }
+    .jump a[aria-current="true"] { color: var(--ink); font-weight: 500; }
+    .jump a[aria-current="true"]::after { transform: scaleX(1); }
+    section { scroll-margin-top: 64px; margin-top: 56px; }
+    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin: 0 0 16px; }
+    .section-head h2 { font-size: 1.5rem; letter-spacing: -.025em; margin: 0; }
+    .section-head p { margin: 0; color: var(--muted); max-width: 670px; font-size: .9rem; }
+    .grid { display: grid; gap: 14px; }
+    .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    /* A diagram beside text: the diagram gets the room, the text column keeps its natural height. */
+    .grid.two:has(> .diagram-card) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 19px; box-shadow: var(--shadow); }
+    .card h3 { font-size: 1rem; margin: 0 0 7px; letter-spacing: -.01em; }
+    .card p { margin: 0; color: var(--muted); font-size: .9rem; }
+    .card p + p { margin-top: 9px; }
+    .intro-grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 14px; }
+    .intro-callout { background: hsl(var(--surface-active)); border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 11px; padding: 20px; color: var(--ink); }
+    .intro-callout h2 { font-size: 1rem; margin: 0 0 9px; }
+    .intro-callout ul { padding-left: 20px; margin: 0; color: var(--muted); }
+    .intro-callout li + li { margin-top: 6px; }
+    .intro-callout b { color: var(--ink); }
+    .legend { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 15px; }
+    .legend span { font-size: .76rem; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+    .legend .management { border-color: hsl(var(--info) / .5); color: hsl(var(--info)); }
+    .legend .traffic { border-color: hsl(var(--success) / .5); color: hsl(var(--success)); }
+    .legend .data { border-color: hsl(var(--warning) / .5); color: hsl(var(--warning)); }
+    .diagram-card { padding: 12px 14px; overflow: hidden; }
+    .diagram-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 4px 6px 12px; }
+    .diagram-title h3 { margin: 0; flex: 1 1 auto; min-width: 0; }
+    .diagram-title small { order: 3; flex-basis: 100%; color: var(--muted); font-size: .84rem; }
+    .diagram-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+    .diagram-expand { width: 36px; height: 36px; border: 1px solid hsl(var(--brand-tone) / .42); border-radius: 7px; background: var(--brand-fill); color: #fff; display: inline-grid; place-items: center; flex: 0 0 auto; cursor: pointer; transition: background 160ms ease, border-color 160ms ease, transform 160ms ease; }
+    .diagram-expand:hover { background: var(--brand-strong); border-color: var(--brand); transform: translateY(-1px); }
+    .diagram-expand svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    .mermaid { margin: 0; padding: 18px; overflow: auto; min-height: 130px; background: hsl(var(--surface-canvas)); border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+    .mermaid svg { max-width: 100%; height: auto; }
+    .diagram-zoom-controls { display: none; align-items: center; gap: 5px; margin: 0; min-inline-size: 0; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: hsl(var(--surface-canvas)); }
+    .diagram-zoom-controls:not([hidden]) { display: flex; }
+    .diagram-help { color: var(--muted); font-size: .76rem; white-space: nowrap; padding: 0 5px; }
+    .zoom-control, .zoom-fit { height: 30px; min-width: 30px; display: inline-grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: hsl(var(--surface-active)); color: var(--ink); font: inherit; cursor: pointer; }
+    .zoom-control:hover, .zoom-fit:hover { border-color: hsl(var(--brand-tone) / .55); background: hsl(var(--surface-hover)); }
+    .zoom-control svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .diagram-zoom-level { min-width: 45px; color: var(--muted); text-align: center; font-size: .76rem; font-variant-numeric: tabular-nums; }
+    .zoom-fit { padding: 0 9px; font-size: .76rem; }
+    .diagram-card:fullscreen .mermaid, .diagram-card.is-expanded .mermaid { cursor: grab; touch-action: none; user-select: none; overflow: hidden; }
+    .diagram-card:fullscreen .mermaid.is-dragging, .diagram-card.is-expanded .mermaid.is-dragging { cursor: grabbing; }
+    .diagram-card:fullscreen .mermaid svg, .diagram-card.is-expanded .mermaid svg { transform-origin: center center; max-width: none; transition: transform 180ms cubic-bezier(.2, .7, .2, 1); }
+    .diagram-card:fullscreen .mermaid.is-dragging svg, .diagram-card.is-expanded .mermaid.is-dragging svg { transition: none; }
+    @media (pointer: coarse) { .diagram-expand { width: 44px; height: 44px; } .zoom-control, .zoom-fit { height: 44px; min-width: 44px; } }
+
+    .mermaid-fallback { font-size: .84rem; color: hsl(var(--warning)); margin: 5px 9px 10px; }
+    .diagram-card:fullscreen, .diagram-card.is-expanded { position: fixed; inset: 0; z-index: 1000; width: 100vw; height: 100dvh; max-width: none; margin: 0; padding: 20px 24px; display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: 0; background: var(--paper); box-shadow: none; }
+    .diagram-card:fullscreen .diagram-title, .diagram-card.is-expanded .diagram-title { flex: 0 0 auto; padding: 0 0 14px; }
+    .diagram-card:fullscreen .diagram-actions > small, .diagram-card.is-expanded .diagram-actions > small { display: none; }
+    .diagram-card:fullscreen .diagram-zoom-controls:not([hidden]), .diagram-card.is-expanded .diagram-zoom-controls:not([hidden]) { display: flex; }
+    .diagram-card:fullscreen .mermaid, .diagram-card.is-expanded .mermaid { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+    .component-table, .package-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .86rem; }
+    .component-table th, .component-table td, .package-table th, .package-table td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 10px 11px; }
+    .component-table th, .package-table th { font-size: .78rem; font-weight: 500; color: var(--muted); background: hsl(var(--surface-hover)); position: sticky; top: 0; }
+    .component-table td:first-child { font-weight: 600; white-space: nowrap; }
+    .component-wrap, .table-wrap { overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+    .tag { display: inline-block; font-size: .72rem; border-radius: 6px; padding: 3px 7px; margin-right: 5px; background: hsl(var(--surface-active)); color: var(--muted); white-space: nowrap; }
+    .tag.compute { color: hsl(var(--info)); }
+    .tag.external { color: hsl(var(--warning)); }
+    .tag.control { color: hsl(var(--success)); }
+    .sequence-note { border-left: 3px solid hsl(var(--info)); padding: 4px 0 4px 13px; margin: 14px 0; color: var(--muted); font-size: .9rem; }
+    .searchbar { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+    .searchbar input, .searchbar select { border: 1px solid var(--line); background: hsl(var(--surface-input)); border-radius: 7px; padding: 9px 11px; font: inherit; color: var(--ink); }
+    .searchbar input { flex: 1; min-width: 230px; }
+    .result-count { font-size: .82rem; color: var(--muted); }
+    .package-table code { overflow-wrap: anywhere; }
+    .package-table td:nth-child(1) { min-width: 230px; }
+    .package-table td:nth-child(2) { min-width: 120px; white-space: nowrap; }
+    .package-table td:nth-child(3) { min-width: 360px; }
+    .package-table td:nth-child(4) { min-width: 225px; }
+    .table-wrap [hidden] { display: none; }
+    details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 15px; margin-top: 12px; }
+    details summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
+    .sources { display: flex; flex-wrap: wrap; gap: 7px; }
+    .sources a { display: inline-block; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 8px 10px; text-decoration: none; font-size: .83rem; }
+    .sources a:hover { border-color: hsl(var(--info) / .55); }
+    .footnote { color: var(--muted); font-size: .82rem; margin-top: 11px; }
+    footer { border-top: 1px solid var(--line); margin-top: 42px; padding-top: 17px; color: var(--muted); font-size: .82rem; }
+    @media (max-width: 850px) { .grid.two, .grid.two:has(> .diagram-card), .intro-grid { grid-template-columns: 1fr; } .grid.three { grid-template-columns: 1fr 1fr; } .section-head { display: block; } .section-head p { margin-top: 7px; } }
+    @media (max-width: 580px) { header { padding: 38px 18px; } .page { padding-left: 14px; padding-right: 14px; } .grid.three { grid-template-columns: 1fr; } .card { padding: 15px; } .mermaid { padding: 8px; } .section-head h2 { font-size: 1.35rem; } .diagram-title { flex-wrap: wrap; } .diagram-title small { flex-basis: 100%; order: 3; text-align: left; margin-left: 0; } .diagram-actions { margin-left: auto; } .diagram-help { display: none; } .diagram-expand { width: 44px; height: 44px; } .zoom-control, .zoom-fit { min-width: 44px; height: 44px; } .diagram-card:fullscreen, .diagram-card.is-expanded { padding: 12px; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .jump a, .jump a::after, .diagram-expand, .diagram-card:fullscreen .mermaid svg, .diagram-card.is-expanded .mermaid svg { transition: none; } }
+  </style>
+</head>
+<body>
+<div class="progress" aria-hidden="true"></div>
+<header>
+  <div class="hero">
+    <div class="eyebrow">Architecture reference · repository snapshot · 2026-10-10</div>
+    <h1>Fastploy platform map</h1>
+    <p>Fastploy runs a control plane and operates its own container runtime on the Servers you connect as Compute. This page maps the topology, the deployment, traffic and backup paths, and the components on each side.</p>
+    <dl class="facts">
+      <div><dt>Control plane</dt><dd>Fastify API, worker, Vite single-page app</dd></div>
+      <div><dt>Compute</dt><dd>Go Agent + containerd + fastploy-proxy</dd></div>
+      <div><dt>Connectivity</dt><dd>Agent sessions + WireGuard mesh</dd></div>
+      <div><dt>Go modules</dt><dd>agent · proxy · backup-runner</dd></div>
+    </dl>
+  </div>
+</header>
+<main class="page">
+  <p id="diagram-error" class="mermaid-fallback" hidden>Mermaid could not load from jsDelivr. Reopen this file with internet access to render the diagrams.</p>
+  <nav class="jump" aria-label="Page sections">
+    <a href="#overview">Overview</a><a href="#topology">Topology</a><a href="#compute">Compute</a><a href="#deploy">Deployments</a><a href="#traffic">Traffic and access</a><a href="#backups">Backups</a><a href="#operations">Operations</a><a href="#components">Components</a><a href="#dependencies">Dependencies</a><a href="#sources">Source docs</a>
+  </nav>
+
+  <section id="overview">
+    <div class="section-head"><h2>Start with the two planes</h2><p>Compute is a product boundary: each Organization's Servers form an isolated scheduling, storage, and network domain.</p></div>
+    <div class="intro-grid">
+      <div class="grid two">
+        <article class="card"><h3>Control plane</h3><p>One host runs Fastploy and its PostgreSQL. Cloudflare Tunnel exposes the public application from a loopback-only listener; Tailscale carries administrator and release-runner access.</p><p>One image runs in three roles: the API serves the dashboard, the REST API, Socket.IO and the database tunnel; the worker runs the schedules and reconcilers, and decides where every Replica runs; a one-shot step applies migrations. The Go Agent gateway is the public edge for the Agents' sessions.</p></article>
+        <article class="card"><h3>Customer Compute</h3><p>One or more customer Servers form a Compute. Each runs one Go Agent, <code>fastploy-agent</code>, which installs and runs Fastploy's own containerd, <code>fastploy-proxy</code>, the nftables firewall, the volume filesystem and the WireGuard mesh.</p><p>Each Agent holds one outbound session with the control plane. App and registry traffic between Servers stays on the mesh; only App traffic to entrances is public.</p></article>
+      </div>
+      <aside class="intro-callout"><h2>Keep these three paths separate</h2><ul><li><b>Management:</b> each Agent's session to the control plane's gateway.</li><li><b>Private network:</b> WireGuard peers (<code>wg0</code>) configured by the Agents; Servers talk directly, or through a hub when they cannot.</li><li><b>App traffic:</b> public DNS and an optional Cloudflare proxy to <code>fastploy-proxy</code> on the Compute's entrances.</li></ul><div class="legend"><span class="management">Management</span><span class="traffic">App traffic</span><span class="data">Data and storage</span></div></aside>
+    </div>
+  </section>
+
+  <section id="topology">
+    <div class="section-head"><h2>Production topology</h2><p>External services connect through explicit boundaries. Arrows show network or data flow, not ownership.</p></div>
+    <div class="card diagram-card"><div class="diagram-title"><h3>Control plane and Compute</h3><div class="diagram-actions"><small>Public ingress, private operations, and outbound Agent sessions</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand Control plane and Compute to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
+      <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">flowchart LR
+  subgraph PEOPLE[People and external services]
+    Browser[Browser or CLI]
+    GitHub[GitHub App, webhooks, and Git repositories]
+    SMTP[Configured SMTP server]
+    Edge[Cloudflare DNS, proxy, and Tunnel]
+    Store[Fastploy Backups or customer S3]
+    LE[Let's Encrypt ACME]
+  end
+  subgraph HOST[Control-plane host]
+    Tunnel[cloudflared]
+    Gateway[Agent gateway<br/>public 3850, internal 3901]
+    App[API: Fastify, Vite SPA, Socket.IO]
+    Worker[Worker: schedules and reconcilers]
+    PG[PostgreSQL 18]
+  end
+  subgraph COMPUTE[Customer-owned Compute]
+    Agent[fastploy-agent on each Server]
+    Runtime[containerd: Replicas, tasks, builds]
+    Proxy[fastploy-proxy on entrances]
+    Mesh[WireGuard mesh, wg0]
+    Registry[Compute registry]
+  end
+  Browser --> Edge --> Tunnel --> Gateway --> App
+  GitHub -->|webhooks and GitHub App API| App
+  App --> PG
+  Worker --> PG
+  App -->|account and alert mail| SMTP
+  Worker -->|DNS records and ACME challenges| Edge
+  Worker -->|certificates| LE
+  Agent -->|one session per Server| Edge
+  Gateway -->|remotedialer over the session| Agent
+  Agent --> Runtime
+  Agent --> Proxy
+  Agent --> Mesh
+  Runtime --> Registry
+  Runtime -->|backups and restores| Store
+  classDef control fill:#121316,stroke:#f45120,color:#f0f2f4
+  classDef network fill:#121316,stroke:#66a2f7,color:#f0f2f4
+  classDef external fill:#121316,stroke:#f8c83f,color:#f0f2f4
+  class App,Worker,Gateway,PG,Tunnel control
+  class Agent,Runtime,Proxy,Mesh,Registry network
+  class Browser,GitHub,SMTP,Edge,Store,LE external</pre>
+    </div>
+    <p class="footnote">The Cloudflare Tunnel and a customer's Cloudflare proxy have different jobs. The tunnel reaches Fastploy. A customer's optional proxy sits in front of their App domain. Agents reach the gateway at <code>agents.&lt;platform domain&gt;</code>; the gateway dials back to each Agent over that session.</p>
+  </section>
+
+  <section id="compute">
+    <div class="section-head"><h2>Inside a Compute</h2><p>The control plane decides; each Server's Agent runs what it is sent and reports what it sees. Workload data stays on customer Servers and customer storage.</p></div>
+    <div class="grid two">
+      <div class="card diagram-card"><div class="diagram-title"><h3>One Server in a Compute</h3><div class="diagram-actions"><small>Every Server runs the same Agent; roles decide what it takes</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand One Server in a Compute to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
+      <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">flowchart TB
+  subgraph SERVER[Customer Server]
+    Agent[fastploy-agent<br/>systemd service]
+    Containerd[fastploy-containerd<br/>/run/fastploy/containerd.sock]
+    Proxy[fastploy-proxy<br/>ports 80 and 443]
+    Firewall[nftables table inet fastploy]
+    Volumes[Volume filesystem<br/>/var/lib/fastploy/volumes]
+    Mesh[WireGuard wg0]
+    subgraph WORK[Containers in namespace fastploy]
+      Replicas[App and database Replicas]
+      Tasks[Tasks: pre-deploy, commands, Cron jobs, backups]
+      Builds[Builds: rootless BuildKit]
+      Registry[Registry, on one Server per Compute]
+    end
+    Agent --> Containerd --> WORK
+    Agent --> Proxy
+    Agent --> Firewall
+    Agent --> Volumes
+    Agent --> Mesh
+    Proxy --> Replicas
+    Replicas --> Volumes
+    Builds --> Registry
+  end
+  Control[Control plane through the gateway]
+  Public[Visitors]
+  Peers[Other Servers of the Compute]
+  Bucket[Object storage]
+  Control -->|work, documents, streams| Agent
+  Agent -->|reports and results| Control
+  Public -->|HTTP and HTTPS| Proxy
+  Mesh <-->|container and registry traffic| Peers
+  Registry --> Bucket
+  Tasks -->|scoped upload or restore| Bucket</pre>
+    </div>
+      <div class="grid">
+        <article class="card"><h3>One Agent, many jobs</h3><p><b>Runtime:</b> runs the Replicas of the workloads document on Fastploy's own containerd, with health checks, restarts and rolling replacement, and reports each Replica's state.</p><p><b>Host:</b> applies the security settings, the firewall, System updates and the Server bundle, and opens the terminal when asked.</p><p><b>Gateway:</b> runs beside the control plane, checks each Agent's signed challenge and carries the control plane's calls to it.</p></article>
+        <article class="card"><h3>Isolation and storage</h3><p>Every container gets its own address from its Server's subnet of <code>10.42.0.0/16</code>. Each Environment is a network boundary, enforced by the Agent's nftables rules; Traffic rules open it where asked. Compute separation also separates Servers, registry, storage and the private network.</p><p>Each Volume is an image file on the Server's XFS volume filesystem, with snapshots by reflink. Volumes move between Servers over the mesh. Registry images and build caches live in the Compute's object storage.</p></article>
+        <article class="card"><h3>Entrances and certificates</h3><p><code>fastploy-proxy</code> listens on every Server with the Web traffic role. The control plane obtains certificates from Let's Encrypt over a delegated DNS challenge, renews them 30 days before expiry, and delivers them sealed to the entrances. Generated domains use one wildcard record and certificate per Compute.</p><p>A customer may proxy an eligible App domain through Cloudflare. Fastploy writes DNS records through the connected provider or gives the customer a CNAME target to keep.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="deploy">
+    <div class="section-head"><h2>From a Git push to a live Deployment</h2><p>The control plane treats <code>fastploy.yaml</code> as data. Repository code builds on the customer's Compute, never on the control plane.</p></div>
+    <div class="card diagram-card"><div class="diagram-title"><h3>Build, publish, roll out, and report</h3><div class="diagram-actions"><small>Webhook-driven or started from the dashboard, REST API, or CLI</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand Build, publish, roll out, and report to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
+      <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">sequenceDiagram
+  actor Dev as Developer or agent
+  participant GH as GitHub
+  participant CP as Control plane
+  participant DB as Control-plane PostgreSQL
+  participant BA as Build Server's Agent
+  participant Reg as Compute registry
+  participant AA as Apps Servers' Agents
+  participant Px as fastploy-proxy
+  Dev->>GH: Push commit or open pull request
+  GH->>CP: Signed webhook
+  CP->>GH: Read fastploy.yaml and repository files
+  CP->>DB: Save the plan, the Deployment and the build queue
+  CP->>BA: build.run from the build queue
+  BA->>Reg: Push the image and its build cache
+  BA-->>CP: Build result and logs
+  CP->>AA: Workloads document with the new Replicas and sealed bundle
+  AA->>Reg: Pull the image by digest
+  AA-->>CP: Replica reports: running, checks passed
+  CP->>Px: Routes move to the new Replicas
+  CP->>DB: Deployment rolled out or failed with its stage
+  CP->>GH: Checks and deployment status
+  CP-->>Dev: Live changes over Socket.IO</pre>
+    </div>
+    <div class="grid three" style="margin-top:15px">
+      <article class="card"><h3>Variables stay out of images</h3><p>The control plane resolves App variables and linked Zeeli Vault values. A build reads only the variables Used at build, as BuildKit secrets. A Deployment's variables reach each Server as one sealed bundle, opened into tmpfs. App variables are stored encrypted in PostgreSQL.</p></article>
+      <article class="card"><h3>Image ownership</h3><p>Builds push to the Compute's registry. Cleanups keep the images of each App's five newest live Deployments and every image a Replica runs. Servers pull by digest from the registry over the mesh, with credentials that never reach disk.</p></article>
+      <article class="card"><h3>Readiness drives completion</h3><p>A rollout replaces Replicas as each new one passes its health check, rolling or recreating as the App's strategy says. A Deployment succeeds only when every Replica is ready, and records the failing stage and the reason otherwise.</p></article>
+    </div>
+  </section>
+
+  <section id="traffic">
+    <div class="section-head"><h2>App traffic and operator access</h2><p>Public App requests go to the Compute's entrances. Dashboard requests and management traffic use the control plane.</p></div>
+    <div class="grid two">
+      <div class="card diagram-card"><div class="diagram-title"><h3>Public App request and Team login</h3><div class="diagram-actions"><small>Cloudflare proxy is optional per domain</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand Public App request and Team login to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
+      <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">sequenceDiagram
+  actor Visitor
+  participant DNS as DNS
+  participant CF as Optional Cloudflare proxy
+  participant Px as fastploy-proxy on an entrance
+  participant Auth as Control plane route-auth
+  participant R as App Replica
+  Visitor->>DNS: Resolve App domain
+  DNS->>CF: Proxied domain, if enabled
+  CF->>Px: HTTPS to a Compute address
+  Px->>Auth: Check the signed Team login cookie
+  Auth-->>Px: Allow, or redirect to sign in
+  Px->>R: Forward over the mesh to a ready Replica
+  R-->>Visitor: Response through the proxy</pre>
+    </div>
+      <div class="card"><h3>Live operations use separate streams</h3><p><b>Dashboard updates:</b> authenticated Socket.IO rooms deliver live changes for the resource a page is viewing.</p><p><b>App logs and terminal:</b> the control plane opens a stream to the Agent of the Server that runs the Replica, through the gateway.</p><p><b>CLI database connection:</b> <code>fastploy db connect</code> opens a WebSocket per client connection; the API forwards it to the database's port through the Agent's forward stream.</p><p><b>Team login:</b> the proxy asks the control plane about every request to a protected App, sending only its signed, App- and hostname-bound cookie, and refuses the request when the control plane cannot answer.</p></div>
+    </div>
+  </section>
+
+  <section id="backups">
+    <div class="section-head"><h2>Backup paths</h2><p>Fastploy backs up its own control plane separately from customer databases and Volumes.</p></div>
+    <div class="grid two">
+      <div class="card diagram-card"><div class="diagram-title"><h3>Database and Volume backups</h3><div class="diagram-actions"><small>Default database backups use Fastploy Backups when configured</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand Database and Volume backups to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
+      <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">flowchart LR
+  Schedule[Worker backup scheduler]
+  API[Control plane]
+  Agent[Agent on the database's Server]
+  Task[backup-runner task]
+  DB[Database Replica or Volume snapshot]
+  R2[Fastploy Backups bucket]
+  Own[Customer S3-compatible bucket]
+  State[Backup records and retention in PostgreSQL]
+  Schedule --> API -->|task.run| Agent --> Task
+  API -->|short-lived credential for one run's folder| Task
+  Task -->|dump, physical copy, or snapshot read| DB
+  Task -->|encrypt and upload| R2
+  Task -->|or the chosen target| Own
+  Task -->|result and verification| API --> State
+  API -->|retention deletes expired objects| R2</pre>
+    </div>
+      <div class="card diagram-card"><div class="diagram-title"><h3>Control-plane backup and restore</h3><div class="diagram-actions"><small>Platform data is protected on the host</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand Control-plane backup and restore to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
+      <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">flowchart LR
+  Host[Control-plane host]
+  Compose[Control-plane PostgreSQL]
+  Volumes[Application Docker volumes]
+  Restic[restic with repository encryption]
+  Bucket[S3-compatible repository]
+  Release[Release deployment]
+  Timer[Six-hour systemd timer]
+  Scratch[Scratch PostgreSQL test restore]
+  Host --> Compose
+  Host --> Volumes
+  Compose -->|pg_dump| Restic
+  Volumes --> Restic
+  Release -->|backup before app restart| Restic
+  Timer -->|scheduled snapshot, retention, check| Restic
+  Restic -->|encrypted backup| Bucket
+  Restic -->|latest snapshot restore test| Scratch</pre>
+    </div>
+    </div>
+    <p class="sequence-note">Backup credentials are short-lived and scoped to one run. A Server can upload its run, but only the control plane holds the parent key and deletes expired backup objects. Continuous PostgreSQL streams its WAL from a Replica beside the database, on its Server.</p>
+  </section>
+
+  <section id="operations">
+    <div class="section-head"><h2>Build and release infrastructure</h2><p>Pull request CI runs on hosted runners; releases run on a separate self-hosted runner that reaches the control-plane host over Tailscale.</p></div>
+    <div class="card diagram-card"><div class="diagram-title"><h3>Source change to production image</h3><div class="diagram-actions"><small>Every green merge to main releases and deploys</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand Source change to production image to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
+      <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">flowchart LR
+  PR[GitHub pull request]
+  CI[Hosted CI runners]
+  Tests[Type checks, lint, tests, quality gate]
+  Merge[Squash merge to main]
+  Runner[Isolated release runner]
+  GHCR[GitHub Container Registry]
+  Host[Control-plane host over Tailscale SSH]
+  Backup[Pre-deploy restic snapshot]
+  Compose[Docker Compose: migrate, API, worker]
+  Edge[Cloudflare Tunnel health checks]
+  PR --> CI --> Tests --> Merge --> Runner
+  Runner -->|build images, sign the release| GHCR
+  Host -->|pull immutable digests| GHCR
+  Runner -->|copy release and run deploy unit| Host
+  Host --> Backup --> Compose
+  Compose --> Edge
+  Edge -->|public URL check| Runner</pre>
+    </div>
+    <div class="grid three" style="margin-top:15px">
+      <article class="card"><h3>Image set</h3><p>The Release workflow builds the control-plane image, the control-plane PostgreSQL and the backup runner, and publishes them by digest.</p></article>
+      <article class="card"><h3>Fastploy OS release</h3><p>A signed <code>release.json</code> lists the Agent binaries and pins the Server bundle: containerd, runc, <code>fastploy-proxy</code> and <code>fastploy-init</code>. Agents check the signature before they install anything. A canary Compute receives an update before the rest, one drained Server at a time.</p></article>
+      <article class="card"><h3>Production safety</h3><p>Host listeners bind to loopback. Tailscale is the admin and deploy path. The deployment takes a restic backup before replacing the application containers.</p></article>
+    </div>
+  </section>
+
+  <section id="components">
+    <div class="section-head"><h2>Platform component catalog</h2><p>These are infrastructure and service dependencies outside the JavaScript and Go package manifests.</p></div>
+    <div class="component-wrap"><table class="component-table"><thead><tr><th>Component</th><th>Runs where</th><th>Why it is here and what it connects</th></tr></thead><tbody>
+      <tr><td>Fastify API</td><td><span class="tag control">Control plane</span></td><td>Dashboard host, REST API, auth, Socket.IO and the database tunnel. Uses PostgreSQL and the Agent gateway.</td></tr>
+      <tr><td>Worker</td><td><span class="tag control">Control plane</span></td><td>Schedules, reconcilers, placement of Replicas, certificates, backups and recovery. Only the instance holding the worker lock runs them.</td></tr>
+      <tr><td>Go Agent gateway</td><td><span class="tag control">Control plane</span></td><td>Serves the Agents' sessions, checks their signed challenges, and carries the control plane's calls to each Agent. Its internal listener binds to loopback.</td></tr>
+      <tr><td>PostgreSQL 18</td><td><span class="tag control">Control plane</span></td><td>Stores Fastploy state, including what each Agent reports. Prisma applies migrations before the API and the worker start.</td></tr>
+      <tr><td>Cloudflare Tunnel</td><td><span class="tag control">Host service</span></td><td>Publishes the control-plane URL to a loopback target without a public inbound port.</td></tr>
+      <tr><td>Tailscale</td><td><span class="tag control">Host and runners</span></td><td>Administrator SSH and the release runner's deployment route. CI runners do not reach production.</td></tr>
+      <tr><td>GitHub App and webhooks</td><td><span class="tag external">External</span></td><td>Repository access, push and pull-request events, deployment checks, and commit status.</td></tr>
+      <tr><td>GitHub Container Registry</td><td><span class="tag external">External</span></td><td>Stores versioned platform images. The release runner builds and publishes; the host pulls immutable digests.</td></tr>
+      <tr><td>Cloudflare DNS and R2</td><td><span class="tag external">External</span></td><td>Platform DNS and ACME challenge records, Fastploy Backups object storage, and encrypted control-plane backups. Customer Cloudflare accounts are connected separately.</td></tr>
+      <tr><td>Let's Encrypt</td><td><span class="tag external">External CA</span></td><td>Issues the certificates the control plane requests over delegated DNS challenges.</td></tr>
+      <tr><td>SMTP server</td><td><span class="tag external">External</span></td><td>Delivers account, team, and alert email.</td></tr>
+      <tr><td><code>fastploy-agent</code></td><td><span class="tag compute">Each Server</span></td><td>Installs and repairs the Server, holds its session, runs Replicas, tasks, Cron jobs and builds, applies the firewall, the mesh and security settings, and updates itself from signed releases.</td></tr>
+      <tr><td>containerd and runc</td><td><span class="tag compute">Each Server</span></td><td>Fastploy's own <code>fastploy-containerd</code>, apart from any containerd or Docker the Server already runs.</td></tr>
+      <tr><td><code>fastploy-proxy</code></td><td><span class="tag compute">Each entrance</span></td><td>Accepts HTTP and HTTPS, routes App domains to ready Replicas, serves certificates, checks Team login and Password protection, and routes public databases over TLS.</td></tr>
+      <tr><td>WireGuard</td><td><span class="tag compute">Each Server</span></td><td>The Agent configures <code>wg0</code> from the control plane's peer list. It carries container and registry traffic between Servers.</td></tr>
+      <tr><td>XFS volume filesystem</td><td><span class="tag compute">Each Server</span></td><td>Holds each Volume as an image file, with reflink snapshots for backups, restore points and moves.</td></tr>
+      <tr><td>Registry (Distribution)</td><td><span class="tag compute">One Server per Compute</span></td><td>Stores images and build caches in the Compute's object storage, behind the Agent's auth proxy.</td></tr>
+      <tr><td>Railpack and BuildKit</td><td><span class="tag compute">Build Servers</span></td><td>Railpack prepares automatic builds; rootless BuildKit runs automatic and Dockerfile builds under the Server's containerd.</td></tr>
+      <tr><td>Fastploy backup-runner</td><td><span class="tag compute">Agent tasks</span></td><td>Runs database and Volume backups, restores and Test restores beside the data, and uploads encrypted artifacts to Fastploy Backups or a customer S3-compatible target.</td></tr>
+      <tr><td>Docker Engine and Compose</td><td><span class="tag control">Control-plane host and CI</span></td><td>Runs the control-plane stack and builds image layers on release and CI runners.</td></tr>
+      <tr><td>restic</td><td><span class="tag control">Control-plane host</span></td><td>Encrypts and checks control-plane backups in an S3-compatible repository.</td></tr>
+    </tbody></table></div>
+  </section>
+
+  <section id="dependencies">
+    <div class="section-head"><h2>Declared package dependencies</h2><p>The manifests are the list: <a href="../package.json"><code>package.json</code></a> and <a href="../yarn.lock"><code>yarn.lock</code></a> for the control plane, the dashboard and the CLI, and the Go modules of <a href="../agent/go.mod">the Agent and the gateway</a>, <a href="../proxy/go.mod">the proxy</a> and <a href="../backup-runner/go.mod">the backup runner</a>.</p></div>
+  </section>
+
+  <section id="sources">
+    <div class="section-head"><h2>Repository sources</h2><p>Use the current source and operational docs when a detail changes. This page is a map, not a replacement for runbooks or architecture decisions.</p></div>
+    <div class="sources">
+      <a href="design-system.md">Design tokens</a><a href="../src/web/globals.css">Token source CSS</a><a href="../package.json">Root package manifest</a><a href="../yarn.lock">Yarn resolved dependency graph</a><a href="../agent/go.mod">Agent Go modules</a><a href="../proxy/go.mod">Proxy Go modules</a><a href="../backup-runner/go.mod">Backup-runner Go modules</a><a href="../deploy/README.md">Production deployment and backup runbook</a><a href="release-workflow.md">Release workflow and runners</a><a href="development-environment.md">Development and local stack</a><a href="builds-and-deployments.md">Build and rollout behavior</a><a href="backup-platform/README.md">Backup platform</a><a href="adr/0034-fastploy-runtime.md">Fastploy runtime ADR</a><a href="agent-protocol.md">Agent protocol</a><a href="adr/0005-agent-only-compute-connectivity.md">Agent connectivity decision</a><a href="adr/0019-fastploy-backups.md">Fastploy Backups decision</a>
+    </div>
+  </section>
+  <footer>Written from the Fastploy repository and its architecture docs on 2026-12-09. Colors follow the semantic tokens in docs/design-system.md and src/web/globals.css. Mermaid diagrams load from the jsDelivr CDN when the file opens, so diagram rendering requires an internet connection. The dependency inventory itself is embedded in this HTML file.</footer>
+</main>
+<script>
+  const diagramCards = [...document.querySelectorAll('.diagram-card')];
+  const diagramStates = new WeakMap();
+  const isExpanded = card => document.fullscreenElement === card || card.classList.contains('is-expanded');
+  const stateFor = card => {
+    if (!diagramStates.has(card)) diagramStates.set(card, {fitScale:1, zoom:1, panX:0, panY:0, fitted:false, drag:null});
+    return diagramStates.get(card);
+  };
+  function applyDiagramTransform(card){
+    const svg = card.querySelector('.mermaid svg');
+    if (!svg) return;
+    const state = stateFor(card);
+    svg.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+    const level = card.querySelector('.diagram-zoom-level');
+    if (level) level.value = `${Math.round(state.zoom * 100)}%`;
+  }
+  function fitDiagram(card, resetZoom=true){
+    const diagram = card.querySelector('.mermaid');
+    const svg = diagram?.querySelector('svg');
+    const box = svg?.viewBox?.baseVal;
+    if (!diagram || !svg || !box?.width || !box.height) return;
+    const state = stateFor(card);
+    const availableWidth = Math.max(160, diagram.clientWidth - 48);
+    const availableHeight = Math.max(120, diagram.clientHeight - 48);
+    state.fitScale = Math.min(availableWidth / box.width, availableHeight / box.height, 1.7);
+    if (resetZoom){ state.zoom = 1; state.panX = 0; state.panY = 0; }
+    // Lay out at the fitted size so the grid centers it; a pure transform leaves the unscaled box overflowing and off-center.
+    svg.style.width = `${box.width * state.fitScale}px`;
+    svg.style.height = `${box.height * state.fitScale}px`;
+    diagram.setAttribute('tabindex', '0');
+    state.fitted = true;
+    applyDiagramTransform(card);
+  }
+  function syncDiagramControls(){
+    for (const card of diagramCards){
+      const expanded = isExpanded(card);
+      const button = card.querySelector('.diagram-expand');
+      const controls = card.querySelector('.diagram-zoom-controls');
+      const title = card.querySelector('.diagram-title h3')?.textContent.trim() || 'chart';
+      button.setAttribute('aria-pressed', String(expanded));
+      button.setAttribute('aria-label', `${expanded ? 'Exit fullscreen for' : 'Expand'} ${title}`);
+      button.title = expanded ? 'Exit fullscreen' : 'Expand chart';
+      button.querySelector('.sr-only').textContent = expanded ? 'Exit fullscreen' : 'Expand chart';
+      controls.hidden = !expanded;
+      const diagram = card.querySelector('.mermaid');
+      if (expanded && !stateFor(card).fitted) fitDiagram(card, true);
+      if (!expanded){
+        const svg = card.querySelector('.mermaid svg');
+        if (svg){ svg.style.removeProperty('width'); svg.style.removeProperty('height'); svg.style.removeProperty('transform'); }
+        diagram?.setAttribute('tabindex', '-1');
+        stateFor(card).fitted = false;
+      }
+    }
+  }
+  function zoomDiagram(card, factor, point){
+    if (!isExpanded(card)) return;
+    if (!stateFor(card).fitted) fitDiagram(card, true);
+    const state = stateFor(card);
+    const diagram = card.querySelector('.mermaid');
+    const before = state.fitScale * state.zoom;
+    const nextZoom = Math.min(8, Math.max(.2, state.zoom * factor));
+    const after = state.fitScale * nextZoom;
+    if (point && before > 0){
+      const rect = diagram.getBoundingClientRect();
+      const x = point.x - rect.left - rect.width / 2 - state.panX;
+      const y = point.y - rect.top - rect.height / 2 - state.panY;
+      const ratio = after / before;
+      state.panX -= x * (ratio - 1);
+      state.panY -= y * (ratio - 1);
+    }
+    state.zoom = nextZoom;
+    applyDiagramTransform(card);
+  }
+  for (const card of diagramCards){
+    const button = card.querySelector('.diagram-expand');
+    const diagram = card.querySelector('.mermaid');
+    button.addEventListener('click', async () => {
+      if (document.fullscreenElement === card){
+        await document.exitFullscreen();
+      } else if (card.classList.contains('is-expanded')){
+        card.classList.remove('is-expanded');
+        syncDiagramControls();
+      } else if (card.requestFullscreen){
+        try { await card.requestFullscreen(); }
+        catch { card.classList.add('is-expanded'); syncDiagramControls(); }
+      } else {
+        card.classList.add('is-expanded');
+        syncDiagramControls();
+      }
+      if (isExpanded(card)){ fitDiagram(card, true); diagram.focus({preventScroll:true}); }
+    });
+    card.querySelector('[data-zoom="in"]').addEventListener('click', () => zoomDiagram(card, 1.2));
+    card.querySelector('[data-zoom="out"]').addEventListener('click', () => zoomDiagram(card, 1 / 1.2));
+    card.querySelector('[data-zoom="fit"]').addEventListener('click', () => fitDiagram(card, true));
+    diagram.addEventListener('wheel', event => {
+      if (!isExpanded(card)) return;
+      event.preventDefault();
+      // Exponential factor: trackpad pinch sends many small deltas, mouse wheel a few large ones.
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      zoomDiagram(card, Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0015)), {x:event.clientX, y:event.clientY});
+    }, {passive:false});
+    diagram.addEventListener('pointerdown', event => {
+      if (!isExpanded(card) || event.button !== 0 || event.target.closest('button')) return;
+      const state = stateFor(card);
+      state.drag = {id:event.pointerId, x:event.clientX, y:event.clientY, panX:state.panX, panY:state.panY};
+      diagram.setPointerCapture(event.pointerId);
+      diagram.classList.add('is-dragging');
+    });
+    diagram.addEventListener('pointermove', event => {
+      const state = stateFor(card);
+      if (!state.drag || state.drag.id !== event.pointerId) return;
+      state.panX = state.drag.panX + event.clientX - state.drag.x;
+      state.panY = state.drag.panY + event.clientY - state.drag.y;
+      applyDiagramTransform(card);
+    });
+    const finishPan = event => {
+      const state = stateFor(card);
+      if (!state.drag || state.drag.id !== event.pointerId) return;
+      state.drag = null;
+      diagram.classList.remove('is-dragging');
+    };
+    diagram.addEventListener('pointerup', finishPan);
+    diagram.addEventListener('pointercancel', finishPan);
+    diagram.addEventListener('keydown', event => {
+      if (!isExpanded(card)) return;
+      const step = 48;
+      if (event.key === '+' || event.key === '=') zoomDiagram(card, 1.2);
+      else if (event.key === '-') zoomDiagram(card, 1 / 1.2);
+      else if (event.key === '0') fitDiagram(card, true);
+      else if (event.key.startsWith('Arrow')){
+        const state = stateFor(card);
+        if (event.key === 'ArrowLeft') state.panX += step;
+        if (event.key === 'ArrowRight') state.panX -= step;
+        if (event.key === 'ArrowUp') state.panY += step;
+        if (event.key === 'ArrowDown') state.panY -= step;
+        applyDiagramTransform(card);
+      } else return;
+      event.preventDefault();
+    });
+  }
+  document.addEventListener('fullscreenchange', syncDiagramControls);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape'){
+      const fallback = document.querySelector('.diagram-card.is-expanded');
+      if (fallback){ fallback.classList.remove('is-expanded'); syncDiagramControls(); }
+    }
+  });
+  window.addEventListener('resize', () => {
+    const active = document.fullscreenElement || document.querySelector('.diagram-card.is-expanded');
+    if (active) fitDiagram(active, false);
+  });
+  syncDiagramControls();
+</script>
+<script>
+  // Scroll progress and the current section in the nav bar.
+  const progress = document.querySelector('.progress');
+  const navLinks = [...document.querySelectorAll('.jump a')];
+  const sectionLinks = new Map(navLinks.map(link => [link.getAttribute('href').slice(1), link]));
+  const updateProgress = () => {
+    const max = document.documentElement.scrollHeight - innerHeight;
+    progress.style.setProperty('--progress', max > 0 ? Math.min(1, scrollY / max) : 0);
+  };
+  addEventListener('scroll', updateProgress, {passive: true});
+  addEventListener('resize', updateProgress);
+  updateProgress();
+  const current = new IntersectionObserver(entries => {
+    for (const entry of entries){
+      if (!entry.isIntersecting) continue;
+      for (const link of navLinks) link.removeAttribute('aria-current');
+      const link = sectionLinks.get(entry.target.id);
+      if (link){
+        link.setAttribute('aria-current', 'true');
+        link.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      }
+    }
+  }, {rootMargin: '-35% 0px -60% 0px'});
+  for (const id of sectionLinks.keys()){
+    const section = document.getElementById(id);
+    if (section) current.observe(section);
+  }
+</script>
+<script type="module">
+  const error = document.querySelector('#diagram-error');
+  try {
+    const mermaidModule = await import('https://cdn.jsdelivr.net/npm/mermaid@12/dist/mermaid.esm.min.mjs');
+    const mermaid = mermaidModule.default;
+    mermaid.initialize({startOnLoad:false,securityLevel:'loose',theme:'base',themeVariables:{fontFamily:'ui-sans-serif, system-ui, sans-serif',primaryColor:'#121316',primaryTextColor:'#f0f2f4',primaryBorderColor:'#f45120',lineColor:'#94999f',secondaryColor:'#15171a',tertiaryColor:'#181a1d',background:'#0b0c0e',mainBkg:'#121316',nodeBorder:'#f45120',clusterBkg:'#0b0c0e',clusterBorder:'#24262a',edgeLabelBackground:'#121316'},flowchart:{curve:'linear',htmlLabels:true,useMaxWidth:false}});
+    await mermaid.run({querySelector:'.mermaid'});
+    // Guard: warn when two text boxes in one diagram overlap. Fix by shortening a label, moving it onto a less crowded edge, or moving its meaning into the caption, then reload.
+    for (const pre of document.querySelectorAll('.mermaid')){
+      const boxes = [...pre.querySelectorAll('svg text, svg .edgeLabel span, svg span.nodeLabel')].filter(e => e.textContent.trim() && e.getBoundingClientRect().width).map(e => ({t: e.textContent.trim(), r: e.getBoundingClientRect(), el: e}));
+      for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++){
+        const x = boxes[a], y = boxes[b];
+        if (x.el.contains(y.el) || y.el.contains(x.el)) continue;
+        if (x.r.left < y.r.right - 1 && y.r.left < x.r.right - 1 && x.r.top < y.r.bottom - 1 && y.r.top < x.r.bottom - 1) console.warn(`Diagram label overlap: "${x.t}" / "${y.t}"`);
+      }
+    }
+  } catch {
+    error.hidden = false;
+  }
+</script>
+</body>
+</html>

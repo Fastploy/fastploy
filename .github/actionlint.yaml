@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # The self-hosted CI runners carry the label ci and the release runner only release;
+  # tools/drills/test-bed.sh registers the drill runner on the test bed with only drill.
+  labels: [ci, release, drill]

@@ -1,0 +1,2 @@
+{"at":"2026-10-23T13:36:00.000Z","commit":"5d15913e","options":{"command":"yarn test:coverage && yarn quality:check --base origin/master"},"metrics":{"verifyMinutes":17.5,"verifyPassed":1},"note":"The full local gate before yarn verify existed: three runs that day took 1064, 1039 and 1035 s of tests, plus Fallow."}
+{"at":"2026-10-23T19:38:16.000Z","commit":"e02f6abf","options":{},"metrics":{"verifyMinutes":2.34,"verifyPassed":1},"note":"This branch changes the Vitest config, so every unit, dom, tools and integration test ran (764 files)."}

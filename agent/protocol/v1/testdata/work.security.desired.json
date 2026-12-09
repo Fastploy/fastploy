@@ -1,0 +1,37 @@
+{
+    "id": "0a1b2c3d-0011-4000-8000-000000000011",
+    "kind": "security.desired",
+    "revision": "4f2c9b1d8e7a6f5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b3a291807f6e5d4",
+    "payload": {
+        "lockdown": "STANDARD",
+        "trustedInterfaces": ["wg0", "cni0"],
+        "rules": [
+            {
+                "protocol": "tcp",
+                "portStart": 80,
+                "portEnd": 80,
+                "source": ""
+            },
+            {
+                "protocol": "tcp",
+                "portStart": 443,
+                "portEnd": 443,
+                "source": "173.245.48.0/20"
+            },
+            {
+                "protocol": "udp",
+                "portStart": 51820,
+                "portEnd": 51820,
+                "source": ""
+            }
+        ],
+        "automaticUpdates": true,
+        "blocking": {
+            "addresses": ["198.51.100.0/24", "2001:db8::1"],
+            "countries": ["DE", "US"],
+            "countryRangesHash": "9b8a7c6d5e4f30211f0e9d8c7b6a59483726150f1e2d3c4b5a69788796a5b4c3",
+            "exempt": ["203.0.113.10", "173.245.48.0/20"]
+        }
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

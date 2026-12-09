@@ -1,0 +1,113 @@
+# ADR 0019: Fastploy Backups, platform storage for database backups
+
+Status: Accepted. Amended 2026-09-27 (below): fastploy.yaml now moves a schedule to other storage by
+starting a new one, instead of blocking the plan as the Decision describes.
+
+Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): backups run as Agent tasks; the PostgreSQL WAL
+stream runs as a supervised task with per-prefix credentials, so Continuous PostgreSQL no longer needs a bucket of its
+own and is on by default; every Volume gets a daily Volume Backup by default.
+
+## Problem
+
+Backups needed a Storage Connection: the Organization's own S3 or R2 bucket and a pasted access key.
+Until someone created one, `backup:` in fastploy.yaml failed to apply, and an agent setting up an
+application had to stop and ask for keys it may not create. Databases without `backup:` had no backups
+at all. Managed databases elsewhere (Neon, Supabase, Railway) back up without any setup.
+
+The Organization's keys also live in its Servers for as long as a backup runs, and continuously for WAL
+streaming. Anyone with root on a Server can read them and delete every backup in the bucket.
+
+## Decision
+
+**Every Organization has Fastploy Backups**, a Storage Connection that exists from the start. It stores
+backups in one R2 bucket of Fastploy's own Cloudflare account, below `organizations/<id>/`. Own buckets
+stay available and are chosen by name.
+
+**Servers never hold a lasting key.** The control plane keeps one parent R2 key and, for every job,
+signs a temporary credential locally, as Cloudflare documents: bound to the bucket, to the job's
+policy prefix, to the S3 operations the job needs, and to a lifetime that covers the job's deadline.
+The credential names its operations and no scope: R2 refuses a token that carries both
+(`InvalidArgument: X-Amz-Security-Token`), which only a test against the real bucket showed.
+
+| Job | Operations | Prefix |
+| --- | --- | --- |
+| Backup | Write, multipart, read. No delete. | Its own run's, `runs/<run>/` |
+| Restore, verification | Read, list | The policy's |
+
+**Only the control plane deletes**, with the parent key: retention removes an expired run's prefix at once,
+and a daily sweep removes what no backup needs, namely failed or cancelled runs, runs retention deleted,
+the backups of schedules deleted a week before, and those of databases gone for a week. A Server that is
+taken over can therefore add a backup but neither overwrite nor erase one. The sweep leaves alone every Organization its
+control plane does not know, so a development control plane pointed at the production bucket deletes
+nothing, and a run of a live schedule the database does not know, as after restoring an older control-plane backup.
+
+**Each Organization gets 10 GB per connected Server**, measured as the size of the backups it keeps
+there. When that is used up, new backups to Fastploy Backups are refused with the reason, which opens
+the failed-Backup Alert; nothing is deleted beyond what retention keeps. Retention runs before each
+refusal, so keeping fewer Backups frees space for the next one. The Backup a Restore takes first always
+runs. The Integrations page and `fastploy backups storage` show the space used. Once billing exists,
+paying for more is the third way out.
+
+**Production databases are backed up by default**, except Redis, which holds a cache or data an App can rebuild and has no backup engine: every day at 03:00 UTC, the last 7 kept, on the
+Organization's Fastploy Backups. The default only starts a schedule where none exists; a schedule changed
+or paused in the dashboard stays so. `backup: false` turns it off; `backup:` sets the schedule and the
+retention, which the file then keeps. A schedule keeps its storage, so a file naming another one blocks
+the plan with the reason instead of failing the apply. Other Environments are backed up when they ask.
+
+**Agents can see where backups go.** `fastploy backups storage` lists the Storage Connections, Fastploy
+Backups first; a plan says where each database's backups go; `fastploy validate` refuses a storage name
+the Organization does not have and lists the ones it has.
+
+**Volume and Continuous PostgreSQL backups keep needing an own bucket.** Longhorn holds its target's key
+continuously in `longhorn-system` and prefixes it per Compute, not per policy, so it cannot take narrow
+credentials yet. A continuous WAL stream never ends, would need its credential re-signed and the
+streamer restarted, and its size is not recorded, so the allowance could not measure it. Continuous
+PostgreSQL is the paid tier this can become once billing exists.
+
+**Configuration**: `FP_BACKUPS_R2_ACCOUNT_ID`, `FP_BACKUPS_R2_BUCKET`, `FP_BACKUPS_R2_ACCESS_KEY_ID`
+and `FP_BACKUPS_R2_SECRET_ACCESS_KEY`. Until they are set, Fastploy Backups is not offered and backups
+need an own Storage Connection, as before. Unset later, it is no longer offered, and backups still
+scheduled on it are refused with the reason, which opens the failed-Backup Alert.
+
+**Deleting a schedule on Fastploy Backups** keeps its backups available to restore for 7 days; then the
+sweep deletes them. They stop counting against the allowance at once.
+
+## Amendment, 2026-09-27: backups outlive what they protect
+
+An audit of what Fastploy backs up found backups that were lost or went unnoticed:
+
+- **Deleting a database deleted its backups.** Its schedules cascaded with the App, and with them the
+  keys the backups decrypt with. Now deleting a database marks its schedules deleted and detaches them
+  from the App, like deleting a schedule does. For 7 days the Backups page lists a deleted schedule and
+  restores its logical backups into another database; afterwards Fastploy Backups deletes them and an own
+  bucket keeps its files, which Fastploy no longer lists. Removing a Compute is refused while such
+  backups of its databases are restorable, since it would delete their records and keys.
+- **A restore went only into the database backed up.** It now goes into any database of the same engine
+  and the same or a newer version the person may change, in any Project, Environment or Compute, when
+  they may read the database backed up; a deleted database's backups only an Organization admin restores.
+  That also restores a database whose Compute is gone. Continuous PostgreSQL and Volume restores still need
+  their own database or Volume.
+- **Missing backups raised no Alert.** An Alert only opened when a run failed; nothing opened when no
+  run started: an offline Compute, a failing default, a run that never ends. `BACKUP_OVERDUE` opens when
+  no backup finished since a slot, one interval after it, at least an hour and at most six. A backup
+  that failed its restore test opens `BACKUP_FAILED`.
+- **Databases from before Fastploy Backups had no default.** At startup and daily, Production databases
+  that never had a schedule get the default; a deleted schedule counts, so a person's decision stands.
+  Databases in a fastploy.yaml get theirs when the file applies.
+- **The file could not move backups.** A schedule keeps its storage and kind, because its backups and key
+  live there, so the plan blocked. Now `backup.storage` or `backup.continuous` changing starts a new
+  schedule and deletes the old one only after, and the old backups stay restorable for 7 days.
+  Environments may override `backup`, so Staging can turn it off.
+
+Agents get `fastploy backups list` and `fastploy backups run --wait`, to take a backup before a risky
+migration. Restores stay in the dashboard: they replace data, which a person decides.
+
+## Consequences
+
+- A database deployed from fastploy.yaml has backups without a single extra step.
+- Fastploy pays for the storage (R2: about $0.015 per GB-month, no egress fees) until billing includes
+  it; the allowance bounds that cost at about $0.15 per Server a month.
+- The recovery package of a Fastploy Backups policy cannot point at a bucket the customer can open;
+  restores go through Fastploy.
+- The runner and the control plane pass a session token with storage credentials; the runner that
+  understands it ships before the control plane sends it.

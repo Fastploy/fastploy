@@ -1,0 +1,170 @@
+import { Prisma, type Project } from "@prisma/client";
+import { type ProjectExtendedModel, projectAppSummarySelect } from "@/shared/model/project-extended.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import type { UserSession } from "@/shared/model/sim-session.model";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { UserGroupUtils } from "@/shared/utils/role.utils";
+import dataAccess from "../adapters/db.client";
+import { appDeletionSignal } from "../signals/app-deletion.signal";
+import { liveChanges } from "../utils/live-changes.utils";
+import environmentService from "./environment.service";
+
+class ProjectService {
+    /**
+     * Takes longer than a request may, so this returns once the App deletion reconciler has begun. Deleting again
+     * restarts Apps that ran out of attempts and keeps counting from the first request. `withoutLastBackup` skips the
+     * last Backup schedules otherwise take, for when one failed, such as a database whose full disk keeps it from
+     * starting.
+     */
+    async deleteById(
+        organizationId: string,
+        projectId: string,
+        confirmationName: string,
+        withoutLastBackup = false,
+    ): Promise<void> {
+        const existing = await this.getById(organizationId, projectId);
+        if (existing.name !== confirmationName) {
+            throw new ServiceException("Enter the Project name exactly to confirm deletion.");
+        }
+        const environments = await dataAccess.client.environment.findMany({
+            where: { organizationId, projectId },
+            select: { protected: true },
+        });
+        if (environments.some((environment) => environment.protected)) {
+            throw new ServiceException("Turn off deletion protection on every Environment first.");
+        }
+        const appCount = await dataAccess.client.app.count({ where: { projectId } });
+        await dataAccess.client.project.update({
+            where: { id: projectId },
+            data: {
+                deletionRequestedAt: new Date(),
+                deletionAppCount: existing.deletionAppCount ?? appCount,
+                deletionError: null,
+            },
+        });
+        await this.markAppsForDeletion(projectId, true, withoutLastBackup);
+        liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
+        // The worker deletes the Apps now rather than at its next minute.
+        await appDeletionSignal.publish({});
+    }
+
+    /** Run by the App deletion reconciler. */
+    async continueDeletions() {
+        const projects = await dataAccess.client.project.findMany({
+            where: { deletionRequestedAt: { not: null } },
+            select: { id: true },
+        });
+        await mapConcurrent(projects, 4, async ({ id }) => {
+            await this.markAppsForDeletion(id, false);
+            await this.finishDeletion(id);
+        });
+    }
+
+    /** `retry` also restarts Apps whose deletion failed. */
+    private async markAppsForDeletion(projectId: string, retry: boolean, withoutLastBackup = false) {
+        await dataAccess.client.app.updateMany({
+            where: {
+                projectId,
+                OR: [{ deletionStatus: null }, ...(retry ? [{ deletionStatus: { in: ["PENDING", "FAILED"] } }] : [])],
+            },
+            data: {
+                deletionStatus: "PENDING",
+                deletionError: null,
+                deletionAttempts: 0,
+                deletionRequestedAt: new Date(),
+                ...(withoutLastBackup ? { deletionSkipsLastBackup: true } : {}),
+            },
+        });
+    }
+
+    /** A failure is kept on the Project for its card; the reconciler tries again a minute later. */
+    private async finishDeletion(projectId: string) {
+        if ((await dataAccess.client.app.count({ where: { projectId } })) > 0) return;
+        const project = await dataAccess.client.project.findUnique({
+            where: { id: projectId },
+            select: { organizationId: true },
+        });
+        if (!project) return;
+        try {
+            await dataAccess.client.project.deleteMany({ where: { id: projectId } });
+        } catch (error) {
+            console.error(`Project ${projectId} could not be removed after its Apps`, error);
+            await dataAccess.client.project.updateMany({
+                where: { id: projectId },
+                data: {
+                    deletionError: "Fastploy could not remove the Project. It tries again every minute.",
+                },
+            });
+        } finally {
+            liveChanges.publish({ topic: "organization", id: project.organizationId, kind: "projects" });
+        }
+    }
+
+    async getAll(organizationId: string): Promise<ProjectExtendedModel[]> {
+        return dataAccess.client.project.findMany({
+            where: { organizationId },
+            include: { apps: { select: projectAppSummarySelect }, environments: true },
+            orderBy: { name: "asc" },
+        });
+    }
+
+    /** What an API key of theirs can be limited to. */
+    async getReadable(session: UserSession) {
+        const projects = await this.getAll(session.organizationId);
+        return projects
+            .filter((project) => UserGroupUtils.sessionHasReadAccessToProject(session, project.id))
+            .map(({ id, name }) => ({ id, name }));
+    }
+
+    async getById(organizationId: string, id: string): Promise<Project> {
+        return dataAccess.client.project.findFirstOrThrow({ where: { id, organizationId } });
+    }
+
+    async getByIdOrUndefined(organizationId: string, id: string): Promise<Project | null> {
+        return dataAccess.client.project.findFirst({ where: { id, organizationId } });
+    }
+
+    async getByIdSystem(id: string): Promise<Project> {
+        return dataAccess.client.project.findUniqueOrThrow({ where: { id } });
+    }
+
+    /** Made together or not at all. */
+    async create(organizationId: string, computeId: string, name: string): Promise<Project> {
+        try {
+            return await dataAccess.client.$transaction(async (tx) => {
+                const project = await tx.project.create({ data: { organizationId, name } });
+                await environmentService.create(
+                    organizationId,
+                    project.id,
+                    { name: "Production", type: "PRODUCTION", computeId },
+                    tx,
+                );
+                return project;
+            });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+                throw new ServiceException("A Project with this name already exists.");
+            }
+            throw error;
+        } finally {
+            // The Member group lists every Project, so groups refresh with the Projects.
+            liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
+        }
+    }
+
+    async rename(organizationId: string, projectId: string, name: string): Promise<Project> {
+        try {
+            return await dataAccess.client.project.update({ where: { id: projectId, organizationId }, data: { name } });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+                throw new ServiceException("A Project with this name already exists.");
+            }
+            throw error;
+        } finally {
+            liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
+        }
+    }
+}
+
+const projectService = new ProjectService();
+export default projectService;

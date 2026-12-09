@@ -1,0 +1,1 @@
+ALTER TABLE "AppVolume" ADD COLUMN "movingSince" TIMESTAMP(3);

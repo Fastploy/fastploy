@@ -1,0 +1,83 @@
+name: Set up Fastploy
+description: Install the repository's Node and Yarn versions and its dependencies
+inputs:
+  install:
+    description: "false: only Node and Yarn, without installing the dependencies"
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version-file: .nvmrc
+    # Corepack stays in the runner's tool cache once its pinned archive verified.
+    - name: Enable Yarn
+      shell: bash
+      run: |
+        set -euo pipefail
+        directory="$RUNNER_TOOL_CACHE/fastploy-corepack-0.36.0"
+        if [ ! -f "$directory/verified" ]; then
+          rm -rf "$directory"
+          mkdir -p "$directory/bin"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors --max-time 120 \
+            https://registry.npmjs.org/corepack/-/corepack-0.36.0.tgz -o "$directory/corepack.tgz"
+          printf '%s  %s\n' '4a2889b01859a9d0623c74c497a393dec012ad1aca21c61340cb15197c7a104fe033c5853306237885fc4edf11894e08bf627a2db4fc2a919f08eb01a51581ff' "$directory/corepack.tgz" | sha512sum --check
+          tar -xzf "$directory/corepack.tgz" -C "$directory"
+          node "$directory/package/dist/corepack.js" enable --install-directory "$directory/bin"
+          touch "$directory/verified"
+        fi
+        echo "$directory/bin" >> "$GITHUB_PATH"
+    # Checkouts remove node_modules, so no job runs code an earlier job left there. Where the dependencies come from
+    # depends on the runner (docs/release-workflow.md#runners):
+    # - On the CI VM's self-hosted runners, the jobs of the VM share a store of installed dependencies keyed by
+    #   everything the install reads (tools/install-cache.mjs): a job whose key is stored gets its own node_modules of
+    #   read-only hard links to it in a few seconds, and the first job of a new key installs and stores it.
+    # - On a fresh VM (GitHub-hosted, or Blacksmith, whose runners are named blacksmith-*), node_modules and Yarn's
+    #   install state come from the Actions cache under the same key, which Blacksmith serves from its own cache; a
+    #   miss installs and saves them for the pull request's next runs.
+    - name: Choose where the dependencies come from
+      id: source
+      if: inputs.install == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        source=cache
+        if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ] && [[ "${RUNNER_NAME:-}" != blacksmith-* ]]; then source=store; fi
+        echo "source=$source" >> "$GITHUB_OUTPUT"
+        echo "key=node-modules-${RUNNER_OS}-${RUNNER_ARCH}-$(node tools/install-cache.mjs key)" >> "$GITHUB_OUTPUT"
+    - name: Restore the dependencies from the Actions cache
+      id: cache
+      if: inputs.install == 'true' && steps.source.outputs.source == 'cache'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.source.outputs.key }}
+        path: |
+          node_modules
+          .yarn/install-state.gz
+    - name: Install dependencies
+      if: inputs.install == 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SOURCE: ${{ steps.source.outputs.source }}
+      run: |
+        set -euo pipefail
+        store=""
+        if [ "$SOURCE" = store ]; then store="$HOME/.cache/fastploy-node-modules"; fi
+        if [ -z "$store" ] || ! node tools/install-cache.mjs restore "$store"; then
+          yarn install --immutable
+          yarn prisma-generate
+          if [ -n "$store" ]; then node tools/install-cache.mjs save "$store"; fi
+        fi
+    - name: Save the dependencies to the Actions cache
+      if: inputs.install == 'true' && steps.source.outputs.source == 'cache' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.source.outputs.key }}
+        path: |
+          node_modules
+          .yarn/install-state.gz
+    # The /api/app registries, which Git ignores, from the checkout's area files.
+    - name: Generate the API registries
+      if: inputs.install == 'true'
+      shell: bash
+      run: node tools/api-areas.mjs

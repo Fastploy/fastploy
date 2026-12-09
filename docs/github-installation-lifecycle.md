@@ -1,0 +1,15 @@
+# GitHub installation lifecycle
+
+How Integrations (`/settings/integrations`; `/integrations` redirects there) tracks GitHub App installations after they are linked. Linking itself is described in [GitHub App integration](github-app.md).
+
+## Behavior
+
+- The page renders a read-only database snapshot (`githubInstallationService.getSnapshot`). Saved non-removed rows show Checking until the client calls the authorized refresh API call, which reconciles each installation with GitHub. The same call runs on window focus, visibility return and Refresh. Database writes never run during render.
+- The client keeps the refresh result across a re-render. Organization changes remount the content keyed by organization ID.
+- An installation GitHub reports as missing (HTTP 404) is marked removed (`removedAt`) and shown as Uninstalled, with no Manage link and no connected count. Suspended installations show Suspended. Authentication failures, rate limits, timeouts and provider errors show Couldn't verify and keep the saved connection.
+- Manage uses the installation's provider-returned `html_url`, restricted to GitHub installation settings URLs. See GitHub's [installation API](https://docs.github.com/en/rest/apps/apps#get-an-installation-for-the-authenticated-app).
+- A successful install callback clears the removed marker of the same installation. Installing the app again on an account gives GitHub a new installation ID; the callback then moves the Apps and Stacks of that account's removed installations in the Organization to the new record and deletes the old ones, so they deploy again without being re-pointed. Suspend/unsuspend webhooks cannot resurrect a removed installation, and a stale refresh cannot overwrite a newer webhook state.
+- Listing an installation's repositories (which every repository lookup does first) and refreshing it on Integrations mark it removed when GitHub answers 404; listing fails with "The Fastploy GitHub App was uninstalled from <account>. Install it again under Settings, Integrations." Finding a repository by name skips such an account instead of failing.
+- The install callback requires a signed-in Organization admin (`callbackAdmin`), keeping the installation through sign-in, and redirects to `?github=<outcome>`: `connected`, `requested` (a GitHub organization member asked its owner to approve the install; no installation comes back), `invalid`, `expired`, `not-yours`, `other-organization`, `forbidden` or `failed`. Integrations shows `githubConnectMessages[outcome]` for every outcome except `connected`. A 404 while reporting GitHub Deployments is only logged.
+- Removed installations cannot be selected for new App/Stack sources, used to obtain deployment credentials, or trigger App/Stack deployments through push webhooks.
+- Organization admins can remove unused local connections after confirmation. Connections still referenced by Apps or Stacks must be switched to another source first. Removal never sends a GitHub uninstall request or changes a running deployment.

@@ -1,0 +1,9 @@
+{
+    "id": "0a1b2c3d-0051-4000-8000-000000000051",
+    "kind": "registry.gc",
+    "revision": null,
+    "payload": {
+        "timeoutSeconds": 480
+    },
+    "deadline": "2026-12-08T11:00:00Z"
+}

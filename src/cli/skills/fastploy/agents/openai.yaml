@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fastploy"
+  short_description: "Deploy a repository to Fastploy from fastploy.yaml."
+  default_prompt: "Use $fastploy to deploy this repository to Fastploy and send me the link."

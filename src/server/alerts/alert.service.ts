@@ -1,0 +1,289 @@
+import { randomUUID } from "node:crypto";
+import type { AlertKind, Prisma } from "@prisma/client";
+import { environmentLabel } from "@/shared/format/environment";
+import type { AlertEmailSettingsModel } from "@/shared/model/alert.model";
+import { organizationAdminRoles } from "@/shared/model/role-extended.model";
+import type { UserSession } from "@/shared/model/sim-session.model";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { UserGroupUtils } from "@/shared/utils/role.utils";
+import dataAccess from "../adapters/db.client";
+import { isEmailDeliveryEnabled } from "../config/platform-config";
+import { liveChanges } from "../utils/live-changes.utils";
+
+export type AlertEvent = "OPENED" | "RESOLVED";
+
+export type AlertInput = {
+    organizationId: string;
+    kind: AlertKind;
+    subjectId: string;
+    subjectName: string;
+    path: string;
+    detail: string;
+    appId?: string;
+    computeId?: string;
+};
+
+type OpenAlert = { subjectId: string; computeId: string | null };
+
+/** Every other recipient is a User id. */
+export const WEBHOOK_RECIPIENT_PREFIX = "webhook:";
+
+/** Resolved Alerts stay on the Alerts page this long. */
+const RESOLVED_VISIBLE_MS = 7 * 24 * 60 * 60_000;
+const MAX_DETAIL_LENGTH = 500;
+const ALERT_WRITE_CONCURRENCY = 4;
+
+/** Owners and admins who have not turned their Alert emails off, with an address they proved is theirs. */
+export const alertEmailRecipients = {
+    alertEmails: true,
+    role: { in: organizationAdminRoles },
+    user: { emailVerified: true, banned: false, deletedAt: null },
+} satisfies Prisma.MemberWhereInput;
+
+/** So two Projects' "web" never read alike. */
+export function appSubjectName(
+    name: string,
+    app: { project: { name: string }; environment: { name: string } },
+): string {
+    return `${name} (${app.project.name} · ${environmentLabel(app.environment.name)})`;
+}
+
+/**
+ * A subject has at most one open Alert per kind, so seeing a problem again never notifies again. There are no
+ * reminders: an Alert notifies once when it opens and once when it resolves; in between its detail follows the problem
+ * without notifying.
+ */
+function publishAlert(alert: { id: string; organizationId: string; appId?: string | null; kind: AlertKind }) {
+    liveChanges.publish({
+        topic: "alert",
+        id: alert.id,
+        organizationId: alert.organizationId,
+        ...(alert.appId ? { appId: alert.appId } : {}),
+        ...(alert.kind.startsWith("BACKUP") ? { kind: "backup" as const } : {}),
+    });
+}
+
+class AlertService {
+    async open(input: AlertInput): Promise<void> {
+        const id = randomUUID();
+        const alert = { ...input, id, detail: input.detail.slice(0, MAX_DETAIL_LENGTH), openKey: openKey(input) };
+        await dataAccess.client.$transaction(async (tx) => {
+            // ON CONFLICT DO NOTHING: an Alert already open for this subject and kind stays the only one.
+            const { count } = await tx.alert.createMany({ data: [alert], skipDuplicates: true });
+            if (count === 1) await queueDeliveries(tx, id, input.organizationId, "OPENED");
+            else await tx.alert.updateMany({ where: { openKey: alert.openKey }, data: { detail: alert.detail } });
+        });
+        publishAlert({ id, organizationId: input.organizationId, appId: input.appId, kind: input.kind });
+    }
+
+    /** `quietly` closes an Alert another one took over, which sends no "Resolved" message: nothing got better. */
+    async resolve(kind: AlertKind, subjectId: string, quietly = false): Promise<void> {
+        let resolved: { id: string; organizationId: string; appId: string | null; kind: AlertKind } | undefined;
+        await dataAccess.client.$transaction(async (tx) => {
+            const alert = await tx.alert.findUnique({
+                where: { openKey: openKey({ kind, subjectId }) },
+                select: { id: true, organizationId: true, appId: true },
+            });
+            if (!alert) return;
+            resolved = { ...alert, kind };
+            const { count } = await tx.alert.updateMany({
+                where: { id: alert.id, resolvedAt: null },
+                data: { openKey: null, resolvedAt: new Date() },
+            });
+            if (count === 1 && !quietly) await queueDeliveries(tx, alert.id, alert.organizationId, "RESOLVED");
+        });
+        if (resolved) publishAlert(resolved);
+    }
+
+    /**
+     * `covers` limits resolving to subjects the check could look at, so an unreachable Compute never resolves its
+     * Alerts. `quietly` closes without a "Resolved" message, because another Alert took over.
+     */
+    async reconcile(
+        kind: AlertKind,
+        problems: AlertInput[],
+        covers: (alert: OpenAlert) => boolean = () => true,
+        quietly: (alert: OpenAlert) => boolean = () => false,
+    ): Promise<void> {
+        const open = await dataAccess.client.alert.findMany({
+            where: { kind, resolvedAt: null },
+            select: { subjectId: true, computeId: true, detail: true },
+        });
+        const opened = new Map(open.map(({ subjectId, detail }) => [subjectId, detail]));
+        const fresh = Map.groupBy(
+            problems.filter(({ subjectId, detail }) => opened.get(subjectId) !== detail.slice(0, MAX_DETAIL_LENGTH)),
+            ({ subjectId }) => subjectId,
+        );
+        const current = new Set(problems.map(({ subjectId }) => subjectId));
+        const gone = open.filter((alert) => !current.has(alert.subjectId) && covers(alert));
+        // Each subject is its own transaction; a few at a time keep them inside the connection pool.
+        const changes = [
+            ...Array.from(
+                fresh.values(),
+                ([problem]) =>
+                    () =>
+                        this.open(problem),
+            ),
+            ...gone.map((alert) => () => this.resolve(kind, alert.subjectId, quietly(alert))),
+        ];
+        await mapConcurrent(changes, ALERT_WRITE_CONCURRENCY, (change) => change());
+    }
+
+    /** Never throws: an Alert must not affect the Deployment or watch that saw it. */
+    async openForApp(appId: string, kind: AlertKind, detail: string, tab?: string): Promise<void> {
+        try {
+            const app = await dataAccess.client.app.findUnique({
+                where: { id: appId },
+                select: {
+                    name: true,
+                    projectId: true,
+                    environmentId: true,
+                    previewSourceAppId: true,
+                    project: { select: { name: true, organizationId: true } },
+                    environment: { select: { name: true, computeId: true, type: true } },
+                },
+            });
+            // A preview, of an App or of a whole Environment, runs a pull request's unreviewed code; its
+            // failures belong on the pull request, not in the owners' inboxes.
+            if (!app || app.previewSourceAppId || app.environment.type === "PREVIEW") return;
+            await this.open({
+                organizationId: app.project.organizationId,
+                kind,
+                subjectId: appId,
+                subjectName: appSubjectName(app.name, app),
+                path: appPath({ ...app, appId, tab }),
+                detail,
+                appId,
+                computeId: app.environment.computeId,
+            });
+        } catch (error) {
+            console.warn(`[Alerts] Could not open ${kind} for App ${appId}.`, error);
+        }
+    }
+
+    /** Never throws, like `openForApp`. */
+    async resolveForApp(appId: string, kind: AlertKind): Promise<void> {
+        await this.resolve(kind, appId).catch((error) =>
+            console.warn(`[Alerts] Could not resolve ${kind} for App ${appId}.`, error),
+        );
+    }
+
+    /**
+     * An App's Alerts reach whoever may read the App, a Backup's whoever has access to Backups, and the rest owners and
+     * admins.
+     */
+    async getVisible(session: UserSession) {
+        const alerts = await dataAccess.client.alert.findMany({
+            where: {
+                organizationId: session.organizationId,
+                OR: [{ resolvedAt: null }, { resolvedAt: { gte: new Date(Date.now() - RESOLVED_VISIBLE_MS) } }],
+            },
+            orderBy: { openedAt: "desc" },
+            take: 200,
+            select: {
+                id: true,
+                kind: true,
+                subjectName: true,
+                path: true,
+                detail: true,
+                appId: true,
+                openedAt: true,
+                resolvedAt: true,
+                reads: { where: { userId: session.userId }, select: { readAt: true } },
+            },
+        });
+        return alerts
+            .filter((alert) => alertVisibleTo(session, alert))
+            .map(({ reads, ...alert }) => ({ ...alert, read: reads.length > 0 }));
+    }
+
+    async countUnread(session: UserSession) {
+        const where = {
+            organizationId: session.organizationId,
+            resolvedAt: null,
+            reads: { none: { userId: session.userId } },
+        };
+        if (UserGroupUtils.isAdmin(session)) return dataAccess.client.alert.count({ where });
+        const open = await dataAccess.client.alert.findMany({ where, select: { kind: true, appId: true } });
+        return open.filter((alert) => alertVisibleTo(session, alert)).length;
+    }
+
+    /** Alerts this person does not see, of their Organization or not, are ignored. */
+    async setRead(session: UserSession, alertIds: string[], read: boolean) {
+        const alerts = await dataAccess.client.alert.findMany({
+            where: { organizationId: session.organizationId, id: { in: alertIds } },
+            select: { id: true, kind: true, appId: true },
+        });
+        const ids = alerts.filter((alert) => alertVisibleTo(session, alert)).map(({ id }) => id);
+        const { userId } = session;
+        if (read) {
+            await dataAccess.client.alertRead.createMany({
+                data: ids.map((alertId) => ({ alertId, userId })),
+                skipDuplicates: true,
+            });
+        } else {
+            await dataAccess.client.alertRead.deleteMany({ where: { userId, alertId: { in: ids } } });
+        }
+    }
+
+    async getEmailSettings(organizationId: string, userId: string): Promise<AlertEmailSettingsModel> {
+        const member = await dataAccess.client.member.findUniqueOrThrow({
+            where: { organizationId_userId: { organizationId, userId } },
+            select: { alertEmails: true, organization: { select: { alertEmails: true } } },
+        });
+        return { organization: member.organization.alertEmails, me: member.alertEmails };
+    }
+
+    async saveEmailSettings(organizationId: string, userId: string, settings: AlertEmailSettingsModel) {
+        await dataAccess.client.$transaction([
+            dataAccess.client.organization.update({
+                where: { id: organizationId },
+                data: { alertEmails: settings.organization },
+            }),
+            dataAccess.client.member.update({
+                where: { organizationId_userId: { organizationId, userId } },
+                data: { alertEmails: settings.me },
+            }),
+        ]);
+    }
+}
+
+export function alertVisibleTo(session: UserSession, alert: { kind: AlertKind; appId: string | null }) {
+    if (UserGroupUtils.isAdmin(session)) return true;
+    const backup = alert.kind.startsWith("BACKUP");
+    if (backup && !UserGroupUtils.sessionHasAccessToBackups(session)) return false;
+    if (alert.appId) return UserGroupUtils.sessionHasReadAccessForApp(session, alert.appId);
+    return backup;
+}
+
+function openKey({ kind, subjectId }: Pick<AlertInput, "kind" | "subjectId">) {
+    return `${kind}:${subjectId}`;
+}
+
+async function queueDeliveries(
+    tx: Prisma.TransactionClient,
+    alertId: string,
+    organizationId: string,
+    event: AlertEvent,
+) {
+    const organization = await tx.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: {
+            alertEmails: true,
+            notificationWebhooks: { where: { events: { has: "alerts" } }, select: { id: true } },
+            members: { where: alertEmailRecipients, select: { userId: true } },
+        },
+    });
+    const emails =
+        organization.alertEmails && isEmailDeliveryEnabled() ? organization.members.map(({ userId }) => userId) : [];
+    const webhooks = organization.notificationWebhooks.map(({ id }) => `${WEBHOOK_RECIPIENT_PREFIX}${id}`);
+    const recipients = [...emails, ...webhooks];
+    await tx.alertDelivery.createMany({
+        data: recipients.map((recipient) => ({ alertId, event, recipient })),
+        skipDuplicates: true,
+    });
+}
+
+const alertService = new AlertService();
+export default alertService;

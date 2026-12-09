@@ -1,0 +1,100 @@
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+
+vi.mock("@/web/components/custom/fastploy-logo", () => ({ default: () => null }));
+vi.mock("@/web/components/custom/switch-account-button", () => ({
+    SwitchAccountButton: ({ returnTo }: { returnTo: string }) => <p>switch to {returnTo}</p>,
+}));
+vi.mock("./login-form", () => ({
+    default: ({ callbackUrl }: { callbackUrl: string }) => <p>sign in to {callbackUrl}</p>,
+}));
+vi.mock("./create-organization-form", () => ({ default: () => <form aria-label="Create an Organization" /> }));
+vi.mock("./register-form", () => ({
+    default: ({ invited }: { invited?: boolean }) => <p>{invited ? "invited sign-up" : "sign-up"}</p>,
+}));
+
+import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
+import { appContracts } from "@/shared/contracts/app";
+import AuthPage from "./page";
+
+const me = (organization: { id: string; name: string; role: string } | null) => ({
+    user: { id: "u", email: "ada@example.com", name: "Ada", twoFactorEnabled: false },
+    organization,
+    organizations: organization ? [organization] : [],
+    platformRole: null,
+    can: {
+        manageOrganization: false,
+        manageTeam: false,
+        manageIntegrations: false,
+        manageCompute: false,
+        manageDomains: false,
+        accessBackups: false,
+        operator: null,
+    },
+    projects: {},
+    apps: {},
+});
+
+let api: ReturnType<typeof createTestApi>;
+let routing: ReturnType<typeof createTestRouter>;
+
+async function renderPage(callbackURL?: string) {
+    routing = createTestRouter(callbackURL ? `/auth?callbackURL=${encodeURIComponent(callbackURL)}` : "/auth");
+    await act(async () => {
+        render(
+            <api.wrapper>
+                <AuthPage />
+            </api.wrapper>,
+            { wrapper: routing.wrapper },
+        );
+    });
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    api = createTestApi();
+    api.answer(appContracts.getMe, new ApiProblem(401, {}));
+});
+afterEach(cleanup);
+
+it("sends someone signed in on to where they were going", async () => {
+    api.answer(appContracts.getMe, me({ id: "org-1", name: "Acme", role: "owner" }));
+    api.answer(appContracts.listOwnInvitations, []);
+    await renderPage("/projects");
+    await waitFor(() => expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/projects" })));
+});
+
+it("offers sign-in that leads back to an invitation, and sign-up into it", async () => {
+    await renderPage("/accept-invitation?id=inv-1");
+    expect(screen.getByText("sign in to /accept-invitation?id=inv-1")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Create account" })).toBeTruthy();
+    await waitFor(() => expect(api.calls).toHaveLength(1));
+    expect(routing.navigate).not.toHaveBeenCalled();
+});
+
+it("never continues to another site", async () => {
+    await renderPage("https://evil.example/");
+    expect(screen.getByText("sign in to /")).toBeTruthy();
+});
+
+it("points someone signed in without an Organization to their invitations, or another account", async () => {
+    api.answer(appContracts.getMe, me(null));
+    api.answer(appContracts.listOwnInvitations, [{ id: "inv-1", organizationName: "Acme" }]);
+    await renderPage();
+    expect(await screen.findByText("No Organization yet")).toBeTruthy();
+    expect(screen.getByText(/Signed in as ada@example.com/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Join Acme" }).getAttribute("href")).toBe("/accept-invitation?id=inv-1");
+    expect(screen.getByText("switch to /")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Create an Organization" })).toBeNull();
+});
+
+it("tells someone without an Organization or invitation whom to ask", async () => {
+    api.answer(appContracts.getMe, me(null));
+    api.answer(appContracts.listOwnInvitations, []);
+    await renderPage();
+    expect(
+        await screen.findByText(/Ask an admin of the Organization you work with to invite you, or create your own./),
+    ).toBeTruthy();
+    expect(screen.getByRole("form", { name: "Create an Organization" })).toBeTruthy();
+});

@@ -1,0 +1,242 @@
+import {
+    bytesWords,
+    CANNOT_START_WORDS,
+    CHECK_RESULTS,
+    type CheckShape,
+    checkedByWords,
+    checkKillWords,
+    checkPathWords,
+    deadlineWords,
+    exitWords,
+    failsCheckWords,
+    memoryWords,
+    pullWords,
+    refusedPortWords,
+    startCommandWords,
+} from "./replica-words.utils";
+
+/**
+ * Decided only from first-hand facts: the Replica rows as the Agents report them and each Server's last heartbeat. The
+ * corpus in `src/__tests__/fixtures/runtime-rollouts/` holds its verdicts.
+ */
+
+export interface RolloutReplica {
+    id: string;
+    serverId: string;
+    /** A Replica being stopped does not count. */
+    desiredState: string;
+    phase: string;
+    ready: boolean;
+    restarts: number;
+    startedAt: Date | null;
+    readySince: Date | null;
+    lastExitCode: number | null;
+    lastExitOomKilled: boolean | null;
+    lastExitAt: Date | null;
+    lastExitOutput: string | null;
+    message: string | null;
+    createdAt: Date;
+}
+
+export interface RolloutServer {
+    id: string;
+    name: string;
+    heartbeatAt: Date | null;
+    runtimeHealthy: boolean | null;
+}
+
+export interface RolloutSpec {
+    replicas: number;
+    startedAt: Date;
+    /** A crash after acceptance never fails it. */
+    acceptedAt: Date | null;
+    progressDeadlineSeconds: number;
+    /** For an App without a readiness check. */
+    minReadySeconds: number;
+    image: string;
+    /** So a missing one is rebuilt rather than checked. */
+    built: boolean;
+    memoryLimitBytes: number | null;
+    startup: CheckShape | null;
+    readiness: CheckShape | null;
+}
+
+export interface RolloutFacts {
+    now: Date;
+    rollout: RolloutSpec;
+    replicas: RolloutReplica[];
+    servers: RolloutServer[];
+}
+
+/** `stopped` (crashed or out of memory) rolls the App back. */
+export type Verdict = { failed: false } | Failure;
+type Failure = { failed: true; detail: string; output?: string; image: boolean; stopped: boolean };
+
+export type Problem = {
+    kind: "CRASH" | "OUT_OF_MEMORY" | "IMAGE" | "CANNOT_START" | "NOT_READY";
+    detail: string;
+    terminal: boolean;
+    output?: string;
+};
+
+/** agent/internal/runtime/report.go */
+export const HEARTBEAT_MS = 15_000;
+/** The Agent waits at most five minutes between starts. */
+const RECENT_CRASH_MS = 10 * 60_000;
+/** About half a minute of back-off. */
+const RESTARTS_BEFORE_FAILING = 2;
+/** Grace for what may clear by itself: a slow registry, a start that waits for its sealed files. */
+const START_GRACE_MS = 30_000;
+const PULL_GRACE_MS = 2 * 60_000;
+
+const PULL = /^the image .+? could not be pulled: ([\s\S]*?)(?:; Fastploy tries again in \S+\.)?$/;
+const START_FAILED = /^([\s\S]*?); Fastploy tries again in \S+\.$/;
+const EXITED = /; it starts again in \S+\.$/;
+const STARTUP_KILL =
+    /^The container was stopped because the startup check failed \d+ times in a row: ([\s\S]*?); it starts again in \S+\.$/;
+const CHECK_FAILS = /^The (startup|readiness) check fails: ([\s\S]*)$/;
+/** An executable the start command names that cannot run: the start command's fault, not the Server's. */
+const START_COMMAND = /executable file not found|no such file or directory|permission denied|exec format error/i;
+
+const time = (date: Date | null) => date?.getTime() ?? Number.NaN;
+
+/**
+ * A report older than twice the heartbeat, or from a Server whose runtime did not answer, never counts a Replica
+ * available.
+ */
+export function reportIsFresh(server: RolloutServer | undefined, now: Date) {
+    if (!server?.heartbeatAt || server.runtimeHealthy === false) return false;
+    return now.getTime() - server.heartbeatAt.getTime() <= 2 * HEARTBEAT_MS;
+}
+
+export function isAvailable(
+    replica: RolloutReplica,
+    facts: Pick<RolloutFacts, "now" | "rollout">,
+    servers: Map<string, RolloutServer>,
+) {
+    const since = time(replica.readySince);
+    return (
+        replica.ready &&
+        facts.now.getTime() - since >= facts.rollout.minReadySeconds * 1000 &&
+        reportIsFresh(servers.get(replica.serverId), facts.now)
+    );
+}
+
+function checkResult(error: string, port?: number | string) {
+    const status = /answered (\d{3})/.exec(error)?.[1];
+    if (status) return CHECK_RESULTS.status(status);
+    if (/connection refused/i.test(error)) return CHECK_RESULTS.refused(/on port (\d+)/.exec(error)?.[1] ?? port);
+    if (/^no answer within|timeout|deadline exceeded/i.test(error)) return CHECK_RESULTS.noAnswer;
+    if (/^(nothing answers on port|GET \S+ on port \d+: )/.test(error)) return CHECK_RESULTS.unreachable;
+    const output = /exited with code \d+: ([\s\S]*)$/.exec(error)?.[1]?.trim();
+    return output ? CHECK_RESULTS.said(output) : CHECK_RESULTS.commandFailed;
+}
+
+const checkPort = (check: CheckShape | null) => check?.http?.port ?? check?.tcp?.port;
+
+/** Terminal by its cause, or after two minutes of trying. */
+function pullProblem(replica: RolloutReplica, facts: RolloutFacts, server?: RolloutServer): Problem | undefined {
+    const said = PULL.exec(replica.message ?? "")?.[1];
+    if (said === undefined || !["PULLING", "BACKOFF"].includes(replica.phase)) return undefined;
+    const context = { image: facts.rollout.image, server: server?.name, built: facts.rollout.built };
+    const { detail, terminal } = pullWords(said, context, said);
+    const age = facts.now.getTime() - replica.createdAt.getTime();
+    return { kind: "IMAGE", detail, terminal: terminal || age >= PULL_GRACE_MS };
+}
+
+function startProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | undefined {
+    const said = START_FAILED.exec(replica.message ?? "")?.[1];
+    if (said === undefined || replica.phase !== "BACKOFF" || PULL.test(replica.message ?? "")) return undefined;
+    const terminal = facts.now.getTime() - replica.createdAt.getTime() >= START_GRACE_MS;
+    if (START_COMMAND.test(said)) return { kind: "CRASH", detail: startCommandWords(said), terminal };
+    return { kind: "CANNOT_START", detail: CANNOT_START_WORDS, terminal };
+}
+
+/** A Replica that exits once, as when its database was not up yet, may run on. */
+function crashProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | undefined {
+    const backingOff = replica.phase === "BACKOFF" && EXITED.test(replica.message ?? "");
+    const recent = facts.now.getTime() - time(replica.lastExitAt) < RECENT_CRASH_MS;
+    if (replica.lastExitCode === null || (!backingOff && !(recent && replica.lastExitCode !== 0))) return undefined;
+    const startsAfterFirst = replica.restarts - (backingOff ? 1 : 0);
+    const terminal = startsAfterFirst >= RESTARTS_BEFORE_FAILING;
+    const output = replica.lastExitOutput?.trim() || undefined;
+    if (recent && replica.lastExitOomKilled) {
+        const limit = facts.rollout.memoryLimitBytes;
+        return { kind: "OUT_OF_MEMORY", detail: memoryWords(limit ? bytesWords(limit) : undefined), terminal };
+    }
+    const killed = STARTUP_KILL.exec(replica.message ?? "")?.[1];
+    const check = facts.rollout.startup;
+    const detail =
+        killed === undefined
+            ? exitWords(replica.lastExitCode)
+            : checkKillWords(checkedByWords(check ?? undefined), true, checkResult(killed, checkPort(check)));
+    return { kind: "CRASH", detail, terminal, output };
+}
+
+/**
+ * A check that keeps answering a client error, such as 404, fails after half a minute: waiting will not make the App
+ * serve it.
+ */
+function checkProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | undefined {
+    const failure = CHECK_FAILS.exec(replica.message ?? "")?.[2];
+    if (failure === undefined || replica.ready || !["STARTING", "RUNNING"].includes(replica.phase)) return undefined;
+    const answered = /answered (4\d\d)/.exec(failure)?.[1];
+    const http = (facts.rollout.startup ?? facts.rollout.readiness)?.http;
+    if (answered && http) {
+        const running = facts.now.getTime() - time(replica.startedAt);
+        return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal: running >= START_GRACE_MS };
+    }
+    const port = checkPort(facts.rollout.readiness);
+    const detail =
+        port !== undefined && /connection refused/i.test(failure)
+            ? refusedPortWords(port)
+            : failsCheckWords(checkResult(failure, port));
+    return { kind: "NOT_READY", detail, terminal: false };
+}
+
+function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<string, RolloutServer>) {
+    return [
+        pullProblem(replica, facts, servers.get(replica.serverId)),
+        startProblem(replica, facts),
+        crashProblem(replica, facts),
+        checkProblem(replica, facts),
+    ].filter((problem): problem is Problem => problem !== undefined);
+}
+
+const isLive = ({ desiredState, phase }: RolloutReplica) =>
+    desiredState !== "STOP" && !["STOPPED", "LOST"].includes(phase);
+
+/** The Alerts on Replicas read the same facts a rollout fails on. */
+export function replicaProblems(facts: RolloutFacts): (Problem & { replicaId: string })[] {
+    const servers = new Map(facts.servers.map((server) => [server.id, server]));
+    return facts.replicas
+        .filter(isLive)
+        .flatMap((replica) =>
+            problemsOf(replica, facts, servers).map((problem) => ({ ...problem, replicaId: replica.id })),
+        );
+}
+
+const failure = (problem: Problem, detail = problem.detail): Failure => ({
+    failed: true,
+    detail,
+    ...(problem.output === undefined ? {} : { output: problem.output }),
+    image: problem.kind === "IMAGE",
+    stopped: problem.kind === "CRASH" || problem.kind === "OUT_OF_MEMORY",
+});
+
+export function decide(facts: RolloutFacts): Verdict | undefined {
+    if (facts.rollout.acceptedAt) return { failed: false };
+    const servers = new Map(facts.servers.map((server) => [server.id, server]));
+    const live = facts.replicas.filter(isLive);
+    const ready = live.filter((replica) => isAvailable(replica, facts, servers)).length;
+    if (ready >= facts.rollout.replicas) return { failed: false };
+    const problems = live.flatMap((replica) => problemsOf(replica, facts, servers));
+    const terminal = problems.find((problem) => problem.terminal);
+    if (terminal) return failure(terminal);
+    const deadline = facts.rollout.startedAt.getTime() + facts.rollout.progressDeadlineSeconds * 1000;
+    if (facts.now.getTime() < deadline) return undefined;
+    const minutes = Math.round(facts.rollout.progressDeadlineSeconds / 60);
+    const [cause] = problems;
+    if (!cause) return { failed: true, detail: deadlineWords(minutes), image: false, stopped: false };
+    return { ...failure(cause, deadlineWords(minutes, cause.detail)), stopped: false };
+}

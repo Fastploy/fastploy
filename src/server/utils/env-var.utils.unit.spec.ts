@@ -1,0 +1,220 @@
+import { parseEnv } from "node:util";
+import fc from "fast-check";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import { EnvVarUtils } from "./env-var.utils";
+
+/** `${NAME}`, spelled out so it isn't mistaken for a template placeholder. */
+const braced = (inner: string) => ["$", "{", inner, "}"].join("");
+const ref = braced("{environment.DATABASE_URL}");
+
+describe("EnvVarUtils.parse", () => {
+    it("reads quoted, multiline and plain values as parseEnv does, without expanding anything", () => {
+        const text = [
+            "# comment",
+            "export PLAIN=a=b=c",
+            "SPACED = hello world ",
+            `SINGLE='it $HOME ${braced("X")} $(Y) $$'`,
+            'DOUBLE="line one\\nline two"',
+            "MULTI='-----BEGIN KEY-----",
+            "abc",
+            "-----END KEY-----'",
+            'BACKTICK=`say "it\'s"`',
+            "EMPTY=",
+            `REF=${ref}`,
+        ].join("\n");
+
+        expect(EnvVarUtils.parse(text)).toEqual({
+            PLAIN: "a=b=c",
+            SPACED: "hello world",
+            SINGLE: `it $HOME ${braced("X")} $(Y) $$`,
+            DOUBLE: "line one\nline two",
+            MULTI: "-----BEGIN KEY-----\nabc\n-----END KEY-----",
+            BACKTICK: `say "it's"`,
+            EMPTY: "",
+            REF: ref,
+        });
+    });
+
+    it.each([
+        ["1ABC=x", '"1ABC" is not a valid variable name'],
+        ["MY-VAR=x", '"MY-VAR" is not a valid variable name'],
+        ["A.B=x", '"A.B" is not a valid variable name'],
+        ["NUL='a\0b'", "NUL contains a NUL character"],
+    ])("rejects %j", (text, message) => {
+        expect(() => EnvVarUtils.parse(text)).toThrow(ServiceException);
+        expect(() => EnvVarUtils.parse(text)).toThrow(message);
+    });
+
+    it.each([
+        ["A=1\nFOO\nB=2", 'Line 2 has no "="'],
+        ["FOO BAR", 'Line 1 has no "="'],
+        ["A=1\r\n\r\n  typo  \r\nB=2", 'Line 3 has no "="'],
+        ['A="unclosed\nFOO\nB=2', 'Line 2 has no "="'],
+        ["A=1\n=value\nB=2", 'Line 2 has no variable name before "="'],
+        ["KEY=  \nNEXT=1", 'Line 1: KEY has only spaces after "=", so the next line would become its value'],
+    ])("names the line parseEnv would skip or misread in %j", (text, message) => {
+        expect(() => EnvVarUtils.parse(text)).toThrow(ServiceException);
+        expect(() => EnvVarUtils.parse(text)).toThrow(message);
+    });
+
+    it("reports every such line at once", () => {
+        expect(() => EnvVarUtils.parse("ONE\nA=1\nTWO")).toThrow(
+            'Line 1 has no "=". Write each variable as NAME=value. Line 3 has no "=". Write each variable as NAME=value.',
+        );
+    });
+
+    it("never reports lines inside quoted values, comments or blank lines", () => {
+        const text = [
+            "  # indented comment",
+            "",
+            "PEM='-----BEGIN KEY-----",
+            "no equals here",
+            "-----END KEY-----'",
+            'NOTE="first',
+            "second",
+            'third" trailing words',
+            "TICK=`a",
+            "b`",
+            "EMPTY=",
+            "   ",
+            "\tLAST = x ",
+            "TAIL=   ",
+        ].join("\n");
+
+        expect(EnvVarUtils.parse(text)).toEqual({
+            PEM: "-----BEGIN KEY-----\nno equals here\n-----END KEY-----",
+            NOTE: "first\nsecond\nthird",
+            TICK: "a\nb",
+            EMPTY: "",
+            LAST: "x",
+            TAIL: "",
+        });
+    });
+});
+
+describe("EnvVarUtils.serialize", () => {
+    const roundTrip = (variables: Record<string, string>) => {
+        const text = EnvVarUtils.serialize(variables);
+        expect(EnvVarUtils.parse(text)).toEqual(variables);
+        expect({ ...parseEnv(text) }).toEqual(variables);
+        return text;
+    };
+
+    it("leaves plain values unquoted and quotes the rest", () => {
+        expect(
+            roundTrip({
+                URL: "postgres://u:p@db:5432/app?ssl=true",
+                REF: ref,
+                EMPTY: "",
+                SPACES: "  padded  ",
+                HASH: "a#b",
+            }),
+        ).toBe(
+            [
+                "URL=postgres://u:p@db:5432/app?ssl=true",
+                `REF=${ref}`,
+                "EMPTY=",
+                "SPACES='  padded  '",
+                "HASH='a#b'",
+            ].join("\n"),
+        );
+    });
+
+    it("keeps multiline values, dollars, backslashes and every quote style exact", () => {
+        roundTrip({
+            PEM: "-----BEGIN KEY-----\nabc\n-----END KEY-----\n",
+            DOLLARS: `$HOME $(CMD) $$ ${braced("X")}`,
+            BACKSLASH: "C:\\path\\n",
+            SINGLE_QUOTE: "it's",
+            SINGLE_AND_DOUBLE: `it's "quoted"`,
+            ALL_QUOTES: `it's "quoted" \`cmd\` \\n`,
+            JSON: '{"a":[1,2],"b":"c"}',
+        });
+    });
+
+    it("refuses values no quoting can hold", () => {
+        expect(() => EnvVarUtils.serialize({ CR: "a\rb" })).toThrow("CR cannot be written as variables text");
+        expect(() => EnvVarUtils.serialize({ ALL: `' " \` #` })).toThrow(ServiceException);
+        expect(() => EnvVarUtils.serialize({ ALL: `' " \`\nnext` })).toThrow(ServiceException);
+    });
+});
+
+describe("EnvVarUtils.problem", () => {
+    it("accepts a storable variable and names the problem otherwise", () => {
+        expect(EnvVarUtils.problem("_OK_1", "anything\nat all")).toBeUndefined();
+        expect(EnvVarUtils.problem("bad name", "x")).toContain("not a valid variable name");
+        expect(EnvVarUtils.problem("NUL", "\0")).toContain("NUL character");
+        expect(EnvVarUtils.problem("CR", "\r")).toContain("carriage returns");
+    });
+});
+
+describe("EnvVarUtils encryption", () => {
+    beforeEach(() => vi.stubEnv("FP_ENCRYPTION_KEY", "test-key"));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("round-trips variables in order and never stores plaintext", () => {
+        const variables = { B: "second\nline", A: "first $X", EMPTY: "" };
+        const encrypted = EnvVarUtils.encrypt(variables);
+
+        expect(encrypted.startsWith("v1:")).toBe(true);
+        expect(encrypted).not.toContain("second");
+        expect(EnvVarUtils.decrypt(encrypted)).toEqual(variables);
+        expect(Object.keys(EnvVarUtils.decrypt(encrypted))).toEqual(["B", "A", "EMPTY"]);
+    });
+
+    it("reads nothing stored as no variables and refuses invalid ones", () => {
+        expect(EnvVarUtils.decrypt(null)).toEqual({});
+        expect(EnvVarUtils.decrypt(undefined)).toEqual({});
+        expect(() => EnvVarUtils.encrypt({ "NOT-VALID": "x" })).toThrow(ServiceException);
+    });
+});
+
+describe("EnvVarUtils properties", () => {
+    const name = fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_]{0,15}$/);
+    /** Values rich in what dotenv treats specially: quotes, comment marks, escapes, line breaks and spaces. */
+    const value = fc.oneof(fc.string(), fc.stringMatching(/^[a-z'"`#\\$= \t\n]{0,12}$/), fc.string({ unit: "binary" }));
+    const variables = fc.dictionary(name, value, { maxKeys: 6 });
+
+    it("reads back exactly the variables it writes, and never writes text that reads back as other variables", () => {
+        fc.assert(
+            fc.property(variables, (input) => {
+                const writable = Object.entries(input).every(
+                    ([key, text]) => EnvVarUtils.problem(key, text) === undefined,
+                );
+                if (!writable) {
+                    expect(() => EnvVarUtils.parse(EnvVarUtils.serialize(input))).toThrow(ServiceException);
+                    return;
+                }
+                const text = EnvVarUtils.serialize(input);
+                expect(EnvVarUtils.parse(text)).toEqual(input);
+                expect(EnvVarUtils.serialize(EnvVarUtils.parse(text))).toBe(
+                    EnvVarUtils.serialize(
+                        Object.fromEntries(Object.entries(input).sort(([a], [b]) => (a < b ? -1 : 1))),
+                    ),
+                );
+            }),
+        );
+    });
+
+    it("reads any text into storable variables or refuses it with a message", () => {
+        const text = fc.oneof(
+            fc.string(),
+            fc
+                .array(fc.oneof(name, value, fc.constantFrom("=", "\n", "#", " ", '"', "'", "\r\n")), { maxLength: 12 })
+                .map((parts) => parts.join("")),
+        );
+        fc.assert(
+            fc.property(text, (input) => {
+                let parsed: Record<string, string> | undefined;
+                try {
+                    parsed = EnvVarUtils.parse(input);
+                } catch (error) {
+                    expect(error).toBeInstanceOf(ServiceException);
+                    expect((error as Error).message).not.toBe("");
+                }
+                for (const [key, text] of Object.entries(parsed ?? {}))
+                    expect(EnvVarUtils.problem(key, text)).toBeUndefined();
+            }),
+        );
+    });
+});

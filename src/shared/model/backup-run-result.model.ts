@@ -1,0 +1,50 @@
+import * as z from "zod";
+
+export const backupRunResultModel = z.object({
+    version: z.literal(1),
+    action: z.enum(["BACKUP", "RESTORE", "VERIFY", "PHYSICAL_BACKUP", "PHYSICAL_RESTORE", "WAL_STREAM"]),
+    status: z.literal("COMPLETED"),
+    runId: z.string().min(1),
+    artifactId: z.string().uuid(),
+    objectKey: z.string().optional(),
+    metadataObjectKey: z.string().optional(),
+    storedBytes: z.number().int().nonnegative().optional(),
+    rawBytes: z.number().int().nonnegative().optional(),
+    durationMs: z.number().int().nonnegative(),
+    restoreVerified: z.boolean().optional(),
+    restoredSizeBytes: z.number().int().nonnegative().optional(),
+    tableCount: z.number().int().nonnegative().optional(),
+    /** The files a Volume Backup holds, each checked against its manifest. */
+    fileCount: z.number().int().nonnegative().optional(),
+    schemaCount: z.number().int().nonnegative().optional(),
+    /** PostgreSQL: the extensions the backed-up database had, or the restored one has, by SQL name. */
+    extensions: z.array(z.string().min(1).max(63)).max(256).optional(),
+    sha256: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    objectCount: z.number().int().positive().optional(),
+    manifestObjectKey: z.string().min(1).optional(),
+    timelineId: z.string().regex(/^\d+$/).optional(),
+    walStart: z
+        .string()
+        .regex(/^[0-9A-F]+\/[0-9A-F]+$/)
+        .optional(),
+    walEnd: z
+        .string()
+        .regex(/^[0-9A-F]+\/[0-9A-F]+$/)
+        .optional(),
+    /** A Continuous PostgreSQL restore: where recovery stopped, and the time of the last transaction it replayed. */
+    recoveredLsn: z
+        .string()
+        .regex(/^[0-9A-F]+\/[0-9A-F]+$/)
+        .optional(),
+    recoveredAt: z.coerce.date().optional(),
+    completedAt: z.coerce.date(),
+});
+
+export const backupRunFailureModel = z.object({
+    version: z.literal(1),
+    status: z.literal("FAILED"),
+    errorCode: z.string().min(1).max(80),
+});

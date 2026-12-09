@@ -1,0 +1,13 @@
+[Unit]
+Description=Fastploy control-plane backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Waits for a deployment that holds the lock, then backs up, applies retention and tests a restore.
+ExecStart=/usr/bin/flock /opt/fastploy/deploy.lock /opt/fastploy/backup.sh scheduled
+# A failed run, the lock wait included, posts to the dead-man check's /fail path so it pages someone. It runs here
+# rather than in an OnFailure= unit, which the release would have to ship and install as a second file.
+EnvironmentFile=-/opt/fastploy/runtime.env
+ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || [ -z "$$FP_DEAD_MAN_URL" ] || curl -fsS --max-time 10 --retry 3 --data-raw "fastploy-backup.service: $$SERVICE_RESULT" "$${FP_DEAD_MAN_URL%%/}/fail"'

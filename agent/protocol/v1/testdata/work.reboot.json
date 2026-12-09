@@ -1,0 +1,10 @@
+{
+    "id": "0a1b2c3d-0010-4000-8000-000000000010",
+    "kind": "reboot",
+    "revision": null,
+    "payload": {
+        "kernel": "7.0.0-45-generic",
+        "fallbackKernel": "7.0.0-44-generic"
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

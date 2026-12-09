@@ -1,0 +1,14 @@
+{
+    "id": "0a1b2c3d-0017-4000-8000-000000000017",
+    "kind": "volumes.copy",
+    "revision": null,
+    "payload": {
+        "volume": "2f6c1e9a-5d4b-4c3a-9b8e-7f6a5d4c3b2a",
+        "direction": "send",
+        "peer": "test-bed-1",
+        "peerAddress": "10.192.37.1:9850",
+        "sealedToken": "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAwY2E2NDgxNTdmNWYxNDFlOWRkMjgxNzU5MTk1NzFmZDZhMTc0NDQ1ODE3MzRmMGJjMzkxNGYwODkyYWMxNWNlCi0tLSBhMjExZTlkNzA5MzMyMmY4NmY2ZjE2OGJmMDI3ZGI1Njg4NGI5ZTQxYjE3YmI2ZTAzNTNjMWZkYWJkYmU3YzE3CkAfZFKg1w3Yo6heSGUOiBNF+rRS6ppjOxEHtEqvUbu97KkJQdFLwdBQVdPVmh+Dt+8CmmpyyRkl6OgDkdGDJQM=",
+        "sizeBytes": 21474836480
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

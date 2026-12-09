@@ -1,0 +1,9 @@
+{
+    "id": "0a1b2c3d-0043-4000-8000-000000000043",
+    "kind": "volume.quarantine",
+    "revision": null,
+    "payload": {
+        "volume": "vol-0d9e8f7a6b5c"
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

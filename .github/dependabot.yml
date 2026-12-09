@@ -1,0 +1,48 @@
+# Monthly, low-noise dependency updates: one pull request per ecosystem for every minor and patch update, and one per
+# major update, only of releases at least three days old. Security updates come separately, as GitHub finds them. The
+# build(deps) prefix (build, scope included) makes a merge release (tools/bump-release.mjs). merge.yml merges a grouped minor and patch
+# pull request once it is green (tests.yml); majors wait for a person.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+    groups:
+      npm:
+        update-types: [minor, patch]
+  - package-ecosystem: gomod
+    directories: [/agent, /backup-runner]
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+    groups:
+      go:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencies]
+    groups:
+      github-actions:
+        update-types: [minor, patch]

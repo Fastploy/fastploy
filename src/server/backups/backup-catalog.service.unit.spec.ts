@@ -1,0 +1,354 @@
+const mocks = vi.hoisted(() => ({ findPolicies: vi.fn(), findRuns: vi.fn(), findRun: vi.fn(), findRestore: vi.fn() }));
+vi.mock("../adapters/db.client", () => ({
+    default: {
+        client: {
+            backupPolicy: { findMany: mocks.findPolicies },
+            backupRun: { findMany: mocks.findRuns, findFirst: mocks.findRun },
+            restoreRun: { findFirst: mocks.findRestore },
+        },
+    },
+}));
+
+import backupCatalogService, { appBackupsService } from "./backup-catalog.service";
+
+describe("Backup catalog restore availability", () => {
+    beforeEach(() => {
+        mocks.findPolicies.mockResolvedValue(
+            ["POSTGRES_PHYSICAL", "DATABASE_LOGICAL", "VOLUME"].map((kind) => ({
+                id: kind,
+                kind,
+                storageConnection: { name: "Storage" },
+                runs: [],
+            })),
+        );
+    });
+    it("names no Stack for a schedule the file leaves to the dashboard, or for a Volume's", async () => {
+        const membership = (managedFields: string[]) => [
+            { managedFields: JSON.stringify(managedFields), stack: { name: "shop" } },
+        ];
+        mocks.findPolicies.mockResolvedValue(
+            [
+                {
+                    kind: "DATABASE_LOGICAL",
+                    app: { project: {}, appVolumes: [], stackMemberships: membership(["replicas"]) },
+                },
+                {
+                    kind: "VOLUME",
+                    app: { project: {}, appVolumes: [], stackMemberships: membership(["backupPolicy"]) },
+                },
+                { kind: "DATABASE_LOGICAL", app: { project: {}, appVolumes: [], stackMemberships: [] } },
+            ].map((policy, index) => ({ id: `${index}`, storageConnection: { name: "Storage" }, runs: [], ...policy })),
+        );
+
+        const rows = await backupCatalogService.getRows("organization-1");
+
+        expect(rows.map((row) => row.fileStack)).toEqual([undefined, undefined, undefined]);
+    });
+    it("serializes runs with their live artifacts, restores and verifications", async () => {
+        const created = new Date("2026-09-01T00:00:00Z");
+        const finished = new Date("2026-09-01T00:02:00Z");
+        const run = (
+            id: string,
+            artifact: Record<string, unknown> | null,
+            overrides: Record<string, unknown> = {},
+        ) => ({
+            id,
+            status: "COMPLETED",
+            trigger: "SCHEDULE",
+            createdAt: created,
+            finishedAt: finished,
+            errorMessage: null,
+            attemptCount: 1,
+            durationMs: 120_000,
+            artifact,
+            ...overrides,
+        });
+        const artifact = (overrides: Record<string, unknown> = {}) => ({
+            id: "artifact-1",
+            kind: "DATABASE_LOGICAL",
+            deletedAt: null,
+            sourceIdentityFingerprint: null,
+            sizeBytes: BigInt(2048),
+            rawSizeBytes: BigInt(4096),
+            completedAt: finished,
+            lastVerifiedAt: finished,
+            restoreRuns: [
+                {
+                    id: "restore-1",
+                    status: "COMPLETED",
+                    errorMessage: null,
+                    createdAt: finished,
+                    preRestoreArtifactId: null,
+                    preRestoreSnapshot: { state: "READY" },
+                    targetAppId: "app-1",
+                },
+            ],
+            verifications: [
+                {
+                    id: "verification-1",
+                    status: "PASSED",
+                    createdAt: finished,
+                    durationMs: null,
+                    restoredSizeBytes: BigInt(1024),
+                    tableCount: 3,
+                    schemaCount: null,
+                    restoreVerified: true,
+                    errorMessage: "This Backup has 3 tables; the one before it had 4.",
+                },
+            ],
+            ...overrides,
+        });
+        mocks.findPolicies.mockResolvedValue([
+            {
+                id: "policy-1",
+                kind: "DATABASE_LOGICAL",
+                app: {
+                    id: "app-1",
+                    name: "Shop DB",
+                    project: { name: "Shop" },
+                    appVolumes: [{ server: { lossConfirmedAt: new Date() } }],
+                    stackMemberships: [{ managedFields: '["backupPolicy"]', stack: { name: "shop" } }],
+                },
+                volume: null,
+                storageConnection: { name: "Storage" },
+                runs: [
+                    run("logical", artifact()),
+                    run("physical-unverified", artifact({ kind: "POSTGRES_PHYSICAL_FULL", sizeBytes: null })),
+                    run(
+                        "physical-verified",
+                        artifact({
+                            kind: "POSTGRES_PHYSICAL_INCREMENTAL",
+                            sourceIdentityFingerprint: "fingerprint",
+                            rawSizeBytes: null,
+                            completedAt: null,
+                            lastVerifiedAt: null,
+                            restoreRuns: [],
+                            verifications: [],
+                        }),
+                    ),
+                    run("deleted", artifact({ deletedAt: finished })),
+                    run("running", null, { status: "RUNNING", finishedAt: null, durationMs: null }),
+                ],
+            },
+        ]);
+
+        const [row] = await backupCatalogService.getRows("organization-1");
+
+        expect(row).toMatchObject({
+            appId: "app-1",
+            appName: "Shop DB",
+            projectName: "Shop",
+            volumeId: undefined,
+            fileStack: "shop",
+            serverLost: true,
+        });
+        expect(row.runs[0]).toEqual({
+            id: "logical",
+            status: "COMPLETED",
+            trigger: "SCHEDULE",
+            createdAt: created.toISOString(),
+            finishedAt: finished.toISOString(),
+            errorMessage: null,
+            attemptCount: 1,
+            durationMs: 120_000,
+            artifact: {
+                id: "artifact-1",
+                kind: "DATABASE_LOGICAL",
+                restoreBlockedReason: undefined,
+                sizeBytes: "2048",
+                rawSizeBytes: "4096",
+                completedAt: finished.toISOString(),
+                lastVerifiedAt: finished.toISOString(),
+                restores: [
+                    {
+                        id: "restore-1",
+                        status: "COMPLETED",
+                        errorMessage: null,
+                        createdAt: finished.toISOString(),
+                        preRestoreArtifactId: undefined,
+                        undoable: true,
+                        targetAppId: "app-1",
+                    },
+                ],
+                verifications: [
+                    {
+                        id: "verification-1",
+                        status: "PASSED",
+                        createdAt: finished.toISOString(),
+                        durationMs: undefined,
+                        restoredSizeBytes: "1024",
+                        tableCount: 3,
+                        schemaCount: undefined,
+                        restoreVerified: true,
+                        errorMessage: "This Backup has 3 tables; the one before it had 4.",
+                    },
+                ],
+            },
+        });
+        expect(row.runs[1].artifact).toMatchObject({
+            sizeBytes: undefined,
+            restoreBlockedReason: expect.stringContaining("can't be restored"),
+        });
+        expect(row.runs[2].artifact).toMatchObject({
+            restoreBlockedReason: undefined,
+            rawSizeBytes: undefined,
+            completedAt: undefined,
+            lastVerifiedAt: undefined,
+        });
+        expect(row.runs[3].artifact).toBeUndefined();
+        expect(row.runs[4]).toMatchObject({ finishedAt: undefined, durationMs: undefined, artifact: undefined });
+    });
+
+    it("lists a deleted database's schedule while its Backups are restorable, and until when", async () => {
+        const deletedAt = new Date("2026-09-27T10:00:00Z");
+        mocks.findPolicies.mockResolvedValue([
+            {
+                id: "policy-1",
+                kind: "DATABASE_LOGICAL",
+                databaseEngine: "POSTGRESQL",
+                deletedAt,
+                app: null,
+                volume: null,
+                storageConnection: { name: "Fastploy Backups" },
+                runs: [],
+            },
+        ]);
+
+        await expect(backupCatalogService.getRows("organization-1")).resolves.toEqual([
+            expect.objectContaining({
+                appName: "Deleted database",
+                projectName: "Deleted Project",
+                databaseEngine: "POSTGRESQL",
+                keptUntil: "2026-10-04T10:00:00.000Z",
+            }),
+        ]);
+        mocks.findPolicies.mockResolvedValue([
+            {
+                id: "policy-2",
+                kind: "VOLUME",
+                databaseEngine: null,
+                deletedAt,
+                app: null,
+                volume: null,
+                environment: { project: { name: "Shop" } },
+                storageConnection: { name: "Fastploy Backups" },
+                runs: [],
+            },
+        ]);
+        await expect(backupCatalogService.getRows("organization-1")).resolves.toEqual([
+            expect.objectContaining({ appName: "Deleted App", projectName: "Shop" }),
+        ]);
+        const now = new Date("2026-09-28T00:00:00Z");
+        await backupCatalogService.getAll("organization-1", now);
+        expect(mocks.findPolicies).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                where: {
+                    organizationId: "organization-1",
+                    OR: [{ deletedAt: null }, { deletedAt: { gt: new Date("2026-09-21T00:00:00Z") } }],
+                },
+            }),
+        );
+    });
+});
+
+describe("An App's Backups for the API", () => {
+    const run = (patch: Record<string, unknown>) => ({
+        id: "run-1",
+        status: "COMPLETED",
+        trigger: "SCHEDULED",
+        createdAt: new Date("2026-09-27T03:00:00Z"),
+        finishedAt: new Date("2026-09-27T03:01:00Z"),
+        errorMessage: null,
+        policy: { name: "db backups" },
+        artifact: { sizeBytes: BigInt(2048), verifications: [{ status: "COMPLETED" }] },
+        ...patch,
+    });
+
+    it("lists live schedules and the latest Backups still kept, with size and restore test", async () => {
+        mocks.findPolicies.mockResolvedValue([
+            {
+                name: "db backups",
+                kind: "DATABASE_LOGICAL",
+                schedule: "0 3 * * *",
+                enabled: true,
+                storageConnection: { name: "r2" },
+            },
+        ]);
+        mocks.findRuns.mockResolvedValue([
+            run({}),
+            run({ id: "run-0", status: "FAILED", errorMessage: "Compute offline.", artifact: null }),
+            run({ id: "run-2", artifact: { sizeBytes: null, verifications: [{ status: "FAILED" }] } }),
+        ]);
+        const listed = await appBackupsService.list("org-1", "app-1");
+        expect(listed.schedules).toEqual([
+            { name: "db backups", kind: "DATABASE_LOGICAL", schedule: "0 3 * * *", enabled: true, storage: "r2" },
+        ]);
+        expect(
+            listed.backups.map(({ id, sizeBytes, verified, error }) => ({ id, sizeBytes, verified, error })),
+        ).toEqual([
+            { id: "run-1", sizeBytes: 2048, verified: true, error: null },
+            { id: "run-0", sizeBytes: null, verified: null, error: "Compute offline." },
+            { id: "run-2", sizeBytes: null, verified: false, error: null },
+        ]);
+        expect(mocks.findRuns).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    policy: { organizationId: "org-1", appId: "app-1", deletedAt: null },
+                    NOT: { artifact: { is: { deletedAt: { not: null } } } },
+                },
+            }),
+        );
+    });
+
+    it("finds one Backup of the App, and nothing of another App's", async () => {
+        mocks.findRun.mockResolvedValueOnce(run({})).mockResolvedValueOnce(null);
+        await expect(appBackupsService.get("org-1", "app-1", "run-1")).resolves.toMatchObject({ id: "run-1" });
+        expect(mocks.findRun).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: "run-1", organizationId: "org-1", policy: { appId: "app-1" } } }),
+        );
+        await expect(appBackupsService.get("org-1", "app-2", "run-1")).resolves.toBeUndefined();
+    });
+
+    it("finds the data one of the App's Backups holds, for a Restore", async () => {
+        mocks.findRun
+            .mockResolvedValueOnce({ artifact: { id: "artifact-1" } })
+            .mockResolvedValueOnce({ artifact: null })
+            .mockResolvedValueOnce(null);
+        await expect(appBackupsService.restoreSource("org-1", "app-1", "run-1")).resolves.toBe("artifact-1");
+        expect(mocks.findRun).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: "run-1", organizationId: "org-1", policy: { appId: "app-1" } } }),
+        );
+        await expect(appBackupsService.restoreSource("org-1", "app-1", "run-2")).resolves.toBeUndefined();
+        await expect(appBackupsService.restoreSource("org-1", "app-2", "run-1")).resolves.toBeUndefined();
+    });
+
+    it("shows a Restore of the App with the Backup it restored and the one taken first", async () => {
+        const createdAt = new Date("2026-10-06T10:00:00Z");
+        mocks.findRestore
+            .mockResolvedValueOnce({
+                id: "restore-1",
+                status: "COMPLETED",
+                preRestoreBackupRunId: "run-safety",
+                createdAt,
+                finishedAt: null,
+                errorMessage: null,
+                artifact: { runId: "run-1" },
+            })
+            .mockResolvedValueOnce(null);
+        await expect(appBackupsService.getRestore("org-1", "app-1", "restore-1")).resolves.toEqual({
+            id: "restore-1",
+            backupId: "run-1",
+            status: "COMPLETED",
+            safetyBackupId: "run-safety",
+            createdAt,
+            finishedAt: null,
+            error: null,
+        });
+        expect(mocks.findRestore).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { id: "restore-1", organizationId: "org-1", targetAppId: "app-1", artifactId: { not: null } },
+            }),
+        );
+        await expect(appBackupsService.getRestore("org-1", "app-2", "restore-1")).resolves.toBeUndefined();
+    });
+});

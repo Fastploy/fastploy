@@ -1,0 +1,12 @@
+[Unit]
+Description=Fastploy control-plane backup every 6 hours
+
+[Timer]
+# Every 6 hours, so a lost host loses at most 6 hours of Organizations, Apps and settings.
+OnCalendar=*-*-* 04,10,16,22:00:00 UTC
+# The control plane keeps running during a backup, so one missed while the host was off runs at boot.
+Persistent=true
+Unit=fastploy-backup.service
+
+[Install]
+WantedBy=timers.target

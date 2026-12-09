@@ -1,0 +1,134 @@
+{
+    "scenario": "missing-path",
+    "frames": [
+        {
+            "read": "rolloutEnd",
+            "deployment": "f59f4c19-2aed-4802-a925-dc2318bb667d",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:55:43.722Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:55:12.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 360,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": {
+                        "http": {
+                            "path": "/definitely-not-here",
+                            "port": 80
+                        },
+                        "tcp": null,
+                        "command": null
+                    },
+                    "readiness": {
+                        "http": {
+                            "path": "/definitely-not-here",
+                            "port": 80
+                        },
+                        "tcp": null,
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "42fe3424-370d-491a-8547-93ade5d450b4-65ff44f454-b62ct",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "STARTING",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:55:14.000Z",
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": "The startup check fails: GET /definitely-not-here on port 80 answered 404: ",
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:55:12.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:55:38.722Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "f59f4c19-2aed-4802-a925-dc2318bb667d",
+            "verdict": {
+                "failed": true,
+                "detail": "Health Check on /definitely-not-here returns 404. Point it at a path that returns OK.",
+                "image": false,
+                "stopped": false
+            },
+            "facts": {
+                "now": "2026-12-02T05:55:46.884Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:55:12.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 360,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": {
+                        "http": {
+                            "path": "/definitely-not-here",
+                            "port": 80
+                        },
+                        "tcp": null,
+                        "command": null
+                    },
+                    "readiness": {
+                        "http": {
+                            "path": "/definitely-not-here",
+                            "port": 80
+                        },
+                        "tcp": null,
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "42fe3424-370d-491a-8547-93ade5d450b4-65ff44f454-b62ct",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "STARTING",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:55:14.000Z",
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": "The startup check fails: GET /definitely-not-here on port 80 answered 404: ",
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:55:12.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:55:41.884Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        }
+    ]
+}

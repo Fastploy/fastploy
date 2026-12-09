@@ -1,0 +1,27 @@
+# gitleaks' own rules over every tracked file (tools/open-source-check.mjs --gitleaks). The allowlists hold test
+# fixtures and vectors, which carry fake credentials on purpose, and two public values the generic rule mistakes for
+# secrets. Add a path here only for a file that can never hold a real secret.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test fixtures, test vectors and the e2e seed data"
+paths = [
+    '''(^|/)[^/]+_test\.go$''',
+    '''(^|/)testdata/''',
+    '''(^|/)[^/]+\.spec\.tsx?$''',
+    '''^e2e/support/''',
+]
+
+[[allowlists]]
+description = "Ed25519's DER key header, a public constant of the Server installer"
+condition = "AND"
+paths = ['''^src/api/agent/v1/install-script\.ts$''']
+regexes = ['''MCowBQYDK2VwAyEA''']
+
+[[allowlists]]
+description = "Prose about encryption, not a key"
+condition = "AND"
+paths = ['''^docs/backup-platform/architecture\.md$''']
+regexTarget = "line"
+regexes = ['''streaming authenticated encryption''']

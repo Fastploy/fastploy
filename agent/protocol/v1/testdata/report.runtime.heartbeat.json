@@ -1,0 +1,70 @@
+{
+    "kind": "heartbeat",
+    "epoch": "5f0c9a3e7b1d4c2a8e6f0b9d3a7c1e5f",
+    "sequence": 44,
+    "sentAt": "2026-12-04T10:01:15Z",
+    "healthy": true,
+    "pressure": {
+        "memory": false,
+        "disk": true,
+        "pids": false
+    },
+    "digest": "0b6e4b1f6a1f0c2d9e3a5b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f80912",
+    "revisions": {
+        "workloads": "17"
+    },
+    "events": [],
+    "containers": [],
+    "lease": {
+        "watchingMs": 3600000,
+        "contacts": [
+            { "server": "cmsrv00000000000000000b", "ageMs": 4200 },
+            { "server": "cmsrv00000000000000000c", "ageMs": null }
+        ],
+        "epochs": [
+            { "workload": "cron:cmjob0000000000000backup", "epoch": 3, "held": true },
+            { "workload": "postgres:cmapp000000000000000000db", "epoch": 2, "held": false }
+        ],
+        "generation": 41
+    },
+    "cronRuns": [
+        {
+            "id": "4f8e2a1c-9b3d-4e6f-8a7b-1c2d3e4f5a6b",
+            "job": "cmjob0000000000000backup",
+            "app": "cmapp0000000000000000web",
+            "epoch": 3,
+            "command": "npm run backup",
+            "dueAt": "2026-12-04T10:00:00Z",
+            "state": "SUCCEEDED",
+            "skipped": 0,
+            "startedAt": "2026-12-04T10:00:02Z",
+            "finishedAt": "2026-12-04T10:00:41Z",
+            "timeoutSeconds": 3600,
+            "exitCode": 0,
+            "oomKilled": false,
+            "timedOut": false,
+            "fenced": false,
+            "lost": false,
+            "error": null
+        },
+        {
+            "id": "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
+            "job": "cmjob0000000000000backup",
+            "app": "cmapp0000000000000000web",
+            "epoch": 3,
+            "command": "npm run backup",
+            "dueAt": "2026-12-04T08:00:00Z",
+            "state": "SKIPPED",
+            "skipped": 4,
+            "startedAt": null,
+            "finishedAt": "2026-12-04T09:01:00Z",
+            "timeoutSeconds": 3600,
+            "exitCode": null,
+            "oomKilled": false,
+            "timedOut": false,
+            "fenced": false,
+            "lost": false,
+            "error": "it was more than 5 minutes late: the Agent was not running"
+        }
+    ]
+}

@@ -1,0 +1,37 @@
+{
+    "revision": "sha256:562a1d63a344e5047119eec1d104f7c434318cbc2378cd9f119566fd73b2f72a",
+    "payload": {
+        "self": {
+            "address": "10.192.37.7/24",
+            "listenPort": 51820,
+            "containerSubnet": null,
+            "forward": []
+        },
+        "peers": [
+            {
+                "server": "hub",
+                "publicKey": "CNM1A+4n1MEwVdDO/sXnML5O8uQc1s/OQ0k27B58nUs=",
+                "path": "DIRECT",
+                "endpoint": "198.51.100.1:51820",
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.1/32", "10.192.37.6/32"],
+                "keepalive": 25
+            },
+            {
+                "server": "pub",
+                "publicKey": "ABfep3cPfs/3qzwgUGVGEp6Wveui9US7jlQU63l4YSI=",
+                "path": "HUB",
+                "endpoint": "198.51.100.6:51820",
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": "hub",
+                "probe": true,
+                "allowedIps": [],
+                "keepalive": 25
+            }
+        ]
+    }
+}

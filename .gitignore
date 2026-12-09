@@ -1,0 +1,57 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+.yarn/install-state.gz
+
+# testing
+/coverage
+
+/out/
+
+# production
+/build
+
+# the CLI package and public files tools/build-cli.mjs generates
+/public/cli/
+/public/schema/
+/public/skill.md
+/public/llms.txt
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# local env files
+.env*.local
+/.env
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+.fastploy/
+.dev/
+.audit/
+
+db
+/internal
+dist
+storage/
+.claude/settings.local.json
+
+# Playwright: reports, traces, saved sessions and server logs of the e2e suite
+/e2e/.output/
+
+# the /api/app registries tools/api-areas.mjs writes from the area files
+/src/shared/contracts/app/areas.generated.ts
+/src/api/app/areas.generated.ts
+agent/runtime-drill

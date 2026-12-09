@@ -1,0 +1,108 @@
+{
+    "id": "0a1b2c3d-0022-4000-8000-000000000022",
+    "kind": "net.config",
+    "revision": "sha256:3f1c0a9b7d3f2e4a6b8c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c",
+    "payload": {
+        "addresses": [
+            {
+                "address": "10.43.0.1",
+                "app": "cmapp0000000000000000web",
+                "environment": "cmenv000000000000000prod",
+                "names": ["svc-cmapp0000000000000000web", "web"],
+                "endpoints": ["10.42.0.4", "10.42.2.3"]
+            },
+            {
+                "address": "10.43.0.2",
+                "app": "cmapp000000000000000000db",
+                "environment": "cmenv000000000000000prod",
+                "names": ["db", "svc-cmapp000000000000000000db"],
+                "endpoints": []
+            },
+            {
+                "address": "10.43.0.3",
+                "app": "cmapp00000000000000web42",
+                "environment": "cmenv0000000000000pr-42",
+                "names": ["svc-cmapp00000000000000web42", "web"],
+                "endpoints": ["10.42.0.9"]
+            }
+        ],
+        "isolation": {
+            "apps": [
+                {
+                    "app": "cmapp0000000000000000web",
+                    "environment": "cmenv000000000000000prod",
+                    "inbound": "ALLOW_ALL",
+                    "outbound": "ALLOW_ALL",
+                    "peers": null,
+                    "ports": [{ "port": 7880, "protocol": "TCP" }, { "port": 30882, "protocol": "UDP" }],
+                    "proxyPorts": [],
+                    "pooler": null
+                },
+                {
+                    "app": "cmapp000000000000000000db",
+                    "environment": "cmenv000000000000000prod",
+                    "inbound": "ENVIRONMENT_ONLY",
+                    "outbound": "DENY_ALL",
+                    "peers": ["cmapp0000000000000000web"],
+                    "ports": [],
+                    "proxyPorts": [5432],
+                    "pooler": { "ports": [6432, 6433], "database": 5432, "public": 6543 }
+                },
+                {
+                    "app": "cmapp00000000000000web42",
+                    "environment": "cmenv0000000000000pr-42",
+                    "inbound": "ALLOW_ALL",
+                    "outbound": "INTERNET_ONLY",
+                    "peers": null,
+                    "ports": [],
+                    "proxyPorts": [],
+                    "pooler": null
+                }
+            ],
+            "members": [
+                {
+                    "address": "10.42.0.4",
+                    "app": "cmapp0000000000000000web",
+                    "environment": "cmenv000000000000000prod",
+                    "role": "APP"
+                },
+                {
+                    "address": "10.42.0.5",
+                    "app": "cmapp000000000000000000db",
+                    "environment": "cmenv000000000000000prod",
+                    "role": "POOLER"
+                },
+                {
+                    "address": "10.42.0.9",
+                    "app": "cmapp00000000000000web42",
+                    "environment": "cmenv0000000000000pr-42",
+                    "role": "APP"
+                },
+                {
+                    "address": "10.42.2.3",
+                    "app": "cmapp0000000000000000web",
+                    "environment": "cmenv000000000000000prod",
+                    "role": "APP"
+                },
+                {
+                    "address": "10.42.2.7",
+                    "app": "cmapp0000000000000000web",
+                    "environment": "cmenv000000000000000prod",
+                    "role": "TASK"
+                }
+            ],
+            "hosts": ["10.42.0.1", "10.42.2.1"],
+            "registry": ["10.42.0.1:5000"]
+        },
+        "ports": [
+            { "port": 30882, "protocol": "UDP", "address": "10.43.0.1", "target": 30882, "keepClientAddress": true },
+            { "port": 41234, "protocol": "TCP", "address": "10.43.0.1", "target": 7880, "keepClientAddress": false }
+        ],
+        "servers": [
+            { "server": "cmsrv00000000000000000a", "address": "10.192.37.1" },
+            { "server": "cmsrv00000000000000000b", "address": "10.192.37.2" }
+        ],
+        "moved": [{ "workload": "postgres:cmapp000000000000000000db", "from": "cmsrv00000000000000000c", "epoch": 2 }]
+    },
+    "deadline": "2026-12-14T12:00:00Z"
+}

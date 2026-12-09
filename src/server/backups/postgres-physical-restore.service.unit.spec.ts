@@ -1,0 +1,179 @@
+import { postgresBackupIdentity } from "./postgres-backup-identity.utils";
+
+const mocks = vi.hoisted(() => ({
+    resolveChain: vi.fn(),
+    findPolicy: vi.fn(),
+    getApp: vi.fn(),
+    runCredentials: vi.fn(),
+}));
+
+vi.mock("../adapters/db.client", () => ({
+    default: { client: { backupPolicy: { findFirst: mocks.findPolicy } } },
+}));
+vi.mock("./postgres-physical-chain.service", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./postgres-physical-chain.service")>();
+    actual.default.resolve = mocks.resolveChain;
+    return actual;
+});
+vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.getApp } }));
+vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
+vi.mock("../utils/crypto.utils", () => ({ CryptoUtils: { decrypt: (value: string) => value } }));
+
+import postgresPhysicalRestoreService from "./postgres-physical-restore.service";
+
+const organizationId = "organization-1";
+const recoveryKey = "recovery-key";
+const identity = { databaseName: "app", username: "app", password: "secret" };
+const completedAt = new Date("2026-12-07T03:00:00.000Z");
+const full = {
+    id: "11111111-1111-4111-8111-111111111111",
+    kind: "POSTGRES_PHYSICAL_FULL",
+    objectKey: "organizations/organization-1/backup-policies/policy-1/runs/run-1/artifact.data",
+    codec: "ZSTD",
+    timelineId: "1",
+    walEnd: "0/3000100",
+    completedAt,
+    walGeneration: 2,
+    sourceIdentityFingerprint: postgresBackupIdentity(recoveryKey, identity),
+    run: { policyId: "policy-1" },
+};
+const app = (patch: Record<string, unknown> = {}) => ({
+    id: "app-1",
+    appType: "POSTGRES",
+    environmentId: "environment-1",
+    replicas: 1,
+    autoscalingEnabled: false,
+    variables: { POSTGRES_DB: "app", POSTGRES_USER: "app", POSTGRES_PASSWORD: "secret" },
+    appPorts: [{ port: 5432 }],
+    appVolumes: [{ id: "volume-1", containerMountPath: "/var/lib/fp-postgres", sharedVolumeId: null }],
+    ...patch,
+});
+
+describe("Continuous PostgreSQL restores", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.resolveChain.mockResolvedValue([full]);
+        mocks.findPolicy.mockResolvedValue({
+            id: "policy-1",
+            appId: "app-1",
+            encryptedRecoveryKey: recoveryKey,
+            databaseVersion: "18",
+        });
+        mocks.getApp.mockResolvedValue(app());
+        mocks.runCredentials.mockResolvedValue({
+            endpoint: "https://storage.test",
+            region: "auto",
+            bucket: "backups",
+            accessKey: "read",
+            secretKey: "read",
+            usePathStyle: true,
+            skipTlsVerify: false,
+        });
+    });
+
+    it("restores into the database's own Volume, to a time after the Backup", async () => {
+        const targetTime = new Date("2026-12-07T04:00:00.000Z");
+        await expect(
+            postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1", {
+                mode: "POINT_IN_TIME",
+                targetTime,
+            }),
+        ).resolves.toEqual({
+            volumeId: "volume-1",
+            environmentId: "environment-1",
+            recoveryMode: "POINT_IN_TIME",
+            recoveryTargetTime: targetTime,
+        });
+    });
+
+    it.each([["another database", { appId: "app-2" }, "Restore into the database this Backup came from."]])(
+        "refuses %s",
+        async (_, policy, message) => {
+            mocks.findPolicy.mockResolvedValue({ id: "policy-1", encryptedRecoveryKey: recoveryKey, ...policy });
+            await expect(postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1")).rejects.toThrow(
+                message,
+            );
+        },
+    );
+
+    it("refuses a database whose credentials changed since the Backup, or a Backup without its identity", async () => {
+        mocks.getApp.mockResolvedValue(app({ variables: { ...app().variables, POSTGRES_PASSWORD: "changed" } }));
+        await expect(postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1")).rejects.toThrow(
+            "The database name, user or password changed",
+        );
+        mocks.getApp.mockResolvedValue(app());
+        mocks.resolveChain.mockResolvedValue([{ ...full, sourceIdentityFingerprint: null }]);
+        await expect(postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1")).rejects.toThrow(
+            "This Backup can't be restored",
+        );
+    });
+
+    it("refuses a time before the Backup or in the future, and WAL replay of a Backup without a generation", async () => {
+        for (const targetTime of [new Date(completedAt.getTime() - 1), new Date(Date.now() + 60_000)])
+            await expect(
+                postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1", {
+                    mode: "POINT_IN_TIME",
+                    targetTime,
+                }),
+            ).rejects.toThrow("Choose a time after this Backup.");
+        mocks.resolveChain.mockResolvedValue([{ ...full, walGeneration: null }]);
+        await expect(
+            postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1", { mode: "LATEST" }),
+        ).rejects.toThrow("This Backup has no WAL to replay.");
+    });
+
+    it.each([
+        ["two replicas", { replicas: 2 }],
+        ["autoscaling", { autoscalingEnabled: true }],
+        [
+            "a shared Volume",
+            { appVolumes: [{ id: "v", containerMountPath: "/var/lib/fp-postgres", sharedVolumeId: "o" }] },
+        ],
+        ["no Volume", { appVolumes: [] }],
+    ])("refuses a database with %s", async (_, patch) => {
+        mocks.getApp.mockResolvedValue(app(patch));
+        await expect(postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1")).rejects.toThrow(
+            "run one replica on its own Volume",
+        );
+    });
+
+    it("gives the runner the chain, the WAL of the Backup's generation and the new Volume, as PostgreSQL's user", async () => {
+        const restore = {
+            id: "restore-1",
+            organizationId,
+            computeId: "compute-1",
+            targetEnvironmentId: "environment-1",
+            artifactId: full.id,
+            recoveryMode: "POINT_IN_TIME",
+            recoveryTargetTime: new Date("2026-12-07T04:00:00.000Z"),
+        };
+        const spec = await postgresPhysicalRestoreService.taskSpec(restore as never, "/fastploy/volume", "app-1");
+        expect(spec).toMatchObject({
+            action: "PHYSICAL_RESTORE",
+            runId: "restore-1",
+            artifactId: full.id,
+            volume: { path: "/fastploy/volume" },
+            physicalRestore: {
+                includeWal: true,
+                walObjectPrefix: "organizations/organization-1/backup-policies/policy-1/runs/wal/2",
+                recoveryTargetTime: "2026-12-07T04:00:00.000Z",
+                ownerUid: 70,
+                ownerGid: 70,
+            },
+        });
+        expect(mocks.runCredentials).toHaveBeenCalledWith(
+            expect.objectContaining({ id: "policy-1" }),
+            "RESTORE",
+            "restore-1",
+            "app-1",
+        );
+
+        const asTaken = await postgresPhysicalRestoreService.taskSpec(
+            { ...restore, recoveryMode: "RECOVERY_POINT", recoveryTargetTime: null } as never,
+            "/fastploy/volume",
+            "app-1",
+        );
+        expect(asTaken.physicalRestore).toMatchObject({ includeWal: false });
+        expect(asTaken.physicalRestore?.walObjectPrefix).toBeUndefined();
+    });
+});

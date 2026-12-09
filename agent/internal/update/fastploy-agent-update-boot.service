@@ -1,0 +1,14 @@
+# Written and enabled by `fastploy-agent install` (ADR 0031): after a reboot during an Agent update, it starts
+# the update's supervisor again, which finishes the swap or rolls it back, even when the new Agent cannot start at all.
+[Unit]
+Description=Fastploy Agent update after a reboot
+ConditionPathExists=/var/lib/fastploy/agent/update.json
+ConditionPathExists=/var/lib/fastploy/agent/fastploy-agent.previous
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/fastploy/agent/fastploy-agent.previous supervise-update
+
+[Install]
+WantedBy=multi-user.target

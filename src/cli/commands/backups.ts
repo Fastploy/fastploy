@@ -1,0 +1,221 @@
+import type { OutputOf } from "@/shared/api/client";
+import { v1Contracts } from "@/shared/contracts/v1";
+import type { BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
+import { api } from "../api";
+import { type Command, confirm, flag, type Input, text } from "../command";
+import type { CliContext } from "../context";
+import { CliError } from "../errors";
+import { ENVIRONMENT_OPTION, linkedService } from "./logs";
+
+type StorageConnection = OutputOf<typeof v1Contracts.listStorageConnections>[number];
+
+/** So a small Backup does not show as 0 GB. */
+function size(bytes: number) {
+    const power = Math.min(Math.max(Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)), 1), 3);
+    return `${Math.round((bytes / 1024 ** power) * 10) / 10} ${["KB", "MB", "GB"][power - 1]}`;
+}
+
+function describe({ kind, usage }: StorageConnection) {
+    if (kind === "own") return "";
+    const used = usage ? `, ${size(usage.usedBytes)} of ${size(usage.allowanceBytes)} used` : "";
+    return ` (Fastploy's own storage for database backups${used})`;
+}
+
+/** On Fastploy Backups only continuous backups count toward the use. */
+function computeLines({ kind, computes }: StorageConnection) {
+    return computes.map(({ name, imagesBytes, continuousBackupsBytes }) => {
+        const counted = kind === "fastploy" ? " (counted)" : "";
+        const parts = [
+            [imagesBytes, "of images"],
+            [continuousBackupsBytes, `of continuous backups${counted}`],
+        ] as const;
+        const held = parts.filter(([bytes]) => bytes > 0).map(([bytes, what]) => `${size(bytes)} ${what}`);
+        return `    ${name}: ${held.length ? held.join(", ") : "empty"}`;
+    });
+}
+
+export const backupsStorage: Command = {
+    name: "backups storage",
+    changes: false,
+    summary:
+        "Where backups can go: Fastploy Backups and your own buckets, by the name backup.storage takes, and what each Compute keeps there",
+    async run(context) {
+        const storages = await api(context).call(v1Contracts.listStorageConnections);
+        const lines = (storage: StorageConnection) => [
+            `  ${storage.name}${describe(storage)}${storage.default ? ", the default" : ""}`,
+            ...computeLines(storage),
+        ];
+        return {
+            data: { storages },
+            text: storages.length
+                ? ["Backups can go to:", ...storages.flatMap(lines)].join("\n")
+                : "No storage for backups yet. Add a Storage Connection in the dashboard.",
+        };
+    },
+};
+
+const FINISHED = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+const POLL_MS = 3_000;
+
+const WAIT_OPTIONS = {
+    options: { "no-wait": { type: "boolean" }, timeout: { type: "string" } },
+    help: { timeout: "Minutes to wait (60)" },
+} satisfies Pick<Command, "options" | "help">;
+
+function timeoutMinutes(input: Input) {
+    const minutes = Number(text(input, "timeout") ?? 60);
+    if (!(minutes > 0)) throw new CliError("--timeout takes a number of minutes.");
+    return minutes;
+}
+
+async function waitUntilFinished<T extends { status: string }>(
+    context: CliContext,
+    minutes: number,
+    read: () => Promise<T>,
+    late: string,
+): Promise<T> {
+    const deadline = context.now() + minutes * 60_000;
+    for (;;) {
+        const item = await read();
+        if (FINISHED.has(item.status)) return item;
+        if (context.now() > deadline)
+            throw new CliError(`${late} did not finish within ${minutes} minutes.`, "timeout");
+        await context.sleep(POLL_MS);
+    }
+}
+
+const KIND_WORDS: Record<string, string> = { POSTGRES_PHYSICAL: ", continuous", VOLUME: ", Volume" };
+
+function backupLine(backup: BackupApiModel) {
+    const shown = backup.sizeBytes === null ? "" : `, ${size(backup.sizeBytes)}`;
+    const tested = backup.verified === null ? "" : backup.verified ? ", restore test passed" : ", restore test FAILED";
+    const error = backup.error ? `: ${backup.error}` : "";
+    return `  ${backup.id}  ${backup.createdAt.toISOString()}  ${backup.status.toLowerCase()}${shown}${tested}${error}`;
+}
+
+export const backupsList: Command = {
+    name: "backups list",
+    changes: false,
+    summary:
+        "A service's backup schedules, its database's and its Volumes', and its latest Backups, by ID, whether each passed its restore test",
+    usage: "[service]",
+    ...ENVIRONMENT_OPTION,
+    async run(context, input) {
+        const { client, service: picked } = await linkedService(context, input);
+        const result = await client.call(v1Contracts.listBackups, { params: { appId: picked.appId } });
+        const schedules = result.schedules.map(
+            (item) =>
+                `  ${item.name}: ${item.schedule} UTC to ${item.storage}${KIND_WORDS[item.kind] ?? ""}${item.enabled ? "" : " (paused)"}`,
+        );
+        const backups = result.backups.map(backupLine);
+        return {
+            data: { service: picked.name, ...result },
+            text: schedules.length
+                ? ["Schedules:", ...schedules, "Latest Backups:", ...(backups.length ? backups : ["  none yet"])].join(
+                      "\n",
+                  )
+                : `${picked.name} has no backup schedule. Add backup to it in fastploy.yaml.`,
+        };
+    },
+};
+
+export const backupsRun: Command = {
+    name: "backups run",
+    changes: true,
+    summary: "Back a database up now, such as before a migration, and wait until the Backup finishes",
+    usage: "<service>",
+    options: { ...ENVIRONMENT_OPTION.options, ...WAIT_OPTIONS.options },
+    help: { ...ENVIRONMENT_OPTION.help, "no-wait": "Return once the Backup starts", ...WAIT_OPTIONS.help },
+    async run(context, input) {
+        const { client, service: picked } = await linkedService(context, input);
+        const minutes = timeoutMinutes(input);
+        const { backupId } = await client.call(v1Contracts.startBackup, { params: { appId: picked.appId } });
+        if (flag(input, "no-wait"))
+            return { data: { service: picked.name, backupId }, text: `Backing up ${picked.name}: ${backupId}` };
+        const read = () => client.call(v1Contracts.getBackup, { params: { appId: picked.appId, backupId } });
+        return backupResult(
+            picked.name,
+            await waitUntilFinished(context, minutes, read, `The Backup of ${picked.name}`),
+        );
+    },
+};
+
+/** Exit 0 only when it completed, otherwise 1 with its error. */
+function backupResult(service: string, backup: BackupApiModel) {
+    const { id: backupId, status, sizeBytes, verified, error, finishedAt } = backup;
+    const completed = status === "COMPLETED";
+    return {
+        data: { service, backupId, status, sizeBytes, verified, error, finishedAt },
+        text: completed
+            ? `${service}:${backupLine(backup)}`
+            : `The Backup of ${service} ${status === "CANCELLED" ? "was cancelled" : "failed"}${error ? `: ${error}` : "."}`,
+        exitCode: completed ? 0 : 1,
+    };
+}
+
+export const backupsRestore: Command = {
+    name: "backups restore",
+    changes: true,
+    summary:
+        "Replace a database's data with one of its Backups, after Fastploy backs up the data it replaces, and wait until it finishes",
+    usage: "<service> --backup <id> [--to latest|<time>]",
+    options: {
+        ...ENVIRONMENT_OPTION.options,
+        backup: { type: "string" },
+        to: { type: "string" },
+        ...WAIT_OPTIONS.options,
+    },
+    help: {
+        ...ENVIRONMENT_OPTION.help,
+        backup: "The Backup to restore, by the ID fastploy backups list shows",
+        to: "For a Continuous PostgreSQL Backup: latest, or a time after the Backup such as 2026-12-08T09:30:00Z, to restore to",
+        "no-wait": "Return once the Restore starts",
+        ...WAIT_OPTIONS.help,
+    },
+    async run(context, input) {
+        const { client, service: picked } = await linkedService(context, input);
+        const backupId = text(input, "backup");
+        if (!backupId)
+            throw new CliError("Name the Backup with --backup. fastploy backups list shows their IDs.", "usage");
+        const to = text(input, "to");
+        const minutes = timeoutMinutes(input);
+        const as = to === "latest" ? " at its latest data" : to ? ` as of ${to}` : "";
+        await confirm(context, `Replace all data in ${picked.name} with Backup ${backupId}${as}?`, {
+            service: picked.name,
+            backupId,
+        });
+        const { restoreId } = await client.call(v1Contracts.restoreBackup, {
+            params: { appId: picked.appId, backupId },
+            body: to ? { to } : {},
+        });
+        if (flag(input, "no-wait"))
+            return {
+                data: { service: picked.name, backupId, restoreId },
+                text: `Restoring ${picked.name}: ${restoreId}`,
+            };
+        const read = () => client.call(v1Contracts.getRestore, { params: { appId: picked.appId, restoreId } });
+        return restoreResult(
+            picked.name,
+            await waitUntilFinished(context, minutes, read, `The restore of ${picked.name}`),
+        );
+    },
+};
+
+/** Exit 0 only when it completed, otherwise 1 with its error. */
+function restoreResult(service: string, restore: RestoreApiModel) {
+    const { id: restoreId, backupId, status, safetyBackupId, error, finishedAt, recoveredAt } = restore;
+    const completed = status === "COMPLETED";
+    // A Continuous PostgreSQL restore saves the Volume it replaces instead, which Undo restore brings back.
+    const undo = safetyBackupId
+        ? ` The data it replaced is Backup ${safetyBackupId}; restore that to undo it.`
+        : recoveredAt
+          ? ` Its data is as of ${new Date(recoveredAt).toISOString()}; Undo restore on the Backups page brings back the data it replaced.`
+          : "";
+    return {
+        data: { service, restoreId, backupId, status, safetyBackupId, recoveredAt, error, finishedAt },
+        text: completed
+            ? `Restored ${service} from Backup ${backupId}.${undo}`
+            : `The restore of ${service} ${status === "CANCELLED" ? "was cancelled" : "failed"}${error ? `: ${error}` : "."}`,
+        exitCode: completed ? 0 : 1,
+    };
+}

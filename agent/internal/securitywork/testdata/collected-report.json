@@ -1,0 +1,90 @@
+{
+    "schemaVersion": 1,
+    "collectedAt": "2026-09-25T12:00:00Z",
+    "os": { "id": "ubuntu", "versionId": "26.04", "prettyName": "Ubuntu 26.04.1 LTS", "codename": "resolute" },
+    "kernel": {
+        "running": "7.0.0-34-generic",
+        "newestInstalled": "7.0.0-35-generic",
+        "installed": ["7.0.0-35-generic", "7.0.0-34-generic"]
+    },
+    "bootId": "0f1e2d3c-4b5a-4968-8776-655443322110",
+    "uptimeSeconds": 3600,
+    "updates": {
+        "securityCount": 1,
+        "otherCount": 1,
+        "securityPackages": ["openssl"],
+        "otherPackages": ["htop"],
+        "listsRefreshedAt": "2026-09-25T11:00:00Z"
+    },
+    "automaticUpdates": { "installed": true, "enabled": true, "lastRunAt": "2026-09-25T06:00:00Z" },
+    "restartRequired": {
+        "required": true,
+        "since": "2026-09-24T06:00:00Z",
+        "packages": ["linux-image-7.0.0-35-generic"]
+    },
+    "ssh": {
+        "installed": true,
+        "active": true,
+        "passwordAuthentication": "no",
+        "kbdInteractiveAuthentication": "no",
+        "permitRootLogin": "prohibit-password",
+        "permitEmptyPasswords": "no",
+        "pubkeyAuthentication": "yes",
+        "ports": [22]
+    },
+    "accounts": {
+        "extraRootAccounts": ["toor"],
+        "emptyPasswordAccounts": ["guest"],
+        "passwordAccounts": ["deploy"],
+        "keyAccounts": [{ "name": "root", "keys": 1 }],
+        "administrators": ["deploy"]
+    },
+    "listening": [
+        { "protocol": "tcp", "address": "0.0.0.0", "port": 443, "processes": ["fastploy-proxy"], "scope": "public" },
+        { "protocol": "udp", "address": "127.0.0.53", "port": 53, "processes": ["systemd-resolve"], "scope": "local" }
+    ],
+    "firewall": {
+        "nftablesTables": ["inet fastploy", "inet fastploy_access"],
+        "ufwActive": false,
+        "filtering": true,
+        "blockedDrops": { "DE": 12, "addresses": 3 }
+    },
+    "sysctl": { "net.ipv4.tcp_syncookies": "1", "kernel.kptr_restrict": "1" },
+    "fileModes": { "/etc/passwd": "0644", "/etc/shadow": "0640" },
+    "timeSynchronized": true,
+    "rootDiskUsedPercent": 20,
+    "failedUnits": ["snapd.service"],
+    "signIns": {
+        "entries": [
+            {
+                "at": "2026-09-25T10:00:00Z",
+                "account": "root",
+                "source": "203.0.113.7",
+                "method": "SSH_KEY",
+                "keyFingerprint": "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
+                "identity": "",
+                "line": "Accepted publickey for root from 203.0.113.7 port 50122 ssh2: ED25519 SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+            }
+        ],
+        "wtmp": true,
+        "journal": true,
+        "journalPersistent": false
+    },
+    "sshKeys": {
+        "keys": [
+            {
+                "account": "root",
+                "type": "ssh-ed25519",
+                "fingerprint": "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
+                "comment": "alice@laptop",
+                "from": "203.0.113.0/24",
+                "command": "",
+                "options": "from=\"203.0.113.0/24\"",
+                "file": "/root/.ssh/authorized_keys"
+            }
+        ],
+        "malformedLines": 0,
+        "truncated": false
+    },
+    "errors": ["packages: apt-get: exit status 100"]
+}

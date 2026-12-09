@@ -1,0 +1,11 @@
+{
+    "id": "0a1b2c3d-0001-4000-8000-000000000001",
+    "kind": "bundle.apply",
+    "revision": "2026.12.1",
+    "payload": {
+        "version": "2026.12.1",
+        "release": "eyJzY2hlbWFWZXJzaW9uIjoxLCJ2ZXJzaW9uIjoiMC44LjAifQ==",
+        "releaseSignature": "AHamtIn5b4CiVai5rbZQUvOY8bsFkuCyMPrxpQZ1fbASaGy/4H45Kda7Ecz5vNwJfvYIpjGPUunn4iNY/eBzCQ=="
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

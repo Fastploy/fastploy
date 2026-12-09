@@ -1,0 +1,543 @@
+import { randomUUID } from "node:crypto";
+import type { RestoreRun, Task } from "@prisma/client";
+import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import dataAccess from "../adapters/db.client";
+import { signalNodeWork } from "../compute/node-work-signal.utils";
+import appDeploymentService from "../deployments/app-deployment.service";
+import { redeployAsLastRan } from "../deployments/redeploy-as-last-ran.utils";
+import taskService from "../runtime/task.service";
+import { imageBytes } from "../runtime/volume.utils";
+import volumeSnapshotService from "../runtime/volume-snapshot.service";
+import { CryptoUtils } from "../utils/crypto.utils";
+import { KeyedQueue } from "../utils/keyed-queue.utils";
+import { restoreRunChanged } from "./backup-live.utils";
+import backupStorageService from "./backup-storage.service";
+import {
+    RUNNER_TIMEOUT_SECONDS,
+    restoreTaskSource,
+    runnerContainer,
+    runnerOutcome,
+    unstartableRunnerReason,
+} from "./backup-task.utils";
+import postgresPhysicalRestoreService, { type RecoveryMode } from "./postgres-physical-restore.service";
+import { VOLUME_TASK_PATH } from "./volume-backup.service";
+import { startWalGeneration } from "./wal-generation.utils";
+
+const MIB = 1024 * 1024;
+/** Nothing was changed yet. */
+const STEP_TIMEOUT_MS = 60 * 60_000;
+/** After the restore's task should have ended by its timeout, how long its Server gets to say so. */
+const DEADLINE_GRACE_MS = 15 * 60_000;
+const CONCURRENCY = 4;
+const MADE = ["READY", "RESIZING"];
+const NOTHING_CHANGED = "Nothing was changed.";
+
+/** A recovery's restore saves nothing: once written it waits, RESTORED, for its recovery to swap its group. */
+type Phase = "CREATING" | "RESTORING" | "CLONING" | "SAVING" | "RESTORED" | "SWAPPED";
+
+export type RestoreImageWork =
+    | { kind: "volume.create"; source: string; payload: { volume: string; sizeBytes: number } }
+    | { kind: "volume.clone"; source: string; payload: { volume: string; snapshot: string; sizeBytes: number } };
+
+type VolumeRestore = RestoreRun & { replacementHandle: string; targetVolumeId: string; volumePhase: Phase };
+type RestoreSource =
+    | { artifactId: string; recoveryMode?: RecoveryMode; recoveryTargetTime?: Date }
+    | { sourceSnapshotId: string };
+
+/**
+ * Until the swap transaction nothing about the Volume changed, and a failure deletes the new image. Undo restore
+ * restores the snapshot taken first; writes between that snapshot and the new Deployment are not kept.
+ */
+class VolumeRestoreService {
+    private readonly turns = new KeyedQueue();
+
+    async start(organizationId: string, artifactId: string, volumeId: string) {
+        const artifact = await dataAccess.client.backupArtifact.findFirst({
+            where: {
+                id: artifactId,
+                kind: "VOLUME",
+                objectKey: { not: null },
+                completedAt: { not: null },
+                deletedAt: null,
+                run: { organizationId, status: "COMPLETED" },
+            },
+            select: { id: true, run: { select: { policy: { select: { environmentId: true } } } } },
+        });
+        if (!artifact) throw new ServiceException("This Backup is no longer available.");
+        return this.create(
+            organizationId,
+            volumeId,
+            { artifactId: artifact.id },
+            artifact.run.policy.environmentId ?? undefined,
+        );
+    }
+
+    async startPostgres(
+        organizationId: string,
+        artifactId: string,
+        targetAppId: string,
+        options: { mode?: RecoveryMode; targetTime?: Date } = {},
+    ) {
+        const plan = await postgresPhysicalRestoreService.plan(organizationId, artifactId, targetAppId, options);
+        return this.create(
+            organizationId,
+            plan.volumeId,
+            { artifactId, recoveryMode: plan.recoveryMode, recoveryTargetTime: plan.recoveryTargetTime },
+            plan.environmentId,
+        );
+    }
+
+    async restoreSnapshot(organizationId: string, snapshotId: string) {
+        const snapshot = await dataAccess.client.volumeSnapshot.findFirst({
+            where: {
+                id: snapshotId,
+                state: "READY",
+                kind: { in: ["RESTORE_POINT", "PRE_RESTORE"] },
+                volume: { app: { project: { organizationId } } },
+            },
+            select: { id: true, volumeId: true },
+        });
+        if (!snapshot?.volumeId) throw new ServiceException("This restore point is no longer available.");
+        return this.create(organizationId, snapshot.volumeId, { sourceSnapshotId: snapshot.id });
+    }
+
+    async undo(organizationId: string, restoreId: string) {
+        const restore = await dataAccess.client.restoreRun.findFirst({
+            where: { id: restoreId, organizationId, status: "COMPLETED", volumePhase: "SWAPPED" },
+            select: { preRestoreSnapshot: { select: { id: true, state: true } } },
+        });
+        if (restore?.preRestoreSnapshot?.state !== "READY")
+            throw new ServiceException("The copy saved before this restore is no longer kept, so it can't be undone.");
+        return this.restoreSnapshot(organizationId, restore.preRestoreSnapshot.id);
+    }
+
+    private async create(organizationId: string, volumeId: string, source: RestoreSource, environmentId?: string) {
+        const volume = await dataAccess.client.appVolume.findFirst({
+            where: { id: volumeId, sharedVolumeId: null, app: { project: { organizationId } } },
+            select: {
+                id: true,
+                appId: true,
+                serverId: true,
+                state: true,
+                updatedAt: true,
+                app: { select: { environmentId: true, environment: { select: { computeId: true } } } },
+                sharedVolumes: { select: { appId: true } },
+            },
+        });
+        if (!volume) throw new ServiceException("Volume not found.");
+        if (environmentId && volume.app.environmentId !== environmentId)
+            throw new ServiceException("A Volume Backup restores only in its original Environment.");
+        if (!volume.serverId || !MADE.includes(volume.state))
+            throw new ServiceException("This Volume has not been made on a Server yet. Deploy its App first.");
+        const appIds = [...new Set([volume.appId, ...volume.sharedVolumes.map(({ appId }) => appId)])].sort();
+        const restore = await appDeploymentService.inTransactionHolding(appIds, async (tx) => {
+            const unchanged = await tx.appVolume.count({
+                where: { id: volumeId, updatedAt: volume.updatedAt, serverId: volume.serverId },
+            });
+            if (unchanged !== 1) throw new ServiceException("The Volume changed. Choose it again.");
+            await tx.appDeployment.updateMany({
+                where: { appId: { in: appIds }, status: { in: ["PENDING", "BUILDING"] } },
+                data: { status: "SUPERSEDED" },
+            });
+            return tx.restoreRun.create({
+                data: {
+                    activeTargetKey: `volume:${volumeId}`,
+                    organizationId,
+                    computeId: volume.app.environment.computeId,
+                    ...source,
+                    targetEnvironmentId: volume.app.environmentId,
+                    targetAppId: volume.appId,
+                    targetVolumeId: volumeId,
+                    status: "RUNNING",
+                    startedAt: new Date(),
+                    replacementHandle: randomUUID(),
+                    volumePhase: "artifactId" in source ? "CREATING" : "CLONING",
+                },
+            });
+        });
+        restoreRunChanged(restore.id);
+        signalNodeWork(volume.serverId);
+        return restore;
+    }
+
+    async workFor(serverId: string): Promise<RestoreImageWork[]> {
+        const restores = await dataAccess.client.restoreRun.findMany({
+            where: {
+                status: "RUNNING",
+                volumePhase: { in: ["CREATING", "CLONING"] },
+                OR: [{ targetServerId: serverId }, { targetServerId: null, targetVolume: { serverId } }],
+            },
+            orderBy: { createdAt: "asc" },
+            select: {
+                replacementHandle: true,
+                volumePhase: true,
+                targetVolume: { select: { size: true, imageSize: true } },
+                sourceSnapshot: { select: { name: true, sizeBytes: true } },
+            },
+        });
+        return restores.flatMap(
+            ({ replacementHandle, volumePhase, targetVolume, sourceSnapshot }): RestoreImageWork[] => {
+                if (!replacementHandle || !targetVolume) return [];
+                const sizeBytes = Math.max(targetVolume.imageSize ?? targetVolume.size, targetVolume.size) * MIB;
+                if (volumePhase === "CREATING")
+                    return [
+                        {
+                            kind: "volume.create",
+                            source: `create:${replacementHandle}`,
+                            payload: { volume: replacementHandle, sizeBytes },
+                        },
+                    ];
+                if (!sourceSnapshot) return [];
+                return [
+                    {
+                        kind: "volume.clone",
+                        source: `clone:${replacementHandle}`,
+                        payload: {
+                            volume: replacementHandle,
+                            snapshot: sourceSnapshot.name,
+                            sizeBytes: Math.max(sizeBytes, Number(sourceSnapshot.sizeBytes ?? 0)),
+                        },
+                    },
+                ];
+            },
+        );
+    }
+
+    async recordImage(handle: string, kind: string, outcome: { state: string; error: string | null }) {
+        const restore = await dataAccess.client.restoreRun.findUnique({
+            where: { replacementHandle: handle },
+            select: { id: true, status: true, volumePhase: true, recoveryId: true, artifactId: true },
+        });
+        const phase = kind === "volume.create" ? "CREATING" : "CLONING";
+        if (restore?.status !== "RUNNING" || restore.volumePhase !== phase) return;
+        if (outcome.state !== "SUCCEEDED") {
+            await this.fail(
+                restore.id,
+                "VOLUME_IMAGE_FAILED",
+                `The Server couldn't make the restored Volume: ${outcome.error ?? "no reason given"}. ${NOTHING_CHANGED}`,
+            );
+            return;
+        }
+        // A recovery's Volume without a Backup starts empty: its new image is all it needs.
+        const next =
+            phase === "CLONING" ? "SAVING" : restore.recoveryId && !restore.artifactId ? "RESTORED" : "RESTORING";
+        await dataAccess.client.restoreRun.updateMany({
+            where: { id: restore.id, status: "RUNNING", volumePhase: phase },
+            data: { volumePhase: next },
+        });
+        restoreRunChanged(restore.id);
+        await this.reconcile(restore.id);
+    }
+
+    async reconcileOpen(): Promise<void> {
+        const restores = await dataAccess.client.restoreRun.findMany({
+            where: { status: "RUNNING", volumePhase: { not: null } },
+            select: { id: true },
+        });
+        await mapConcurrent(restores, CONCURRENCY, ({ id }) =>
+            this.reconcile(id).catch((error) =>
+                console.error("[VolumeRestore] Reconciling a restore failed; it retries.", { restoreId: id, error }),
+            ),
+        );
+    }
+
+    reconcile(restoreId: string): Promise<void> {
+        return this.turns.run(restoreId, () => this.reconcileNow(restoreId));
+    }
+
+    private async reconcileNow(restoreId: string): Promise<void> {
+        const found = await dataAccess.client.restoreRun.findUnique({ where: { id: restoreId } });
+        if (found?.status !== "RUNNING" || !found.replacementHandle || !found.targetVolumeId || !found.volumePhase)
+            return;
+        const restore = found as VolumeRestore;
+        // Its recovery swaps it with the rest of its group (volume-relocation.service.ts).
+        if (restore.volumePhase === "RESTORED") return;
+        if (restore.volumePhase === "RESTORING") return this.reconcileTask(restore);
+        if (restore.volumePhase === "SAVING") return this.reconcileSaving(restore);
+        if (restore.updatedAt.getTime() < Date.now() - STEP_TIMEOUT_MS)
+            await this.fail(
+                restore.id,
+                "VOLUME_SERVER_UNANSWERED",
+                `The Volume's Server didn't make the restored Volume within an hour. ${NOTHING_CHANGED} Check the Server, then try again.`,
+            );
+    }
+
+    private async reconcileTask(restore: VolumeRestore) {
+        const task = restore.taskId ? await dataAccess.client.task.findUnique({ where: { id: restore.taskId } }) : null;
+        if (!task) {
+            await this.startTask(restore).catch((error: unknown) =>
+                this.fail(
+                    restore.id,
+                    "SCHEDULE_FAILED",
+                    error instanceof ServiceException
+                        ? `Couldn't start the restore: ${error.message} ${NOTHING_CHANGED}`
+                        : `Couldn't start the restore on your Compute. ${NOTHING_CHANGED} Try again.`,
+                ),
+            );
+            return;
+        }
+        if (!task.finishedAt) {
+            if (task.createdAt.getTime() < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - DEADLINE_GRACE_MS) {
+                await taskService.cancel(task.id);
+                await this.fail(
+                    restore.id,
+                    "RUNNER_DEADLINE_EXCEEDED",
+                    `The restore ran past its 24-hour limit. ${NOTHING_CHANGED}`,
+                );
+            }
+            return;
+        }
+        await this.recordTaskEnd(restore, task);
+    }
+
+    /** The runner's credential only reads the schedule's Backups. */
+    private async startTask(restore: VolumeRestore): Promise<Task> {
+        const [artifact, volume] = await Promise.all([
+            dataAccess.client.backupArtifact.findUniqueOrThrow({
+                where: { id: restore.artifactId ?? "" },
+                include: { run: { include: { policy: true } } },
+            }),
+            dataAccess.client.appVolume.findUniqueOrThrow({
+                where: { id: restore.targetVolumeId },
+                select: { appId: true, serverId: true },
+            }),
+        ]);
+        if (!artifact.objectKey || !volume.serverId) throw new ServiceException("This Backup is no longer available.");
+        const spec = artifact.kind.startsWith("POSTGRES_PHYSICAL_")
+            ? await postgresPhysicalRestoreService.taskSpec(restore, VOLUME_TASK_PATH, volume.appId)
+            : await this.volumeSpec(restore, artifact, artifact.run.policy, volume.appId);
+        const task = await taskService.startOwn({
+            appId: volume.appId,
+            source: restoreTaskSource(restore.id),
+            timeoutSeconds: RUNNER_TIMEOUT_SECONDS,
+            placement: { serverId: restore.targetServerId ?? volume.serverId },
+            needs: [],
+            main: runnerContainer(spec, [
+                { volume: restore.replacementHandle, path: VOLUME_TASK_PATH, readOnly: false, snapshot: null },
+            ]),
+            sidecars: [],
+        });
+        await dataAccess.client.restoreRun.updateMany({
+            where: { id: restore.id, status: "RUNNING", volumePhase: "RESTORING" },
+            data: { taskId: task.id },
+        });
+        restoreRunChanged(restore.id);
+        return task;
+    }
+
+    private async volumeSpec(
+        restore: VolumeRestore,
+        artifact: { id: string; objectKey: string | null },
+        policy: Parameters<typeof backupStorageService.runCredentials>[0] & { encryptedRecoveryKey: string },
+        appId: string,
+    ) {
+        return backupRunSpecModel.parse({
+            version: 1,
+            action: "RESTORE",
+            engine: "VOLUME",
+            organizationId: restore.organizationId,
+            computeId: restore.computeId,
+            environmentId: restore.targetEnvironmentId,
+            policyId: policy.id,
+            runId: restore.id,
+            artifactId: artifact.id,
+            objectKey: artifact.objectKey,
+            recoveryKey: CryptoUtils.decrypt(policy.encryptedRecoveryKey),
+            volume: { path: VOLUME_TASK_PATH },
+            storage: await backupStorageService.runCredentials(policy, "RESTORE", restore.id, appId),
+        });
+    }
+
+    /** Anything else fails it and deletes the new image. */
+    private async recordTaskEnd(restore: VolumeRestore, task: Task) {
+        const outcome = runnerOutcome(task);
+        if (!outcome.completed) {
+            const unstartable = unstartableRunnerReason(outcome);
+            await this.fail(
+                restore.id,
+                outcome.errorCode,
+                unstartable
+                    ? `${unstartable} ${NOTHING_CHANGED}`
+                    : outcome.errorCode === "VOLUME_MANIFEST_MISMATCH"
+                      ? `The Backup's files don't match its manifest, so it was not restored. ${NOTHING_CHANGED}`
+                      : `The restore failed on your Compute. ${NOTHING_CHANGED} Try again.`,
+            );
+            return;
+        }
+        const { result } = outcome;
+        const postgres = result.action === "PHYSICAL_RESTORE";
+        if (
+            result.runId !== restore.id ||
+            result.artifactId !== restore.artifactId ||
+            (postgres ? !result.recoveredLsn : result.action !== "RESTORE" || result.restoreVerified !== true)
+        ) {
+            await this.fail(
+                restore.id,
+                "RUNNER_RESULT_MISMATCH",
+                `Fastploy couldn't confirm the restore finished. ${NOTHING_CHANGED}`,
+            );
+            return;
+        }
+        if (postgres)
+            await dataAccess.client.restoreRun.updateMany({
+                where: { id: restore.id, status: "RUNNING", volumePhase: "RESTORING" },
+                data: { recoveredLsn: result.recoveredLsn, recoveredAt: result.recoveredAt ?? null },
+            });
+        if (restore.recoveryId) {
+            await dataAccess.client.restoreRun.updateMany({
+                where: { id: restore.id, status: "RUNNING", volumePhase: "RESTORING" },
+                data: { volumePhase: "RESTORED", durationMs: result.durationMs },
+            });
+            restoreRunChanged(restore.id);
+            return;
+        }
+        await this.save(restore, result.durationMs);
+    }
+
+    private async save(restore: VolumeRestore, durationMs?: number) {
+        await dataAccess.client.$transaction(async (tx) => {
+            const current = await tx.restoreRun.findUnique({
+                where: { id: restore.id },
+                select: { status: true, volumePhase: true, preRestoreSnapshotId: true },
+            });
+            if (current?.status !== "RUNNING" || current.preRestoreSnapshotId) return;
+            const snapshot = await volumeSnapshotService.take(tx, restore.targetVolumeId, "PRE_RESTORE");
+            await tx.restoreRun.update({
+                where: { id: restore.id },
+                data: { volumePhase: "SAVING", preRestoreSnapshotId: snapshot.id, durationMs },
+            });
+        });
+        restoreRunChanged(restore.id);
+    }
+
+    private async reconcileSaving(restore: VolumeRestore) {
+        if (!restore.preRestoreSnapshotId) {
+            await this.save(restore).catch((error: unknown) =>
+                this.fail(
+                    restore.id,
+                    "VOLUME_SNAPSHOT_FAILED",
+                    error instanceof ServiceException
+                        ? `${error.message} ${NOTHING_CHANGED}`
+                        : `Saving the Volume before restoring failed. ${NOTHING_CHANGED}`,
+                ),
+            );
+            return;
+        }
+        const snapshot = await dataAccess.client.volumeSnapshot.findUnique({
+            where: { id: restore.preRestoreSnapshotId },
+            select: { state: true },
+        });
+        if (snapshot?.state === "PENDING") return;
+        if (snapshot?.state !== "READY") {
+            await this.fail(
+                restore.id,
+                "VOLUME_SNAPSHOT_FAILED",
+                `Saving the Volume before restoring failed. ${NOTHING_CHANGED}`,
+            );
+            return;
+        }
+        await this.swap(restore);
+    }
+
+    /** The old image's deletion waits for the Replicas still mounting it to stop. */
+    private async swap(restore: VolumeRestore) {
+        const finishedAt = new Date();
+        const swapped = await dataAccess.client.$transaction(async (tx) => {
+            const volume = await tx.appVolume.findUniqueOrThrow({
+                where: { id: restore.targetVolumeId },
+                select: {
+                    handle: true,
+                    serverId: true,
+                    size: true,
+                    imageSize: true,
+                    sharedVolumes: { select: { appId: true } },
+                    appId: true,
+                },
+            });
+            const claimed = await tx.restoreRun.updateMany({
+                where: { id: restore.id, status: "RUNNING", volumePhase: "SAVING" },
+                data: {
+                    status: "COMPLETED",
+                    volumePhase: "SWAPPED",
+                    activeTargetKey: null,
+                    finishedAt,
+                    errorCode: null,
+                    errorMessage: null,
+                },
+            });
+            if (claimed.count !== 1 || !volume.serverId) return undefined;
+            const imageSize = Math.max(volume.size, volume.imageSize ?? 0);
+            await startWalGeneration(tx, volume.appId, finishedAt);
+            await tx.appVolume.update({
+                where: { id: restore.targetVolumeId },
+                data: { handle: restore.replacementHandle, state: "READY", stateError: null, imageSize },
+            });
+            await tx.volumeDeletion.create({
+                data: { handle: volume.handle, serverId: volume.serverId, sizeBytes: BigInt(imageBytes(imageSize)) },
+            });
+            return {
+                serverId: volume.serverId,
+                appIds: [volume.appId, ...volume.sharedVolumes.map(({ appId }) => appId)],
+            };
+        });
+        if (!swapped) return;
+        restoreRunChanged(restore.id);
+        signalNodeWork(swapped.serverId);
+        await redeployAsLastRan(swapped.appIds, "VolumeRestore");
+    }
+
+    async cancel(organizationId: string, restoreId: string) {
+        const restore = await dataAccess.client.restoreRun.findFirst({
+            where: { id: restoreId, organizationId, status: "RUNNING", volumePhase: { not: null } },
+            select: { taskId: true },
+        });
+        if (!restore) throw new ServiceException("This restore already ended.");
+        await this.turns.run(restoreId, () =>
+            this.fail(restoreId, "CANCELLED_BY_USER", `The restore was stopped. ${NOTHING_CHANGED}`, "CANCELLED"),
+        );
+        if (restore.taskId) await taskService.cancel(restore.taskId);
+    }
+
+    async abandon(restoreId: string, errorMessage: string) {
+        const restore = await dataAccess.client.restoreRun.findUnique({
+            where: { id: restoreId },
+            select: { taskId: true },
+        });
+        await this.turns.run(restoreId, () => this.fail(restoreId, "RECOVERY_FAILED", errorMessage));
+        if (restore?.taskId) await taskService.cancel(restore.taskId);
+    }
+
+    private async fail(restoreId: string, errorCode: string, errorMessage: string, status = "FAILED") {
+        const failed = await dataAccess.client.$transaction(async (tx) => {
+            const restore = await tx.restoreRun.findUnique({
+                where: { id: restoreId },
+                select: {
+                    status: true,
+                    replacementHandle: true,
+                    targetServerId: true,
+                    targetVolume: { select: { serverId: true, size: true, imageSize: true } },
+                },
+            });
+            const claimed = await tx.restoreRun.updateMany({
+                where: { id: restoreId, status: "RUNNING", volumePhase: { not: "SWAPPED" } },
+                data: { status, activeTargetKey: null, finishedAt: new Date(), errorCode, errorMessage },
+            });
+            const serverId = restore?.targetServerId ?? restore?.targetVolume?.serverId;
+            if (claimed.count !== 1 || !restore?.replacementHandle || !restore.targetVolume || !serverId)
+                return undefined;
+            const size = Math.max(restore.targetVolume.size, restore.targetVolume.imageSize ?? 0);
+            await tx.volumeDeletion.create({
+                data: { handle: restore.replacementHandle, serverId, sizeBytes: BigInt(imageBytes(size)) },
+            });
+            return serverId;
+        });
+        if (failed === undefined) return;
+        restoreRunChanged(restoreId);
+        signalNodeWork(failed);
+    }
+}
+
+const volumeRestoreService = new VolumeRestoreService();
+export default volumeRestoreService;

@@ -1,0 +1,11 @@
+{
+    "id": "0a1b2c3d-0050-4000-8000-000000000050",
+    "kind": "volume.clone",
+    "revision": null,
+    "payload": {
+        "volume": "vol-1a2b3c4d5e6f",
+        "snapshot": "snap-8a7b6c5d4e3f",
+        "sizeBytes": 10737418240
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

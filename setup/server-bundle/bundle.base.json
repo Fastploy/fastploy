@@ -1,0 +1,25 @@
+{
+    "$comment": "The Server bundle's source (ADR 0034, decision 18). tools/server-bundle.mjs builds bundle.json from it for each release: the Agent and the runtime each Server runs, every binary by architecture with its SHA-256 and size. The bundle, fastploy-proxy and fastploy-init take the Agent's version, which rises when anything here changes (tools/agent-version.mjs). containerd, its runc shim and runc follow their upstream releases: the release downloads each from the address below, `{architecture}` being amd64 or arm64, and refuses a download whose SHA-256 is not the one pinned here; the shim comes from containerd's archive.",
+    "schema": 1,
+    "runtime": {
+        "containerd": {
+            "version": "v2.4.3",
+            "download": "https://github.com/containerd/containerd/releases/download/v2.4.3/containerd-2.4.3-linux-{architecture}.tar.gz",
+            "sha256": {
+                "amd64": "6dd3ba14eaf09019fc38e75a37943f1465d042044587919e3423214775c46f3c",
+                "arm64": "31c76b73c798aab4917ffd8664df0b97e9f378ad217b1edde81cc3bff1bcf19b"
+            }
+        },
+        "containerd-shim-runc-v2": { "version": "v2.4.3" },
+        "runc": {
+            "version": "v1.6.0",
+            "download": "https://github.com/opencontainers/runc/releases/download/v1.6.0/runc.{architecture}",
+            "sha256": {
+                "amd64": "84da88622bbfa6dcccf52262ef52e81847ff5831190be71fdc7db1358bd199a4",
+                "arm64": "604f08e0fabd63a58853210cee48f1edd16aa79bbef15a1a7d8f07f9f4fe2f72"
+            }
+        },
+        "fastploy-proxy": {},
+        "fastploy-init": {}
+    }
+}

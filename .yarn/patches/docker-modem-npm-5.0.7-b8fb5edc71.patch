@@ -1,0 +1,105 @@
+diff --git a/lib/http.js b/lib/http.js
+index a2dda2bbd9c1be8417b6095641edecccfda39d49..d86bac6c0c409fae54afca1ac1dabbb32072909c 100644
+--- a/lib/http.js
++++ b/lib/http.js
+@@ -2,7 +2,6 @@
+ 
+ var nativeHttps = require('https'),
+   nativeHttp = require('http'),
+-  url = require('url'),
+   utils = require('./utils');
+ 
+ var maxRedirects = module.exports.maxRedirects = 5;
+@@ -43,9 +42,9 @@ for (var protocol in protocols) {
+       if (typeof options === 'string') {
+         reqUrl = options;
+       } else {
+-        reqUrl = url.format(utils.extend({
++        reqUrl = new URL(urlFromOptions(utils.extend({
+           protocol: protocol
+-        }, options));
++        }, options))).toString();
+       }
+ 
+       var clientRequest = Object.getPrototypeOf(h).request(options, redirectCallback(reqUrl, redirect));
+@@ -62,9 +61,9 @@ for (var protocol in protocols) {
+             return redirect.userCallback(res);
+           }
+ 
+-          var redirectUrl = url.resolve(reqUrl, res.headers.location);
++          var redirectUrl = new URL(res.headers.location, reqUrl).toString();
+ 
+-          var proto = url.parse(redirectUrl).protocol;
++          var proto = new URL(redirectUrl).protocol;
+           proto = proto.substr(0, proto.length - 1);
+           return module.exports[proto].get(redirectUrl, redirectCallback(reqUrl, redirect), redirect);
+         };
+@@ -85,3 +84,12 @@ for (var protocol in protocols) {
+ 
+   module.exports[protocol] = h;
+ }
++
++function urlFromOptions(options) {
++  var protocol = String(options.protocol || 'http').replace(/:$/, '');
++  var hostname = options.hostname || options.host || 'localhost';
++  if (hostname.includes(':') && hostname[0] !== '[') hostname = '[' + hostname + ']';
++  var port = options.port ? ':' + options.port : '';
++  var pathname = options.path || options.pathname || '/';
++  return protocol + '://' + hostname + port + pathname;
++}
+diff --git a/lib/modem.js b/lib/modem.js
+index b45a798d63647d55e0193fd7e82c2e36785d9b5f..3e949adda46efb974e931c54acee2edc70fa9767 100644
+--- a/lib/modem.js
++++ b/lib/modem.js
+@@ -2,7 +2,6 @@ var querystring = require('querystring'),
+   http = require('./http'),
+   fs = require('fs'),
+   path = require('path'),
+-  url = require('url'),
+   ssh = require('./ssh'),
+   HttpDuplex = require('./http_duplex'),
+   debug = require('debug')('modem'),
+@@ -35,7 +34,7 @@ var defaultOpts = function () {
+       hostStr = 'tcp://' + hostStr;
+     }
+     try {
+-      host = new url.URL(hostStr);
++      host = new URL(hostStr);
+     } catch (err) {
+       throw new Error('DOCKER_HOST env variable should be something like tcp://localhost:1234');
+     }
+@@ -145,14 +144,13 @@ Modem.prototype.dial = function (options, callback) {
+   }
+ 
+   if (this.host) {
+-    var parsed = url.parse(this.host);
+-    address = url.format({
+-      protocol: parsed.protocol || this.protocol,
+-      hostname: parsed.hostname || this.host,
+-      port: this.port,
+-      pathname: parsed.pathname || this.pathPrefix,
+-    });
+-    address = url.resolve(address, options.path);
++    var host = /^[a-z][a-z\d+.-]*:\/\//i.test(this.host)
++      ? this.host
++      : this.protocol + '://' + this.host;
++    var parsed = new URL(host);
++    if (this.port) parsed.port = this.port;
++    if (this.pathPrefix) parsed.pathname = this.pathPrefix;
++    address = new URL(options.path, parsed).toString();
+   } else {
+     address = options.path;
+   }
+@@ -237,10 +235,10 @@ Modem.prototype.dial = function (options, callback) {
+       this.buildRequest(optionsf, options, data, callback);
+     });
+   } else {
+-    var urlp = url.parse(address);
++    var urlp = new URL(address);
+     optionsf.hostname = urlp.hostname;
+     optionsf.port = urlp.port;
+-    optionsf.path = urlp.path;
++    optionsf.path = urlp.pathname + urlp.search;
+ 
+     this.buildRequest(optionsf, options, data, callback);
+   }

@@ -1,0 +1,206 @@
+import type { Locator, Page } from "@playwright/test";
+import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { expectNoViolations } from "./support/axe";
+import { expect, storageStateOf, untilVisible } from "./support/fixtures";
+import { SEEDED_AT, type SeedData } from "./support/seed";
+import type { Role } from "./support/seed/accounts";
+import { expectPinnedBaselines, test } from "./support/visual-browser";
+
+/**
+ * Each screen at the two widths the dashboard is designed for, compared with the committed baselines in
+ * e2e/visual.spec.ts-snapshots/, with axe run on the same render. Port pull requests change no baseline; a pull
+ * request that means to change the look updates them with `yarn e2e:visual:update` and shows the image diff.
+ */
+const VIEWPORTS = [
+    { name: "desktop", width: 1440, height: 900 },
+    { name: "mobile", width: 390, height: 844 },
+] as const;
+
+type Viewport = (typeof VIEWPORTS)[number]["name"];
+
+type Screen = {
+    name: string;
+    role: Role;
+    path: (seed: SeedData) => string;
+    /** What shows once the screen has its data, so the screenshot never catches a skeleton. */
+    ready: (page: Page, seed: SeedData, viewport: Viewport) => Locator[];
+    /** A reference screen, drawn in its own scrolling layer over the frame. */
+    reference?: true;
+};
+
+const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { name, level: 1 });
+
+const screens: Screen[] = [
+    {
+        name: "overview",
+        role: "owner",
+        path: () => "/",
+        ready: (page) => [heading(page, "0 of 2 Apps running")],
+    },
+    { name: "projects", role: "owner", path: () => "/projects", ready: (page) => [page.getByText("Storefront")] },
+    {
+        name: "canvas-app-panel",
+        role: "owner",
+        path: (seed) => appPath(seed.acme),
+        // A phone lists the Apps instead of drawing the canvas, with the same panel over the list.
+        ready: (page, seed, viewport) =>
+            viewport === "mobile"
+                ? [
+                      page
+                          .getByRole("region", { name: `${seed.acme.appName} settings` })
+                          .getByText("No data for this range yet."),
+                  ]
+                : [
+                      page.getByRole("application").getByRole("button", { name: seed.acme.appName, exact: true }),
+                      page
+                          .getByRole("region", { name: `${seed.acme.appName} settings` })
+                          .getByText("No data for this range yet."),
+                  ],
+    },
+    {
+        name: "app-settings",
+        role: "owner",
+        path: (seed) => appPath({ ...seed.acme, tab: "settings" }),
+        ready: (page) => [page.getByRole("region", { name: "Danger zone", exact: true })],
+    },
+    {
+        name: "deployments",
+        role: "owner",
+        path: () => "/deployments",
+        ready: (page) => [page.getByText("4 hours ago")],
+    },
+    {
+        name: "compute",
+        role: "owner",
+        path: () => "/compute",
+        ready: (page) => [page.getByText("2 Environments · 2 Apps")],
+    },
+    {
+        name: "backups",
+        role: "owner",
+        path: () => "/backups",
+        ready: (page) => [page.getByText("No Backup schedules")],
+    },
+    {
+        name: "domains",
+        role: "owner",
+        path: () => "/domains",
+        ready: (page) => [page.getByText("Connect Cloudflare again")],
+    },
+    {
+        name: "monitoring",
+        role: "owner",
+        path: () => "/monitoring",
+        ready: (page) => [page.getByText("No Volumes yet")],
+    },
+    {
+        name: "settings-team",
+        role: "owner",
+        path: () => "/settings/team",
+        ready: (page) => [page.getByRole("cell", { name: "Mia Member" })],
+    },
+    {
+        name: "settings-integrations",
+        role: "owner",
+        path: () => "/settings/integrations",
+        ready: (page) => [page.getByText("Where Backups and each Compute's images are stored.")],
+    },
+    {
+        name: "operator-overview",
+        role: "operator",
+        path: () => "/operator",
+        ready: (page) => [page.getByRole("heading", { name: "Platform", exact: true })],
+    },
+    {
+        name: "component-gallery",
+        role: "owner",
+        path: () => "/dev/gallery",
+        ready: (page) => [page.getByRole("tabpanel", { name: "Overview" })],
+    },
+    // The reference screens, drawn over the frame at their full height.
+    ...["overview", "canvas", "app-settings", "deployments", "compute"].map(
+        (name): Screen => ({
+            name: `reference-${name}`,
+            role: "owner",
+            path: () => `/dev/reference/${name}`,
+            ready: (page) => [page.locator("#reference").getByRole("heading", { level: 1 })],
+            reference: true,
+        }),
+    ),
+];
+
+/** A reference screen scrolls inside its own layer: the window grows to its height so the picture holds all of it. */
+async function fitReference(page: Page) {
+    await expect(page.locator("#reference")).toHaveCount(1);
+    const viewport = page.viewportSize();
+    const height = await page.locator("#reference").evaluate((element) => element.scrollHeight);
+    if (viewport && height > viewport.height) await page.setViewportSize({ width: viewport.width, height });
+}
+
+test.beforeAll(async ({ browser }, testInfo) => {
+    await expectPinnedBaselines(browser, testInfo);
+});
+
+for (const viewport of VIEWPORTS) {
+    test.describe(viewport.name, () => {
+        test.use({ viewport: { width: viewport.width, height: viewport.height } });
+
+        for (const screen of screens) {
+            test.describe(() => {
+                test.use({ storageState: storageStateOf(screen.role) });
+
+                test(screen.name, async ({ page, seed }, testInfo) => {
+                    await page.clock.install({ time: SEEDED_AT });
+                    await page.goto(screen.path(seed));
+                    for (const content of screen.ready(page, seed, viewport.name))
+                        await expect(content.first()).toBeVisible();
+                    await page.evaluate(() => document.fonts.ready);
+                    if (screen.reference) await fitReference(page);
+                    await expectNoViolations(page, testInfo);
+                    // An App's private domain, svc-<appId>, names the seed's random App ID.
+                    await expect(page).toHaveScreenshot(`${screen.name}-${viewport.name}.png`, {
+                        fullPage: true,
+                        mask: [page.getByText(/^svc-[0-9a-f-]{36}$/)],
+                    });
+                });
+            });
+        }
+    });
+}
+
+for (const viewport of VIEWPORTS) {
+    test.describe(`${viewport.name} command palette`, () => {
+        test.use({
+            storageState: storageStateOf("owner"),
+            viewport: { width: viewport.width, height: viewport.height },
+        });
+
+        test("command palette", async ({ page, seed }, testInfo) => {
+            await page.clock.install({ time: SEEDED_AT });
+            await page.goto("/dev/gallery");
+            await expect(page.getByRole("tabpanel", { name: "Overview" })).toBeVisible();
+            const palette = page.getByRole("dialog", { name: "Search or jump" });
+            await untilVisible(() => page.keyboard.press("ControlOrMeta+k"), palette);
+            await expect(palette.getByRole("option", { name: seed.acme.projectName, exact: true })).toBeVisible();
+            await page.evaluate(() => document.fonts.ready);
+            await expectNoViolations(page, testInfo);
+            await expect(page).toHaveScreenshot(`command-palette-${viewport.name}.png`);
+        });
+    });
+}
+
+test.describe("states the gallery cannot hold still", () => {
+    test.use({ storageState: storageStateOf("owner"), viewport: { width: 1440, height: 900 } });
+
+    test("focus ring", async ({ page }) => {
+        await page.goto("/dev/gallery");
+        const focused = page.getByRole("button", { name: "Focused" });
+        await focused.focus();
+        await expect(focused).toBeFocused();
+        // The ring is drawn outside the button, so the picture takes a margin around it.
+        const box = await focused.boundingBox();
+        if (!box) throw new Error("The focused button has no box.");
+        const clip = { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 };
+        await expect(page).toHaveScreenshot("focus-ring.png", { clip });
+    });
+});

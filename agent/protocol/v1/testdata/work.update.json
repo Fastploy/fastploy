@@ -1,0 +1,13 @@
+{
+    "id": "0a1b2c3d-0016-4000-8000-000000000016",
+    "kind": "update",
+    "revision": null,
+    "payload": {
+        "release": "eyJzY2hlbWFWZXJzaW9uIjoxLCJ2ZXJzaW9uIjoiMC44LjAifQ==",
+        "releaseSignature": "AHamtIn5b4CiVai5rbZQUvOY8bsFkuCyMPrxpQZ1fbASaGy/4H45Kda7Ecz5vNwJfvYIpjGPUunn4iNY/eBzCQ==",
+        "version": "0.8.0",
+        "sha256": "c9b6741bedeb8efb2de410ac471b80eb2fb9286df430d4d03ab1c7cb4408e2e5",
+        "size": 31457280
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

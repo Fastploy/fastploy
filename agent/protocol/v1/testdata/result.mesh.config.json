@@ -1,0 +1,16 @@
+{
+    "workId": "0a1b2c3d-0009-4000-8000-000000000009",
+    "attempt": 1,
+    "state": "SUCCEEDED",
+    "output": null,
+    "error": null,
+    "data": {
+        "reverted": [
+            {
+                "server": "home-vm-2",
+                "path": "LAN",
+                "endpoint": "192.168.1.31:51820"
+            }
+        ]
+    }
+}

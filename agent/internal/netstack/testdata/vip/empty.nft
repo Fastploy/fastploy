@@ -1,0 +1,26 @@
+# Managed by Fastploy's Agent from its network document; loaded whole with nft -f.
+table ip fastploy_vip {}
+delete table ip fastploy_vip
+table ip fastploy_vip {
+	map addresses {
+		type ipv4_addr : verdict
+	}
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.43.0.0/16 ip daddr vmap @addresses
+	}
+	chain output {
+		type nat hook output priority dstnat; policy accept;
+		ip daddr 10.43.0.0/16 ip daddr vmap @addresses
+	}
+	chain refuse_forward {
+		type filter hook forward priority -5; policy accept;
+		ip daddr 10.43.0.0/16 meta l4proto tcp reject with tcp reset
+		ip daddr 10.43.0.0/16 reject
+	}
+	chain refuse_output {
+		type filter hook output priority 0; policy accept;
+		ip daddr 10.43.0.0/16 meta l4proto tcp reject with tcp reset
+		ip daddr 10.43.0.0/16 reject
+	}
+}

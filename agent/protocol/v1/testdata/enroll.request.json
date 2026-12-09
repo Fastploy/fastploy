@@ -1,0 +1,29 @@
+{
+    "setupCode": "FP-7K2M-Q9XA-4HPW-RT6N",
+    "identityKey": "ed25519:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+    "sealingKey": "age12ld5kdvlywh9u9rwfcj3ypt8q3ez2p353s2sc9r485xfx0gy6sss5uskuv",
+    "sealingKeySignature": "RYf50syKPH2GbwGhmwzMiKqqnWmdO4YPxaxXCdBBMjhjgBFWqa-OfN9-AYcgBhD06DZIQj92fkFYvRLsEhVoBg",
+    "facts": {
+        "hostname": "home-vm-2",
+        "os": {
+            "id": "ubuntu",
+            "version": "26.04",
+            "kernel": "7.0.0-44-generic",
+            "bootId": "8a7b6c5d-4e3f-4210-9fed-cba987654321"
+        },
+        "arch": "arm64",
+        "cpus": 2,
+        "memoryBytes": 4294967296,
+        "addresses": {
+            "lan": [],
+            "publicIpv4": null
+        },
+        "volumeFs": null,
+        "mesh": null,
+        "runtime": null,
+        "clock": {
+            "synchronized": false
+        }
+    },
+    "proof": "hgQmRIzi6JrZZIzvgk5X_gXgAHVRD39_UfpruLprGC35TgA7dfrOP9I-4O8HNjRkbf1-1tbtuE9x6APECzn4Bw"
+}
