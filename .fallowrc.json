@@ -27,8 +27,7 @@
         "projects": ["tsconfig.json"]
     },
     "rules": {
-        "private-type-leaks": "off",
-        "dev-dependency-in-production": "off"
+        "private-type-leaks": "off"
     },
     "boundaries": {
         "zones": [
