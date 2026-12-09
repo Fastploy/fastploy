@@ -2,7 +2,10 @@
 // Builds the control plane's server code into dist/: the process (main.mjs, with a chunk per dynamically loaded part,
 // so the worker never loads Socket.IO), the configuration preload the image requires first (runtime-env.js), and the
 // operator scripts. `node tools/build-server.mjs <dir>` builds into another directory. Dependencies stay in node_modules; `@/` paths resolve through tsconfig.json.
-import { rmSync } from "node:fs";
+// The image installs only package.json's `dependencies`, so the build fails unless they are exactly the packages the
+// server code imports: the dashboard's packages, which Vite bundles, belong in `devDependencies`.
+import { readFileSync, rmSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import { build } from "esbuild";
 
@@ -15,13 +18,37 @@ const shared = {
     packages: "external",
     tsconfig: path.join(projectRoot, "tsconfig.json"),
     sourcemap: true,
+    metafile: true,
     legalComments: "none",
     logLevel: "warning",
 };
+/** Dependencies the server code does not import: the Prisma CLI `migrate deploy` runs, and the addon ws loads when it is installed. */
+const UNIMPORTED_DEPENDENCIES = new Set(["prisma", "bufferutil"]);
+/** The development server alone loads Vite (src/api/host/spa.ts). */
+const DEVELOPMENT_IMPORTS = new Set(["vite"]);
+
+function packageName(specifier) {
+    const parts = specifier.split("/");
+    return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+}
+
+function assertDependencies(metafiles) {
+    const imported = new Set();
+    for (const { inputs } of metafiles)
+        for (const input of Object.values(inputs))
+            for (const { path: specifier, external } of input.imports)
+                if (external && !isBuiltin(specifier)) imported.add(packageName(specifier));
+    const { dependencies } = JSON.parse(readFileSync(path.join(projectRoot, "package.json"), "utf8"));
+    const listed = new Set(Object.keys(dependencies));
+    const missing = [...imported].filter((name) => !listed.has(name) && !DEVELOPMENT_IMPORTS.has(name));
+    const unused = [...listed].filter((name) => !imported.has(name) && !UNIMPORTED_DEPENDENCIES.has(name));
+    if (missing.length) throw new Error(`The server imports packages missing from dependencies: ${missing.join(", ")}`);
+    if (unused.length) throw new Error(`The server does not import these dependencies: ${unused.join(", ")}`);
+}
 
 for (const entry of ["main.mjs", "chunks"]) rmSync(path.join(outdir, entry), { recursive: true, force: true });
 
-await build({
+const main = await build({
     ...shared,
     entryPoints: { main: path.join(projectRoot, "src/main.ts") },
     outdir,
@@ -34,7 +61,7 @@ await build({
     },
 });
 
-await build({
+const scripts = await build({
     ...shared,
     entryPoints: {
         "runtime-env": path.join(projectRoot, "src/server/config/runtime-env.ts"),
@@ -44,3 +71,5 @@ await build({
     outdir,
     format: "cjs",
 });
+
+assertDependencies([main.metafile, scripts.metafile]);
