@@ -433,6 +433,60 @@ describe("Agent work", () => {
         });
     });
 
+    it("keeps a restart's item while the Server is away, and takes its end from the Agent that came back", async () => {
+        const server = await enrolledServer([...EVERYTHING, "reboot"]);
+        const run = await db().systemUpdateRun.create({ data: { computeId: server.computeId, trigger: "MANUAL" } });
+        const step = await db().systemUpdateStep.create({
+            data: { runId: run.id, nodeId: server.id, position: 0, action: "RESTART", state: "RUNNING" },
+        });
+        const reboots = async () => (await agentWorkService.pending(server.id)).filter(({ kind }) => kind === "reboot");
+        const [item] = await reboots();
+        expect(item?.payload).toEqual({ kernel: null, fallbackKernel: null });
+        const workId = required(item).id;
+
+        await agentWorkService.record(server.id, result(workId, "RESTARTING"));
+        expect(await db().systemUpdateStep.findUniqueOrThrow({ where: { id: step.id } })).toMatchObject({
+            state: "RESTARTING",
+        });
+        // The Server is away: its item is neither retired nor made again.
+        expect((await reboots()).map(({ id }) => id)).toEqual([workId]);
+
+        const back = "The Server restarted on kernel 7.0.0-45-generic.";
+        await agentWorkService.record(server.id, { ...result(workId, "SUCCEEDED"), output: back });
+        expect(await db().systemUpdateStep.findUniqueOrThrow({ where: { id: step.id } })).toMatchObject({
+            state: "RESTARTING",
+            output: back,
+        });
+        expect(await db().agentWork.findUniqueOrThrow({ where: { id: workId } })).toMatchObject({
+            state: "SUCCEEDED",
+            finishedAt: expect.any(Date),
+        });
+        expect(await reboots()).toEqual([]);
+        expect(await db().agentWork.count({ where: { serverId: server.id, kind: "reboot" } })).toBe(1);
+    });
+
+    it("fails a restart the Agent that came back says went wrong", async () => {
+        const server = await enrolledServer([...EVERYTHING, "reboot"]);
+        const run = await db().systemUpdateRun.create({ data: { computeId: server.computeId, trigger: "MANUAL" } });
+        const step = await db().systemUpdateStep.create({
+            data: { runId: run.id, nodeId: server.id, position: 0, action: "RESTART", state: "RUNNING" },
+        });
+        const [item] = (await agentWorkService.pending(server.id)).filter(({ kind }) => kind === "reboot");
+        const workId = required(item).id;
+        await agentWorkService.record(server.id, result(workId, "RESTARTING"));
+        await agentWorkService.pending(server.id);
+        const error = "The Server did not restart: its Agent started again in the same boot.";
+        await agentWorkService.record(server.id, { ...result(workId, "FAILED"), error });
+        expect(await db().systemUpdateStep.findUniqueOrThrow({ where: { id: step.id } })).toMatchObject({
+            state: "FAILED",
+            error,
+        });
+        expect(await db().systemUpdateRun.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
+            state: "FAILED",
+            lastError: `${server.name}: ${error}`,
+        });
+    });
+
     it("cleans a Server whose Agent can, one item per lease, and refuses one whose Agent cannot", async () => {
         const server = await enrolledServer();
         const task = await db().computeNodeCleanupTask.create({ data: { nodeId: server.id, eraseData: true } });
