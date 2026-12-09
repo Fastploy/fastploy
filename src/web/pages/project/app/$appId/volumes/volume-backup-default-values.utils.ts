@@ -16,11 +16,12 @@ export function getVolumeBackupDefaultValues({
     appId: string;
     databaseApp: boolean;
     storageConnections: StorageChoice[];
-    backupPolicy?: Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt">;
+    backupPolicy?: Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt" | "byDefault">;
     volumes: AppVolume[];
 }): z.input<typeof backupPolicyEditModel> {
-    const policy: Partial<Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt">> =
-        backupPolicy ?? {};
+    const policy: Partial<
+        Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt" | "byDefault">
+    > = backupPolicy ?? {};
     const defaultKind = databaseApp ? "DATABASE_LOGICAL" : "VOLUME";
     return {
         id: policy.id,
