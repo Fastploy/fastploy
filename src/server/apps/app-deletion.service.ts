@@ -6,10 +6,12 @@ import { ACTIVE_RESTORE_STATUSES } from "../backups/backup-artifact-fence.utils"
 import backupExecutionService from "../backups/backup-execution.service";
 import postgresWalStreamService from "../backups/postgres-wal-stream.service";
 import volumeBackupService from "../backups/volume-backup.service";
+import { signalCompute } from "../compute/security-policy.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { liveChanges } from "../utils/live-changes.utils";
 import appService from "./app.service";
 import connectionPoolerService from "./connection-pooler.service";
+import publicDatabaseService from "./public-database.service";
 
 /** Then the deletion waits for a person to retry it. */
 export const MAX_DELETION_ATTEMPTS = 5;
@@ -35,6 +37,7 @@ const deletionResources = {
     environmentId: true,
     deletionRequestedAt: true,
     deletionSkipsLastBackup: true,
+    publicDomain: true,
     project: { select: { organizationId: true } },
     appVolumes: { select: { id: true } },
     backupPolicies: {
@@ -95,8 +98,21 @@ class AppDeletionService {
                 deletionSkipsLastBackup: options.withoutLastBackup === true,
             },
         });
+        // Deleting means gone from the internet at once, though its last Backup still reads it from inside.
+        if (app.publicDomain) await this.closePublicAccess(appId);
         await this.refreshPages(appId);
         await this.reconcile(appId);
+    }
+
+    /** Its rows take the routes with them in the end, so a failure here leaves the deletion to finish the job. */
+    private async closePublicAccess(appId: string) {
+        try {
+            const { computeId } = await publicDatabaseService.setPublicState(appId, false);
+            await publicDatabaseService.apply(await appService.getExtendedForExecution(appId));
+            await signalCompute(computeId);
+        } catch (error) {
+            console.warn(`[Deletion] App ${appId} stays public until its deletion ends.`, error);
+        }
     }
 
     async reconcile(appId: string): Promise<void> {

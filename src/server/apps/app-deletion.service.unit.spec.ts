@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
     schedules: vi.fn(),
     startSafety: vi.fn(),
     startVolumeBackup: vi.fn(),
+    setPublicState: vi.fn(),
+    applyPublic: vi.fn(),
+    executionModel: vi.fn(),
+    signalCompute: vi.fn(),
 }));
 
 vi.mock("../utils/live-changes.utils", () => ({ liveChanges: { publish: mocks.publish } }));
@@ -37,7 +41,13 @@ vi.mock("../adapters/db.client", () => ({
         },
     },
 }));
-vi.mock("./app.service", () => ({ default: { deleteById: mocks.deleteApp } }));
+vi.mock("./app.service", () => ({
+    default: { deleteById: mocks.deleteApp, getExtendedForExecution: mocks.executionModel },
+}));
+vi.mock("./public-database.service", () => ({
+    default: { setPublicState: mocks.setPublicState, apply: mocks.applyPublic },
+}));
+vi.mock("../compute/security-policy.service", () => ({ signalCompute: mocks.signalCompute }));
 vi.mock("./connection-pooler.service", () => ({ default: { remove: mocks.removePooler } }));
 vi.mock("../backups/volume-backup.service", () => ({
     default: { startFinal: mocks.startVolumeBackup },
@@ -77,6 +87,40 @@ describe("AppDeletionService", () => {
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "app", id: "app-1", projectId: "project-1" });
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "organization", id: "org-1", kind: "apps" });
         expect(mocks.publish).toHaveBeenCalledBefore(mocks.deleteApp);
+    });
+
+    it("closes a public database's public access as its deletion is asked for, before its last Backup", async () => {
+        mocks.findFirst.mockResolvedValue({
+            project: { organizationId: "org-1" },
+            appVolumes: [],
+            backupPolicies: [],
+            publicDomain: "pg.compute.example.test",
+        });
+        mocks.setPublicState.mockResolvedValue({ appType: "POSTGRES", computeId: "compute-1" });
+        mocks.executionModel.mockResolvedValue({ id: "app-1" });
+
+        await appDeletionService.deleteById("app-1");
+
+        expect(mocks.setPublicState).toHaveBeenCalledExactlyOnceWith("app-1", false);
+        expect(mocks.applyPublic).toHaveBeenCalledExactlyOnceWith({ id: "app-1" });
+        expect(mocks.signalCompute).toHaveBeenCalledExactlyOnceWith("compute-1");
+        expect(mocks.signalCompute).toHaveBeenCalledBefore(mocks.updateMany);
+    });
+
+    it("leaves a private App's access alone and deletes it even when closing public access fails", async () => {
+        await appDeletionService.deleteById("app-1");
+        expect(mocks.setPublicState).not.toHaveBeenCalled();
+
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        mocks.findFirst.mockResolvedValue({
+            project: { organizationId: "org-1" },
+            appVolumes: [],
+            backupPolicies: [],
+            publicDomain: "pg.compute.example.test",
+        });
+        mocks.setPublicState.mockRejectedValueOnce(new Error("database unavailable"));
+        await appDeletionService.deleteById("app-1");
+        expect(mocks.deleteApp).toHaveBeenCalledTimes(2);
     });
 
     it("refreshes them again when the deletion fails, so its reason shows", async () => {
