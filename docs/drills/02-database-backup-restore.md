@@ -41,13 +41,16 @@ the results file.
    2. Start a Restore from the older one.
    3. Trigger retention: run a third Backup.
 
-   Pass: the Restore completes, and the older Backup is deleted only after it ends.
+   Pass: the Restore completes, and the older Backup is deleted only after it ends, by the next retention pass (after
+   the next Backup or Test restore).
 5. **A retry that succeeds.** Make the first runner attempt fail: for example, make the bucket briefly unreachable by revoking and re-adding its Storage Connection key during the first attempt. Pass: the Backup ends COMPLETED with its artifact, not FAILED.
 6. **Stale reservation.**
    1. Start `fastploy backups run SERVICE --no-wait`.
    2. Within the first seconds, restart the control plane. Only on a drill day with the owner's approval: `docker compose restart fastploy` on the host, during a quiet minute.
 
-   Pass: within about 10 minutes the run ends FAILED, and the next Backup of that policy starts normally.
+   Pass: the run does not hang. An attempt that lost the control plane fails, and the next attempt completes once the
+   control plane is back; the run ends FAILED only when its attempts are spent, within about 10 minutes. The next Backup
+   of that policy starts normally.
 7. **MySQL versions.** Try to save a Backup policy for a `mysql:8.2` database. Pass: refused with "MySQL 8.2 is not supported for Backups. Use MySQL 5.7, 8.0, 8.4, 9 or 26."
 
 ## Evidence
