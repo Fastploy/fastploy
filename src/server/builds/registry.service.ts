@@ -126,7 +126,10 @@ class RegistryService {
      */
     async pruneImages(computeId: string) {
         return this.takeTurn(computeId, async () => {
-            if (await computeRegistryService.building(computeId)) return undefined;
+            if (await computeRegistryService.building(computeId)) {
+                console.log(`[Registry] Skipped the cleanup of ${computeId}'s registry while a build runs.`);
+                return undefined;
+            }
             const registry = await this.registryOf(computeId);
             if (!registry) return undefined;
             const repositories = await appRepositories(registry);
