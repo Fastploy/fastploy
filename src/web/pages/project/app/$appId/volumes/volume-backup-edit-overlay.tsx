@@ -85,7 +85,7 @@ export default function VolumeBackupEditDialog({
 }: {
     /** Trigger. Omit it and pass `open` to open the dialog from elsewhere. */
     children?: React.ReactNode;
-    backupPolicy?: Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt">;
+    backupPolicy?: Omit<BackupPolicy, "encryptedRecoveryKey" | "walGeneration" | "walGenerationAt" | "byDefault">;
     storageConnections: StorageChoice[];
     volumes: AppVolume[];
     app: AppExtendedModel;
