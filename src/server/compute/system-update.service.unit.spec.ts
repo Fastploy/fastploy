@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
     policyFindMany: vi.fn(),
     policyUpdate: vi.fn(),
     nodeFindMany: vi.fn(),
+    nodeUpdate: vi.fn(),
+    nodeUpdateMany: vi.fn(),
     runCount: vi.fn(),
     runCreate: vi.fn(),
     runFindMany: vi.fn(),
@@ -40,7 +42,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../adapters/db.client", () => {
     const client = {
         computeSecurityPolicy: { findMany: mocks.policyFindMany, update: mocks.policyUpdate },
-        computeNode: { findMany: mocks.nodeFindMany },
+        computeNode: { findMany: mocks.nodeFindMany, update: mocks.nodeUpdate, updateMany: mocks.nodeUpdateMany },
         systemUpdateRun: {
             count: mocks.runCount,
             create: mocks.runCreate,
@@ -198,6 +200,17 @@ describe("settings and starting runs", () => {
         await expect(systemUpdateService.start("compute-1", "RESTART", "other", "x")).rejects.toThrow(
             "That Server is not part of this Compute.",
         );
+    });
+
+    it("tries a kernel that did not boot again only when someone starts a Restart", async () => {
+        await systemUpdateService.start("compute-1", "RESTART_IF_NEEDED", null, "owner@example.com");
+        await systemUpdateService.start("compute-1", "UPDATE_ALL", "app", "owner@example.com");
+        expect(mocks.nodeUpdateMany).not.toHaveBeenCalled();
+        await systemUpdateService.start("compute-1", "RESTART", "app", "owner@example.com");
+        expect(mocks.nodeUpdateMany).toHaveBeenCalledExactlyOnceWith({
+            where: { id: { in: ["app"] } },
+            data: { unbootableKernel: null },
+        });
     });
 
     it("refuses a second run while one is going", async () => {
@@ -862,6 +875,39 @@ describe("the Server Agent's side", () => {
         });
     });
 
+    it("skips the kernel that did not boot on this Server until a newer one is installed", async () => {
+        const facts = cleanSecurityReport(now);
+        facts.kernel = {
+            running: "7.0.0-38-generic",
+            newestInstalled: "7.0.0-44-generic",
+            installed: ["7.0.0-44-generic", "7.0.0-38-generic"],
+        };
+        facts.restartRequired = { required: true, since: null, packages: ["linux-image-7.0.0-44-generic"] };
+        const windowStep = () =>
+            step(
+                { action: "RESTART_IF_NEEDED" },
+                { securityReport: { facts: securityReportAsJson(facts) }, unbootableKernel: "7.0.0-44-generic" },
+            );
+        mocks.stepFindFirst.mockResolvedValueOnce(windowStep());
+        await systemUpdateService.advanceRuns(now);
+        expect(mocks.stepUpdate).toHaveBeenLastCalledWith({
+            where: { id: "step-1" },
+            data: { state: "SKIPPED", finishedAt: now },
+        });
+
+        facts.kernel = {
+            ...facts.kernel,
+            newestInstalled: "7.0.0-45-generic",
+            installed: ["7.0.0-45-generic", "7.0.0-44-generic", "7.0.0-38-generic"],
+        };
+        mocks.stepFindFirst.mockResolvedValueOnce(windowStep());
+        await systemUpdateService.advanceRuns(now);
+        expect(mocks.stepUpdate).toHaveBeenLastCalledWith({
+            where: { id: "step-1" },
+            data: expect.objectContaining({ state: "RUNNING", kernelTarget: "7.0.0-45-generic" }),
+        });
+    });
+
     it("asks for one runtime check per check of a step once the runtime answers, and keeps the answer only for it", async () => {
         const startedAt = minutesAgo(1);
         const checking = (cursor: { heartbeatAt: Date; runtimeHealthy: boolean } | null) => ({
@@ -989,6 +1035,30 @@ describe("the Server Agent's side", () => {
         });
     });
 
+    it("records a kernel that did not boot for its Server, and says so plainly", async () => {
+        mocks.authorize.mockResolvedValue({ id: "app" });
+        mocks.stepFindFirst.mockResolvedValueOnce({
+            ...step({ action: "RESTART_IF_NEEDED", state: "RESTARTING", drained: true }),
+            run,
+        });
+        await recordOperation("good", {
+            id: "step-1",
+            state: "FAILED",
+            error: "The Server restarted on kernel 7.0.0-44-generic, not on kernel 7.0.0-45-generic, which it was to boot.",
+            unbooted: { kernel: "7.0.0-45-generic", running: "7.0.0-44-generic" },
+        });
+        const note = "Kernel 7.0.0-45-generic didn't boot on this Server; it keeps running kernel 7.0.0-44-generic.";
+        expect(mocks.nodeUpdate).toHaveBeenCalledExactlyOnceWith({
+            where: { id: "app" },
+            data: { unbootableKernel: "7.0.0-45-generic" },
+        });
+        expect(mocks.stepUpdate).toHaveBeenLastCalledWith({
+            where: { id: "step-1" },
+            data: { state: "FAILED", drained: false, error: note, finishedAt: expect.any(Date) },
+        });
+        expect(mocks.drainStop).toHaveBeenCalledWith("compute-1", "app");
+    });
+
     it("keeps the item of a Server that is away restarting", async () => {
         mocks.stepFindFirst.mockResolvedValueOnce({ id: "step-1" }).mockResolvedValueOnce(null);
         await expect(systemUpdateService.restartingFor("app")).resolves.toEqual({ id: "step-1", action: "RESTART" });
@@ -1086,6 +1156,36 @@ describe("getView", () => {
             { id: "control", name: "test-bed-1", roles: ["general", "ingress"] },
             { id: "app", name: "test-bed-2", roles: ["build"] },
         ]);
+    });
+
+    it("says which kernel did not boot on a Server while it is still the one a restart would boot", async () => {
+        mocks.runFindMany.mockResolvedValue([]);
+        const facts = (newest: string) => {
+            const report = cleanSecurityReport(now);
+            report.kernel = {
+                running: "7.0.0-44-generic",
+                newestInstalled: newest,
+                installed: [newest, "7.0.0-45-generic", "7.0.0-44-generic"],
+            };
+            return { facts: securityReportAsJson(report) };
+        };
+        const servers = (newest: string) => [
+            { id: "control", name: "test-bed-1", unbootableKernel: null, securityReport: facts(newest) },
+            { id: "app", name: "test-bed-2", unbootableKernel: "7.0.0-45-generic", securityReport: facts(newest) },
+        ];
+        mocks.nodeFindMany.mockResolvedValueOnce(servers("7.0.0-45-generic"));
+        const view = await systemUpdateService.getView("compute-1", now);
+        expect(view.kernelNotes).toEqual([
+            "Kernel 7.0.0-45-generic didn't boot on test-bed-2; it keeps running kernel 7.0.0-44-generic. Restart it to try 7.0.0-45-generic again.",
+        ]);
+        expect(view.serverOptions).toEqual([
+            { id: "control", name: "test-bed-1", roles: ["general"] },
+            { id: "app", name: "test-bed-2", roles: ["general"] },
+        ]);
+
+        // A newer kernel takes its place.
+        mocks.nodeFindMany.mockResolvedValueOnce(servers("7.0.0-46-generic"));
+        expect((await systemUpdateService.getView("compute-1", now)).kernelNotes).toEqual([]);
     });
 });
 

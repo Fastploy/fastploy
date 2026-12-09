@@ -226,6 +226,23 @@ describe("ServerSecurityService", () => {
             });
         });
 
+        it("asks for no restart toward a kernel that did not boot on the Server", async () => {
+            const report = cleanSecurityReport(now);
+            report.kernel.newestInstalled = "7.0.0-35-generic";
+            const facts = { facts: report, receivedAt: now, securityUpdatesSince: null };
+            mocks.nodeFindMany.mockResolvedValue([
+                row({ id: "node-1", securityReport: facts, unbootableKernel: "7.0.0-35-generic" }),
+                row({ id: "node-2", name: "test-bed-2", securityReport: facts, unbootableKernel: null }),
+            ]);
+
+            const view = await serverSecurityService.getComputeSecurity("compute-1", now);
+
+            expect(view.servers.map(({ findings }) => findings.map(({ id }) => id))).toEqual([
+                [],
+                ["restart-required"],
+            ]);
+        });
+
         it("counts a check as running until both answers arrive, for three minutes at most", async () => {
             mocks.nodeFindMany.mockResolvedValue([
                 row({ id: "reported-and-scanned", securityCheckRequestedAt: minutesAgo(1) }),

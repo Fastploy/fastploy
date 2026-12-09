@@ -305,6 +305,9 @@ itself looked healthy.
   the Security tab and every Compute treat it as failed, so no Server boots it again. If it fails there too,
   the kernel is not blamed. A check that did not finish in time blames no kernel and gives the Server back to
   Apps.
+- **A kernel that did not boot is the Server's own.** A restart that came back on the fallback kernel records the
+  named one as unbootable on that Server: its restarts skip it until a newer kernel is installed or someone starts
+  a Restart by hand ([Maintenance](compute-maintenance.md#the-runtime-check)).
 - **Failed kernels are fleet-wide.** The `FailedKernel` table holds each failed release with why. It was seeded
   with Ubuntu's 7.0.0-41 to -43 generic and 7.0.0-1015-oracle kernels. A Server running one shows a high
   finding naming the kernel a restart moves it to, and a kernel no Server boots asks for no restart.
