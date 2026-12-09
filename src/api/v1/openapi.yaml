@@ -15239,6 +15239,8 @@ paths:
                         - AUTOMATIC
                         - DOCKERFILE
                         - RAILPACK
+                    copyingImage:
+                      type: boolean
                     buildSeconds:
                       type: number
                     vault:
@@ -15746,6 +15748,8 @@ paths:
                       - AUTOMATIC
                       - DOCKERFILE
                       - RAILPACK
+                  copyingImage:
+                    type: boolean
                   buildSeconds:
                     type: number
                   vault:

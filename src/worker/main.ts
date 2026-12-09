@@ -9,6 +9,7 @@ import backupSchedulerService from "./jobs/backup-scheduler.service";
 import buildRunnerService from "./jobs/build-runner.service";
 import certificateIssuerService from "./jobs/certificate-issuer.service";
 import controlPlaneHealthService from "./jobs/control-plane-health.service";
+import deploymentImageCopyService from "./jobs/deployment-image-copy.service";
 import maintenanceService from "./jobs/maintenance.service";
 import metricsCollectorService from "./jobs/metrics-collector.service";
 import nodeCleanupReconcilerService from "./jobs/node-cleanup-reconciler.service";
@@ -85,6 +86,7 @@ function configureSchedules() {
     runtimeReconcilerService.configure();
     autoscalerService.configure();
     buildRunnerService.configure();
+    deploymentImageCopyService.configure();
     serverHealthService.configure();
     // A Stack operation is signalled when queued, and a signal can be lost: what is queued runs within a minute.
     scheduleService.scheduleJob("stack-operations", "* * * * *", () => stackLifecycleService.reconcile());

@@ -39,6 +39,15 @@ describe("getDeploySteps", () => {
         ]);
     });
 
+    it("names the first step for the image copy a database's Deployment waits for", () => {
+        const steps = getDeploySteps(deployment({ status: "PENDING", copyingImage: true }), false, 95);
+        expect(steps.map(({ label, state, detail }) => [label, state, detail])).toEqual([
+            ["Copying image", "current", "1:35"],
+            ["Deploy", "todo", undefined],
+            ["Live", "todo", undefined],
+        ]);
+    });
+
     it("marks earlier steps done and times the current one from when it started", () => {
         expect(states(deployment({ status: "DEPLOYING", buildSeconds: 80 }), true, 125)).toEqual([
             ["queued", "done", undefined, true],

@@ -3,6 +3,15 @@ vi.mock("undici", async (original) =>
 );
 // The spec drives the worker's passes itself, one at a time.
 vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+// The worker copies a deploy's images into the Compute's registry as soon as it hears of it.
+vi.mock("@/server/signals/image-copy.signal", () => ({
+    imageCopySignal: {
+        publish: async ({ appId, deploymentId }: { appId: string; deploymentId: string }) => {
+            const { default: copies } = await import("@/worker/jobs/deployment-image-copy.service");
+            await copies.copy(appId, deploymentId);
+        },
+    },
+}));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),

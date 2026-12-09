@@ -138,13 +138,21 @@ describe("Deployment recovery selection", () => {
         await service.getPendingForCompute("compute-1", false);
         expect(pending).toHaveBeenLastCalledWith(
             expect.objectContaining({
-                where: { status: { in: ["PENDING"] }, app: { environment: { computeId: "compute-1" } } },
+                where: {
+                    status: { in: ["PENDING"] },
+                    imageCopyStartedAt: null,
+                    app: { environment: { computeId: "compute-1" } },
+                },
             }),
         );
         await service.getPendingForCompute("compute-1");
         expect(pending).toHaveBeenLastCalledWith(
             expect.objectContaining({
-                where: { status: { in: ["PENDING", "BUILDING"] }, app: { environment: { computeId: "compute-1" } } },
+                where: {
+                    status: { in: ["PENDING", "BUILDING"] },
+                    imageCopyStartedAt: null,
+                    app: { environment: { computeId: "compute-1" } },
+                },
             }),
         );
     });
@@ -549,6 +557,7 @@ describe("Deployment history sources", () => {
                 gitCommitHash: true,
                 gitCommitMessage: true,
                 buildJobName: true,
+                imageCopyStartedAt: true,
             },
         });
         expect(requests.findFirst).not.toHaveBeenCalled();

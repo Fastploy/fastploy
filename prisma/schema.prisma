@@ -2835,6 +2835,9 @@ model AppDeployment {
   buildWaiters           AppDeployment[] @relation("BuildWait")
   // The digest an image App's Deployment runs, resolved from its tag when it deployed; a roll back runs it again.
   imageDigest            String?
+  /// Since when a PostgreSQL Deployment waits, still PENDING, while the worker copies its images into the Compute's
+  /// registry; the worker deploys it on once they are there (DeploymentImageCopyService).
+  imageCopyStartedAt     DateTime?
   forceBuild             Boolean
   /// What started it (DeploymentTrigger: deploy, redeploy, rollback, cancel, push, file, cli, api, deploy-hook, vault, settings);
   /// a roll back copies an earlier Deployment.

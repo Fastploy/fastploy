@@ -1,6 +1,6 @@
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
-import { COMPUTE_REGISTRY, COMPUTE_REGISTRY_SHARED } from "@/shared/utils/registry-host.utils";
+import { COMPUTE_REGISTRY, COMPUTE_REGISTRY_SHARED, resolveImageReference } from "@/shared/utils/registry-host.utils";
 import containerRegistryAdapter from "../adapters/container-registry.adapter";
 import dataAccess from "../adapters/db.client";
 import { RegistryApiAdapter } from "../adapters/registry-api.adapter";
@@ -8,7 +8,7 @@ import computeRegistryService from "../compute/compute-registry.service";
 import { gatewayKey } from "../compute/gateway-key.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { adminAuthorization, pullCredential } from "../utils/registry-credentials.utils";
-import { copyImageInto } from "./image-copy.utils";
+import { copyImageInto, copyTag } from "./image-copy.utils";
 
 /** A later deploy of the same build reuses them. */
 const KEPT_IMAGES = 5;
@@ -231,6 +231,17 @@ class RegistryService {
             for (const image of images)
                 await copyImageInto(registry, repository, containerRegistryAdapter.reader(image), image);
         });
+    }
+
+    /** A copy's tag is written last, after every blob and manifest it names, so one found is complete. */
+    async holds(computeId: string, images: string[], repository: string) {
+        const registry = await this.requireRegistry(computeId);
+        for (const image of images) {
+            const { digest } = resolveImageReference(image);
+            if (!digest) throw new Error(`${image} is not pinned to a digest.`);
+            if (!(await registry.has(repository, "manifests", copyTag(digest)))) return false;
+        }
+        return true;
     }
 
     async registryHostOf(computeId: string) {

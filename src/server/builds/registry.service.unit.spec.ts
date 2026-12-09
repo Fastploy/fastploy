@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     listTagsForImage: vi.fn(),
     deleteImages: vi.fn(),
     copyImage: vi.fn(),
+    has: vi.fn(),
     server: vi.fn(),
     key: vi.fn(),
     building: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("../adapters/registry-api.adapter", () => ({
         listTagsForImage = mocks.listTagsForImage;
         deleteImages = mocks.deleteImages;
         copyImage = mocks.copyImage;
+        has = mocks.has;
         constructor(endpoint: unknown) {
             mocks.endpoints.push(endpoint);
         }
@@ -130,6 +132,25 @@ describe("reaching the registry", () => {
         await expect(registryService.registryHostOf("compute-1")).resolves.toBe("10.192.4.2:5000");
         mocks.findCompute.mockResolvedValueOnce({ registryHost: null });
         await expect(registryService.registryHostOf("compute-1")).rejects.toThrow("can't run built images yet");
+    });
+});
+
+describe("holds", () => {
+    it("holds images only when the copy of each is tagged by its digest, asking no further once one is missing", async () => {
+        const second = `sha256:${"b".repeat(64)}`;
+        const images = [`ghcr.io/fastploy/postgres:19.0@${DIGEST}`, `ghcr.io/fastploy/postgres:19-vector@${second}`];
+        mocks.has.mockResolvedValue(true);
+        await expect(registryService.holds("compute-1", images, "shared/postgres")).resolves.toBe(true);
+        expect(mocks.has.mock.calls).toEqual([
+            ["shared/postgres", "manifests", `sha256-${"a".repeat(64)}`],
+            ["shared/postgres", "manifests", `sha256-${"b".repeat(64)}`],
+        ]);
+        mocks.has.mockClear().mockResolvedValue(false);
+        await expect(registryService.holds("compute-1", images, "shared/postgres")).resolves.toBe(false);
+        expect(mocks.has).toHaveBeenCalledTimes(1);
+        await expect(
+            registryService.holds("compute-1", ["ghcr.io/fastploy/postgres:19.0"], "shared/postgres"),
+        ).rejects.toThrow("is not pinned to a digest.");
     });
 });
 

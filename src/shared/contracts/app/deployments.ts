@@ -32,6 +32,8 @@ const deploymentRow = z.object({
     errorMessage: z.string().nullable(),
     /** Where a failed Deployment stopped: BUILD, IMAGE, PREDEPLOY, ROLLOUT or CONFIG. */
     failedStage: z.string().nullable(),
+    /** Queued while its database's image is copied into the Compute's registry. */
+    copyingImage: z.boolean(),
     createdAt: z.date(),
 });
 
