@@ -444,6 +444,35 @@ func awaitAutoclear(t *testing.T, device string) {
 	t.Fatalf("%s was never marked to clear itself", device)
 }
 
+// A volume left attached to a loop device that something still holds open (udev's probe) moves to returned/ only
+// once the kernel has let go of the device: the device would otherwise keep the copy open on the volume filesystem,
+// which then cannot be unmounted.
+func TestReturnWaitsUntilTheKernelLetsGoOfTheLoopDevice(t *testing.T) {
+	ctx := context.Background()
+	store := stagingStore(t)
+	if _, err := store.CreateVolume(ctx, "vol-held-away", Size{Required: 1}, Source{}, Format{}); err != nil {
+		t.Fatal(err)
+	}
+	loop := strings.TrimSpace(mustRun(t, "losetup", "--find", "--show", "--direct-io=on", "--sector-size", "4096",
+		store.files.volumeImage("vol-held-away")))
+	holder := holdOpen(t, loop)
+	var released atomic.Bool
+	release := time.AfterFunc(2*time.Second, func() {
+		released.Store(true)
+		holder.Close()
+	})
+	defer release.Stop()
+	if _, found, err := store.Return(ctx, "vol-held-away"); err != nil || !found {
+		t.Fatalf("return: %v, found %v", err, found)
+	}
+	if !released.Load() {
+		t.Fatal("returned while the kernel still held the loop device")
+	}
+	if state := attachmentOf(t, store.files.returnedImage("vol-held-away")); state.attached {
+		t.Fatalf("the returned copy is still attached: %+v", state)
+	}
+}
+
 // A volume restored on another Server while this one was away moves to returned/ with its data and the SHA-256 of its
 // image, still counts against the filesystem, is reported there, and is deleted only by volume.delete; a staged one is
 // refused until its container stopped.
@@ -500,7 +529,7 @@ func TestReturnKeepsTheCopyApartWithItsChecksum(t *testing.T) {
 	mustRun(t, "mount", "-o", "ro,nouuid", loop, target)
 	data, err := os.ReadFile(filepath.Join(target, "written-while-cut-off"))
 	mustRun(t, "umount", target)
-	mustRun(t, "losetup", "--detach", loop)
+	detach(t, loop)
 	if err != nil || string(data) != "kept apart" {
 		t.Fatalf("the copy's data %q, %v", data, err)
 	}
