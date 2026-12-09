@@ -12,15 +12,16 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/xdg-go/stringprep"
 )
 
 // scramMinIterations is the fewest PBKDF2 iterations the runner accepts from a server, MongoDB's own minimum for
 // SCRAM-SHA-256: a server asking for fewer would weaken the proof the runner sends it.
 const scramMinIterations = 4096
 
-// scramSHA256 is the client side of one SCRAM-SHA-256 exchange (RFC 5802 and RFC 7677). The password goes in as
-// given: SASLprep leaves a password of printable ASCII as it is, and maps others only in ways the runner's
-// standard library cannot reproduce, so a server that prepared another password refuses the proof.
+// scramSHA256 is the client side of one SCRAM-SHA-256 exchange (RFC 5802 and RFC 7677). Its password is the
+// SASLprep-prepared one.
 type scramSHA256 struct {
 	username        string
 	password        string
@@ -31,11 +32,27 @@ type scramSHA256 struct {
 
 // newSCRAMSHA256 starts an exchange with a random nonce of 24 bytes, as MongoDB's drivers use.
 func newSCRAMSHA256(username, password string) (*scramSHA256, error) {
+	prepared, err := saslPrepPassword(password)
+	if err != nil {
+		return nil, err
+	}
 	nonce := make([]byte, 24)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return &scramSHA256{username: username, password: password, clientNonce: base64.StdEncoding.EncodeToString(nonce)}, nil
+	return &scramSHA256{username: username, password: prepared, clientNonce: base64.StdEncoding.EncodeToString(nonce)}, nil
+}
+
+// saslPrepPassword prepares the password with SASLprep (RFC 4013), as MongoDB prepares it when it stores a
+// SCRAM-SHA-256 credential, so any password a user sets signs in. The username stays as given: MongoDB's Go driver
+// prepares only the password for SCRAM-SHA-256, and so does the server. The error leaves out the character it
+// refused, which is part of a secret.
+func saslPrepPassword(password string) (string, error) {
+	prepared, err := stringprep.SASLprep.Prepare(password)
+	if err != nil {
+		return "", errors.New("the password has a character SASLprep (RFC 4013) forbids, such as a control character or an unassigned code point, or mixes right-to-left and left-to-right text")
+	}
+	return prepared, nil
 }
 
 // clientFirstBare is the client-first-message without its GS2 header; the authentication message repeats it.

@@ -82,6 +82,41 @@ func TestSCRAMSHA256RefusesAWeakOrForeignServerFirstMessage(t *testing.T) {
 	}
 }
 
+// RFC 4013, section 3, and the space mapping of its section 2.1.
+func TestSASLprepPreparesThePasswordAsRFC4013Does(t *testing.T) {
+	for password, want := range map[string]string{
+		"I­X":         "IX",
+		"user":        "user",
+		"USER":        "USER",
+		"ª":           "a",
+		"Ⅸ":           "IX",
+		"a b":         "a b",
+		"a　b":         "a b",
+		"café":       "café",
+		"p@ss,word=1": "p@ss,word=1",
+		"اب":          "اب",
+	} {
+		got, err := saslPrepPassword(password)
+		if err != nil || got != want {
+			t.Errorf("SASLprep(%+q) = %+q, %v; want %+q", password, got, err, want)
+		}
+	}
+}
+
+func TestSASLprepRefusesAProhibitedPasswordWithoutQuotingIt(t *testing.T) {
+	for _, password := range []string{"bell\u0007", "ا1", "privateuse", "unassignedȡ"} {
+		_, err := saslPrepPassword(password)
+		if err == nil {
+			t.Errorf("SASLprep(%+q) accepted", password)
+			continue
+		}
+		if !strings.Contains(err.Error(), "the password has a character SASLprep (RFC 4013) forbids") ||
+			strings.ContainsAny(err.Error(), "\u0007اȡ") || strings.Contains(err.Error(), "\\u") {
+			t.Errorf("SASLprep(%+q) error = %q, want a plain error that does not quote the password", password, err)
+		}
+	}
+}
+
 func TestSCRAMSHA256EscapesTheUsername(t *testing.T) {
 	scram := &scramSHA256{username: "a=b,c", clientNonce: "n"}
 	if got := scram.clientFirst(); got != "n,,n=a=3Db=2Cc,r=n" {
@@ -198,6 +233,32 @@ func TestDropMongoDBDatabaseSignsInAndDropsTheRestoredDatabase(t *testing.T) {
 		if got := strings.Join(server.recorded(), ","); got != want {
 			t.Fatalf("legacy %v: commands = %s, want %s", legacy, got, want)
 		}
+	}
+}
+
+// The server holds the credential of the password SASLprep makes, written out here by hand: the soft hyphen goes,
+// the no-break space becomes a space, and e with a combining acute accent becomes é.
+func TestDropMongoDBDatabaseSignsInWithANonASCIIPassword(t *testing.T) {
+	server := &fakeSCRAMServer{password: "password café пароль"}
+	port, _ := startFakeMongoDB(t, server.answer)
+	password := "pass­word café пароль"
+	if err := dropMongoDBDatabase(context.Background(), mongoRestoreTarget(port, password)); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(server.recorded(), ","); got != "saslStart admin,saslContinue admin,dropDatabase appdata" {
+		t.Fatalf("commands = %s, want the database dropped", got)
+	}
+}
+
+func TestDropMongoDBDatabaseSendsNothingWithAProhibitedPassword(t *testing.T) {
+	server := &fakeSCRAMServer{password: "bell"}
+	port, _ := startFakeMongoDB(t, server.answer)
+	err := dropMongoDBDatabase(context.Background(), mongoRestoreTarget(port, "bell\u0007"))
+	if err == nil || !strings.Contains(err.Error(), "SASLprep (RFC 4013) forbids") {
+		t.Fatalf("error = %v, want the prohibited password refused", err)
+	}
+	if got := server.recorded(); len(got) > 0 {
+		t.Fatalf("commands = %v, want none", got)
 	}
 }
 
