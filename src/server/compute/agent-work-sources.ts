@@ -96,6 +96,8 @@ export type PendingContext = {
 type WorkSource = {
     kinds: readonly AgentWorkKind[];
     pending(server: WorkServer, context: PendingContext): Promise<WorkCandidate[]>;
+    /** Items made before that still wait for a result: kept from retirement, never made again. */
+    kept?(server: WorkServer): Promise<{ kind: AgentWorkKind; source: string }[]>;
     record(server: WorkServer, item: MadeWork, outcome: WorkOutcome): Promise<void>;
     running?(server: WorkServer, item: MadeWork, data: unknown): Promise<void>;
 };
@@ -175,7 +177,10 @@ const securityReport: WorkSource = {
     },
 };
 
-/** Each phase of a step is its own item. */
+/**
+ * Each phase of a step is its own item. A restart's item is kept while the Server is away: the Agent that comes back
+ * reports how the restart went.
+ */
 const systemUpdate: WorkSource = {
     kinds: ["security.operation", "reboot"],
     async pending(server, { now }) {
@@ -199,9 +204,14 @@ const systemUpdate: WorkSource = {
             },
         ];
     },
+    async kept(server) {
+        const restarting = await systemUpdateService.restartingFor(server.id);
+        return restarting ? [{ kind: "reboot", source: `${restarting.id}:${restarting.action}` }] : [];
+    },
     async record(server, item, outcome) {
         // A late result must not move a later phase on.
-        const current = await systemUpdateService.operationFor(server.id);
+        const current =
+            (await systemUpdateService.operationFor(server.id)) ?? (await systemUpdateService.restartingFor(server.id));
         if (!current || `${current.id}:${current.action}` !== baseOf(item.source)) return;
         const state = outcome.state === "ROLLED_BACK" ? "FAILED" : outcome.state;
         await systemUpdateService.recordOperationFor(server.id, {
