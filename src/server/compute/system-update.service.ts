@@ -273,6 +273,7 @@ class SystemUpdateService {
     private async restartWait(computeId: string, step: Step) {
         const report = readReport(step);
         if (!report || report.bootId === step.bootIdBefore) return "It has not reported a new boot.";
+        if (!(await restartReported(step))) return "Its Agent has not reported the restart.";
         const servers = await computeServerService.getServerInfo(computeId);
         if (!servers.find(({ name }) => name === step.node.name)?.connected) return "It is not connected.";
         return undefined;
@@ -412,6 +413,15 @@ class SystemUpdateService {
         return { id: step.id, action: "RESTART", ...(await restartBoot(step)) };
     }
 
+    /** The restart's item stays while its Server is away, so the Agent that comes back reports how it went. */
+    async restartingFor(nodeId: string) {
+        const step = await dataAccess.client.systemUpdateStep.findFirst({
+            where: { nodeId, state: "RESTARTING", run: { state: "RUNNING" } },
+            select: { id: true },
+        });
+        return step && { id: step.id, action: "RESTART" };
+    }
+
     /** A runtime still starting after the boot is the heartbeat's to wait for, not the check's. */
     async runtimeCheckFor(nodeId: string): Promise<{ source: string } | null> {
         const step = await dataAccess.client.systemUpdateStep.findFirst({
@@ -443,10 +453,16 @@ class SystemUpdateService {
         result: { id: string; state: "SUCCEEDED" | "FAILED" | "RESTARTING"; output?: string; error?: string },
     ): Promise<boolean> {
         const step = await dataAccess.client.systemUpdateStep.findFirst({
-            where: { id: result.id, nodeId, state: { in: OPERATION_STATES } },
+            where: { id: result.id, nodeId, state: { in: [...OPERATION_STATES, "RESTARTING"] } },
             select: { ...stepSelect, run: { select: { id: true, computeId: true } } },
         });
         if (!step) return false;
+        const output = result.output?.slice(-8_192) || null;
+        // The Agent that came back says the restart worked; the step's own boot check moves it on.
+        if (step.state === "RESTARTING" && result.state !== "FAILED") {
+            if (output) await updateStep(step.id, { output });
+            return true;
+        }
         // Taken once: a result told twice, or late, moves the step on from the phase it was read in only once.
         const { count } = await dataAccess.client.systemUpdateStep.updateMany({
             where: { id: step.id, state: step.state, phaseStartedAt: step.phaseStartedAt },
@@ -457,14 +473,14 @@ class SystemUpdateService {
             await this.recordCommit(step, result);
             return true;
         }
-        const output = result.output?.slice(-8_192) || null;
-        if (result.state === "RESTARTING") {
-            await updateStep(step.id, { state: "RESTARTING", phaseStartedAt: new Date() });
-        } else if (result.state === "SUCCEEDED") {
-            await updateStep(step.id, { state: "DONE", output, finishedAt: new Date() });
-        } else {
+        if (result.state === "FAILED") {
             await updateStep(step.id, { output });
             await this.failStep(step.run, step, result.error || "The update failed.");
+        } else if (result.state === "RESTARTING" || isRestart(step.action)) {
+            // A restart that succeeded before its RESTARTING was heard is back already, which the boot check confirms.
+            await updateStep(step.id, { state: "RESTARTING", output, phaseStartedAt: new Date() });
+        } else {
+            await updateStep(step.id, { state: "DONE", output, finishedAt: new Date() });
         }
         return true;
     }
@@ -645,6 +661,19 @@ async function publishEntrances(computeId: string) {
     await entranceService
         .publish(computeId)
         .catch((error) => console.warn("[SystemUpdates] Entrances not published", error));
+}
+
+/**
+ * The Agent that starts after the boot reports whether the Server came back on the kernel it was to boot
+ * (`agent/internal/reboot`); a failure fails the step when it arrives.
+ */
+async function restartReported(step: Step) {
+    const item = await dataAccess.client.agentWork.findFirst({
+        where: { serverId: step.nodeId, kind: "reboot", source: { startsWith: `${step.id}:RESTART` } },
+        orderBy: { createdAt: "desc" },
+        select: { state: true },
+    });
+    return item?.state === "SUCCEEDED";
 }
 
 async function appsWaiting(step: Step): Promise<string | undefined> {

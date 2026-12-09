@@ -25,6 +25,9 @@ var (
 	grubEntryID   = regexp.MustCompile(`^[0-9A-Za-z._>+~-]+$`)
 )
 
+// ErrNoGRUB is PrepareBoot's answer on a Server that boots without GRUB, whose kernel Fastploy cannot choose.
+var ErrNoGRUB = errors.New("this Server does not boot with GRUB, so Fastploy cannot choose its kernel")
+
 // grubEntry is the menu path GRUB_DEFAULT and grub-reboot take for one kernel, such as
 // "gnulinux-advanced-UUID>gnulinux-7.0.0-38-generic-advanced-UUID". The IDs come from update-grub's own menu,
 // not from the kernel name, so a restart boots exactly the kernel Fastploy named.
@@ -71,7 +74,7 @@ func bootScript(config, kernel, fallback string) (string, error) {
 func PrepareBoot(ctx context.Context, kernel, fallback string) error {
 	config, err := os.ReadFile(grubConfigPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("this Server does not boot with GRUB, so Fastploy cannot choose its kernel")
+		return ErrNoGRUB
 	}
 	if err != nil {
 		return err
