@@ -1,5 +1,6 @@
 const mocks = vi.hoisted(() => ({
     policy: vi.fn(),
+    newest: vi.fn(),
     chain: vi.fn(),
     app: vi.fn(),
     credentials: vi.fn(),
@@ -8,7 +9,9 @@ const mocks = vi.hoisted(() => ({
     markScheduleFailed: vi.fn(),
     startOwn: vi.fn(),
 }));
-vi.mock("../adapters/db.client", () => ({ default: { client: { backupPolicy: { findFirst: mocks.policy } } } }));
+vi.mock("../adapters/db.client", () => ({
+    default: { client: { backupPolicy: { findFirst: mocks.policy }, backupArtifact: { findFirst: mocks.newest } } },
+}));
 vi.mock("./postgres-physical-chain.service", async (importOriginal) => {
     const actual = await importOriginal<typeof import("./postgres-physical-chain.service")>();
     actual.default.resolve = mocks.chain;
@@ -54,6 +57,7 @@ describe("Continuous PostgreSQL Test restores", () => {
             encryptedRecoveryKey: "recovery-key",
         });
         mocks.chain.mockResolvedValue([full]);
+        mocks.newest.mockResolvedValue({ id: artifactId });
         mocks.app.mockResolvedValue({
             id: "app",
             appType: "POSTGRES",
@@ -74,8 +78,9 @@ describe("Continuous PostgreSQL Test restores", () => {
     });
     afterEach(() => vi.unstubAllEnvs());
 
-    it.each<{ trigger: "MANUAL" | "SCHEDULED"; includeWal: boolean }>([
-        { trigger: "MANUAL", includeWal: false },
+    it.each<{ trigger: "MANUAL" | "AFTER_BACKUP" | "SCHEDULED"; includeWal: boolean }>([
+        { trigger: "MANUAL", includeWal: true },
+        { trigger: "AFTER_BACKUP", includeWal: true },
         { trigger: "SCHEDULED", includeWal: true },
     ])("runs a $trigger Test restore as a runner task on any Server", async ({ trigger, includeWal }) => {
         const verification = await service.start("organization", artifactId, { trigger });
@@ -100,6 +105,22 @@ describe("Continuous PostgreSQL Test restores", () => {
         );
         expect(spec.physicalRestore.walObjectPrefix).toBe(
             includeWal ? "organizations/organization/backup-policies/policy/runs/wal/3" : undefined,
+        );
+    });
+
+    it("replays the WAL only from the schedule's newest Backup, which it reaches the end of", async () => {
+        mocks.newest.mockResolvedValue({ id: "22222222-2222-4222-8222-222222222222" });
+        await service.start("organization", artifactId, { trigger: "MANUAL" });
+        expect(runnerSpec().physicalRestore.includeWal).toBe(false);
+        expect(mocks.newest).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    completedAt: { not: null },
+                    deletedAt: null,
+                    run: { policyId: "policy", status: "COMPLETED" },
+                },
+                orderBy: { completedAt: "desc" },
+            }),
         );
     });
 

@@ -20,6 +20,8 @@ const backupScheduleApiZodModel = z.object({
     schedule: z.string(),
     enabled: z.boolean(),
     storage: z.string(),
+    /** For a Continuous PostgreSQL schedule, the latest time a passed Test restore replayed its WAL to. */
+    restorableUpTo: z.date().nullable(),
 });
 
 export const appBackupsApiZodModel = z.object({

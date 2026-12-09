@@ -82,6 +82,7 @@ describe("backups list", () => {
                         schedule: "0 * * * *",
                         enabled: true,
                         storage: "r2",
+                        restorableUpTo: "2026-09-27T09:58:30.000Z",
                     },
                 ],
                 backups: [
@@ -101,7 +102,7 @@ describe("backups list", () => {
         expect(result.text).toBe(
             [
                 "Schedules:",
-                "  db backups: 0 * * * * UTC to r2, continuous",
+                "  db backups: 0 * * * * UTC to r2, continuous, restorable up to 2026-09-27T09:58:30.000Z",
                 "Latest Backups:",
                 "  run-1  2026-09-27T10:00:00.000Z  completed, 512 MB, restore test passed",
                 "  run-1  2026-09-27T10:00:00.000Z  completed, 0.6 KB, restore test FAILED",
@@ -120,6 +121,7 @@ describe("backups list", () => {
                         schedule: "30 3 * * *",
                         enabled: true,
                         storage: "Fastploy Backups",
+                        restorableUpTo: null,
                     },
                 ],
                 backups: [
