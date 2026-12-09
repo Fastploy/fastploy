@@ -192,6 +192,20 @@ describe("BackupVerificationReconcilerService", () => {
         expect(mocks.transaction).toHaveBeenCalledOnce();
     });
 
+    it("fails a Continuous PostgreSQL Test restore whose recovered database lacks an extension its Full had", async () => {
+        const physical = { ...result, action: "PHYSICAL_RESTORE", recoveredLsn: "0/3000148" };
+        const recorded = verification({}, ["citext", "vector"]);
+        mocks.findVerificationUnique.mockResolvedValue({
+            ...recorded,
+            artifact: { ...recorded.artifact, kind: "POSTGRES_PHYSICAL_FULL" },
+        });
+        mocks.findTask.mockResolvedValue(ended({ output: `${JSON.stringify(physical)}\n` }));
+
+        await backupVerificationReconcilerService.reconcile("verification-1");
+
+        failedWith("EXTENSIONS_MISSING", "The restored database lacks an extension the backed-up one had: vector.");
+    });
+
     it("refuses a result of another action", async () => {
         mocks.findVerificationUnique.mockResolvedValue({
             ...verification(),

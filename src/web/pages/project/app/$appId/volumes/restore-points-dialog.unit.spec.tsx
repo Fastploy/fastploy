@@ -70,7 +70,7 @@ it("lists a Volume's restore points, and saves a new one", async () => {
     expect(created).toHaveBeenCalledWith(expect.objectContaining({ params: { volumeId: "volume-1" }, body: {} }));
 });
 
-it("restores a Volume only once someone confirmed that later writes are not kept", async () => {
+it("restores a Volume only once someone confirmed it, saying Undo restore keeps every write", async () => {
     const restored = vi.fn(() => undefined);
     api.answer(appContracts.listRestorePoints, () => [point({})]);
     api.answer(appContracts.restoreRestorePoint, restored);
@@ -85,7 +85,7 @@ it("restores a Volume only once someone confirmed that later writes are not kept
     await waitFor(() => expect(restored).toHaveBeenCalledOnce());
     expect(mocks.confirm).toHaveBeenLastCalledWith(
         expect.objectContaining({
-            description: expect.stringContaining("anything the App writes after that is not kept"),
+            description: expect.stringContaining("brings back everything the App wrote until it stopped"),
             destructive: true,
         }),
     );

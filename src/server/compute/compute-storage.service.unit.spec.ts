@@ -149,6 +149,19 @@ describe("minting", () => {
         expect(r2Claims(registry.sessionToken).actions).toContain("DeleteObject");
     });
 
+    it.each(["BACKUP", "RESTORE"] as const)(
+        "ends a %s run's credential with the run's deadline, 24 hours and 15 minutes, on R2 and Amazon S3 alike",
+        async (consumer) => {
+            const own = storageOf({ endpoint: `https://${"b".repeat(32)}.r2.cloudflarestorage.com`, region: "auto" });
+            const r2 = await computeStorageService.mint(own, consumer, "run-1", PREFIX, NOW);
+            expect(r2.expiresAt).toEqual(new Date(NOW + (24 * 3600 + 15 * 60) * 1_000));
+
+            await computeStorageService.mint(storageOf(), consumer, "run-1", PREFIX);
+            const [federation] = mocks.send.mock.lastCall as [{ kind: string; input: Record<string, unknown> }];
+            expect(federation.input).toMatchObject({ DurationSeconds: 24 * 3600 + 15 * 60 });
+        },
+    );
+
     it("gets Amazon S3 a federation token with the session policy, and assumes a named role for 12 hours", async () => {
         const credential = await computeStorageService.mint(storageOf(), "WAL", "policy-1", PREFIX);
         expect(credential).toEqual({
