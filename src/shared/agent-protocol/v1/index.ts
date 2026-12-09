@@ -13,6 +13,7 @@ import {
     meshConfigZodModel,
     meshProbeZodModel,
     proxyUpgradeZodModel,
+    rebootResultZodModel,
     rebootZodModel,
     registryGcZodModel,
     runtimeCheckZodModel,
@@ -82,7 +83,13 @@ export const AGENT_WORK_KINDS = {
         capability: "proxy.upgrade",
         payload: proxyUpgradeZodModel,
     },
-    reboot: { document: false, provisional: true, capability: "reboot", payload: rebootZodModel },
+    reboot: {
+        document: false,
+        provisional: true,
+        capability: "reboot",
+        payload: rebootZodModel,
+        result: rebootResultZodModel,
+    },
     "registry.gc": { document: false, provisional: true, capability: "registry", payload: registryGcZodModel },
     "runtime.check": {
         document: false,

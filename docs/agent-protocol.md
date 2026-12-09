@@ -139,8 +139,8 @@ hello was frozen; adding one is not a version bump ("What is frozen").
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
 `RESTARTING` (before a reboot) or `ROLLED_BACK` (an update that never confirmed). `data` is `{sshPasswordKept}` for
-`security.desired`, `{removed}` for `security.keyRemoval`, `{reverted}` for
-`mesh.config`, and `null` for every other kind.
+`security.desired`, `{removed}` for `security.keyRemoval`, `{reverted}` for `mesh.config`, `{kernel}` for `reboot`
+(the kernel the Server booted, sent by the Agent after the boot), and `null` for every other kind.
 
 **Progress** names a step of `fastploy-agent install` (`preflight`, `enroll`, `session`, `packages`, `firewall`,
 `volumes`, `mesh`, `runtime`, `network`, `proxy`, `checks`, `installed`) and its state (`RUNNING`, `SUCCEEDED`,
@@ -522,12 +522,13 @@ thing the Agent does in that boot:
 3. The Agent that starts after the boot ends the item before it runs anything (`work.Config.Restarted`): `SUCCEEDED`
    with `The Server restarted on kernel <release>.` when the boot ID changed and the running kernel is the one named,
    if one was; otherwise `FAILED` with what happened (`The Server did not restart: its Agent started again in the same
-   boot.`, or the kernel it came back on instead). The journal answers a second delivery of the item with that end,
-   so a restart never runs twice.
+   boot.`, or the kernel it came back on instead). Either end carries the kernel the Server booted as `{kernel}`. The
+   journal answers a second delivery of the item with that end, so a restart never runs twice.
 
 The control plane keeps the item while its step waits for the Server to come back, takes `FAILED` from either Agent
-as the step's failure, and leaves the restart's phase only once the item `SUCCEEDED`, the Server reported a new boot
-and its session is open; a `SUCCEEDED` that arrives before its `RESTARTING` moves the step to that phase
+as the step's failure, records a named kernel the Server did not come back on as unbootable on that Server
+([Maintenance](compute-maintenance.md#the-runtime-check)), and leaves the restart's phase only once the item
+`SUCCEEDED`, the Server reported a new boot and its session is open; a `SUCCEEDED` that arrives before its `RESTARTING` moves the step to that phase
 (`system-update.service.ts`).
 
 **Results.** A result's first change to an item is applied: the same state of the same attempt again, an older attempt,

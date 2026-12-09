@@ -141,7 +141,8 @@ func (r *Rebooter) waitUntilTold(ctx context.Context, id string) {
 }
 
 // Restarted ends a restart the journal holds, once the Agent starts again: SUCCEEDED when the Server booted again,
-// into the kernel the item named, if it named one; FAILED otherwise.
+// into the kernel the item named, if it named one; FAILED otherwise. Either end after a boot carries the kernel it
+// booted.
 func (r *Rebooter) Restarted(entry work.Entry) work.Outcome {
 	boot, err := r.Host.BootID()
 	if err != nil {
@@ -158,11 +159,15 @@ func (r *Rebooter) Restarted(entry work.Entry) work.Outcome {
 	if err != nil {
 		return work.Failed(err)
 	}
+	booted := v1.RebootResult{Kernel: running}
 	if request, ok := payload.(*v1.Reboot); ok && request.Kernel != nil && running != *request.Kernel {
-		return failed("The Server restarted on kernel %s, not on kernel %s, which it was to boot.", running,
+		outcome := failed("The Server restarted on kernel %s, not on kernel %s, which it was to boot.", running,
 			*request.Kernel)
+		outcome.Data = booted
+		return outcome
 	}
-	return work.Outcome{State: v1.ResultSucceeded, Output: fmt.Sprintf("The Server restarted on kernel %s.", running)}
+	return work.Outcome{State: v1.ResultSucceeded, Output: fmt.Sprintf("The Server restarted on kernel %s.", running),
+		Data: booted}
 }
 
 func failed(format string, args ...any) work.Outcome {
