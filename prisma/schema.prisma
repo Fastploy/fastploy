@@ -509,6 +509,9 @@ model ComputeNode {
   osVersion                String?
   kernelVersion            String?
   containerdVersion        String?
+  /// The kernel a System update restart named that did not boot here: its restarts skip it while it is the newest
+  /// installed, and a Restart started by hand tries it again.
+  unbootableKernel         String?
   /// Set while its Replicas are out of every endpoint, as before a System update restart; cleared once it is back.
   endpointsWithdrawnAt     DateTime?
   /// Set while Fastploy moves its Apps and Cron jobs to other Servers before a removal or a System update restart

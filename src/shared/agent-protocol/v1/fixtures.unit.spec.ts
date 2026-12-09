@@ -88,6 +88,7 @@ const MESSAGES: Record<string, z.ZodType> = {
     "sealed-bundle.json": sealedBundleZodModel,
     "storage-key.json": storageKeyZodModel,
     "result.mesh.config.json": agentResultZodModel,
+    "result.reboot.json": agentResultZodModel,
     "result.security.desired.json": agentResultZodModel,
     "result.security.keyRemoval.json": agentResultZodModel,
     "result.build.run.json": agentResultZodModel,

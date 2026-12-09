@@ -73,9 +73,28 @@ function UpdatesContent({ computeId, view }: { computeId: string; view: SystemUp
     return (
         <div className="grid gap-6">
             <UpdateSettings computeId={computeId} view={view} />
+            <KernelNotes notes={view.kernelNotes} />
             <UpdateNow computeId={computeId} view={view} running={running} />
             <UpdateHistory runs={view.runs} />
         </div>
+    );
+}
+
+/** Kernels that did not boot on a Server, so its restarts skip them: said where the person can act on it. */
+function KernelNotes({ notes }: { notes: string[] }) {
+    if (notes.length === 0) return null;
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle>Kernels that did not boot</CardTitle>
+                <CardDescription>Restarts skip these kernels until a newer one is installed.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-2 text-sm">
+                {notes.map((note) => (
+                    <p key={note}>{note}</p>
+                ))}
+            </CardContent>
+        </Card>
     );
 }
 

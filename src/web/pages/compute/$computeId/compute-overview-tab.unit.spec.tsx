@@ -69,6 +69,7 @@ const updates = {
     },
     nextWindow: "2026-11-29T02:00:00.000Z",
     serverOptions: [],
+    kernelNotes: [],
     runs: [],
 };
 

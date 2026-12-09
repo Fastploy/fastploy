@@ -111,6 +111,7 @@ const systemUpdatesView = z.object({
         }),
     ),
     serverOptions: z.array(z.object({ id: z.string(), name: z.string(), roles: serverRolesZodModel })),
+    kernelNotes: z.array(z.string()),
 });
 
 const onServer = (action: string, verb: string): ActivitySpec => ({
