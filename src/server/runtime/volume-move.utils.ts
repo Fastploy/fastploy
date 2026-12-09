@@ -117,8 +117,6 @@ export type MoveFacts = {
     running: number;
     copies: { sent: string | null; received: string | null; error: string | null }[];
     appsStarted: boolean;
-    /** Only that Server can run the Apps, so their start waits for it rather than fail. */
-    volumesServerConnected: boolean;
 };
 
 type MoveStep = { kind: "stop" | "copy" | "swap" | "start" | "wait" | "done" } | { kind: "fail"; error: string };
@@ -141,8 +139,7 @@ export function nextMoveStep(facts: MoveFacts): MoveStep {
 }
 
 function endedStep(facts: MoveFacts): MoveStep {
-    if (facts.appsStarted) return { kind: "done" };
-    return { kind: facts.volumesServerConnected ? "start" : "wait" };
+    return { kind: facts.appsStarted ? "done" : "start" };
 }
 
 function stoppingStep(facts: MoveFacts, elapsed: number): MoveStep {

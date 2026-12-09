@@ -154,6 +154,11 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 				return Result{}, &ExecutionError{Code: ErrorInternal, cause: err}
 			}
 		}
+		extensions, extensionsErr := e.postgresExtensions(ctx, spec.Database)
+		if extensionsErr != nil {
+			return Result{}, &ExecutionError{Code: ErrorDatabaseCommand, cause: extensionsErr}
+		}
+		result.Extensions = extensions
 		physicalResult, physicalErr := physicalpostgres.Backup(ctx, spec, store, parent, e.ToolRoot, e.TempRoot)
 		if physicalErr != nil {
 			return Result{}, executionError(physicalErr)
@@ -254,6 +259,17 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 		return Result{}, executionError(err)
 	}
 	return result, nil
+}
+
+// postgresExtensions lists a PostgreSQL database's extensions, so a Test restore of a physical Backup is compared with
+// them as a logical Backup's is.
+func (e Executor) postgresExtensions(ctx context.Context, database run.Database) ([]string, error) {
+	plan, err := engine.Build(e.TempRoot, e.ToolRoot, run.ActionVerify, run.EnginePostgreSQL, database)
+	if err != nil {
+		return nil, err
+	}
+	defer plan.Cleanup()
+	return engine.CollectExtensions(ctx, plan.ExtensionsCommand)
 }
 
 // physicalRestore recovers a physical chain into the database's new Volume, or, for a Test restore, into a directory

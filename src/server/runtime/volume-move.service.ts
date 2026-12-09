@@ -7,11 +7,11 @@ import dataAccess from "../adapters/db.client";
 import { AgeSealUtils } from "../compute/age-seal.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
-import { redeployAsLastRan } from "../deployments/redeploy-as-last-ran.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { tryWithSessionLock } from "../utils/pg-lock.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import rolloutService from "./rollout.service";
+import { startAppsAgain } from "./start-apps-again.utils";
 import volumeService from "./volume.service";
 import { imageBytes } from "./volume.utils";
 import {
@@ -354,11 +354,7 @@ class VolumeMoveService {
             controlPlaneRestoreService.held(move.computeId),
             dataAccess.client.computeNode.findMany({
                 where: { id: { in: [move.sourceServerId, move.targetServerId] } },
-                select: {
-                    id: true,
-                    lostAt: true,
-                    agentSessions: { where: { closedAt: null }, select: { id: true }, take: 1 },
-                },
+                select: { id: true, lostAt: true },
             }),
             move.phase === "STOPPING" ? rolloutService.runningContainers(move.appIds) : Promise.resolve(0),
         ]);
@@ -366,9 +362,6 @@ class VolumeMoveService {
             const server = servers.find((row) => row.id === id);
             return !server || server.lostAt !== null;
         };
-        // As placement counts a Server.
-        const connected = (id: string) =>
-            !lost(id) && (servers.find((row) => row.id === id)?.agentSessions.length ?? 0) > 0;
         return {
             phase: move.phase as MovePhase,
             now: new Date(),
@@ -383,7 +376,6 @@ class VolumeMoveService {
                 error,
             })),
             appsStarted: move.appsStartedAt !== null,
-            volumesServerConnected: connected(move.phase === "MOVED" ? move.targetServerId : move.sourceServerId),
         };
     }
 
@@ -498,16 +490,9 @@ class VolumeMoveService {
         await this.reconcileNow(move.id);
     }
 
-    /** Once, when that Server's Agent is connected; the worker's tick tries again until it is. */
     private async startApps(move: Move) {
-        const running = await dataAccess.client.app.findMany({
-            where: { id: { in: move.appIds }, desiredState: { not: "STOPPED" } },
-            select: { id: true },
-        });
-        await redeployAsLastRan(
-            running.map(({ id }) => id),
-            "VolumeMove",
-        );
+        const serverId = move.phase === "MOVED" ? move.targetServerId : move.sourceServerId;
+        if (!(await startAppsAgain(serverId, move.appIds, "VolumeMove", move.endedAt ?? move.createdAt))) return;
         await dataAccess.client.volumeMove.updateMany({
             where: { id: move.id, appsStartedAt: null },
             data: { appsStartedAt: new Date() },

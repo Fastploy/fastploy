@@ -177,28 +177,31 @@ describe("BackupStorageService", () => {
         it.each([
             ["BACKUP", { runId: "run-1", use: "write" }],
             ["RESTORE", { use: "read" }],
-        ] as const)("asks Fastploy Backups for a %s credential limited the same way", async (consumer, limits) => {
-            mocks.findConnection.mockResolvedValue({ id: "storage-1", managed: true });
-            mocks.getCredentials.mockResolvedValue({
-                endpoint: "https://r2.example.com",
-                region: "auto",
-                bucketName: "fastploy-backups",
-                accessKeyId: "access",
-                secretKey: "secret",
-                sessionToken: "session",
-                usePathStyle: false,
-                storageClass: null,
-            });
+        ] as const)(
+            "asks Fastploy Backups for a %s credential limited the same way, until the run's deadline",
+            async (consumer, limits) => {
+                mocks.findConnection.mockResolvedValue({ id: "storage-1", managed: true });
+                mocks.getCredentials.mockResolvedValue({
+                    endpoint: "https://r2.example.com",
+                    region: "auto",
+                    bucketName: "fastploy-backups",
+                    accessKeyId: "access",
+                    secretKey: "secret",
+                    sessionToken: "session",
+                    usePathStyle: false,
+                    storageClass: null,
+                });
 
-            await backupStorageService.runCredentials(policy, consumer, "run-1", "app-1");
+                await backupStorageService.runCredentials(policy, consumer, "run-1", "app-1");
 
-            expect(mocks.getCredentials).toHaveBeenCalledWith("organization-1", "storage-1", {
-                policyId: "policy-1",
-                ...limits,
-                ttlSeconds: expect.any(Number),
-            });
-            expect(mocks.mint).not.toHaveBeenCalled();
-        });
+                expect(mocks.getCredentials).toHaveBeenCalledWith("organization-1", "storage-1", {
+                    policyId: "policy-1",
+                    ...limits,
+                    ttlSeconds: 24 * 3600 + 15 * 60,
+                });
+                expect(mocks.mint).not.toHaveBeenCalled();
+            },
+        );
 
         describe("on a bucket that can mint no limited credential (KEY)", () => {
             const production = { previewSourceAppId: null, environment: { type: "PRODUCTION" } };

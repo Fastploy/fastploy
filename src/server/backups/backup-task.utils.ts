@@ -8,6 +8,13 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 /** A file of its task's sealed bundle, in tmpfs. */
 const RUNNER_SPEC_PATH = "/run/fastploy/spec.json";
 export const RUNNER_TIMEOUT_SECONDS = 86_400;
+/** After a run's task should have ended by its timeout, how long its Server gets to say so; then the run fails. */
+export const RUNNER_DEADLINE_GRACE_MS = 15 * 60_000;
+/**
+ * A run's credential to its storage ends with the run's deadline: it lets the longest run finish, and cannot overwrite
+ * what the run wrote for long after.
+ */
+export const RUNNER_STORAGE_TTL_SECONDS = RUNNER_TIMEOUT_SECONDS + RUNNER_DEADLINE_GRACE_MS / 1_000;
 /** backup-runner/Dockerfile's user, which owns its spec. */
 const RUNNER_USER = { uid: 65_532, gid: 65_532 };
 const GIB = 1024 ** 3;

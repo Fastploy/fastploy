@@ -1472,10 +1472,12 @@ is free, one per storage report.
 
 The control plane keeps the report on the Server and reconciles it with its Volumes (`src/server/runtime/volume.service.ts`):
 each `AppVolume` names its image by `handle` and holds its Server, and a deleted Volume leaves a `VolumeDeletion` row
-until `volume.delete` succeeds (a moved Volume's old image waits a day first, `notBefore`). An image the report lists
+until `volume.delete` succeeds (a moved Volume's old image waits a day first, `notBefore`, unless the Server needs its
+room). An image the report lists
 that neither names, nor a restore, move, PostgreSQL upgrade or Test restore under way, gets `volume.quarantine` at once, and
 the Server's quarantined images raise "Volume at risk". The room a Server still has for Volumes is the filesystem's
-size less all of these images, so the control plane refuses what the Agent would.
+size less all of these images but those queued for deletion, so an image a restore replaced or a move left never stands in
+the way of an Undo restore or another Volume.
 
 **After a Server loss** (`src/server/runtime/volume-relocation.service.ts`). The control plane restores a
 lost Server's Volumes on another Server only in two ways: by itself, for a Continuous PostgreSQL database (`postgres:`

@@ -96,18 +96,22 @@ class BackupPolicyService {
         return continuous > 0;
     }
 
-    /** A Volume has no copy on another Server, so a Backup is what brings it back after a Server loss. */
+    /**
+     * A Volume has no copy on another Server, so a Backup is what brings it back after a Server loss. A database's
+     * Volume gets none: its database Backups bring it back.
+     */
     async backUpVolumeByDefault(organizationId: string, volumeId: string): Promise<void> {
         const volume = await dataAccess.client.appVolume.findFirst({
             where: { id: volumeId, sharedVolumeId: null, app: { project: { organizationId } } },
             select: {
                 appId: true,
                 containerMountPath: true,
-                app: { select: { name: true } },
+                app: { select: { name: true, appType: true } },
                 _count: { select: { backupPolicies: true } },
             },
         });
-        if (!volume || volume._count.backupPolicies > 0) return;
+        if (!volume || volume._count.backupPolicies > 0 || DATABASE_BACKUP_APP_TYPES.includes(volume.app.appType))
+            return;
         const storage = await fastployBackupsService.ensure(organizationId);
         if (!storage) return;
         await this.save(organizationId, {
@@ -127,7 +131,11 @@ class BackupPolicyService {
     async backUpMissingDefaults(): Promise<void> {
         if (!fastployBackupsService.available()) return;
         const volumes = await dataAccess.client.appVolume.findMany({
-            where: { sharedVolumeId: null, backupPolicies: { none: {} }, app: { deletionStatus: null } },
+            where: {
+                sharedVolumeId: null,
+                backupPolicies: { none: {} },
+                app: { deletionStatus: null, appType: { notIn: [...DATABASE_BACKUP_APP_TYPES] } },
+            },
             select: { id: true, app: { select: { name: true, project: { select: { organizationId: true } } } } },
         });
         await mapConcurrent(volumes, 4, (volume) =>
