@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
     publishEntrances: vi.fn(),
     mayLeave: vi.fn(),
     maintenanceUpdating: vi.fn(),
+    agentWorkFindFirst: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => {
@@ -52,6 +53,7 @@ vi.mock("../adapters/db.client", () => {
             updateMany: mocks.stepUpdateMany,
         },
         replica: { count: mocks.replicaCount },
+        agentWork: { findFirst: mocks.agentWorkFindFirst },
         failedKernel: { findMany: mocks.failedFindMany, createMany: mocks.failedCreateMany },
         organization: { findUniqueOrThrow: mocks.organizationFindUniqueOrThrow },
         $executeRaw: mocks.executeRaw,
@@ -149,6 +151,7 @@ beforeEach(() => {
     mocks.desiredFor.mockResolvedValue({ revision: "rev-1" });
     mocks.getPolicy.mockResolvedValue({ ...policy, lockdown: "STANDARD" });
     mocks.runFindMany.mockResolvedValue([run]);
+    mocks.agentWorkFindFirst.mockResolvedValue({ state: "SUCCEEDED" });
 });
 
 async function recordOperation(
@@ -418,6 +421,17 @@ describe("advancing a run", () => {
         await systemUpdateService.advanceRuns(now);
         mocks.stepFindFirst.mockResolvedValueOnce(step({ state: "RESTARTING" }, { securityReport: null }));
         await systemUpdateService.advanceRuns(now);
+        // Back in a new boot, the Server waits for its Agent to say the restart went as asked.
+        for (const item of [null, { state: "RESTARTING" }]) {
+            mocks.agentWorkFindFirst.mockResolvedValueOnce(item);
+            mocks.stepFindFirst.mockResolvedValueOnce(restarting("boot-2"));
+            await systemUpdateService.advanceRuns(now);
+        }
+        expect(mocks.agentWorkFindFirst).toHaveBeenLastCalledWith({
+            where: { serverId: "app", kind: "reboot", source: { startsWith: "step-1:RESTART" } },
+            orderBy: { createdAt: "desc" },
+            select: { state: true },
+        });
         expect(mocks.stepUpdate).not.toHaveBeenCalled();
 
         mocks.stepFindFirst.mockResolvedValueOnce(restarting("boot-2"));
@@ -899,8 +913,13 @@ describe("the Server Agent's side", () => {
         await recordOperation("good", { id: "step-1", state: "RESTARTING" });
         expect(mocks.stepUpdate).toHaveBeenLastCalledWith({
             where: { id: "step-1" },
-            data: { state: "RESTARTING", phaseStartedAt: expect.any(Date) },
+            data: { state: "RESTARTING", output: null, phaseStartedAt: expect.any(Date) },
         });
+        expect(mocks.stepFindFirst).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                where: { id: "step-1", nodeId: "app", state: { in: ["RUNNING", "COMMITTING", "RESTARTING"] } },
+            }),
+        );
 
         mocks.stepFindFirst.mockResolvedValueOnce(running());
         await recordOperation("good", {
@@ -929,6 +948,55 @@ describe("the Server Agent's side", () => {
         mocks.stepFindFirst.mockResolvedValueOnce(running());
         await recordOperation("good", { id: "step-1", state: "FAILED" });
         expect(mocks.runUpdate.mock.lastCall?.[0].data.lastError).toBe("test-bed-2: The update failed.");
+    });
+
+    it("takes a restart's end from the Agent that came back, and gives the Server its Apps back when it failed", async () => {
+        mocks.authorize.mockResolvedValue({ id: "app" });
+        const restart = (state: string) => ({ ...step({ action: "RESTART", state, drained: true }), run });
+        const back = "The Server restarted on kernel 7.0.0-45-generic.";
+
+        // RESTARTING was lost on the way: the Server is back, which the boot check confirms.
+        mocks.stepFindFirst.mockResolvedValueOnce(restart("RUNNING"));
+        await recordOperation("good", { id: "step-1", state: "SUCCEEDED", output: back });
+        expect(mocks.stepUpdate).toHaveBeenLastCalledWith({
+            where: { id: "step-1" },
+            data: { state: "RESTARTING", output: back, phaseStartedAt: expect.any(Date) },
+        });
+
+        // A restart that went as asked leaves the phase to the boot check, and is told twice without harm.
+        mocks.stepUpdate.mockClear();
+        mocks.stepUpdateMany.mockClear();
+        mocks.stepFindFirst.mockResolvedValueOnce(restart("RESTARTING"));
+        await expect(recordOperation("good", { id: "step-1", state: "SUCCEEDED", output: back })).resolves.toBe(true);
+        mocks.stepFindFirst.mockResolvedValueOnce(restart("RESTARTING"));
+        await recordOperation("good", { id: "step-1", state: "RESTARTING" });
+        expect(mocks.stepUpdate.mock.calls).toEqual([[{ where: { id: "step-1" }, data: { output: back } }]]);
+        expect(mocks.stepUpdateMany).not.toHaveBeenCalled();
+
+        const wrongKernel =
+            "The Server restarted on kernel 7.0.0-44-generic, not on kernel 7.0.0-45-generic, which it was to boot.";
+        mocks.stepFindFirst.mockResolvedValueOnce(restart("RESTARTING"));
+        await recordOperation("good", { id: "step-1", state: "FAILED", error: wrongKernel });
+        expect(mocks.restoreEndpoints).toHaveBeenCalledWith("compute-1", "test-bed-2");
+        expect(mocks.drainStop).toHaveBeenCalledWith("compute-1", "app");
+        expect(mocks.stepUpdate).toHaveBeenLastCalledWith({
+            where: { id: "step-1" },
+            data: { state: "FAILED", drained: false, error: wrongKernel, finishedAt: expect.any(Date) },
+        });
+        expect(mocks.runUpdate).toHaveBeenLastCalledWith({
+            where: { id: "run-1" },
+            data: { state: "FAILED", lastError: `test-bed-2: ${wrongKernel}`, finishedAt: expect.any(Date) },
+        });
+    });
+
+    it("keeps the item of a Server that is away restarting", async () => {
+        mocks.stepFindFirst.mockResolvedValueOnce({ id: "step-1" }).mockResolvedValueOnce(null);
+        await expect(systemUpdateService.restartingFor("app")).resolves.toEqual({ id: "step-1", action: "RESTART" });
+        await expect(systemUpdateService.restartingFor("app")).resolves.toBeNull();
+        expect(mocks.stepFindFirst).toHaveBeenCalledWith({
+            where: { nodeId: "app", state: "RESTARTING", run: { state: "RUNNING" } },
+            select: { id: true },
+        });
     });
 
     it("moves a step once when the same result is told twice, whichever tell comes second", async () => {
