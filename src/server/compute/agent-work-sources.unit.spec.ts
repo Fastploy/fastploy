@@ -834,6 +834,29 @@ describe("the sources of protocol 1's work", () => {
             ]);
         });
 
+        it("tells the step which kernel did not boot when the Server came back on another one", async () => {
+            mocks.operationFor.mockResolvedValue(null);
+            mocks.restartingFor.mockResolvedValue({ id: "step-1", action: "RESTART" });
+            const payload = { kernel: "7.0.0-45-generic", fallbackKernel: "7.0.0-44-generic" };
+            const made = { kind: "reboot", source: "step-1:RESTART", revision: null, payload };
+            const error = "The Server restarted on kernel 7.0.0-44-generic, not on kernel 7.0.0-45-generic.";
+            await source?.record(server, made, { ...failed(error), data: { kernel: "7.0.0-44-generic" } });
+            await source?.record(server, made, { ...succeeded, data: { kernel: "7.0.0-45-generic" } });
+            expect(mocks.recordOperationFor.mock.calls).toEqual([
+                [
+                    server.id,
+                    {
+                        id: "step-1",
+                        state: "FAILED",
+                        output: undefined,
+                        error,
+                        unbooted: { kernel: "7.0.0-45-generic", running: "7.0.0-44-generic" },
+                    },
+                ],
+                [server.id, { id: "step-1", state: "SUCCEEDED", output: undefined, error: undefined }],
+            ]);
+        });
+
         it("leaves a step alone that has moved on from the item's phase", async () => {
             const made = { kind: "security.operation", source: "step-1:UPDATE_SECURITY", revision: null, payload: {} };
             mocks.operationFor.mockResolvedValueOnce({ id: "step-1", action: "SET_BOOT_KERNEL", kernel: "7.0.0" });

@@ -177,6 +177,14 @@ const securityReport: WorkSource = {
     },
 };
 
+/** A restart that came back on another kernel than the one it named: that kernel did not boot. */
+function unbooted(item: MadeWork, outcome: WorkOutcome) {
+    const named = (item.payload as { kernel?: string | null } | null)?.kernel;
+    const running = (outcome.data as { kernel?: string } | null)?.kernel;
+    if (item.kind !== "reboot" || outcome.state !== "FAILED" || !named || !running || named === running) return {};
+    return { unbooted: { kernel: named, running } };
+}
+
 /**
  * Each phase of a step is its own item. A restart's item is kept while the Server is away: the Agent that comes back
  * reports how the restart went.
@@ -219,6 +227,7 @@ const systemUpdate: WorkSource = {
             state,
             output: outcome.output ?? undefined,
             error: state === "FAILED" ? failure(outcome, "The update failed.") : undefined,
+            ...unbooted(item, outcome),
         });
     },
 };

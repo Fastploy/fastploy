@@ -509,6 +509,9 @@ model ComputeNode {
   osVersion                String?
   kernelVersion            String?
   containerdVersion        String?
+  /// The kernel a System update restart named that did not boot here: its restarts skip it while it is the newest
+  /// installed, and a Restart started by hand tries it again.
+  unbootableKernel         String?
   /// Set while its Replicas are out of every endpoint, as before a System update restart; cleared once it is back.
   endpointsWithdrawnAt     DateTime?
   /// Set while Fastploy moves its Apps and Cron jobs to other Servers before a removal or a System update restart
@@ -2511,6 +2514,9 @@ model BackupPolicy {
   walGeneration        Int                     @default(1)
   /// When the current WAL generation started: only a database Replica started since streams it.
   walGenerationAt      DateTime?
+  /// Made by default and never saved by a person: a database's Volume Backup that goes once an enabled database Backup
+  /// schedule covers its App.
+  byDefault            Boolean                 @default(false)
   runs                 BackupRun[]
   /// A Continuous PostgreSQL policy's WAL stream: a Replica of role BACKUP beside the database.
   walStreams           Replica[]

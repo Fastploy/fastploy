@@ -1,0 +1,10 @@
+{
+    "workId": "0a1b2c3d-0010-4000-8000-000000000010",
+    "attempt": 1,
+    "state": "FAILED",
+    "output": null,
+    "error": "The Server restarted on kernel 7.0.0-44-generic, not on kernel 7.0.0-45-generic, which it was to boot.",
+    "data": {
+        "kernel": "7.0.0-44-generic"
+    }
+}
