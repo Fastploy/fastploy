@@ -63,6 +63,10 @@ RUN --mount=type=cache,target=/root/.yarn/berry/cache \
 FROM deps AS production-deps
 RUN --mount=type=cache,target=/root/.yarn/berry/cache \
     NODE_OPTIONS="--tls-max-v1.2" YARN_NETWORK_CONCURRENCY=8 yarn workspaces focus --production
+# Nothing at runtime reads type declarations or source maps: Node runs without --enable-source-maps. The query compilers
+# for every database are what `prisma generate` copies from; the generated client carries PostgreSQL's own.
+RUN find node_modules -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete \
+    && rm -f node_modules/@prisma/client/runtime/query_compiler_* node_modules/prisma/build/query_compiler_*
 
 # Rebuild the source code only when needed
 FROM deps AS builder
@@ -78,6 +82,10 @@ RUN --mount=type=secret,id=release_signing_key \
     RELEASE_SIGNING_KEY_FILE=/run/secrets/release_signing_key yarn run cli:build
 # The dashboard (Vite, into dist/web, public/ included) and the server code (esbuild, into dist/).
 RUN yarn run build
+# The generated client's types, its edge and browser builds, and the server code's source maps, which Node does not read.
+RUN find dist node_modules/.prisma -type f \( -name '*.map' -o -name '*.d.ts' \) -delete \
+    && rm node_modules/.prisma/client/edge.js node_modules/.prisma/client/index-browser.js \
+        node_modules/.prisma/client/query_compiler_fast_bg.wasm
 
 # The PostgreSQL 18 client tools come from the official image, pinned by digest, rather than from an apk version that
 # Alpine removes when it moves to the next one. That image and the Node.js image must share an Alpine release.
