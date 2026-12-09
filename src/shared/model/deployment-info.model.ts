@@ -76,6 +76,8 @@ export const deploymentInfoZodModel = z.object({
     errorMessage: z.string().optional(),
     failedStage: deploymentStageZodModel.optional(),
     buildMethod: appBuildMethodZodModel.optional(),
+    /** Queued while its database's image is copied into the Compute's registry, as after a PostgreSQL update. */
+    copyingImage: z.boolean().optional(),
     /** Seconds the Build took, when this Deployment ran one that has finished. */
     buildSeconds: z.number().optional(),
     /** The Zeeli Vault version and environment this Deployment's Vault variables came from. */

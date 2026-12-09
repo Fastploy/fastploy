@@ -35,6 +35,7 @@ const SCHEDULES = [
     "cron-job-placement",
     "daily-logs-to-file",
     "daily-maintenance",
+    "deployment-image-copies",
     "environment-previews",
     "fastploy-backups-sweep",
     "job-runs",

@@ -37,6 +37,7 @@ const request = (id: string, status: string, createdAt: string) => ({
     gitCommitHash: null,
     gitCommitMessage: null,
     buildJobName: null,
+    imageCopyStartedAt: null as Date | null,
 });
 
 describe("deployment.service", () => {
@@ -85,6 +86,21 @@ describe("deployment.service", () => {
             ["d2", "DEPLOYED", "r2"],
             ["d1", "SHUTDOWN", "r1"],
             ["d0", "CANCELLED", undefined],
+        ]);
+    });
+
+    it("says a queued Deployment copies its image only while it waits for the copy", async () => {
+        const copying = new Date("2026-12-03T00:00:10Z");
+        vi.mocked(appDeploymentService.getRecentRequests).mockResolvedValue([
+            { ...request("d2", "PENDING", "2026-12-03T00:00:00Z"), imageCopyStartedAt: copying },
+            { ...request("d1", "ERROR", "2026-12-02T00:00:00Z"), imageCopyStartedAt: copying },
+            request("d0", "PENDING", "2026-12-01T00:00:00Z"),
+        ]);
+        const history = await deploymentService.getDeploymentHistory("app-1");
+        expect(history.map(({ deploymentId, copyingImage }) => [deploymentId, copyingImage])).toEqual([
+            ["d2", true],
+            ["d1", undefined],
+            ["d0", undefined],
         ]);
     });
 

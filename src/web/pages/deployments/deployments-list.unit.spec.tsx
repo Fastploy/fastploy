@@ -30,6 +30,7 @@ const row = (id: string, overrides: Partial<DeploymentRow> = {}): DeploymentRow 
     imageDigest: null,
     errorMessage: null,
     failedStage: null,
+    copyingImage: false,
     createdAt: new Date("2026-11-24T14:00:00Z"),
     ...overrides,
 });
@@ -118,6 +119,12 @@ it("groups by day and says what shipped, who started it, and where a failure sto
     expect(screen.getAllByRole("region")).toHaveLength(3);
     expect(screen.getByText("ghcr.io/acme/web:1.29")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy image" })).toBeTruthy();
+});
+
+it("shows a database's Deployment copying its image where others wait in the queue", async () => {
+    renderList([row("1", { status: "PENDING", copyingImage: true, createdAt: new Date("2026-11-24T14:58:00Z") })]);
+    const progress = await screen.findByRole("list", { name: "Progress" });
+    expect(progress.textContent).toMatch(/^Copying image2:00BuildDeployLive$/);
 });
 
 it("asks the API for what the filters choose, and says when nothing matches", async () => {
