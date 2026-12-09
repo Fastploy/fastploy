@@ -15,12 +15,8 @@ concurrency:
     && !startsWith(github.event.label.name, 'run:') && github.event.label.name != 'merge: hold'))
     && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# Pull request CI decides a merge (docs/release-workflow.md). Repository variables choose the runners, each a JSON
-# list of runner labels (docs/release-workflow.md#runners): CI_RUNNER_HEAVY for check, integration, e2e and images (default
-# GitHub's ubuntu-24.04), CI_RUNNER_LIGHT for changes, go, select and ready (default GitHub's ubuntu-24.04). Set either
-# to ["self-hosted","ci"] to send its jobs to the self-hosted CI runners; the setup action and the
-# caches below adapt to the runner. CI_RUNNER_PRIVILEGED chooses go-integration's (default GitHub's ubuntu-24.04,
-# ["drill"] for the drill runner). The changes job picks the jobs the changes need (tools/ci-changes.mjs), and the test
+# Pull request CI decides a merge (docs/release-workflow.md). Every job runs on a fresh GitHub-hosted VM
+# (docs/release-workflow.md#runners). The changes job picks the jobs the changes need (tools/ci-changes.mjs), and the test
 # jobs run only the spec files the changes reach (tools/test-selection.mjs). The labels run:e2e and run:visual force
 # those jobs; a manual run or a change to CI itself runs everything. Images are built and proven at release
 # (build-release.yml) and every night (nightly.yml), which also runs every spec, so what a selection misses fails
@@ -35,7 +31,7 @@ jobs:
       && !((github.event.action == 'labeled' && !startsWith(github.event.label.name, 'run:'))
       || (github.event.action == 'unlabeled' && !startsWith(github.event.label.name, 'run:')
       && github.event.label.name != 'merge: hold'))
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -79,7 +75,7 @@ jobs:
   # only Node and Git.
   public:
     needs: changes
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,17 +89,13 @@ jobs:
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: agent/go.mod
-          # On the CI VM, the runner's home keeps Go's build and module caches between jobs, and every runner on the VM
-          # shares them: restoring the saved cache unpacks over files other jobs are building from ("undefined builtin"
-          # link errors). A fresh GitHub-hosted or Blacksmith VM restores it.
-          cache: ${{ runner.environment == 'github-hosted' || startsWith(runner.name, 'blacksmith-') }}
           cache-dependency-path: |
             agent/go.sum
             backup-runner/go.sum
@@ -115,21 +107,15 @@ jobs:
       # fastploy-proxy, with its load tests of a target switch and a binary upgrade (proxy/NOTICE).
       - working-directory: proxy
         run: go vet ./... && go test -race ./...
-  # Tier T1 (docs/runtime-ux-invariants.md): the Agent's tests as root in a throwaway privileged Incus container (Ubuntu 26.04), where kernel WireGuard, nftables, loop devices and XFS work. The runner
-  # comes from CI_RUNNER_PRIVILEGED (docs/release-workflow.md#runners): by default a GitHub-hosted VM, which
-  # tools/drills/test-bed.sh ci makes a test bed for the job (Blacksmith's kernel lacks WireGuard, XFS and loop
-  # devices); ["drill"] sends it back to the drill runner, where it waits behind the drills. The test
-  # binaries build on the runner and run in the container through go test -exec; tests behind the integration build
-  # tag run there only.
+  # Tier T1 (docs/runtime-ux-invariants.md): the Agent's tests as root in a throwaway privileged Incus container (Ubuntu 26.04), where kernel WireGuard, nftables, loop devices and XFS work. The
+  # GitHub-hosted VM is made a test bed for the job by tools/drills/test-bed.sh ci (docs/release-workflow.md#runners).
+  # The test binaries build on the runner and run in the container through go test -exec; tests behind the
+  # integration build tag run there only.
   go-integration:
     needs: changes
-    if: >-
-      needs.changes.outputs.go == 'true'
-      && (vars.CI_RUNNER_PRIVILEGED != '["drill"]' || vars.FP_DRILL_RUNNER == 'online')
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_PRIVILEGED || '["ubuntu-24.04"]') }}
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # One job at a time on a machine: its guests share the host's kernel, whose loop devices are global, and the
-    # preflight tests measure the machine itself. So one go-integration runner per machine (docs/release-workflow.md).
     env:
       GUEST: gi-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -139,13 +125,9 @@ jobs:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
       - name: Make this VM a test bed
-        if: runner.environment == 'github-hosted'
         run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tools/drills/test-bed.sh ci
       - name: Use the test bed's Node
         run: echo /opt/fastploy-drill/node/bin >> "$GITHUB_PATH"
-      - name: Reap what a cancelled job left
-        if: runner.environment != 'github-hosted'
-        run: node tools/drills/guest.mjs reap --keep-job "$GUEST" --older-than 60 --only-jobs gi-,drill-
       # The runtime's tests replay the rollout corpus from the source tree, at the same path as on the runner.
       - name: Create the container
         run: |
@@ -170,16 +152,13 @@ jobs:
       # fastploy-volumes.service), so parallel packages race.
       - working-directory: agent
         run: go test -p 1 -tags integration -exec "node $GITHUB_WORKSPACE/tools/drills/guest.mjs exec-test $GUEST" ./...
-      - name: Destroy the container
-        if: always() && runner.environment != 'github-hosted'
-        run: node tools/drills/guest.mjs destroy "$GUEST"
   # The static checks (about 13 seconds together) and the selected unit, DOM and tools specs. Tests run without
   # coverage: the whole-project coverage and CRAP report runs nightly (nightly.yml).
   check:
     needs: changes
     if: needs.changes.outputs.tests == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_HEAVY || '["ubuntu-24.04"]') }}
-    # A run of every spec (a schema or CI change) takes about 15 minutes on the shared CI VM, three on a hosted one.
+    runs-on: ubuntu-24.04
+    # A run of every spec (a schema or CI change) takes about three minutes.
     timeout-minutes: 45
     env:
       BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
@@ -217,8 +196,7 @@ jobs:
         run: |
           echo '::warning title=REST API breaking change::This pull request breaks the REST API against its base. The check step lists each change.'
           echo '### REST API: breaking changes against the base (not blocking; see the check step)' >>"$GITHUB_STEP_SUMMARY"
-      # Four workers: a Blacksmith VM's four vCPUs, and on the CI VM, whose 16 vCPUs every runner shares, Vitest's
-      # default of one worker per vCPU but one made the busiest jobs of a pull request queue for them. Only the unit and DOM specs the changes can affect run, all
+      # Four workers: the hosted VM's four vCPUs. Only the unit and DOM specs the changes can affect run, all
       # of them on a manual run or a change to CI. The tools tests read the repository itself, so they run whole.
       - name: Select the unit and DOM specs
         id: select
@@ -240,7 +218,7 @@ jobs:
   select:
     needs: changes
     if: needs.changes.outputs.tests == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       integration: ${{ steps.select.outputs.integration }}
@@ -259,8 +237,7 @@ jobs:
   integration:
     needs: select
     if: needs.select.outputs.integration != '[]'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_HEAVY || '["ubuntu-24.04"]') }}
-    # A run of every spec takes about 15 minutes on the shared CI VM, beside other pull requests' jobs.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       FP_TEST_CONTAINER_OWNER: ${{ github.run_id }}-${{ github.run_attempt }}-integration
@@ -271,8 +248,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: agent/go.mod
-          # Restored on a fresh VM only, as in the go job.
-          cache: ${{ runner.environment == 'github-hosted' || startsWith(runner.name, 'blacksmith-') }}
           cache-dependency-path: agent/go.sum
       # Fewer workers than the check job: each keeps the job's PostgreSQL server busy as well.
       - name: Run the selected integration specs
@@ -283,8 +258,7 @@ jobs:
           # "all" passes no file, so the project runs whole.
           mapfile -t specs < <(jq -r 'arrays | .[]' <<<"$SPECS")
           yarn vitest run --project integration --maxWorkers=3 "${specs[@]}"
-      # A cancelled job's Vitest dies before its teardown, and the VM's one Ryuk, which every job shares, removes
-      # containers only once no job runs at all (src/__tests__/testcontainers-owner.utils.ts).
+      # A cancelled job's Vitest dies before its teardown (src/__tests__/testcontainers-owner.utils.ts).
       - name: Remove this job's test containers
         if: always()
         run: docker ps -aq --filter "label=com.fastploy.test-owner=$FP_TEST_CONTAINER_OWNER" | xargs -r docker rm -f
@@ -295,7 +269,7 @@ jobs:
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true' || needs.changes.outputs.visual == 'true'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_HEAVY || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       E2E: ${{ needs.changes.outputs.e2e }}
@@ -303,11 +277,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      # The CI VM keeps Playwright's browsers in the runner's home; a fresh GitHub-hosted or Blacksmith VM restores
-      # them from the Actions cache, keyed by the installed Playwright.
+      # Playwright's browsers come from the Actions cache, keyed by the installed Playwright.
       - name: Read the Playwright version
         id: playwright
-        if: runner.environment == 'github-hosted' || startsWith(runner.name, 'blacksmith-')
         run: echo "version=$(node -p "require('playwright-core/package.json').version")" >>"$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.playwright.outputs.version
@@ -354,21 +326,21 @@ jobs:
             e2e/.output/worker.log
           include-hidden-files: true
           retention-days: 7
-  # An AMD64 build of each image whose build inputs changed (tools/ci-changes.mjs), keeping only the runner's layer
-  # cache and pushing nothing; the application image is loaded and started as a release checks it. Releases build and
+  # An AMD64 build of each image whose build inputs changed (tools/ci-changes.mjs), pushing nothing and writing no
+  # registry cache; the application image is loaded and started as a release checks it. Releases build and
   # check every image before they deploy, and the nightly run builds every one.
   images:
     name: images (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.images != '[]' && needs.changes.outputs.images != ''
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_HEAVY || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.images) }}
     env:
-      # The application image's tag, of this run alone, so two runs on the VM never remove each other's.
+      # The application image's tag, of this run alone.
       TAG: fastploy-ci:${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -405,8 +377,8 @@ jobs:
       - name: Remove the application image
         if: always() && matrix.name == 'fastploy'
         run: docker image rm --force "$TAG" >/dev/null 2>&1 || true
-  # Ends every pull request's run: fails when a job failed or was cancelled. It holds no secret, since its runner may be
-  # the CI VM, which runs pull requests' code; merge.yml, on the release runner, does.
+  # Ends every pull request's run: fails when a job failed or was cancelled. It holds no secret, as no pull request job
+  # does; merge.yml, which runs main's copy after CI, holds the release App's key.
   ready:
     needs: [changes, public, go, go-integration, check, select, integration, e2e, images]
     if: >-
@@ -414,7 +386,7 @@ jobs:
       && !((github.event.action == 'labeled' && !startsWith(github.event.label.name, 'run:'))
       || (github.event.action == 'unlabeled' && !startsWith(github.event.label.name, 'run:')
       && github.event.label.name != 'merge: hold'))
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every job that ran to pass

@@ -20,7 +20,8 @@ The owner decided on 2026-12-04, and these points are not reopened here:
   then are they restored. No part of the work is shipped half done or shown to users as unavailable.
 - Product language follows Vercel's closely and keeps Fastploy's own terms, such as Compute and Server. The user
   experience does not change because the engine changes, and users never see Kubernetes concepts.
-- CI stays on the self-hosted runners.
+- CI stays on the self-hosted runners. (Superseded on 2026-12-09: the repository went public, and every job now runs
+  on GitHub-hosted runners; see [Runners](../release-workflow.md#runners).)
 
 Supersedes the parts of [ADR 0031](0031-compute-layer.md) that depend on Kubernetes and amends the ADRs listed under
 "Superseded and amended ADRs", ADR 0028 and ADR 0032 among them.

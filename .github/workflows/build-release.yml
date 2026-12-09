@@ -27,8 +27,7 @@ jobs:
   # subject line says [skip release]. A squash commit's body lists the pull request's own commits, so only the subject
   # counts. It holds no secret and checks nothing out.
   decide:
-    # The light runners of tests.yml (CI_RUNNER_LIGHT, docs/release-workflow.md#runners): this job holds no secret.
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}
     outputs:
@@ -59,7 +58,7 @@ jobs:
     concurrency:
       group: release-prepare
       cancel-in-progress: false
-    runs-on: release
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Names the environment the Zeeli Vault trust rule expects in the job's OIDC token.
     environment: production
@@ -182,15 +181,16 @@ jobs:
           node tools/retry.mjs -- zeeli-vault github run --api-url https://vault.zeeli.dev --rule "$VAULT_RULE_ID" --only "$keys" -- \
             node tools/deployment/configuration.mjs --check
 
-  # Builds and pushes the release images. Its token may write packages, so it never leaves the runner.
+  # Builds and pushes the release images. Its token may write packages, so it never leaves the job's VM. A cold build
+  # (an empty layer cache) of the ARM64 images under QEMU takes most of the time limit.
   build:
     needs: prepare
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.sha != '' }}
     concurrency:
       group: release-build
       cancel-in-progress: false
-    runs-on: release
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: write
@@ -200,6 +200,12 @@ jobs:
       sha: ${{ needs.prepare.outputs.sha }}
       images: ${{ steps.digests.outputs.images }}
     steps:
+      # The hosted VM's root filesystem has too little free space for every release image of two architectures,
+      # their layer cache and the two releases' images the image check pulls. These SDKs are unused here.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
@@ -217,19 +223,22 @@ jobs:
           if ! node tools/agent-version.mjs check; then
             echo '::warning::This release shipped with Agent sources its agent/version.json does not record; its Agents keep the recorded version.'
           fi
-      # ghcr.io sometimes times out a TLS handshake from this runner; tools/retry.mjs tries again only on such errors.
+      # ghcr.io sometimes times out a TLS handshake; tools/retry.mjs tries again only on such errors.
       - name: Sign in to the image registry
         run: printf '%s' "$GH_TOKEN" | node tools/retry.mjs --stdin -- docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       # What docker/setup-qemu-action does, with the binfmt image pinned and its pull retried.
       - name: Set up ARM64 emulation
         run: node tools/retry.mjs -- docker run --rm --privileged tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+      # A BuildKit container builder, which can export a layer cache to the registry and build multi-platform images.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Every run builds, even when the version's tags exist: anyone who may write the packages could have pushed
-      # them, so only digests this job pushed are deployed. The builder lives on the runner between runs, and its
-      # layer cache makes an unchanged image take seconds. Only this runner builds release images, so nothing a pull
-      # request builds reaches its cache.
+      # them, so only digests this job pushed are deployed. Each target's layers, of every stage (mode=max), are
+      # cached in ghcr.io/fastploy/build-cache:<target>, so an unchanged image takes seconds. Only this job writes that
+      # cache: pull request and nightly builds have no packages:write and never name it, so nothing a pull request
+      # builds reaches a release. A cache that cannot be read or written slows the build and never fails it.
       # Signs the release with RELEASE_SIGNING_KEY, which only this step receives: never the ship job, the vault or the
       # host. Server Agents, the CLI and the deploy action refuse a release without its signature.
-      # A push that a registry error stopped is built again from the warm cache and pushed again: blobs are
+      # A push that a registry error stopped is built again from the builder's warm cache and pushed again: blobs are
       # content-addressed, and the digests recorded below are those of the attempt that succeeded.
       - name: Build the images
         env:
@@ -242,10 +251,15 @@ jobs:
             echo "::error::The RELEASE_SIGNING_KEY secret is missing, so this release cannot be signed. See docs/release-workflow.md#release-signing."
             exit 1
           fi
-          docker buildx inspect fastploy >/dev/null 2>&1 || docker buildx create --name fastploy --driver docker-container
           # Only the bake file: by default bake also reads the development compose.yml.
-          node tools/retry.mjs --attempts 3 --delay 30 --timeout 2400 -- \
-            docker buildx bake --builder fastploy --file docker-bake.hcl --metadata-file "$RUNNER_TEMP/bake.json" --push release
+          cache=()
+          for target in $(docker buildx bake --file docker-bake.hcl --print release | jq -r '.target | keys[]'); do
+            ref="ghcr.io/fastploy/build-cache:$target"
+            cache+=(--set "$target.cache-from=type=registry,ref=$ref"
+              --set "$target.cache-to=type=registry,ref=$ref,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true")
+          done
+          node tools/retry.mjs --attempts 3 --delay 30 --timeout 4800 -- \
+            docker buildx bake --file docker-bake.hcl "${cache[@]}" --metadata-file "$RUNNER_TEMP/bake.json" --push release
       - name: Record the image digests
         id: digests
         run: |
@@ -294,11 +308,7 @@ jobs:
           bash tools/verify/verify-control-plane-image.sh "$(sed -n 's/^FASTPLOY_IMAGE=//p' "$RUNNER_TEMP/images.env")"
       - name: Remove the registry login
         if: always()
-        run: |
-          docker logout ghcr.io >/dev/null 2>&1 || true
-          # The image check pulls two releases' images every run; left behind, they filled the runner's disk.
-          # The builder keeps its layer cache in its own volume, so this does not slow the next build.
-          docker image prune --all --force >/dev/null || true
+        run: docker logout ghcr.io >/dev/null 2>&1 || true
 
   # Deploys the digests the build job pushed. Its token can only read packages, so that is all the host receives.
   ship:
@@ -307,7 +317,7 @@ jobs:
     concurrency:
       group: release-ship
       cancel-in-progress: false
-    runs-on: release
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Names the environment the Zeeli Vault trust rule expects in the job's OIDC token.
     environment: production
@@ -332,6 +342,36 @@ jobs:
           printf '%s\n' "$IMAGES" >"$RUNNER_TEMP/release/images.env"
           grep -cE '^[A-Z_]+=ghcr\.io/fastploy/[a-z-]+@sha256:[a-f0-9]{64}$' "$RUNNER_TEMP/release/images.env" | grep -x 3 >/dev/null
           grep -qE '^FP_POSTGRES_IMAGES=([0-9]+(/[a-z0-9_-]+)?=ghcr\.io/fastploy/postgres@sha256:[a-f0-9]{64},?)+$' "$RUNNER_TEMP/release/images.env"
+      # Joins the tailnet as an ephemeral node tagged tag:release, which the tailnet policy lets SSH as root to the
+      # production host and the offsite host, and nothing else (deploy/README.md#tailscale-policy). No secret: Tailscale's
+      # workload identity federation trusts this job's OIDC token, whose subject names this file on main and the
+      # production environment, and lets it create keys for that tag only. The node leaves the tailnet when the job ends.
+      - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ vars.TS_OIDC_CLIENT_ID }}
+          audience: ${{ vars.TS_OIDC_AUDIENCE }}
+          tags: tag:release
+          ping: ${{ vars.DEPLOY_HOST }}
+      # tailscaled runs as root; the runner user may then drive it, and tailscale ssh, without sudo.
+      - name: Let the runner user use Tailscale
+        run: sudo tailscale set --operator="$USER"
+      # The offsite copy (deploy/offsite-copy.sh) is what survives a host that deletes its backups. Every release
+      # checks that it is recent, so a copy that stopped shows here.
+      - name: Check the offsite backup copy
+        env:
+          OFFSITE_HOST: ${{ vars.OFFSITE_HOST }}
+        run: |
+          set -euo pipefail
+          if [ -z "$OFFSITE_HOST" ]; then
+            echo '::notice title=Offsite copy not checked::The repository variable OFFSITE_HOST is not set.'
+            exit 0
+          fi
+          [[ "$OFFSITE_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          copied=$(timeout 60 tailscale ssh "root@$OFFSITE_HOST" 'cat /srv/fastploy-offsite/copied-at' 2>/dev/null || true)
+          [[ "$copied" =~ ^[0-9]+$ ]] || copied=0
+          if [ $(($(date -u +%s) - copied)) -gt $((12 * 3600)) ]; then
+            echo '::warning::The offsite copy of the control-plane backups is more than 12 hours old, or the offsite host could not be read. Check fastploy-offsite-copy.service on the offsite host.'
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.sha }}
@@ -361,19 +401,6 @@ jobs:
           # A vault error stops it before the configuration is written, so an attempt never finds a partial directory.
           node tools/retry.mjs -- zeeli-vault github run --api-url https://vault.zeeli.dev --rule "$VAULT_RULE_ID" --only "$keys" -- \
             node tools/deployment/configuration.mjs "$RELEASE_DIR/configuration"
-      # The offsite copy (deploy/offsite-copy.sh) on this VM is what survives a host that deletes its backups. Every
-      # release checks that it is recent and that restic can open it with the backup key, so a broken copy shows here.
-      - name: Check the offsite backup copy
-        run: |
-          set -euo pipefail
-          copy=/srv/fastploy-offsite
-          copied="$(cat "$copy/copied-at" 2>/dev/null || echo 0)"
-          if [ $(($(date -u +%s) - copied)) -gt $((12 * 3600)) ]; then
-            echo '::warning::The offsite copy of the control-plane backups is more than 12 hours old. Check fastploy-offsite-copy.service on the release runner.'
-          elif ! RESTIC_PASSWORD_FILE="$RELEASE_DIR/configuration/recovery/key" RESTIC_CACHE_DIR="$RUNNER_TEMP/restic-cache" \
-            restic --repo "$copy/restic" --no-lock snapshots --latest 1 --compact; then
-            echo '::warning::restic cannot open the offsite copy of the control-plane backups.'
-          fi
       - name: Deploy
         run: |
           set -euo pipefail

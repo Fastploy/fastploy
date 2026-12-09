@@ -127,7 +127,7 @@ See [code quality checks](docs/code-quality.md); `.github/workflows/tests.yml` l
 
 ### How changes ship
 
-Open a pull request against `main` with a Conventional Commit title. CI runs on hosted runners (Blacksmith and GitHub's) and merges the owner's pull request once green; every merge to `main` releases and deploys production. Never push to `main` directly: that deploys untested code. See the [release workflow](docs/release-workflow.md).
+Open a pull request against `main` with a Conventional Commit title. CI runs on GitHub-hosted runners and merges the owner's pull request once green; every merge to `main` releases and deploys production. Never push to `main` directly: that deploys untested code. See the [release workflow](docs/release-workflow.md).
 
 ### Test the production build locally
 

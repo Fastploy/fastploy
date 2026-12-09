@@ -400,14 +400,14 @@
   </section>
 
   <section id="operations">
-    <div class="section-head"><h2>Build and release infrastructure</h2><p>Pull request CI runs on hosted runners; releases run on a separate self-hosted runner that reaches the control-plane host over Tailscale.</p></div>
+    <div class="section-head"><h2>Build and release infrastructure</h2><p>Every CI and release job runs on a fresh GitHub-hosted runner; the release's deploy job joins the tailnet as an ephemeral node to reach the control-plane host over Tailscale SSH.</p></div>
     <div class="card diagram-card"><div class="diagram-title"><h3>Source change to production image</h3><div class="diagram-actions"><small>Every green merge to main releases and deploys</small><fieldset class="diagram-zoom-controls" aria-label="Chart navigation" hidden><span class="diagram-help">Drag to pan. Scroll to zoom. Use arrow keys to move.</span><button class="zoom-control" data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path></svg></button><output class="diagram-zoom-level" aria-live="polite">100%</output><button class="zoom-control" data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button><button class="zoom-fit" data-zoom="fit" type="button" title="Fit chart to view">Fit</button></fieldset><button class="diagram-expand" type="button" aria-label="Expand Source change to production image to fullscreen" title="Expand chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg><span class="sr-only">Expand chart</span></button></div></div>
       <pre class="mermaid" tabindex="-1" aria-keyshortcuts="+ - 0 ArrowUp ArrowDown ArrowLeft ArrowRight">flowchart LR
   PR[GitHub pull request]
   CI[Hosted CI runners]
   Tests[Type checks, lint, tests, quality gate]
   Merge[Squash merge to main]
-  Runner[Isolated release runner]
+  Runner[Hosted release jobs, ephemeral tailnet node]
   GHCR[GitHub Container Registry]
   Host[Control-plane host over Tailscale SSH]
   Backup[Pre-deploy restic snapshot]
@@ -436,9 +436,9 @@
       <tr><td>Go Agent gateway</td><td><span class="tag control">Control plane</span></td><td>Serves the Agents' sessions, checks their signed challenges, and carries the control plane's calls to each Agent. Its internal listener binds to loopback.</td></tr>
       <tr><td>PostgreSQL 18</td><td><span class="tag control">Control plane</span></td><td>Stores Fastploy state, including what each Agent reports. Prisma applies migrations before the API and the worker start.</td></tr>
       <tr><td>Cloudflare Tunnel</td><td><span class="tag control">Host service</span></td><td>Publishes the control-plane URL to a loopback target without a public inbound port.</td></tr>
-      <tr><td>Tailscale</td><td><span class="tag control">Host and runners</span></td><td>Administrator SSH and the release runner's deployment route. CI runners do not reach production.</td></tr>
+      <tr><td>Tailscale</td><td><span class="tag control">Host and release jobs</span></td><td>Administrator SSH and the release job's deployment route, joined per job as <code>tag:release</code> through Tailscale's workload identity federation with the job's OIDC token. Pull request CI does not reach production.</td></tr>
       <tr><td>GitHub App and webhooks</td><td><span class="tag external">External</span></td><td>Repository access, push and pull-request events, deployment checks, and commit status.</td></tr>
-      <tr><td>GitHub Container Registry</td><td><span class="tag external">External</span></td><td>Stores versioned platform images. The release runner builds and publishes; the host pulls immutable digests.</td></tr>
+      <tr><td>GitHub Container Registry</td><td><span class="tag external">External</span></td><td>Stores versioned platform images and the release build's layer cache. The release build job builds and publishes; the host pulls immutable digests.</td></tr>
       <tr><td>Cloudflare DNS and R2</td><td><span class="tag external">External</span></td><td>Platform DNS and ACME challenge records, Fastploy Backups object storage, and encrypted control-plane backups. Customer Cloudflare accounts are connected separately.</td></tr>
       <tr><td>Let's Encrypt</td><td><span class="tag external">External CA</span></td><td>Issues the certificates the control plane requests over delegated DNS challenges.</td></tr>
       <tr><td>SMTP server</td><td><span class="tag external">External</span></td><td>Delivers account, team, and alert email.</td></tr>

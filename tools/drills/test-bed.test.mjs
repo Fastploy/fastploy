@@ -15,7 +15,7 @@ describe("test-bed.sh arguments", () => {
         async (args) => {
             const error = await exec("bash", [script, ...args]).catch((caught) => caught);
             expect(error.code).toBe(2);
-            expect(error.stderr).toContain("Usage: test-bed.sh setup | clean [--reboot] | check | runner | ci");
+            expect(error.stderr).toContain("Usage: test-bed.sh setup | clean [--reboot] | check | ci");
         },
     );
 

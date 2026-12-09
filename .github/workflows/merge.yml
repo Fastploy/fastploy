@@ -1,7 +1,7 @@
 name: Merge
 # Merges the owner's pull request once its CI run passed (docs/release-workflow.md). A workflow_run always runs this
-# file as it is on main, never a pull request's copy, so it runs on the release runner, whose job-started hook lets
-# it in, with the release App's key and no checkout: no pull request's code runs beside the key. It merges as the App,
+# file as it is on main, never a pull request's copy, on a fresh GitHub-hosted VM with the release App's key and no
+# checkout: no pull request's code runs beside the key. It merges as the App,
 # whose merge starts the Release workflow (a merge with GITHUB_TOKEN would start nothing), only the head that run
 # checked, and only when that head contains main as it is now, or main gained only release commits since; else it
 # updates the branch, and that push runs CI again. A draft, the label "merge: hold", another author or a Dependabot
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   merge:
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
-    runs-on: release
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read

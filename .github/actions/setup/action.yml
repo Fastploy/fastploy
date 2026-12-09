@@ -27,52 +27,31 @@ runs:
           touch "$directory/verified"
         fi
         echo "$directory/bin" >> "$GITHUB_PATH"
-    # Checkouts remove node_modules, so no job runs code an earlier job left there. Where the dependencies come from
-    # depends on the runner (docs/release-workflow.md#runners):
-    # - On the CI VM's self-hosted runners, the jobs of the VM share a store of installed dependencies keyed by
-    #   everything the install reads (tools/install-cache.mjs): a job whose key is stored gets its own node_modules of
-    #   read-only hard links to it in a few seconds, and the first job of a new key installs and stores it.
-    # - On a fresh VM (GitHub-hosted, or Blacksmith, whose runners are named blacksmith-*), node_modules and Yarn's
-    #   install state come from the Actions cache under the same key, which Blacksmith serves from its own cache; a
-    #   miss installs and saves them for the pull request's next runs.
-    - name: Choose where the dependencies come from
-      id: source
+    # node_modules and Yarn's install state come from the Actions cache, keyed by everything the install reads
+    # (tools/install-cache.mjs); a miss installs and saves them for the pull request's next runs.
+    - name: Compute the dependencies' cache key
+      id: key
       if: inputs.install == 'true'
       shell: bash
-      run: |
-        set -euo pipefail
-        source=cache
-        if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ] && [[ "${RUNNER_NAME:-}" != blacksmith-* ]]; then source=store; fi
-        echo "source=$source" >> "$GITHUB_OUTPUT"
-        echo "key=node-modules-${RUNNER_OS}-${RUNNER_ARCH}-$(node tools/install-cache.mjs key)" >> "$GITHUB_OUTPUT"
+      run: echo "key=node-modules-${RUNNER_OS}-${RUNNER_ARCH}-$(node tools/install-cache.mjs)" >> "$GITHUB_OUTPUT"
     - name: Restore the dependencies from the Actions cache
       id: cache
-      if: inputs.install == 'true' && steps.source.outputs.source == 'cache'
+      if: inputs.install == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: ${{ steps.source.outputs.key }}
+        key: ${{ steps.key.outputs.key }}
         path: |
           node_modules
           .yarn/install-state.gz
     - name: Install dependencies
       if: inputs.install == 'true' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      env:
-        SOURCE: ${{ steps.source.outputs.source }}
-      run: |
-        set -euo pipefail
-        store=""
-        if [ "$SOURCE" = store ]; then store="$HOME/.cache/fastploy-node-modules"; fi
-        if [ -z "$store" ] || ! node tools/install-cache.mjs restore "$store"; then
-          yarn install --immutable
-          yarn prisma-generate
-          if [ -n "$store" ]; then node tools/install-cache.mjs save "$store"; fi
-        fi
+      run: yarn install --immutable && yarn prisma-generate
     - name: Save the dependencies to the Actions cache
-      if: inputs.install == 'true' && steps.source.outputs.source == 'cache' && steps.cache.outputs.cache-hit != 'true'
+      if: inputs.install == 'true' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: ${{ steps.source.outputs.key }}
+        key: ${{ steps.key.outputs.key }}
         path: |
           node_modules
           .yarn/install-state.gz

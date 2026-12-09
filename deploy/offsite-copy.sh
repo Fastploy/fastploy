@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keeps a copy of the control-plane backup repository on the release runner VM, which the production host cannot
+# Keeps a copy of the control-plane backup repository on the offsite host, which the production host cannot
 # reach. The host's R2 key can delete objects, so a compromised host could delete every backup in R2; it cannot
 # delete this copy. The copy reads R2 with its own read-only token.
 #   offsite-copy.sh                 pull new backups (fastploy-offsite-copy.timer, every 6 hours)
@@ -22,8 +22,8 @@ install_copy() {
   [ "$(id -u)" -eq 0 ] || { echo 'Run this as root.' >&2; exit 1; }
   apt-get update -qq && apt-get install -y -qq rclone restic
   install -d -m 0700 "$root"
-  # The release job runs as the runner user and checks the copy, so that group may read it.
-  install -d -m 0750 -g runner "$copy" "$copy/restic" "$copy/removed"
+  # The release job reads copied-at as root over Tailscale SSH.
+  install -d -m 0700 "$copy" "$copy/restic" "$copy/removed"
   (umask 077 && cat >"$root/rclone.conf")
   printf '%s\n' "$remote" >"$root/remote"
   install -m 0700 "$0" "$root/offsite-copy.sh"
@@ -60,8 +60,7 @@ pull() {
     --exclude '/locks/**' --immutable --max-delete "$max_delete" \
     --backup-dir "$copy/removed/$(date -u +%Y-%m-%dT%H%M%SZ)"
   find "$copy/removed" -mindepth 1 -maxdepth 1 -type d -mtime +"$keep_removed_days" -exec rm -rf -- {} +
-  chgrp -R runner "$copy"
-  chmod -R g+rX,o-rwx "$copy"
+  chmod -R go-rwx "$copy"
   date -u +%s >"$copy/copied-at"
 }
 

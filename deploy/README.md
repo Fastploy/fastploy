@@ -9,7 +9,7 @@ One Ubuntu 24.04 or 26.04 VPS runs the control plane with Docker Compose: the ap
 | Control plane | The VPS, Tailscale name in the GitHub variable `DEPLOY_HOST`, tagged `tag:fastploy-prod`. Compose project `fastploy`, state in `/opt/fastploy` |
 | Public traffic | Cloudflare Tunnel: `PUBLIC_URL` to `127.0.0.1:3850`. No inbound port is open |
 | Configuration | Zeeli Vault, project `fastploy`, environment `production` |
-| Releases | The release workflow on the release runner VM ([release workflow](../docs/release-workflow.md)) |
+| Releases | The release workflow on GitHub-hosted runners, which join the tailnet for the deployment ([release workflow](../docs/release-workflow.md)) |
 | Backups | PostgreSQL's continuous WAL archive and restic on the host, encrypted, to R2 under `FP_CHECKPOINT_REMOTE`: the archive every 30 seconds at most, a backup before every deployment and every 6 hours |
 
 ## Prepare the host
@@ -26,28 +26,33 @@ The firewall denies all inbound traffic except on `tailscale0` and Tailscale's U
 
 ### Tailscale policy
 
-Administrators reach every machine with Tailscale SSH in check mode. The release runner deploys to the control plane as root. The CI runners and the drill test bed (`tag:drill`) reach nothing, and customer Servers never join the tailnet. No other repository's job may run on the release runner, which can connect to production. Merge this into the tailnet policy file, with your administrators in the group:
+Administrators reach every machine with Tailscale SSH in check mode. The release workflow's `ship` job runs on a GitHub-hosted runner and joins the tailnet for the job's length as an ephemeral node tagged `tag:release`; it may SSH as root to the control plane (`tag:fastploy-prod`) and the offsite host (`tag:fastploy-offsite`), and nothing else. The production host never connects to either, the drill test bed (`tag:drill`) reaches nothing, and customer Servers never join the tailnet. Merge this into the tailnet policy file, with your administrators in the group:
 
 ```json
 {
   "groups": { "group:fastploy-admins": ["owner@example.com"] },
   "tagOwners": {
     "tag:fastploy-prod": ["group:fastploy-admins"],
-    "tag:ci": ["group:fastploy-admins"],
+    "tag:fastploy-offsite": ["group:fastploy-admins"],
     "tag:release": ["group:fastploy-admins"],
     "tag:drill": ["group:fastploy-admins"]
   },
   "grants": [
-    { "src": ["group:fastploy-admins"], "dst": ["tag:fastploy-prod", "tag:ci", "tag:release", "tag:drill"], "ip": ["tcp:22"] },
-    { "src": ["tag:release"], "dst": ["tag:fastploy-prod"], "ip": ["tcp:22"] }
+    { "src": ["group:fastploy-admins"], "dst": ["tag:fastploy-prod", "tag:fastploy-offsite", "tag:drill"], "ip": ["tcp:22"] },
+    { "src": ["tag:release"], "dst": ["tag:fastploy-prod", "tag:fastploy-offsite"], "ip": ["tcp:22"] }
   ],
   "ssh": [
-    { "action": "check", "src": ["group:fastploy-admins"], "dst": ["tag:fastploy-prod"], "users": ["root"] },
-    { "action": "check", "src": ["group:fastploy-admins"], "dst": ["tag:ci", "tag:release"], "users": ["root", "ubuntu", "runner"] },
-    { "action": "check", "src": ["group:fastploy-admins"], "dst": ["tag:drill"], "users": ["root"] },
-    { "action": "accept", "src": ["tag:release"], "dst": ["tag:fastploy-prod"], "users": ["root"] }
+    { "action": "check", "src": ["group:fastploy-admins"], "dst": ["tag:fastploy-prod", "tag:fastploy-offsite", "tag:drill"], "users": ["root"] },
+    { "action": "accept", "src": ["tag:release"], "dst": ["tag:fastploy-prod", "tag:fastploy-offsite"], "users": ["root"] }
   ]
 }
+```
+
+The job joins with Tailscale's workload identity federation ([`tailscale/github-action`](https://github.com/tailscale/github-action)), so GitHub holds no Tailscale secret: the job exchanges its GitHub OIDC token for a Tailscale credential. Create the federated identity in the Tailscale admin console under **Settings > Trust credentials**: issuer GitHub (`https://token.actions.githubusercontent.com`), subject `repo:Fastploy@301894383/fastploy@1490354358:environment:production:job_workflow_ref:Fastploy/fastploy/.github/workflows/build-release.yml@refs/heads/main` (the same subject as the vault's [trust rule](#trust-rule), so only `build-release.yml`'s jobs in the `production` environment on `main` can join), the `auth_keys` write scope and the tag `tag:release` only. Store its client ID and audience in repository variables; neither is a secret:
+
+```sh
+gh variable set TS_OIDC_CLIENT_ID --body CLIENT_ID
+gh variable set TS_OIDC_AUDIENCE --body AUDIENCE
 ```
 
 ### Tunnel routes
@@ -76,7 +81,7 @@ gh api --method PUT repos/Fastploy/fastploy/actions/oidc/customization/sub \
   -F use_default=false -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' -f 'include_claim_keys[]=job_workflow_ref'
 ```
 
-The `ship` job's subject is then `repo:OWNER@OWNER_ID/REPOSITORY@REPOSITORY_ID:environment:production:job_workflow_ref:OWNER/REPOSITORY/.github/workflows/build-release.yml@refs/heads/main`, with the numeric IDs GitHub assigns. Renaming the workflow file breaks the rule.
+The `prepare` and `ship` jobs' subject is then `repo:Fastploy@301894383/fastploy@1490354358:environment:production:job_workflow_ref:Fastploy/fastploy/.github/workflows/build-release.yml@refs/heads/main`: the owner and repository with the numeric IDs GitHub assigns them, the environment, and the workflow file on `main`. The rule matches that subject exactly, so a job of another workflow, branch or environment, or a pull request's copy of this one, gets no vault credential. Renaming the workflow file breaks the rule.
 
 ### Variables
 
@@ -135,7 +140,7 @@ The Cloudflare OAuth client is created in the account that owns the platform zon
 
 ### GitHub settings
 
-Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, and optionally `AUTO_RELEASE`, which holds every release while it is `false` ([Release Fastploy](../docs/release-workflow.md#merge-a-change)). The only repository secrets are `RELEASE_APP_PRIVATE_KEY` and `RELEASE_SIGNING_KEY`.
+Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `OFFSITE_HOST` (the [offsite host](#offsite-copy)'s Tailscale name; when it is unset, releases skip the offsite check with a notice), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, and optionally `AUTO_RELEASE`, which holds every release while it is `false` ([Release Fastploy](../docs/release-workflow.md#merge-a-change)). `TS_OIDC_CLIENT_ID` and `TS_OIDC_AUDIENCE` (the Tailscale federated identity, [Tailscale policy](#tailscale-policy)). The only repository secrets are `RELEASE_APP_PRIVATE_KEY` and `RELEASE_SIGNING_KEY`.
 
 The release App is a GitHub App, `fastploy-release`, installed on this repository only, with these repository permissions:
 
@@ -146,7 +151,7 @@ The release App is a GitHub App, `fastploy-release`, installed on this repositor
 | Workflows | Read and write | A pull request that changes `.github/` may only be merged by a token with this permission; the merge job asks for it only then |
 | Metadata | Read | Required by GitHub |
 
-The release commit and the merges use the App because a push or merge made with `GITHUB_TOKEN` starts no workflow, so nothing would release. The App's key reaches only the release runner and the merge job, which runs on a GitHub-hosted runner without a checkout, never the shared CI VM. Reads that need Checks or Actions use the job's `GITHUB_TOKEN`. The repository has no branch protection or rulesets on `main` (GitHub Free); if they are added, the App must be allowed to push the release commit and to merge without a review. The `prepare` and `ship` jobs run in the GitHub environment `production`, which holds no secrets or variables and has no required reviewers; the trust rule matches its name.
+The release commit and the merges use the App because a push or merge made with `GITHUB_TOKEN` starts no workflow, so nothing would release. The App's key reaches only the `prepare` job and the merge job, each on a fresh GitHub-hosted runner that runs no pull request's code: `prepare` runs on pushes to `main` and manual runs, and the merge job, without a checkout, as `merge.yml` is on `main`. Reads that need Checks or Actions use the job's `GITHUB_TOKEN`. The repository has no branch protection or rulesets on `main` (GitHub Free); if they are added, the App must be allowed to push the release commit and to merge without a review. The `prepare` and `ship` jobs run in the GitHub environment `production`, which holds no secrets or variables and has no required reviewers; the trust rule matches its name.
 
 ## Deployment
 
@@ -272,16 +277,17 @@ The control plane's migrate step sees that the database was restored (its cluste
 
 ### Offsite copy
 
-The host's R2 key can delete objects, so a compromised host could delete every backup with it. [offsite-copy.sh](offsite-copy.sh) keeps a second copy on the release runner VM, which the host cannot reach (only `tag:release` may connect to `tag:fastploy-prod`, never the other way). `fastploy-offsite-copy.timer` pulls the repository an hour after each scheduled backup with its own R2 token, which can only read the backup bucket. restic never changes a stored object, so the copy refuses a changed one, and it stops after 40 deletions: a repository wiped or rewritten in R2 leaves the copy as it was and fails `fastploy-offsite-copy.service`. Objects that retention removes in R2 move to `/srv/fastploy-offsite/removed/` and stay for 30 days. Every release checks that the copy is less than 12 hours old and that restic opens it with `FP_CHECKPOINT_KEY`, and warns in the job when it is not.
+The host's R2 key can delete objects, so a compromised host could delete every backup with it. [offsite-copy.sh](offsite-copy.sh) keeps a second copy on a separate machine, the offsite host (`tag:fastploy-offsite`, its Tailscale name in the repository variable `OFFSITE_HOST`), which the production host cannot reach: only administrators and `tag:release` may connect to it. `fastploy-offsite-copy.timer` pulls the repository an hour after each scheduled backup with its own R2 token, which can only read the backup bucket. restic never changes a stored object, so the copy refuses a changed one, and it stops after 40 deletions: a repository wiped or rewritten in R2 leaves the copy as it was and fails `fastploy-offsite-copy.service`. Objects that retention removes in R2 move to `/srv/fastploy-offsite/removed/` and stay for 30 days. Every release reads `/srv/fastploy-offsite/copied-at` on the offsite host over Tailscale SSH, and warns in the job when the copy is more than 12 hours old or cannot be read.
 
-Set it up once, as root on the release runner VM (`RUNNER` below, its Tailscale name), with an R2 API token that has Object Read only on the backup bucket:
+Set it up once, as root on the offsite host (`OFFSITE` below, its Tailscale name), an Ubuntu machine with Tailscale SSH as `tag:fastploy-offsite`, with an R2 API token that has Object Read only on the backup bucket:
 
 ```sh
-tailscale ssh root@RUNNER 'cat >/root/offsite-copy.sh' <deploy/offsite-copy.sh
-tailscale ssh root@RUNNER 'bash /root/offsite-copy.sh install source:BUCKET/PATH/restic' <offsite-rclone.conf
+tailscale ssh root@OFFSITE 'cat >/root/offsite-copy.sh' <deploy/offsite-copy.sh
+tailscale ssh root@OFFSITE 'bash /root/offsite-copy.sh install source:BUCKET/PATH/restic' <offsite-rclone.conf
+gh variable set OFFSITE_HOST --body OFFSITE
 ```
 
-`offsite-rclone.conf` holds one rclone remote named `source`: `type = s3`, `provider = Cloudflare`, `endpoint = https://ACCOUNT_ID.r2.cloudflarestorage.com` and the token's `access_key_id` and `secret_access_key`. Delete the local file afterwards. To restore from the copy when R2 has lost the backups, point restic at it on the VM (`restic --repo /srv/fastploy-offsite/restic snapshots` with `FP_CHECKPOINT_KEY`), or copy it back into a bucket and restore as in [Move to another host](#move-to-another-host).
+`offsite-rclone.conf` holds one rclone remote named `source`: `type = s3`, `provider = Cloudflare`, `endpoint = https://ACCOUNT_ID.r2.cloudflarestorage.com` and the token's `access_key_id` and `secret_access_key`. Delete the local file afterwards. To restore from the copy when R2 has lost the backups, point restic at it on the offsite host (`restic --repo /srv/fastploy-offsite/restic snapshots` with `FP_CHECKPOINT_KEY`), or copy it back into a bucket and restore as in [Move to another host](#move-to-another-host).
 
 The copy holds the restic repository, base backups included, but not the WAL archive: restored from the copy, the database comes back to its newest base backup.
 

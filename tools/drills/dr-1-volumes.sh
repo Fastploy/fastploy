@@ -3,7 +3,7 @@
 #
 #   tools/drills/dr-1-volumes.sh <runner>
 #
-# On <runner>, the test bed's drill runner (test-bed-1), it creates one Incus guest at a time for each
+# On <runner>, a test bed machine (test-bed.sh setup), it creates one Incus guest at a time for each
 # variant: roots of 40 GB, 80 GB and 500 GB (thin), the Builds role on 80 GB, an XFS root, and a named device holding
 # ext4. In each it runs the volume filesystem's drill test (TestDR1VolumeFilesystemOnThisServer, with the guest's
 # systemd and the real Agent as /usr/local/bin/fastploy-agent): install, a second install that changes nothing, repair,

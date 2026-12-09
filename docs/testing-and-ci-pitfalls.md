@@ -43,7 +43,7 @@ After a click that sends a request, wait for what the request changes (the URL, 
 
 ### 6. Every program a test spawns is installed in every job that runs it
 
-When a spec or Go test runs `go`, `nft`, `ip`, `mkfs.xfs`, `incus`, `helm` or any other program, add it to the job that runs that test in `tests.yml`, `nightly.yml`, `build-release.yml` and `drill-matrix.yml`, and to the drill guest's image. The Mac has it; the CI job usually does not.
+When a spec or Go test runs `go`, `nft`, `ip`, `mkfs.xfs`, `incus`, `helm` or any other program, add it to the job that runs that test in `tests.yml`, `nightly.yml` and `build-release.yml`, and to the drill guest's image. The Mac has it; the CI job usually does not.
 
 - **Why:** the commonest environment failure. `spawn go ENOENT` failed the nightly four nights running (2026-11-25 to 11-28, #348) and the old runtime's test shards three more times on 2026-12-02. `xfsprogs` was missing in `go-integration` (2026-11-28) and `nftables` and `iproute2` in the go-integration guest (2026-12-02, two runs).
 - **Check:** `rg -n 'execFile(Async)?\("|spawn\("|exec\.Command\("' <your spec>`, then find the job that runs that Vitest project or Go package and confirm the setup step installs each program.
@@ -73,17 +73,17 @@ A tool that sets process environment variables (`NODE_ENV`, `PATH`, `TZ`, Vitest
 
 ### 10. Assume another job or agent runs on the same machine
 
-Pull request CI runs each job on a fresh hosted VM, but the CI VM, which runs the images job, the nightly run and any job a runner variable sends back there ([Runners](release-workflow.md#runners)), runs eight runners as one user, the drill runner is also used by hand, and agents run tests side by side on the Mac. Name what you create after the job (`gi-`, `drill-`, the run ID), clean up only what is yours and older than the longest job, and never share a writable cache between runners. The dependency store of the setup action (`tools/install-cache.mjs`) is shared safely: it publishes a key by renaming a finished folder and hands each job its own folders of read-only hard links; a tool that rewrites a file under `node_modules` in place then fails with `EACCES` on CI. Make it write a new file instead, or add its top-level folder to the script's `COPIED`.
+Every CI job runs on a fresh GitHub-hosted VM of its own ([Runners](release-workflow.md#runners)), but the test bed's Servers are shared by everyone who runs a drill by hand, and agents run tests side by side on the Mac. Name what you create after the job or the drill (`gi-`, `drill-`, the run ID), clean up only what is yours and older than the longest run, and never share a writable cache between two runs at once.
 
-- **Why:** the drill reaper deleted the guests of a drill an agent was running by hand (2026-12-02, two runs, #406). `setup-go`'s cache, unpacked over the runners' shared module cache, broke the Go link (2026-11-28, #349); its `tar: File exists` errors are still in four logs since. Two gates at once on the Mac failed database connections (`P1001`, 2026-12-01) and the timing of #381 and #383 (2026-12-02).
-- **Check:** every delete in a CI or drill script filters by a prefix that only this job uses.
+- **Why:** the drill reaper deleted the guests of a drill an agent was running by hand (2026-12-02, two runs, #406). `setup-go`'s cache, unpacked over the shared module cache of the self-hosted runners CI used then, broke the Go link (2026-11-28, #349). Two gates at once on the Mac failed database connections (`P1001`, 2026-12-01) and the timing of #381 and #383 (2026-12-02).
+- **Check:** every delete in a drill script filters by a prefix that only this run uses.
 
 ### 11. A cache or a runner can fail; make that loud and recoverable
 
-A cache that serves an empty blob, or a runner the kernel stopped for memory, must fail with a message that says so and come back on its own.
+A cache that serves an empty blob, or a build the kernel stopped for memory, must fail with a message that says so and come back on its own.
 
 - **Why:** the Docker Hub mirror served 0-byte blobs after its TTL expired and five runs of the old runtime's tests failed as ingress timeouts (2026-12-01, #370). The release VM had 8 GB and no swap; the kernel stopped the build, the runner exited 0 and systemd never restarted it (four runs on 2026-12-01, #395).
-- **Check:** for a new runner service or cache, kill it and see that the job's log names it and that it restarts.
+- **Check:** for a new cache or service a job starts, kill it and see that the job's log names it and that it restarts.
 
 ## The pipeline: workflows and release scripts
 

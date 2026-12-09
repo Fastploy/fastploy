@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 # The drill test bed on a bare Ubuntu 26.04 Server: Incus with the drill storage pool
-# and guest profile, the drill networks, Node for the drill tools, and the runner user. Run as root from a checkout,
+# and guest profile, the drill networks, Node for the drill tools, and the drill user. Run as root from a checkout,
 # or piped with the drill tools (see "Usage" below). Every mode is safe to run again; setup reports what it changed
 # and a second run reports "0 changes".
 #
 #   test-bed.sh setup             install or repair the test bed
 #   test-bed.sh clean [--reboot]  remove everything setup added, leaving the bare OS; --reboot restarts afterwards
 #   test-bed.sh check             after clean and a reboot: only Tailscale listens, no unit failed, nothing left
-#   test-bed.sh runner            register the drill runner (RUNNER_TOKEN from the environment); the owner runs it.
-#                                 RUNNER_LABEL=gi registers it with label gi instead, as on a CI VM
-#                                 whose runner takes tests.yml's go-integration jobs. RUNNER_COUNT registers more,
-#                                 for jobs that may share a machine's kernel (go-integration's may not)
 #   test-bed.sh ci                make the hosted CI VM a job runs on a test bed for that job (tests.yml's
 #                                 go-integration): only on GitHub Actions, never on a Server
 #
@@ -21,10 +17,10 @@ set -euo pipefail
 mode="${1:-}"
 reboot=false
 case "$mode:${2:-}" in
-  setup: | check: | runner: | ci:) ;;
+  setup: | check: | ci:) ;;
   clean: | clean:--reboot) [ "${2:-}" = --reboot ] && reboot=true ;;
   *)
-    echo 'Usage: test-bed.sh setup | clean [--reboot] | check | runner | ci' >&2
+    echo 'Usage: test-bed.sh setup | clean [--reboot] | check | ci' >&2
     exit 2
     ;;
 esac
@@ -155,11 +151,11 @@ fs.inotify.max_user_watches = 524288
 SYSCTL
     sysctl --quiet --load /etc/sysctl.d/90-fastploy-drill.conf
   fi
-  # The runner's user runs as root only what guest.mjs needs, through this helper: Ubuntu 26.04's sudo (sudo-rs) takes
+  # The drill user runs as root only what guest.mjs needs, through this helper: Ubuntu 26.04's sudo (sudo-rs) takes
   # no patterns in a rule's arguments, so the sudoers rule names the helper, which accepts nothing else.
   put /usr/local/lib/fastploy-drill/as-root 755 <<'HELPER' || true
 #!/bin/sh
-# Runs as root for the drill runner user (tools/drills/test-bed.sh): list loop devices with their backing devices,
+# Runs as root for the drill user (tools/drills/test-bed.sh): list loop devices with their backing devices,
 # detach one, or activate a logical volume of the drill pool so it can be passed to a guest.
 set -eu
 case "$*" in
@@ -243,8 +239,8 @@ setup_networks() {
   systemctl is-active --quiet fastploy-drill-net.service || systemctl start fastploy-drill-net.service
 }
 
-# The runner's user drives Incus (incus-admin) and may run only the root commands the drill tools need.
-setup_runner_user() {
+# The drill user, which runs the drill tools, drives Incus (incus-admin) and may run only the root commands they need.
+setup_drill_user() {
   if ! id drill >/dev/null 2>&1; then
     useradd --create-home --shell /bin/bash --groups incus-admin drill
     changed 'user drill'
@@ -254,7 +250,7 @@ setup_runner_user() {
     changed 'drill in incus-admin'
   }
   if put /etc/sudoers.d/fastploy-drill 440 <<'SUDO'; then
-# Fastploy drill runner (tools/drills/test-bed.sh): the root commands guest.mjs needs, through a checking helper.
+# Fastploy drill user (tools/drills/test-bed.sh): the root commands guest.mjs needs, through a checking helper.
 drill ALL=(root) NOPASSWD: /usr/local/lib/fastploy-drill/as-root
 SUDO
     visudo -cq -f /etc/sudoers.d/fastploy-drill >/dev/null || {
@@ -264,7 +260,7 @@ SUDO
   fi
 }
 
-# On a host that also runs Docker (the CI VM), Docker's FORWARD policy drops what it does not know, the guests' traffic
+# On a host that also runs Docker (a hosted CI VM), Docker's FORWARD policy drops what it does not know, the guests' traffic
 # among it. Its DOCKER-USER chain, which Docker never flushes, accepts the drill bridges' traffic, again at every boot;
 # Docker's own bridges (br- and twelve hex digits) are not among them.
 setup_docker_forward() {
@@ -311,7 +307,7 @@ setup() {
   setup_files
   setup_incus
   setup_networks
-  setup_runner_user
+  setup_drill_user
   setup_docker_forward
   echo "test-bed: $changes changes"
 }
@@ -339,44 +335,6 @@ ci() {
   setup_networks
   setfacl -m "u:${SUDO_USER:?run ci through sudo}:rw" /var/lib/incus/unix.socket
   echo "test-bed: $changes changes"
-}
-
-# Registers the drill runner: Fastploy/fastploy only, label drill, as the drill user. The owner runs this with a
-# registration token; jobs then run with Incus but without root. RUNNER_COUNT runners of label RUNNER_LABEL instead:
-# the first in $prefix/runner, the others in $prefix/runner-2 and on, each its own service.
-runner() {
-  [ -n "${RUNNER_TOKEN:-}" ] || fail 'set RUNNER_TOKEN to a runner registration token.'
-  [ -x "$prefix/node/bin/node" ] || fail 'run setup first.'
-  local count="${RUNNER_COUNT:-1}" label="${RUNNER_LABEL:-drill}" index directory name asset="" archive
-  for index in $(seq 1 "$count"); do
-    directory="$prefix/runner" name="$(hostname)-$label"
-    [ "$index" -gt 1 ] && directory="$prefix/runner-$index" name="$(hostname)-$label-$index"
-    if [ ! -f "$directory/.runner" ]; then
-      if [ -z "$asset" ]; then
-        # The latest runner release, checked against the digest GitHub publishes for it.
-        # shellcheck disable=SC2016 # the single-quoted text is JavaScript
-        asset="$(curl -fsSL --proto '=https' https://api.github.com/repos/actions/runner/releases/latest |
-          "$prefix/node/bin/node" -e '
-            const release = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-            const name = `actions-runner-linux-x64-${release.tag_name.slice(1)}.tar.gz`;
-            const asset = release.assets.find((entry) => entry.name === name);
-            console.log(asset.browser_download_url, asset.digest.replace("sha256:", ""));')"
-        archive="$(mktemp)"
-        curl -fsSL --proto '=https' -o "$archive" "${asset% *}"
-        printf '%s  %s\n' "${asset#* }" "$archive" | sha256sum --check --quiet
-      fi
-      install -d -o drill -g drill "$directory"
-      tar -xzf "$archive" -C "$directory"
-      chown -R drill:drill "$directory"
-      sudo -u drill "$directory/config.sh" --unattended --replace --url https://github.com/Fastploy/fastploy \
-        --token "$RUNNER_TOKEN" --name "$name" --labels "$label" --no-default-labels
-      (cd "$directory" && ./svc.sh install drill)
-      changed "runner $name"
-    fi
-    (cd "$directory" && ./svc.sh start)
-  done
-  [ -n "${archive:-}" ] && rm -f "$archive"
-  return 0
 }
 
 # Detaches every loop device but the storage pool's own, innermost first: a loop on a file inside another loop's
@@ -418,26 +376,7 @@ clean_incus() {
   changed 'removed Incus guests, volumes, images, networks, profile and pool'
 }
 
-clean_runner() {
-  local directory removed=false
-  for directory in "$prefix/runner" "$prefix"/runner-*; do
-    [ -d "$directory" ] || continue
-    if [ -f "$directory/.service" ]; then
-      (cd "$directory" && ./svc.sh stop && ./svc.sh uninstall) || true
-    fi
-    if [ -f "$directory/.runner" ] && [ -n "${RUNNER_REMOVE_TOKEN:-}" ]; then
-      sudo -u drill "$directory/config.sh" remove --token "$RUNNER_REMOVE_TOKEN" || true
-    elif [ -f "$directory/.runner" ]; then
-      echo "test-bed: the runner of $directory stays listed in GitHub; remove it there or pass RUNNER_REMOVE_TOKEN." >&2
-    fi
-    removed=true
-  done
-  [ "$removed" = true ] && changed 'removed the runners'
-  return 0
-}
-
 clean() {
-  clean_runner
   if systemctl list-unit-files fastploy-drill-docker.service >/dev/null 2>&1; then
     systemctl disable --now --quiet fastploy-drill-docker.service 2>/dev/null || true
     for bridge in br-pub br-nat-+ br-sym br-cgnat; do

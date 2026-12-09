@@ -3,7 +3,7 @@
 #
 #   tools/drills/dr-12-volume-growth.sh <runner>
 #
-# On <runner>, the test bed's drill runner (test-bed-1), it creates a guest with a 75 GiB root and makes the
+# On <runner>, a test bed machine (test-bed.sh setup), it creates a guest with a 75 GiB root and makes the
 # volume filesystem in loop mode on it (TestDR12Make), which leaves the reserve free. It then grows the guest's root
 # by 25 GiB, as a customer grows a disk, and runs TestDR12GrowUnderLoad: fio writes and verifies 3 GiB in the volume
 # filesystem and in a volume image on it while `fastploy-agent volumes grow` grows the loop file by 15 GiB, as the

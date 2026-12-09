@@ -9,8 +9,7 @@ jobs:
   title:
     # The squash commit takes the PR title, and tools/bump-release.mjs reads it, so it must be a
     # Conventional Commit. Editing the title reruns only this job, not the test suite.
-    # The light runners of tests.yml (CI_RUNNER_LIGHT, docs/release-workflow.md#runners).
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

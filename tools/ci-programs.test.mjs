@@ -25,8 +25,7 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const read = (file) => readFileSync(path.join(ROOT, file), "utf8");
 
 /**
- * Programs on every CI runner without an install step: Ubuntu's own, and those GitHub's and Blacksmith's Ubuntu 24.04
- * images ship, which a self-hosted runner must have too.
+ * Programs on every CI runner without an install step: Ubuntu's own, and those GitHub's Ubuntu 24.04 image ships.
  */
 const EVERY_RUNNER = new Map([
     ["sh", "Ubuntu's dash"],

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -81,7 +81,7 @@ describe("CI jobs", () => {
 
     // tools/no-engine-words.test.mjs refuses an engine name anywhere in the workflows and the Vitest config.
     it("run no rollout canary or recording check (ADR 0034)", () => {
-        for (const name of ["tests.yml", "nightly.yml", "drill-matrix.yml"]) {
+        for (const name of ["tests.yml", "nightly.yml"]) {
             expect(read(`.github/workflows/${name}`), name).not.toMatch(/ROLLOUT_CANARY|ROLLOUT_RECORDINGS/i);
         }
     });
@@ -99,7 +99,7 @@ describe("CI jobs", () => {
         expect(read(".github/workflows/nightly.yml")).not.toContain("gate.mjs");
     });
 
-    it("keep the release App's key off every runner of pull request CI, and merge from the release runner", () => {
+    it("keep the release App's key off every job of pull request CI, and merge without a checkout", () => {
         const holders = (jobs) =>
             Object.keys(jobs).filter((name) => JSON.stringify(jobs[name]).includes("RELEASE_APP_PRIVATE_KEY"));
         const { jobs } = workflow("tests.yml");
@@ -109,13 +109,12 @@ describe("CI jobs", () => {
             with: { "private-key": `\${{ secrets.RELEASE_APP_PRIVATE_KEY }}` },
         });
         expect(holders(planted)).toEqual(["ready"]);
-        // merge.yml runs as it is on main, after CI, on the release runner, whose job-started hook admits only
-        // main's release and merge workflows, and runs no pull request's code: no checkout.
+        // merge.yml runs as it is on main, after CI, and runs no pull request's code: no checkout.
         const merge = workflow("merge.yml");
         expect(merge.on).toEqual({
             workflow_run: { workflows: ["CI"], types: ["completed"] },
         });
-        expect(merge.jobs.merge["runs-on"]).toBe("release");
+        expect(merge.jobs.merge["runs-on"]).toBe("ubuntu-24.04");
         expect(merge.jobs.merge.steps.some((step) => step.uses?.startsWith("actions/checkout@"))).toBe(false);
         expect(merge.jobs.merge.permissions).toEqual({
             contents: "read",
@@ -124,25 +123,15 @@ describe("CI jobs", () => {
         });
     });
 
-    it("run on GitHub's runners unless a repository variable names others", () => {
-        const heavy = `\${{ fromJSON(vars.CI_RUNNER_HEAVY || '["ubuntu-24.04"]') }}`;
-        const light = `\${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}`;
-        const runners = Object.fromEntries(
-            Object.entries(workflow("tests.yml").jobs).map(([name, job]) => [name, job["runs-on"]]),
+    it("run every job on GitHub-hosted runners", () => {
+        const names = readdirSync(new URL("../.github/workflows", import.meta.url)).filter((name) =>
+            name.endsWith(".yml"),
         );
-        expect(runners).toEqual({
-            changes: light,
-            public: light,
-            go: light,
-            "go-integration": `\${{ fromJSON(vars.CI_RUNNER_PRIVILEGED || '["ubuntu-24.04"]') }}`,
-            check: heavy,
-            select: light,
-            integration: heavy,
-            e2e: heavy,
-            images: heavy,
-            ready: light,
-        });
-        expect(workflow("pr-title.yml").jobs.title["runs-on"]).toBe(light);
+        for (const name of names) {
+            for (const [job, { "runs-on": runner }] of Object.entries(workflow(name).jobs)) {
+                expect(runner, `${name} ${job}`).toBe("ubuntu-24.04");
+            }
+        }
     });
 });
 

@@ -1,4 +1,5 @@
-# The release images. The release workflow builds and pushes them on the release runner:
+# The release images. The release workflow's build job builds and pushes them, with a registry layer cache per target
+# that only it writes (.github/workflows/build-release.yml):
 #   VERSION=0.12.1 GIT_SHA=<commit> docker buildx bake --push release
 variable "VERSION" {}
 variable "GIT_SHA" {}

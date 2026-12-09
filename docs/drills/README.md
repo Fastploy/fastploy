@@ -50,6 +50,10 @@ Each flow names what it proves. Flows 01 to 08 walk the product as a customer an
 The invariants in [runtime-ux-invariants.md](../runtime-ux-invariants.md) name these. Tiers: T1 Go with real
 containerd in a privileged guest, T3 multi-Server drills, T4 the bare Servers.
 
+T1 runs in pull request CI (`go-integration`, on a GitHub-hosted VM that `tools/drills/test-bed.sh ci` makes a test
+bed). The T3 and T4 drills run by hand on the test bed, which `tools/drills/test-bed.sh setup` prepares: no workflow
+runs them and no CI runner lives on the test bed.
+
 | # | Drill | Tier | Passes when |
 | --- | --- | --- | --- |
 | DR-1 | install, repair, uninstall on a named device and loop files, with each role, and on a Server running Docker | T3, T4 | refusals shown; repair changes nothing; after a day of pulls, images are pruned before the threshold |

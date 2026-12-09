@@ -3,7 +3,7 @@
 #
 #   tools/drills/dr-1-preflight.sh <runner>
 #
-# On <runner>, the test bed's drill runner (test-bed-1), it creates one Incus guest per variant: roots of
+# On <runner>, a test bed machine (test-bed.sh setup), it creates one Incus guest per variant: roots of
 # 40 GB, 80 GB and 500 GB (thin), an XFS root, the Builds role on 80 GB, a named device, empty and then holding a
 # filesystem, and a Server running Docker. In each it runs `fastploy-agent preflight` and checks the outcome: the 40 GB
 # root refuses loop mode with the computed shortfall; 80 GB and 500 GB pass with the computed loop file; the Builds role
