@@ -142,6 +142,10 @@ func (s *Streams) container(response http.ResponseWriter, request *http.Request,
 		return
 	}
 	replica, ok := s.Reconciler.Replica(id)
+	if !ok && stream == "logs" {
+		s.retiredLogs(response, request, id)
+		return
+	}
 	if !ok {
 		http.Error(response, "This Server holds no such Replica.", http.StatusNotFound)
 		return
@@ -149,7 +153,7 @@ func (s *Streams) container(response http.ResponseWriter, request *http.Request,
 	switch stream {
 	case "logs":
 		if inEnvironment(response, request, replica) {
-			limited(s.logs, response, func() { s.serveLogs(response, request, id) })
+			limited(s.logs, response, func() { s.serveLogsUntil(response, request, id, nil, false) })
 		}
 	case "exec":
 		limited(s.execs, response, func() { s.serveExec(response, request, replica) })
@@ -160,6 +164,21 @@ func (s *Streams) container(response http.ResponseWriter, request *http.Request,
 	default:
 		http.NotFound(response, request)
 	}
+}
+
+// retiredLogs serves the log of a Replica that left the document while the Server keeps it: a follow ends once its
+// container is gone and the log was read to its end.
+func (s *Streams) retiredLogs(response http.ResponseWriter, request *http.Request, id string) {
+	environment, gone, ok := s.Reconciler.Retired(id)
+	if !ok {
+		http.Error(response, "This Server holds no such Replica.", http.StatusNotFound)
+		return
+	}
+	if request.URL.Query().Get("environment") != environment {
+		http.Error(response, "The Replica is not in the Environment the request names.", http.StatusForbidden)
+		return
+	}
+	limited(s.logs, response, func() { s.serveLogsUntil(response, request, id, gone, false) })
 }
 
 // task serves tasks/{id}/logs: a follow ends once the task ended and its log was read to the end.
@@ -183,7 +202,7 @@ func (s *Streams) task(response http.ResponseWriter, request *http.Request, rest
 		http.Error(response, "The task is not in the Environment the request names.", http.StatusForbidden)
 		return
 	}
-	limited(s.logs, response, func() { s.serveLogsUntil(response, request, id, done) })
+	limited(s.logs, response, func() { s.serveLogsUntil(response, request, id, done, true) })
 }
 
 // build serves builds/{id}/logs, as task does a task's: one log for the clone and the build, which run once.
@@ -207,7 +226,7 @@ func (s *Streams) build(response http.ResponseWriter, request *http.Request, res
 		http.Error(response, "The build is not in the Environment the request names.", http.StatusForbidden)
 		return
 	}
-	limited(s.logs, response, func() { s.serveLogsUntil(response, request, id, done) })
+	limited(s.logs, response, func() { s.serveLogsUntil(response, request, id, done, true) })
 }
 
 // inEnvironment answers whether the request names the Replica's Environment, and refuses it otherwise.
@@ -241,20 +260,18 @@ func limited(slots chan struct{}, response http.ResponseWriter, serve func()) {
 	}
 }
 
-func (s *Streams) serveLogs(response http.ResponseWriter, request *http.Request, id string) {
-	s.serveLogsUntil(response, request, id, nil)
-}
-
-// serveLogsUntil serves a container's logs; a follow ends once until is closed and the log was read to its end.
-func (s *Streams) serveLogsUntil(response http.ResponseWriter, request *http.Request, id string, until <-chan struct{}) {
+// serveLogsUntil serves a container's logs; a follow ends once until is closed and the log was read to its end. A task
+// or a build runs once: it has no previous run.
+func (s *Streams) serveLogsUntil(response http.ResponseWriter, request *http.Request, id string, until <-chan struct{},
+	once bool) {
 	query, err := logQuery(request)
 	if err != nil {
 		http.Error(response, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if until != nil {
-		// A task runs once: it has no previous run.
-		query.Previous, query.Until = false, until
+	query.Until = until
+	if once {
+		query.Previous = false
 	}
 	response.Header().Set("Content-Type", "application/x-ndjson")
 	response.Header().Set("Cache-Control", "no-store")

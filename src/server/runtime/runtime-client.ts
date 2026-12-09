@@ -60,6 +60,10 @@ export type RuntimeExec = {
     exited: Promise<AgentExecExit>;
 };
 
+/** As long as the trigger of `RemovedReplica` (prisma/schema.prisma) keeps a row. */
+const REMOVED_KEPT_MS = 10 * 60_000;
+const removedSince = () => new Date(Date.now() - REMOVED_KEPT_MS);
+
 /** A database's connection pooler is not one of them. */
 const LIVE: Prisma.ReplicaWhereInput = {
     role: "APP",
@@ -72,11 +76,16 @@ const LIVE: Prisma.ReplicaWhereInput = {
  * path of its own.
  */
 class RuntimeClient {
+    /** A Replica taken out in the last 10 minutes still names its Server, whose Agent keeps its log. */
     async target(replicaId: string, appId?: string): Promise<ReplicaTarget> {
-        const replica = await dataAccess.client.replica.findUnique({
-            where: { id: replicaId },
-            select: { id: true, appId: true, environmentId: true, serverId: true },
-        });
+        const replica =
+            (await dataAccess.client.replica.findUnique({
+                where: { id: replicaId },
+                select: { id: true, appId: true, environmentId: true, serverId: true },
+            })) ??
+            (await dataAccess.client.removedReplica.findFirst({
+                where: { id: replicaId, removedAt: { gt: removedSince() } },
+            }));
         if (!replica || (appId && replica.appId !== appId)) throw new ApiNotFoundException("Replica not found.");
         return {
             replicaId: replica.id,
@@ -101,6 +110,27 @@ class RuntimeClient {
             },
         });
         return replicas.map((replica) => ({ ...replica, replicaId: replica.id }));
+    }
+
+    /**
+     * The Replicas taken out in the last 10 minutes, then the live ones, oldest first: a follow of the App's logs
+     * prints how each run ended, and never sees a Replica again once it left the list.
+     */
+    async loggedReplicas(appId: string): Promise<ReplicaTarget[]> {
+        const [removed, live] = await Promise.all([
+            dataAccess.client.removedReplica.findMany({
+                where: { appId, removedAt: { gt: removedSince() } },
+                orderBy: [{ removedAt: "asc" }, { id: "asc" }],
+            }),
+            this.liveReplicas(appId),
+        ]);
+        const liveIds = new Set(live.map(({ id }) => id));
+        return [...removed.filter(({ id }) => !liveIds.has(id)), ...live].map(({ id, environmentId, serverId }) => ({
+            replicaId: id,
+            appId,
+            environmentId,
+            serverId,
+        }));
     }
 
     async *logs(target: LogTarget, query: LogQuery = {}): AsyncGenerator<AgentLogEntry> {

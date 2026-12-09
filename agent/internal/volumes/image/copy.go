@@ -15,7 +15,29 @@ const (
 	freezeLimit = 10 * time.Second
 	// thawTimerDelay is the transient systemd timer's, outside the Agent, for an Agent killed mid-freeze.
 	thawTimerDelay = "15s"
+	// fsfreezeBinary is util-linux's, which the thaw service's ExecStop names by its full path.
+	fsfreezeBinary = "/usr/sbin/fsfreeze"
 )
+
+// thawTimer is the systemd-run command line of the transient timer that stops the volume's thaw service
+// thawTimerDelay after the freeze, which thaws it, for an Agent killed mid-freeze.
+func thawTimer(volume string) []string {
+	return []string{"--quiet", "--collect", "--unit=" + thawUnit(volume), "--on-active=" + thawTimerDelay,
+		"--timer-property=AccuracySec=1s", "systemctl", "stop", thawServiceUnit(volume) + ".service"}
+}
+
+// thawService is the systemd-run command line of the transient service that thaws mountPoint as it stops. It is
+// active from its start and stops when the thaw timer fires, when the Agent stops it after its own thaw (the "-"
+// ignores fsfreeze's refusal of a filesystem that is not frozen), and first thing when the Server shuts down
+// (Conflicts= and Before=shutdown.target), before the volume is unmounted (RequiresMountsFor=): shutdown stops the
+// timer before it fires, and a process writing to a frozen filesystem hangs in D state and with it the shutdown.
+func thawService(volume, mountPoint string) []string {
+	return []string{"--quiet", "--collect", "--unit=" + thawServiceUnit(volume),
+		"--property=Type=oneshot", "--property=RemainAfterExit=yes", "--property=DefaultDependencies=no",
+		"--property=Conflicts=shutdown.target", "--property=Before=shutdown.target",
+		"--property=RequiresMountsFor=" + mountPoint,
+		`--property=ExecStop=-` + fsfreezeBinary + ` --unfreeze "` + mountPoint + `"`, "/bin/true"}
+}
 
 // whileFrozen runs while a volume is frozen, before its copy: nothing outside the tests, which stop the Agent there.
 var whileFrozen = func() {}
@@ -101,6 +123,26 @@ func (s *Store) copyImage(ctx context.Context, source imageSource, target, purpo
 	return timing, syncFile(target)
 }
 
+// armThaws starts the thaw service and its timer, and answers what stops both once the Agent thawed.
+func (s *Store) armThaws(ctx context.Context, volume, mountPoint string) (func(), error) {
+	units := []string{thawUnit(volume) + ".timer", thawServiceUnit(volume) + ".service"}
+	disarm := func(armed []string) {
+		for _, unit := range armed {
+			if _, err := run(context.WithoutCancel(ctx), "systemctl", "stop", unit); err != nil {
+				s.log.Warn("cannot stop a thaw unit", "unit", unit, "error", err)
+			}
+		}
+	}
+	if _, err := run(ctx, "systemd-run", thawService(volume, mountPoint)...); err != nil {
+		return nil, fmt.Errorf("arming the thaw: %w", err)
+	}
+	if _, err := run(ctx, "systemd-run", thawTimer(volume)...); err != nil {
+		disarm(units[1:])
+		return nil, fmt.Errorf("arming the thaw timer: %w", err)
+	}
+	return func() { disarm(units) }, nil
+}
+
 // freezeTiming is how long a copy of a mounted volume took. sync is the syncfs before the freeze, while writers carry
 // on. blocked is how long writers waited: from the start of FIFREEZE to the end of FITHAW. flush is the first part of
 // it, FIFREEZE writing out what the sync left before the filesystem is frozen.
@@ -108,20 +150,15 @@ type freezeTiming struct{ sync, blocked, flush time.Duration }
 
 // frozenReflink freezes the filesystem at mountPoint, reflinks source to target and thaws. A syncfs first writes the
 // dirty data out while writers carry on, which keeps the blocked window short. Two thaws guard the freeze besides the
-// normal one: a transient systemd timer outside the process (when configured) and an in-process watchdog at
-// freezeLimit, after which the copy is discarded.
+// normal one: transient systemd units outside the process (when configured), a timer and a thaw on shutdown, and an
+// in-process watchdog at freezeLimit, after which the copy is discarded.
 func (s *Store) frozenReflink(ctx context.Context, volume, mountPoint, source, target string) (freezeTiming, error) {
 	if s.config.ThawTimer {
-		unit := thawUnit(volume)
-		if _, err := run(ctx, "systemd-run", "--quiet", "--collect", "--unit="+unit, "--on-active="+thawTimerDelay,
-			"--timer-property=AccuracySec=1s", "fsfreeze", "--unfreeze", mountPoint); err != nil {
-			return freezeTiming{}, fmt.Errorf("arming the thaw timer: %w", err)
+		disarm, err := s.armThaws(ctx, volume, mountPoint)
+		if err != nil {
+			return freezeTiming{}, err
 		}
-		defer func() {
-			if _, err := run(context.WithoutCancel(ctx), "systemctl", "stop", unit+".timer"); err != nil {
-				s.log.Warn("cannot stop the thaw timer", "unit", unit, "error", err)
-			}
-		}()
+		defer disarm()
 	}
 	syncStart := time.Now()
 	if err := syncFilesystem(mountPoint); err != nil {

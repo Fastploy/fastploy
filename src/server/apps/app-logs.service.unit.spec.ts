@@ -35,18 +35,14 @@ describe("app-logs.service", () => {
         await expect(fs.access(PathUtils.appLogsFolder("app-1"))).resolves.toBeUndefined();
         await expect(fs.access(PathUtils.appLogsFolder("app-gone"))).rejects.toThrow();
     });
-    it("reads each live Replica's logs from its Server, one that cannot be reached as empty", async () => {
+    it("reads each listed Replica's logs from its Server, one that cannot be reached as empty", async () => {
         const replica = (id: string) => ({
-            id,
             replicaId: id,
             appId: "app-1",
             environmentId: "environment-1",
             serverId: "server-1",
-            phase: "RUNNING",
-            ready: true,
-            restarts: 0,
         });
-        vi.spyOn(runtimeClient, "liveReplicas").mockResolvedValue([replica("api-1"), replica("api-2")]);
+        vi.spyOn(runtimeClient, "loggedReplicas").mockResolvedValue([replica("api-1"), replica("api-2")]);
         const logText = vi
             .spyOn(runtimeClient, "logText")
             .mockResolvedValueOnce("2026-12-06T08:00:00Z ready line\n")

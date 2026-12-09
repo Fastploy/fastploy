@@ -4,11 +4,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { type WebSocket, WebSocketServer } from "ws";
 
-const db = vi.hoisted(() => ({ replica: vi.fn(), replicas: vi.fn(), session: vi.fn() }));
+const db = vi.hoisted(() => ({ replica: vi.fn(), replicas: vi.fn(), removed: vi.fn(), session: vi.fn() }));
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
             replica: { findUnique: db.replica, findMany: db.replicas },
+            removedReplica: { findFirst: db.removed },
             agentSession: { findFirst: db.session },
         },
     },
@@ -83,6 +84,9 @@ describe("runtime client", () => {
         await expect(runtimeClient.target("r-web1")).resolves.toEqual(target);
         await expect(runtimeClient.target("r-web1", "app-2")).rejects.toBeInstanceOf(ApiNotFoundException);
         db.replica.mockResolvedValue(null);
+        db.removed.mockResolvedValue({ id: "r-web1", appId: "app-1", environmentId: "env-1", serverId: "server-1" });
+        await expect(runtimeClient.target("r-web1")).resolves.toEqual(target);
+        db.removed.mockResolvedValue(null);
         await expect(runtimeClient.target("r-none")).rejects.toBeInstanceOf(ApiNotFoundException);
     });
 
