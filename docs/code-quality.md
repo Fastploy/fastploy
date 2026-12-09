@@ -13,6 +13,18 @@ Every change that reaches `main` must pass the pull request checks, and `main` m
 - **Only view models cross to the client.** API responses and streams carry the fields the client uses, filtered to what the viewer may read. Narrow the query with `select` or `omit`, or map to a view model, before the value leaves the server; never pass a raw Prisma row or an `include: { relation: true }`. Secrets, tokens, credential hashes, Deploy hook IDs, and ciphertext of any kind stay on the server. `src/__tests__/integration/server/client-data-exposure.integration.spec.ts` seeds every such column and fails when a client-facing read returns one; add new client-facing reads to it.
 - **Behaviour changes are deliberate.** Refactors keep UI copy, API contracts, and error messages unchanged unless the change is the point of the work.
 
+## Comments
+
+The codebase has one comment style, in TypeScript, Go, shell and workflow files alike. Match it in every line you write or touch.
+
+- **Say why, never what.** A comment states what the code cannot: the constraint, the failure it prevents, the outside behaviour it relies on, the evidence behind a number. A comment that repeats the name, the signature or the next line is deleted. Most functions need none.
+- **Where it goes.** TypeScript: a `/** */` comment above the declaration it explains, on one line when one line says it. `//` appears only at the top of a module or, rarely, above a statement whose reason is not the function's. No `@param` or `@returns`: the types and names say that. Go: godoc sentences that start with the name (`// removeLeft removes what a task whose process is gone left`). Shell and workflow YAML: `#` above the step or command.
+- **Plain sentences in the product's words.** Full sentences in the present tense, with the terms and capitals of [CONTEXT.md](../CONTEXT.md) (App, Server, Compute, Backup, Test restore). When the declaration supplies the subject, a short form is fine: `/** So each is told once. */` above a set.
+- **Only the code as it is.** No history, plans or process: no "now", "new", "old", "legacy", "no longer" or "after the migration", and no comparison with how something used to work or with another engine (`tools/no-engine-words.mjs` refuses the engine words). No plan or slice tags, review finding codes, or pull request or issue numbers. No `TODO` or `FIXME`: unfinished work is an issue. All of that belongs in the pull request.
+- **Point, don't retell.** When the reason lives in a doc, another file or a drill, name it: `docs/release-workflow.md#runners`, ``volume-relocation.service.ts `reconcileOwnership` ``, `drill 11: initdb's sync alone took 24 s`. A pointer to a doc is removed together with the doc.
+- **Nothing about a real deployment.** The repository is public: no hostnames, addresses, people's names, account IDs or other details of a real install. `node tools/open-source-check.mjs` scans for them.
+- **Tests follow the same rules.** The test's name carries its intent, so a test rarely needs a comment.
+
 ## Tests
 
 - New or changed logic ships with tests that assert behaviour: returned values, rendered text, calls with their arguments, error paths, and edge cases. Tests that only execute code, snapshot padding, and skipped tests do not count.
