@@ -268,8 +268,12 @@ describe("pruneImages", () => {
     });
 
     it("changes nothing and collects nothing while a build runs, or without a registry", async () => {
+        const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
         mocks.building.mockResolvedValueOnce(true);
         await expect(registryService.pruneImages("compute-1")).resolves.toBeUndefined();
+        expect(log).toHaveBeenCalledExactlyOnceWith(
+            "[Registry] Skipped the cleanup of compute-1's registry while a build runs.",
+        );
         mocks.server.mockResolvedValueOnce(undefined);
         await expect(registryService.pruneImages("compute-1")).resolves.toBeUndefined();
 
