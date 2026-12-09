@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     findApps: vi.fn(),
     findDeployments: vi.fn(),
     findReplicas: vi.fn(),
+    findTasks: vi.fn(),
     findCompute: vi.fn(),
     findComputes: vi.fn(),
 }));
@@ -44,6 +45,7 @@ vi.mock("../adapters/db.client", () => ({
             app: { findMany: mocks.findApps },
             appDeployment: { findMany: mocks.findDeployments },
             replica: { findMany: mocks.findReplicas },
+            task: { findMany: mocks.findTasks },
             compute: { findUniqueOrThrow: mocks.findCompute, findMany: mocks.findComputes },
         },
     },
@@ -66,6 +68,7 @@ beforeEach(() => {
     mocks.building.mockResolvedValue(false);
     mocks.requestCollection.mockResolvedValue(true);
     mocks.findReplicas.mockResolvedValue([]);
+    mocks.findTasks.mockResolvedValue([]);
     mocks.deleteImages.mockResolvedValue(0);
     mocks.deleteRepository.mockResolvedValue(0);
     // Turns run at once: the advisory lock is PostgreSQL's.
@@ -247,6 +250,32 @@ describe("pruneImages", () => {
         });
         expect(mocks.deleteImages).toHaveBeenCalledExactlyOnceWith("app-web", ["build-3"], ["build-2", "build-1"]);
         expect(mocks.deleteRepository).not.toHaveBeenCalled();
+    });
+
+    it("keeps the image a command or Cron job run still runs, which it names by digest", async () => {
+        const digest = `sha256:${"b".repeat(64)}`;
+        mocks.getAllImages.mockResolvedValue(["app-web"]);
+        mocks.findApps.mockResolvedValue([{ id: "app-web" }]);
+        mocks.findDeployments
+            .mockResolvedValueOnce([{ appId: "app-web", buildJobName: "build-3", status: "APPLIED" }])
+            .mockResolvedValueOnce([{ appId: "app-web", buildJobName: "build-1" }]);
+        mocks.findTasks.mockResolvedValue([
+            { appId: "app-web", payload: { spec: { image: `registry.fastploy.internal/app-web@${digest}` } } },
+            { appId: "app-web", payload: { spec: { image: "docker.io/library/busybox:1" } } },
+        ]);
+        mocks.listTagsForImage.mockResolvedValue(["build-3", "build-2", "build-1"]);
+
+        await registryService.pruneImages("compute-1");
+
+        expect(mocks.findTasks).toHaveBeenCalledWith({
+            where: { server: { computeId: "compute-1" }, state: { in: ["PENDING", "RUNNING"] }, appId: { not: null } },
+            select: { appId: true, payload: true },
+        });
+        expect(mocks.findDeployments).toHaveBeenLastCalledWith({
+            where: { appId: { in: ["app-web"] }, buildDigest: { in: [digest] }, buildJobName: { not: null } },
+            select: { appId: true, buildJobName: true },
+        });
+        expect(mocks.deleteImages).toHaveBeenCalledExactlyOnceWith("app-web", ["build-2"], ["build-3", "build-1"]);
     });
 
     it("keeps the cache of each kept deployment's build fingerprint", async () => {
