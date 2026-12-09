@@ -65,7 +65,6 @@ const DEPLOYMENT_RECOVERY_CONCURRENCY = 4;
 const hashDeployHookId = (deployHookId: string) => crypto.createHash("sha256").update(deployHookId).digest("hex");
 
 class AppService {
-    /** @param revision An earlier build of the same commit is reused when its image still exists. */
     /** A commit that was built before reuses its image, so this takes seconds. */
     async redeployPrevious(appId: string, previousDeploymentId: string, origin: DeploymentOrigin): Promise<string> {
         const deploymentId = crypto.randomUUID();
