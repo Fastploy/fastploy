@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     updates: { getView: vi.fn(), saveSettings: vi.fn(), start: vi.fn() },
     audit: vi.fn(),
     volumes: vi.fn(),
+    namedServer: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
@@ -38,6 +39,7 @@ vi.mock("@/server/adapters/db.client", () => ({
             activityEvent: { create: vi.fn() },
             appVolume: { aggregate: mocks.volumes },
             computeCredential: { findFirst: mocks.registryCredential },
+            computeNode: { findFirst: mocks.namedServer },
         },
     },
 }));
@@ -375,6 +377,27 @@ describe("Compute settings", () => {
         expect(mocks.setting.delete).toHaveBeenCalledWith("compute-1", expect.any(String));
         const tooSmall = { memoryLimit: 512, memoryReservation: 1024, cpuLimit: 4000, cpuReservation: 1000 };
         expect((await call("POST", "/computes/compute-1/build-settings", tooSmall)).status).toBe(422);
+    });
+
+    it("saves a Build Server only by the name of one of the Compute's Servers", async () => {
+        const settings = { memoryLimit: 6144, memoryReservation: 1024, cpuLimit: 4000, cpuReservation: 1000 };
+        mocks.namedServer.mockResolvedValue(null);
+        const unknown = await call("POST", "/computes/compute-1/build-settings", {
+            ...settings,
+            buildServer: "srv-id",
+        });
+        expect(unknown.status).toBe(400);
+        expect(JSON.stringify(unknown.body)).toContain("No Server of this Compute is named srv-id.");
+        expect(mocks.setting.save).not.toHaveBeenCalledWith("compute-1", "buildServer", "srv-id");
+        expect(mocks.namedServer).toHaveBeenCalledWith({
+            where: { computeId: "compute-1", name: "srv-id" },
+            select: { id: true },
+        });
+
+        mocks.namedServer.mockResolvedValue({ id: "server-1" });
+        const named = await call("POST", "/computes/compute-1/build-settings", { ...settings, buildServer: "build-1" });
+        expect(named.status).toBe(200);
+        expect(mocks.setting.save).toHaveBeenCalledWith("compute-1", "buildServer", "build-1");
     });
 
     it("reads where images are kept, without Fastploy's own bucket, and the Server that serves them", async () => {

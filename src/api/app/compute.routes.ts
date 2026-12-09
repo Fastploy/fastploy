@@ -122,7 +122,22 @@ async function buildSettings(computeId: string) {
     return { memoryLimit, memoryReservation, cpuLimit, cpuReservation, buildServer };
 }
 
+/**
+ * A Build Server is named by one of the Compute's Servers: builds look it up by name, and a name no Server has would
+ * refuse every deploy of the Compute until the setting changed.
+ */
+async function assertBuildServer(computeId: string, buildServer: string | null | undefined) {
+    if (!buildServer || buildServer === Constants.BUILD_SERVER_AUTOMATIC_VALUE) return;
+    const server = await dataAccess.client.computeNode.findFirst({
+        where: { computeId, name: buildServer },
+        select: { id: true },
+    });
+    if (!server)
+        throw new ServiceException(`No Server of this Compute is named ${buildServer}. Choose one of its Servers.`);
+}
+
 async function saveBuildSettings(computeId: string, settings: BuildSettingsModel) {
+    await assertBuildServer(computeId, settings.buildServer);
     const saveOrDelete = async (key: string, value: string | number | null | undefined) => {
         if (value !== null && value !== undefined && value !== "") {
             await computeSettingService.save(computeId, key, String(value));
