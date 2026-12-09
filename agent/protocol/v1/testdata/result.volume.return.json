@@ -1,0 +1,12 @@
+{
+    "workId": "0a1b2c3d-0058-4000-8000-000000000058",
+    "attempt": 1,
+    "state": "SUCCEEDED",
+    "output": null,
+    "error": null,
+    "data": {
+        "found": true,
+        "sizeBytes": 10737418240,
+        "sha256": "9f2c4b1e0d8a7c6b5a49382716f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3"
+    }
+}

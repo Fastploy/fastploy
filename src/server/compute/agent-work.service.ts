@@ -1,0 +1,669 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import type * as z from "zod";
+import {
+    AGENT_WORK_KINDS,
+    type AgentWorkItem,
+    type AgentWorkKind,
+    agentWorkZodModel,
+    requiredCapabilities,
+} from "@/shared/agent-protocol/v1";
+import { agentResultZodModel } from "@/shared/agent-protocol/v1/work";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import dataAccess from "../adapters/db.client";
+import alertService from "../alerts/alert.service";
+import {
+    AGENT_WORK_SOURCES,
+    baseOf,
+    sourceOf,
+    type WorkCandidate,
+    type WorkOutcome,
+    type WorkServer,
+} from "./agent-work-sources";
+import { gatewayKey } from "./gateway-key.utils";
+import { privateGatewayUrl } from "./gateway-url.utils";
+
+type AgentResult = z.infer<typeof agentResultZodModel>;
+
+const DELIVERY_TIMEOUT_MS = 5_000;
+/** Finished items are kept this long, so a late second delivery's result is still recognised. */
+const KEEP_FINISHED_MS = 30 * 24 * 3_600_000;
+/** Longer than any tell takes, so a slow tell is not told twice; and only the claim's holder finishes it. */
+const APPLY_STALE_MS = 10 * 60_000;
+/** After this many failed tells of an item's states, Fastploy gives up: the item fails and its Server is alerted. */
+const MAX_APPLY_ATTEMPTS = 10;
+/** An item the Agent started is given up on this long after its deadline, which is when it had to start. */
+const RUNNING_GRACE_MS = 24 * 3_600_000;
+const ALERT_WINDOW_MS = 24 * 3_600_000;
+/** Two of the Agent's 5-minute pulls. */
+const EXPIRY_GRACE_MS = 10 * 60_000;
+const MAX_PENDING = 1000;
+const FINAL_STATES = ["SUCCEEDED", "FAILED", "ROLLED_BACK"];
+/**
+ * A reverted trial puts a pair's earlier document back, a rollout an App's earlier endpoints: each return is a new
+ * item, `<source>#<n>`.
+ */
+const RECURRING: readonly string[] = [
+    "security.desired",
+    "mesh.config",
+    "proxy.config",
+    "net.config",
+    "workloads.desired",
+    "storage.credentials",
+    "security.operation",
+    "reboot",
+    "volume.create",
+    "volume.resize",
+];
+/**
+ * A bundle the Server could not install, or reported lost, is sent again after two of the worker's 5-minute passes
+ * rather than on every sync.
+ */
+const RETRIED_AFTER_MS: Readonly<Record<string, number>> = {
+    "bundle.apply": 10 * 60_000,
+    // A Volume deleted while a Replica still mounts it goes once that Replica stops.
+    "volume.delete": 10 * 60_000,
+    "volume.quarantine": 10 * 60_000,
+    // A copy a Replica still mounts goes to returned/ once that Replica stopped.
+    "volume.return": 10 * 60_000,
+    // A snapshot a task still binds goes once that task ended.
+    "volume.snapshotDelete": 10 * 60_000,
+};
+/** Cleanup keeps its item while the item runs, so it is never retired early. */
+const NEVER_RETIRED: readonly string[] = ["cleanup"];
+
+const serverSelect = {
+    id: true,
+    computeId: true,
+    name: true,
+    generation: true,
+    revokedAt: true,
+    fencedAt: true,
+    capabilities: true,
+    securityAppliedRevision: true,
+    meshAppliedRevision: true,
+    proxyAppliedRevision: true,
+    storageAppliedRevision: true,
+    workloadsAppliedRevision: true,
+    netAppliedRevision: true,
+    sealingPublicKey: true,
+    roles: true,
+    entranceAddress: true,
+    entranceLeftAt: true,
+    securityCheckRequestedAt: true,
+    securityReport: { select: { receivedAt: true } },
+    bundleVersion: true,
+    bundleSha256: true,
+} satisfies Prisma.ComputeNodeSelect;
+
+const workSelect = {
+    id: true,
+    kind: true,
+    source: true,
+    revision: true,
+    payload: true,
+    deadline: true,
+    state: true,
+    attempt: true,
+    output: true,
+    error: true,
+    data: true,
+    refused: true,
+    applyingSince: true,
+    applyingClaim: true,
+    applyAttempts: true,
+    finishedAt: true,
+} satisfies Prisma.AgentWorkSelect;
+
+type WorkRow = Prisma.AgentWorkGetPayload<{ select: typeof workSelect }>;
+
+type Change = {
+    state: WorkOutcome["state"] | null;
+    output: string | null;
+    error: string | null;
+    data: unknown;
+    refused?: true;
+};
+
+function outcomeOf(row: WorkRow): WorkOutcome {
+    return {
+        state: row.state as WorkOutcome["state"],
+        output: row.output,
+        error: row.error,
+        data: row.data ?? null,
+        ...(row.refused ? { refused: true as const } : {}),
+    };
+}
+
+/** One an instance has been telling it for ten minutes, or a final state that neither finished it nor is being told. */
+function unapplied(row: WorkRow, now: Date) {
+    if (row.finishedAt) return false;
+    if (row.applyingSince) return row.applyingSince.getTime() < now.getTime() - APPLY_STALE_MS;
+    return isFinalState(row.state);
+}
+
+function occurrenceOf(source: string) {
+    const match = /#(\d+)$/.exec(source);
+    return match ? Number(match[1]) : 0;
+}
+
+/**
+ * Not the same state of the same attempt again, not an older attempt, nothing after a final state, and not RUNNING
+ * again once the attempt reported more.
+ */
+function changes(row: Pick<WorkRow, "state" | "attempt">, result: Pick<AgentResult, "state" | "attempt">) {
+    if (isFinalState(row.state) || result.attempt < row.attempt) return false;
+    if (result.attempt > row.attempt) return true;
+    return result.state !== row.state && !(result.state === "RUNNING" && row.state !== "PENDING");
+}
+
+const isFinalState = (state: string) => FINAL_STATES.includes(state);
+
+/**
+ * A retry the Agent would only refuse again is not made: the first refusal already says why, and the retry follows the
+ * Agent's update.
+ */
+function makesAnother(kind: string, existing: { finishedAt: Date | null }[], now: Date, refused: boolean) {
+    if (existing.length === 0) return true;
+    if (existing.some(({ finishedAt }) => !finishedAt)) return false;
+    if (RECURRING.includes(kind)) return true;
+    const wait = RETRIED_AFTER_MS[kind];
+    const latest = Math.max(...existing.map(({ finishedAt }) => finishedAt?.getTime() ?? 0));
+    return wait !== undefined && !refused && latest <= now.getTime() - wait;
+}
+
+function refusalOf(item: AgentWorkItem, capabilities: string[]) {
+    const missing = requiredCapabilities(item).filter((capability) => !capabilities.includes(capability));
+    if (missing.length === 0) return null;
+    const names = missing.map((capability) => `"${capability}"`).join(" and ");
+    return `This Server's Agent cannot do this: it lacks the ${names} ${missing.length === 1 ? "capability" : "capabilities"}. Update the Agent on this Server, then try again.`;
+}
+
+function asItem(row: Pick<WorkRow, "id" | "kind" | "revision" | "payload" | "deadline">): AgentWorkItem {
+    return agentWorkZodModel.parse({
+        id: row.id,
+        kind: row.kind,
+        revision: row.revision,
+        payload: row.payload,
+        deadline: row.deadline.toISOString(),
+    });
+}
+
+class AgentWorkService {
+    async pending(serverId: string): Promise<AgentWorkItem[]> {
+        await this.sync(serverId);
+        const rows = await this.unsent(serverId);
+        if (rows.length > 0) {
+            await dataAccess.client.agentWork.updateMany({
+                where: { id: { in: rows.map(({ id }) => id) } },
+                data: { sentAt: new Date() },
+            });
+        }
+        return rows.map(asItem);
+    }
+
+    /**
+     * A Server without an open session gets its work when it opens one. An item the Agent refuses, or whose answer
+     * cannot be read, is logged and does not hold back the others.
+     */
+    async deliver(serverId: string) {
+        await this.sync(serverId);
+        const session = await dataAccess.client.agentSession.findFirst({
+            where: { serverId, closedAt: null },
+            select: { gatewayUrl: true },
+        });
+        const base = session && privateGatewayUrl(session.gatewayUrl);
+        const key = gatewayKey();
+        if (!base || !key) return;
+        for (const row of await this.unsent(serverId)) {
+            const answer = await sendThroughGateway(base, key, serverId, asItem(row));
+            if (answer.kind === "unreachable") return;
+            if (answer.kind === "refused") {
+                console.warn(`[Agent work] Server ${serverId}'s Agent did not take item ${row.id}: ${answer.reason}`);
+                continue;
+            }
+            try {
+                await dataAccess.client.agentWork.update({ where: { id: row.id }, data: { sentAt: new Date() } });
+                const outcome = await this.record(serverId, answer.result);
+                if (outcome !== "recorded") {
+                    console.warn(`[Agent work] The Agent's answer for item ${row.id} was ${outcome}.`);
+                }
+            } catch (error) {
+                console.error(`[Agent work] The Agent's answer for item ${row.id} was not recorded.`, error);
+            }
+        }
+    }
+
+    /**
+     * The item is claimed before its source hears a state, so two instances recording the same result apply it once.
+     */
+    async record(serverId: string, result: AgentResult): Promise<"recorded" | "unknown" | "invalid"> {
+        const row = await dataAccess.client.agentWork.findFirst({
+            where: { id: result.workId, serverId },
+            select: workSelect,
+        });
+        if (!row) return "unknown";
+        const kindResult: z.ZodType | undefined = (
+            AGENT_WORK_KINDS[row.kind as AgentWorkKind] as { result?: z.ZodType }
+        )?.result;
+        if (result.data !== null && !kindResult?.safeParse(result.data).success) {
+            await this.recordUnreadable(serverId, result.workId, result.state);
+            return "invalid";
+        }
+        if (result.state === "RUNNING" && result.data !== null && (await this.tellRunning(serverId, row, result)))
+            return "recorded";
+        if (!changes(row, result)) {
+            const same = row.state === result.state && row.attempt === result.attempt;
+            if (same && unapplied(row, new Date())) await this.reapply(serverId, row, new Date());
+            return "recorded";
+        }
+        await this.apply(serverId, row, result.attempt, {
+            state: result.state === "RUNNING" ? null : result.state,
+            output: result.output,
+            error: result.error,
+            data: result.data,
+        });
+        return "recorded";
+    }
+
+    /** The Agent drops such a result. */
+    async recordUnreadable(serverId: string, workId: string, state: string | undefined) {
+        if (state === "RUNNING") return;
+        const row = await dataAccess.client.agentWork.findFirst({
+            where: { id: workId, serverId },
+            select: workSelect,
+        });
+        if (!row || row.finishedAt || isFinalState(row.state)) return;
+        await this.apply(serverId, row, row.attempt, {
+            state: "FAILED",
+            output: null,
+            error: "Fastploy could not read the Agent's result.",
+            data: null,
+        });
+    }
+
+    /** Runs every 5 minutes, so an item whose wake-up was lost, or whose answer did not arrive, goes out again. */
+    async reconcile(now = new Date()) {
+        const stale = new Date(now.getTime() - APPLY_STALE_MS);
+        const unappliedRows = await dataAccess.client.agentWork.findMany({
+            where: {
+                finishedAt: null,
+                OR: [{ applyingSince: { lt: stale } }, { applyingSince: null, state: { in: FINAL_STATES } }],
+            },
+            select: { ...workSelect, serverId: true },
+            take: 1000,
+        });
+        for (const row of unappliedRows) {
+            await this.reapply(row.serverId, row, now).catch((error) =>
+                console.error(`[Agent work] Item ${row.id} was not applied to its source.`, error),
+            );
+        }
+        await this.expire(now, "PENDING", EXPIRY_GRACE_MS, "The Server's Agent did not take this before its deadline.");
+        await this.expire(
+            now,
+            "RUNNING",
+            RUNNING_GRACE_MS,
+            "The Server's Agent did not finish this within a day of its deadline.",
+        );
+        const servers = await dataAccess.client.computeNode.findMany({
+            where: { generation: 2, revokedAt: null, fencedAt: null, agentSessions: { some: { closedAt: null } } },
+            select: { id: true },
+        });
+        await mapConcurrent(servers, 4, ({ id }) =>
+            this.deliver(id).catch((error) => console.error(`[Agent work] Server ${id} was not sent its work.`, error)),
+        );
+        await this.raiseAlerts(now);
+        await dataAccess.client.agentWork.deleteMany({
+            where: { finishedAt: { lt: new Date(now.getTime() - KEEP_FINISHED_MS) } },
+        });
+    }
+
+    private async expire(now: Date, state: "PENDING" | "RUNNING", grace: number, error: string) {
+        const expired = await dataAccess.client.agentWork.findMany({
+            where: { finishedAt: null, state, applyingSince: null, deadline: { lt: new Date(now.getTime() - grace) } },
+            select: { ...workSelect, serverId: true },
+            take: 1000,
+        });
+        for (const row of expired) {
+            await this.apply(row.serverId, row, row.attempt, {
+                state: "FAILED",
+                output: null,
+                error,
+                data: null,
+            }).catch((failed) => console.error(`[Agent work] Item ${row.id} could not be expired.`, failed));
+        }
+    }
+
+    private async raiseAlerts(now: Date) {
+        const givenUp = await dataAccess.client.agentWork.findMany({
+            where: { givenUpAt: { gte: new Date(now.getTime() - ALERT_WINDOW_MS) } },
+            orderBy: { givenUpAt: "desc" },
+            select: {
+                kind: true,
+                error: true,
+                server: {
+                    select: {
+                        id: true,
+                        name: true,
+                        computeId: true,
+                        compute: { select: { name: true, organizationId: true } },
+                    },
+                },
+            },
+        });
+        const byServer = Map.groupBy(givenUp, ({ server }) => server.id);
+        await alertService.reconcile(
+            "SERVER_WORK_FAILED",
+            Array.from(byServer.values(), ([latest, ...older]) => ({
+                organizationId: latest.server.compute.organizationId,
+                kind: "SERVER_WORK_FAILED" as const,
+                subjectId: latest.server.id,
+                subjectName: `${latest.server.name} (${latest.server.compute.name})`,
+                path: `/compute/${latest.server.computeId}`,
+                detail: `Fastploy could not record what the Server did for ${older.length + 1} work item${older.length > 0 ? "s" : ""} in the last day, most recently ${latest.kind}.\n${latest.error ?? ""}`,
+                computeId: latest.server.computeId,
+            })),
+        );
+    }
+
+    private unsent(serverId: string) {
+        return dataAccess.client.agentWork.findMany({
+            where: { serverId, finishedAt: null, state: { notIn: FINAL_STATES } },
+            select: workSelect,
+            orderBy: { createdAt: "asc" },
+            take: MAX_PENDING,
+        });
+    }
+
+    /** A newer lockdown revision retires an older one; a request that expired or was answered otherwise ends. */
+    private async sync(serverId: string, now = new Date()) {
+        const server = await dataAccess.client.computeNode.findUnique({
+            where: { id: serverId },
+            select: serverSelect,
+        });
+        if (server?.generation !== 2 || server.revokedAt || server.fencedAt) return;
+        // Until its first session's hello, a Server's capabilities are not known: its work waits at its sources.
+        const heard = await dataAccess.client.agentSession.findFirst({ where: { serverId }, select: { id: true } });
+        if (!heard) return;
+        const unfinished = await dataAccess.client.agentWork.findMany({
+            where: { serverId, finishedAt: null },
+            select: workSelect,
+        });
+        await this.refuseUnsupported(server, unfinished);
+        const capable = (kind: AgentWorkKind) => {
+            const capability: string | null = AGENT_WORK_KINDS[kind].capability;
+            return !capability || server.capabilities.includes(capability);
+        };
+        for (const source of AGENT_WORK_SOURCES) {
+            try {
+                const candidates = await source.pending(server, { now, unfinished, capable });
+                for (const candidate of candidates) await this.make(server, candidate, now);
+                const wanted = new Set(candidates.map((candidate) => `${candidate.kind} ${candidate.source}`));
+                const retired = unfinished.filter(
+                    ({ kind, source: key }) =>
+                        source.kinds.includes(kind as AgentWorkKind) &&
+                        !NEVER_RETIRED.includes(kind) &&
+                        !wanted.has(`${kind} ${baseOf(key)}`),
+                );
+                if (retired.length > 0) {
+                    // An item whose state is being told to its source stays until it was told.
+                    await dataAccess.client.agentWork.updateMany({
+                        where: {
+                            id: { in: retired.map(({ id }) => id) },
+                            finishedAt: null,
+                            applyingSince: null,
+                            state: { notIn: FINAL_STATES },
+                        },
+                        data: { finishedAt: now },
+                    });
+                }
+            } catch (error) {
+                console.error(
+                    `[Agent work] Work for Server ${server.name} was not made from ${source.kinds.join(", ")}.`,
+                    error,
+                );
+            }
+        }
+    }
+
+    private async refuseUnsupported(server: WorkServer, unfinished: WorkRow[]) {
+        for (const row of unfinished) {
+            if (row.state !== "PENDING" || row.applyingSince) continue;
+            const refusal = refusalOf(asItem(row), server.capabilities);
+            if (!refusal) continue;
+            await this.apply(server.id, row, row.attempt, {
+                state: "FAILED",
+                output: null,
+                error: refusal,
+                data: null,
+                refused: true,
+            }).catch((error) => console.error(`[Agent work] Item ${row.id} was not refused.`, error));
+        }
+    }
+
+    private async make(server: WorkServer, candidate: WorkCandidate, now: Date) {
+        const existing = await dataAccess.client.agentWork.findMany({
+            where: {
+                serverId: server.id,
+                kind: candidate.kind,
+                OR: [{ source: candidate.source }, { source: { startsWith: `${candidate.source}#` } }],
+            },
+            select: { source: true, finishedAt: true },
+        });
+        const item = agentWorkZodModel.parse({
+            id: "00000000-0000-4000-8000-000000000000",
+            kind: candidate.kind,
+            revision: candidate.revision,
+            payload: candidate.payload,
+            deadline: candidate.deadline.toISOString(),
+        });
+        const refusal = refusalOf(item, server.capabilities);
+        if (!makesAnother(candidate.kind, existing, now, refusal !== null)) return;
+        // The next occurrence after the latest: older ones are deleted a month after they finished.
+        const latest = Math.max(-1, ...existing.map(({ source }) => occurrenceOf(source)));
+        const source = latest < 0 ? candidate.source : `${candidate.source}#${latest + 1}`;
+        const claim = refusal ? randomUUID() : null;
+        let made: WorkRow;
+        try {
+            made = await dataAccess.client.agentWork.create({
+                data: {
+                    serverId: server.id,
+                    kind: candidate.kind,
+                    source,
+                    revision: candidate.revision,
+                    payload: candidate.payload as Prisma.InputJsonValue,
+                    deadline: candidate.deadline,
+                    // A refusal is told to its source like any other final state, and again later if it was not.
+                    ...(refusal
+                        ? { state: "FAILED", error: refusal, refused: true, ...claimed(claim, now), applyAttempts: 1 }
+                        : {}),
+                },
+                select: workSelect,
+            });
+        } catch (error) {
+            // Another instance made it first.
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return;
+            throw error;
+        }
+        if (claim) await this.tellClaimed(server.id, made, outcomeOf(made), claim, 1);
+    }
+
+    /**
+     * A source that fails gives the claim back, so the Agent's next try applies it again; a claim that cannot be given
+     * back is told again ten minutes later. Only the holder of the claim finishes or gives it back.
+     */
+    private async apply(serverId: string, row: WorkRow, attempt: number, change: Change) {
+        const state = change.state ?? "RUNNING";
+        const claim = change.state ? randomUUID() : null;
+        const { count } = await dataAccess.client.agentWork.updateMany({
+            where: { id: row.id, state: row.state, attempt: row.attempt, finishedAt: null },
+            data: {
+                state,
+                attempt,
+                output: change.output,
+                error: change.error,
+                data: change.data === null ? Prisma.DbNull : (change.data as Prisma.InputJsonValue),
+                refused: change.refused ?? false,
+                ...claimed(claim, new Date()),
+                ...(claim ? { applyAttempts: { increment: 1 } } : {}),
+            },
+        });
+        if (count === 0 || !claim || !change.state) return;
+        await this.tellClaimed(serverId, row, { ...change, state: change.state }, claim, row.applyAttempts + 1, () =>
+            this.giveBack(row, state, attempt, claim),
+        );
+    }
+
+    private async tellClaimed(
+        serverId: string,
+        row: WorkRow,
+        outcome: WorkOutcome,
+        claim: string,
+        tries: number,
+        giveBack: () => Promise<void> = async () => undefined,
+    ) {
+        try {
+            await this.tell(serverId, row, outcome);
+        } catch (error) {
+            const settle = tries >= MAX_APPLY_ATTEMPTS ? this.giveUp(row.id, claim, error) : giveBack();
+            await settle.catch((failed: unknown) =>
+                console.error(`[Agent work] Item ${row.id} keeps a state its source was not told of.`, failed),
+            );
+            throw error;
+        }
+        await this.finish(row.id, outcome.state, claim);
+    }
+
+    /** Only while the claim is still ours. */
+    private async giveBack(row: WorkRow, state: string, attempt: number, claim: string) {
+        await dataAccess.client.agentWork.updateMany({
+            where: { id: row.id, state, attempt, applyingClaim: claim, finishedAt: null },
+            data: {
+                state: row.state,
+                attempt: row.attempt,
+                output: row.output,
+                error: row.error,
+                data: row.data === null ? Prisma.DbNull : (row.data as Prisma.InputJsonValue),
+                refused: row.refused,
+                applyingSince: row.applyingSince,
+                applyingClaim: row.applyingClaim,
+            },
+        });
+    }
+
+    private async giveUp(id: string, claim: string, error: unknown) {
+        const now = new Date();
+        const reason = error instanceof Error ? error.message : String(error);
+        await dataAccess.client.agentWork.updateMany({
+            where: { id, applyingClaim: claim, finishedAt: null },
+            data: {
+                state: "FAILED",
+                error: `Fastploy could not record this item's result after ${MAX_APPLY_ATTEMPTS} tries: ${reason}`.slice(
+                    0,
+                    4000,
+                ),
+                finishedAt: now,
+                givenUpAt: now,
+                ...claimed(null, now),
+            },
+        });
+    }
+
+    /** Claimed again first, so it is told once. */
+    private async reapply(serverId: string, row: WorkRow, now: Date) {
+        const claim = randomUUID();
+        const { count } = await dataAccess.client.agentWork.updateMany({
+            where: {
+                id: row.id,
+                state: row.state,
+                attempt: row.attempt,
+                finishedAt: null,
+                applyingClaim: row.applyingClaim,
+                applyingSince: row.applyingSince,
+            },
+            data: { ...claimed(claim, now), applyAttempts: { increment: 1 } },
+        });
+        if (count === 0) return;
+        await this.tellClaimed(serverId, row, outcomeOf(row), claim, row.applyAttempts + 1);
+    }
+
+    /** The Agent sends it again until it is acknowledged. */
+    private async tellRunning(serverId: string, row: WorkRow, result: AgentResult) {
+        const running = sourceOf(row.kind)?.running;
+        if (!running || isFinalState(row.state) || result.attempt < row.attempt) return false;
+        if (row.state === "RUNNING" && JSON.stringify(row.data) === JSON.stringify(result.data)) return true;
+        const { count } = await dataAccess.client.agentWork.updateMany({
+            where: { id: row.id, state: { in: ["PENDING", "RUNNING"] }, finishedAt: null },
+            data: { state: "RUNNING", attempt: result.attempt, data: result.data as Prisma.InputJsonValue },
+        });
+        const server =
+            count > 0
+                ? await dataAccess.client.computeNode.findUnique({ where: { id: serverId }, select: serverSelect })
+                : null;
+        if (server) await running(server, row, result.data);
+        return true;
+    }
+
+    private async tell(serverId: string, row: WorkRow, outcome: WorkOutcome) {
+        const server = await dataAccess.client.computeNode.findUnique({
+            where: { id: serverId },
+            select: serverSelect,
+        });
+        if (server) await sourceOf(row.kind)?.record(server, row, outcome);
+    }
+
+    /** Only the holder of the claim finishes it. */
+    private async finish(id: string, state: string, claim: string) {
+        await dataAccess.client.agentWork.updateMany({
+            where: { id, applyingClaim: claim, finishedAt: null },
+            data: { ...claimed(null, new Date()), ...(isFinalState(state) ? { finishedAt: new Date() } : {}) },
+        });
+    }
+}
+
+function claimed(claim: string | null, now: Date) {
+    return { applyingClaim: claim, applyingSince: claim ? now : null };
+}
+
+type GatewayAnswer =
+    | { kind: "result"; result: AgentResult }
+    | { kind: "refused"; reason: string }
+    | { kind: "unreachable" };
+
+/** No redirect is followed: the request carries the gateway key. */
+async function sendThroughGateway(base: string, key: string, serverId: string, item: AgentWorkItem) {
+    let response: Response;
+    let text: string;
+    try {
+        response = await fetch(`${base}/server/${serverId}/agent/v1/work`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+            body: JSON.stringify(item),
+            redirect: "error",
+            signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+        });
+        text = await response.text();
+    } catch {
+        return { kind: "unreachable" } satisfies GatewayAnswer;
+    }
+    return readAnswer(response.status, text, item.id);
+}
+
+function readAnswer(status: number, text: string, workId: string): GatewayAnswer {
+    if ([502, 503, 504].includes(status)) return { kind: "unreachable" };
+    if (status !== 202) return { kind: "refused", reason: `answered ${status}` };
+    const parsed = agentResultZodModel.safeParse(jsonOrUndefined(text));
+    if (!parsed.success || parsed.data.workId !== workId) return { kind: "refused", reason: "answered another result" };
+    return { kind: "result", result: parsed.data };
+}
+
+function jsonOrUndefined(text: string): unknown {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+}
+
+const agentWorkService = new AgentWorkService();
+export default agentWorkService;

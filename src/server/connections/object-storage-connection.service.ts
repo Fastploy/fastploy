@@ -1,0 +1,159 @@
+import { type ObjectStorageConnection, Prisma } from "@prisma/client";
+import type { ObjectStorageConnectionEditModel } from "@/shared/model/object-storage-connection-edit.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import dataAccess from "../adapters/db.client";
+import { CryptoUtils } from "../utils/crypto.utils";
+import { liveChanges } from "../utils/live-changes.utils";
+import fastployBackupsService, { type BackupStorageAccess, FASTPLOY_BACKUPS_NAME } from "./fastploy-backups.service";
+
+export type ObjectStorageCredentials = ObjectStorageConnection & {
+    accessKeyId: string;
+    secretKey: string;
+    /** Set for Fastploy Backups, whose credentials are short-lived. */
+    sessionToken?: string;
+};
+
+class ObjectStorageConnectionService {
+    async deleteById(organizationId: string, id: string): Promise<void> {
+        try {
+            const connection = await dataAccess.client.objectStorageConnection.findFirst({
+                where: { id, organizationId },
+                select: { managed: true, _count: { select: { backupPolicies: true } } },
+            });
+            if (!connection) throw new ServiceException("Storage Connection not found.");
+            if (connection.managed) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} cannot be deleted.`);
+            if (connection._count.backupPolicies > 0) {
+                throw new ServiceException("Remove Backup schedules using this Storage Connection before deleting it.");
+            }
+            await dataAccess.client.objectStorageConnection.deleteMany({ where: { id, organizationId } });
+        } finally {
+            liveChanges.publish({ topic: "organization", id: organizationId, kind: "connections" });
+        }
+    }
+
+    async getAll(organizationId: string): Promise<ObjectStorageConnection[]> {
+        await fastployBackupsService.ensure(organizationId);
+        const connections = await dataAccess.client.objectStorageConnection.findMany({
+            where: { organizationId },
+            orderBy: [{ managed: "desc" }, { name: "asc" }],
+        });
+        // Switched off on this installation, Fastploy Backups is no longer offered; its schedules keep their row.
+        const offered = fastployBackupsService.available();
+        return connections
+            .filter((connection) => offered || !connection.managed)
+            .map((connection) => ({ ...connection, encryptedAccessKeyId: "", encryptedSecretKey: "" }));
+    }
+
+    /** An Organization's own bucket only, since the registry keeps its key. */
+    async getCredentialsByIdSystem(id: string): Promise<ObjectStorageCredentials> {
+        const target = await dataAccess.client.objectStorageConnection.findUniqueOrThrow({ where: { id } });
+        if (target.managed) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} only holds database backups.`);
+        return this.withCredentials(target);
+    }
+
+    /**
+     * An own bucket's key serves every job; Fastploy Backups signs a credential for the job's policy and use, which the
+     * caller must name.
+     */
+    async getCredentials(
+        organizationId: string,
+        id: string,
+        access?: Omit<BackupStorageAccess, "organizationId">,
+    ): Promise<ObjectStorageCredentials> {
+        const target = await dataAccess.client.objectStorageConnection.findFirstOrThrow({
+            where: { id, organizationId },
+        });
+        if (!target.managed) return this.withCredentials(target);
+        if (!access) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} only holds database backups.`);
+        const { accessKeyId, secretAccessKey, sessionToken } = fastployBackupsService.credentials({
+            organizationId,
+            ...access,
+        });
+        return { ...target, accessKeyId, secretKey: secretAccessKey, sessionToken };
+    }
+
+    async save(organizationId: string, item: ObjectStorageConnectionEditModel): Promise<ObjectStorageConnection> {
+        try {
+            const existing = item.id
+                ? await dataAccess.client.objectStorageConnection.findFirstOrThrow({
+                      where: { id: item.id, organizationId },
+                  })
+                : undefined;
+            if (existing?.managed || item.name.trim() === FASTPLOY_BACKUPS_NAME)
+                throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} is Fastploy's own storage and cannot be edited.`);
+            if (!existing && (!item.accessKeyId || !item.secretKey)) {
+                throw new ServiceException("Access key and secret key are required.");
+            }
+            if (
+                existing &&
+                (existing.endpoint !== item.endpoint ||
+                    existing.bucketName !== item.bucketName ||
+                    existing.region !== item.region ||
+                    existing.usePathStyle !== item.usePathStyle)
+            ) {
+                throw new ServiceException(
+                    "Storage Connection destination cannot change. Create a new Storage Connection for the new destination.",
+                );
+            }
+            const data = {
+                organizationId,
+                name: item.name,
+                bucketName: item.bucketName,
+                endpoint: item.endpoint,
+                region: item.region,
+                usePathStyle: item.usePathStyle,
+                storageClass: item.storageClass,
+                roleArn: item.roleArn || null,
+                encryptedAccessKeyId: item.accessKeyId
+                    ? CryptoUtils.encrypt(item.accessKeyId)
+                    : existing?.encryptedAccessKeyId,
+                encryptedSecretKey: item.secretKey ? CryptoUtils.encrypt(item.secretKey) : existing?.encryptedSecretKey,
+            };
+            return await this.write(item.id, data).catch((error: unknown) => {
+                if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+                    throw new ServiceException(
+                        `A Storage Connection named ${item.name} already exists. Choose another name.`,
+                    );
+                throw error;
+            });
+        } finally {
+            liveChanges.publish({ topic: "organization", id: organizationId, kind: "connections" });
+        }
+    }
+
+    /** A new one always carries both keys. */
+    private write(
+        id: string | undefined,
+        data: Omit<
+            Prisma.ObjectStorageConnectionUncheckedCreateInput,
+            "encryptedAccessKeyId" | "encryptedSecretKey"
+        > & {
+            encryptedAccessKeyId?: string;
+            encryptedSecretKey?: string;
+        },
+    ) {
+        if (id)
+            return dataAccess.client.objectStorageConnection.update({
+                where: { id, organizationId: data.organizationId },
+                data,
+            });
+        return dataAccess.client.objectStorageConnection.create({
+            data: {
+                ...data,
+                encryptedAccessKeyId: data.encryptedAccessKeyId as string,
+                encryptedSecretKey: data.encryptedSecretKey as string,
+            },
+        });
+    }
+
+    private async withCredentials(storageConnection: ObjectStorageConnection): Promise<ObjectStorageCredentials> {
+        return {
+            ...storageConnection,
+            accessKeyId: CryptoUtils.decrypt(storageConnection.encryptedAccessKeyId),
+            secretKey: CryptoUtils.decrypt(storageConnection.encryptedSecretKey),
+        };
+    }
+}
+
+const objectStorageConnectionService = new ObjectStorageConnectionService();
+export default objectStorageConnectionService;

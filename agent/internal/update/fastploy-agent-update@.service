@@ -1,0 +1,16 @@
+# Written by `fastploy-agent install` (ADR 0031). The Agent starts one instance per update, named by
+# the version it installs; it runs from the retained previous binary, apart from fastploy-agent.service, which it
+# restarts, so a new Agent that fails never stops its own rollback. The supervisor may run again at any point: a run
+# that fails is restarted, and a run after a swap waits 90 seconds anew.
+[Unit]
+Description=Fastploy Agent update to %i
+After=network-online.target
+StartLimitIntervalSec=15min
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/fastploy/agent/fastploy-agent.previous supervise-update %i
+TimeoutStartSec=10min
+Restart=on-failure
+RestartSec=10

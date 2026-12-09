@@ -1,0 +1,8 @@
+{
+    "workId": "0a1b2c3d-0013-4000-8000-000000000013",
+    "attempt": 2,
+    "state": "FAILED",
+    "output": "E: Could not get lock /var/lib/dpkg/lock-frontend\n",
+    "error": "exit status 100",
+    "data": null
+}

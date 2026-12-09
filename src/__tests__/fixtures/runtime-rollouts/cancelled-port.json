@@ -1,0 +1,279 @@
+{
+    "scenario": "cancelled-port",
+    "frames": [
+        {
+            "read": "rolloutEnd",
+            "deployment": "cab82062-190e-4f9b-b85f-ca5b0f62702b",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:57:26.059Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:57:19.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": {
+                        "http": null,
+                        "tcp": {
+                            "port": 80
+                        },
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "269e7ce5-7cce-4247-98cb-19ddc9a7f6e8-7dcff65d5d-65cl5",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "PULLING",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": null,
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:57:19.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:57:21.059Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "cab82062-190e-4f9b-b85f-ca5b0f62702b",
+            "verdict": {
+                "failed": false
+            },
+            "facts": {
+                "now": "2026-12-02T05:57:29.546Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:57:19.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": {
+                        "http": null,
+                        "tcp": {
+                            "port": 80
+                        },
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "269e7ce5-7cce-4247-98cb-19ddc9a7f6e8-7dcff65d5d-65cl5",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "RUNNING",
+                        "ready": true,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:57:26.000Z",
+                        "readySince": "2026-12-02T05:57:26.000Z",
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:57:19.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:57:24.546Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "e66e7a4f-b981-42c0-aa37-c1e25c2b5a13",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:57:32.897Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:57:31.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": {
+                        "http": null,
+                        "tcp": {
+                            "port": 8080
+                        },
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "269e7ce5-7cce-4247-98cb-19ddc9a7f6e8-74b6957f8-r7vh4",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "PULLING",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": null,
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:57:31.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:57:27.897Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "57218356-9233-46f7-9123-0fcf7f53953a",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:57:46.191Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:57:35.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": {
+                        "http": null,
+                        "tcp": {
+                            "port": 80
+                        },
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "269e7ce5-7cce-4247-98cb-19ddc9a7f6e8-76ff7c7cc6-k9z2g",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "PULLING",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": null,
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:57:35.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:57:41.191Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "57218356-9233-46f7-9123-0fcf7f53953a",
+            "verdict": {
+                "failed": false
+            },
+            "facts": {
+                "now": "2026-12-02T05:57:49.226Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:57:35.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": {
+                        "http": null,
+                        "tcp": {
+                            "port": 80
+                        },
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "269e7ce5-7cce-4247-98cb-19ddc9a7f6e8-76ff7c7cc6-k9z2g",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "RUNNING",
+                        "ready": true,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:57:46.000Z",
+                        "readySince": "2026-12-02T05:57:46.000Z",
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:57:35.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:57:44.226Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        }
+    ]
+}

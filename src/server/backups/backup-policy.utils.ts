@@ -1,0 +1,182 @@
+import {
+    BACKUP_ENGINE_BY_APP_TYPE,
+    type BackupDatabaseEngine,
+    DEFAULT_VOLUME_TEST_RESTORE_SCHEDULE,
+} from "@/shared/model/backup-policy-edit.model";
+import { databaseEngineLabel } from "@/shared/model/database-engine.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import { scopingOf } from "@/shared/utils/storage-scoping.utils";
+import { mayHoldBucketKey } from "../compute/compute-storage.utils";
+
+export const DEFAULT_DATABASE_BACKUP = { schedule: "0 3 * * *", retentionCount: 7 };
+export const DEFAULT_VOLUME_BACKUP = {
+    schedule: "30 3 * * *",
+    retentionDays: 7,
+    testRestoreSchedule: DEFAULT_VOLUME_TEST_RESTORE_SCHEDULE,
+};
+
+/** Afterwards Fastploy Backups deletes them; an own bucket keeps its files, which Fastploy no longer lists. */
+export const DELETED_BACKUPS_KEPT_MS = 7 * 24 * 3600 * 1000;
+
+export function restorableSchedules(now = new Date()) {
+    const deletedSince = new Date(now.getTime() - DELETED_BACKUPS_KEPT_MS);
+    return { OR: [{ deletedAt: null }, { deletedAt: { gt: deletedSince } }] };
+}
+
+export function keptUntil(deletedAt: Date): Date {
+    return new Date(deletedAt.getTime() + DELETED_BACKUPS_KEPT_MS);
+}
+
+type BackupPolicyKind = "DATABASE_LOGICAL" | "POSTGRES_PHYSICAL" | "VOLUME";
+
+const officialTagVariants: Record<BackupDatabaseEngine, RegExp> = {
+    POSTGRESQL: /^(?:alpine(?:\d+(?:\.\d+)?)?|bullseye|bookworm|trixie)$/,
+    MYSQL: /^(?:oraclelinux\d*|debian)$/,
+    MARIADB: /^(?:jammy|noble|ubi\d*)$/,
+    MONGODB: /^(?:focal|jammy|noble|windowsservercore-ltsc\d+)$/,
+    CLICKHOUSE: /^(?:alpine|jammy|noble|distroless)$/,
+};
+
+const officialRepositories: Record<BackupDatabaseEngine, string[]> = {
+    POSTGRESQL: ["postgres", "ghcr.io/fastploy/postgres"],
+    MYSQL: ["mysql"],
+    MARIADB: ["mariadb"],
+    MONGODB: ["mongo"],
+    CLICKHOUSE: ["clickhouse/clickhouse-server", "clickhouse"],
+};
+
+const EXAMPLE_IMAGES: Record<BackupDatabaseEngine, string> = {
+    POSTGRESQL: "postgres:17",
+    MYSQL: "mysql:8.4",
+    MARIADB: "mariadb:11",
+    MONGODB: "mongo:8",
+    CLICKHOUSE: "clickhouse/clickhouse-server:25.8",
+};
+
+const engineName = (engine: BackupDatabaseEngine) => databaseEngineLabel(engine === "POSTGRESQL" ? "POSTGRES" : engine);
+
+const inRange = (value: number, minimum: number, maximum: number) => value >= minimum && value <= maximum;
+
+/** As backup-runner/internal/engine/plan.go selects them: a schedule for any other version would fail every Backup. */
+const SUPPORTED_VERSIONS: Record<
+    BackupDatabaseEngine,
+    { supports: (major: number, minor: number) => boolean; versions: string }
+> = {
+    POSTGRESQL: { supports: (major) => inRange(major, 12, 19), versions: "12 to 19" },
+    // MySQL's clients are per series: 8.1 to 8.3 were short-lived innovation releases that none of them covers.
+    MYSQL: {
+        supports: (major, minor) =>
+            (major === 5 && minor === 7) || (major === 8 && [0, 4].includes(minor)) || [9, 26].includes(major),
+        versions: "5.7, 8.0, 8.4, 9 or 26",
+    },
+    MARIADB: { supports: (major) => inRange(major, 5, 13), versions: "5 to 13" },
+    MONGODB: { supports: (major) => inRange(major, 4, 9), versions: "4 to 9" },
+    // Versions are years; the backup client uses ClickHouse's HTTP interface, which new years keep.
+    CLICKHOUSE: { supports: (major) => major >= 24, versions: "24 or newer" },
+};
+
+class BackupPolicyUtils {
+    databaseSource(
+        appType: string,
+        image: string | null | undefined,
+    ): { engine: BackupDatabaseEngine; version: string } {
+        const engine = this.engine(appType);
+        const tag = this.imageTag(image, engine);
+        // ClickHouse versions have four numbers, such as 26.8.14.3.
+        const match = tag?.match(/^(\d+(?:\.\d+)?)(?:\.\d+){0,2}(?:-([a-z][a-z0-9.-]*))?$/);
+        if (!match || (match[2] && !officialTagVariants[engine].test(match[2]))) {
+            throw new ServiceException(
+                `Backups need a pinned version, like ${EXAMPLE_IMAGES[engine]}. Change the image tag.`,
+            );
+        }
+        const version = match[1];
+        this.assertVersionSupported(engine, version);
+        return { engine, version };
+    }
+
+    /** An older server may not read a Backup of a newer one. */
+    assertRestorableInto(engine: BackupDatabaseEngine, sourceVersion: string | null, targetVersion: string): void {
+        if (!sourceVersion) return;
+        const parts = (version: string) => version.split(".").map(Number);
+        const [sourceMajor, sourceMinor] = parts(sourceVersion);
+        const [targetMajor, targetMinor] = parts(targetVersion);
+        // PostgreSQL's minor releases share a format; a MySQL, MariaDB, MongoDB or ClickHouse series may not.
+        const olderSeries =
+            engine !== "POSTGRESQL" &&
+            sourceMinor !== undefined &&
+            targetMinor !== undefined &&
+            targetMinor < sourceMinor;
+        if (targetMajor > sourceMajor || (targetMajor === sourceMajor && !olderSeries)) return;
+        const name = engineName(engine);
+        throw new ServiceException(
+            `This Backup is from ${name} ${sourceVersion} and restores into ${name} ${sourceVersion} or newer, not ${targetVersion}.`,
+        );
+    }
+
+    assertKindSupported(kind: BackupPolicyKind, engine?: BackupDatabaseEngine, version?: string): void {
+        if (kind === "VOLUME") return;
+        if (!engine || !version) throw new ServiceException("Select a supported database App.");
+        if (kind === "POSTGRES_PHYSICAL") {
+            const major = Number.parseInt(version, 10);
+            if (engine !== "POSTGRESQL" || ![17, 18, 19].includes(major)) {
+                throw new ServiceException("Continuous Backups need PostgreSQL 17, 18 or 19.");
+            }
+        }
+    }
+
+    /**
+     * A bucket key reaches and deletes every Backup in its bucket, so only a Production App backs up to it or restores
+     * from it.
+     */
+    assertMayHoldStorageKey(
+        storage: { name: string; managed: boolean; endpoint: string; roleArn: string | null },
+        app: { previewSourceAppId?: string | null; environment: { type: string } },
+    ): void {
+        if (storage.managed || scopingOf(storage) !== "KEY" || mayHoldBucketKey(app)) return;
+        throw new ServiceException(
+            `The key of ${storage.name} reaches its whole bucket, so only Production Environments back up to it and restore from it. Name a role on the Storage Connection to use it here.`,
+        );
+    }
+
+    objectKey(organizationId: string, policyId: string, runId: string): string {
+        return `organizations/${organizationId}/backup-policies/${policyId}/runs/${runId}/artifact.data`;
+    }
+
+    walPrefix(organizationId: string, policyId: string): string {
+        return `organizations/${organizationId}/backup-policies/${policyId}/runs/wal`;
+    }
+
+    private engine(appType: string): BackupDatabaseEngine {
+        const engine = BACKUP_ENGINE_BY_APP_TYPE[appType];
+        if (!engine) throw new ServiceException("This App doesn't support database Backups.");
+        return engine;
+    }
+
+    private imageTag(image: string | null | undefined, engine: BackupDatabaseEngine): string | undefined {
+        const withoutDigest = image?.split("@", 1)[0];
+        const repository = withoutDigest
+            ?.replace(/:[^/]*$/, "")
+            .replace(/^(?:docker\.io|index\.docker\.io|registry-1\.docker\.io)\//, "")
+            .replace(/^library\//, "");
+        if (!repository || !officialRepositories[engine].includes(repository)) {
+            throw new ServiceException(
+                `Backups need the official ${engineName(engine)} image with a pinned version, like ${EXAMPLE_IMAGES[engine]}.`,
+            );
+        }
+        const lastSegment = withoutDigest?.slice((withoutDigest.lastIndexOf("/") ?? -1) + 1);
+        const colon = lastSegment?.lastIndexOf(":") ?? -1;
+        return colon >= 0 ? lastSegment?.slice(colon + 1) : undefined;
+    }
+
+    private assertVersionSupported(engine: BackupDatabaseEngine, version: string): void {
+        const [major, minor = 0] = version.split(".").map(Number);
+        const { supports, versions } = SUPPORTED_VERSIONS[engine];
+        if (!supports(major, minor)) {
+            const name = engineName(engine);
+            throw new ServiceException(`${name} ${version} is not supported for Backups. Use ${name} ${versions}.`);
+        }
+    }
+}
+
+const backupPolicyUtils = new BackupPolicyUtils();
+export default backupPolicyUtils;

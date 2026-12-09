@@ -1,0 +1,52 @@
+import type * as z from "zod";
+import type { agentStorageReportZodModel } from "@/shared/agent-protocol/v1/reports";
+import { SizeConverter } from "@/shared/utils/size-converter.utils";
+
+export type StorageReport = z.infer<typeof agentStorageReportZodModel>;
+
+const MIB = 1024 * 1024;
+/** XFS's 300 MB minimum, rounded up to a MiB. */
+const MIN_IMAGE_BYTES = 300 * MIB;
+
+export const imageBytes = (sizeMegabytes: number) => Math.max(sizeMegabytes * MIB, MIN_IMAGE_BYTES);
+
+export type HeldImages = { handle: string; bytes: number }[];
+
+/**
+ * No overcommit: images the report lists that Fastploy does not know, and quarantined ones, count too. Null before the
+ * Server reported a mounted volume filesystem.
+ */
+export function volumeRoom(report: StorageReport | null, held: HeldImages): number | null {
+    if (!report?.filesystem) return null;
+    const known = new Set(held.map(({ handle }) => handle));
+    const unknown = report.volumes
+        .filter(({ id }) => !known.has(id))
+        .reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
+    const orphans = report.orphans.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
+    const ours = held.reduce((sum, { bytes }) => sum + bytes, 0);
+    return report.filesystem.sizeBytes - ours - unknown - orphans;
+}
+
+export const unknownImages = (report: StorageReport, known: ReadonlySet<string>) =>
+    report.volumes.map(({ id }) => id).filter((id) => !known.has(id));
+
+const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(Math.max(bytes, 0));
+
+export const noRoomWords = (server: string, room: number, needed: number) =>
+    `${server} has room for ${readable(room)} more of Volumes, and this needs ${readable(needed)}. Choose a smaller size, or delete Volumes on that Server.`;
+
+/** Below this share of a Server's volume filesystem free, it is low on Volume space. */
+export const VOLUME_SPACE_LOW_BELOW = 0.25;
+
+export function volumeSpaceWords(filesystem: { sizeBytes: number; freeBytes: number }) {
+    const percent = Math.floor((filesystem.freeBytes / filesystem.sizeBytes) * 100);
+    return `${percent}% of this Server's Volume space is free (${readable(filesystem.freeBytes)} of ${readable(filesystem.sizeBytes)}). Below 20%, Volume Backups and restore points of its Volumes cannot be taken; below 10%, Fastploy deletes its restore points, oldest first, and below that its Volumes' writes may fail. Delete Volumes or restore points it no longer needs, or move a Volume to another Server.`;
+}
+
+export function quarantineWords(report: StorageReport) {
+    const names = report.orphans.map(({ id }) => id);
+    const shown = names.slice(0, 5).join(", ");
+    const more = names.length > 5 ? ` and ${names.length - 5} more` : "";
+    const total = readable(report.orphans.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0));
+    return `This Server keeps ${names.length === 1 ? "a Volume image" : `${names.length} Volume images`} Fastploy does not know (${shown}${more}), ${total} in all. Fastploy never deletes them: they may hold data from before the control plane was restored. Download what you need over SSH from /var/lib/fastploy/volumes/orphan, then remove them there to free the room.`;
+}

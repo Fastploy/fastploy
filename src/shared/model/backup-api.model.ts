@@ -1,0 +1,45 @@
+import * as z from "zod";
+
+export const backupApiZodModel = z.object({
+    id: z.string(),
+    schedule: z.string(),
+    status: z.enum(["PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
+    /** SCHEDULED, MANUAL, or taken before a restore. */
+    trigger: z.string(),
+    createdAt: z.date(),
+    finishedAt: z.date().nullable(),
+    sizeBytes: z.number().nullable(),
+    /** Whether its latest restore test passed; null before one ran. */
+    verified: z.boolean().nullable(),
+    error: z.string().nullable(),
+});
+
+const backupScheduleApiZodModel = z.object({
+    name: z.string(),
+    kind: z.enum(["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"]),
+    schedule: z.string(),
+    enabled: z.boolean(),
+    storage: z.string(),
+});
+
+export const appBackupsApiZodModel = z.object({
+    schedules: z.array(backupScheduleApiZodModel),
+    backups: z.array(backupApiZodModel),
+});
+
+export const restoreApiZodModel = z.object({
+    id: z.string(),
+    backupId: z.string(),
+    status: z.enum(["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING", "COMPLETED", "FAILED", "CANCELLED"]),
+    /** The Backup of the data the Restore replaces, taken first; restoring it undoes the Restore. */
+    safetyBackupId: z.string().nullable(),
+    createdAt: z.date(),
+    finishedAt: z.date().nullable(),
+    /** For a Continuous PostgreSQL Restore, the time the restored data reaches. */
+    recoveredAt: z.date().nullable(),
+    error: z.string().nullable(),
+});
+
+export type BackupApiModel = z.infer<typeof backupApiZodModel>;
+export type RestoreApiModel = z.infer<typeof restoreApiZodModel>;
+export type AppBackupsApiModel = z.infer<typeof appBackupsApiZodModel>;

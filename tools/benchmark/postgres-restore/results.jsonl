@@ -1,0 +1,1 @@
+{"at":"2026-12-08T12:39:58.717Z","commit":"8d123ee35","options":{"size":"10"},"metrics":{"restoreMinutesPer10GiB":0.7167029221169751,"recoveryPointSeconds":4.938,"restoredRowsMatch":1}}

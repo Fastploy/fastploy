@@ -1,0 +1,386 @@
+import type { AlertKind, Prisma } from "@prisma/client";
+import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import dataAccess from "../adapters/db.client";
+import { type RolloutFacts, replicaProblems } from "../runtime/rollout-decide.utils";
+import serverLeaseService from "../runtime/server-lease.service";
+import type { FenceableKind, LossEvidence } from "../runtime/server-loss.utils";
+import workloadDesiredService from "../runtime/workload-desired.service";
+import alertService, { type AlertInput, appSubjectName } from "./alert.service";
+import {
+    notRunningDetail,
+    offlineDetail,
+    type ReplicaProblem,
+    replicaAlertKinds,
+    serverAlert,
+    serverHealthDetail,
+    stuckOnLostServerDetail,
+} from "./runtime-alerts.utils";
+
+const SERVER_OFFLINE_AFTER_MS = 5 * 60_000;
+/** A Replica's problem opens an Alert once the Replica is this old: a slow start or pull may still clear. */
+const REPLICA_ALERT_AFTER_MS = 2 * 60_000;
+const NOT_RUNNING_AFTER_MS = 5 * 60_000;
+const REPLICA_KINDS: AlertKind[] = ["REPLICA_CRASH_LOOP", "REPLICA_OUT_OF_MEMORY", "IMAGE_PULL_FAILED"];
+
+const replicaSelect = {
+    id: true,
+    serverId: true,
+    desiredState: true,
+    phase: true,
+    ready: true,
+    restarts: true,
+    crashes: true,
+    startedAt: true,
+    readySince: true,
+    lastExitCode: true,
+    lastExitOomKilled: true,
+    lastExitAt: true,
+    lastExitOutput: true,
+    message: true,
+    createdAt: true,
+    server: { select: { name: true, eventCursor: { select: { heartbeatAt: true, runtimeHealthy: true } } } },
+} satisfies Prisma.ReplicaSelect;
+
+const runningAppSelect = {
+    id: true,
+    name: true,
+    projectId: true,
+    environmentId: true,
+    project: { select: { name: true, organizationId: true } },
+    environment: { select: { name: true, computeId: true } },
+    rollouts: {
+        orderBy: { startedAt: "desc" },
+        take: 1,
+        select: {
+            deploymentId: true,
+            replicas: true,
+            startedAt: true,
+            acceptedAt: true,
+            endedAt: true,
+            minReadySeconds: true,
+            progressDeadlineSeconds: true,
+            deployment: { select: { image: true, buildJobName: true } },
+        },
+    },
+    replicaRows: {
+        where: { role: "APP", desiredState: { not: "STOP" }, phase: { notIn: ["STOPPED", "LOST"] } },
+        select: replicaSelect,
+        orderBy: { id: "asc" },
+    },
+} satisfies Prisma.AppSelect;
+
+type RunningApp = Prisma.AppGetPayload<{ select: typeof runningAppSelect }>;
+
+const alertAppSelect = {
+    id: true,
+    name: true,
+    projectId: true,
+    environmentId: true,
+    project: { select: { name: true, organizationId: true } },
+    environment: { select: { name: true, computeId: true } },
+} satisfies Prisma.AppSelect;
+type AlertApp = Prisma.AppGetPayload<{ select: typeof alertAppSelect }>;
+
+/** Lost once all three failure-detector signals say it is gone. */
+export type LostServer = {
+    id: string;
+    name: string;
+    lostAt: Date;
+    signals: LossEvidence["signals"];
+    /** A gateway restart or mass suspicion since its last renewal. */
+    disturbed: boolean;
+    /** On the database's clock. */
+    observingSince: Date;
+};
+
+/** The fenceable workloads `workload_ownership` names: a Cron job by its ID, a Continuous PostgreSQL by its App's. */
+const FENCEABLE: Record<FenceableKind, { prefix: string; words: "cron job" | "database" }> = {
+    cron: { prefix: "cron:", words: "cron job" },
+    postgres: { prefix: "postgres:", words: "database" },
+};
+type Rollout = RunningApp["rollouts"][number];
+
+/** As this process saw it. */
+let notRunningSince = new Map<string, number>();
+
+const suspect = ({ phase, lastExitAt }: RunningApp["replicaRows"][number], now: number) =>
+    ["BACKOFF", "PULLING"].includes(phase) || (!!lastExitAt && now - lastExitAt.getTime() < 10 * 60_000);
+
+function appAlert(app: AlertApp, kind: AlertKind, detail: string, tab: string): AlertInput {
+    return {
+        organizationId: app.project.organizationId,
+        kind,
+        subjectId: app.id,
+        subjectName: appSubjectName(app.name, app),
+        path: appPath({ projectId: app.projectId, environmentId: app.environmentId, appId: app.id, tab }),
+        detail,
+        appId: app.id,
+        computeId: app.environment.computeId,
+    };
+}
+
+/** Nothing here reads a Compute. */
+class RuntimeAlertsService {
+    /**
+     * Right after the control plane starts every Server looks quiet, so nothing is judged before this process has run
+     * for five minutes.
+     */
+    async checkServers(now = new Date()): Promise<void> {
+        if (process.uptime() * 1000 < SERVER_OFFLINE_AFTER_MS) return;
+        const servers = await dataAccess.client.computeNode.findMany({
+            where: { status: "ACTIVE", cleanupTask: { is: null }, compute: { status: { not: "DECOMMISSIONING" } } },
+            select: {
+                id: true,
+                name: true,
+                lastSeenAt: true,
+                computeId: true,
+                compute: { select: { name: true, organizationId: true } },
+                agentSessions: { where: { closedAt: null }, select: { id: true }, take: 1 },
+                eventCursor: {
+                    select: {
+                        heartbeatAt: true,
+                        runtimeHealthy: true,
+                        memoryPressure: true,
+                        diskPressure: true,
+                        pidPressure: true,
+                    },
+                },
+            },
+        });
+        const isOffline = (server: (typeof servers)[number]) => {
+            if (server.agentSessions.length > 0) return false;
+            const contact = latest(server.eventCursor?.heartbeatAt, server.lastSeenAt);
+            return !contact || now.getTime() - contact.getTime() > SERVER_OFFLINE_AFTER_MS;
+        };
+        const offline = servers.filter(isOffline);
+        const online = servers.filter((server) => !isOffline(server));
+        const othersOnline = (server: (typeof servers)[number]) =>
+            online.some(({ id, computeId }) => computeId === server.computeId && id !== server.id);
+        await alertService.reconcile(
+            "SERVER_OFFLINE",
+            offline.map((server) =>
+                serverAlert(server, "SERVER_OFFLINE", offlineDetail(server.lastSeenAt, othersOnline(server))),
+            ),
+        );
+        const problems = online.flatMap((server) => {
+            const detail = server.eventCursor && serverHealthDetail(server.eventCursor);
+            return detail ? [serverAlert(server, "SERVER_UNHEALTHY", detail)] : [];
+        });
+        // An offline Server's own Alert says enough; its unhealthy one closes without a "Resolved" message.
+        const wentOffline = new Set(offline.map(({ id }) => id));
+        const superseded = (alert: { subjectId: string }) => wentOffline.has(alert.subjectId);
+        await alertService.reconcile("SERVER_UNHEALTHY", problems, () => true, superseded);
+    }
+
+    /**
+     * A volume App's or database's data never moves by itself; a Cron job or database stays when no Server that could
+     * take it over could confirm the loss. Computes not `judged` this time keep their Alerts as they are.
+     */
+    async checkLostServers(lost: LostServer[], judged: ReadonlySet<string>): Promise<void> {
+        const alerts: AlertInput[] = [];
+        for (const server of lost) {
+            alerts.push(...(await this.stuckData(server)), ...(await this.blockedMoves(server)));
+        }
+        await alertService.reconcile(
+            "STUCK_ON_LOST_SERVER",
+            alerts,
+            (alert) => !!alert.computeId && judged.has(alert.computeId),
+        );
+    }
+
+    /** A Continuous PostgreSQL that did not relocate by itself as its archive lagged says so. */
+    private async stuckData(server: LostServer): Promise<AlertInput[]> {
+        const apps = await dataAccess.client.app.findMany({
+            where: {
+                replicaRows: { some: { serverId: server.id, desiredState: { not: "STOP" } } },
+                OR: [{ appType: { not: "APP" } }, { appVolumes: { some: {} } }],
+            },
+            select: alertAppSelect,
+        });
+        const lagged = await dataAccess.client.serverLossRecovery.findMany({
+            where: {
+                lostServerId: server.id,
+                kind: "AUTOMATIC",
+                phase: "FAILED",
+                appId: { in: apps.map(({ id }) => id) },
+            },
+            select: { appId: true, error: true },
+        });
+        const notes = new Map(lagged.map(({ appId, error }) => [appId, error ?? undefined]));
+        return apps.map((app) =>
+            appAlert(
+                app,
+                "STUCK_ON_LOST_SERVER",
+                stuckOnLostServerDetail({
+                    app: app.name,
+                    server: server.name,
+                    lostAt: server.lostAt,
+                    why: "DATA",
+                    note: notes.get(app.id),
+                }),
+                "overview",
+            ),
+        );
+    }
+
+    private async blockedMoves(server: LostServer): Promise<AlertInput[]> {
+        const owned = await dataAccess.client.workloadOwnership.findMany({
+            where: { serverId: server.id },
+            select: { workload: true },
+        });
+        const alerts: AlertInput[] = [];
+        for (const kind of Object.keys(FENCEABLE) as FenceableKind[]) {
+            const ids = owned.flatMap(({ workload }) =>
+                workload.startsWith(FENCEABLE[kind].prefix) ? [workload.slice(FENCEABLE[kind].prefix.length)] : [],
+            );
+            if (ids.length === 0) continue;
+            const verdict = await serverLeaseService.verdict(server.id, {
+                kind,
+                signals: server.signals,
+                disturbed: server.disturbed,
+                observingSince: server.observingSince,
+            });
+            if (verdict.decision !== "blocked") continue;
+            const peer = verdict.serverId
+                ? (
+                      await dataAccess.client.computeNode.findUnique({
+                          where: { id: verdict.serverId },
+                          select: { name: true },
+                      })
+                  )?.name
+                : undefined;
+            for (const app of await this.appsOf(kind, ids)) {
+                const detail = stuckOnLostServerDetail({
+                    app: app.name,
+                    server: server.name,
+                    lostAt: server.lostAt,
+                    why: verdict.reason,
+                    workload: FENCEABLE[kind].words,
+                    peer,
+                });
+                alerts.push(appAlert(app, "STUCK_ON_LOST_SERVER", detail, "overview"));
+            }
+        }
+        return alerts;
+    }
+
+    private async appsOf(kind: FenceableKind, ids: string[]): Promise<AlertApp[]> {
+        const where: Prisma.AppWhereInput =
+            kind === "cron" ? { cronJobs: { some: { id: { in: ids } } } } : { id: { in: ids } };
+        return dataAccess.client.app.findMany({ where, select: alertAppSelect });
+    }
+
+    /**
+     * Two minutes after the Replica was made, in the words a rollout fails with. A stopped, deleted or preview App is
+     * not expected to run, and an App mid-rollout is its Deployment's to judge. Apps on an unreachable Compute keep
+     * their Alerts as they are.
+     */
+    async checkReplicas(now = new Date()): Promise<void> {
+        const [apps, reachable, open] = await Promise.all([
+            dataAccess.client.app.findMany({
+                where: {
+                    desiredState: "RUNNING",
+                    deletionStatus: null,
+                    previewSourceAppId: null,
+                    rollouts: { some: {} },
+                    environment: { type: { not: "PREVIEW" }, compute: { status: "READY" } },
+                },
+                select: runningAppSelect,
+            }),
+            dataAccess.client.compute.findMany({ where: { status: "READY" }, select: { id: true } }),
+            dataAccess.client.alert.findMany({
+                where: { kind: "APP_NOT_RUNNING", resolvedAt: null },
+                select: { subjectId: true, openedAt: true },
+            }),
+        ]);
+        const covered = new Set(reachable.map(({ id }) => id));
+        const covers = (alert: { computeId: string | null }) => !alert.computeId || covered.has(alert.computeId);
+        const problems = new Map<string, ReplicaProblem[]>();
+        for (const app of apps) problems.set(app.id, await this.problemsOf(app, now));
+        for (const kind of REPLICA_KINDS) {
+            const alerts = apps.flatMap((app) => {
+                const detail = replicaAlertKinds(problems.get(app.id) ?? []).get(kind);
+                return detail ? [appAlert(app, kind, detail, "logs")] : [];
+            });
+            await alertService.reconcile(kind, alerts, covers);
+        }
+        const seen = new Map(open.map(({ subjectId, openedAt }) => [subjectId, openedAt.getTime()]));
+        await alertService.reconcile("APP_NOT_RUNNING", this.notRunning(apps, problems, seen, now), covers);
+    }
+
+    private notRunning(
+        apps: RunningApp[],
+        problems: Map<string, ReplicaProblem[]>,
+        seen: Map<string, number>,
+        now: Date,
+    ) {
+        const short = new Map<string, number>();
+        const alerts = apps.flatMap((app) => {
+            const [rollout] = app.rollouts;
+            if (!rollout || (!rollout.acceptedAt && !rollout.endedAt) || rollout.replicas === 0) return [];
+            const ready = app.replicaRows.filter((replica) => replica.ready && replica.desiredState === "RUN").length;
+            if (ready >= rollout.replicas) return [];
+            const since = notRunningSince.get(app.id) ?? seen.get(app.id) ?? now.getTime();
+            short.set(app.id, since);
+            if (now.getTime() - since < NOT_RUNNING_AFTER_MS) return [];
+            const cause = problems.get(app.id)?.[0]?.detail;
+            const detail = notRunningDetail(ready, rollout.replicas, new Date(since), cause);
+            return [appAlert(app, "APP_NOT_RUNNING", detail, "logs")];
+        });
+        notRunningSince = short;
+        return alerts;
+    }
+
+    private async problemsOf(app: RunningApp, now: Date): Promise<ReplicaProblem[]> {
+        const [rollout] = app.rollouts;
+        const old = app.replicaRows.filter(
+            (replica) => now.getTime() - replica.createdAt.getTime() >= REPLICA_ALERT_AFTER_MS,
+        );
+        if (!rollout || !old.some((replica) => suspect(replica, now.getTime()))) return [];
+        const crashes = new Map(old.map(({ id, crashes }) => [id, crashes]));
+        return replicaProblems(await replicaFacts(rollout, old, now)).map((problem) => ({
+            ...problem,
+            crashes: crashes.get(problem.replicaId) ?? 0,
+        }));
+    }
+}
+
+async function replicaFacts(rollout: Rollout, replicas: RunningApp["replicaRows"], now: Date): Promise<RolloutFacts> {
+    const spec = await workloadDesiredService.specOf(rollout.deploymentId);
+    const servers = new Map(
+        replicas.map(({ serverId, server }) => [
+            serverId,
+            {
+                id: serverId,
+                name: server.name,
+                heartbeatAt: server.eventCursor?.heartbeatAt ?? null,
+                runtimeHealthy: server.eventCursor?.runtimeHealthy ?? null,
+            },
+        ]),
+    );
+    return {
+        now,
+        rollout: {
+            replicas: rollout.replicas,
+            startedAt: rollout.startedAt,
+            acceptedAt: rollout.acceptedAt,
+            progressDeadlineSeconds: rollout.progressDeadlineSeconds,
+            minReadySeconds: rollout.minReadySeconds,
+            image: rollout.deployment.image ?? spec?.image ?? "",
+            built: !!rollout.deployment.buildJobName,
+            memoryLimitBytes: spec?.resources.memoryLimitBytes ?? null,
+            startup: spec?.startup ?? null,
+            readiness: spec?.readiness ?? null,
+        },
+        replicas: replicas.map(({ server: _server, ...replica }) => replica),
+        servers: [...servers.values()],
+    };
+}
+
+function latest(a: Date | null | undefined, b: Date | null | undefined): Date | null {
+    if (!a || !b) return a ?? b ?? null;
+    return a > b ? a : b;
+}
+
+const runtimeAlertsService = new RuntimeAlertsService();
+export default runtimeAlertsService;

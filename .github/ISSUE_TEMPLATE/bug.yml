@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in Fastploy does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. Search the open issues first, and never post secrets, tokens or private addresses here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Include the exact error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create an App from …
+        2. Deploy it to …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Fastploy version
+      description: Shown in the dashboard's footer, or the release you run.
+      placeholder: 0.67.0
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation
+      options:
+        - Self-hosted
+        - Fastploy Cloud
+        - Development checkout
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Servers and browser
+      description: The Servers' OS and architecture, and the browser, when they matter.
+      placeholder: Ubuntu 26.04, x86_64; Firefox 150
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines, with secrets removed.
+      render: text

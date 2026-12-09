@@ -1,0 +1,30 @@
+# 24 Volume Test restores
+
+**Proves** on real Servers the scheduled Test restore of Volume Backups: Fastploy restores a Volume's latest Backup into a throwaway Volume on its Server, checks every file against the Backup's manifest and the files the Backup recorded, records the result, and deletes the throwaway Volume, without touching the Volume or its App. It covers:
+- the weekly default (Sundays 04:30 UTC) on a new Volume's schedule, and a schedule of its own;
+- a passed Test restore: the throwaway Volume made on the Volume's Server, the runner's task writing it as root with a credential that only reads, the files and bytes recorded, the Backup marked tested, the throwaway Volume deleted and never quarantined;
+- a failed Test restore of a damaged Backup: "Test failed" on the Backups page, the Backup failed Alert and its notification, and the throwaway Volume deleted;
+- a Test restore stopped while its throwaway Volume is being made, and one on a Server without room for it;
+- the result in the dashboard, the REST API and the CLI.
+
+**Needs** the drill Compute with the current release and a `FP_BACKUP_RUNNER_IMAGE` pinned by digest, at least two Apps Servers; Fastploy Backups enabled on the drill's control plane and the R2 drill bucket (`FP_TEST_R2_*`) as a Storage Connection of the drill Organization; a notification channel (email or a Webhook) of the drill Organization for Alerts. Never a production Volume, never the production Fastploy Backups bucket's objects of another Organization. Not run yet.
+
+## Steps
+
+1. **The weekly default.** In the drill Project create `notes` from the lab's `sqlite-writer` image (a SQLite database in WAL mode on a `/data` Volume, one insert every 10 ms) and deploy it. Pass: the App's Settings, Storage, list its Volume's schedule; Edit, then Advanced, shows **Test restore** "On its own schedule" with the schedule "Weekly on Sunday at 04:30" (UTC).
+2. **A Backup to test.** Run **Back up now** on `notes`'s schedule and wait for it. Pass: the Backup is `COMPLETED`; in the control plane's database, `SELECT "fileCount", "fileBytes" FROM "BackupArtifact" WHERE "runId" = '<run>'` shows the files of `/data` (`find /data -type f | wc -l` in a terminal of `notes`) and their bytes.
+3. **A Test restore on a schedule.** Set the schedule's Test restore to its own schedule two minutes from now (a custom cron in UTC) and save. Pass: at that minute a Test restore starts (Backups page: the Backup shows **Cancel test restore**); on the Volume's Server `ls /var/lib/fastploy/volumes/` lists a second image as large as the Volume while it runs; `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls` shows a `t…` container of the runner image, whose spec binds that image at `/fastploy/volume` read-write and runs as root; `notes` keeps writing and its Volume's handle (`fastploy status notes --json`) is unchanged.
+4. **The run's credential cannot write or delete.** While the Test restore runs, read the runner's spec from its task's tmpfs on the Server and try `aws s3 rm` of the Backup's `volume` object and `aws s3 cp` into the schedule's folder with that credential. Pass: both are refused (`AccessDenied`); the Test restore still passes.
+5. **The result.** Pass: the Backup's row on the Backups page reads "Test passed · N files" with the count of step 2; the Test restore's row has `status = 'COMPLETED'`, `restoreVerified`, `fileCount` and `restoredSizeBytes` equal to step 2's, and `volumeHandle` empty; the Backup's `lastVerifiedAt` is set; `fastploy backups list notes --json` shows the Backup with `"verified": true`, and `GET /api/v1/apps/<notes>/backups/<run>` answers the same. Within a minute the throwaway image is gone from the Server and `ls /var/lib/fastploy/volumes/orphan/` is empty: it was deleted, never quarantined, and no "Volume at risk" Alert opened.
+6. **A damaged Backup.** In the R2 drill bucket delete the Backup's `….parts` object (`aws s3 rm s3://<bucket>/organizations/<org>/backup-policies/<policy>/runs/<run>/artifact.data.parts`), then choose **Test restore** in the Backup's menu. Pass: the Test restore fails within minutes with "The Backup couldn't be read from its storage. Check its storage connection."; the row reads "Test failed"; within a minute a "Backup failed" Alert for the schedule is Open, saying "The latest Backup failed its Test restore.", and the drill channel received its notification; `fastploy backups list notes --json` shows `"verified": false`; the throwaway image is deleted from the Server. Take a new Backup and test it. Pass: it passes and the Alert resolves.
+7. **Stopped while its Volume is made.** Stop `notes`'s Server's Agent (`systemctl stop fastploy-agent`), choose **Test restore** on the new Backup, then **Cancel test restore**, and start the Agent again. Pass: the Test restore is `CANCELLED` at once; once the Agent is back no runner task starts for it and the throwaway image, if the Agent made it, is deleted; `orphan/` stays empty.
+8. **No room.** Fill the Volume's Server's volume filesystem with a throwaway Volume until less than `notes`'s Volume size is left, then **Test restore**. Pass: the Test restore fails with "The Server couldn't make a Volume to test the restore in: …", the Backup failed Alert opens, and nothing about `notes` changed. Delete the filler Volume.
+9. **Only on request.** Set the schedule's Test restore to **Manual only**. Pass: no Test restore starts at the next weekly slot; the Backup failed Alert of a failed test resolves, as a database's does once its schedule stops testing.
+
+## Evidence
+
+The release and Agent version; the Backup and Test restore IDs; the `fileCount`/`fileBytes` of step 2 and the Test restore's of step 5; the container listing and refusals of steps 3 and 4; the Alert and its notification of step 6; the Server's `volumes/` and `orphan/` listings after steps 5, 6, 7 and 8.
+
+## Cleanup
+
+Delete `notes` with its Volume, the filler Volume of step 8, and the drill bucket's `organizations/<drill organization>/` folder.

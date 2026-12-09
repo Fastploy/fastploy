@@ -1,0 +1,456 @@
+import { type ServerReasonKey, serverReasonWords } from "./replica-words.utils";
+
+/**
+ * One that fits nowhere gets room by moving smaller stateless Replicas elsewhere, and only then by stopping Replicas of
+ * a lower priority class. Pure: `placement.service.ts` runs it under the Compute's advisory lock.
+ */
+
+/** Production before previews before builds. */
+const PRIORITIES = ["PRODUCTION", "PREVIEW", "BUILD"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export const environmentPriority = (environmentType: string) =>
+    environmentType === "PREVIEW" ? ("PREVIEW" as const) : ("PRODUCTION" as const);
+
+export type Spread = "STANDARD" | "PREFER_SPREADING" | "REQUIRE_SPREADING";
+
+type Claim = { cpuMillis: number; memoryBytes: number };
+
+export interface PlacementServer {
+    id: string;
+    name: string;
+    /** `ComputeNode.roles`: Apps run on Servers with "general". */
+    roles: readonly string[];
+    /** `ComputeNode.status`: only ACTIVE Servers take Replicas. */
+    status: string;
+    connected: boolean;
+    schedulable: boolean;
+    /** Its open session's capabilities: Replicas need `workloads`. */
+    capabilities: readonly string[];
+    /** From its hello's facts; unknown before its first session. */
+    cpuMillis: number | null;
+    memoryBytes: number | null;
+    /** The bytes its volume filesystem can still give new images (volume.service.ts); null before its first report. */
+    volumeRoomBytes: number | null;
+}
+
+export interface PlacedReplica {
+    id: string;
+    appId: string;
+    serverId: string;
+    claim: Claim;
+    priority: Priority;
+    movable: boolean;
+    /** Its App keeps the client's address on a public port, so it moves only to another entrance. */
+    entrance?: boolean;
+}
+
+export interface ReplicaRequest {
+    appId: string;
+    claim: Claim;
+    spread: Spread;
+    priority: Priority;
+    /** The Server its Volumes live on: a volume App runs only there. `NO_VOLUME_SERVER` when that Server is gone. */
+    volumeServerId?: string | null;
+    /** Only an entrance running a Replica answers on a port that keeps the client's address. */
+    entrance?: boolean;
+    newVolumeBytes?: number;
+}
+
+/** A volume App whose Volumes' Server was removed: no Server holds them, so none takes its Replicas. */
+export const NO_VOLUME_SERVER = "";
+
+/** One Replica started on `to` before it stops on `from`. */
+export type Move = { replicaId: string; from: string; to: string };
+
+/** The first that applies counts. */
+type ServerReason = Extract<
+    ServerReasonKey,
+    | "BUILD_SERVER"
+    | "NO_APPS_ROLE"
+    | "UNREACHABLE"
+    | "CLOSED"
+    | "NOT_READY"
+    | "VOLUME_ELSEWHERE"
+    | "NOT_ENTRANCE"
+    | "VOLUME_ROOM"
+    | "SPREAD"
+    | "MEMORY"
+    | "CPU"
+>;
+
+type Placement =
+    | { serverId: string; moves: Move[]; stops: string[] }
+    | { refused: { reasons: Partial<Record<ServerReason, number>>; detail: string; waits: boolean } };
+
+export const MEMORY_FLOOR_BYTES = 64 * 1024 * 1024;
+const MEGABYTE = 1_000_000;
+
+/** The App's settings are in MB (10^6 bytes) and millicores. */
+export function claimOf(app: {
+    cpuReservation: number | null;
+    cpuLimit: number | null;
+    memoryReservation: number | null;
+    memoryLimit: number | null;
+}): Claim {
+    const memory = app.memoryReservation
+        ? app.memoryReservation * MEGABYTE
+        : Math.max((app.memoryLimit ?? 0) * MEGABYTE, MEMORY_FLOOR_BYTES);
+    return { cpuMillis: app.cpuReservation ?? app.cpuLimit ?? 0, memoryBytes: memory };
+}
+
+function closedReason(server: PlacementServer): ServerReason | undefined {
+    if (!server.roles.includes("general")) return server.roles.includes("build") ? "BUILD_SERVER" : "NO_APPS_ROLE";
+    if (server.status !== "ACTIVE" || !server.connected) return "UNREACHABLE";
+    if (!server.schedulable) return "CLOSED";
+    if (!server.capabilities.includes("workloads") || server.cpuMillis === null || server.memoryBytes === null)
+        return "NOT_READY";
+    return undefined;
+}
+
+function eligible(request: ReplicaRequest, server: PlacementServer): ServerReason | undefined {
+    const closed = closedReason(server);
+    if (closed) return closed;
+    const pinned = request.volumeServerId ?? null;
+    if (pinned !== null && pinned !== server.id) return "VOLUME_ELSEWHERE";
+    const needs = request.newVolumeBytes ?? 0;
+    if (needs > 0 && (server.volumeRoomBytes ?? 0) < needs) return "VOLUME_ROOM";
+    if (request.entrance && !server.roles.includes("ingress")) return "NOT_ENTRANCE";
+    return undefined;
+}
+
+export function pinnedTo(request: ReplicaRequest, serverId: string): ReplicaRequest {
+    return request.newVolumeBytes ? { ...request, volumeServerId: serverId, newVolumeBytes: 0 } : request;
+}
+
+function usage(replicas: readonly PlacedReplica[]) {
+    const used = new Map<string, Claim>();
+    for (const { serverId, claim } of replicas) {
+        const before = used.get(serverId) ?? { cpuMillis: 0, memoryBytes: 0 };
+        used.set(serverId, {
+            cpuMillis: before.cpuMillis + claim.cpuMillis,
+            memoryBytes: before.memoryBytes + claim.memoryBytes,
+        });
+    }
+    return used;
+}
+
+function freeOn(server: PlacementServer, used: Map<string, Claim>): Claim {
+    const claimed = used.get(server.id) ?? { cpuMillis: 0, memoryBytes: 0 };
+    return {
+        cpuMillis: (server.cpuMillis ?? 0) - claimed.cpuMillis,
+        memoryBytes: (server.memoryBytes ?? 0) - claimed.memoryBytes,
+    };
+}
+
+function shortOf(claim: Claim, free: Claim): ServerReason | undefined {
+    if (claim.memoryBytes > free.memoryBytes) return "MEMORY";
+    if (claim.cpuMillis > free.cpuMillis) return "CPU";
+    return undefined;
+}
+
+function countsOf(appId: string, replicas: readonly PlacedReplica[]) {
+    const counts = new Map<string, number>();
+    for (const replica of replicas) {
+        if (replica.appId === appId) counts.set(replica.serverId, (counts.get(replica.serverId) ?? 0) + 1);
+    }
+    return counts;
+}
+
+/** A Server with no CPU to give scores on memory alone. */
+function freeScore(server: PlacementServer, free: Claim, claim: Claim) {
+    const memory = (free.memoryBytes - claim.memoryBytes) / (server.memoryBytes || 1);
+    const cpu = server.cpuMillis ? (free.cpuMillis - claim.cpuMillis) / server.cpuMillis : memory;
+    return (cpu + memory) / 2;
+}
+
+type Candidate = { server: PlacementServer; count: number; score: number };
+
+/** By name and ID last, so the order never changes. */
+function byPreference(spread: Spread) {
+    return (a: Candidate, b: Candidate) =>
+        (spread === "STANDARD" ? 0 : a.count - b.count) ||
+        b.score - a.score ||
+        a.server.name.localeCompare(b.server.name) ||
+        a.server.id.localeCompare(b.server.id);
+}
+
+function bestFit(request: ReplicaRequest, servers: readonly PlacementServer[], replicas: readonly PlacedReplica[]) {
+    const used = usage(replicas);
+    const counts = countsOf(request.appId, replicas);
+    const open = servers.filter((server) => !eligible(request, server));
+    // REQUIRE_SPREADING allows a skew of 1: no Server runs more than one Replica above the emptiest open one.
+    const fewest = Math.min(...open.map((server) => counts.get(server.id) ?? 0));
+    const reasons = new Map<string, ServerReason>();
+    const candidates: Candidate[] = [];
+    for (const server of servers) {
+        const count = counts.get(server.id) ?? 0;
+        const free = freeOn(server, used);
+        const reason =
+            eligible(request, server) ??
+            (request.spread === "REQUIRE_SPREADING" && count > fewest ? "SPREAD" : undefined) ??
+            shortOf(request.claim, free);
+        if (reason) reasons.set(server.id, reason);
+        else candidates.push({ server, count, score: freeScore(server, free, request.claim) });
+    }
+    return { best: candidates.sort(byPreference(request.spread))[0]?.server, reasons };
+}
+
+/** Each move is placed as an App without a spread setting would be. */
+function roomByMoving(
+    request: ReplicaRequest,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+    reasons: Map<string, ServerReason>,
+) {
+    const short = servers.filter((server) => ["MEMORY", "CPU"].includes(reasons.get(server.id) ?? ""));
+    for (const target of short) {
+        const smaller = replicas
+            .filter((replica) => replica.serverId === target.id && replica.movable && replica.appId !== request.appId)
+            .filter((replica) => isSmaller(replica.claim, request.claim))
+            .sort((a, b) => b.claim.memoryBytes - a.claim.memoryBytes || a.id.localeCompare(b.id));
+        const moves = movesFor(request, target, servers, replicas, smaller);
+        if (moves) return { serverId: target.id, moves, stops: [] };
+    }
+    return undefined;
+}
+
+const isSmaller = (claim: Claim, than: Claim) =>
+    claim.memoryBytes <= than.memoryBytes && claim.cpuMillis <= than.cpuMillis;
+
+function movesFor(
+    request: ReplicaRequest,
+    target: PlacementServer,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+    candidates: readonly PlacedReplica[],
+) {
+    let state = [...replicas];
+    const moves: Move[] = [];
+    const others = servers.filter((server) => server.id !== target.id);
+    for (const replica of candidates) {
+        if (!shortOf(request.claim, freeOn(target, usage(state)))) break;
+        const rest = state.filter(({ id }) => id !== replica.id);
+        const { best } = bestFit({ ...movedRequest(replica) }, others, rest);
+        if (!best) continue;
+        moves.push({ replicaId: replica.id, from: target.id, to: best.id });
+        state = [...rest, { ...replica, serverId: best.id }];
+    }
+    return shortOf(request.claim, freeOn(target, usage(state))) ? undefined : moves;
+}
+
+const movedRequest = (replica: PlacedReplica): ReplicaRequest => ({
+    appId: replica.appId,
+    claim: replica.claim,
+    spread: "STANDARD",
+    priority: replica.priority,
+    entrance: replica.entrance,
+});
+
+/** The lowest class and the largest first, on the Server where the fewest stop. They come back once capacity frees. */
+function roomByStopping(
+    request: ReplicaRequest,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+    reasons: Map<string, ServerReason>,
+) {
+    const rank = (priority: Priority) => PRIORITIES.indexOf(priority);
+    const options = servers
+        .filter((server) => ["MEMORY", "CPU"].includes(reasons.get(server.id) ?? ""))
+        .flatMap((server) => {
+            const lower = replicas
+                .filter((replica) => replica.serverId === server.id && rank(replica.priority) > rank(request.priority))
+                .sort((a, b) => rank(b.priority) - rank(a.priority) || b.claim.memoryBytes - a.claim.memoryBytes);
+            const stops = stopsFor(request, server, replicas, lower);
+            return stops ? [{ serverId: server.id, moves: [], stops }] : [];
+        });
+    return options.sort((a, b) => a.stops.length - b.stops.length)[0];
+}
+
+function stopsFor(
+    request: ReplicaRequest,
+    server: PlacementServer,
+    replicas: readonly PlacedReplica[],
+    lower: readonly PlacedReplica[],
+) {
+    const stopped = new Set<string>();
+    for (const replica of [undefined, ...lower]) {
+        if (replica) stopped.add(replica.id);
+        const free = freeOn(server, usage(replicas.filter(({ id }) => !stopped.has(id))));
+        if (!shortOf(request.claim, free)) return [...stopped];
+    }
+    return undefined;
+}
+
+function refusal(request: ReplicaRequest, reasons: Map<string, ServerReason>) {
+    const counts: Partial<Record<ServerReason, number>> = {};
+    for (const reason of reasons.values()) counts[reason] = (counts[reason] ?? 0) + 1;
+    const { detail, waits } = serverReasonWords(counts, request.claim);
+    return { refused: { reasons: counts, detail, waits } };
+}
+
+export function place(
+    request: ReplicaRequest,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): Placement {
+    // Making room tries Servers in turn, so they are taken by name and ID for the same answer in any order.
+    const ordered = [...servers].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    const { best, reasons } = bestFit(request, ordered, replicas);
+    if (best) return { serverId: best.id, moves: [], stops: [] };
+    return (
+        roomByMoving(request, ordered, replicas, reasons) ??
+        roomByStopping(request, ordered, replicas, reasons) ??
+        refusal(request, reasons)
+    );
+}
+
+/** A deploy whose Replicas do not all fit is refused before it starts. */
+export function placeAll(
+    requests: readonly ReplicaRequest[],
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+    newId: (index: number) => string,
+) {
+    let state = [...replicas];
+    const placed: { id: string; placement: Extract<Placement, { serverId: string }> }[] = [];
+    let pinned: string | undefined;
+    for (const [index, each] of requests.entries()) {
+        const request = pinned ? pinnedTo(each, pinned) : each;
+        const placement = place(request, servers, state);
+        if ("refused" in placement) return placement;
+        const id = newId(index);
+        if (request.newVolumeBytes) pinned = placement.serverId;
+        state = applied(state, placement);
+        state.push({
+            id,
+            appId: request.appId,
+            serverId: placement.serverId,
+            claim: request.claim,
+            priority: request.priority,
+            movable: false,
+            entrance: request.entrance,
+        });
+        placed.push({ id, placement });
+    }
+    return { placed };
+}
+
+function applied(replicas: readonly PlacedReplica[], { moves, stops }: { moves: Move[]; stops: string[] }) {
+    const to = new Map(moves.map(({ replicaId, to }) => [replicaId, to]));
+    return replicas
+        .filter(({ id }) => !stops.includes(id))
+        .map((replica) => ({ ...replica, serverId: to.get(replica.id) ?? replica.serverId }));
+}
+
+export function capacityPool(servers: readonly PlacementServer[], replicas: readonly PlacedReplica[]) {
+    const used = usage(replicas);
+    const open = servers.filter((server) => !closedReason(server));
+    const sum = (pick: (server: PlacementServer) => Claim) =>
+        open.reduce(
+            (total, server) => ({
+                cpuMillis: total.cpuMillis + pick(server).cpuMillis,
+                memoryBytes: total.memoryBytes + pick(server).memoryBytes,
+            }),
+            { cpuMillis: 0, memoryBytes: 0 },
+        );
+    const total = sum((server) => ({ cpuMillis: server.cpuMillis ?? 0, memoryBytes: server.memoryBytes ?? 0 }));
+    const free = sum((server) => freeOn(server, used));
+    const slots = open.map((server) => freeOn(server, used)).sort((a, b) => b.memoryBytes - a.memoryBytes);
+    return {
+        total,
+        used: { cpuMillis: total.cpuMillis - free.cpuMillis, memoryBytes: total.memoryBytes - free.memoryBytes },
+        free,
+        largestFreeSlot: slots[0] ?? { cpuMillis: 0, memoryBytes: 0 },
+    };
+}
+
+/** The caller starts the Replica there before it stops the old one, and asks again after. */
+export function rebalanceMove(
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): Move | undefined {
+    const apps = Map.groupBy(
+        replicas.filter(({ movable }) => movable),
+        ({ appId }) => appId,
+    );
+    for (const [appId, own] of [...apps].sort(([a], [b]) => a.localeCompare(b))) {
+        if (own.length < 2) continue;
+        const move = evenOut(appId, own, servers, replicas);
+        if (move) return move;
+    }
+    return undefined;
+}
+
+function evenOut(
+    appId: string,
+    own: readonly PlacedReplica[],
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): Move | undefined {
+    const counts = countsOf(appId, own);
+    const fullest = [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0];
+    const replica = own.find(({ serverId }) => serverId === fullest?.[0]);
+    if (!fullest || !replica) return undefined;
+    const rest = replicas.filter(({ id }) => id !== replica.id);
+    const { best } = bestFit({ ...movedRequest(replica), spread: "PREFER_SPREADING" }, servers, rest);
+    if (!best || (counts.get(best.id) ?? 0) > fullest[1] - 2) return undefined;
+    return { replicaId: replica.id, from: fullest[0], to: best.id };
+}
+
+/** A task reserves nothing: it runs within the Server's slack. */
+export function taskServer(
+    appId: string,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+    sealedOn: ReadonlySet<string>,
+): PlacementServer | undefined {
+    const open = servers.filter(
+        (server) => !closedReason(server) && server.capabilities.includes("tasks") && sealedOn.has(server.id),
+    );
+    const runsApp = (server: PlacementServer) =>
+        replicas.some((replica) => replica.serverId === server.id && replica.appId === appId) ? 0 : 1;
+    const load = (server: PlacementServer) => replicas.filter((replica) => replica.serverId === server.id).length;
+    return open.toSorted((a, b) => runsApp(a) - runsApp(b) || load(a) - load(b) || (a.id < b.id ? -1 : 1))[0];
+}
+
+export type Leaving = { all: ReadonlySet<string>; entrance: ReadonlySet<string> };
+
+export type Stuck = { replicaId: string; appId: string; pinned: boolean; detail: string };
+
+const mustLeave = (replica: PlacedReplica, leaving: Leaving) =>
+    leaving.all.has(replica.serverId) || (!!replica.entrance && leaving.entrance.has(replica.serverId));
+
+/**
+ * `targets` are the Servers a Replica may run on, those its Deployment's bundle was sealed to. A volume App or a
+ * database keeps its data where it runs, so it is stuck there.
+ */
+export function relocations(
+    replicas: readonly PlacedReplica[],
+    leaving: Leaving,
+    targets: (replica: PlacedReplica) => readonly PlacementServer[],
+    replaced: ReadonlySet<string>,
+) {
+    let state = [...replicas];
+    const moves: Move[] = [];
+    const stuck: Stuck[] = [];
+    for (const replica of replicas) {
+        if (replaced.has(replica.id) || !mustLeave(replica, leaving)) continue;
+        if (!replica.movable) {
+            stuck.push({ replicaId: replica.id, appId: replica.appId, pinned: true, detail: "" });
+            continue;
+        }
+        const request = movedRequest(replica);
+        const rest = state.filter(({ id }) => id !== replica.id);
+        const others = targets(replica).filter(({ id }) => id !== replica.serverId);
+        const { best, reasons } = bestFit(request, others, rest);
+        if (!best) {
+            const { detail } = refusal(request, reasons).refused;
+            stuck.push({ replicaId: replica.id, appId: replica.appId, pinned: false, detail });
+            continue;
+        }
+        moves.push({ replicaId: replica.id, from: replica.serverId, to: best.id });
+        state = [...rest, replica, { ...replica, id: `${replica.id}:moved`, serverId: best.id }];
+    }
+    return { moves, stuck };
+}

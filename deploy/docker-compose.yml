@@ -1,0 +1,188 @@
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# What the three roles of the Fastploy image share: one image, one configuration,
+# the storage both the API and the worker read, and the same hardening. Each role sets FP_ROLE, its PostgreSQL pool
+# (DATABASE_CONNECTION_LIMIT) and its memory limit; deploy/README.md, "Processes, memory and connections", has the
+# budget behind the numbers.
+x-fastploy-environment: &fastploy-environment
+  # Runtime preload resolves mounted secrets before the application and Agent gateway start.
+  POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+  BETTER_AUTH_SECRET_FILE: /run/secrets/auth-secret
+  PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL}
+  FP_BACKUP_RUNNER_IMAGE: ${FP_BACKUP_RUNNER_IMAGE:?Set an immutable backup-runner image accessible from customer Compute}
+  FP_POSTGRES_IMAGES: ${FP_POSTGRES_IMAGES:?Set the PostgreSQL base and extension images, by digest, accessible from customer Compute}
+  FP_ACME_EMAIL: ${FP_ACME_EMAIL:-}
+  FP_PLATFORM_DOMAIN: ${FP_PLATFORM_DOMAIN:?Set FP_PLATFORM_DOMAIN}
+  FP_CLOUDFLARE_ZONE_ID: ${FP_CLOUDFLARE_ZONE_ID:?Set FP_CLOUDFLARE_ZONE_ID}
+  FP_CLOUDFLARE_DNS_API_TOKEN_FILE: /run/secrets/cloudflare-dns-token
+  FP_EMAIL_FROM: ${FP_EMAIL_FROM:?Set FP_EMAIL_FROM for production authentication emails}
+  FP_PLATFORM_BOOTSTRAP_TOKEN_FILE: ${FP_PLATFORM_BOOTSTRAP_TOKEN_FILE:-}
+  FP_SMTP_URL_FILE: /run/secrets/smtp-url
+  FP_ENCRYPTION_KEY_FILE: /run/secrets/encryption-key
+  FP_ENCRYPTION_KEY_PREVIOUS_FILE: ${FP_ENCRYPTION_KEY_PREVIOUS_FILE:-}
+  FP_AGENT_GATEWAY_KEY_FILE: /run/secrets/agent-gateway-key
+  FP_ENABLE_PRIVILEGED_APPS: ${FP_ENABLE_PRIVILEGED_APPS:-false}
+  FP_CANARY_COMPUTE_ID: ${FP_CANARY_COMPUTE_ID:-}
+  GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+  GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+  GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
+  GITHUB_APP_CLIENT_SECRET_FILE: ${GITHUB_APP_CLIENT_SECRET_FILE:-}
+  GITHUB_APP_PRIVATE_KEY_FILE: ${GITHUB_APP_PRIVATE_KEY_FILE:-}
+  GITHUB_APP_WEBHOOK_SECRET_FILE: ${GITHUB_APP_WEBHOOK_SECRET_FILE:-}
+  FP_CLOUDFLARE_OAUTH_CLIENT_ID: ${FP_CLOUDFLARE_OAUTH_CLIENT_ID:-}
+  FP_CLOUDFLARE_OAUTH_CLIENT_SECRET_FILE: ${FP_CLOUDFLARE_OAUTH_CLIENT_SECRET_FILE:-}
+  FP_BACKUPS_R2_ACCOUNT_ID: ${FP_BACKUPS_R2_ACCOUNT_ID:-}
+  FP_BACKUPS_R2_BUCKET: ${FP_BACKUPS_R2_BUCKET:-}
+  FP_BACKUPS_R2_ACCESS_KEY_ID: ${FP_BACKUPS_R2_ACCESS_KEY_ID:-}
+  FP_BACKUPS_R2_SECRET_ACCESS_KEY_FILE: ${FP_BACKUPS_R2_SECRET_ACCESS_KEY_FILE:-}
+  FP_DEAD_MAN_URL: ${FP_DEAD_MAN_URL:?Set FP_DEAD_MAN_URL, the dead-man check that pages when the control plane or a backup fails}
+  # Changes with any production value, so a new secret file restarts the application.
+  FP_CONFIG_REVISION: ${FP_CONFIG_REVISION:?Set FP_CONFIG_REVISION}
+  # One JSON record per log line, with the request, Organization and Compute it belongs to where known.
+  FP_LOG_FORMAT: json
+
+x-fastploy: &fastploy
+  logging: *logging
+  image: ${FASTPLOY_IMAGE:?Set FASTPLOY_IMAGE to a private immutable image reference}
+  init: true
+  volumes:
+    - fastploy-storage:/app/storage
+    # Temporary files one role writes and the other serves or cleans up, such as a Volume download.
+    - fastploy-tmp:/app/tmp-storage
+    - type: bind
+      source: ${FP_SECRETS_DIR:?Set an absolute FP_SECRETS_DIR}
+      target: /run/secrets
+      read_only: true
+      bind:
+        create_host_path: false
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  # The one-shot step before the API and the worker start: the database's migrations, then the data SQL cannot
+  # migrate. It runs once per deployment, and they start only after it succeeded.
+  fastploy-migrate:
+    <<: *fastploy
+    environment:
+      <<: *fastploy-environment
+      FP_ROLE: migrate
+      DATABASE_CONNECTION_LIMIT: "2"
+    mem_limit: 768m
+    restart: "no"
+    # The image's health check asks the API, which this step does not serve.
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # The API: the dashboard, the REST API, Socket.IO, the database tunnel and the Agent gateway, which the worker
+  # reaches Compute through as fastploy-agent-gateway:3901 (key-authenticated, never published).
+  fastploy:
+    <<: *fastploy
+    environment:
+      <<: *fastploy-environment
+      FP_ROLE: api
+      DATABASE_CONNECTION_LIMIT: "10"
+      FP_GATEWAY_INTERNAL_LISTEN_ADDRESS: 0.0.0.0:3901
+      # cloudflared reaches the gateway through the published port, so its connections arrive from this network's
+      # gateway (default-gateway, read from the container's route table): the gateway takes their CF-Connecting-IP,
+      # and that of nobody else but Cloudflare.
+      FP_AGENT_GATEWAY_TRUSTED_PROXIES: default-gateway,127.0.0.1/32
+    mem_limit: 2g
+    ports:
+      - "127.0.0.1:3850:3850"
+    networks:
+      default:
+        aliases:
+          - fastploy-agent-gateway
+    depends_on:
+      fastploy-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3850/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # The worker: schedules, reconcilers, Compute watches and recovery. Only the one holding the worker lock runs them;
+  # it exits when it loses that lock, and Compose starts it again. It reaches Compute through the API's gateway, and
+  # rides through a restart of the API on its own: its calls wait up to 90 seconds for the gateway. Healthy while it
+  # hears from PostgreSQL, as the active worker or as a standby, and has not been without the gateway for 2 minutes;
+  # /api/health says whether a worker is active, its jobs keep time and it reaches the gateway.
+  fastploy-worker:
+    <<: *fastploy
+    environment:
+      <<: *fastploy-environment
+      FP_ROLE: worker
+      DATABASE_CONNECTION_LIMIT: "10"
+      FP_START_AGENT_GATEWAY: "false"
+      FP_AGENT_GATEWAY_INTERNAL_URL: http://fastploy-agent-gateway:3901
+    mem_limit: 1536m
+    depends_on:
+      fastploy-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      # src/worker/liveness.ts touches the file after each heartbeat or standby turn.
+      test: ["CMD-SHELL", "find /tmp/fastploy-worker-alive -mmin -1 | grep -q ."]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+  postgres:
+    logging: *logging
+    image: ${POSTGRES_IMAGE:?Set immutable POSTGRES_IMAGE}
+    # The connection budget, which the default of 100 does not cover: deploy/README.md, "PostgreSQL connections".
+    # The continuous WAL archive (deploy/README.md, "Backups"): every finished WAL file goes to object
+    # storage, and a file is finished at least every 30 seconds while anything is written, so a lost host loses at
+    # most about that much. New WAL files are made zeroed rather than recycled, so the unused end of a file finished
+    # early compresses to nothing. deploy/backup.sh restores with the same restore_command.
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=30
+      - -c
+      - archive_command=fastploy-wal push %p %f
+      - -c
+      - restore_command=fastploy-wal fetch %f %p
+      - -c
+      - wal_recycle=off
+    environment:
+      POSTGRES_DB: fastploy
+      POSTGRES_USER: fastploy
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+      PGDATA: /var/lib/postgresql/18/docker
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ${FP_SECRETS_DIR:?Set FP_SECRETS_DIR}/postgres-password:/run/secrets/postgres-password:ro
+      # The archive's rclone configuration, a crypt remote over the backup bucket (backup.sh wal-config).
+      - type: bind
+        source: ${FP_WAL_DIR:?Set an absolute FP_WAL_DIR}
+        target: /run/fastploy-wal
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fastploy -d fastploy"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  fastploy-storage:
+  fastploy-tmp:
+  postgres-data:

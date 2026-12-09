@@ -1,0 +1,91 @@
+import {
+    imageBytes,
+    noRoomWords,
+    quarantineWords,
+    type StorageReport,
+    unknownImages,
+    volumeRoom,
+} from "./volume.utils";
+
+const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
+
+function report(
+    volumes: { id: string; sizeBytes: number }[] = [],
+    orphans: { id: string; sizeBytes: number }[] = [],
+    sizeBytes: number | null = 10 * GIB,
+): StorageReport {
+    return {
+        collectedAt: "2026-12-07T12:00:00Z",
+        filesystem:
+            sizeBytes === null
+                ? null
+                : {
+                      kind: "loop",
+                      device: "/dev/loop0",
+                      sizeBytes,
+                      usedBytes: 0,
+                      freeBytes: sizeBytes,
+                      reflink: true,
+                      directIo: true,
+                  },
+        error: null,
+        volumes: volumes.map((volume) => ({ ...volume, allocatedBytes: 0, snapshots: 0, mounted: true })),
+        orphans,
+    } as StorageReport;
+}
+
+describe("imageBytes", () => {
+    it("takes the size in MiB, and never less than the Agent's smallest image of 300 MiB", () => {
+        expect(imageBytes(1024)).toBe(GIB);
+        expect(imageBytes(100)).toBe(300 * MIB);
+    });
+});
+
+describe("volumeRoom", () => {
+    it("is unknown before the Server reports a volume filesystem", () => {
+        expect(volumeRoom(null, [])).toBeNull();
+        expect(volumeRoom(report([], [], null), [])).toBeNull();
+    });
+
+    it("counts every image Fastploy holds, every one it does not know, and every quarantined one", () => {
+        const held = [{ handle: "a", bytes: 2 * GIB }];
+        const listed = report(
+            [
+                { id: "a", sizeBytes: 1 * GIB },
+                { id: "stray", sizeBytes: 1 * GIB },
+            ],
+            [{ id: "old", sizeBytes: 3 * GIB }],
+        );
+        expect(volumeRoom(listed, held)).toBe(4 * GIB);
+    });
+});
+
+describe("unknownImages", () => {
+    it("names the listed images no Volume or deletion knows", () => {
+        const listed = report([
+            { id: "a", sizeBytes: GIB },
+            { id: "b", sizeBytes: GIB },
+        ]);
+        expect(unknownImages(listed, new Set(["a"]))).toEqual(["b"]);
+    });
+});
+
+describe("words", () => {
+    it("says why a Volume does not fit, then the fix", () => {
+        expect(noRoomWords("srv-1", GIB, 2 * GIB)).toBe(
+            "srv-1 has room for 1 GB more of Volumes, and this needs 2 GB. Choose a smaller size, or delete Volumes on that Server.",
+        );
+        expect(noRoomWords("srv-1", -GIB, GIB)).toContain("room for 0");
+    });
+
+    it("names at most five quarantined images and their total", () => {
+        const orphans = Array.from({ length: 7 }, (_, index) => ({ id: `img-${index}`, sizeBytes: GIB }));
+        expect(quarantineWords(report([], orphans))).toContain(
+            "This Server keeps 7 Volume images Fastploy does not know (img-0, img-1, img-2, img-3, img-4 and 2 more), 7 GB in all.",
+        );
+        expect(quarantineWords(report([], orphans.slice(0, 1)))).toContain(
+            "keeps a Volume image Fastploy does not know (img-0), 1 GB",
+        );
+    });
+});

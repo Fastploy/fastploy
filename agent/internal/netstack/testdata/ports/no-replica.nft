@@ -1,0 +1,32 @@
+# Managed by Fastploy's Agent from its network document; loaded whole with nft -f.
+table ip fastploy_ports {}
+delete table ip fastploy_ports
+table ip fastploy_ports {
+	map tcp_ports {
+		type inet_service : verdict
+		elements = { 41234 : goto tcp_41234 }
+	}
+	map udp_ports {
+		type inet_service : verdict
+	}
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		fib daddr type local tcp dport vmap @tcp_ports
+		fib daddr type local udp dport vmap @udp_ports
+	}
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "wg0" meta mark & 0x00008000 == 0x00008000 snat ip to 10.42.4.1
+	}
+	chain tcp_41234 {
+		numgen random mod 2 vmap { 0 : goto tcp_41234_0, 1 : goto tcp_41234_1 }
+	}
+	chain tcp_41234_0 {
+		meta mark set meta mark | 0x00008000
+		meta l4proto tcp dnat to 10.42.0.4:7880
+	}
+	chain tcp_41234_1 {
+		meta mark set meta mark | 0x00008000
+		meta l4proto tcp dnat to 10.42.2.3:7880
+	}
+}

@@ -1,0 +1,324 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import { alertsContracts } from "@/shared/contracts/app/alerts";
+import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { useAppStatus } from "@/web/lib/states/zustand.states";
+import type { OverviewData } from "./overview.utils";
+import OverviewDashboard from "./overview-dashboard";
+
+/** The test API's providers inside a router, for components that link or navigate. */
+function withRouting(api: ReturnType<typeof createTestApi>) {
+    const routing = createTestRouter();
+    return ({ children }: { children: ReactNode }) => (
+        <routing.wrapper>
+            <api.wrapper>{children}</api.wrapper>
+        </routing.wrapper>
+    );
+}
+
+vi.mock("../projects/edit-project-dialog", () => ({ EditProjectDialog: () => <button type="button">Create</button> }));
+vi.mock("../compute/compute-dialogs", () => ({ ConnectComputeDialog: () => <button type="button">Connect</button> }));
+
+const apps = ["web", "api", "worker"].map((name) => ({
+    id: name,
+    name,
+    environmentId: "env-1",
+    environmentName: "Production",
+}));
+
+function data(overrides: Partial<OverviewData> = {}): OverviewData {
+    return {
+        isAdmin: true,
+        projects: [{ id: "shop", name: "Shop", apps }],
+        deployments: [
+            {
+                id: "d1",
+                appId: "api",
+                appName: "api",
+                projectId: "shop",
+                projectName: "Shop",
+                environmentId: "env-1",
+                environmentName: "Production",
+                status: "ERROR",
+                source: "0123456",
+                title: "Listen on 8080",
+                errorMessage: "The App listens on port 80, not 8080.",
+                createdAt: new Date().toISOString(),
+            },
+        ],
+        alerts: [],
+        readOpenAlerts: 0,
+        computes: [
+            {
+                id: "c1",
+                name: "internal-compute",
+                status: "READY",
+                publicIpv4: null,
+                serverCount: 2,
+                projectCount: 1,
+                environmentCount: 1,
+                appCount: 3,
+                usage: { cpuPercent: 11, ramPercent: 29, diskPercent: 93 },
+            } as OverviewData["computes"][number],
+        ],
+        busiestApps: [
+            {
+                appId: "web",
+                appName: "web",
+                projectId: "shop",
+                projectName: "Shop",
+                environmentId: "env-1",
+                cpuUsagePercent: 4.2,
+                ramUsageBytes: 1024,
+            },
+        ],
+        ...overrides,
+    };
+}
+
+function setStatuses(statuses: Record<string, DeploymentStatus>) {
+    act(() =>
+        useAppStatus.getState().setAppStatus(
+            Object.entries(statuses).map(([appId, deploymentStatus]) => ({
+                appId,
+                appName: appId,
+                projectId: "shop",
+                projectName: "Shop",
+                environmentId: "env-1",
+                deploymentStatus,
+                hasDeployment: true,
+            })),
+        ),
+    );
+}
+
+let api = createTestApi();
+
+function renderDashboard(overview: OverviewData) {
+    api = createTestApi();
+    api.answer(alertsContracts.setAlertsRead, { count: 0 });
+    return render(
+        <TooltipProvider>
+            <OverviewDashboard data={overview} computeOptions={[]} />
+        </TooltipProvider>,
+        { wrapper: withRouting(api) },
+    );
+}
+
+afterEach(() => {
+    cleanup();
+    useAppStatus.setState({ appStatus: new Map(), isLoading: true });
+});
+
+it("checks the Apps before it answers, then says everything runs", () => {
+    renderDashboard(data({ deployments: [] }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Checking 3 Apps");
+    expect(screen.getByRole("link", { name: "api: Checking…" })).toBeTruthy();
+
+    setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All 3 Apps are running");
+    expect(screen.getByText(/^2 Servers/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    expect(screen.queryByText("Needs attention")).toBeNull();
+    expect(screen.getByText("No deployments yet")).toBeTruthy();
+});
+
+it("leads with a failure: the title, why it failed, and where it sits in its Project", () => {
+    renderDashboard(data());
+    setStatuses({ web: "DEPLOYED", api: "ERROR", worker: "SHUTDOWN" });
+
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 of 3 Apps failed");
+    const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section") as HTMLElement;
+    expect(within(attention).getByRole("link", { name: "api · Shop · Production" }).getAttribute("href")).toBe(
+        "/shop/env-1/api/deployments",
+    );
+    expect(within(attention).getByText("The App listens on port 80, not 8080.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "api: Failed" }).getAttribute("href")).toBe("/shop/env-1/api");
+    expect(screen.getByText("1 failed")).toBeTruthy();
+    expect(screen.getByText(/1 running · 1 stopped/)).toBeTruthy();
+    expect(screen.getByText("93%")).toBeTruthy();
+    expect(screen.getByText("Memory")).toBeTruthy();
+    expect(screen.getByText("4.2%")).toBeTruthy();
+    expect(screen.getByText("1 KB")).toBeTruthy();
+    const deployments = screen.getByRole("heading", { name: "Recent Deployments" }).closest("section") as HTMLElement;
+    expect(within(deployments).getByText("The App listens on port 80, not 8080.")).toBeTruthy();
+});
+
+it("says Apps on an unreachable Compute cannot be reached instead of checking them forever", () => {
+    renderDashboard(data({ deployments: [] }));
+    setStatuses({ web: "UNKNOWN", api: "UNKNOWN", worker: "UNKNOWN" });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Can't reach 3 Apps");
+    expect(screen.getByRole("link", { name: "api: Unknown" })).toBeTruthy();
+    expect(screen.getByText("3 unknown")).toBeTruthy();
+});
+
+it("says when a deployment is running, and asks a member without Projects to ask for access", () => {
+    const { unmount } = renderDashboard(data());
+    setStatuses({ web: "DEPLOYED", api: "BUILDING", worker: "DEPLOYED" });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 of 3 Apps deploying");
+    unmount();
+
+    renderDashboard(data({ isAdmin: false, projects: [], deployments: [], computes: [], busiestApps: [] }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("No Apps yet");
+    expect(screen.getByText("No Projects yet")).toBeTruthy();
+    expect(screen.getByText("Ask an owner or admin for access to a Project.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Compute" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Recent Deployments" })).toBeNull();
+});
+
+it("asks an admin without Compute to connect one before creating a Project", () => {
+    renderDashboard(data({ projects: [], deployments: [], computes: [], busiestApps: [] }));
+    expect(screen.getByText("No Projects yet")).toBeTruthy();
+    expect(screen.getByText("Add a Compute to run them on first.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Compute" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(1);
+});
+
+it("names a failing App once in Needs attention, worst reason first, with its logs", () => {
+    const detail = "A Replica stopped with exit code 1 and keeps restarting.";
+    renderDashboard(
+        data({
+            projects: [
+                {
+                    id: "shop",
+                    name: "Shop",
+                    apps: [{ id: "api", name: "api", environmentId: "env-1", environmentName: "staging" }],
+                },
+            ],
+            alerts: [
+                {
+                    id: "a1",
+                    kind: "DEPLOYMENT_FAILED",
+                    subjectName: "api (Shop · staging)",
+                    detail,
+                    path: "/shop/env-1/api/deployments",
+                    appId: "api",
+                },
+                {
+                    id: "a2",
+                    kind: "REPLICA_CRASH_LOOP",
+                    subjectName: "api (Shop · staging)",
+                    detail,
+                    path: "/shop/env-1/api/overview",
+                    appId: "api",
+                },
+            ],
+        }),
+    );
+    setStatuses({ api: "ERROR" });
+
+    const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section") as HTMLElement;
+    expect(within(attention).getAllByRole("link", { name: "api · Shop · Staging" })).toHaveLength(1);
+    expect(within(attention).getByText("Replicas keep crashing")).toBeTruthy();
+    expect(within(attention).getByText("+1")).toBeTruthy();
+    expect(within(attention).getAllByText(detail)).toHaveLength(1);
+    expect(within(attention).getByRole("link", { name: "Logs" }).getAttribute("href")).toBe("/shop/env-1/api/overview");
+});
+
+it("keeps a Volume's mount path in its own row, and folds raw text under Technical details", () => {
+    renderDashboard(
+        data({
+            projects: [
+                {
+                    id: "shop",
+                    name: "Shop",
+                    apps: [{ id: "db", name: "PostgreSQL", environmentId: "env-1", environmentName: "staging" }],
+                },
+            ],
+            alerts: [
+                {
+                    id: "a1",
+                    kind: "VOLUME_UNHEALTHY",
+                    subjectName: "/var/lib/fp-postgres of PostgreSQL (Shop · Staging)",
+                    detail: "This Volume has fewer copies than it should.\nrobustness: degraded",
+                    path: "/shop/env-1/db/storage",
+                    appId: "db",
+                },
+            ],
+        }),
+    );
+
+    const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section") as HTMLElement;
+    expect(
+        within(attention).getByRole("link", { name: "/var/lib/fp-postgres of PostgreSQL · Shop · Staging" }),
+    ).toBeTruthy();
+    expect(within(attention).getByText("This Volume has fewer copies than it should.")).toBeTruthy();
+    expect(within(attention).getByText("Technical details")).toBeTruthy();
+    expect(within(attention).getByText("robustness: degraded").closest("details")).toBeTruthy();
+});
+
+it("takes a read Alert off Needs attention while the line under the answer keeps it counted", async () => {
+    renderDashboard(
+        data({
+            alerts: [
+                {
+                    id: "a1",
+                    kind: "SERVER_SIGN_IN",
+                    subjectName: "test-bed-1 (internal-compute)",
+                    detail: "Someone signed in to this Server without the Fastploy Server terminal.",
+                    path: "/compute/c1?tabName=security",
+                    appId: null,
+                },
+            ],
+            readOpenAlerts: 1,
+        }),
+    );
+    setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
+    expect(screen.getByText(/1 read Alert still open/)).toBeTruthy();
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark as read" })));
+    expect(api.calls.map(({ body }) => body)).toEqual([{ alertIds: ["a1"], read: true }]);
+    expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull();
+    expect(screen.getByText(/2 read Alerts still open/)).toBeTruthy();
+});
+
+it("offers no Mark as read for a failed App that no Alert names", () => {
+    renderDashboard(data());
+    setStatuses({ web: "DEPLOYED", api: "ERROR", worker: "DEPLOYED" });
+    expect(screen.getByRole("heading", { name: "Needs attention" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Mark as read" })).toBeNull();
+});
+
+it("shows each Server's use when a Compute has several, and one push's Apps on one row", () => {
+    const at = new Date().toISOString();
+    const deployment = (id: string, appId: string) => ({
+        id,
+        appId,
+        appName: appId,
+        projectId: "shop",
+        projectName: "Shop",
+        environmentId: "env-1",
+        environmentName: "Production",
+        status: "SUCCESS",
+        source: "b59c7bf",
+        title: null,
+        errorMessage: null,
+        createdAt: at,
+    });
+    const [compute] = data().computes;
+    renderDashboard(
+        data({
+            deployments: [deployment("d1", "web"), deployment("d2", "api")],
+            computes: [
+                {
+                    ...compute,
+                    servers: [
+                        { name: "test-bed-1", cpuPercent: 18, ramPercent: 32, diskPercent: 51 },
+                        { name: "test-bed-2", cpuPercent: 17, ramPercent: 33, diskPercent: 57 },
+                    ],
+                },
+            ],
+        }),
+    );
+    const computeSection = screen.getByRole("heading", { name: "Compute" }).closest("section") as HTMLElement;
+    expect(within(computeSection).getByText("test-bed-1")).toBeTruthy();
+    expect(within(computeSection).getByText("57%")).toBeTruthy();
+    const recent = screen.getByRole("heading", { name: "Recent Deployments" }).closest("section") as HTMLElement;
+    expect(within(recent).getAllByText("b59c7bf")).toHaveLength(1);
+    expect(within(recent).getByRole("link", { name: "api" }).getAttribute("href")).toContain("d2");
+});

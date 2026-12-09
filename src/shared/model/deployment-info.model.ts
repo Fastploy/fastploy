@@ -1,0 +1,98 @@
+import * as z from "zod";
+import { appBuildMethodZodModel } from "./app-source-info.model";
+
+const deploymentStatusEnumZod = z.union([
+    z.literal("UNKNOWN"),
+    z.literal("BUILDING"),
+    z.literal("ERROR"),
+    z.literal("DEPLOYED"),
+    z.literal("DEPLOYING"),
+    z.literal("SHUTDOWN"),
+    z.literal("SHUTTING_DOWN"),
+    z.literal("PENDING"),
+    z.literal("CANCELLED"),
+]);
+
+/**
+ * What started a Deployment: a deploy or redeploy from the dashboard, a roll back, a cancel that put the previous
+ * version back, a push, an apply of fastploy.yaml, the CLI or REST API, the Deploy hook, a Zeeli Vault change, or
+ * a saved setting that deploys at once.
+ */
+export const deploymentTriggerZodModel = z.enum([
+    "deploy",
+    "redeploy",
+    "rollback",
+    "cancel",
+    "push",
+    "file",
+    "cli",
+    "api",
+    "deploy-hook",
+    "vault",
+    "settings",
+]);
+export type DeploymentTrigger = z.infer<typeof deploymentTriggerZodModel>;
+/** A roll back, or a cancel that put the previous version back: both run an earlier Deployment's image again. */
+export const runsEarlierDeployment = (trigger?: string | null) => trigger === "rollback" || trigger === "cancel";
+/** The pending change that says an App's last deploy failed: deploying runs it again, nothing else changed. */
+export const FAILED_DEPLOY_CHANGE = "Last deploy failed";
+
+/** Whether deploying with these pending changes changes what runs, rather than running the same again. */
+export const changesWhatRuns = (changes: string[]) => changes.some((change) => change !== FAILED_DEPLOY_CHANGE);
+
+/**
+ * Whether deploying these pending changes keeps the commit a Git App runs: only its settings changed. A changed
+ * source, or a failed last deploy that a fix on the branch may mend, builds the branch's newest commit instead.
+ */
+export const keepsRunningCommit = (changes: string[]) =>
+    changes.length > 0 && !changes.includes("Source") && !changes.includes(FAILED_DEPLOY_CHANGE);
+
+/** What started a new Deployment and who: a person's name, or none for a push without a pusher or a webhook. */
+export type DeploymentOrigin = { trigger: DeploymentTrigger; triggeredBy: string | null };
+
+/**
+ * Where a failed Deployment stopped: its build, pulling its image, its pre-deploy step, its rollout (the new
+ * Replicas never became ready: they crashed or failed their health check), or its configuration, such as
+ * variables it cannot have.
+ */
+export const deploymentStageZodModel = z.enum(["BUILD", "IMAGE", "PREDEPLOY", "ROLLOUT", "CONFIG"]);
+export type DeploymentStage = z.infer<typeof deploymentStageZodModel>;
+/** A stored stage, or null for none. */
+export const deploymentStage = (value?: string | null) => deploymentStageZodModel.safeParse(value).data ?? null;
+
+export const deploymentInfoZodModel = z.object({
+    rolloutId: z.string().optional(),
+    buildJobName: z.string().optional(),
+    createdAt: z.date(),
+    status: deploymentStatusEnumZod,
+    gitCommit: z.string().optional(),
+    gitCommitMessage: z.string().optional(),
+    deploymentId: z.string(),
+    /** The image reference an image App's Deployment ran. */
+    image: z.string().optional(),
+    /** The digest that image's tag named when it deployed. */
+    imageDigest: z.string().optional(),
+    /** Why a failed Deployment failed, and how to fix it. */
+    errorMessage: z.string().optional(),
+    failedStage: deploymentStageZodModel.optional(),
+    buildMethod: appBuildMethodZodModel.optional(),
+    /** Seconds the Build took, when this Deployment ran one that has finished. */
+    buildSeconds: z.number().optional(),
+    /** The Zeeli Vault version and environment this Deployment's Vault variables came from. */
+    vault: z.object({ version: z.number(), projectName: z.string(), environmentName: z.string() }).optional(),
+    trigger: deploymentTriggerZodModel.optional(),
+    triggeredBy: z.string().optional(),
+    cancelledBy: z.string().optional(),
+});
+
+export const deploymentDetailsResponseZodModel = deploymentInfoZodModel
+    .omit({
+        rolloutId: true,
+        buildJobName: true,
+    })
+    .extend({
+        appId: z.string(),
+    });
+
+export type DeploymentInfoModel = z.infer<typeof deploymentInfoZodModel>;
+export type DeploymentStatus = z.infer<typeof deploymentStatusEnumZod>;

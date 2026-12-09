@@ -1,0 +1,46 @@
+{
+    "at": "2026-12-04T10:05:00Z",
+    "server": {
+        "bootedAt": "2026-12-01T06:00:00Z",
+        "cpuUsageMicros": 60550000,
+        "memoryBytes": 1124827136,
+        "networkRxBytes": 5000000,
+        "networkTxBytes": 3000000,
+        "diskUsedBytes": 21474836480,
+        "diskCapacityBytes": 85899345920
+    },
+    "containers": [
+        {
+            "id": "r-7f3k2m",
+            "startedAt": "2026-12-04T09:00:00Z",
+            "cpuUsageMicros": 18250000,
+            "memoryBytes": 73400320,
+            "memoryLimitBytes": 536870912,
+            "pids": 5,
+            "ioReadBytes": 3145728,
+            "ioWriteBytes": 4194304,
+            "networkRxBytes": 8192,
+            "networkTxBytes": 2048,
+            "volumes": [
+                {
+                    "volume": "vol-6f1e2d3c4b5a",
+                    "usedBytes": 734003200,
+                    "capacityBytes": 10737418240
+                }
+            ]
+        },
+        {
+            "id": "r-q4w8zt",
+            "startedAt": null,
+            "cpuUsageMicros": 1200,
+            "memoryBytes": 1048576,
+            "memoryLimitBytes": null,
+            "pids": 1,
+            "ioReadBytes": 0,
+            "ioWriteBytes": 0,
+            "networkRxBytes": null,
+            "networkTxBytes": null,
+            "volumes": []
+        }
+    ]
+}

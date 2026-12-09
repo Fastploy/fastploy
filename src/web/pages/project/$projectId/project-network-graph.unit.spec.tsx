@@ -1,0 +1,159 @@
+import { render as baseRender, cleanup, screen, within } from "@testing-library/react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
+import { createTestApp } from "@/__tests__/app-test.utils";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import type { AppExtendedModel } from "@/shared/model/app-extended.model";
+import ProjectNetworkGraph from "./project-network-graph";
+
+let routing = createTestRouter();
+/** Renders inside a test router, as links and navigation hooks need, around the spec's own wrapper if it gives one. */
+function render(ui: ReactElement, options: { wrapper?: ComponentType<{ children: ReactNode }> } = {}) {
+    routing = createTestRouter();
+    const Inner = options.wrapper;
+    return baseRender(ui, {
+        wrapper: ({ children }) => <routing.wrapper>{Inner ? <Inner>{children}</Inner> : children}</routing.wrapper>,
+    });
+}
+
+beforeEach(() => {
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        },
+    );
+});
+afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+});
+
+const route = (hostname: string, pathPrefix = "/") => ({ id: hostname, hostname, pathPrefix, port: 80 });
+const app = (id: string, extra: Partial<AppExtendedModel> = {}) =>
+    createTestApp({ id, name: id, domains: [], appVolumes: [], appPorts: [], ...extra } as never) as AppExtendedModel;
+
+const apps = [
+    app("web", { domains: [route("shop.example.com"), route("shop.example.com", "/api")] as never }),
+    app("api", { domains: [route("api.example.com")] as never }),
+    app("worker"),
+    app("db", { appType: "POSTGRES" }),
+];
+const connections = [
+    { source: "web", target: "api" },
+    { source: "api", target: "db" },
+    { source: "worker", target: "db" },
+];
+
+function renderGraph(selectedAppId?: string, stacks: Parameters<typeof ProjectNetworkGraph>[0]["stacks"] = []) {
+    return render(graph(selectedAppId, stacks));
+}
+
+const onSelectApp = vi.fn();
+const onOpenDeployment = vi.fn();
+
+function graph(selectedAppId?: string, stacks: Parameters<typeof ProjectNetworkGraph>[0]["stacks"] = []) {
+    return (
+        <ProjectNetworkGraph
+            apps={apps}
+            stacks={stacks}
+            connections={connections}
+            pendingChanges={[]}
+            projectId="project"
+            environmentId="production"
+            selectedAppId={selectedAppId}
+            rightInset={0}
+            onSelectApp={onSelectApp}
+            onOpenDeployment={onOpenDeployment}
+        />
+    );
+}
+
+const node = (container: HTMLElement, id: string) =>
+    container.querySelector(`.react-flow__node[data-id="${id}"]`) as HTMLElement;
+
+it("lists every public domain on the Internet card, one row per App, and hides the canvas until it fits", () => {
+    const { container } = renderGraph();
+    const rows = within(screen.getByRole("list", { name: "Public domains" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual(["shop.example.com+1", "api.example.com"]);
+    expect(screen.getByText("3 domains")).toBeTruthy();
+    expect(container.querySelector(".fastploy-canvas-prefit")).not.toBeNull();
+    expect(container.querySelector(".fastploy-dimmed")).toBeNull();
+});
+
+it("keeps an open App's own traffic in focus and fades the rest", () => {
+    const { container } = renderGraph("worker");
+    expect(node(container, "db").className).not.toContain("fastploy-dimmed");
+    expect(node(container, "worker").className).not.toContain("fastploy-dimmed");
+    expect(node(container, "web").className).toContain("fastploy-dimmed");
+    expect(node(container, "INTERNET").className).toContain("fastploy-dimmed");
+});
+
+it("moves the focus with the open App and clears it when the App closes", () => {
+    const { container, rerender } = renderGraph("worker");
+    const db = node(container, "db");
+    rerender(graph("web"));
+    expect(node(container, "worker").className).toContain("fastploy-dimmed");
+    expect(node(container, "web").className).not.toContain("fastploy-dimmed");
+    rerender(graph());
+    expect(container.querySelector(".fastploy-dimmed")).toBeNull();
+    rerender(graph("worker"));
+    expect(node(container, "web").className).toContain("fastploy-dimmed");
+    expect(node(container, "db")).toBe(db);
+});
+
+it("dims the other domains of the Internet card when a public App is open, and draws Stacks in frames", () => {
+    const { container } = renderGraph("api", [
+        { id: "stack", name: "shop", configurationMode: "FILE", members: apps.map(({ id }) => ({ appId: id })) },
+    ]);
+    const rows = within(screen.getByRole("list", { name: "Public domains" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.className.includes("opacity-40"))).toEqual([true, false]);
+    expect(node(container, "INTERNET").className).not.toContain("fastploy-dimmed");
+    expect(screen.getByText("Open Stack").getAttribute("href")).toBe("/project/production/stacks/stack");
+});
+
+it("draws no Internet card when nothing is public", () => {
+    render(
+        <ProjectNetworkGraph
+            apps={[app("worker"), app("db", { appType: "POSTGRES" })]}
+            connections={[{ source: "worker", target: "db" }]}
+            pendingChanges={[]}
+            projectId="project"
+            environmentId="production"
+            rightInset={0}
+            onSelectApp={vi.fn()}
+            onOpenDeployment={vi.fn()}
+        />,
+    );
+    expect(screen.queryByRole("list", { name: "Public domains" })).toBeNull();
+});
+
+it("lists a public database's address and port on the Internet card, and counts them as public databases", () => {
+    render(
+        <ProjectNetworkGraph
+            apps={[
+                app("worker"),
+                app("db", { appType: "POSTGRES", publicDomain: "db.acme.fastploy.app" }),
+                app("shop", {
+                    appType: "MYSQL",
+                    publicDomain: "shop.acme.fastploy.app",
+                    publicPorts: [{ publicPort: 30306 }] as never,
+                }),
+            ]}
+            connections={[{ source: "worker", target: "db" }]}
+            pendingChanges={[]}
+            projectId="project"
+            environmentId="production"
+            rightInset={0}
+            onSelectApp={vi.fn()}
+            onOpenDeployment={vi.fn()}
+        />,
+    );
+    const rows = within(screen.getByRole("list", { name: "Public domains" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent).sort()).toEqual([
+        "db.acme.fastploy.app:5432",
+        "shop.acme.fastploy.app:30306",
+    ]);
+    expect(screen.getByText("2 public databases")).toBeTruthy();
+});

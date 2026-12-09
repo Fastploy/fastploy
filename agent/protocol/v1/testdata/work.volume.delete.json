@@ -1,0 +1,9 @@
+{
+    "id": "0a1b2c3d-0042-4000-8000-000000000042",
+    "kind": "volume.delete",
+    "revision": null,
+    "payload": {
+        "volume": "vol-6f1e2d3c4b5a"
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

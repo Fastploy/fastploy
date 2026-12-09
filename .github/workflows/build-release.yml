@@ -1,0 +1,430 @@
+name: Release
+# A merge to main ships itself: when its Conventional Commits since the last tag release something
+# (tools/bump-release.mjs), the prepare job commits `chore(release): vX.Y.Z`, tags it and creates the GitHub release;
+# the build job builds, signs and proves its images; the ship job deploys them and checks the control plane's health.
+# Commits of only docs, chore, test, ci or refactor release nothing. Set the repository variable AUTO_RELEASE to
+# false, or put [skip release] in the commit's subject line, to stop a merge from releasing; a manual run with mode release
+# releases main now. Run it by hand with mode upgrade to redeploy the latest release, for example after changing a
+# production value in Zeeli Vault, or initialize or restore to set up DEPLOY_HOST. The Zeeli Vault trust rule names this
+# file on main: keep its name.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'release: release main now. upgrade: redeploy the latest release. initialize: a new, empty installation on DEPLOY_HOST. restore: DEPLOY_HOST from the newest backup'
+        type: choice
+        options: [release, upgrade, initialize, restore]
+        default: upgrade
+permissions:
+  contents: read
+# Each stage runs one at a time, in order, in a concurrency group of its own, so a push that releases nothing never
+# enters one and never takes the place of a release waiting there. A waiting stage that a newer one replaces loses
+# nothing: the newer release contains every commit before it.
+jobs:
+  # Whether this run releases: every manual run; a push unless AUTO_RELEASE is false, it is a release commit, or its
+  # subject line says [skip release]. A squash commit's body lists the pull request's own commits, so only the subject
+  # counts. It holds no secret and checks nothing out.
+  decide:
+    # The light runners of tests.yml (CI_RUNNER_LIGHT, docs/release-workflow.md#runners): this job holds no secret.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIGHT || '["ubuntu-24.04"]') }}
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+    steps:
+      - name: Decide whether this run releases
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          AUTO_RELEASE: ${{ vars.AUTO_RELEASE }}
+        run: |
+          set -euo pipefail
+          subject=${MESSAGE%%$'\n'*}
+          release=true
+          if [ "$EVENT" = push ]; then
+            if [ "$AUTO_RELEASE" = false ] || [[ "$subject" == 'chore(release):'* ]] || [[ "$subject" == *'[skip release]'* ]]; then
+              release=false
+            fi
+          fi
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+
+  # Cuts the release, or finds the latest one for a manual upgrade, initialize or restore, and checks that Zeeli Vault
+  # holds every production value it needs, before anything is built.
+  prepare:
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    concurrency:
+      group: release-prepare
+      cancel-in-progress: false
+    runs-on: release
+    timeout-minutes: 10
+    # Names the environment the Zeeli Vault trust rule expects in the job's OIDC token.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      MODE: ${{ inputs.mode || 'push' }}
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      previous: ${{ steps.release.outputs.previous }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit this run is for, with every tag: the release is cut from it and nothing newer.
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Decide the release
+        id: bump
+        if: env.MODE == 'push' || env.MODE == 'release'
+        run: node tools/bump-release.mjs ${{ inputs.mode == 'release' && '--force' || '' }} | tee -a "$GITHUB_OUTPUT"
+      # The release App's token: its push may write main, and GITHUB_TOKEN may not create the release's commit.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.bump.outputs.releasable == 'true'
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      # The release commit and its tag go up in one atomic push. When main moved on since this run's commit, the push
+      # is refused and nothing is released here: the run of the newer commit, queued behind this one, releases both. A
+      # push refused while main is still this commit is an error. Not retried: a push that went through before a
+      # timeout would be refused the second time. A re-run after an attempt that pushed the tag but did not create the
+      # GitHub release finds the tag on top of this commit and only creates the release.
+      - name: Commit, tag and publish the release
+        id: publish
+        if: steps.bump.outputs.releasable == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP: ${{ steps.app.outputs.app-slug }}
+          VERSION: ${{ steps.bump.outputs.version }}
+          REMOTE: https://x-access-token:${{ steps.app.outputs.token }}@github.com/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          remote=$REMOTE
+          tag="v$VERSION"
+          if [ -n "$(git ls-remote "$remote" "refs/tags/$tag")" ]; then
+            git fetch -q "$remote" "refs/tags/$tag:refs/tags/$tag"
+            if [ "$(git rev-parse "$tag^{commit}^")" != "$GITHUB_SHA" ]; then
+              echo "::error::$tag exists, and not on top of $GITHUB_SHA."
+              exit 1
+            fi
+            echo "An earlier attempt pushed $tag on top of $GITHUB_SHA."
+          else
+            id=$(node tools/retry.mjs -- gh api "users/$APP%5Bbot%5D" --jq .id)
+            git -c user.name="${APP}[bot]" -c user.email="$id+${APP}[bot]@users.noreply.github.com" \
+              commit -qam "chore(release): $tag"
+            git tag "$tag"
+            if ! git push --atomic "$remote" "HEAD:refs/heads/main" "refs/tags/$tag"; then
+              main=$(git ls-remote "$remote" refs/heads/main | cut -f1)
+              if [ "$main" = "$GITHUB_SHA" ]; then
+                echo "::error::The release push was refused while main is still $GITHUB_SHA."
+                exit 1
+              fi
+              echo "::notice title=Release deferred::main moved on since $GITHUB_SHA; the run of the newer commit releases it."
+              exit 0
+            fi
+          fi
+          if ! node tools/retry.mjs -- gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            node tools/retry.mjs -- gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+          fi
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - name: Find the release
+        id: release
+        if: steps.publish.outputs.tag != '' || (env.MODE != 'push' && env.MODE != 'release')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREATED: ${{ steps.publish.outputs.tag }}
+        run: |
+          set -euo pipefail
+          latest=$(node tools/retry.mjs -- gh release view --json tagName --jq .tagName)
+          tag="${CREATED:-$latest}"
+          # Re-running an older run must never put an older release back over a newer one.
+          if [ "$tag" != "$latest" ]; then
+            echo "::error::$tag is not the latest release ($latest)."
+            exit 1
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # The newest earlier releases, newest first: the build migrates from the first of them whose image exists.
+          previous=$(node tools/retry.mjs -- gh release list --exclude-drafts --exclude-pre-releases --json tagName \
+            --jq "map(.tagName) | map(select(. != \"$tag\")) | .[:5] | map(ltrimstr(\"v\")) | join(\" \")")
+          {
+            echo "version=${tag#v}"
+            echo "previous=$previous"
+            echo "sha=$(node tools/retry.mjs -- gh api "repos/$GH_REPO/commits/$tag" --jq .sha)"
+          } >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.release.outputs.sha != ''
+        with:
+          ref: ${{ steps.release.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/zeeli-vault
+        if: steps.release.outputs.sha != ''
+      # Names only: a missing or malformed value fails here, minutes before the ship job would read it.
+      - name: Check the production configuration in Zeeli Vault
+        if: steps.release.outputs.sha != ''
+        env:
+          VAULT_RULE_ID: ${{ vars.VAULT_RULE_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$VAULT_RULE_ID"
+          keys=$(node tools/deployment/configuration.mjs --keys)
+          node tools/retry.mjs -- zeeli-vault github run --api-url https://vault.zeeli.dev --rule "$VAULT_RULE_ID" --only "$keys" -- \
+            node tools/deployment/configuration.mjs --check
+
+  # Builds and pushes the release images. Its token may write packages, so it never leaves the runner.
+  build:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.sha != '' }}
+    concurrency:
+      group: release-build
+      cancel-in-progress: false
+    runs-on: release
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      sha: ${{ needs.prepare.outputs.sha }}
+      images: ${{ steps.digests.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # New Agent binaries under the previous Agent version would never reach a Server, so a new release stops here. A
+      # manual run rebuilds a release that already shipped, and must work even then, to redeploy or restore it.
+      - name: Check the Agent version records these sources
+        if: github.event_name == 'push' || inputs.mode == 'release'
+        run: node tools/agent-version.mjs check
+      - name: Check the Agent version records these sources
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'release'
+        run: |
+          if ! node tools/agent-version.mjs check; then
+            echo '::warning::This release shipped with Agent sources its agent/version.json does not record; its Agents keep the recorded version.'
+          fi
+      # ghcr.io sometimes times out a TLS handshake from this runner; tools/retry.mjs tries again only on such errors.
+      - name: Sign in to the image registry
+        run: printf '%s' "$GH_TOKEN" | node tools/retry.mjs --stdin -- docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      # What docker/setup-qemu-action does, with the binfmt image pinned and its pull retried.
+      - name: Set up ARM64 emulation
+        run: node tools/retry.mjs -- docker run --rm --privileged tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+      # Every run builds, even when the version's tags exist: anyone who may write the packages could have pushed
+      # them, so only digests this job pushed are deployed. The builder lives on the runner between runs, and its
+      # layer cache makes an unchanged image take seconds. Only this runner builds release images, so nothing a pull
+      # request builds reaches its cache.
+      # Signs the release with RELEASE_SIGNING_KEY, which only this step receives: never the ship job, the vault or the
+      # host. Server Agents, the CLI and the deploy action refuse a release without its signature.
+      # A push that a registry error stopped is built again from the warm cache and pushed again: blobs are
+      # content-addressed, and the digests recorded below are those of the attempt that succeeded.
+      - name: Build the images
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GIT_SHA: ${{ needs.prepare.outputs.sha }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::The RELEASE_SIGNING_KEY secret is missing, so this release cannot be signed. See docs/release-workflow.md#release-signing."
+            exit 1
+          fi
+          docker buildx inspect fastploy >/dev/null 2>&1 || docker buildx create --name fastploy --driver docker-container
+          # Only the bake file: by default bake also reads the development compose.yml.
+          node tools/retry.mjs --attempts 3 --delay 30 --timeout 2400 -- \
+            docker buildx bake --builder fastploy --file docker-bake.hcl --metadata-file "$RUNNER_TEMP/bake.json" --push release
+      - name: Record the image digests
+        id: digests
+        run: |
+          set -euo pipefail
+          digest() {
+            jq -er --arg target "$1" '.[$target]["containerimage.digest"] | select(test("^sha256:[a-f0-9]{64}$"))' "$RUNNER_TEMP/bake.json"
+          }
+          images="$RUNNER_TEMP/images.env"
+          {
+            echo "FASTPLOY_IMAGE=ghcr.io/fastploy/fastploy@$(digest fastploy)"
+            echo "POSTGRES_IMAGE=ghcr.io/fastploy/control-plane-postgres@$(digest control-plane-postgres)"
+            echo "FP_BACKUP_RUNNER_IMAGE=ghcr.io/fastploy/backup-runner@$(digest backup-runner)"
+            node tools/postgres-images.mjs "$RUNNER_TEMP/bake.json"
+          } >"$images"
+          cat "$images"
+          { echo 'images<<IMAGES'; cat "$images"; echo IMAGES; } >>"$GITHUB_OUTPUT"
+      # The script pulls each image it starts with retries before it starts any.
+      # A release whose build failed has no image and never shipped, so production cannot be running it: the database
+      # to migrate is the newest earlier release that has one. Several missing in a row mean the registry lost images,
+      # and the check stops rather than skip the migration.
+      - name: Pick the previous release's image
+        id: previous
+        env:
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+        run: |
+          set -euo pipefail
+          image=
+          for version in $PREVIOUS; do
+            if node tools/retry.mjs -- docker manifest inspect "ghcr.io/fastploy/fastploy:$version" >/dev/null 2>&1; then
+              image="ghcr.io/fastploy/fastploy:$version"
+              break
+            fi
+            echo "::warning::Release $version has no image, so it never shipped; trying the release before it."
+          done
+          if [ -n "$PREVIOUS" ] && [ -z "$image" ]; then
+            echo "::error::None of the releases $PREVIOUS has an image in ghcr.io."
+            exit 1
+          fi
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+      - name: Check the image starts and migrates the previous release's database
+        env:
+          FP_TEST_PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          bash tools/verify/verify-control-plane-image.sh "$(sed -n 's/^FASTPLOY_IMAGE=//p' "$RUNNER_TEMP/images.env")"
+      - name: Remove the registry login
+        if: always()
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          # The image check pulls two releases' images every run; left behind, they filled the runner's disk.
+          # The builder keeps its layer cache in its own volume, so this does not slow the next build.
+          docker image prune --all --force >/dev/null || true
+
+  # Deploys the digests the build job pushed. Its token can only read packages, so that is all the host receives.
+  ship:
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    concurrency:
+      group: release-ship
+      cancel-in-progress: false
+    runs-on: release
+    timeout-minutes: 30
+    # Names the environment the Zeeli Vault trust rule expects in the job's OIDC token.
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      # A release deploys as an upgrade.
+      MODE: ${{ (inputs.mode == 'release' || !inputs.mode) && 'upgrade' || inputs.mode }}
+    steps:
+      - name: Prepare the release directory
+        env:
+          IMAGES: ${{ needs.build.outputs.images }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          echo "RELEASE_DIR=$RUNNER_TEMP/release" >>"$GITHUB_ENV"
+          install -d -m 0700 "$RUNNER_TEMP/release"
+          printf '%s\n' "$IMAGES" >"$RUNNER_TEMP/release/images.env"
+          grep -cE '^[A-Z_]+=ghcr\.io/fastploy/[a-z-]+@sha256:[a-f0-9]{64}$' "$RUNNER_TEMP/release/images.env" | grep -x 3 >/dev/null
+          grep -qE '^FP_POSTGRES_IMAGES=([0-9]+(/[a-z0-9_-]+)?=ghcr\.io/fastploy/postgres@sha256:[a-f0-9]{64},?)+$' "$RUNNER_TEMP/release/images.env"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # A newer release cut while this one built ships after it: never put this one back over it.
+      - name: Check this is still the latest release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          latest=$(node tools/retry.mjs -- gh release view --json tagName --jq .tagName)
+          if [ "$latest" != "v$VERSION" ]; then
+            echo "::error::v$VERSION is no longer the latest release ($latest); its own run ships that one."
+            exit 1
+          fi
+      - uses: ./.github/actions/zeeli-vault
+      - name: Read the production configuration from Zeeli Vault
+        env:
+          VAULT_RULE_ID: ${{ vars.VAULT_RULE_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$VAULT_RULE_ID"
+          keys=$(node tools/deployment/configuration.mjs --keys)
+          # A vault error stops it before the configuration is written, so an attempt never finds a partial directory.
+          node tools/retry.mjs -- zeeli-vault github run --api-url https://vault.zeeli.dev --rule "$VAULT_RULE_ID" --only "$keys" -- \
+            node tools/deployment/configuration.mjs "$RELEASE_DIR/configuration"
+      # The offsite copy (deploy/offsite-copy.sh) on this VM is what survives a host that deletes its backups. Every
+      # release checks that it is recent and that restic can open it with the backup key, so a broken copy shows here.
+      - name: Check the offsite backup copy
+        run: |
+          set -euo pipefail
+          copy=/srv/fastploy-offsite
+          copied="$(cat "$copy/copied-at" 2>/dev/null || echo 0)"
+          if [ $(($(date -u +%s) - copied)) -gt $((12 * 3600)) ]; then
+            echo '::warning::The offsite copy of the control-plane backups is more than 12 hours old. Check fastploy-offsite-copy.service on the release runner.'
+          elif ! RESTIC_PASSWORD_FILE="$RELEASE_DIR/configuration/recovery/key" RESTIC_CACHE_DIR="$RUNNER_TEMP/restic-cache" \
+            restic --repo "$copy/restic" --no-lock snapshots --latest 1 --compact; then
+            echo '::warning::restic cannot open the offsite copy of the control-plane backups.'
+          fi
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          cp -R "$RELEASE_DIR/configuration/." "$RELEASE_DIR/"
+          rm -rf "$RELEASE_DIR/configuration"
+          cp deploy/deploy.sh deploy/backup.sh deploy/fastploy-backup.service deploy/fastploy-backup.timer "$RELEASE_DIR/"
+          cp deploy/docker-compose.yml "$RELEASE_DIR/compose.yml"
+          host="root@$DEPLOY_HOST"
+          # The host pulls the private images with this job's token, which can only read packages and expires
+          # with the job. The login and the upload replace what an earlier attempt left, so a dropped connection is
+          # tried again; deploy.sh retries its own pulls.
+          printf '%s' "$GH_TOKEN" |
+            node tools/retry.mjs --stdin --timeout 60 -- tailscale ssh "$host" "docker login ghcr.io --username '$GITHUB_ACTOR' --password-stdin" >/dev/null
+          tar -C "$RELEASE_DIR" -czf - . |
+            node tools/retry.mjs --stdin --timeout 60 -- tailscale ssh "$host" 'rm -rf /opt/fastploy/incoming && mkdir -m 0700 -p /opt/fastploy/incoming &&
+              tar -xzf - --no-same-owner -C /opt/fastploy/incoming'
+          flag=''
+          if [ "$MODE" != upgrade ]; then flag="--$MODE"; fi
+          # A systemd unit keeps the deployment going if the connection drops; the job then prints its journal.
+          # Never retried: it backs up, migrates and restarts production. The time limit only stops the wait; the unit
+          # goes on, and its journal shows the outcome.
+          unit="fastploy-deploy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          timeout 1500 tailscale ssh "$host" "status=0
+            systemd-run --unit $unit --collect --wait --quiet --setenv=HOME=/root /opt/fastploy/incoming/deploy.sh $flag || status=\$?
+            journalctl --unit $unit --no-pager --output cat
+            exit \$status"
+      # deploy.sh waited for the first healthy answer; this checks again once the control plane settled, from the host
+      # with its runtime.env: the API on the host and the public URL. One more try 15 seconds later, so a
+      # single dropped connection is not a failed release.
+      - name: Check the control plane's health
+        run: |
+          set -euo pipefail
+          sleep 30
+          check=$(
+            cat <<'CHECK'
+          . /opt/fastploy/runtime.env
+          curl -fsS --max-time 10 http://127.0.0.1:3850/api/health | grep '"status":"ok"' >/dev/null &&
+            curl -fsS --max-time 10 "$PUBLIC_URL/api/health" | grep '"status":"ok"' >/dev/null
+          CHECK
+          )
+          if ! timeout 30 tailscale ssh "root@$DEPLOY_HOST" "$check" &&
+            ! { sleep 15 && timeout 30 tailscale ssh "root@$DEPLOY_HOST" "$check"; }; then
+            echo '::error::The control plane was not healthy after the deployment. /api/health names the failing checks.'
+            exit 1
+          fi
+          echo 'The control plane and its public URL are healthy.'
+      - name: Remove credentials and configuration
+        if: always()
+        run: |
+          rm -rf "$RELEASE_DIR"
+          if [ -n "$DEPLOY_HOST" ] && command -v tailscale >/dev/null; then
+            node tools/retry.mjs --attempts 3 --timeout 60 -- tailscale ssh "root@$DEPLOY_HOST" 'docker logout ghcr.io >/dev/null; rm -rf /opt/fastploy/incoming' ||
+              echo '::warning::Could not clean up the host. Its registry login expires with this job.'
+          fi

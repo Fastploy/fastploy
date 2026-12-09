@@ -1,0 +1,35 @@
+{
+    "hostname": "test-bed-3",
+    "os": {
+        "id": "ubuntu",
+        "version": "26.04",
+        "kernel": "7.0.0-44-generic",
+        "bootId": "0f1e2d3c-4b5a-4968-8776-655443322110"
+    },
+    "arch": "amd64",
+    "cpus": 4,
+    "memoryBytes": 8317411328,
+    "addresses": {
+        "lan": ["192.168.1.20/24"],
+        "publicIpv4": "203.0.113.5"
+    },
+    "volumeFs": {
+        "kind": "loop",
+        "sizeBytes": 107374182400,
+        "freeBytes": 96636764160,
+        "reflink": true,
+        "error": null
+    },
+    "mesh": {
+        "publicKey": "kZ3p0yGJmBQ2t8b0x5eYvM6Vn1hRw9sLc4aTqUoPiE8=",
+        "listenPort": 51820,
+        "appliedRevision": "sha256:5c1f9e0d2b7a4c3e8f6a1d9b0e2c7f4a3b8d6e1c9f0a2b5d7e4c1a8f3b6d9e0c"
+    },
+    "runtime": {
+        "containerdVersion": "v2.4.3",
+        "healthy": false
+    },
+    "clock": {
+        "synchronized": true
+    }
+}

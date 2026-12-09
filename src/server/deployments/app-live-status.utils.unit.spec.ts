@@ -1,0 +1,156 @@
+import { type AppLiveFacts, appLiveStatus, type LiveReplica } from "./app-live-status.utils";
+
+const app = {
+    appId: "app-1",
+    appName: "web",
+    projectId: "project-1",
+    projectName: "Shop",
+    environmentId: "env-1",
+    desiredState: "RUNNING",
+};
+const deployedAt = new Date("2026-12-01T10:00:00Z");
+const rollout = {
+    deploymentId: "dep-1",
+    replicas: 2,
+    acceptedAt: new Date("2026-12-01T10:01:00Z"),
+    endedAt: new Date("2026-12-01T10:02:00Z"),
+    deployment: { createdAt: deployedAt },
+};
+const ready: LiveReplica = { desiredState: "RUN", phase: "RUNNING", ready: true, message: null };
+const crashing: LiveReplica = {
+    desiredState: "RUN",
+    phase: "BACKOFF",
+    ready: false,
+    message: "The container exited with code 1; it starts again in 40s.",
+};
+
+const facts = (overrides: Partial<AppLiveFacts> = {}): AppLiveFacts => ({
+    app,
+    computeStatus: "READY",
+    rollout,
+    replicas: [ready, ready],
+    ...overrides,
+});
+const request = (status: string, createdAt = new Date("2026-12-01T11:00:00Z")) => ({
+    id: "dep-2",
+    status,
+    errorMessage: status === "ERROR" ? "The image can't be downloaded." : null,
+    createdAt,
+    buildJobName: "build-app-1",
+});
+
+describe("appLiveStatus", () => {
+    it("reads a running App from its rollout and ready Replicas", () => {
+        expect(appLiveStatus(facts())).toEqual({
+            appId: "app-1",
+            appName: "web",
+            projectId: "project-1",
+            projectName: "Shop",
+            environmentId: "env-1",
+            deploymentStatus: "DEPLOYED",
+            replicas: 2,
+            readyReplicas: 2,
+            notReadyReason: null,
+            errorMessage: null,
+            hasDeployment: true,
+            deploymentId: "dep-1",
+            deploymentStartedAt: deployedAt.toISOString(),
+        });
+    });
+
+    it("keeps a partly ready App running, with why the others are not ready", () => {
+        const status = appLiveStatus(facts({ replicas: [ready, crashing] }));
+        expect(status).toMatchObject({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 1 });
+        expect(status.notReadyReason).toBe(crashing.message);
+    });
+
+    it("reads an App on a Compute that can't be reached as Unknown, never Failed", () => {
+        const status = appLiveStatus(facts({ computeStatus: "UNREACHABLE", replicas: [], latest: request("ERROR") }));
+        expect(status.deploymentStatus).toBe("UNKNOWN");
+        expect(status.errorMessage).toBeNull();
+        expect(status.hasDeployment).toBe(true);
+    });
+
+    it("fails an accepted version with no ready Replica left", () => {
+        expect(appLiveStatus(facts({ replicas: [crashing] })).deploymentStatus).toBe("ERROR");
+    });
+
+    it("counts neither stopped, lost nor draining Replicas, nor more ready ones than the App runs", () => {
+        const replicas: LiveReplica[] = [
+            ready,
+            ready,
+            ready,
+            { ...ready, desiredState: "DRAIN" },
+            { ...ready, phase: "LOST" },
+            { ...ready, desiredState: "STOP" },
+        ];
+        expect(appLiveStatus(facts({ replicas }))).toMatchObject({ readyReplicas: 2, replicas: 2 });
+    });
+
+    it("deploys while its rollout is under way", () => {
+        const open = { ...rollout, acceptedAt: null, endedAt: null };
+        expect(appLiveStatus(facts({ rollout: open, replicas: [] })).deploymentStatus).toBe("DEPLOYING");
+    });
+
+    it("shuts a stopped App down while a Replica still runs, then reads it stopped", () => {
+        const stopped = { ...app, desiredState: "STOPPED" };
+        expect(appLiveStatus(facts({ app: stopped }))).toMatchObject({
+            deploymentStatus: "SHUTTING_DOWN",
+            replicas: 0,
+        });
+        expect(appLiveStatus(facts({ app: stopped, replicas: [] }))).toMatchObject({
+            deploymentStatus: "SHUTDOWN",
+            replicas: 0,
+            hasDeployment: true,
+        });
+    });
+
+    it("reads an App that never rolled out as not deployed, or queued while its first Deployment waits", () => {
+        expect(appLiveStatus(facts({ rollout: undefined, replicas: [] }))).toMatchObject({
+            deploymentStatus: "SHUTDOWN",
+            hasDeployment: false,
+        });
+        expect(appLiveStatus(facts({ rollout: undefined, replicas: [], latest: request("PENDING") }))).toMatchObject({
+            deploymentStatus: "PENDING",
+            deploymentId: "dep-2",
+            hasDeployment: false,
+        });
+        // A queued request behind a running version leaves it running.
+        expect(appLiveStatus(facts({ latest: request("PENDING") })).deploymentStatus).toBe("DEPLOYED");
+    });
+
+    it("shows the latest request building or rolling out over what runs", () => {
+        expect(appLiveStatus(facts({ latest: request("BUILDING") }))).toMatchObject({
+            deploymentStatus: "BUILDING",
+            deploymentId: "dep-2",
+            buildJobName: "build-app-1",
+            readyReplicas: 2,
+        });
+        expect(appLiveStatus(facts({ latest: request("DEPLOYING") }))).toMatchObject({
+            deploymentStatus: "DEPLOYING",
+            deploymentId: "dep-2",
+        });
+        expect(appLiveStatus(facts({ latest: request("SUPERSEDED") })).deploymentStatus).toBe("DEPLOYED");
+    });
+
+    it("shows a failed request with its reason unless what runs came from a newer Deployment", () => {
+        expect(appLiveStatus(facts({ latest: request("ERROR") }))).toMatchObject({
+            deploymentStatus: "ERROR",
+            errorMessage: "The image can't be downloaded.",
+            deploymentId: "dep-2",
+        });
+        const older = request("ERROR", new Date("2026-11-30T00:00:00Z"));
+        expect(appLiveStatus(facts({ latest: older })).deploymentStatus).toBe("DEPLOYED");
+    });
+
+    it("fails with its reason a rollout that failed, while the previous version still serves", () => {
+        const failed = { ...rollout, acceptedAt: null };
+        const latest = { ...request("ERROR"), id: "dep-1" };
+        expect(appLiveStatus(facts({ rollout: failed, latest }))).toMatchObject({
+            deploymentStatus: "ERROR",
+            errorMessage: "The image can't be downloaded.",
+            readyReplicas: 2,
+        });
+        expect(appLiveStatus(facts({ latest: { ...latest, status: "APPLIED" } })).deploymentStatus).toBe("DEPLOYED");
+    });
+});

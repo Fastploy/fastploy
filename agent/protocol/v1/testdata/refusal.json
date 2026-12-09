@@ -1,0 +1,7 @@
+{
+    "refused": "fenced",
+    "protocol": {
+        "min": 1,
+        "max": 1
+    }
+}

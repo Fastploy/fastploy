@@ -1,0 +1,10 @@
+{
+    "workId": "0a1b2c3d-0012-4000-8000-000000000012",
+    "attempt": 1,
+    "state": "FAILED",
+    "output": null,
+    "error": "/root/.ssh/authorized_keys changed while it was rewritten",
+    "data": {
+        "removed": 1
+    }
+}

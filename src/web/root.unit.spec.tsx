@@ -1,0 +1,96 @@
+import {
+    createMemoryHistory,
+    createRootRoute,
+    createRoute,
+    createRouter,
+    RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+
+const mocks = vi.hoisted(() => ({ signedIn: undefined as boolean | undefined }));
+vi.mock("@/web/components/ui/sonner", () => ({ Toaster: () => null }));
+vi.mock("@/web/components/custom/confirm-dialog", () => ({ ConfirmDialog: () => null }));
+vi.mock("@/web/components/custom/input-dialog", () => ({ InputDialog: () => null }));
+vi.mock("@/web/components/custom/generic-dialog", () => ({ GenericDialog: () => null }));
+vi.mock("@/web/components/custom/app-live-status-provider", () => ({ default: () => <i>live-status</i> }));
+vi.mock("@/web/components/custom/deployment-activity-panel", () => ({ default: () => <i>deployment-activity</i> }));
+vi.mock("@/web/components/custom/time-zone-provider", () => ({
+    default: ({ children, prefs }: { children: ReactNode; prefs: { choice: string } }) => (
+        <div data-time-zone={prefs.choice}>{children}</div>
+    ),
+}));
+vi.mock("@/web/lib/app-providers", () => ({
+    AppProviders: ({ children }: { children: ReactNode }) => children,
+    useSignedIn: () => mocks.signedIn,
+}));
+vi.mock("./shell/sidebar", () => ({ Sidebar: () => <i>sidebar</i> }));
+vi.mock("./shell/app-frame", () => ({
+    AppFrame: ({
+        children,
+        prefs,
+        sidebar,
+    }: {
+        children: ReactNode;
+        prefs: { collapsed: boolean };
+        sidebar: ReactNode;
+    }) => (
+        <div data-testid="frame" data-sidebar-collapsed={String(prefs.collapsed)}>
+            {sidebar}
+            {children}
+        </div>
+    ),
+}));
+vi.mock("./shell/breadcrumbs-generator", () => ({ BreadcrumbsGenerator: () => <i>breadcrumbs</i> }));
+
+import RootLayout from "./root";
+
+async function renderRoot() {
+    const rootRoute = createRootRoute({ component: RootLayout });
+    const page = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => <p>page</p> });
+    const router = createRouter({
+        routeTree: rootRoute.addChildren([page]),
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(<RouterProvider router={router} />);
+    await router.load();
+}
+
+beforeEach(() => {
+    // biome-ignore lint/suspicious/noDocumentCookie: expiring the test's own cookies between cases.
+    for (const name of ["fp-sidebar-collapsed", "fp-time-zone"]) document.cookie = `${name}=; max-age=0; path=/`;
+});
+afterEach(cleanup);
+
+describe("RootLayout", () => {
+    it("frames the page with the sidebar, the breadcrumbs and the live watchers for someone signed in", async () => {
+        mocks.signedIn = true;
+        await renderRoot();
+        expect(await screen.findByText("page")).toBeTruthy();
+        expect(screen.getByText("sidebar")).toBeTruthy();
+        expect(screen.getByText("breadcrumbs")).toBeTruthy();
+        expect(screen.getByText("live-status")).toBeTruthy();
+        expect(screen.getByText("deployment-activity")).toBeTruthy();
+        expect(screen.getByTestId("frame").dataset.sidebarCollapsed).toBe("false");
+    });
+
+    it("keeps a folded sidebar and the picked time zone from this browser's cookies", async () => {
+        mocks.signedIn = true;
+        // biome-ignore lint/suspicious/noDocumentCookie: the preferences under test.
+        document.cookie = "fp-sidebar-collapsed=1; path=/";
+        // biome-ignore lint/suspicious/noDocumentCookie: the preferences under test.
+        document.cookie = "fp-time-zone=utc; path=/";
+        await renderRoot();
+        await screen.findByText("page");
+        expect(screen.getByTestId("frame").dataset.sidebarCollapsed).toBe("true");
+        expect(document.querySelector("[data-time-zone]")?.getAttribute("data-time-zone")).toBe("utc");
+    });
+
+    it("shows a visitor the page alone, without the frame or the live watchers", async () => {
+        mocks.signedIn = false;
+        await renderRoot();
+        expect(await screen.findByText("page")).toBeTruthy();
+        expect(screen.queryByTestId("frame")).toBeNull();
+        expect(screen.queryByText("live-status")).toBeNull();
+    });
+});

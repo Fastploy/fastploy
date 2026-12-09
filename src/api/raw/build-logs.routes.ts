@@ -1,0 +1,69 @@
+import { bind } from "@/api/bind";
+import deploymentLogService from "@/server/deployments/deployment-logs.service";
+import { ensureReadApp } from "@/server/utils/shared-authorization.utils";
+import { recheckStreamAccess } from "@/server/utils/stream-access.utils";
+import { streamContracts } from "@/shared/contracts/raw/streams";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import { UserGroupUtils } from "@/shared/utils/role.utils";
+import { SSE_HEADERS } from "./sse";
+
+export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ identity, body, request }) => {
+    const { deploymentId, offset } = body;
+    const appId = await deploymentLogService.getOwnerAppId(deploymentId);
+    if (!appId) throw new ServiceException("Deployment log not found.");
+    await ensureReadApp(identity, appId);
+    const session = identity.session;
+
+    let closeListenerFunc: (() => void) | undefined;
+    let closed = false;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let stopRecheck: (() => void) | undefined;
+    const stop = () => {
+        closed = true;
+        if (heartbeat) clearInterval(heartbeat);
+        stopRecheck?.();
+        closeListenerFunc?.();
+        closeListenerFunc = undefined;
+    };
+
+    const encoder = new TextEncoder();
+    const customReadable = new ReadableStream({
+        start(controller) {
+            controller.enqueue(encoder.encode(": connected\n\n"));
+            stopRecheck = recheckStreamAccess(
+                request.headers,
+                session,
+                (current) => UserGroupUtils.sessionHasReadAccessForApp(current, appId),
+                () => {
+                    stop();
+                    controller.close();
+                },
+            );
+            const innerFunc = async () => {
+                heartbeat = setInterval(() => {
+                    if (!closed) controller.enqueue(encoder.encode(": heartbeat\n\n"));
+                }, 15_000);
+                closeListenerFunc = await deploymentLogService.getLogsStream(
+                    deploymentId,
+                    (text, nextOffset) => {
+                        if (!closed)
+                            controller.enqueue(
+                                encoder.encode(`data: ${JSON.stringify({ text, offset: nextOffset })}\n\n`),
+                            );
+                    },
+                    offset,
+                );
+                if (closed) stop();
+            };
+            void innerFunc().catch((error) => {
+                if (closed) return;
+                console.error(`[BuildLogs] Build log stream failed for deployment ${deploymentId}`, error);
+                stop();
+                controller.error(error);
+            });
+        },
+        cancel: stop,
+    });
+
+    return new Response(customReadable, { headers: SSE_HEADERS });
+});

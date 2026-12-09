@@ -1,0 +1,140 @@
+import { notFound } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import type { OutputOf } from "@/shared/api/client";
+import { ApiProblem } from "@/shared/api/problem";
+import { appContracts } from "@/shared/contracts/app";
+import { isDeleting } from "@/shared/status/registry";
+import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
+import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import { ErrorBlock } from "@/web/components/custom/error-block";
+import { presentFailure } from "@/web/lib/api/problem-ui";
+import { useApiQuery } from "@/web/lib/api/use-api";
+import { useSearchParams } from "@/web/lib/hooks/use-search-params";
+import { usePermissions } from "@/web/lib/permissions/use-permissions";
+import { ProjectRedirect } from "../project-redirect";
+import CreateProjectActions from "./create-project-actions";
+import EnvironmentSwitcher from "./environment-switcher";
+import ProjectOverview, { CanvasSkeleton } from "./project-overview";
+
+type Canvas = OutputOf<typeof appContracts.getProjectCanvas>;
+
+/** Apps being deleted, on their own or with their Stack, leave the canvas once they are gone, and a failed one says why. */
+const followDeletions = (canvas: Canvas | undefined) =>
+    canvas &&
+    (canvas.apps.some(isDeleting) || canvas.stacks.some(({ lifecycleStatus }) => lifecycleStatus === "DELETING"))
+        ? 2_500
+        : false;
+
+/**
+ * One Environment of a Project, read through the API: the canvas or its list, the Environment switcher and the New
+ * menu. The open App's panel arrives as `appContent`, shown only for an App the canvas lists.
+ */
+export default function ProjectCanvas({
+    projectId,
+    environmentId,
+    appId,
+    appContent,
+}: {
+    projectId: string;
+    environmentId?: string;
+    appId?: string;
+    appContent?: ReactNode;
+}) {
+    const search = useSearchParams();
+    const { permissions } = usePermissions();
+    const {
+        data: canvas,
+        error,
+        isPlaceholderData,
+    } = useApiQuery(
+        appContracts.getProjectCanvas,
+        { params: { projectId }, query: environmentId ? { environmentId } : {} },
+        { refetchInterval: (query) => followDeletions(query.state.data), placeholderData: (previous) => previous },
+    );
+    const selectedApp = appId ? canvas?.apps.find(({ id }) => id === appId) : undefined;
+    // The previous Environment's canvas, shown while the next one loads, says nothing about where to go.
+    const leaveFor = leavingFor(isPlaceholderData ? undefined : canvas, {
+        environmentId,
+        appId,
+        appShown: selectedApp !== undefined,
+        search,
+    });
+    if (leaveFor) return <ProjectRedirect href={leaveFor} />;
+
+    // Another Organization's Project, one the person may not read, and one without Environments are not found.
+    if (error instanceof ApiProblem && error.status === 404) throw notFound();
+    if (error) return <ErrorBlock presentation={presentFailure(error)} className="m-6" />;
+    if (!canvas) return <CanvasSkeleton />;
+    const environment = canvas.environments.find(({ id }) => id === canvas.environmentId);
+    if (!environment) throw notFound();
+    const canManage = permissions?.can.manageOrganization === true;
+
+    return (
+        <>
+            <ProjectOverview
+                key={environment.id}
+                apps={canvas.apps}
+                connections={canvas.connections}
+                stacks={canvas.stacks}
+                projectId={projectId}
+                projectName={canvas.project.name}
+                pendingChanges={canvas.pendingChanges}
+                environmentId={environment.id}
+                environmentName={environment.name}
+                githubInstallations={canvas.githubInstallations}
+                selectedAppId={selectedApp?.id}
+                environmentSwitcher={
+                    <EnvironmentSwitcher
+                        key="environment-switcher"
+                        projectId={projectId}
+                        project={canvas.project}
+                        environments={canvas.environments}
+                        computeResources={canvas.computes}
+                        selectedEnvironmentId={environment.id}
+                        canManage={canManage}
+                        zeeliVaultLink={canvas.zeeliVaultLink}
+                        githubInstallations={canvas.githubInstallations}
+                        hasFileStack={canvas.stacks.some(({ configurationMode }) => configurationMode === "FILE")}
+                    />
+                }
+                createActions={
+                    permissions?.canCreateApp(projectId) && (
+                        <CreateProjectActions
+                            key="create-actions"
+                            projectId={projectId}
+                            environmentId={environment.id}
+                            environmentName={environment.name}
+                            githubInstallations={canvas.githubInstallations}
+                            templates={canvas.templates}
+                            canConnectGitHub={canManage}
+                        />
+                    )
+                }
+                appContent={selectedApp && appContent}
+            />
+            <BreadcrumbSetter items={[{ name: "Projects", url: "/projects" }, { name: canvas.project.name }]} />
+        </>
+    );
+}
+
+/**
+ * Where the canvas sends people instead: a Project being deleted to the Projects page, which says so until it is
+ * gone; a Project's path, or an Environment it does not have, to the Environment the canvas shows, keeping the query;
+ * and an App deleted while its panel was open, or a stale link to one, to the canvas without the panel.
+ */
+function leavingFor(
+    canvas: Canvas | undefined,
+    route: { environmentId?: string; appId?: string; appShown: boolean; search: URLSearchParams },
+) {
+    if (!canvas) return undefined;
+    if (canvas.project.deletionRequested) return "/projects";
+    if (!canvas.environmentId) return undefined;
+    const path = environmentPath({ projectId: canvas.project.id, environmentId: canvas.environmentId });
+    if (route.environmentId !== canvas.environmentId) return `${path}${queryOf(route.search)}`;
+    if (!route.appId || route.appShown) return undefined;
+    const search = new URLSearchParams(route.search);
+    search.delete("logs");
+    return `${path}${queryOf(search)}`;
+}
+
+const queryOf = (search: URLSearchParams) => (search.size ? `?${search}` : "");

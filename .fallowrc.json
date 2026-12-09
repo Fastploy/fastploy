@@ -1,0 +1,53 @@
+{
+    "entry": [
+        "tools/verify/*.mjs",
+        "tools/drills/guest.mjs",
+        "tools/drills/net.mjs",
+        "tools/build-cli.mjs",
+        "tools/drills/dr-4-direct.mjs",
+        "tools/drills/dr-4-mesh.mjs",
+        "tools/drills/dr-33-control-plane.ts",
+        "tools/drills/dr-proxy-control-plane.ts",
+        "tools/drills/dr-tasks-control-plane.ts",
+        "tools/drills/dr-traffic-control-plane.ts",
+        "tools/drills/dr-traffic-check.mjs",
+        "tools/benchmark/run.mjs",
+        "tools/benchmark/*/benchmark.mjs",
+        "src/cli/bin.ts",
+        "src/main.ts",
+        "src/server/platform/reencrypt-secrets.ts",
+        "src/server/platform/revoke-credentials.ts",
+        "src/web/main.tsx",
+        "vite.config.mts",
+        "tools/build-server.mjs"
+    ],
+    "dynamicallyLoaded": ["src/shared/contracts/app/*.ts", "src/api/app/*.routes.ts"],
+    "typeAware": {
+        "enabled": true,
+        "projects": ["tsconfig.json"]
+    },
+    "rules": {
+        "private-type-leaks": "off"
+    },
+    "boundaries": {
+        "zones": [
+            { "name": "shared", "patterns": ["src/shared/**"] },
+            { "name": "api", "patterns": ["src/api/**"] },
+            { "name": "server", "patterns": ["src/server/**"] },
+            { "name": "worker", "patterns": ["src/worker/**"] },
+            { "name": "socket-io", "patterns": ["src/api/socket-io.ts"] },
+            { "name": "web", "patterns": ["src/web/**"] },
+            { "name": "cli", "patterns": ["src/cli/**"] }
+        ],
+        "rules": [
+            { "from": "shared", "allow": ["shared"] },
+            { "from": "api", "allow": ["server", "shared"] },
+            { "from": "server", "allow": ["server", "shared", "api", "web", "cli"] },
+            { "from": "worker", "allow": ["worker", "server", "shared"] },
+            { "from": "web", "allow": ["web", "shared"] },
+            { "from": "cli", "allow": ["cli", "server", "shared", "api", "web"] }
+        ]
+    },
+    "ignoreDependencies": ["prisma", "tailwindcss-animate"],
+    "ignoreBinaries": ["zeeli-vault", "incus", "tailscale"]
+}

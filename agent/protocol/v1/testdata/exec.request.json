@@ -1,0 +1,9 @@
+{
+    "environment": "cmenv000000000000000prod",
+    "command": ["/bin/sh"],
+    "tty": true,
+    "stdin": true,
+    "columns": 120,
+    "rows": 40,
+    "timeoutSeconds": null
+}

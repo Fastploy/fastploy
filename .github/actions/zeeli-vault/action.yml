@@ -1,0 +1,15 @@
+name: Install the Zeeli Vault CLI
+description: Installs the pinned Zeeli Vault CLI after checking its SHA-256. Needs Node and a checkout with tools/retry.mjs.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ZEELI_VAULT_VERSION: 0.4.3-1dece2b92aa928cea997812df8de0f0007b13c7ba765b472e8aebdf9dbbab0e7
+      run: |
+        set -euo pipefail
+        package="$RUNNER_TEMP/zeeli-vault.tgz"
+        curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors --max-time 120 -o "$package" \
+          "https://vault.zeeli.dev/releases/zeeli-vault-$ZEELI_VAULT_VERSION.tgz"
+        echo "${ZEELI_VAULT_VERSION#*-}  $package" | sha256sum --check --strict
+        node tools/retry.mjs -- npm install --global --ignore-scripts --no-audit --no-fund "$package"

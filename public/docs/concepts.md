@@ -1,0 +1,74 @@
+# Concepts
+
+Fastploy uses a small set of words throughout the dashboard, the CLI and these docs.
+
+```text
+Organization
+├── Projects → Environments → Apps → Deployments
+└── Compute → Servers
+```
+
+## Organization
+
+Your team's account. It owns Projects, Compute, Domains and integrations. People join it as members with a role, and every key and CLI login acts for one person in one Organization.
+
+## Compute and Servers
+
+**Compute** is infrastructure you connect: one or more **Servers**, machines you rent or own, running Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13. Fastploy installs and operates everything on them, called Fastploy OS: the cluster, storage, the encrypted private network between Servers, HTTPS, backups and monitoring, and it keeps that software updated. You keep root access and pay your provider for the Servers.
+
+Each Server has a role. Servers with the **Apps** role run Apps. **Web traffic** Servers receive the public traffic, when you choose some. **Build Servers** run only builds, so builds never slow your Apps, and each one adds a build that can run at the same time. See [Builds and Build Servers](builds.md).
+
+Removing a Server moves its Apps to the other Servers first. Fastploy refuses while that would leave no Server with the Apps role, while a high availability Compute would keep fewer than three Control Servers, or while an App keeps a Local volume on the Server: that data exists only there, so move the Volume to Replicated storage first. If the Apps cannot move, removal stops and the Server takes Apps again. Should it fail to take them again too, its card says Removal failed: **Keep this Server** opens it to Apps and web traffic again, or remove it again.
+
+## Projects and Environments
+
+A **Project** groups the Apps of one product. It has one or more **Environments**, such as Production and Staging, and each Environment runs on exactly one Compute. Environments keep their own Apps, variables and domains, so Staging never touches Production.
+
+Deleting a Project deletes its Apps one by one, each with its domains, Volumes and backup schedules, and then the Project. That starts at once and runs in the background, which takes a few minutes for a Project with many Apps. Until it is done, the Project's card on the Projects page counts the Apps deleted so far and leaves when the Project is gone. When an App cannot be deleted, the card says why; Fastploy tries again a few times, and once it stops, deleting the Project again retries.
+
+## Apps and databases
+
+An **App** is one thing that runs: a web service, a worker, or a database. Apps come from a GitHub repository, any other Git repository over HTTPS (with a token or a Git Connection) or SSH (with a deploy key Fastploy generates for the App), each built automatically or from its Dockerfile, a container image, or a database template: PostgreSQL, MySQL, MariaDB, MongoDB, ClickHouse or Redis. An App runs one or more **replicas** and can scale on CPU.
+
+Every App has a **private domain** inside its Environment, like `svc-<appId>`. An App that `fastploy.yaml` declares answers at its service name instead: other Apps reach a database named `db` at `db:5432`. Web Apps also get public **domains**: a generated domain below their Compute's built-in domain, like `web.northwind.fastploy.app`, and custom domains on your own **Domains**, each with automatic HTTPS. A database with **public access** answers clients outside Fastploy at an address of the same kind, over TLS only.
+
+## Deployments
+
+A **Deployment** builds an App on its Compute, when it comes from source, and rolls it out without downtime. Its state is one of Queued, Building, Deploying, Deployed, Failed or Replaced, when a newer one replaced it before it finished; the App itself is Running, Stopping or Stopped. A stopped App stays stopped: a deploy updates it without starting it, and its cron jobs pause until you start it again. Rolling back deploys an earlier Deployment again: its commit, with the settings and variables it ran with.
+
+## Variables
+
+An App's **variables** are encrypted and delivered to it at each Deployment. **Shared variables** belong to an Environment, and a **reference variable** such as `${{db.DATABASE_URL}}` reads a value another App offers. Environments can also read secrets from **Zeeli Vault**. See [Variables and secrets](secrets.md).
+
+## fastploy.yaml and Stacks
+
+An Environment can follow a `fastploy.yaml` in a GitHub repository. The file declares its services, and Fastploy creates and changes the Apps to match it. The Apps a file declares form a **Stack**. See [fastploy.yaml](fastploy-yaml.md).
+
+## Volumes, cron jobs and backups
+
+- A **Volume** keeps an App's files across Deployments: **replicated** across Servers, or **local** to one. A **shared** Volume is mounted by every replica at once. A Local volume moves to Replicated storage from the Storage section of the App's Settings: the App stops while Fastploy copies and checks its data, then starts on the copy with the image it ran, and its next deploy deletes the Local volume.
+- **Server disk.** Every Server keeps 30% of its disk free for the system and container images, so Volumes never take all of it; Monitoring shows that part apart from what is used, and turns a disk amber at 65% and red at 75%. A Server removes container images that no App runs once its disk is 60% full, and any image unused for a week.
+- A **cron job** runs a command in an App's current Deployment on a UTC cron schedule.
+- **Backups** copy a database, on a schedule, to **Fastploy Backups**, Fastploy's own storage, or to a **Storage Connection** of yours: S3-compatible storage such as Cloudflare R2 or Amazon S3. Production databases other than Redis are backed up every day without any setup. Every Volume is backed up every day too, kept 7 days. Production PostgreSQL 17 to 19 is also backed up continuously without any setup. Fastploy Backups holds 10 GB per connected Server.
+- A **restore point** keeps a Volume as it is now on its Server, for a quick restore from the Storage tab; a Server keeps up to 10 per Volume and deletes the oldest when it runs short of disk space. A backup is the copy that survives losing the Server. Restoring a Volume, from a restore point or a backup, saves it as it was first, so **Undo restore** brings it back; what the App writes after that is not kept.
+
+## Backups and restores
+
+- Backups need the database's official image, or Fastploy's PostgreSQL image, with a version in its tag: PostgreSQL 12 to 19, MySQL 5.7, 8.0, 8.4, 9 or 26, MariaDB 5 to 13, MongoDB 4 to 9, or ClickHouse 24 or newer. Fastploy refuses a backup schedule for any other version.
+- A backup is encrypted on your Server before it leaves, with a key of its schedule's own, and counts only once Fastploy finds all of it in its storage: a backup that stops halfway fails and is deleted. After each one, Fastploy restores it into a scratch copy of the database on one of your Servers to test it; the test fails when the restored data lacks an extension the database had.
+- A **Volume backup** is tested every week, Sundays at 04:30 UTC, unless its schedule's **Test restore** says otherwise (after every backup, on its own schedule, or only on request): Fastploy restores the latest one into a throwaway Volume on the Volume's Server, checks every file against the list the backup holds, and deletes the throwaway Volume. The test fails when a file doesn't match, when it restores fewer or more files than the backup listed, or when the Server has no room for a Volume that large, which a restore would also need. The Volume and its App are never touched.
+- A schedule deletes the backups it no longer keeps, except one that a restore or a restore test is using, and it always keeps the newest backup that passed a restore test. Once Fastploy starts deleting a backup, it can no longer be restored or tested.
+- A **ClickHouse** backup holds every database of the server but its system ones: their tables, views, dictionaries and materialized views, and the rows of the tables. Restoring it replaces those databases and leaves the server's others alone. Users and grants made with SQL are not part of it.
+- **Continuous PostgreSQL** streams a PostgreSQL 17 to 19 database's changes to Fastploy Backups or a Storage Connection of yours as they happen, and takes a base backup on its schedule, each after the first holding only what changed since the one before. It restores to any second it keeps, to the latest change it saved, or to a base backup. Losing the database's Server loses at most the last few seconds of writes. After a PostgreSQL major upgrade, or its Undo, it starts again from a full backup. While your Server can't reach the storage, it keeps the changes on its disk and sends them once it can again.
+- **Restoring to a point in time.** On the Backups page, choose **Restore** on a Continuous PostgreSQL backup of the database, then **Restore to**: **This Backup**, **Latest backed-up data**, or **A specific time** (in your local time, to the second, after that backup). Fastploy writes the data into a new Volume on the database's Server, keeps the current Volume as a restore point, and starts the database on the new one; the restore then says the time its data reaches. **Undo restore** brings the Volume back as it was. A continuous backup restores into the database it came from, which must run one replica on its own Volume.
+- A **restore** replaces the data of a database you choose: the one backed up, or another of the same engine and the same or a newer version, in any Project, Environment or Compute, when you may read the database backed up. Fastploy backs the database you choose up first, so the restore can be rolled back, and turns on the PostgreSQL extensions the backed-up database had, so they come back with its data.
+- Deleting an App with a backup schedule takes one last backup first and waits for it; if it fails, nothing is deleted. Delete it again to retry, or choose **Delete without a last Backup** on the Project (`withoutLastBackup=true` in the REST API), as for a database too full to start; what it stored since its latest backup is then gone. An App that was never deployed holds no data, so it is deleted without one. Volume backups stay listed after the App is gone.
+- Deleting a database, or its schedule, keeps its backups restorable on the Backups page for 7 days, by an Organization admin once the database is gone. Then Fastploy Backups deletes them; files in your own bucket stay there.
+- Fastploy alerts when a backup fails, when one fails its restore test, and when a schedule's backups stop arriving, for example because its Compute is offline.
+- Before a risky change, such as a migration, `fastploy backups run db` takes a backup and waits for it; it exits 0 only when the backup completed.
+
+## Previews
+
+A pull request can get a **Preview**: a copy of an App built from the pull request's branch, in the Project's **Preview Environment**, deleted when the pull request closes.
+
+An Environment that follows a `fastploy.yaml` can give each pull request an **Environment Preview** instead: an Environment of its own, named like `PR #12`, that runs the whole file with new databases and is deleted with everything in it when the pull request closes. [fastploy.yaml](fastploy-yaml.md#pull-request-previews) explains how.

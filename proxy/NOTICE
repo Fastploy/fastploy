@@ -1,0 +1,25 @@
+fastploy-proxy
+Copyright (c) Fastploy
+
+This module is a fork of kamal-proxy (https://github.com/basecamp/kamal-proxy),
+started from upstream commit 33e0f68 ("Merge pull request #271 from
+basecamp/update-go-1.27.4-and-deps"), which is upstream release v0.10.3.
+kamal-proxy is Copyright (c) 37signals, LLC and is released under the MIT
+License, kept in MIT-LICENSE. Taking a later upstream release means merging it
+here and naming it on the line above, which the operator console's Dependencies
+list reads.
+
+Kept from upstream: the router and service map, targets with health checks, the
+load balancer, draining, request and response buffering, the request body
+timeout, request IDs and start times, error pages, request logging and metrics.
+
+Removed from upstream: the cobra CLI and its net/rpc commands, automatic and
+on-demand TLS, the rollout and its cookie, pause and resume, read-only targets
+and writer affinity, cookie path scoping, HTTP/3, and the unconditional client
+IP and forwarded-header options.
+
+Added in Fastploy: the desired-state document, read from a local unix socket and
+persisted atomically; certificates loaded from files; Fastploy's traffic rules;
+the Cloudflare-aware visitor address; the redirect of port 80 to HTTPS; TCP and
+TLS routes for public databases; WebSockets kept open through the drain window;
+and binary upgrades that hand every listener to the new process.

@@ -1,0 +1,68 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const mocks = vi.hoisted(() => ({ confirm: vi.fn(), fromAction: vi.fn(), remove: vi.fn() }));
+vi.mock("@/web/lib/states/zustand.states", () => ({
+    useConfirmDialog: { getState: () => ({ openConfirmDialog: mocks.confirm }) },
+}));
+vi.mock("@/web/lib/utils/toast.utils", () => ({ Toast: { fromMutation: mocks.fromAction } }));
+vi.mock("./git-connection-dialog", () => ({
+    GitConnectionDialog: ({ open, connection }: { open: boolean; connection: { name: string } }) =>
+        open ? <p>Editing {connection.name}</p> : null,
+}));
+
+import { createTestApi } from "@/__tests__/api-test-client";
+import { appContracts } from "@/shared/contracts/app";
+import { GitConnectionsList } from "./git-connections-list";
+
+let api = createTestApi();
+
+const connections = [
+    { id: "g1", name: "Work GitHub", provider: "GITHUB", host: "github.com" },
+    { id: "g2", name: "Forgejo", provider: "OTHER", host: "git.example.com" },
+];
+
+function openMenu(name: string) {
+    fireEvent.keyDown(screen.getByRole("button", { name: `${name} options` }), { key: "ArrowDown" });
+}
+
+describe("GitConnectionsList", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        api = createTestApi();
+        api.answer(appContracts.deleteGitConnection, ({ params }) => mocks.remove(params.connectionId));
+        mocks.fromAction.mockImplementation((action: () => unknown) => Promise.resolve(action()));
+    });
+    afterEach(cleanup);
+
+    it("names each connection's provider and host, and edits one from its menu", async () => {
+        render(<GitConnectionsList connections={connections as never} />, { wrapper: api.wrapper });
+        expect(screen.getByText("GitHub · github.com")).toBeTruthy();
+        expect(screen.getByText("Other Git host · git.example.com")).toBeTruthy();
+        openMenu("Forgejo");
+        fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+        await waitFor(() => expect(screen.getByText("Editing Forgejo")).toBeTruthy());
+    });
+
+    it("deletes a connection only after confirmation", async () => {
+        mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        render(<GitConnectionsList connections={connections as never} />, { wrapper: api.wrapper });
+        for (let attempt = 0; attempt < 2; attempt++) {
+            openMenu("Work GitHub");
+            fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+            await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(attempt + 1));
+        }
+        await waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1));
+        expect(mocks.remove).toHaveBeenCalledWith("g1");
+    });
+
+    it("pages more than ten connections", () => {
+        const many = Array.from({ length: 11 }, (_, index) => ({
+            ...connections[0],
+            id: `g${index}`,
+            name: `Connection ${index}`,
+        }));
+        render(<GitConnectionsList connections={many as never} />, { wrapper: api.wrapper });
+        expect(screen.getAllByText(/^Connection \d+$/)).toHaveLength(10);
+        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    });
+});

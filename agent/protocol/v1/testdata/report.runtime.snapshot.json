@@ -1,0 +1,63 @@
+{
+    "kind": "snapshot",
+    "epoch": "5f0c9a3e7b1d4c2a8e6f0b9d3a7c1e5f",
+    "sequence": 44,
+    "sentAt": "2026-12-04T10:01:02Z",
+    "healthy": true,
+    "pressure": {
+        "memory": false,
+        "disk": false,
+        "pids": false
+    },
+    "digest": "0b6e4b1f6a1f0c2d9e3a5b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f80912",
+    "revisions": {
+        "workloads": "17"
+    },
+    "events": [],
+    "containers": [
+        {
+            "id": "r-7f3k2m",
+            "app": "cmapp0000000000000000web",
+            "environment": "cmenv000000000000000prod",
+            "phase": "RUNNING",
+            "ready": true,
+            "restarts": 2,
+            "crashes": 0,
+            "startedAt": "2026-12-04T10:00:00Z",
+            "readySince": "2026-12-04T10:00:04Z",
+            "lastExit": {
+                "code": 137,
+                "signal": "SIGKILL",
+                "oomKilled": true,
+                "finishedAt": "2026-12-04T09:59:50Z",
+                "output": "allocating 1 GiB\n"
+            },
+            "message": null,
+            "ports": [80],
+            "address": "10.42.4.7"
+        },
+        {
+            "id": "r-q4w8zt",
+            "app": "cmapp000000000000000api0",
+            "environment": "cmenv000000000000000prod",
+            "phase": "BACKOFF",
+            "ready": false,
+            "restarts": 5,
+            "crashes": 3,
+            "startedAt": null,
+            "readySince": null,
+            "lastExit": {
+                "code": 1,
+                "signal": null,
+                "oomKilled": false,
+                "finishedAt": "2026-12-04T10:01:00Z",
+                "output": "Error: DATABASE_URL is not set\n"
+            },
+            "message": "The container exited with code 1; it starts again in 2m40s.",
+            "ports": [],
+            "address": null
+        }
+    ],
+    "lease": null,
+    "cronRuns": []
+}

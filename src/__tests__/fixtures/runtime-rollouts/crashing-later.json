@@ -1,0 +1,103 @@
+{
+    "scenario": "crashing-later",
+    "frames": [
+        {
+            "read": "rolloutEnd",
+            "deployment": "3503019b-ca52-4511-b310-1f410b0a5566",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:56:43.120Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:56:30.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 10,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": null
+                },
+                "replicas": [
+                    {
+                        "id": "02b7c7dc-1dab-41e8-ada0-aed8b2ac4c81-6bdbc6966c-fgd6n",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "RUNNING",
+                        "ready": true,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:56:35.000Z",
+                        "readySince": "2026-12-02T05:56:35.000Z",
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:56:30.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:56:38.120Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "3503019b-ca52-4511-b310-1f410b0a5566",
+            "verdict": {
+                "failed": false
+            },
+            "facts": {
+                "now": "2026-12-02T05:57:17.992Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:56:30.000Z",
+                    "acceptedAt": "2026-12-02T05:56:45.000Z",
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 10,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": null
+                },
+                "replicas": [
+                    {
+                        "id": "02b7c7dc-1dab-41e8-ada0-aed8b2ac4c81-6bdbc6966c-fgd6n",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "RUNNING",
+                        "ready": true,
+                        "restarts": 2,
+                        "startedAt": "2026-12-02T05:57:17.000Z",
+                        "readySince": "2026-12-02T05:57:17.000Z",
+                        "lastExitCode": 0,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": false,
+                        "lastExitAt": "2026-12-02T05:56:57.000Z",
+                        "lastExitOutput": "",
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:56:30.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:57:12.992Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        }
+    ]
+}

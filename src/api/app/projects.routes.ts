@@ -1,0 +1,292 @@
+import type * as z from "zod";
+import { bind } from "@/api/bind";
+import appService from "@/server/apps/app.service";
+import appDeletionService from "@/server/apps/app-deletion.service";
+import appTemplateService from "@/server/apps/app-template.service";
+import { withPostgresMajor } from "@/server/apps/app-template.utils";
+import appVariablesService from "@/server/apps/app-variables.service";
+import { appForViewer } from "@/server/apps/app-view.utils";
+import stagedChangesService from "@/server/apps/staged-changes.service";
+import templateStatsService from "@/server/apps/template-stats.service";
+import backupPolicyService from "@/server/backups/backup-policy.service";
+import computeService from "@/server/compute/compute.service";
+import githubAppService, { type GitHubRepositorySelection } from "@/server/connections/github-app.service";
+import zeeliVaultLinkService from "@/server/connections/zeeli-vault-link.service";
+import { originOf } from "@/server/deployments/deployment-origin.utils";
+import imagePullService from "@/server/deployments/image-pull.service";
+import projectDeploymentService from "@/server/deployments/project-deployment.service";
+import appDomainService from "@/server/domains/app-domain.service";
+import environmentService from "@/server/projects/environment.service";
+import projectService from "@/server/projects/project.service";
+import { projectDeletionProgress } from "@/server/projects/project-deletion.utils";
+import { getProjectNetworkDependencies } from "@/server/projects/project-network-dependencies.utils";
+import { exposedPort, looksLikeWebService } from "@/server/projects/quick-source.utils";
+import stackService from "@/server/stacks/stack.service";
+import { ensureWriteApp } from "@/server/utils/shared-authorization.utils";
+import { projectsContracts } from "@/shared/contracts/app/projects";
+import { toComputeOption } from "@/shared/model/compute-management.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import type { UserSession } from "@/shared/model/sim-session.model";
+import { allTemplates, templateOptions } from "@/shared/templates/all.templates";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { UserGroupUtils } from "@/shared/utils/role.utils";
+
+const listFormat = new Intl.ListFormat("en");
+
+async function backUpByDefault(organizationId: string, appId: string) {
+    await backupPolicyService.backUpByDefault(organizationId, appId).catch((error: unknown) => {
+        console.warn(`[Backups] No default backups for new App ${appId}:`, error);
+    });
+}
+
+/** The App exists either way; a hostname that cannot be added is logged. */
+async function givePublicAddress(organizationId: string, appId: string) {
+    await appDomainService.assignGeneratedDomain(organizationId, appId).catch((error: unknown) => {
+        console.warn(`[Routes] No public address for new App ${appId}:`, error);
+    });
+}
+
+async function requireEnvironmentInProject(organizationId: string, projectId: string, environmentId: string) {
+    const environments = await environmentService.getAllForProject(organizationId, projectId);
+    if (!environments.some(({ id }) => id === environmentId)) throw new ServiceException("Environment not found.");
+}
+
+async function dockerfilePort(organizationId: string, selection: GitHubRepositorySelection, branch: string) {
+    const dockerfile = await githubAppService
+        .readRepositoryFile(organizationId, selection, branch, "Dockerfile")
+        .catch(() => undefined);
+    return dockerfile && exposedPort(dockerfile.content);
+}
+
+function nameFromImage(image: string) {
+    const last = image.split("/").pop() ?? image;
+    return last.split(/[:@]/)[0] || "App";
+}
+
+/** The App exists either way, so a deploy that cannot start only says why. */
+async function added(session: UserSession, appId: string, name: string, deploy: boolean) {
+    if (!deploy) return { appId, message: `${name} added` };
+    try {
+        const origin = await originOf({ type: "session", session }, "deploy");
+        await appService.buildAndDeploy(appId, false, undefined, undefined, origin);
+        return { appId, message: `${name} added and deploying` };
+    } catch (error) {
+        const reason = error instanceof ServiceException ? error.message : "Deploy it from its Deployments.";
+        return { appId, message: `${name} added, but its deploy didn't start: ${reason}` };
+    }
+}
+
+type QuickSource = z.output<typeof projectsContracts.createAppFromQuickSource.body>["source"];
+type Base = { projectId: string; environmentId: string };
+
+async function createGitHubApp(session: UserSession, base: Base, source: Extract<QuickSource, { kind: "github" }>) {
+    const repository = (
+        await githubAppService.listRepositories(session.organizationId, source.githubAppInstallationId)
+    ).find(({ id }) => id === source.githubRepositoryId);
+    if (!repository) throw new ServiceException("Fastploy lost access to this repository. Re-share it on GitHub.");
+    const selection = {
+        githubAppInstallationId: source.githubAppInstallationId,
+        githubRepositoryId: repository.id,
+        githubRepositoryOwner: repository.owner,
+        githubRepositoryName: repository.name,
+    };
+    const port = await dockerfilePort(session.organizationId, selection, repository.defaultBranch);
+    const app = await appService.save(
+        {
+            ...base,
+            ...selection,
+            name: repository.name,
+            sourceType: "GITHUB",
+            buildMethod: "AUTOMATIC",
+            gitBranch: repository.defaultBranch,
+            gitUrl: `https://github.com/${repository.owner}/${repository.name}.git`,
+        },
+        port === undefined,
+    );
+    if (port !== undefined) await appService.savePort({ appId: app.id, port });
+    await givePublicAddress(session.organizationId, app.id);
+    return added(session, app.id, repository.name, source.deploy);
+}
+
+/** A database, cache or queue such as `redis:7` gets no public address. */
+async function createImageApp(session: UserSession, base: Base, source: Extract<QuickSource, { kind: "image" }>) {
+    const { organizationId } = session;
+    const { containerImageSource } = source;
+    const containerRegistryConnectionId = source.containerRegistryConnectionId ?? null;
+    const exposed = source.port
+        ? [source.port]
+        : (await imagePullService.inspect(organizationId, containerImageSource, containerRegistryConnectionId)).ports;
+    const app = await appService.save(
+        {
+            ...base,
+            name: nameFromImage(containerImageSource),
+            sourceType: "CONTAINER",
+            containerImageSource,
+            containerRegistryConnectionId,
+        },
+        false,
+    );
+    await appService.savePort({ appId: app.id, port: exposed[0] ?? 80 });
+    if (looksLikeWebService(exposed)) await givePublicAddress(organizationId, app.id);
+    return added(session, app.id, app.name, source.deploy);
+}
+
+async function readCanvas(session: UserSession, project: { id: string; name: string }, environmentId?: string) {
+    const { organizationId } = session;
+    const [apps, environments, computes, githubInstallations] = await Promise.all([
+        appService.getAllAppsByProjectID(project.id),
+        environmentService.getAllForProject(organizationId, project.id),
+        computeService.getAllForOrganization(organizationId),
+        githubAppService.getInstallations(organizationId),
+    ]);
+    const selected =
+        environments.find(({ id }) => id === environmentId) ??
+        environments.find(({ type }) => type === "PRODUCTION") ??
+        environments[0];
+    const readable = apps
+        .filter(
+            (app) => app.environmentId === selected?.id && UserGroupUtils.sessionHasReadAccessForApp(session, app.id),
+        )
+        .map((app) => appForViewer(session, app));
+    const ids = readable.map(({ id }) => id);
+    const writable = ids.filter((id) => UserGroupUtils.sessionHasWriteAccessForApp(session, id));
+    const [stacks, zeeliVaultLink, pendingChanges, importedConnections, variablesByApp, templates] = selected
+        ? await Promise.all([
+              stackService.getAllForProject(organizationId, project.id, selected.id),
+              UserGroupUtils.isAdmin(session) ? zeeliVaultLinkService.getView(organizationId, selected.id) : null,
+              projectDeploymentService.getPending(organizationId, selected.id, writable),
+              stackService.getImportedConnections(organizationId, selected.id, ids),
+              appVariablesService.getForApps(ids),
+              templateStatsService.withStats(templateOptions),
+          ])
+        : [[], null, [], [], new Map<string, Record<string, string>>(), []];
+    return {
+        environmentId: selected?.id ?? null,
+        environments: environments.map((environment) => ({
+            ...environment,
+            appCount: apps.filter((app) => app.environmentId === environment.id).length,
+        })),
+        apps: readable,
+        connections: [...getProjectNetworkDependencies(variablesByApp, readable), ...importedConnections],
+        stacks,
+        pendingChanges,
+        githubInstallations,
+        zeeliVaultLink,
+        computes: computes.map(toComputeOption),
+        templates,
+    };
+}
+
+export const projectsRoutes = [
+    bind(projectsContracts.listProjects, async ({ identity: { session } }) => {
+        const [projects, computes] = await Promise.all([
+            projectService.getAll(session.organizationId),
+            computeService.getAllForOrganization(session.organizationId),
+        ]);
+        return {
+            projects: projects
+                .filter((project) => UserGroupUtils.sessionHasReadAccessToProject(session, project.id))
+                .map((project) => ({
+                    ...project,
+                    apps: project.apps
+                        .filter((app) => UserGroupUtils.sessionHasReadAccessForApp(session, app.id))
+                        .map(({ id }) => ({ id })),
+                    deletion: projectDeletionProgress(project),
+                })),
+            computes: computes.map(toComputeOption),
+        };
+    }),
+    bind(projectsContracts.getProjectCanvas, async ({ identity: { session }, resolved: { project }, query }) => ({
+        project: { id: project.id, name: project.name, deletionRequested: project.deletionRequestedAt !== null },
+        ...(await readCanvas(session, project, query.environmentId)),
+    })),
+    bind(projectsContracts.listProjectRepositories, ({ identity: { session }, query }) =>
+        githubAppService.listRepositories(session.organizationId, query.installationId),
+    ),
+    bind(projectsContracts.createApp, async ({ identity: { session }, params, body }) => {
+        await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);
+        const { id } = await appService.save({
+            name: body.name,
+            projectId: params.projectId,
+            environmentId: body.environmentId,
+        });
+        return { id };
+    }),
+    bind(projectsContracts.createAppsFromTemplate, async ({ identity: { session }, params, body }) => {
+        await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);
+        const template = allTemplates.find(({ name }) => name === body.templateName);
+        if (!template) throw new ServiceException("That template no longer exists.");
+        const appIds = await appTemplateService.createAppFromTemplate(
+            params.projectId,
+            body.environmentId,
+            withPostgresMajor(structuredClone(template), body.postgresMajor),
+        );
+        await Promise.all(appIds.map((appId) => backUpByDefault(session.organizationId, appId)));
+        // Only the last App, the one people open, gets a public address: the ones before it are what it needs.
+        const last = appIds.at(-1);
+        if (last) await givePublicAddress(session.organizationId, last);
+        const names = template.templates.map(({ appModel }) => appModel.name);
+        return { appIds, message: `${listFormat.format(names)} added` };
+    }),
+    bind(projectsContracts.createAppFromQuickSource, async ({ identity: { session }, params, body }) => {
+        await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);
+        const base = { projectId: params.projectId, environmentId: body.environmentId };
+        const { source } = body;
+        if (source.kind === "github") return createGitHubApp(session, base, source);
+        if (source.kind === "image") return createImageApp(session, base, source);
+        const app = await appService.save({ ...base, name: "New App" });
+        return { appId: app.id, message: "App added" };
+    }),
+    bind(projectsContracts.renameApp, async ({ resolved: { app }, body }) => {
+        const { id } = await appService.save({
+            id: app.id,
+            name: body.name,
+            projectId: app.projectId,
+            environmentId: app.environmentId,
+        });
+        return { id };
+    }),
+    bind(projectsContracts.deleteApp, async ({ resolved: { app } }) => {
+        await appDeletionService.deleteById(app.id);
+        return undefined;
+    }),
+    bind(projectsContracts.listStagedChanges, async ({ identity, query }) => {
+        await mapConcurrent(query.appIds, 8, (appId) => ensureWriteApp(identity, appId));
+        return stagedChangesService.list(identity.session.organizationId, query.environmentId, query.appIds);
+    }),
+    bind(projectsContracts.deployProjectChanges, async ({ identity, params, body }) => {
+        await mapConcurrent(body.appIds, 8, (appId) => ensureWriteApp(identity, appId));
+        const origin = await originOf(identity, "deploy");
+        return projectDeploymentService.deploy(
+            identity.session.organizationId,
+            params.projectId,
+            body.environmentId,
+            body.appIds,
+            origin,
+        );
+    }),
+    bind(projectsContracts.discardStagedChanges, ({ identity: { session }, resolved: { app }, body }) =>
+        stagedChangesService.discard(session.organizationId, app.id, body.keys),
+    ),
+    bind(projectsContracts.saveProject, async ({ identity: { session }, body }) => {
+        if (body.projectId) {
+            await projectService.getById(session.organizationId, body.projectId);
+            await projectService.rename(session.organizationId, body.projectId, body.projectName);
+            return { id: body.projectId, created: false };
+        }
+        if (!body.computeId) throw new ServiceException("Select a Compute before creating a Project.");
+        const compute = await computeService.getByIdForOrganization(session.organizationId, body.computeId);
+        if (!compute) throw new ServiceException("Compute not found.");
+        const project = await projectService.create(session.organizationId, body.computeId, body.projectName);
+        return { id: project.id, created: true };
+    }),
+    bind(projectsContracts.deleteProject, async ({ identity: { session }, params, query }) => {
+        await projectService.deleteById(
+            session.organizationId,
+            params.projectId,
+            query.confirmationName,
+            query.withoutLastBackup,
+        );
+        return undefined;
+    }),
+];

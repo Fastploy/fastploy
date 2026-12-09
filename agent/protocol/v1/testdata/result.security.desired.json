@@ -1,0 +1,10 @@
+{
+    "workId": "0a1b2c3d-0011-4000-8000-000000000011",
+    "attempt": 1,
+    "state": "SUCCEEDED",
+    "output": null,
+    "error": null,
+    "data": {
+        "sshPasswordKept": true
+    }
+}

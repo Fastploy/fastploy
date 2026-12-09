@@ -1,0 +1,480 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import type { GitHubInstallationViewModel } from "@/shared/model/github-app.model";
+import { defaultPostgresMajor, POSTGRES_VERSIONS } from "@/shared/postgres/postgres-catalog";
+import { templateOptions } from "@/shared/templates/all.templates";
+import CreateProjectActions from "./create-project-actions";
+
+const mocks = vi.hoisted(() => ({
+    invalidate: vi.fn(),
+    quick: vi.fn(),
+    template: vi.fn(),
+    postgresMajor: vi.fn(),
+    repositories: vi.fn(),
+    linkFile: vi.fn(),
+    installUrl: vi.fn(),
+}));
+let routing = createTestRouter();
+vi.mock("@/web/lib/utils/toast.utils", () => ({
+    Toast: { fromMutation: (run: () => Promise<unknown>) => run().catch(() => undefined) },
+}));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mocks.invalidate }) }));
+
+type FakeResult = { status: string; data?: unknown; message?: string };
+/** The fakes below answer `{ status, data }` or `{ status, message }`; a failure becomes the problem the API would throw. */
+async function answer(result: Promise<FakeResult>, shape: (data: unknown) => unknown = (data) => data) {
+    const { status, data, message } = await result;
+    if (status !== "success") throw new Error(message ?? "refused");
+    return shape(data);
+}
+type Input = { params: { projectId: string }; body: Record<string, unknown>; query: { installationId: string } };
+vi.mock("@/web/lib/api/use-api", () => ({
+    useApiMutation: ({ path }: { path: string }) => ({
+        isPending: false,
+        mutateAsync: ({ params, body }: Input) => {
+            if (path.endsWith("/quick-source"))
+                return answer(mocks.quick(params.projectId, body.environmentId, body.source), (appId) => ({
+                    appId,
+                    message: "added",
+                }));
+            if (path.endsWith("/from-template")) {
+                if (body.postgresMajor !== undefined) mocks.postgresMajor(body.postgresMajor);
+                return answer(mocks.template(params.projectId, body.environmentId, body.templateName), (appIds) => ({
+                    appIds,
+                    message: "added",
+                }));
+            }
+            return answer(mocks.linkFile(params.projectId, body));
+        },
+    }),
+}));
+/** The reads the page makes through the client: a Project's repositories, the GitHub App install, an image. */
+const reads: Record<string, (input: Input) => Promise<unknown>> = {
+    "/git-connections/github-install-url": () => answer(mocks.installUrl(), (url) => ({ url })),
+    "/registry-connections/choices": async () => [],
+    "/image-inspection": async () => ({ connection: null, ports: [80], problem: null, message: null }),
+};
+vi.mock("@/web/lib/api/api-provider", () => ({
+    useApiContext: () => ({
+        client: {
+            call: ({ path }: { path: string }, input: Input) =>
+                (
+                    reads[path] ??
+                    (() => answer(mocks.repositories(input.params.projectId, "env", input.query.installationId)))
+                )(input),
+        },
+    }),
+}));
+
+const installation = (id: string, accountLogin: string, accountType = "Organization"): GitHubInstallationViewModel => ({
+    id,
+    installationId: `9${id.length}`,
+    accountLogin,
+    accountType,
+    repositorySelection: "selected",
+    suspendedAt: null,
+    removedAt: null,
+});
+
+const repository = (name: string, owner = "acme", defaultBranch = "main") => ({
+    id: `r-${name}`,
+    name,
+    fullName: `${owner}/${name}`,
+    private: true,
+    defaultBranch,
+    owner,
+});
+
+beforeEach(() => {
+    routing = createTestRouter();
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        },
+    );
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.quick.mockResolvedValue({ status: "success", data: "new-app" });
+    mocks.template.mockResolvedValue({ status: "success", data: ["template-app", "second-app"] });
+    mocks.repositories.mockResolvedValue({ status: "success", data: [] });
+});
+
+afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
+function openMenu(githubInstallations?: GitHubInstallationViewModel[], canConnectGitHub = true) {
+    render(
+        <CreateProjectActions
+            projectId="project"
+            environmentId="env"
+            environmentName="Production"
+            githubInstallations={githubInstallations}
+            templates={templateOptions}
+            canConnectGitHub={canConnectGitHub}
+        />,
+        { wrapper: routing.wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    expect(screen.getByRole("dialog", { name: "Add to Production" })).toBeTruthy();
+}
+
+const input = () => screen.getByRole("combobox");
+const row = (name: string | RegExp) => screen.getByRole("option", { name });
+const rowNames = () => screen.queryAllByRole("option").map((option) => option.textContent);
+const search = (text: string) => fireEvent.change(input(), { target: { value: text } });
+const key = (name: string) => fireEvent.keyDown(input(), { key: name });
+
+/**
+ * The image page inspects a typed image once typing pauses for 400 ms. Tests that wait for the inspection run on
+ * fake timers and move past the pause instead of waiting for it.
+ */
+const fakeTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+async function settle() {
+    await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+    });
+}
+
+describe("CreateProjectActions", () => {
+    it("lists the ways to add an App on its first page, and every database one step in", async () => {
+        openMenu();
+        expect(rowNames()).toEqual([
+            "GitHub Repository",
+            "DatabasePostgreSQL, MongoDB, MariaDB…",
+            "Container Image",
+            "fastploy.yamlApps defined in your repo",
+            "Import ComposeEach service becomes an App",
+            "Empty AppChoose its source later",
+        ]);
+
+        await act(async () => fireEvent.click(row(/^Database/)));
+        expect(screen.getByRole("button", { name: "Database" })).toBeTruthy();
+        expect(rowNames()).toEqual(templateOptions.map((t) => `${t.name}${t.description}`));
+        // The page title names them: they need no heading.
+        expect(screen.queryByText("Databases")).toBeNull();
+        await act(async () => fireEvent.click(row(/^Redis/)));
+        expect(mocks.template).toHaveBeenCalledWith("project", "env", "Redis");
+    });
+
+    it("asks a PostgreSQL database for its major version, the recommended one first", async () => {
+        openMenu();
+        await act(async () => fireEvent.click(row(/^Database/)));
+        await act(async () => fireEvent.click(row(/^PostgreSQL/)));
+        expect(screen.getByRole("button", { name: "PostgreSQL" })).toBeTruthy();
+        expect(mocks.template).not.toHaveBeenCalled();
+        const recommended = defaultPostgresMajor();
+        const names = rowNames();
+        expect(names[0]).toMatch(new RegExp(`^PostgreSQL ${recommended}.*recommended$`));
+        expect(names).toHaveLength(POSTGRES_VERSIONS.length);
+
+        const other = POSTGRES_VERSIONS.find(({ major }) => major !== recommended);
+        if (!other) return;
+        await act(async () => fireEvent.click(row(new RegExp(`^PostgreSQL ${other.major}`))));
+        expect(mocks.template).toHaveBeenCalledWith("project", "env", "PostgreSQL");
+        expect(mocks.postgresMajor).toHaveBeenCalledWith(other.major);
+    });
+
+    it("finds ClickHouse by typing, and adds it with Enter", async () => {
+        openMenu();
+        search("clickh");
+        expect(rowNames()).toEqual(["ClickHouseColumn-oriented database for analytics"]);
+        await act(async () => key("Enter"));
+        expect(mocks.template).toHaveBeenCalledWith("project", "env", "ClickHouse");
+        expect(routing.navigate).toHaveBeenCalledWith(
+            expect.objectContaining({ href: "/project/env/template-app", resetScroll: false }),
+        );
+    });
+
+    it("finds a database by what it is for, and every database by the word", () => {
+        openMenu();
+        search("analytics");
+        expect(rowNames()[0]).toContain("ClickHouse");
+        expect(screen.getByText("Databases")).toBeTruthy();
+        search("database");
+        for (const { name } of templateOptions) expect(rowNames().join("\n")).toContain(name);
+    });
+
+    it("moves through every row with the arrow keys and chooses with Enter", async () => {
+        openMenu();
+        expect(row(/GitHub Repository/).getAttribute("aria-selected")).toBe("true");
+        key("ArrowDown");
+        expect(row(/^Database/).getAttribute("aria-selected")).toBe("true");
+        key("End");
+        const last = screen.getAllByRole("option").at(-1);
+        expect(last?.getAttribute("aria-selected")).toBe("true");
+        key("Home");
+        key("ArrowDown");
+        await act(async () => key("Enter"));
+        expect(screen.getByRole("button", { name: "Database" })).toBeTruthy();
+    });
+
+    it("offers to add an image typed in the first page's search, and opens the image page with it", async () => {
+        fakeTimers();
+        openMenu();
+        search("postgres");
+        expect(rowNames().some((name) => name?.startsWith("Add image"))).toBe(false);
+        search("ghcr.io/acme/web:1");
+        expect(rowNames()[0]).toBe("Add image ghcr.io/acme/web:1");
+        search("nginx:alpine");
+        expect(rowNames()[0]).toBe("Add image nginx:alpine");
+
+        await act(async () => key("Enter"));
+
+        expect(screen.getByRole("button", { name: "Container Image" })).toBeTruthy();
+        expect((input() as HTMLInputElement).value).toBe("nginx:alpine");
+        await settle();
+        expect(screen.getByText("Pulled without credentials. It exposes port 80.")).toBeTruthy();
+        expect(row(/nginx:alpine/)).toBeTruthy();
+        expect(mocks.quick).not.toHaveBeenCalled();
+    });
+
+    it("says so when nothing matches", () => {
+        openMenu();
+        search("zzzz");
+        expect(screen.getByText("Nothing matches “zzzz”.")).toBeTruthy();
+        expect(rowNames()).toEqual([]);
+    });
+
+    it("adds an empty App and opens it on the canvas", async () => {
+        openMenu();
+        await act(async () => fireEvent.click(row(/Empty App/)));
+        expect(mocks.quick).toHaveBeenCalledWith("project", "env", { kind: "empty", deploy: false });
+        expect(routing.navigate).toHaveBeenCalledWith(
+            expect.objectContaining({ href: "/project/env/new-app", resetScroll: false }),
+        );
+    });
+
+    it("starts a Compose import in the URL", () => {
+        const pushState = vi.spyOn(window.history, "pushState");
+        openMenu();
+        fireEvent.click(row(/Import Compose/));
+        expect(pushState).toHaveBeenCalledWith(null, "", "/project/env?import=compose");
+    });
+
+    it("adds a typed container image on the port it exposes, and goes back with Backspace or Escape", async () => {
+        fakeTimers();
+        openMenu();
+        fireEvent.click(row(/Container Image/));
+        fireEvent.change(input(), { target: { value: "nginx:alpine" } });
+        await settle();
+        expect(screen.getByText("Pulled without credentials. It exposes port 80.")).toBeTruthy();
+        await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
+        expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
+            kind: "image",
+            containerImageSource: "nginx:alpine",
+            containerRegistryConnectionId: null,
+            port: 80,
+            deploy: true,
+        });
+        expect(routing.navigate).toHaveBeenCalledWith(
+            expect.objectContaining({
+                href: "/project/env/new-app/deployments",
+                resetScroll: false,
+            }),
+        );
+        // The rest needs no inspection: it waits for the menu to open again, on real time.
+        vi.useRealTimers();
+
+        fireEvent.click(screen.getByRole("button", { name: "New" }));
+        await waitFor(() => fireEvent.click(row(/Container Image/)));
+        fireEvent.change(input(), { target: { value: "redis:7" } });
+        await act(async () => fireEvent.click(row(/redis:7/)));
+        expect(mocks.quick).toHaveBeenLastCalledWith(
+            "project",
+            "env",
+            expect.objectContaining({
+                kind: "image",
+                containerImageSource: "redis:7",
+            }),
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "New" }));
+        await waitFor(() => fireEvent.click(row(/Container Image/)));
+        fireEvent.keyDown(input(), { key: "Escape" });
+        expect(row(/Empty App/)).toBeTruthy();
+        fireEvent.click(row(/Container Image/));
+        key("Backspace");
+        expect(row(/Empty App/)).toBeTruthy();
+    });
+
+    it("installs the GitHub App in a new tab for an admin, and asks others to find one", async () => {
+        const tab = { location: { href: "" }, close: vi.fn() };
+        const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+        mocks.installUrl.mockResolvedValue({
+            status: "success",
+            data: "https://github.com/apps/fastploy/installations/new?state=s",
+        });
+        openMenu([{ ...installation("gone", "old"), removedAt: new Date(0) }]);
+        fireEvent.click(row(/GitHub Repository/));
+        await act(async () => fireEvent.click(row("Install the GitHub App")));
+        expect(open).toHaveBeenCalledWith("", "_blank");
+        expect(tab.location.href).toBe("https://github.com/apps/fastploy/installations/new?state=s");
+
+        mocks.installUrl.mockResolvedValue({ status: "error", message: "GitHub App is not configured." });
+        await act(async () => fireEvent.click(row("Install the GitHub App")));
+        expect(tab.close).toHaveBeenCalled();
+
+        cleanup();
+        openMenu([], false);
+        fireEvent.click(row(/GitHub Repository/));
+        expect(screen.getByText("GitHub isn't connected yet. Ask an admin to connect it.")).toBeTruthy();
+        expect(screen.queryByRole("option")).toBeNull();
+    });
+
+    it("lists repositories per installation, adds the picked one, and links to each account's access", async () => {
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        mocks.repositories.mockImplementation(async (_project, _env, installationId: string) =>
+            installationId === "one"
+                ? { status: "success", data: [repository("web")] }
+                : { status: "error", message: "No access" },
+        );
+        openMenu([installation("one", "acme"), installation("two", "jane", "User")]);
+        fireEvent.click(row(/GitHub Repository/));
+        expect(screen.getByRole("status", { name: "Loading repositories" })).toBeTruthy();
+        await waitFor(() => expect(row(/^web/)).toBeTruthy());
+        expect(screen.getByText("acme", { selector: "[cmdk-group-heading]" })).toBeTruthy();
+
+        fireEvent.click(row("Add repositories on acme"));
+        expect(open).toHaveBeenCalledWith(
+            "https://github.com/organizations/acme/settings/installations/93",
+            "_blank",
+            "noopener",
+        );
+        fireEvent.click(row("Add repositories on jane"));
+        expect(open).toHaveBeenLastCalledWith("https://github.com/settings/installations/93", "_blank", "noopener");
+        expect(row("Connect another GitHub account")).toBeTruthy();
+
+        await act(async () => fireEvent.click(row(/^web/)));
+        expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
+            kind: "github",
+            githubAppInstallationId: "one",
+            githubRepositoryId: "r-web",
+            deploy: true,
+        });
+    });
+
+    it("finds a repository from the first page while searching", async () => {
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("storefront")] });
+        openMenu([installation("one", "acme")]);
+        await waitFor(() => expect(mocks.repositories).toHaveBeenCalledTimes(1));
+        expect(screen.queryByText("Repositories")).toBeNull();
+        search("storef");
+        await waitFor(() => expect(row(/storefront/)).toBeTruthy());
+        await act(async () => fireEvent.click(row(/storefront/)));
+        expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
+            kind: "github",
+            githubAppInstallationId: "one",
+            githubRepositoryId: "r-storefront",
+            deploy: true,
+        });
+    });
+
+    it("deploys a picked repository now, or adds it with its Variables open first", async () => {
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("web"), repository("api")] });
+        openMenu([installation("one", "acme")]);
+        fireEvent.click(row(/GitHub Repository/));
+        await waitFor(() => expect(row(/^web/)).toBeTruthy());
+        expect(screen.getByText("to add variables first")).toBeTruthy();
+        expect(screen.getByText("to deploy now")).toBeTruthy();
+        // The row keeps its name readable: the second choice is an icon, and the owner is the group's heading.
+        expect(within(row(/^web/)).getByRole("button", { name: "Add variables first" })).toBeTruthy();
+        expect(row(/^web/).textContent).toBe("webmain");
+        expect(screen.getByText("acme", { selector: "[cmdk-group-heading]" })).toBeTruthy();
+
+        await act(async () => fireEvent.keyDown(input(), { key: "Enter", metaKey: true }));
+        expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
+            kind: "github",
+            githubAppInstallationId: "one",
+            githubRepositoryId: "r-web",
+            deploy: false,
+        });
+        expect(routing.navigate).toHaveBeenCalledWith(
+            expect.objectContaining({
+                href: "/project/env/new-app/variables",
+                resetScroll: false,
+            }),
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "New" }));
+        fireEvent.click(row(/GitHub Repository/));
+        await waitFor(() => expect(row(/^api/)).toBeTruthy());
+        const addFirst = row(/^api/).querySelector<HTMLButtonElement>("[data-alternate]");
+        await act(async () => addFirst?.click());
+        expect(mocks.quick).toHaveBeenCalledTimes(2);
+        expect(mocks.quick).toHaveBeenLastCalledWith("project", "env", expect.objectContaining({ deploy: false }));
+
+        // Ctrl+Enter on a row without the choice acts like Enter.
+        fireEvent.click(screen.getByRole("button", { name: "New" }));
+        await act(async () => fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true }));
+        expect(screen.getByRole("button", { name: "GitHub Repository" })).toBeTruthy();
+        expect(mocks.quick).toHaveBeenCalledTimes(2);
+    });
+
+    it("shows how often a template deploys once it has enough deploys", () => {
+        render(
+            <CreateProjectActions
+                projectId="project"
+                environmentId="env"
+                templates={[
+                    { name: "PostgreSQL", description: "SQL", stats: { deploys: 1234, successRate: 0.984 } },
+                    { name: "Redis", description: "Cache" },
+                ]}
+            />,
+            { wrapper: routing.wrapper },
+        );
+        fireEvent.click(screen.getByRole("button", { name: "New" }));
+        fireEvent.click(row(/^Database/));
+        expect(row(/^PostgreSQL/).textContent).toContain("1.2K deploys · 98% succeed");
+        expect(row(/^Redis/).textContent).not.toContain("deploys");
+    });
+
+    it("explains an installation without repositories, and never leaves a search at a dead end", async () => {
+        openMenu([installation("one", "acme")]);
+        fireEvent.click(row(/GitHub Repository/));
+        expect(await screen.findByText("No repositories shared with Fastploy yet.")).toBeTruthy();
+        expect(row("Add repositories on acme")).toBeTruthy();
+
+        search("clickhouse");
+        fireEvent.click(row("Search everything for “clickhouse”"));
+        expect((input() as HTMLInputElement).value).toBe("clickhouse");
+        expect(row(/ClickHouse/)).toBeTruthy();
+    });
+
+    it("loads repositories again when the person comes back from GitHub", async () => {
+        openMenu([installation("one", "acme")]);
+        await waitFor(() => expect(mocks.repositories).toHaveBeenCalledTimes(1));
+        await act(async () => window.dispatchEvent(new Event("focus")));
+        expect(mocks.invalidate).toHaveBeenCalled();
+        await waitFor(() => expect(mocks.repositories).toHaveBeenCalledTimes(2));
+    });
+
+    it("links the Environment to a repository's fastploy.yaml and opens its plan", async () => {
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("shop", "acme", "trunk")] });
+        mocks.linkFile.mockResolvedValueOnce({ status: "error", message: "No fastploy.yaml" });
+        mocks.linkFile.mockResolvedValueOnce({ status: "success", data: { stackId: "stack-1" } });
+        openMenu([installation("one", "acme")]);
+        fireEvent.click(row(/fastploy.yaml/));
+        await waitFor(() => expect(row(/^shop/)).toBeTruthy());
+
+        await act(async () => fireEvent.click(row(/^shop/)));
+        expect(routing.navigate).not.toHaveBeenCalled();
+        await act(async () => fireEvent.click(row(/^shop/)));
+        expect(mocks.linkFile).toHaveBeenLastCalledWith("project", {
+            environmentId: "env",
+            githubAppInstallationId: "one",
+            githubRepositoryId: "r-shop",
+            githubRepositoryOwner: "acme",
+            githubRepositoryName: "shop",
+            gitBranch: "trunk",
+        });
+        expect(routing.navigate).toHaveBeenCalledWith(
+            expect.objectContaining({ href: "/project/env/stacks/stack-1/plan" }),
+        );
+    });
+});

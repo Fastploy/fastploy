@@ -1,0 +1,113 @@
+const mocks = vi.hoisted(() => ({
+    servers: vi.fn(),
+    signal: vi.fn(),
+    net: vi.fn(),
+    proxy: vi.fn(),
+}));
+vi.mock("../adapters/db.client", () => ({ default: { client: { computeNode: { findMany: mocks.servers } } } }));
+vi.mock("../compute/node-work-signal.utils", () => ({ signalNodeWork: mocks.signal }));
+vi.mock("./net-config.service", () => ({ default: { desiredFor: mocks.net } }));
+vi.mock("./proxy-config.service", () => ({ default: { desiredFor: mocks.proxy } }));
+
+import endpointsPort from "./endpoints.port";
+
+type Row = {
+    id: string;
+    name: string;
+    capabilities: string[];
+    proxyAppliedRevision: string | null;
+    netAppliedRevision: string | null;
+};
+const row = (id: string, applied: Partial<Row> = {}): Row => ({
+    id,
+    name: id,
+    capabilities: ["proxy", "net"],
+    proxyAppliedRevision: "proxy-old",
+    netAppliedRevision: "net-old",
+    ...applied,
+});
+
+/** The last read repeats. */
+function serversRead(...reads: Row[][]) {
+    let index = 0;
+    mocks.servers.mockImplementation(async () => {
+        const read = reads[Math.min(index, reads.length - 1)] ?? [];
+        index++;
+        return read.map((server) => ({ computeId: "compute-1", sealingPublicKey: "age1x", ...server }));
+    });
+}
+
+describe("EndpointsPort", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        endpointsPort.boundMs = 10_000;
+        mocks.net.mockResolvedValue({ revision: "net-new" });
+        mocks.proxy.mockImplementation(async (server: { id: string }) => ({ revision: `proxy-new-${server.id}` }));
+    });
+
+    it("wakes the Compute's active entrances and answers once each applied both new documents", async () => {
+        serversRead(
+            [row("a"), row("b")],
+            [row("a", { proxyAppliedRevision: "proxy-new-a", netAppliedRevision: "net-new" }), row("b")],
+            [row("b", { proxyAppliedRevision: "proxy-new-b", netAppliedRevision: "net-new" })],
+        );
+        await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
+        expect(mocks.signal.mock.calls).toEqual([["a"], ["b"]]);
+        expect(mocks.servers).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({
+                where: { computeId: "compute-1", status: "ACTIVE", lostAt: null },
+            }),
+        );
+        expect(mocks.servers).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                where: { id: { in: ["b"] }, status: "ACTIVE", lostAt: null },
+            }),
+        );
+    });
+
+    it("waits for the network document too, after the proxy took the change", async () => {
+        serversRead(
+            [row("a", { proxyAppliedRevision: "proxy-new-a" })],
+            [row("a", { proxyAppliedRevision: "proxy-new-a", netAppliedRevision: "net-new" })],
+        );
+        await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
+        expect(mocks.servers).toHaveBeenCalledTimes(2);
+    });
+
+    it("counts a revision desired since the change even when a later change replaced it", async () => {
+        mocks.proxy.mockResolvedValueOnce({ revision: "proxy-1" }).mockResolvedValue({ revision: "proxy-2" });
+        serversRead(
+            [row("a", { netAppliedRevision: "net-new" })],
+            [row("a", { proxyAppliedRevision: "proxy-1", netAppliedRevision: "net-new" })],
+        );
+        await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
+    });
+
+    it("answers the entrances that did not apply within the bound", async () => {
+        endpointsPort.boundMs = 0;
+        serversRead([row("b"), row("a", { proxyAppliedRevision: "proxy-new-a", netAppliedRevision: "net-new" })]);
+        await expect(endpointsPort.changed("compute-1")).resolves.toEqual(["b"]);
+    });
+
+    it("skips a Server out of DNS, one without a proxy document, and one that takes neither document", async () => {
+        serversRead(
+            [
+                row("sealless", { capabilities: ["proxy"] }),
+                row("workloads-only", { capabilities: ["workloads"] }),
+                row("net-only", { capabilities: ["net"], netAppliedRevision: "net-new" }),
+                row("leaving", { capabilities: ["net"] }),
+            ],
+            [],
+        );
+        mocks.proxy.mockResolvedValue(undefined);
+        await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
+        expect(mocks.signal.mock.calls).toEqual([["sealless"], ["net-only"], ["leaving"]]);
+    });
+
+    it("leaves the network document out for a Compute whose entrances do not take it", async () => {
+        serversRead([row("a", { capabilities: ["proxy"], proxyAppliedRevision: "proxy-new-a" })]);
+        await expect(endpointsPort.changed("compute-1")).resolves.toEqual([]);
+        expect(mocks.net).not.toHaveBeenCalled();
+    });
+});

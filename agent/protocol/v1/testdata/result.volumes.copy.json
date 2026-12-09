@@ -1,0 +1,14 @@
+{
+    "workId": "0a1b2c3d-0050-4000-8000-000000000050",
+    "attempt": 1,
+    "state": "SUCCEEDED",
+    "output": null,
+    "error": null,
+    "data": {
+        "manifestSha256": "9f2c1b7e4d6a8c0e2f4a6b8d0c1e3f5a7b9d1c3e5f7a9b1d3c5e7f9a1b3d5c7e",
+        "files": 18234,
+        "directories": 412,
+        "links": 37,
+        "bytes": 20401094656
+    }
+}

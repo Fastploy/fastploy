@@ -1,0 +1,9 @@
+{
+    "id": "0a1b2c3d-0049-4000-8000-000000000049",
+    "kind": "volume.snapshotDelete",
+    "revision": null,
+    "payload": {
+        "snapshot": "snap-8a7b6c5d4e3f"
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

@@ -1,0 +1,82 @@
+package runtime
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/containerd/containerd/v2/core/containers"
+	"github.com/containerd/containerd/v2/pkg/namespaces"
+	"github.com/containerd/containerd/v2/pkg/oci"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/opencontainers/runtime-spec/specs-go"
+
+	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+)
+
+// The hello's runtime facts: none before install step 8 made containerd's socket, and unhealthy, with the version it
+// last answered with, while containerd does not answer.
+func TestRuntimeFactsSayWhetherContainerdIsThereAndAnswers(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "containerd.sock")
+	c := &Containerd{Address: socket}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if facts := c.Facts(ctx); facts != nil {
+		t.Fatalf("without a socket: %+v", facts)
+	}
+	if err := os.WriteFile(socket, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if facts := c.Facts(ctx); facts == nil || facts.Healthy || facts.ContainerdVersion != "" {
+		t.Fatalf("not answering: %+v", facts)
+	}
+	c.version = "v2.4.3"
+	if facts := c.Facts(ctx); facts == nil || facts.Healthy || facts.ContainerdVersion != "v2.4.3" {
+		t.Fatalf("not answering after an answer: %+v", facts)
+	}
+}
+
+// Every container sees its own cgroup, read-only, in a cgroup namespace of its own: a Replica reads its
+// memory limit there, and a build's rootless BuildKit runs a RUN step only with the cgroup v2 hierarchy mounted.
+func TestEveryContainerSeesItsOwnCgroupReadOnly(t *testing.T) {
+	ctx := namespaces.WithNamespace(context.Background(), Namespace)
+	limit := int64(64 << 20)
+	for name, create := range map[string]Create{
+		"a Replica":         {ID: "r1", Spec: v1.RuntimeSpec{Image: "app", Resources: v1.Resources{MemoryLimitBytes: &limit}}},
+		"a build":           {ID: "b1", Spec: v1.RuntimeSpec{Image: "buildkit"}, Unconfined: true},
+		"a system workload": {ID: "fastploy-registry", Spec: v1.RuntimeSpec{Image: "registry"}, HostNetwork: true},
+	} {
+		spec, err := oci.GenerateSpecWithPlatform(ctx, nil, "linux/amd64", &containers.Container{ID: create.ID},
+			containerOpts(ocispec.Image{}, create)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(spec.Linux.Namespaces, func(ns specs.LinuxNamespace) bool {
+			return ns.Type == specs.CgroupNamespace && ns.Path == ""
+		}) {
+			t.Errorf("%s has no cgroup namespace of its own: %+v", name, spec.Linux.Namespaces)
+		}
+		mounted := slices.IndexFunc(spec.Mounts, func(m specs.Mount) bool { return m.Destination == "/sys/fs/cgroup" })
+		if mounted < 0 || spec.Mounts[mounted].Type != "cgroup" || !slices.Contains(spec.Mounts[mounted].Options, "ro") {
+			t.Errorf("%s does not mount its cgroup read-only: %+v", name, spec.Mounts)
+		}
+	}
+}
+
+// A container keeps the image's /run: PostgreSQL's image has /run/postgresql there, owned by the user it
+// runs as, which an empty tmpfs from containerd's default spec would hide.
+func TestEveryContainerKeepsItsImagesRun(t *testing.T) {
+	ctx := namespaces.WithNamespace(context.Background(), Namespace)
+	spec, err := oci.GenerateSpecWithPlatform(ctx, nil, "linux/amd64", &containers.Container{ID: "r1"},
+		containerOpts(ocispec.Image{}, Create{ID: "r1", Spec: v1.RuntimeSpec{Image: "postgres"}})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(spec.Mounts, func(m specs.Mount) bool { return m.Destination == "/run" }) {
+		t.Errorf("a mount hides the image's /run: %+v", spec.Mounts)
+	}
+}

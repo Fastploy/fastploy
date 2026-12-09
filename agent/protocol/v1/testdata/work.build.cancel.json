@@ -1,0 +1,7 @@
+{
+    "id": "0a1b2c3d-0053-4000-8000-000000000053",
+    "kind": "build.cancel",
+    "revision": null,
+    "payload": { "id": "b0123456789ab" },
+    "deadline": "2026-12-01T10:15:00Z"
+}

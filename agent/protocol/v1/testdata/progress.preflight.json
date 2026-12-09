@@ -1,0 +1,5 @@
+{
+    "step": "preflight",
+    "state": "SUCCEEDED",
+    "detail": "Every check passed. fsync p99: 2.1 ms on the root filesystem, 3.4 ms inside a volume."
+}

@@ -1,0 +1,30 @@
+{
+    "collectedAt": "2026-12-01T10:00:00Z",
+    "appliedRevision": "sha256:5c1f9e0d2b7a4c3e8f6a1d9b0e2c7f4a3b8d6e1c9f0a2b5d7e4c1a8f3b6d9e0c",
+    "peers": [
+        {
+            "server": "test-bed-1",
+            "publicKey": "kZ3p0yGJmBQ2t8b0x5eYvM6Vn1hRw9sLc4aTqUoPiE8=",
+            "endpoint": "203.0.113.5:51820",
+            "lastHandshakeAt": "2026-12-01T09:59:12Z",
+            "rxBytes": 104857600,
+            "txBytes": 52428800,
+            "rttMicros": 18250
+        },
+        {
+            "server": "home-vm-2",
+            "publicKey": "Hq7rM2cXv9nB4sKd0wLp6yTf3jUa8gZe1oVi5NbRcQs=",
+            "endpoint": null,
+            "lastHandshakeAt": null,
+            "rxBytes": 0,
+            "txBytes": 0,
+            "rttMicros": null
+        }
+    ],
+    "probes": [
+        {
+            "nonce": "q8Zt3vN1xR5bL0wK7mJ2cA",
+            "receivedAt": "2026-12-01T09:55:01Z"
+        }
+    ]
+}

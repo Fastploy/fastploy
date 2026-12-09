@@ -1,0 +1,156 @@
+import { Client } from "pg";
+import {
+    GenericContainer,
+    getContainerRuntimeClient,
+    Network,
+    type StartedNetwork,
+    type StartedTestContainer,
+    Wait,
+} from "testcontainers";
+import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
+import {
+    POOLER_PORTS,
+    pgbouncerFiles,
+    poolerBundle,
+    poolerRolePassword,
+    poolerRoleSql,
+    poolerSpec,
+} from "@/server/apps/connection-pooler.utils";
+
+const POSTGRES_IMAGE = "postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328";
+const APP_ID = "pooled-db";
+const database = {
+    hostname: "svc-db",
+    port: 5432,
+    username: "shop",
+    password: "shop-password",
+    databaseName: "shop",
+};
+
+/**
+ * PgBouncer as the runtime runs a pooler: its image, the spec's command as PgBouncer's user, the sealed
+ * bundle's files at their paths and mode, in front of a real PostgreSQL that holds the pooler's role. The Agent writes
+ * the bundle's files owned by the spec's user and starts the command as that user; here the container starts as root
+ * to do the same, then drops to it.
+ */
+describe("a pooler's PgBouncer", () => {
+    let network: StartedNetwork;
+    let postgres: StartedTestContainer;
+    let pooler: StartedTestContainer;
+    const spec = poolerSpec();
+
+    beforeAll(async () => {
+        vi.stubEnv("FP_ENCRYPTION_KEY", "connection-pooler-integration-key");
+        network = await new Network().start();
+        postgres = await new GenericContainer(POSTGRES_IMAGE)
+            .withNetwork(network)
+            .withNetworkAliases(database.hostname)
+            .withEnvironment({
+                POSTGRES_USER: database.username,
+                POSTGRES_PASSWORD: database.password,
+                POSTGRES_DB: database.databaseName,
+            })
+            .withExposedPorts(5432)
+            .withWaitStrategy(Wait.forSuccessfulCommand(`pg_isready -h 127.0.0.1 -U ${database.username}`))
+            .withLabels(testContainerOwnerLabels())
+            .start();
+        const admin = connect(postgres.getMappedPort(5432));
+        await admin.connect();
+        await admin.query(poolerRoleSql(poolerRolePassword(APP_ID)));
+        await admin.end();
+        pooler = await startPooler();
+    }, 180_000);
+
+    afterAll(async () => {
+        await pooler?.stop();
+        await postgres?.stop();
+        await network?.stop();
+        vi.unstubAllEnvs();
+    });
+
+    async function startPooler() {
+        const { files } = poolerBundle(pgbouncerFiles(APP_ID, database, { connectionPoolSize: 5 }));
+        const owner = `${spec.user?.uid}:${spec.user?.gid}`;
+        return await new GenericContainer(spec.image)
+            .withNetwork(network)
+            .withUser("0")
+            .withCopyContentToContainer(
+                files.map(({ path, mode, content }) => ({
+                    target: path,
+                    mode,
+                    content: Buffer.from(content, "base64"),
+                })),
+            )
+            .withEntrypoint([
+                "/bin/bash",
+                "-c",
+                `chown ${owner} /etc/pgbouncer/*.ini /etc/pgbouncer/userlist.txt && exec setpriv --reuid=${spec.user?.uid} --regid=${spec.user?.gid} --clear-groups -- "$@"`,
+                "pooler",
+                ...(spec.command ?? []),
+            ])
+            .withExposedPorts(...Object.values(POOLER_PORTS))
+            .withWaitStrategy(Wait.forListeningPorts())
+            .withLabels(testContainerOwnerLabels())
+            .start();
+    }
+
+    function connect(port: number, password = database.password, container = postgres) {
+        return new Client({
+            host: container.getHost(),
+            port,
+            user: database.username,
+            password,
+            database: database.databaseName,
+        });
+    }
+
+    it("passes its readiness check once both pool modes answer", async () => {
+        const check = spec.readiness?.command ?? [];
+        expect(check).not.toEqual([]);
+        expect((await pooler.exec(check, { user: String(spec.user?.uid) })).exitCode).toBe(0);
+    });
+
+    it.each(Object.entries(POOLER_PORTS))("lets the App's role in through %s pooling", async (_mode, port) => {
+        const client = connect(pooler.getMappedPort(port), database.password, pooler);
+        await client.connect();
+        try {
+            const { rows } = await client.query("SELECT current_user AS who, 1 + 1 AS sum");
+            expect(rows).toEqual([{ who: database.username, sum: 2 }]);
+        } finally {
+            await client.end();
+        }
+    });
+
+    it("refuses a wrong password", async () => {
+        const client = connect(pooler.getMappedPort(POOLER_PORTS.transaction), "not-the-password", pooler);
+        await expect(client.connect()).rejects.toThrow(/authentication failed/);
+        await client.end().catch(() => undefined);
+    });
+
+    it("ends with an error when one of its PgBouncers dies, so the Agent starts it again", async () => {
+        const crashing = await startPooler();
+        await crashing.exec(["/bin/bash", "-c", KILL_SESSION_POOL]);
+        expect(await exitCode(crashing)).not.toBe(0);
+        await crashing.stop();
+    });
+
+    it("stops cleanly on its stop signal", async () => {
+        const stopping = await startPooler();
+        await stopping.exec(["/bin/bash", "-c", `kill -${spec.stopSignal?.replace("SIG", "")} 1`]);
+        expect(await exitCode(stopping)).toBe(0);
+        await stopping.stop();
+    });
+});
+
+/** Kills the session pool's PgBouncer, found by its command line (the image has no pgrep). */
+const KILL_SESSION_POOL = [
+    "for process in /proc/[0-9]*; do",
+    '  [ "$(tr "\\0" " " < "$process/cmdline" 2>/dev/null)" = "pgbouncer /etc/pgbouncer/session.ini " ] && kill -KILL "$(basename "$process")"',
+    "done; true",
+].join("\n");
+
+async function exitCode(container: StartedTestContainer) {
+    const client = await getContainerRuntimeClient();
+    const { StatusCode } = (await client.container.getById(container.getId()).wait()) as { StatusCode: number };
+    return StatusCode;
+}

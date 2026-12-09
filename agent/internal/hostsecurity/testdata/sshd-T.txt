@@ -1,0 +1,10 @@
+port 22
+listenaddress [::]:22
+listenaddress 0.0.0.0:22
+maxauthtries 6
+permitrootlogin yes
+pubkeyauthentication yes
+passwordauthentication yes
+kbdinteractiveauthentication no
+x11forwarding yes
+permitemptypasswords no

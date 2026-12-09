@@ -1,0 +1,16 @@
+import type { KeyboardEvent } from "react";
+
+/** What a repository or image pick does after adding its App: deploy it, or open its Variables first. */
+export type QuickNext = "deploy" | "variables";
+
+/** ⌘Enter, or Ctrl+Enter, presses the selected row's "Add variables first" instead of the row. */
+export function pressVariablesFirst(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    const button = event.currentTarget.querySelector<HTMLButtonElement>(
+        '[cmdk-item][aria-selected="true"] [data-alternate]',
+    );
+    if (!button) return;
+    // cmdk skips its own Enter once this is handled.
+    event.preventDefault();
+    button.click();
+}

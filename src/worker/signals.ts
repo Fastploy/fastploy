@@ -1,0 +1,67 @@
+import agentWorkService from "@/server/compute/agent-work.service";
+import { appDeletionSignal } from "@/server/signals/app-deletion.signal";
+import { backupSchedulesSignal } from "@/server/signals/backup-schedules.signal";
+import { backupTaskSignal } from "@/server/signals/backup-task.signal";
+import { buildSignal } from "@/server/signals/build.signal";
+import { nodeWorkSignal } from "@/server/signals/node-work.signal";
+import { replicaSignal } from "@/server/signals/replica.signal";
+import { rolloutSignal } from "@/server/signals/rollout.signal";
+import { stackDeploymentSignal } from "@/server/signals/stack-deployment.signal";
+import { stackLifecycleSignal } from "@/server/signals/stack-lifecycle.signal";
+import stackLifecycleService from "@/server/stacks/stack-lifecycle.service";
+import appDeletionReconcilerService from "./jobs/app-deletion-reconciler.service";
+import backupSchedulerService from "./jobs/backup-scheduler.service";
+import backupTasksService from "./jobs/backup-tasks.service";
+import buildRunnerService from "./jobs/build-runner.service";
+import runtimeReconcilerService from "./jobs/runtime-reconciler.service";
+import stackDeploymentRunner from "./jobs/stack-deployment-runner.service";
+
+/**
+ * Each channel's second handler runs after the listening connection came back: a signal sent while it was down is lost,
+ * so the worker reads the rows the signal would have pointed at.
+ */
+export async function listenForSignals(): Promise<() => Promise<void>> {
+    const stops = await Promise.all([
+        stackDeploymentSignal.listen(
+            ({ stackDeploymentId }) => stackDeploymentRunner.run(stackDeploymentId),
+            () => stackDeploymentRunner.runQueued(),
+        ),
+        stackLifecycleSignal.listen(
+            ({ operationId }) => stackLifecycleService.run(operationId),
+            () => stackLifecycleService.reconcile(),
+        ),
+        rolloutSignal.listen(
+            ({ appId }) => runtimeReconcilerService.follow(appId),
+            () => runtimeReconcilerService.tick(),
+        ),
+        replicaSignal.listen(
+            ({ serverId, replicaIds, complete }) =>
+                runtimeReconcilerService.replicasChanged(serverId, complete ? replicaIds : undefined),
+            () => runtimeReconcilerService.tick(),
+        ),
+        buildSignal.listen(
+            ({ deploymentId }) => buildRunnerService.changed(deploymentId),
+            () => buildRunnerService.tick(),
+        ),
+        backupSchedulesSignal.listen(
+            () => backupSchedulerService.reconcile(),
+            () => backupSchedulerService.reconcile(),
+        ),
+        backupTaskSignal.listen(
+            ({ taskId }) => backupTasksService.recordEnded(taskId),
+            () => backupTasksService.reconcileOpen(),
+        ),
+        appDeletionSignal.listen(
+            () => appDeletionReconcilerService.reconcile(),
+            () => appDeletionReconcilerService.reconcile(),
+        ),
+        // New work for a protocol 1 Server goes through its session at once; Agents long-poll the API.
+        nodeWorkSignal.listen(
+            ({ nodeId }) => agentWorkService.deliver(nodeId),
+            () => agentWorkService.reconcile(),
+        ),
+    ]);
+    return async () => {
+        await Promise.all(stops.map((stop) => stop()));
+    };
+}

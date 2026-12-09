@@ -1,0 +1,125 @@
+import dataAccess from "@/server/adapters/db.client";
+import appService from "@/server/apps/app.service";
+import appEventService from "@/server/apps/app-event.service";
+import connectionPoolerService from "@/server/apps/connection-pooler.service";
+import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
+import postgresWalStreamService from "@/server/backups/postgres-wal-stream.service";
+import computeStatusService from "@/server/compute/compute-status.service";
+import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
+import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
+import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
+import drainService from "@/server/runtime/drain.service";
+import rolloutService from "@/server/runtime/rollout.service";
+import volumeMoveService from "@/server/runtime/volume-move.service";
+import volumeRelocationService from "@/server/runtime/volume-relocation.service";
+import scheduleService from "./schedule.service";
+import stackDeploymentRunner from "./stack-deployment-runner.service";
+
+const DEPLOYING_COMPUTES = { status: { not: "DECOMMISSIONING" } };
+
+/**
+ * Follows an App's rollout on `fastploy_rollout` and `fastploy_replica`, and every five seconds for drain times,
+ * deadlines and reports that stopped coming. One App's passes run one after another; a signal during a pass runs one
+ * more.
+ */
+class RuntimeReconcilerService {
+    private readonly following = new Map<string, Promise<void>>();
+    private readonly again = new Set<string>();
+
+    configure() {
+        scheduleService.scheduleJob("runtime-rollouts", "*/5 * * * * *", () => this.tick());
+        scheduleService.scheduleJob("runtime-deployments", "* * * * *", () => this.reconcileDeployments());
+        scheduleService.scheduleJob("compute-status", "*/15 * * * * *", () => computeStatusService.refresh());
+        scheduleService.scheduleJob("cron-job-placement", "*/10 * * * * *", () => this.placeCronJobs());
+        scheduleService.scheduleJob("volume-moves", "*/10 * * * * *", () => volumeMoveService.reconcileOpen());
+        scheduleService.scheduleJob("app-events-prune", "23 * * * *", () => appEventService.prune());
+        scheduleService.scheduleJob("postgres-upgrades", "*/10 * * * * *", () =>
+            postgresUpgradeService.reconcileOpen(),
+        );
+        scheduleService.scheduleJob("server-loss-recoveries", "*/10 * * * * *", async () => {
+            await volumeRelocationService.reconcileOwnership();
+            await volumeRelocationService.reconcileOpen();
+        });
+    }
+
+    /** Releases the Computes a control-plane restore held once every Server reported. */
+    async placeCronJobs() {
+        await controlPlaneRestoreService.releaseAdopted().catch((error: unknown) => {
+            console.error("[Restore] The held Computes were not checked.", error);
+        });
+        await cronJobPlacementService.reconcileAll();
+    }
+
+    /** Asked during a pass, it runs once more after it. */
+    follow(appId: string): Promise<void> {
+        const current = this.following.get(appId);
+        if (current) {
+            this.again.add(appId);
+            return current;
+        }
+        const run = this.passes(appId).finally(() => this.following.delete(appId));
+        this.following.set(appId, run);
+        return run;
+    }
+
+    /** Undefined `replicaIds` means any of its Replicas. */
+    async replicasChanged(serverId: string, replicaIds?: string[]) {
+        const apps = await rolloutService.openAppsOf(serverId, replicaIds);
+        await Promise.all(apps.map((appId) => this.follow(appId)));
+    }
+
+    async tick() {
+        const apps = await rolloutService.openApps();
+        await Promise.all(apps.map((appId) => this.follow(appId)));
+        await drainService.relocateAll();
+        await rolloutService.tidy();
+        await this.tidyPoolers();
+        await postgresWalStreamService
+            .tidy()
+            .catch((error: unknown) => console.error("[WalStream] The WAL streams were not tidied.", error));
+    }
+
+    /** A pooled database without a pooler beside it (its first start, a move) gets one. */
+    async tidyPoolers() {
+        const unplaced = await connectionPoolerService.tidy().catch((error: unknown) => {
+            console.error("[Pooler] The connection poolers were not tidied.", error);
+            return [];
+        });
+        for (const appId of unplaced) {
+            await appService
+                .getExtendedForExecution(appId)
+                .then((app) => connectionPoolerService.reconcile(app))
+                .catch((error: unknown) => console.error(`[Pooler] App ${appId}'s pooler was not started.`, error));
+        }
+    }
+
+    private async passes(appId: string) {
+        do {
+            this.again.delete(appId);
+            const rollBack = await rolloutService.follow(appId).catch((error: unknown) => {
+                console.error(`[Rollout] The rollout of App ${appId} did not advance.`, error);
+                return [];
+            });
+            for (const deploymentId of rollBack) await deploymentCancelService.rollBackStopped(appId, deploymentId);
+        } while (this.again.has(appId));
+    }
+
+    async reconcileDeployments() {
+        const computes = await dataAccess.client.compute.findMany({ where: DEPLOYING_COMPUTES, select: { id: true } });
+        for (const { id: computeId } of computes) {
+            try {
+                await appService.reconcileDeploymentsForCompute(computeId, { includeBuilding: false });
+                await appService.resumeBuildWaiters({
+                    app: { environment: { computeId } },
+                    buildWaitsFor: { status: { notIn: ["PENDING", "BUILDING"] } },
+                });
+                await stackDeploymentRunner.reconcile(computeId);
+            } catch (error) {
+                console.error(`[Rollout] Deployments of Compute ${computeId} were not reconciled.`, error);
+            }
+        }
+    }
+}
+
+const runtimeReconcilerService = new RuntimeReconcilerService();
+export default runtimeReconcilerService;

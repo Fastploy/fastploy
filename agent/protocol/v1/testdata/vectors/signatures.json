@@ -1,0 +1,101 @@
+{
+    "$comment": "Signatures of protocol 1 by one fixed identity, which agent/internal/identity and src/server/compute/agent-identity.utils.ts are both held to. Test keys only. targets are request targets both sides accept or refuse to sign and verify; weakKeys are small-order or non-canonical identity keys both refuse.",
+    "identity": {
+        "seed": "0707070707070707070707070707070707070707070707070707070707070707",
+        "identityKey": "ed25519:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "sealingSecret": "AGE-SECRET-KEY-1PYYSJZGFPYYSJZGFPYYSJZGFPYYSJZGFPYYSJZGFPYYSJZGFPYYSTFVYXW",
+        "sealingKey": "age12ld5kdvlywh9u9rwfcj3ypt8q3ez2p353s2sc9r485xfx0gy6sss5uskuv"
+    },
+    "enrollment": {
+        "setupCode": "FP-7K2M-Q9XA-4HPW-RT6N",
+        "message": "fastploy-enroll-v1\nb5a8f203cddd120225187f25cf70cde2bd2569cbdf12ca37a86542acb38c2146\ned25519:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\nage12ld5kdvlywh9u9rwfcj3ypt8q3ez2p353s2sc9r485xfx0gy6sss5uskuv",
+        "proof": "hgQmRIzi6JrZZIzvgk5X_gXgAHVRD39_UfpruLprGC35TgA7dfrOP9I-4O8HNjRkbf1-1tbtuE9x6APECzn4Bw"
+    },
+    "sealingKey": {
+        "message": "fastploy-sealing-key-v1\ned25519:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\nage12ld5kdvlywh9u9rwfcj3ypt8q3ez2p353s2sc9r485xfx0gy6sss5uskuv",
+        "signature": "RYf50syKPH2GbwGhmwzMiKqqnWmdO4YPxaxXCdBBMjhjgBFWqa-OfN9-AYcgBhD06DZIQj92fkFYvRLsEhVoBg"
+    },
+    "request": {
+        "host": "agents.fastploy.test",
+        "serverId": "4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12",
+        "method": "POST",
+        "pathQuery": "/v1/progress?attempt=2",
+        "timestamp": 1764583200,
+        "nonce": "KioqKioqKioqKioqKioqKg",
+        "body": "{\"step\":\"preflight\",\"state\":\"RUNNING\",\"detail\":null}",
+        "message": "fastploy-agent-request-v1\nagents.fastploy.test\n4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12\nPOST\n/v1/progress?attempt=2\n1764583200\nKioqKioqKioqKioqKioqKg\n07fe876a0ff2a6b7990a19ab40d79943d6b24f0dc191dff49e9a1ebf6b0528a0",
+        "authorization": "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=1764583200,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA"
+    },
+    "targets": {
+        "accepted": [
+            "/v1/progress",
+            "/v1/progress?attempt=2",
+            "/v1/releases/0.8.0/release.json.sig",
+            "/v1/releases/v2.4.3+fastploy.1/containerd",
+            "/v1/a?x=1&y=/z"
+        ],
+        "refused": [
+            "",
+            "v1/progress",
+            "/v1/progress?",
+            "/v1/x/../installed",
+            "/v1/./installed",
+            "/v1//installed",
+            "/v1/progress/",
+            "/v1/%2e%2e/installed",
+            "/v1/%2E/installed",
+            "/v1\\installed",
+            "/v1/progress#x",
+            "/v1/pro gress",
+            "/v1/progress?a=é",
+            "/v1/a%20b",
+            "/v1/%41",
+            "/v1/a%2Fb",
+            "/v1/a%2fb",
+            "/v1/a%5Cb",
+            "/v1/progress?x=%41"
+        ]
+    },
+    "headers": {
+        "accepted": [
+            "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=1764583200,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA",
+            "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=0,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA"
+        ],
+        "refused": [
+            "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=01764583200,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA",
+            "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=1764583200000,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA",
+            "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=-1764583200,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA",
+            "Fastploy-Agent  server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=1764583200,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA",
+            "fastploy-agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=1764583200,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA",
+            "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=1764583200,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA,extra=1",
+            "Fastploy-Agent ts=1764583200,server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,nonce=KioqKioqKioqKioqKioqKg,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA",
+            "Fastploy-Agent server=4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12,ts=1764583200,nonce=KioqKioqKioqKioqKioqKgA,sig=DTKs6Yy4tVho-DhZ3S77EFmYpfKQkk6xrhLLvQHZyS3f49f0fuQPvYf-DoVPa9cAJkEcHKT_h40yCma2HQiwCA"
+        ]
+    },
+    "weakKeys": [
+        "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "ed25519:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "ed25519:JuiVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_AU",
+        "ed25519:xxdqcD1N2E-6PAt2DRBnDyogU_osOczGTsf9d5KsA3o",
+        "ed25519:7P_______________________________________38",
+        "ed25519:7f_______________________________________38",
+        "ed25519:7v_______________________________________38",
+        "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA",
+        "ed25519:JuiVj8KyJ7BFw_SJ8u-Y8NXfrAXTxjM5sTgCiG1T_IU",
+        "ed25519:8P_______________________________________38"
+    ],
+    "session": {
+        "challenge": "AAAAAGktZ1wqKioqKioqKioqKioqKioq6zrk0WQGAx3ZOk2VzqHgk80qFu8E7jxK0SCs1J8muyY",
+        "serverId": "4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12",
+        "hello": "{\"protocol\":1,\"minProtocol\":1}",
+        "message": "fastploy-session-v1\nAAAAAGktZ1wqKioqKioqKioqKioqKioq6zrk0WQGAx3ZOk2VzqHgk80qFu8E7jxK0SCs1J8muyY\n4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12\n056f035c53957d2615143af73e11b10481784ba181b3c8dc1d12361b6eb1731c",
+        "signature": "VBLUB9mwYMtp1f6oVMrhCUWbublW9Z-2fwJTXGRWOLSbQ_IIZOkNUu1k2jivJYAN0tuCIaKevfjYPbuIv4S6BA"
+    },
+    "challenge": {
+        "$comment": "A session challenge made with a test gateway key: the gateway (agent/internal/gateway) and the API (src/server/compute/agent-session.utils.ts) both verify it, and refuse it after its expiry.",
+        "gatewayKey": "fastploy-test-gateway-key-0123456789",
+        "expiry": 1764583260,
+        "random": "KioqKioqKioqKioqKioqKg",
+        "challenge": "AAAAAGktZ1wqKioqKioqKioqKioqKioqLuIuNtwmPHQtA4BvM4Rs9ghy_-vofHEsd-BkQqkKlDg"
+    }
+}

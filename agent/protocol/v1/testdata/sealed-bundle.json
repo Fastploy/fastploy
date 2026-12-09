@@ -1,0 +1,9 @@
+{
+    "variables": [
+        { "name": "REDIS_PASSWORD", "value": "correct horse battery staple" },
+        { "name": "DATABASE_URL", "value": "postgres://app:s3cret@db.internal:5432/app?sslmode=disable" },
+        { "name": "MULTILINE", "value": "first line\nsecond line" }
+    ],
+    "files": [{ "path": "/etc/app/config.json", "mode": 288, "content": "eyJmZWF0dXJlIjp0cnVlfQo=" }],
+    "registry": { "host": "registry.example.com", "username": "deploy", "password": "registry-token-0001" }
+}

@@ -1,0 +1,177 @@
+import {
+    IconArrowUpRight as ExternalIcon,
+    IconBrandGithub as GithubIcon,
+    IconPlus as PlusIcon,
+    IconRefresh as RefreshIcon,
+    IconUnlink as UnlinkIcon,
+} from "@tabler/icons-react";
+import { useState } from "react";
+import { appContracts } from "@/shared/contracts/app";
+import type { GitHubInstallationHealthModel } from "@/shared/model/github-app.model";
+import { Button } from "@/web/components/ui/button";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
+import { StatusBadge } from "@/web/components/ui/status-badge";
+import { useApiMutation } from "@/web/lib/api/use-api";
+import { useConfirmDialog } from "@/web/lib/states/zustand.states";
+import { Actions } from "@/web/lib/utils/actions.utils";
+import IntegrationCard, {
+    ConnectedCount,
+    IntegrationMenu,
+    IntegrationRow,
+    IntegrationRows,
+    RowMark,
+} from "./integration-card";
+import { useGitHubInstallations } from "./use-github-installations";
+
+const connectionLabels = {
+    checking: "Checking…",
+    connected: "Connected",
+    suspended: "Suspended",
+    removed: "Uninstalled",
+    unverified: "Couldn’t verify",
+};
+
+const accountTypeLabels: Record<string, string> = { User: "Personal account", Organization: "Organization" };
+const selectionLabels: Record<string, string> = { all: "All repositories", selected: "Selected repositories" };
+
+export default function GitHubInstallationsCard({
+    configured,
+    initialInstallations,
+}: {
+    configured: boolean;
+    initialInstallations: GitHubInstallationHealthModel[];
+}) {
+    const { installations, refreshing, refresh } = useGitHubInstallations(initialInstallations);
+    const installUrl = useApiMutation(appContracts.getGitHubInstallUrl);
+    const connected = installations.filter((item) => item.connectionStatus === "connected").length;
+    const checking = installations.some((item) => item.connectionStatus === "checking");
+    const connect = async () => {
+        try {
+            window.location.assign((await installUrl.mutateAsync({})).url);
+        } catch {
+            /* The mutation showed the problem. */
+        }
+    };
+    return (
+        <IntegrationCard
+            icon={<GithubIcon />}
+            title="GitHub"
+            // Until GitHub answers, "0 connected" beside three listed installations would be wrong.
+            status={
+                !checking && installations.length > 0 && <ConnectedCount count={connected} emptyLabel="0 connected" />
+            }
+            description="Repository access for your Apps."
+            actions={
+                configured && (
+                    <Button variant="outline" size="sm" onClick={Actions.handler(connect)}>
+                        <PlusIcon /> Add GitHub account
+                    </Button>
+                )
+            }
+        >
+            {installations.length ? (
+                <IntegrationRows>
+                    {installations.map((installation) => (
+                        <InstallationRow
+                            key={installation.id}
+                            installation={installation}
+                            refreshing={refreshing}
+                            onRefresh={refresh}
+                        />
+                    ))}
+                </IntegrationRows>
+            ) : (
+                <p className="px-6 py-4 text-copy-13 text-muted-foreground">
+                    {configured ? "No GitHub accounts connected" : "GitHub isn't available on this Fastploy yet."}
+                </p>
+            )}
+        </IntegrationCard>
+    );
+}
+
+/** The account's GitHub avatar, or its initial when the avatar can't load. */
+function AccountAvatar({ login }: { login: string }) {
+    const [failed, setFailed] = useState(false);
+    return (
+        <RowMark shape="round">
+            {failed ? (
+                <span className="text-label-13 text-foreground">{Array.from(login)[0]?.toUpperCase() ?? "G"}</span>
+            ) : (
+                <img
+                    src={`https://avatars.githubusercontent.com/${encodeURIComponent(login)}?size=64`}
+                    alt=""
+                    width={32}
+                    height={32}
+                    className="size-full object-cover"
+                    onError={() => setFailed(true)}
+                />
+            )}
+        </RowMark>
+    );
+}
+
+function InstallationRow({
+    installation,
+    refreshing,
+    onRefresh,
+}: {
+    installation: GitHubInstallationHealthModel;
+    refreshing: boolean;
+    onRefresh: () => Promise<void>;
+}) {
+    const removeInstallation = useApiMutation(appContracts.removeGitHubInstallation);
+    const remove = async () => {
+        const confirmed = await useConfirmDialog.getState().openConfirmDialog({
+            title: `Remove ${installation.accountLogin}?`,
+            description: "Apps using it must switch first. GitHub keeps the app installed.",
+            okButton: "Remove",
+        });
+        if (!confirmed) return;
+        try {
+            await removeInstallation.mutateAsync({ body: { id: installation.id } });
+            await onRefresh();
+        } catch {
+            /* The mutation showed the problem. */
+        }
+    };
+    const status = installation.connectionStatus;
+    const canManage = !!installation.managementUrl && status !== "removed";
+    return (
+        <IntegrationRow
+            leading={<AccountAvatar login={installation.accountLogin} />}
+            title={installation.accountLogin}
+            meta={`${accountTypeLabels[installation.accountType] ?? installation.accountType} · ${
+                selectionLabels[installation.repositorySelection] ?? installation.repositorySelection
+            }`}
+            status={
+                <StatusBadge
+                    size="sm"
+                    tone={status === "connected" ? "success" : status === "checking" ? "neutral" : "warning"}
+                    busy={status === "checking"}
+                >
+                    {connectionLabels[status]}
+                </StatusBadge>
+            }
+            menu={
+                <IntegrationMenu label={`${installation.accountLogin} connection`}>
+                    {canManage && (
+                        <DropdownMenuItem asChild>
+                            <a href={installation.managementUrl} target="_blank" rel="noreferrer">
+                                <ExternalIcon />
+                                <span className="flex-1">Manage on GitHub</span>
+                                <span className="text-copy-13 text-muted-foreground">Repositories</span>
+                            </a>
+                        </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem disabled={refreshing} onSelect={() => void onRefresh()}>
+                        <RefreshIcon /> Check connection
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem tone="destructive" onSelect={() => void remove()}>
+                        <UnlinkIcon /> Remove connection
+                    </DropdownMenuItem>
+                </IntegrationMenu>
+            }
+        />
+    );
+}

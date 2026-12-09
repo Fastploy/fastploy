@@ -1,0 +1,110 @@
+# Quickstart
+
+This guide deploys an application from a GitHub repository with `fastploy.yaml` and the CLI. It takes about ten minutes once a Server is connected. To hand the whole job to a coding agent instead, see [AI agents](agents.md).
+
+## Before you start
+
+You need four things in Fastploy and one on your computer:
+
+- **An account.** Sign up on Fastploy Cloud at [app.fastploy.com](https://app.fastploy.com).
+- **Compute with a Server.** In the dashboard, open Compute and choose Add Compute. Run the command it shows as root on a fresh Server with Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13, and paste the one-time setup code when the installer asks. The Server needs outbound HTTPS, and public TCP 80 and 443 if it serves web traffic.
+- **A Project.** Open Projects and create one. It starts with a Production Environment on your Compute.
+- **The Fastploy GitHub App on your repository.** Open Settings, then Integrations, and install the GitHub App on the repository, or on all of them.
+- **Node.js 22.12 or later with npm**, which the CLI runs on.
+
+## 1. Install the CLI
+
+```sh
+curl -fsSL https://app.fastploy.com/cli/install.sh | sh
+```
+
+The script downloads the CLI that matches your Fastploy, checks its SHA-256 checksum, installs it with npm, and installs the Fastploy skill for the coding agents it finds on this computer. `fastploy update` keeps it current.
+
+## 2. Log in
+
+```sh
+fastploy login
+```
+
+Your browser opens on Fastploy. Sign in as usual, check that the code matches the one in your terminal, choose what this computer may do, and approve. The CLI keeps its key in your operating system's keychain. `fastploy whoami` shows who you are logged in as.
+
+## 3. Describe the application
+
+In your repository, write `fastploy.yaml`, or let the CLI start one from the packages your repository uses:
+
+```sh
+fastploy init
+```
+
+For a Node.js app that uses PostgreSQL through Prisma, it writes:
+
+```yaml
+# yaml-language-server: $schema=https://app.fastploy.com/schema/v1.json
+version: 1
+services:
+  web:
+    port: 3000
+    healthcheck: { path: / }
+    predeploy: npx prisma migrate deploy
+    env:
+      DATABASE_URL: ${{db.DATABASE_URL}}
+
+  db:
+    database: postgres
+    volume: 10GB
+```
+
+Check the port your app listens on and its health check path, then validate the file. `validate` runs the same check Fastploy runs, offline:
+
+```sh
+fastploy validate
+```
+
+`${{db.DATABASE_URL}}` is a reference variable: when `web` deploys, it receives the connection string of the `db` database, whose credentials Fastploy generates. See [fastploy.yaml](fastploy-yaml.md) for every service key.
+
+## 4. Push and link
+
+Fastploy reads the file from GitHub, so commit and push it first. Then link the repository to the Environment it deploys to:
+
+```sh
+git add fastploy.yaml
+git commit -m "Deploy with Fastploy"
+git push
+
+fastploy link --project "My project" --environment Production
+```
+
+`link` writes `.fastploy/link.json`, which holds only IDs. Commit it too, so teammates and agents deploy to the same place.
+
+## 5. Deploy
+
+```sh
+fastploy deploy
+```
+
+The CLI plans the file against what runs, shows the plan, and asks before it changes anything. Then it creates the database and the App, builds your code, deploys in dependency order, and waits until every service runs:
+
+```text
+Deployed 3f9c2a1 to Production.
+  db                   DEPLOYED
+  web                  DEPLOYED   https://shop-web.northwind.fastploy.app
+```
+
+A service with a TCP port and no `domains` gets a generated domain below its Compute's built-in domain, named after the repository and the service, like `shop-web.northwind.fastploy.app` for `web` in the repository `shop`. It is live over HTTPS as soon as the service runs, and stays when you later add custom domains with `domains`; `public: false` removes it.
+
+## If a secret is missing
+
+When the file lists secrets that have no value yet, `deploy` creates the services, stops, and names the command that asks for them: `fastploy env request STRIPE_SECRET_KEY --service web`, which prints a link where whoever holds the value enters it. To enter it yourself instead:
+
+```sh
+fastploy env set STRIPE_SECRET_KEY --service web
+```
+
+`env set` reads the value from a hidden prompt, or from standard input, so it never appears in your shell history. Then run `fastploy deploy` again. [Variables and secrets](secrets.md) covers every way.
+
+## What happens next
+
+- **Every push plans.** A push to the linked branch plans `fastploy.yaml` at that commit. Production waits for you to apply the plan, with `fastploy deploy` or in the dashboard. Other Environments deploy on push by themselves.
+- **Pull requests get a check** that shows what merging would change.
+- **Check any commit** with `fastploy status --commit HEAD --wait`, which exits 0 only when that commit runs everywhere.
+- **Read logs** with `fastploy logs web --follow`.

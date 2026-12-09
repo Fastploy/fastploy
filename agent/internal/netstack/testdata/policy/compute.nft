@@ -1,0 +1,154 @@
+# Managed by Fastploy's Agent from its network document; loaded whole with nft -f.
+table ip fastploy_policy {}
+delete table ip fastploy_policy
+table ip fastploy_policy {
+	set not_internet {
+		type ipv4_addr; flags interval; 
+		elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+	}
+	set hosts {
+		type ipv4_addr; 
+		elements = { 10.42.0.1, 10.42.2.1 }
+	}
+	set registry {
+		type ipv4_addr . inet_service;
+		elements = { 10.42.0.1 . 5000 }
+	}
+	set members {
+		type ipv4_addr; 
+		elements = { 10.42.0.4, 10.42.0.5, 10.42.0.6, 10.42.0.9, 10.42.0.20, 10.42.2.3, 10.42.2.5 }
+	}
+	set a_db {
+		type ipv4_addr; 
+		elements = { 10.42.0.5 }
+	}
+	set t_db {
+		type ipv4_addr; 
+	}
+	set p_db {
+		type ipv4_addr; 
+		elements = { 10.42.2.5 }
+	}
+	set a_web {
+		type ipv4_addr; 
+		elements = { 10.42.0.4, 10.42.2.3 }
+	}
+	set t_web {
+		type ipv4_addr; 
+		elements = { 10.42.0.6 }
+	}
+	set p_web {
+		type ipv4_addr; 
+	}
+	set a_web42 {
+		type ipv4_addr; 
+		elements = { 10.42.0.9 }
+	}
+	set t_web42 {
+		type ipv4_addr; 
+	}
+	set p_web42 {
+		type ipv4_addr; 
+	}
+	set e_cmenv000000000000000prod {
+		type ipv4_addr; 
+		elements = { 10.42.0.4, 10.42.0.5, 10.42.0.6, 10.42.2.3, 10.42.2.5 }
+	}
+	set c_cmenv000000000000000prod {
+		type ipv4_addr; 
+		elements = { 10.42.2.5 }
+	}
+	set e_cmenv0000000000000pr-42 {
+		type ipv4_addr; 
+		elements = { 10.42.0.9 }
+	}
+	set c_cmenv0000000000000pr-42 {
+		type ipv4_addr; 
+	}
+	map outbound {
+		type ipv4_addr : verdict;
+		elements = { 10.42.0.4 : jump out_web, 10.42.0.5 : jump out_db, 10.42.0.6 : jump out_web, 10.42.0.9 : jump out_web42, 10.42.0.20 : jump build_out, 10.42.2.3 : jump out_web, 10.42.2.5 : jump pout_db }
+	}
+	map inbound {
+		type ipv4_addr : verdict;
+		elements = { 10.42.0.4 : jump in_web, 10.42.0.5 : jump in_db, 10.42.0.6 : drop, 10.42.0.9 : jump in_web42, 10.42.0.20 : drop, 10.42.2.3 : jump in_web, 10.42.2.5 : jump pin_db }
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ct state established,related accept
+		meta mark & 0x00004000 == 0x00004000 accept
+		iifname "fpc*" ip saddr != @members counter drop
+		iifname "fpc*" ip saddr vmap @outbound
+		oifname "fpc*" ip daddr != @members counter drop
+		oifname "fpc*" ip daddr vmap @inbound
+	}
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname != "fpc*" accept
+		ct state established,related accept
+		ip saddr != @members counter drop
+		ip saddr vmap @outbound
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oifname != "fpc*" accept
+		ct state established,related accept
+		ip daddr != @members counter drop
+		ip daddr vmap @inbound
+	}
+	chain build_out {
+		ip daddr @hosts meta l4proto { tcp, udp } th dport 53 return
+		ip daddr != @not_internet return
+		ip daddr . tcp dport @registry return
+		counter drop
+	}
+	chain in_db {
+		ip saddr @c_cmenv000000000000000prod return
+		ip saddr @a_web return
+		ip saddr @t_web return
+		ip saddr != 10.42.0.0/16 tcp dport 5432 return
+		ip saddr @hosts tcp dport 5432 return
+		counter drop
+	}
+	chain out_db {
+		counter drop
+	}
+	chain pin_db {
+		ip saddr @a_web tcp dport { 6432, 6433 } return
+		ip saddr @t_web tcp dport { 6432, 6433 } return
+		ip saddr != 10.42.0.0/16 tcp dport 6543 return
+		ip saddr @hosts tcp dport 6543 return
+		counter drop
+	}
+	chain pout_db {
+		ip daddr @hosts meta l4proto { tcp, udp } th dport 53 return
+		ip daddr @a_db tcp dport 5432 return
+		counter drop
+	}
+	chain in_web {
+		ip saddr != 10.42.0.0/16 return
+		ip saddr @hosts return
+		ip saddr @e_cmenv000000000000000prod return
+		tcp dport 30882 return
+		udp dport 30882 return
+		counter drop
+	}
+	chain out_web {
+		ip daddr @hosts meta l4proto { tcp, udp } th dport 53 return
+		ip daddr != @not_internet return
+		ip daddr @e_cmenv000000000000000prod return
+		counter drop
+	}
+	chain in_web42 {
+		ip saddr != 10.42.0.0/16 return
+		ip saddr @hosts return
+		ip saddr @e_cmenv0000000000000pr-42 return
+		counter drop
+	}
+	chain out_web42 {
+		ip daddr @hosts meta l4proto { tcp, udp } th dport 53 return
+		ip daddr != @not_internet return
+		ip daddr @e_cmenv0000000000000pr-42 return
+		counter drop
+	}
+}

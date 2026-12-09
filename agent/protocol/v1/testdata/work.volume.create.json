@@ -1,0 +1,15 @@
+{
+    "id": "0a1b2c3d-0041-4000-8000-000000000041",
+    "kind": "volume.create",
+    "revision": null,
+    "payload": {
+        "volume": "vol-6f1e2d3c4b5a",
+        "sizeBytes": 10737418240,
+        "owner": {
+            "uid": 999,
+            "gid": 999
+        },
+        "extentSizeHintBytes": 1048576
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

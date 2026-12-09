@@ -1,0 +1,199 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestApp } from "@/__tests__/app-test.utils";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import { appContracts } from "@/shared/contracts/app";
+import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
+import { notReadyNote, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
+import AppStatusSummary from "./app-status";
+
+const mocks = vi.hoisted(() => ({ appStatus: new Map<string, unknown>(), openTab: vi.fn(), deploy: vi.fn() }));
+vi.mock("@/web/lib/hooks/use-deploy-app", () => ({ useDeployApp: () => mocks.deploy }));
+vi.mock("@/web/lib/states/zustand.states", () => ({
+    useAppStatus: (selector: (state: { appStatus: Map<string, unknown> }) => unknown) =>
+        selector({ appStatus: mocks.appStatus }),
+}));
+vi.mock("@/web/lib/hooks/use-tab-navigation", () => ({ useTabNavigation: () => ["overview", mocks.openTab] }));
+
+const live = (patch: Partial<AppLiveStatusModel>): AppLiveStatusModel => ({
+    appId: "demo-app",
+    appName: "Demo App",
+    projectId: "p",
+    projectName: "P",
+    environmentId: "env-1",
+    deploymentStatus: "DEPLOYED",
+    hasDeployment: true,
+    ...patch,
+});
+const route = (hostname: string, status: string) => ({
+    id: hostname,
+    hostname,
+    pathPrefix: "/",
+    port: 3000,
+    appId: "demo-app",
+    domainId: null,
+    domain: null,
+    cloudflareProxied: false,
+    status,
+    statusMessage: null,
+    lastCheckedAt: null,
+    certificateExpiresAt: null,
+    certificateFailedAt: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+});
+
+afterEach(() => {
+    mocks.appStatus.clear();
+    cleanup();
+    vi.clearAllMocks();
+});
+
+describe("replicaSummary", () => {
+    it("counts ready Replicas, says Stopped at zero, and waits while unknown", () => {
+        expect(replicaSummary(live({ deploymentStatus: "DEPLOYING", replicas: 2, readyReplicas: 1 }), true)).toBe(
+            "1/2 replicas running",
+        );
+        expect(replicaSummary(live({ replicas: 2, readyReplicas: 2 }), true)).toBe("2/2 replicas running");
+        expect(replicaSummary(live({ replicas: 3, readyReplicas: 2 }), true)).toBe("Running · 2 of 3 Replicas ready");
+        expect(replicaSummary(live({ replicas: 0 }), true)).toBe("Stopped");
+        expect(replicaSummary(live({}), true)).toBeUndefined();
+        expect(replicaSummary(undefined, true)).toBeUndefined();
+        expect(replicaSummary(undefined, false)).toBe("Not deployed yet");
+        expect(replicaSummary(live({ hasDeployment: false }), true)).toBe("Not deployed yet");
+    });
+});
+
+describe("notReadyNote", () => {
+    it("explains a running App with fewer Replicas ready than it asks for in plain words", () => {
+        const running = (patch: object) => live({ deploymentStatus: "DEPLOYED", replicas: 3, ...patch });
+        expect(notReadyNote(running({ readyReplicas: 3 }))).toBeUndefined();
+        expect(notReadyNote(running({ readyReplicas: 2, notReadyReason: "MinimumReplicasUnavailable" }))).toBe(
+            "The App runs on the ready ones. Logs below say why.",
+        );
+        expect(notReadyNote(live({ deploymentStatus: "DEPLOYING", replicas: 3, readyReplicas: 1 }))).toBeUndefined();
+        expect(notReadyNote(running({ replicas: 0 }))).toBeUndefined();
+        expect(notReadyNote(undefined)).toBeUndefined();
+    });
+});
+
+describe("AppStatusSummary", () => {
+    it("is neutral while the live status has not reported", () => {
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.getAllByText("Checking…")).toHaveLength(2);
+        expect(screen.getByText("None")).toBeTruthy();
+    });
+
+    it("shows Replicas, domains with their status, and the last Deployment that opens the Deployments tab", () => {
+        mocks.appStatus.set(
+            "demo-app",
+            live({
+                replicas: 2,
+                readyReplicas: 2,
+                deploymentStartedAt: new Date(Date.now() - 3_600_000).toISOString(),
+            }),
+        );
+        render(
+            <AppStatusSummary
+                app={createTestApp({
+                    appType: "APP",
+                    domains: [route("web.example.com", "ACTIVE"), route("new.example.com", "PENDING_DNS")],
+                })}
+                everDeployed
+                connectsTo={[]}
+            />,
+        );
+        expect(screen.getByText("2/2 replicas running")).toBeTruthy();
+        expect(screen.getByRole("link", { name: /web\.example\.com/ }).getAttribute("href")).toBe(
+            "https://web.example.com/",
+        );
+        expect(screen.getByText("Live")).toBeTruthy();
+        expect(screen.queryByRole("link", { name: /new\.example\.com/ })).toBeNull();
+        expect(screen.getByText("Waiting for DNS")).toBeTruthy();
+
+        const last = screen.getByRole("button", { name: /Deployed/ });
+        expect(last.textContent).toContain("1 hour ago");
+        expect(screen.getByText("1 hour ago").getAttribute("title")).toMatch(/UTC$/);
+        fireEvent.click(last);
+        expect(mocks.openTab).toHaveBeenCalledWith("deployments");
+    });
+
+    it("says a partly ready App is Running with how many Replicas are ready, and folds the runtime's reason", () => {
+        mocks.appStatus.set(
+            "demo-app",
+            live({ replicas: 3, readyReplicas: 2, notReadyReason: "Deployment does not have minimum availability." }),
+        );
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        const summary = screen.getByText("Running · 2 of 3 Replicas ready");
+        expect(summary.className).toContain("text-warning");
+        expect(summary.nextElementSibling?.textContent).toBe("The App runs on the ready ones. Logs below say why.");
+        const details = screen.getByText("Technical details").closest("details") as HTMLDetailsElement;
+        expect(details.open).toBe(false);
+        expect(details.textContent).toContain("Deployment does not have minimum availability.");
+    });
+
+    it("says a stopped App is stopped, and a database has no domains row", () => {
+        mocks.appStatus.set("demo-app", live({ replicas: 0, deploymentStatus: "SHUTDOWN" }));
+        render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
+        expect(screen.getAllByText("Stopped")).toHaveLength(2);
+        expect(screen.queryByText("Domains")).toBeNull();
+    });
+
+    it("says an App that never deployed has no Deployment yet", () => {
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed={false} connectsTo={[]} />);
+        expect(screen.getByText("Not deployed yet")).toBeTruthy();
+        expect(screen.getByText("None yet")).toBeTruthy();
+    });
+});
+
+describe("Connects to", () => {
+    const app = createTestApp({ appType: "APP", environmentId: "env-1" });
+    const projectApps = [
+        { id: "db", name: "postgres", environmentId: "env-1", appType: "POSTGRES" },
+        { id: "cache", name: "redis", environmentId: "env-1", appType: "REDIS" },
+        { id: "other-db", name: "staging-db", environmentId: "env-2", appType: "POSTGRES" },
+        { id: "web", name: "web", environmentId: "env-1", appType: "APP" },
+    ];
+
+    it("links each App the variables reach, with the variables that reach it", () => {
+        render(
+            <AppStatusSummary
+                app={app}
+                everDeployed
+                connectsTo={[{ appId: "cache", name: "redis", variables: ["REDIS_URL"] }]}
+            />,
+            { wrapper: createTestRouter().wrapper },
+        );
+        expect(screen.getByRole("link", { name: "redis" })).toBeTruthy();
+        expect(screen.getByText("REDIS_URL")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /Connect a database/ })).toBeNull();
+    });
+
+    it("connects a database of the Environment in one action and offers to deploy", async () => {
+        const api = createTestApi();
+        const router = createTestRouter();
+        api.answer(appContracts.connectAppToDatabase, { variable: "DATABASE_URL" });
+        render(
+            <AppStatusSummary
+                app={app}
+                everDeployed
+                connectsTo={[{ appId: "cache", name: "redis", variables: ["REDIS_URL"] }]}
+                projectApps={projectApps}
+                readonly={false}
+            />,
+            {
+                wrapper: ({ children }) => (
+                    <router.wrapper>
+                        <api.wrapper>{children}</api.wrapper>
+                    </router.wrapper>
+                ),
+            },
+        );
+        fireEvent.pointerDown(screen.getByRole("button", { name: /Connect a database/ }), { button: 0 });
+        expect(screen.queryByRole("menuitem", { name: "staging-db" })).toBeNull();
+        expect(screen.queryByRole("menuitem", { name: "redis" })).toBeNull();
+        fireEvent.click(screen.getByRole("menuitem", { name: "postgres" }));
+        await waitFor(() => expect(api.calls).toHaveLength(1));
+        expect(api.calls[0].body).toEqual({ databaseAppId: "db" });
+    });
+});

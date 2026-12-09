@@ -1,0 +1,233 @@
+import type { DeploymentInfoModel } from "@/shared/model/deployment-info.model";
+import {
+    cancelPrompt,
+    deploymentEventStatus,
+    deploymentOrigin,
+    deploymentSourceId,
+    deploymentTiming,
+    deploymentTitle,
+    findQuietBuild,
+    getDeploySteps,
+    isRollbackTarget,
+    isStoppableBuild,
+    rollbackPrompt,
+    withLinkedDeployment,
+    withLiveStatus,
+} from "./deployments.utils";
+
+const deployment = (patch: Partial<DeploymentInfoModel>): DeploymentInfoModel => ({
+    deploymentId: "d1",
+    status: "PENDING",
+    createdAt: new Date(0),
+    ...patch,
+});
+const states = (item: DeploymentInfoModel, withBuild = true, elapsed?: number) =>
+    getDeploySteps(item, withBuild, elapsed).map(({ id, state, detail, passed }) => [id, state, detail, passed]);
+
+describe("getDeploySteps", () => {
+    it("shows a queued deploy waiting at its first step", () => {
+        expect(states(deployment({ status: "PENDING" }), true, 5)).toEqual([
+            ["queued", "current", "0:05", false],
+            ["build", "todo", undefined, false],
+            ["deploy", "todo", undefined, false],
+            ["live", "todo", undefined, false],
+        ]);
+        expect(states(deployment({ status: "UNKNOWN" }), false)).toEqual([
+            ["queued", "current", undefined, false],
+            ["deploy", "todo", undefined, false],
+            ["live", "todo", undefined, false],
+        ]);
+    });
+
+    it("marks earlier steps done and times the current one from when it started", () => {
+        expect(states(deployment({ status: "DEPLOYING", buildSeconds: 80 }), true, 125)).toEqual([
+            ["queued", "done", undefined, true],
+            ["build", "done", "1m 20s", true],
+            ["deploy", "current", "0:45", false],
+            ["live", "todo", undefined, false],
+        ]);
+        // Once its rollout opens, the deploy is timed from the rollout itself.
+        expect(states(deployment({ status: "DEPLOYING", buildSeconds: 80, rolloutId: "rs-1" }), true, 12)[2]).toEqual([
+            "deploy",
+            "current",
+            "0:12",
+            false,
+        ]);
+    });
+
+    it.each(["DEPLOYED", "SHUTDOWN", "SHUTTING_DOWN"] as const)("finishes every step when %s", (status) => {
+        expect(states(deployment({ status }), false).map(([, state, , passed]) => [state, passed])).toEqual([
+            ["done", true],
+            ["done", true],
+            ["done", true],
+        ]);
+    });
+
+    it("fails at the Build when it never finished, otherwise at the rollout", () => {
+        expect(states(deployment({ status: "ERROR" }))[1]).toEqual(["build", "failed", "Failed", false]);
+        expect(states(deployment({ status: "ERROR", buildSeconds: 3 }))[2]).toEqual([
+            "deploy",
+            "failed",
+            "Failed",
+            false,
+        ]);
+        expect(states(deployment({ status: "ERROR" }), false)[1]).toEqual(["deploy", "failed", "Failed", false]);
+    });
+});
+
+describe("deployment line", () => {
+    it("titles a deploy by its commit, image or source", () => {
+        const git = { sourceType: "GIT", containerImageSource: null };
+        expect(deploymentTitle(deployment({ gitCommitMessage: "Add search\n\nDetails" }), git)).toBe("Add search");
+        expect(deploymentTitle(deployment({ gitCommitMessage: "" }), git)).toBe("Deploy");
+        expect(deploymentTitle(deployment({}), { sourceType: "CONTAINER", containerImageSource: "nginx:1" })).toBe(
+            "nginx:1",
+        );
+        const pinned = { sourceType: "CONTAINER", containerImageSource: "docmost/docmost:0.96.0@sha256:b56947fcfd08" };
+        expect(deploymentTitle(deployment({}), pinned)).toBe("docmost:0.96.0");
+        expect(deploymentTitle(deployment({}), { sourceType: "CONTAINER", containerImageSource: null })).toBe(
+            "Container image",
+        );
+        // Each deploy shows the image it ran, not the one the App runs now, short like the App's header.
+        const current = { sourceType: "CONTAINER", containerImageSource: "ghcr.io/acme/web:v2" };
+        expect(deploymentTitle(deployment({ image: "ghcr.io/acme/web:v1" }), current)).toBe("web:v1");
+        const sha = "be5b342cef62213ac22c93af6aa87e4de3ae70a4";
+        expect(deploymentTitle(deployment({ image: `ghcr.io/zeeli-dev/web:main-${sha}` }), current)).toBe(
+            "web:main-be5b342",
+        );
+        // An image service of a Stack carries the Stack's commit, which says nothing about the image.
+        const stackImage = deployment({ image: "ghcr.io/acme/web:0c0ffee", gitCommitMessage: "Bump api" });
+        expect(deploymentTitle(stackImage, current)).toBe("web:0c0ffee");
+    });
+
+    it("tells deploys apart by the digest an image ran, or the commit a build used", () => {
+        const digest = `sha256:${"3f2a".repeat(16)}`;
+        expect(
+            deploymentSourceId(
+                deployment({ image: "ghcr.io/acme/web:latest", imageDigest: digest, gitCommit: "e4bb774aaaa" }),
+            ),
+        ).toBe("3f2a3f2a3f2a");
+        expect(
+            deploymentSourceId(deployment({ image: "ghcr.io/acme/web:latest", gitCommit: "e4bb774aaaa" })),
+        ).toBeUndefined();
+        expect(deploymentSourceId(deployment({ gitCommit: "e4bb774aaaa" }))).toBe("e4bb774");
+    });
+
+    it("says what a roll back brings back: an image, a commit, or the Deployment", () => {
+        expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", gitCommit: "abcdef1234" })).title).toBe(
+            "Roll back to ghcr.io/acme/web:v1?",
+        );
+        expect(rollbackPrompt(deployment({ gitCommit: "abcdef1234" })).title).toBe("Roll back to abcdef1?");
+        expect(rollbackPrompt(deployment({})).title).toBe("Roll back to this Deployment?");
+        expect(rollbackPrompt(deployment({ gitCommit: "abcdef1234" })).description).toBe(
+            "It deploys this commit again with the settings and variables it ran with, rebuilding only if its image is gone.",
+        );
+        const vault = { version: 7, projectName: "shop", environmentName: "production" };
+        expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", vault })).description).toBe(
+            "It deploys this image again with the settings and variables it ran with and Zeeli Vault version 7.",
+        );
+    });
+
+    it("words a Deployment as an event, like every Deployments list", () => {
+        expect(deploymentEventStatus("PENDING")).toMatchObject({ label: "Queued", tone: "info" });
+        expect(deploymentEventStatus("BUILDING").label).toBe("Building");
+        expect(deploymentEventStatus("DEPLOYED")).toMatchObject({ label: "Deployed", tone: "success" });
+        expect(deploymentEventStatus("SHUTDOWN").label).toBe("Replaced");
+        expect(deploymentEventStatus("ERROR")).toMatchObject({ label: "Failed", tone: "destructive" });
+        expect(deploymentEventStatus("UNKNOWN").label).toBe("Unknown");
+    });
+
+    it("shows the clock while active, else the Build time", () => {
+        expect(deploymentTiming(deployment({ buildSeconds: 80 }), true, 65)).toBe("1:05");
+        expect(deploymentTiming(deployment({ buildSeconds: 80 }), true)).toBe("Built in 1m 20s");
+        expect(deploymentTiming(deployment({ buildSeconds: 80 }), false, 65)).toBe("Built in 1m 20s");
+        expect(deploymentTiming(deployment({}), false)).toBe("");
+    });
+
+    it("finds Builds that run longer than ten minutes", () => {
+        const now = new Date(0).getTime() + 11 * 60_000;
+        const quiet = deployment({ deploymentId: "quiet", status: "BUILDING", buildJobName: "build-1" });
+        expect(findQuietBuild(undefined, now)).toBeUndefined();
+        expect(findQuietBuild([deployment({ status: "BUILDING" }), quiet], now)).toBe(quiet);
+        expect(findQuietBuild([quiet], now - 2 * 60_000)).toBeUndefined();
+    });
+
+    it("stops only Builds with a job and rolls back only to earlier, shut down Deployments", () => {
+        expect(isStoppableBuild(deployment({ status: "BUILDING", buildJobName: "build-1" }))).toBe(true);
+        expect(isStoppableBuild(deployment({ status: "BUILDING" }))).toBe(false);
+        expect(isStoppableBuild(deployment({ status: "DEPLOYING", buildJobName: "build-1" }))).toBe(false);
+        expect(isRollbackTarget(deployment({ status: "SHUTDOWN", gitCommit: "abc" }))).toBe(true);
+        // An image App has no commit, and still rolls back to its earlier image and configuration.
+        expect(isRollbackTarget(deployment({ status: "SHUTDOWN" }))).toBe(true);
+        expect(isRollbackTarget(deployment({ status: "DEPLOYED", gitCommit: "abc" }))).toBe(false);
+    });
+
+    it("shows a linked deploy as pending until the history lists it", () => {
+        const linkedAt = new Date(5);
+        const listed = [deployment({ deploymentId: "d1", status: "DEPLOYED" })];
+        expect(withLinkedDeployment(undefined, "d2", linkedAt)).toBeUndefined();
+        expect(withLinkedDeployment(listed, null, linkedAt)).toBe(listed);
+        expect(withLinkedDeployment(listed, "d1", linkedAt)).toBe(listed);
+        expect(withLinkedDeployment(listed, "d2", linkedAt)).toEqual([
+            { deploymentId: "d2", createdAt: linkedAt, status: "PENDING" },
+            ...listed,
+        ]);
+    });
+
+    it("takes the live status for the deploy it names", () => {
+        const listed = [deployment({ deploymentId: "d2", status: "DEPLOYING" }), deployment({ status: "SHUTDOWN" })];
+        expect(withLiveStatus(listed, { deploymentId: "d2", deploymentStatus: "ERROR" })).toEqual([
+            deployment({ deploymentId: "d2", status: "ERROR" }),
+            deployment({ status: "SHUTDOWN" }),
+        ]);
+        expect(withLiveStatus(listed, { deploymentId: "d2", deploymentStatus: "UNKNOWN" })).toBe(listed);
+        expect(withLiveStatus(listed, undefined)).toBe(listed);
+        expect(withLiveStatus(undefined, { deploymentId: "d2", deploymentStatus: "ERROR" })).toBeUndefined();
+    });
+});
+
+describe("cancelled Deployments", () => {
+    it("stops the steps where it was cancelled: before its rollout, or during it", () => {
+        expect(states(deployment({ status: "CANCELLED" }))).toEqual([
+            ["queued", "cancelled", "Cancelled", false],
+            ["build", "todo", undefined, false],
+            ["deploy", "todo", undefined, false],
+            ["live", "todo", undefined, false],
+        ]);
+        expect(states(deployment({ status: "CANCELLED", rolloutId: "rs-1", buildSeconds: 30 }))).toEqual([
+            ["queued", "done", undefined, true],
+            ["build", "done", "30s", true],
+            ["deploy", "cancelled", "Cancelled", false],
+            ["live", "todo", undefined, false],
+        ]);
+        expect(deploymentEventStatus("CANCELLED")).toMatchObject({ label: "Cancelled", tone: "neutral" });
+    });
+
+    it("says what cancelling does at each stage", () => {
+        expect(cancelPrompt("DEPLOYING")).toMatchObject({
+            description: "Its rollout stops and the previous version runs again.",
+            okButton: "Cancel deployment",
+            cancelButton: "Keep deploying",
+            destructive: true,
+        });
+        expect(cancelPrompt("BUILDING").description).toBe(
+            "It stops before it rolls out. The previous version keeps running.",
+        );
+    });
+});
+
+describe("deploymentOrigin", () => {
+    it("names what started a Deployment and who", () => {
+        // Nouns, so a Deployment still running never reads as done.
+        expect(deploymentOrigin({ trigger: "deploy", triggeredBy: "Alex" })).toBe("Deploy by Alex");
+        expect(deploymentOrigin({ trigger: "redeploy", triggeredBy: "Alex" })).toBe("Redeploy by Alex");
+        expect(deploymentOrigin({ trigger: "push", triggeredBy: "alex" }, "main")).toBe("Push to main by alex");
+        expect(deploymentOrigin({ trigger: "push" })).toBe("Push");
+        expect(deploymentOrigin({ trigger: "file" }, "main")).toBe("fastploy.yaml apply");
+        expect(deploymentOrigin({ trigger: "rollback", triggeredBy: "Ana" })).toBe("Roll back by Ana");
+        expect(deploymentOrigin({ trigger: "cancel", triggeredBy: "Ana" })).toBe("Roll back after cancel by Ana");
+        expect(deploymentOrigin({ trigger: "cli", triggeredBy: "Ana" })).toBe("CLI deploy by Ana");
+        expect(deploymentOrigin({ trigger: "api" })).toBe("API deploy");
+        expect(deploymentOrigin({})).toBeUndefined();
+    });
+});

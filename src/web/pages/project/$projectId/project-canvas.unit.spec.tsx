@@ -1,0 +1,157 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { createTestApi, testMe } from "@/__tests__/api-test-client";
+import { createTestApp } from "@/__tests__/app-test.utils";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import { appContracts } from "@/shared/contracts/app";
+import ProjectCanvas from "./project-canvas";
+
+const mocks = vi.hoisted(() => ({ search: "", overview: vi.fn() }));
+let routing = createTestRouter();
+vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
+vi.mock("./project-overview", () => ({
+    CanvasSkeleton: () => <p>Loading the canvas</p>,
+    default: (props: { environmentName: string; createActions: unknown; appContent: unknown }) => {
+        mocks.overview(props);
+        return (
+            <p>
+                {props.environmentName}
+                {props.createActions ? " with New" : ""}
+                {props.appContent ? " with panel" : ""}
+            </p>
+        );
+    },
+}));
+vi.mock("./environment-switcher", () => ({ default: () => null }));
+vi.mock("./create-project-actions", () => ({ default: () => null }));
+
+const environment = (id: string, name: string) => ({
+    id,
+    name,
+    type: id.toUpperCase(),
+    slug: id,
+    protected: false,
+    organizationId: "org-1",
+    projectId: "project-1",
+    computeId: "compute-1",
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    compute: { id: "compute-1", name: "EU", status: "READY" },
+    appCount: 1,
+});
+const canvas = (patch: object = {}) => ({
+    project: { id: "project-1", name: "Shop", deletionRequested: false },
+    environmentId: "production",
+    environments: [environment("production", "Production")],
+    apps: [createTestApp({ id: "api", projectId: "project-1", environmentId: "production" })],
+    connections: [],
+    stacks: [],
+    pendingChanges: [],
+    githubInstallations: [],
+    zeeliVaultLink: null,
+    computes: [],
+    templates: [],
+    ...patch,
+});
+
+function renderCanvas(answer: unknown, me = testMe(), route: { environmentId?: string; appId?: string } = {}) {
+    const api = createTestApi();
+    api.answer(appContracts.getMe, me);
+    api.answer(appContracts.getProjectCanvas, answer);
+    const path = ["project-1", route.environmentId, route.appId].filter(Boolean).join("/");
+    routing = createTestRouter(`/${path}${mocks.search}`);
+    render(
+        <routing.wrapper>
+            <api.wrapper>
+                <ProjectCanvas
+                    projectId="project-1"
+                    environmentId={route.environmentId}
+                    appId={route.appId}
+                    appContent={<span>settings</span>}
+                />
+            </api.wrapper>
+        </routing.wrapper>,
+    );
+    return api;
+}
+
+afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    mocks.search = "";
+});
+
+describe("ProjectCanvas", () => {
+    it("shows the Environment the path names, with the New menu for those who create Apps", async () => {
+        const api = renderCanvas(
+            canvas(),
+            testMe({
+                admin: false,
+                projects: { "project-1": { read: true, createApps: true, deleteApps: false, writeApps: true } },
+            }),
+            { environmentId: "production" },
+        );
+        expect(await screen.findByText("Production with New")).toBeTruthy();
+        expect(api.calls.find(({ contract }) => contract === appContracts.getProjectCanvas)?.query).toEqual({
+            environmentId: "production",
+        });
+        const [props] = mocks.overview.mock.lastCall ?? [];
+        const { environmentSwitcher } = props as { environmentSwitcher: { props: object } };
+        expect(environmentSwitcher.props).toMatchObject({ canManage: false, selectedEnvironmentId: "production" });
+    });
+
+    it("moves a Project's own path, or an Environment it lacks, to the Environment it shows, keeping the query", async () => {
+        mocks.search = "?view=list";
+        renderCanvas(canvas());
+        await waitFor(() =>
+            expect(routing.navigate).toHaveBeenCalledWith(
+                expect.objectContaining({ to: "/project-1/production", search: { view: "list" } }),
+            ),
+        );
+        cleanup();
+        mocks.search = "";
+        renderCanvas(canvas(), testMe(), { environmentId: "gone" });
+        await waitFor(() =>
+            expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/project-1/production" })),
+        );
+    });
+
+    it("opens the App panel only for an App of this Environment", async () => {
+        renderCanvas(canvas(), testMe({ admin: false }), { environmentId: "production", appId: "api" });
+        expect(await screen.findByText("Production with panel")).toBeTruthy();
+    });
+
+    it("drops a stale App from the path, and sends a Project being deleted to the Projects page", async () => {
+        mocks.search = "?logs=d-1&view=list";
+        renderCanvas(canvas(), testMe(), { environmentId: "production", appId: "gone" });
+        await waitFor(() =>
+            expect(routing.navigate).toHaveBeenCalledWith(
+                expect.objectContaining({ to: "/project-1/production", search: { view: "list" } }),
+            ),
+        );
+        cleanup();
+        mocks.overview.mockClear();
+        mocks.search = "";
+        renderCanvas(canvas({ project: { id: "project-1", name: "Shop", deletionRequested: true } }), testMe(), {
+            environmentId: "production",
+        });
+        await waitFor(() =>
+            expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/projects" })),
+        );
+        expect(mocks.overview).not.toHaveBeenCalled();
+    });
+
+    it("reads the canvas again while an App or a Stack is being deleted", async () => {
+        const deleting = createTestApp({
+            id: "api",
+            projectId: "project-1",
+            environmentId: "production",
+            deletionStatus: "RUNNING",
+        });
+        const answers = [canvas({ apps: [deleting] }), canvas({ apps: [] })];
+        const api = renderCanvas(() => answers.shift() ?? canvas({ apps: [] }), testMe(), {
+            environmentId: "production",
+        });
+        const reads = () => api.calls.filter(({ contract }) => contract === appContracts.getProjectCanvas).length;
+        await waitFor(() => expect(reads()).toBe(2), { timeout: 4_000 });
+    }, 10_000);
+});

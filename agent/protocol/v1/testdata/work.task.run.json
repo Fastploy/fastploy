@@ -1,0 +1,64 @@
+{
+    "id": "0a1b2c3d-0031-4000-8000-000000000031",
+    "kind": "task.run",
+    "revision": null,
+    "payload": {
+        "id": "t0123456789ab",
+        "app": "cmapp0000000000000000web",
+        "environment": "cmenv000000000000000prod",
+        "priority": "PRODUCTION",
+        "spec": {
+            "image": "docker.io/library/node@sha256:0f3a1b2c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8",
+            "command": ["sh", "-c", "npm run migrate"],
+            "args": null,
+            "sealed": "5c1e0a9b7d3f2e4a6b8c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c",
+            "workingDir": null,
+            "user": { "uid": 1000, "gid": 1000 },
+            "resources": {
+                "cpuLimitMillis": 1000,
+                "cpuReservationMillis": 250,
+                "memoryLimitBytes": 536870912,
+                "pidsLimit": null
+            },
+            "stopSignal": null,
+            "gracePeriodSeconds": 30,
+            "startup": null,
+            "readiness": null,
+            "volumes": [],
+            "preStop": null,
+            "imageMounts": null,
+            "certificate": null
+        },
+        "timeoutSeconds": 1800,
+        "cronJob": null,
+        "sidecars": [
+            {
+                "name": "database",
+                "spec": {
+                    "image": "docker.io/library/postgres@sha256:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809",
+                    "command": null,
+                    "args": ["-c", "listen_addresses=127.0.0.1"],
+                    "sealed": "6d2f1b0a8e4f3a5b7c9d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
+                    "workingDir": null,
+                    "user": null,
+                    "resources": {
+                        "cpuLimitMillis": 1000,
+                        "cpuReservationMillis": 250,
+                        "memoryLimitBytes": 1073741824,
+                        "pidsLimit": null
+                    },
+                    "stopSignal": "SIGINT",
+                    "gracePeriodSeconds": 10,
+                    "startup": null,
+                    "readiness": null,
+                    "volumes": [],
+                    "preStop": null,
+                    "imageMounts": null,
+                    "certificate": null
+                }
+            }
+        ],
+        "role": "BACKUP"
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

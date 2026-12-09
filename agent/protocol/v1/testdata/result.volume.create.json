@@ -1,0 +1,10 @@
+{
+    "workId": "0a1b2c3d-0041-4000-8000-000000000041",
+    "attempt": 1,
+    "state": "SUCCEEDED",
+    "output": null,
+    "error": null,
+    "data": {
+        "sizeBytes": 10737418240
+    }
+}

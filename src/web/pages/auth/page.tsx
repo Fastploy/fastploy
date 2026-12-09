@@ -1,0 +1,51 @@
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { appContracts } from "@/shared/contracts/app";
+import { CatchUtils } from "@/shared/utils/catch.utils";
+import CenteredPage from "@/web/components/custom/centered-page";
+import FastployLogo from "@/web/components/custom/fastploy-logo";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
+import { useApiQuery } from "@/web/lib/api/use-api";
+import UserLoginForm from "./login-form";
+import NoOrganization from "./no-organization";
+import UserRegistrationForm from "./register-form";
+import { useAuthCallback } from "./use-auth-callback";
+
+/**
+ * Sign-in and sign-up. Someone signed in goes on to where they were going; someone signed in without an
+ * Organization is told where to go. `/me` answers 401 to everyone else, who gets the forms.
+ */
+export default function AuthPage() {
+    const callbackUrl = useAuthCallback();
+    const { data: me } = useApiQuery(appContracts.getMe, {}, { retry: false });
+    const navigate = useNavigate();
+    const leaveFor = me?.organization ? callbackUrl : undefined;
+    useEffect(() => {
+        if (leaveFor) CatchUtils.detach(navigate({ href: leaveFor, replace: true }), "continue after sign-in");
+    }, [leaveFor, navigate]);
+    if (leaveFor) return null;
+    if (me) return <NoOrganization email={me.user.email} />;
+    return (
+        <CenteredPage
+            mark={<FastployLogo className="size-6" />}
+            title="Fastploy"
+            description="Deploy apps on your own servers."
+        >
+            <Tabs defaultValue="signin" className="flex w-full flex-col gap-4">
+                <TabsList variant="segmented" className="mx-auto">
+                    <TabsTrigger value="signin">Sign in</TabsTrigger>
+                    <TabsTrigger value="signup">Create account</TabsTrigger>
+                </TabsList>
+                <TabsContent value="signin">
+                    <UserLoginForm callbackUrl={callbackUrl} />
+                </TabsContent>
+                <TabsContent value="signup">
+                    <UserRegistrationForm
+                        callbackUrl={callbackUrl}
+                        invited={callbackUrl.startsWith("/accept-invitation?")}
+                    />
+                </TabsContent>
+            </Tabs>
+        </CenteredPage>
+    );
+}
