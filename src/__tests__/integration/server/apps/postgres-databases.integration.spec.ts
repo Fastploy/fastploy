@@ -3,6 +3,7 @@ vi.mock("undici", async (original) =>
 );
 // The spec drives the worker's passes itself, one at a time.
 vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/image-copy.signal", () => ({ imageCopySignal: { publish: vi.fn() } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),
@@ -21,12 +22,16 @@ import appTemplateService from "@/server/apps/app-template.service";
 import { withPostgresMajor } from "@/server/apps/app-template.utils";
 import postgresExtensionService from "@/server/apps/postgres-extension.service";
 import agentWorkService from "@/server/compute/agent-work.service";
+import deploymentService from "@/server/deployments/deployment.service";
+import { dlog } from "@/server/deployments/deployment-logs.service";
 import rolloutService from "@/server/runtime/rollout.service";
+import { imageCopySignal } from "@/server/signals/image-copy.signal";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { type AgentContainerStatus, workloadsDesiredZodModel } from "@/shared/agent-protocol/v1/runtime";
 import { postgresVersion } from "@/shared/postgres/postgres-catalog";
 import { postgreAppTemplate } from "@/shared/templates/databases/postgres.template";
+import deploymentImageCopyService from "@/worker/jobs/deployment-image-copy.service";
 
 const base: FakeImage = { ports: ["5432/tcp"], revision: 19 };
 /** Each extension's image, as ghcr.io serves it. */
@@ -205,6 +210,8 @@ describe("PostgreSQL databases on the runtime", () => {
 
     async function deploy(appId: string, server: FakeServer) {
         const deploymentId = await appService.buildAndDeploy(appId);
+        // The worker's copy of images the Compute's registry lacks, which then deploys on.
+        await deploymentImageCopyService.copy(appId, deploymentId);
         for (let round = 0; round < 20; round++) {
             await rolloutService.follow(appId);
             // The Agent made the Volume's image.
@@ -293,6 +300,56 @@ describe("PostgreSQL databases on the runtime", () => {
             postgresExtensions: ["pg_cron"],
         });
     }, 60_000);
+
+    it("answers a deploy at once while its image is copied to the Compute, then deploys on once it is there", async () => {
+        const { appId } = await seed();
+        const deploymentId = await appService.buildAndDeploy(appId);
+        const record = () => db().appDeployment.findUniqueOrThrow({ where: { id: deploymentId } });
+        const baseCopy = fakeImageDigest(base).replace(":", "-");
+
+        // Queued, and nothing copied while the request was open.
+        expect(await record()).toMatchObject({ status: "PENDING", imageCopyStartedAt: expect.any(Date) });
+        expect(registry.references("fastploy/postgres")).not.toContain(baseCopy);
+        expect(imageCopySignal.publish).toHaveBeenCalledWith({ appId, deploymentId });
+        expect(await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId)).toMatchObject({
+            status: "PENDING",
+            copyingImage: true,
+        });
+        // The minute's pass over queued Deployments leaves it to the copy.
+        await appService.reconcileDeploymentsForCompute(
+            (
+                await db().app.findUniqueOrThrow({
+                    where: { id: appId },
+                    select: { environment: { select: { computeId: true } } },
+                })
+            ).environment.computeId,
+        );
+        expect((await record()).status).toBe("PENDING");
+
+        await deploymentImageCopyService.copy(appId, deploymentId);
+        expect(registry.references("fastploy/postgres")).toContain(baseCopy);
+        expect(await record()).toMatchObject({ status: "DEPLOYING", imageCopyStartedAt: null });
+        expect(dlog).toHaveBeenCalledWith(
+            deploymentId,
+            expect.stringContaining("Copying the PostgreSQL image to your Compute."),
+        );
+        expect((await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId))?.copyingImage).toBe(
+            undefined,
+        );
+    });
+
+    it("fails the Deployment with the reason when its image cannot be copied to the Compute", async () => {
+        const { appId } = await seed();
+        // ghcr.io no longer serves the release's image.
+        setFakeRegistry({ hosts: { "ghcr.io": { repositories: {} } } });
+        const deploymentId = await appService.buildAndDeploy(appId);
+        await deploymentImageCopyService.copy(appId, deploymentId);
+        const failed = await db().appDeployment.findUniqueOrThrow({ where: { id: deploymentId } });
+        expect(failed).toMatchObject({ status: "ERROR", failedStage: "IMAGE" });
+        expect(failed.errorMessage).toMatch(
+            /^The PostgreSQL image could not be copied to your Compute: .+ Deploy again to retry\.$/,
+        );
+    });
 
     it("refuses to enable an extension while the database deploys", async () => {
         const { appId, server } = await seed();

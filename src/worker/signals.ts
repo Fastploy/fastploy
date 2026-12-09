@@ -3,6 +3,7 @@ import { appDeletionSignal } from "@/server/signals/app-deletion.signal";
 import { backupSchedulesSignal } from "@/server/signals/backup-schedules.signal";
 import { backupTaskSignal } from "@/server/signals/backup-task.signal";
 import { buildSignal } from "@/server/signals/build.signal";
+import { imageCopySignal } from "@/server/signals/image-copy.signal";
 import { nodeWorkSignal } from "@/server/signals/node-work.signal";
 import { replicaSignal } from "@/server/signals/replica.signal";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
@@ -13,6 +14,7 @@ import appDeletionReconcilerService from "./jobs/app-deletion-reconciler.service
 import backupSchedulerService from "./jobs/backup-scheduler.service";
 import backupTasksService from "./jobs/backup-tasks.service";
 import buildRunnerService from "./jobs/build-runner.service";
+import deploymentImageCopyService from "./jobs/deployment-image-copy.service";
 import runtimeReconcilerService from "./jobs/runtime-reconciler.service";
 import stackDeploymentRunner from "./jobs/stack-deployment-runner.service";
 
@@ -42,6 +44,10 @@ export async function listenForSignals(): Promise<() => Promise<void>> {
         buildSignal.listen(
             ({ deploymentId }) => buildRunnerService.changed(deploymentId),
             () => buildRunnerService.tick(),
+        ),
+        imageCopySignal.listen(
+            ({ appId, deploymentId }) => deploymentImageCopyService.copy(appId, deploymentId),
+            () => deploymentImageCopyService.copyAwaiting(),
         ),
         backupSchedulesSignal.listen(
             () => backupSchedulerService.reconcile(),

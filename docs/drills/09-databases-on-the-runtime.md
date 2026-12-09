@@ -4,7 +4,8 @@
 - each engine's health check by command and its data across a redeploy;
 - PostgreSQL 18 and 19 from their bases, with a database without extensions pulling only its base;
 - pgvector and PostGIS enabled without a restart, pg_cron with one restart, said before it happens;
-- a minor update (18.x to 18.y) keeping the data in `/var/lib/fp-postgres`;
+- a minor update (18.x to 18.y) keeping the data in `/var/lib/fp-postgres`, its deploy answered at once while the
+  new patch's image is copied into the Compute's registry;
 - the `CHECKPOINT` before a database stops;
 - a deployment recording its major and extensions, so a rollback and a move mount the same set;
 - the release's PostgreSQL images copied into the Compute's registry, which every Server pulls them from;
@@ -20,7 +21,7 @@
 3. **Extensions without a restart.** On `pg19`, open **Settings → Extensions** and enable pgvector, then PostGIS. Record the Replica's `restarts` and `startedAt` before and after. Pass: neither changes, `CREATE EXTENSION` succeeded (the list shows both installed), `SELECT '[1,2]'::vector` and `SELECT postgis_full_version()` answer, and the Server now has both extension images.
 4. **An extension with a restart.** Enable pg_cron. Pass: the dashboard says the database restarts briefly before it does; the Replica's `startedAt` changes (a restart for a new spec keeps `restarts`, which counts crashes); `SHOW shared_preload_libraries` lists `pg_cron`; `SELECT cron.schedule('* * * * *', 'SELECT 1')` and, two minutes later, `SELECT count(*) FROM cron.job_run_details` shows runs.
 5. **The set follows the database.** Redeploy `pg19`, then roll back to the deployment before step 3. Pass: every deployment's details list major 19 and the extensions enabled at that time; after the rollback pgvector, PostGIS and pg_cron still work (a rollback never unmounts an extension).
-6. **Minor update.** On the drill's control plane, change `FP_POSTGRES_IMAGES` so major 18 names the previous patch, redeploy `pg18`, write a marker, then restore the current value and redeploy. Pass: `SELECT version()` moves to the newer patch and the marker is there.
+6. **Minor update.** On the drill's control plane, change `FP_POSTGRES_IMAGES` so major 18 names the previous patch, redeploy `pg18`, write a marker, then restore the current value and redeploy. Pass: `SELECT version()` moves to the newer patch and the marker is there. When the Compute's registry does not hold a patch's image yet, `fastploy deploy pg18` answers within seconds with its Deployment queued; the Deployment's first step reads **Copying image**, its log says `Copying the PostgreSQL image to your Compute` and then `Copied`, and it deploys on by itself. A copy that fails ends the Deployment as failed at Pull with the reason, and the running patch keeps running.
 7. **CHECKPOINT before the stop.** Stop `pg18`. Pass: its log shows `checkpoint starting: immediate` (or the CHECKPOINT's log line) before the shutdown, and the next start needs no crash recovery (`database system was shut down`, not `was interrupted`).
 8. **Remove an extension.** Disable PostGIS on `pg19`. Pass: `DROP EXTENSION` ran; after the next deploy the Server no longer mounts the PostGIS image into the container.
 

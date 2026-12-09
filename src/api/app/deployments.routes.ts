@@ -70,6 +70,7 @@ export const deploymentsRoutes = [
                 gitCommitMessage: true,
                 errorMessage: true,
                 failedStage: true,
+                imageCopyStartedAt: true,
                 trigger: true,
                 triggeredBy: true,
                 createdAt: true,
@@ -86,8 +87,9 @@ export const deploymentsRoutes = [
         });
         const { items, nextCursor } = takePage(rows, query.limit);
         return {
-            items: items.map(({ app, ...deployment }) => ({
+            items: items.map(({ app, imageCopyStartedAt, ...deployment }) => ({
                 ...deployment,
+                copyingImage: deployment.status === "PENDING" && imageCopyStartedAt !== null,
                 appName: app.name,
                 gitBranch: app.gitBranch,
                 projectId: app.project.id,

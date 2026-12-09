@@ -38,6 +38,7 @@ import netConfigService from "../runtime/net-config.service";
 import placementService from "../runtime/placement.service";
 import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
+import { imageCopySignal } from "../signals/image-copy.signal";
 import { rolloutSignal } from "../signals/rollout.signal";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { type EnvVariables, EnvVarUtils } from "../utils/env-var.utils";
@@ -48,6 +49,7 @@ import appGitSshKeyService from "./app-git-ssh-key.service";
 import appLogsService from "./app-logs.service";
 import { type AppSettings, assertAppSettings, assertVolumeSettings } from "./app-settings.utils";
 import appSourceOwnershipService, { type WriteSource } from "./app-source-ownership.service";
+import postgresImageMirrorService from "./postgres-image-mirror.service";
 import { isManagedPostgresImage, postgresBaseImage } from "./postgres-images";
 import publicDatabaseService from "./public-database.service";
 import { assertSharedVolume } from "./shared-volume.utils";
@@ -125,10 +127,15 @@ class AppService {
         );
         if (revision)
             await appDeploymentService.pinRevision(deploymentId, revision.gitCommitHash, revision.gitCommitMessage);
+        let copiesImages = false;
         await appDeploymentService.run(appId, deploymentId, async (snapshot, request) => {
             const app = await this.resolveConnectionCredentials(snapshot);
             await deploymentLogService.setOwnerAppId(deploymentId, appId);
             return deploymentLogService.catchErrosAndLog(deploymentId, async () => {
+                if (await this.awaitsImageCopy(deploymentId, app)) {
+                    copiesImages = true;
+                    return "PENDING";
+                }
                 await dlog(deploymentId, `Deployment ${deploymentId} for App ${appId}`);
                 if (["GITHUB", "GIT", "GIT_SSH"].includes(app.sourceType)) {
                     const [buildJobName, , , shouldDeployImmediately, fingerprint] = await buildService.buildApp(
@@ -154,8 +161,21 @@ class AppService {
                 return "DEPLOYING";
             });
         });
-        await rolloutSignal.publish({ appId, deploymentId });
+        if (copiesImages) await imageCopySignal.publish({ appId, deploymentId });
+        else await rolloutSignal.publish({ appId, deploymentId });
         return deploymentId;
+    }
+
+    /**
+     * A database whose images its Compute's registry lacks, as after a PostgreSQL release, waits queued while the
+     * worker copies them, which takes minutes; the request that deployed it answers at once.
+     */
+    private async awaitsImageCopy(deploymentId: string, app: AppExecutionModel) {
+        if (!isManagedPostgresImage(app.containerImageSource)) return false;
+        const images = await deploymentService.postgresImagesOf(app);
+        if (await postgresImageMirrorService.copied(app.environment.computeId, images)) return false;
+        await appDeploymentService.awaitImageCopy(deploymentId);
+        return true;
     }
 
     /** An App whose image someone replaced with their own keeps it. */
