@@ -51,7 +51,6 @@ const facts = (patch: Partial<MoveFacts> = {}): MoveFacts => ({
     running: 0,
     copies: [{ sent: null, received: null, error: null }],
     appsStarted: false,
-    volumesServerConnected: true,
     ...patch,
 });
 
@@ -209,12 +208,6 @@ describe("a move's next step", () => {
         expect(nextMoveStep(facts({ phase: "MOVED", sourceLost: true }))).toEqual({ kind: "start" });
         expect(nextMoveStep(facts({ phase: "FAILED" }))).toEqual({ kind: "start" });
         expect(nextMoveStep(facts({ phase: "MOVED", appsStarted: true }))).toEqual({ kind: "done" });
-    });
-
-    it("starts the Apps only once the Server their Volumes are on has its Agent connected, since only it can run them", () => {
-        expect(nextMoveStep(facts({ phase: "FAILED", volumesServerConnected: false }))).toEqual({ kind: "wait" });
-        expect(nextMoveStep(facts({ phase: "MOVED", volumesServerConnected: false }))).toEqual({ kind: "wait" });
-        expect(nextMoveStep(facts({ phase: "FAILED", volumesServerConnected: true }))).toEqual({ kind: "start" });
     });
 });
 

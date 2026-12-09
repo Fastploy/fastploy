@@ -84,9 +84,13 @@ class VolumeService {
             ...volumes
                 .filter((volume) => volume.serverId === serverId)
                 .map((volume) => ({ handle: volume.handle, bytes: heldBytes(volume) })),
-            ...[...deletions, ...returned]
-                .filter((deletion) => deletion.serverId === serverId)
+            ...returned
+                .filter((copy) => copy.serverId === serverId)
                 .map(({ handle, sizeBytes }) => ({ handle, bytes: Number(sizeBytes) })),
+            // Queued for deletion, it takes no room: workFor deletes a moved Volume's kept copy early once it is needed.
+            ...deletions
+                .filter((deletion) => deletion.serverId === serverId)
+                .map(({ handle }) => ({ handle, bytes: 0 })),
         ];
         return new Map(
             servers.map(({ id, storageReport }) => [id, volumeRoom(storageReport as StorageReport | null, held(id))]),
@@ -195,12 +199,7 @@ class VolumeService {
                 select: { handle: true, state: true, size: true, imageSize: true },
                 orderBy: { handle: "asc" },
             }),
-            // An image a move left is kept on its Server for a day first (volume-move.service.ts).
-            dataAccess.client.volumeDeletion.findMany({
-                where: { serverId, OR: [{ notBefore: null }, { notBefore: { lte: new Date() } }] },
-                select: { handle: true },
-                orderBy: { handle: "asc" },
-            }),
+            this.deletionsDue(serverId),
             dataAccess.client.computeNode.findUnique({ where: { id: serverId }, select: { storageReport: true } }),
         ]);
         const made: VolumeWork[] = volumes.map(({ handle, state, size, imageSize }) =>
@@ -253,6 +252,25 @@ class VolumeService {
             await dataAccess.client.volumeDeletion.deleteMany({ where: { handle, serverId } });
         }
         if (!succeeded) console.warn(`[Volumes] ${work.kind} of ${handle} on Server ${serverId} failed: ${error}`);
+    }
+
+    /**
+     * An image a move left is kept on its Server for a day first (volume-move.service.ts), unless the room it takes is
+     * needed: the room counts no queued image, so what it promised fits only once they are all gone.
+     */
+    private async deletionsDue(serverId: string) {
+        const [deletions, room] = await Promise.all([
+            dataAccess.client.volumeDeletion.findMany({
+                where: { serverId },
+                select: { handle: true, sizeBytes: true, notBefore: true },
+                orderBy: { handle: "asc" },
+            }),
+            this.roomOn(dataAccess.client, serverId),
+        ]);
+        const queued = deletions.reduce((sum, { sizeBytes }) => sum + Number(sizeBytes), 0);
+        if (room !== null && room < queued) return deletions;
+        const now = Date.now();
+        return deletions.filter(({ notBefore }) => !notBefore || notBefore.getTime() <= now);
     }
 
     /** Never deleted: quarantined in orphan/, where it raises "Volume at risk". */

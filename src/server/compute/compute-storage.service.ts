@@ -10,6 +10,7 @@ import {
     scopingOf,
 } from "@/shared/utils/storage-scoping.utils";
 import dataAccess from "../adapters/db.client";
+import { RUNNER_STORAGE_TTL_SECONDS } from "../backups/backup-task.utils";
 import { customerStorageRequestHandler } from "../connections/aws-s3.service";
 import { platformBucket } from "../connections/fastploy-backups.service";
 import { mintR2Credentials, type R2ParentKey } from "../connections/r2-temporary-credentials.utils";
@@ -128,6 +129,9 @@ function scopingProblem(storage: ComputeStorage, error: Error & { Code?: string 
     return `The key cannot create federation tokens: give it sts:GetFederationToken. ${error.message}`;
 }
 
+/** A Backup run's or a restore's, which ends with its run; `AssumeRole`'s 12 hours are shorter already. */
+const runs = (consumer: StorageConsumer) => consumer === "BACKUP" || consumer === "RESTORE";
+
 /** Every credential this mints reaches one prefix, as far as the storage allows (`StorageScoping`). */
 class ComputeStorageService {
     async forRegistry(computeId: string, organizationId: string): Promise<ComputeStorage | undefined> {
@@ -163,7 +167,7 @@ class ComputeStorageService {
                     bucket: storage.bucket,
                     actions: r2ActionsOf(consumer),
                     prefixes: [prefix],
-                    ttlSeconds: R2_TTL_SECONDS,
+                    ttlSeconds: runs(consumer) ? RUNNER_STORAGE_TTL_SECONDS : R2_TTL_SECONDS,
                 },
                 now,
             );
@@ -232,7 +236,7 @@ class ComputeStorageService {
                   new GetFederationTokenCommand({
                       Name: sessionName(consumer, subject, 32),
                       Policy,
-                      DurationSeconds: FEDERATION_TTL_SECONDS,
+                      DurationSeconds: runs(consumer) ? RUNNER_STORAGE_TTL_SECONDS : FEDERATION_TTL_SECONDS,
                   }),
               );
         if (!Credentials?.AccessKeyId || !Credentials.SecretAccessKey || !Credentials.Expiration)

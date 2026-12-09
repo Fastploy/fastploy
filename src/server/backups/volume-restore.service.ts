@@ -6,7 +6,8 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
-import { redeployAsLastRan } from "../deployments/redeploy-as-last-ran.utils";
+import rolloutService from "../runtime/rollout.service";
+import { startAppsAgain } from "../runtime/start-apps-again.utils";
 import taskService from "../runtime/task.service";
 import { imageBytes } from "../runtime/volume.utils";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
@@ -15,6 +16,7 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { restoreRunChanged } from "./backup-live.utils";
 import backupStorageService from "./backup-storage.service";
 import {
+    RUNNER_DEADLINE_GRACE_MS,
     RUNNER_TIMEOUT_SECONDS,
     restoreTaskSource,
     runnerContainer,
@@ -28,14 +30,13 @@ import { startWalGeneration } from "./wal-generation.utils";
 const MIB = 1024 * 1024;
 /** Nothing was changed yet. */
 const STEP_TIMEOUT_MS = 60 * 60_000;
-/** After the restore's task should have ended by its timeout, how long its Server gets to say so. */
-const DEADLINE_GRACE_MS = 15 * 60_000;
+const STOP_TIMEOUT_MS = 10 * 60_000;
 const CONCURRENCY = 4;
 const MADE = ["READY", "RESIZING"];
 const NOTHING_CHANGED = "Nothing was changed.";
 
 /** A recovery's restore saves nothing: once written it waits, RESTORED, for its recovery to swap its group. */
-type Phase = "CREATING" | "RESTORING" | "CLONING" | "SAVING" | "RESTORED" | "SWAPPED";
+type Phase = "CREATING" | "RESTORING" | "CLONING" | "STOPPING" | "SAVING" | "RESTORED" | "SWAPPED";
 
 export type RestoreImageWork =
     | { kind: "volume.create"; source: string; payload: { volume: string; sizeBytes: number } }
@@ -47,8 +48,9 @@ type RestoreSource =
     | { sourceSnapshotId: string };
 
 /**
- * Until the swap transaction nothing about the Volume changed, and a failure deletes the new image. Undo restore
- * restores the snapshot taken first; writes between that snapshot and the new Deployment are not kept.
+ * Until the swap transaction nothing about the Volume changed, and a failure deletes the new image. Once the new image
+ * is written, the Volume's Apps stop before the snapshot Undo restore brings back is taken, so every write they made
+ * is in that snapshot; they start again once the restore ended, swapped or not.
  */
 class VolumeRestoreService {
     private readonly turns = new KeyedQueue();
@@ -221,8 +223,11 @@ class VolumeRestoreService {
             return;
         }
         // A recovery's Volume without a Backup starts empty: its new image is all it needs.
-        const next =
-            phase === "CLONING" ? "SAVING" : restore.recoveryId && !restore.artifactId ? "RESTORED" : "RESTORING";
+        if (phase === "CLONING") {
+            if (await this.stopApps(restore.id, phase)) await this.reconcile(restore.id);
+            return;
+        }
+        const next = restore.recoveryId && !restore.artifactId ? "RESTORED" : "RESTORING";
         await dataAccess.client.restoreRun.updateMany({
             where: { id: restore.id, status: "RUNNING", volumePhase: phase },
             data: { volumePhase: next },
@@ -233,7 +238,10 @@ class VolumeRestoreService {
 
     async reconcileOpen(): Promise<void> {
         const restores = await dataAccess.client.restoreRun.findMany({
-            where: { status: "RUNNING", volumePhase: { not: null } },
+            where: {
+                volumePhase: { not: null },
+                OR: [{ status: "RUNNING" }, { appIds: { isEmpty: false }, appsStartedAt: null }],
+            },
             select: { id: true },
         });
         await mapConcurrent(restores, CONCURRENCY, ({ id }) =>
@@ -249,12 +257,13 @@ class VolumeRestoreService {
 
     private async reconcileNow(restoreId: string): Promise<void> {
         const found = await dataAccess.client.restoreRun.findUnique({ where: { id: restoreId } });
-        if (found?.status !== "RUNNING" || !found.replacementHandle || !found.targetVolumeId || !found.volumePhase)
-            return;
+        if (!found?.replacementHandle || !found.targetVolumeId || !found.volumePhase) return;
         const restore = found as VolumeRestore;
+        if (restore.status !== "RUNNING") return this.startApps(restore);
         // Its recovery swaps it with the rest of its group (volume-relocation.service.ts).
         if (restore.volumePhase === "RESTORED") return;
         if (restore.volumePhase === "RESTORING") return this.reconcileTask(restore);
+        if (restore.volumePhase === "STOPPING") return this.reconcileStopping(restore);
         if (restore.volumePhase === "SAVING") return this.reconcileSaving(restore);
         if (restore.updatedAt.getTime() < Date.now() - STEP_TIMEOUT_MS)
             await this.fail(
@@ -279,7 +288,7 @@ class VolumeRestoreService {
             return;
         }
         if (!task.finishedAt) {
-            if (task.createdAt.getTime() < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - DEADLINE_GRACE_MS) {
+            if (task.createdAt.getTime() < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) {
                 await taskService.cancel(task.id);
                 await this.fail(
                     restore.id,
@@ -393,40 +402,74 @@ class VolumeRestoreService {
             restoreRunChanged(restore.id);
             return;
         }
-        await this.save(restore, result.durationMs);
+        if (await this.stopApps(restore.id, "RESTORING", result.durationMs)) await this.reconcileNow(restore.id);
     }
 
-    private async save(restore: VolumeRestore, durationMs?: number) {
+    /** Every App that mounts the Volume: its own and those it is attached to. */
+    private async stopApps(restoreId: string, phase: Phase, durationMs?: number) {
+        const { targetVolume } = await dataAccess.client.restoreRun.findUniqueOrThrow({
+            where: { id: restoreId },
+            select: { targetVolume: { select: { appId: true, sharedVolumes: { select: { appId: true } } } } },
+        });
+        const appIds = targetVolume
+            ? [...new Set([targetVolume.appId, ...targetVolume.sharedVolumes.map(({ appId }) => appId)])]
+            : [];
+        const stopping = await dataAccess.client.restoreRun.updateMany({
+            where: { id: restoreId, status: "RUNNING", volumePhase: phase },
+            data: { volumePhase: "STOPPING", appIds, durationMs },
+        });
+        if (stopping.count !== 1) return false;
+        restoreRunChanged(restoreId);
+        return true;
+    }
+
+    /** Again after a restart changes nothing. */
+    private async reconcileStopping(restore: VolumeRestore) {
+        for (const appId of restore.appIds) {
+            const running = await dataAccess.client.replica.count({
+                where: { appId, role: "APP", desiredState: { not: "STOP" } },
+            });
+            if (running > 0) await rolloutService.stopAll(appId);
+        }
+        if ((await rolloutService.runningContainers(restore.appIds)) > 0) {
+            if (restore.updatedAt.getTime() < Date.now() - STOP_TIMEOUT_MS)
+                await this.fail(
+                    restore.id,
+                    "APPS_DID_NOT_STOP",
+                    `The Volume's Apps didn't stop within 10 minutes. ${NOTHING_CHANGED}`,
+                );
+            return;
+        }
+        await this.save(restore).catch((error: unknown) =>
+            this.fail(
+                restore.id,
+                "VOLUME_SNAPSHOT_FAILED",
+                error instanceof ServiceException
+                    ? `${error.message} ${NOTHING_CHANGED}`
+                    : `Saving the Volume before restoring failed. ${NOTHING_CHANGED}`,
+            ),
+        );
+    }
+
+    private async save(restore: VolumeRestore) {
         await dataAccess.client.$transaction(async (tx) => {
             const current = await tx.restoreRun.findUnique({
                 where: { id: restore.id },
-                select: { status: true, volumePhase: true, preRestoreSnapshotId: true },
+                select: { status: true, volumePhase: true },
             });
-            if (current?.status !== "RUNNING" || current.preRestoreSnapshotId) return;
+            if (current?.status !== "RUNNING" || current.volumePhase !== "STOPPING") return;
             const snapshot = await volumeSnapshotService.take(tx, restore.targetVolumeId, "PRE_RESTORE");
             await tx.restoreRun.update({
                 where: { id: restore.id },
-                data: { volumePhase: "SAVING", preRestoreSnapshotId: snapshot.id, durationMs },
+                data: { volumePhase: "SAVING", preRestoreSnapshotId: snapshot.id },
             });
         });
         restoreRunChanged(restore.id);
     }
 
     private async reconcileSaving(restore: VolumeRestore) {
-        if (!restore.preRestoreSnapshotId) {
-            await this.save(restore).catch((error: unknown) =>
-                this.fail(
-                    restore.id,
-                    "VOLUME_SNAPSHOT_FAILED",
-                    error instanceof ServiceException
-                        ? `${error.message} ${NOTHING_CHANGED}`
-                        : `Saving the Volume before restoring failed. ${NOTHING_CHANGED}`,
-                ),
-            );
-            return;
-        }
         const snapshot = await dataAccess.client.volumeSnapshot.findUnique({
-            where: { id: restore.preRestoreSnapshotId },
+            where: { id: restore.preRestoreSnapshotId ?? "" },
             select: { state: true },
         });
         if (snapshot?.state === "PENDING") return;
@@ -441,7 +484,7 @@ class VolumeRestoreService {
         await this.swap(restore);
     }
 
-    /** The old image's deletion waits for the Replicas still mounting it to stop. */
+    /** Its Apps stopped before the save, so no Replica mounts the old image and its deletion goes at once. */
     private async swap(restore: VolumeRestore) {
         const finishedAt = new Date();
         const swapped = await dataAccess.client.$transaction(async (tx) => {
@@ -452,7 +495,6 @@ class VolumeRestoreService {
                     serverId: true,
                     size: true,
                     imageSize: true,
-                    sharedVolumes: { select: { appId: true } },
                     appId: true,
                 },
             });
@@ -477,15 +519,28 @@ class VolumeRestoreService {
             await tx.volumeDeletion.create({
                 data: { handle: volume.handle, serverId: volume.serverId, sizeBytes: BigInt(imageBytes(imageSize)) },
             });
-            return {
-                serverId: volume.serverId,
-                appIds: [volume.appId, ...volume.sharedVolumes.map(({ appId }) => appId)],
-            };
+            return volume.serverId;
         });
         if (!swapped) return;
         restoreRunChanged(restore.id);
-        signalNodeWork(swapped.serverId);
-        await redeployAsLastRan(swapped.appIds, "VolumeRestore");
+        signalNodeWork(swapped);
+        await this.reconcileNow(restore.id);
+    }
+
+    /** Once the restore ended; the worker's tick tries again until the Volume's Server accepted every deploy. */
+    private async startApps(restore: VolumeRestore) {
+        if (restore.appIds.length === 0 || restore.appsStartedAt) return;
+        const volume = await dataAccess.client.appVolume.findUnique({
+            where: { id: restore.targetVolumeId },
+            select: { serverId: true },
+        });
+        const since = restore.finishedAt ?? restore.updatedAt;
+        if (!volume?.serverId || !(await startAppsAgain(volume.serverId, restore.appIds, "VolumeRestore", since)))
+            return;
+        await dataAccess.client.restoreRun.updateMany({
+            where: { id: restore.id, appsStartedAt: null },
+            data: { appsStartedAt: new Date() },
+        });
     }
 
     async cancel(organizationId: string, restoreId: string) {
@@ -536,6 +591,7 @@ class VolumeRestoreService {
         if (failed === undefined) return;
         restoreRunChanged(restoreId);
         signalNodeWork(failed);
+        await this.reconcileNow(restoreId);
     }
 }
 
