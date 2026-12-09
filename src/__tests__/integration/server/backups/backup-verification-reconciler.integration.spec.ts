@@ -40,12 +40,12 @@ describe("a Test restore compared with the one before it", () => {
         const nightly = await policy("Nightly");
         const other = await policy("Other");
         /** A Backup of `policyId` finished at `hour`, with a passed Test restore of `tables` tables when given. */
-        const backup = async (policyId: string, hour: number, tables?: number) => {
+        const backup = async (policyId: string, hour: number, tables?: number, kind = "DATABASE_LOGICAL") => {
             const run = await db.backupRun.create({
                 data: { organizationId: organization.id, computeId: compute.id, policyId, status: "COMPLETED" },
             });
             const artifact = await db.backupArtifact.create({
-                data: { runId: run.id, kind: "DATABASE_LOGICAL", completedAt: new Date(Date.UTC(2026, 9, 1, hour)) },
+                data: { runId: run.id, kind, completedAt: new Date(Date.UTC(2026, 9, 1, hour)) },
             });
             const verification = await db.backupVerification.create({
                 data:
@@ -64,11 +64,12 @@ describe("a Test restore compared with the one before it", () => {
         return { db, organization, compute, app, nightly, other, backup };
     }
 
-    /** Finishes the task of a Test restore whose runner reported `tables` tables. */
+    /** Finishes the task of a Test restore whose runner reported `tables` tables, and what else `reported` says. */
     async function finish(
         setup: Awaited<ReturnType<typeof schedule>>,
         current: { artifact: { id: string }; verification: { id: string } },
         tables: number,
+        reported: Record<string, unknown> = {},
     ) {
         const log = JSON.stringify({
             version: 1,
@@ -81,6 +82,7 @@ describe("a Test restore compared with the one before it", () => {
             restoredSizeBytes: 1_000,
             tableCount: tables,
             completedAt: "2026-10-02T00:00:00.000Z",
+            ...reported,
         });
         const server = await setup.db.computeNode.create({
             data: {
@@ -184,5 +186,22 @@ describe("a Test restore compared with the one before it", () => {
         // The next one compares with the Backup after the restore again.
         const next = await setup.backup(setup.nightly.id, 4);
         expect((await finish(setup, next, 10)).verification.errorCode).toBe("SHRANK_SINCE_PREVIOUS");
+    });
+
+    it("keeps where a Continuous PostgreSQL Test restore's WAL replay stopped", async () => {
+        const setup = await schedule();
+        const current = await setup.backup(setup.nightly.id, 4, undefined, "POSTGRES_PHYSICAL_FULL");
+
+        const { verification } = await finish(setup, current, 12, {
+            action: "PHYSICAL_RESTORE",
+            recoveredLsn: "0/3000148",
+            recoveredAt: "2026-10-01T23:59:30.000Z",
+        });
+
+        expect(verification).toMatchObject({
+            status: "COMPLETED",
+            recoveredLsn: "0/3000148",
+            recoveredAt: new Date("2026-10-01T23:59:30.000Z"),
+        });
     });
 });

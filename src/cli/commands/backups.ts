@@ -86,6 +86,9 @@ async function waitUntilFinished<T extends { status: string }>(
 
 const KIND_WORDS: Record<string, string> = { POSTGRES_PHYSICAL: ", continuous", VOLUME: ", Volume" };
 
+/** The latest time a passed Test restore replayed the schedule's WAL to. */
+const restorableUpTo = (at: Date | null) => (at ? `, restorable up to ${at.toISOString()}` : "");
+
 function backupLine(backup: BackupApiModel) {
     const shown = backup.sizeBytes === null ? "" : `, ${size(backup.sizeBytes)}`;
     const tested = backup.verified === null ? "" : backup.verified ? ", restore test passed" : ", restore test FAILED";
@@ -105,7 +108,7 @@ export const backupsList: Command = {
         const result = await client.call(v1Contracts.listBackups, { params: { appId: picked.appId } });
         const schedules = result.schedules.map(
             (item) =>
-                `  ${item.name}: ${item.schedule} UTC to ${item.storage}${KIND_WORDS[item.kind] ?? ""}${item.enabled ? "" : " (paused)"}`,
+                `  ${item.name}: ${item.schedule} UTC to ${item.storage}${KIND_WORDS[item.kind] ?? ""}${restorableUpTo(item.restorableUpTo)}${item.enabled ? "" : " (paused)"}`,
         );
         const backups = result.backups.map(backupLine);
         return {

@@ -120,10 +120,17 @@ failed Alert as a database's.
 A restore first takes the Backup "Saved before restore" of the target, then mounts the
 catalog extensions the Backup's Deployment had into the target, then restores; Undo restore
 restores the saved Backup the same way. Physical PostgreSQL verification runs the runner on any
-Server of the Compute: it reconstructs the chain and the WAL into its own scratch space, starts
+Server of the Compute: it reconstructs the chain into its own scratch space, starts
 a real PostgreSQL server from the runner's PostgreSQL tools, waits for readiness, and runs
 `SELECT 1`, then reports its tables and extensions; as for a logical Backup, the test fails with
-`EXTENSIONS_MISSING` when it lacks an extension the Backup recorded, which every base backup does. A physical restore is a Volume restore: the runner, as root, writes the chain and
+`EXTENSIONS_MISSING` when it lacks an extension the Backup recorded, which every base backup does.
+A Test restore of the schedule's newest Backup, whoever starts it, also replays the WAL of its
+generation to its end, and keeps where recovery stopped (`recoveredLsn`) and the time of the
+last transaction it replayed (`recoveredAt`); an older Backup is restored as it was taken. The
+Backups page and `fastploy backups list` say a continuous schedule is "Restorable up to" the
+latest such time of a passed Test restore of a Backup still kept. The control plane does not
+list the bucket's WAL, so WAL archived since that Test restore is restorable too but not shown
+until the next one. A physical restore is a Volume restore: the runner, as root, writes the chain and
 the WAL to replay up to the chosen time into a new image on the database's Server, owned by
 the database's user; the database stops, the Agent saves the current Volume as a restore point, swaps the new
 image in, and the database starts on it, recovering to the time. Undo restore swaps the saved

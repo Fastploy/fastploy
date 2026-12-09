@@ -43,7 +43,7 @@ export function BackupScheduleCard({
     actions: BackupActions;
     defaultOpen: boolean;
 }) {
-    const { formatDate } = useDateFormat();
+    const { formatDate, formatDateTime } = useDateFormat();
     const [open, setOpen] = useState(defaultOpen);
     const Icon = policy.kind === "VOLUME" ? HardDrive : Database;
     return (
@@ -76,6 +76,7 @@ export function BackupScheduleCard({
                         <span className="block truncate text-copy-13 text-muted-foreground">
                             {policy.projectName} / {policy.appName}
                             {policy.keptUntil && ` · restorable until ${formatDate(policy.keptUntil)}`}
+                            {policy.restorableUpTo && ` · Restorable up to ${formatDateTime(policy.restorableUpTo)}`}
                         </span>
                     </span>
                     <LatestResult policy={policy} />
