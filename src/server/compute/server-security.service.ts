@@ -38,6 +38,7 @@ const serverSelect = {
     securityCheckRequestedAt: true,
     securityApplyError: true,
     sshPasswordKept: true,
+    unbootableKernel: true,
     securityReport: { select: { facts: true, receivedAt: true, securityUpdatesSince: true } },
     exposureScan: {
         select: { openTcpPorts: true, intendedOpenTcpPorts: true, blockedTcpPorts: true, scannedAt: true },
@@ -232,6 +233,9 @@ async function securityContexts(computeIds: string[]) {
     };
 }
 
+/** Why a Server's restarts skip the kernel that did not boot on it, which keeps a restart from being asked for. */
+const UNBOOTABLE_REASON = "It did not boot on this Server.";
+
 const DEFAULT_POLICY = {
     lockdown: "STANDARD",
     automaticSecurityUpdates: true,
@@ -253,7 +257,9 @@ function serverView(row: SecurityServerRow, context: SecurityContext, now: Date)
         lockdown: context.lockdown,
         automaticSecurityUpdates: context.automaticSecurityUpdates,
         restartWindow: context.restartWindow,
-        failedKernels: context.failedKernels,
+        failedKernels: row.unbootableKernel
+            ? new Map([...context.failedKernels, [row.unbootableKernel, UNBOOTABLE_REASON]])
+            : context.failedKernels,
         privateNetworkUdpPort: context.privateNetworkUdpPort,
         applyError: row.securityApplyError,
         sshPasswordKept: row.sshPasswordKept,

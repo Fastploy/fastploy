@@ -90,6 +90,9 @@ export const rebootZodModel = z.strictObject({
     fallbackKernel: kernelZodModel.nullable(),
 });
 
+/** The kernel the Server booted, which the Agent after the boot reports; another than the one named did not boot. */
+export const rebootResultZodModel = z.strictObject({ kernel: kernelZodModel });
+
 /** Killed after `timeoutSeconds`. Sent only while no build runs; no build starts until its result. */
 export const registryGcZodModel = z.strictObject({
     timeoutSeconds: z.number().int().min(1).max(3600),
@@ -241,6 +244,7 @@ export const agentResultZodModel = z.strictObject({
             volumesCopyResultZodModel,
             taskRunResultZodModel,
             buildRunResultZodModel,
+            rebootResultZodModel,
         ])
         .nullable(),
 });

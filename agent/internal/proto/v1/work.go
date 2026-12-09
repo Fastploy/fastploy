@@ -172,6 +172,12 @@ type Reboot struct {
 	FallbackKernel *string `json:"fallbackKernel"`
 }
 
+// RebootResult is the kernel the Server booted, which the Agent after the boot reports: a kernel other than the one
+// the item named did not boot there.
+type RebootResult struct {
+	Kernel string `json:"kernel"`
+}
+
 // RegistryGC collects the layers no tagged image of the Compute's registry names any more, on the Server that runs it:
 // Distribution's garbage-collect with --delete-untagged, killed after TimeoutSeconds. The control plane
 // sends it only while no build runs, and starts none until it ends.

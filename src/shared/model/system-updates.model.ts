@@ -65,4 +65,6 @@ export type SystemUpdatesView = {
     nextWindow: string | null;
     runs: SystemUpdateRunView[];
     serverOptions: { id: string; name: string; roles: ServerRole[] }[];
+    /** One line per Server whose restarts skip a kernel that did not boot there. */
+    kernelNotes: string[];
 };

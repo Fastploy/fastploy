@@ -58,6 +58,7 @@ const view = (overrides: Partial<SystemUpdatesView> = {}): SystemUpdatesView => 
         { id: "app", name: "test-bed-2", roles: ["general"] },
         { id: "control", name: "test-bed-1", roles: ["general"] },
     ],
+    kernelNotes: [],
     runs: [
         {
             id: "run-2",
@@ -212,6 +213,17 @@ it("says what a restart waits for while Apps move to other Servers, and when the
     );
     expect(screen.getByText("Starting Apps")).toBeTruthy();
     expect(screen.getByText("Starting web on other Servers before it stops here.")).toBeTruthy();
+});
+
+it("says which kernel did not boot on a Server, and only when one did not", async () => {
+    const note =
+        "Kernel 7.0.0-45-generic didn't boot on test-bed-2; it keeps running kernel 7.0.0-44-generic. Restart it to try 7.0.0-45-generic again.";
+    await renderUpdates(view({ kernelNotes: [note] }));
+    expect(screen.getByText(note)).toBeTruthy();
+    cleanup();
+
+    await renderUpdates();
+    expect(screen.queryByText("Kernels that did not boot")).toBeNull();
 });
 
 it("shows UTC, the default time zone, as chosen", async () => {

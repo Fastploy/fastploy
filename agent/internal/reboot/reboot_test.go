@@ -230,6 +230,8 @@ func TestTheRestartWaitsAMinuteAtMostForTheControlPlaneToHearIt(t *testing.T) {
 }
 
 func TestTheAgentAfterTheBootSaysHowTheRestartEnded(t *testing.T) {
+	// The kernel it booted goes with every end after a boot, so the control plane knows one that did not boot.
+	booted := v1.RebootResult{Kernel: "7.0.0-45-generic"}
 	entry := func(kernel *string, boot string) work.Entry {
 		return work.Entry{Work: rebootItem(kernel, text("7.0.0-44-generic")), State: v1.ResultRestarting, Boot: boot}
 	}
@@ -238,19 +240,22 @@ func TestTheAgentAfterTheBootSaysHowTheRestartEnded(t *testing.T) {
 		state  string
 		output string
 		error  string
+		booted any
 	}{
 		"on the named kernel": {entry(text("7.0.0-45-generic"), "boot-1"), v1.ResultSucceeded,
-			"The Server restarted on kernel 7.0.0-45-generic.", ""},
+			"The Server restarted on kernel 7.0.0-45-generic.", "", booted},
 		"on its default kernel": {entry(nil, "boot-1"), v1.ResultSucceeded,
-			"The Server restarted on kernel 7.0.0-45-generic.", ""},
+			"The Server restarted on kernel 7.0.0-45-generic.", "", booted},
 		"on another kernel": {entry(text("7.0.0-46-generic"), "boot-1"), v1.ResultFailed, "",
-			"The Server restarted on kernel 7.0.0-45-generic, not on kernel 7.0.0-46-generic, which it was to boot."},
+			"The Server restarted on kernel 7.0.0-45-generic, not on kernel 7.0.0-46-generic, which it was to boot.",
+			booted},
 		"in the same boot": {entry(nil, "boot-2"), v1.ResultFailed, "",
-			"The Server did not restart: its Agent started again in the same boot."},
+			"The Server did not restart: its Agent started again in the same boot.", nil},
 	} {
 		r := &Rebooter{Host: (&server{boot: "boot-2", kernel: "7.0.0-45-generic"}).host()}
 		outcome := r.Restarted(test.entry)
-		if outcome.State != test.state || outcome.Output != test.output || outcome.Error != test.error {
+		if outcome.State != test.state || outcome.Output != test.output || outcome.Error != test.error ||
+			outcome.Data != test.booted {
 			t.Errorf("%s: %+v", name, outcome)
 		}
 	}

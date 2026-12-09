@@ -9,7 +9,7 @@ import {
     systemUpdateSettingsZodModel,
 } from "@/shared/model/system-updates.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
-import { bootTarget, needsRestart } from "@/shared/utils/kernel-choice.utils";
+import { bootTarget, needsRestart, skippedKernels, unbootableKernelNote } from "@/shared/utils/kernel-choice.utils";
 import { currentWindowStart, isFirstWindowOfMonth, nextWindowStart } from "@/shared/utils/restart-window.utils";
 import dataAccess from "../adapters/db.client";
 import { alertEmailRecipients } from "../alerts/alert.service";
@@ -67,6 +67,7 @@ const stepSelect = {
             lastSeenAt: true,
             agentVersion: true,
             capabilities: true,
+            unbootableKernel: true,
             securityReport: { select: { facts: true } },
             eventCursor: { select: { heartbeatAt: true, runtimeHealthy: true, workloadsRevision: true } },
         },
@@ -96,6 +97,14 @@ type WindowPolicy = Prisma.ComputeSecurityPolicyGetPayload<{ select: typeof wind
 type NoticePolicy = Prisma.ComputeSecurityPolicyGetPayload<{ select: typeof noticePolicySelect }>;
 type RunRef = { id: string; computeId: string };
 type NewStep = { nodeId: string; action: SystemUpdateAction };
+/** `unbooted` names the kernel a restart named that did not boot, and the one the Server came back on. */
+type OperationResult = {
+    id: string;
+    state: "SUCCEEDED" | "FAILED" | "RESTARTING";
+    output?: string;
+    error?: string;
+    unbooted?: { kernel: string; running: string };
+};
 
 class SystemUpdateService {
     async saveSettings(computeId: string, input: SystemUpdateSettingsModel) {
@@ -118,6 +127,13 @@ class SystemUpdateService {
             { trigger: "MANUAL", requestedByEmail },
             targets.map((node) => ({ nodeId: node.id, action })),
         );
+        // A Restart someone chose tries a kernel that did not boot there again.
+        if (action === "RESTART") {
+            await dataAccess.client.computeNode.updateMany({
+                where: { id: { in: targets.map(({ id }) => id) } },
+                data: { unbootableKernel: null },
+            });
+        }
         liveChanges.publish({ topic: "compute", id: computeId });
     }
 
@@ -204,7 +220,7 @@ class SystemUpdateService {
 
     private async startStep(run: RunRef, step: Step, now: Date, timedOut: boolean) {
         const report = readReport(step);
-        const failed = await failedKernels();
+        const failed = skippedKernels(await failedKernels(), step.node.unbootableKernel);
         if (!stepNeeded(step, report, failed)) return updateStep(step.id, { state: "SKIPPED", finishedAt: now });
         const { waiting, drain, cannot } = await this.startCheck(run.computeId, step, now);
         if (cannot) return this.failStep(run, step, cannot);
@@ -387,10 +403,11 @@ class SystemUpdateService {
         }
         const nodes = await dataAccess.client.computeNode.findMany({
             where: { computeId: policy.computeId, status: "ACTIVE" },
-            select: { name: true, securityReport: { select: { facts: true } } },
+            select: { name: true, unbootableKernel: true, securityReport: { select: { facts: true } } },
         });
         const [only] = nodes;
-        if (nodes.length !== 1 || !needsRestart(parseReport(only.securityReport?.facts), await failedKernels())) return;
+        const skipped = skippedKernels(await failedKernels(), only?.unbootableKernel);
+        if (nodes.length !== 1 || !needsRestart(parseReport(only.securityReport?.facts), skipped)) return;
         await sendNotice(policy, only.name, next);
         await dataAccess.client.computeSecurityPolicy.update({
             where: { computeId: policy.computeId },
@@ -448,10 +465,7 @@ class SystemUpdateService {
         await updateStep(step.id, { runtimeCheckedAt: new Date(), runtimeCheckError: error });
     }
 
-    async recordOperationFor(
-        nodeId: string,
-        result: { id: string; state: "SUCCEEDED" | "FAILED" | "RESTARTING"; output?: string; error?: string },
-    ): Promise<boolean> {
+    async recordOperationFor(nodeId: string, result: OperationResult): Promise<boolean> {
         const step = await dataAccess.client.systemUpdateStep.findFirst({
             where: { id: result.id, nodeId, state: { in: [...OPERATION_STATES, "RESTARTING"] } },
             select: { ...stepSelect, run: { select: { id: true, computeId: true } } },
@@ -475,7 +489,7 @@ class SystemUpdateService {
         }
         if (result.state === "FAILED") {
             await updateStep(step.id, { output });
-            await this.failStep(step.run, step, result.error || "The update failed.");
+            await this.failStep(step.run, step, await failureOf(step.nodeId, result));
         } else if (result.state === "RESTARTING" || isRestart(step.action)) {
             // A restart that succeeded before its RESTARTING was heard is back already, which the boot check confirms.
             await updateStep(step.id, { state: "RESTARTING", output, phaseStartedAt: new Date() });
@@ -495,7 +509,7 @@ class SystemUpdateService {
     }
 
     async getView(computeId: string, now = new Date()): Promise<SystemUpdatesView> {
-        const [policy, runs, nodes] = await Promise.all([
+        const [policy, runs, nodes, failed] = await Promise.all([
             securityPolicyService.getPolicy(computeId),
             dataAccess.client.systemUpdateRun.findMany({
                 where: { computeId },
@@ -525,7 +539,12 @@ class SystemUpdateService {
                     },
                 },
             }),
-            activeNodes(computeId),
+            dataAccess.client.computeNode.findMany({
+                where: { computeId, status: "ACTIVE" },
+                select: { id: true, name: true, unbootableKernel: true, securityReport: { select: { facts: true } } },
+                orderBy: { name: "asc" },
+            }),
+            failedKernels(),
         ]);
         const roles = new Map(
             (await computeServerService.getServerInfo(computeId)).map(({ name, roles }) => [name, roles]),
@@ -553,7 +572,8 @@ class SystemUpdateService {
                     finishedAt: finishedAt?.toISOString() ?? null,
                 })),
             })),
-            serverOptions: nodes.map((node) => ({ ...node, roles: roles.get(node.name) ?? [] })),
+            serverOptions: nodes.map(({ id, name }) => ({ id, name, roles: roles.get(name) ?? [] })),
+            kernelNotes: nodes.flatMap((node) => kernelNote(node, failed)),
         };
     }
 }
@@ -661,6 +681,25 @@ async function publishEntrances(computeId: string) {
     await entranceService
         .publish(computeId)
         .catch((error) => console.warn("[SystemUpdates] Entrances not published", error));
+}
+
+/** A kernel that did not boot is skipped on its Server from then on (`unbootableKernel`). */
+async function failureOf(nodeId: string, result: OperationResult) {
+    if (!result.unbooted) return result.error || "The update failed.";
+    const { kernel, running } = result.unbooted;
+    await dataAccess.client.computeNode.update({ where: { id: nodeId }, data: { unbootableKernel: kernel } });
+    return unbootableKernelNote(kernel, running);
+}
+
+/** Only while that kernel is still the one a restart would boot: a newer one takes its place. */
+function kernelNote(
+    node: { name: string; unbootableKernel: string | null; securityReport: { facts: unknown } | null },
+    failed: ReadonlySet<string>,
+) {
+    const report = parseReport(node.securityReport?.facts);
+    const kernel = node.unbootableKernel;
+    if (!kernel || !report || bootTarget(report.kernel, failed) !== kernel) return [];
+    return [`${unbootableKernelNote(kernel, report.kernel.running, node.name)} Restart it to try ${kernel} again.`];
 }
 
 /**
