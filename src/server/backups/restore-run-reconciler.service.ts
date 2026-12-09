@@ -3,14 +3,18 @@ import dataAccess from "../adapters/db.client";
 import taskService from "../runtime/task.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { restoreRunChanged } from "./backup-live.utils";
-import { BACKUP_UNREADABLE, RUNNER_TIMEOUT_SECONDS, runnerOutcome, unstartableRunnerReason } from "./backup-task.utils";
+import {
+    BACKUP_UNREADABLE,
+    RUNNER_DEADLINE_GRACE_MS,
+    RUNNER_TIMEOUT_SECONDS,
+    runnerOutcome,
+    unstartableRunnerReason,
+} from "./backup-task.utils";
 import { failRestoreRun, withRestoreLock } from "./restore-execution.utils";
 
 const RECOVERY_CONCURRENCY = 4;
 /** Its safety Backup or its task may have ended unseen. */
 const QUIET_MS = 5 * 60_000;
-/** After a restore's task should have ended by its timeout, how long its Server gets to say so. */
-const DEADLINE_GRACE_MS = 15 * 60_000;
 const RESTORE_FAILED =
     "The restore failed on your Compute, so the data may be incomplete. Undo the restore to bring back the saved copy.";
 const restoreFailure = (errorCode: string) =>
@@ -67,7 +71,7 @@ class RestoreRunReconcilerService {
             return;
         }
         if (!task.finishedAt) {
-            if (task.createdAt.getTime() < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - DEADLINE_GRACE_MS) {
+            if (task.createdAt.getTime() < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) {
                 await failRestoreRun(restore.id, "RUNNER_DEADLINE_EXCEEDED", RESTORE_INCOMPLETE);
                 await taskService.cancel(task.id);
             }

@@ -430,7 +430,7 @@ state it wants on the Server, found again by its kind and `source`, so an item i
 | --- | --- | --- | --- |
 | The Compute's lockdown and firewall | `security.desired`, one per revision; deadline 7 days | the Server has not applied the revision | the Server's applied revision, error and kept password sign-in, as `/security/applied` does today (a failed revision counts as applied) |
 | A security check someone asked for | `security.report`; deadline a day after the request | the last report is older than the request | nothing: the report arrives on its own |
-| The Server's system update step | `security.operation` (updates, the boot kernel), `reboot` (a restart); one per phase, deadline 6 hours | the step's phase waits for the Server | the step, as `/security/operation` does today |
+| The Server's system update step | `security.operation` (updates, the boot kernel), `reboot` (a restart); one per phase, deadline 6 hours | the step's phase waits for the Server, and for `reboot` also while the Server is away restarting, so the Agent that comes back reports the restart | the step ("Restarts") |
 | An SSH key removal | `security.keyRemoval`; deadline its 15 minutes | the removal waits | the removal and its Security activity |
 | A browser terminal | `terminal.open`; deadline its 2 minutes | the session waits for the Server | ending the session with the reason, when it fails |
 | The Server's cleanup task | `cleanup`, one per lease, at most one at a time | the task waits for a lease, once the Server's drain left nothing on it (a `DRAIN` task is the control plane's alone) | the task |
@@ -457,8 +457,9 @@ sent, with `This Server's Agent cannot do this: it lacks the "<capability>" capa
 then try again.`, and that reason goes to its source, where the dashboard shows it: the lockdown's error, the removal's,
 the terminal's end reason, the cleanup's (whose attempts it uses up, until Retry). An item still waiting to be sent is
 refused the same way when a later hello no longer names what it needs. Until a Server's first session, its capabilities
-are unknown and no item is made: its work waits at its sources. `reboot` (a system update's restart) is refused like
-this until an item builds its executor: no Agent names `reboot` yet. The Agent names `proxy` once install step 10 put
+are unknown and no item is made: its work waits at its sources. The Agent names `update` and `reboot` (a System update's
+restart) once install wrote the update's units, since systemd must start it again after the boot to report the
+restart ("Restarts"). The Agent names `proxy` once install step 10 put
 `fastploy-proxy.service` in place, and `workloads`, `net`, `storage.credentials`, `tasks` and `registry` once install
 step 8 put `fastploy-containerd.service` in place; it checks every 5 seconds whether its capabilities still match its
 session's hello, and when an install step added one, closes the session so the next hello names it. A hello that
@@ -506,6 +507,28 @@ left queued:
   which the Agent sends again. An item handed over may send `RUNNING` again with new data (`work.Runner.Progress`,
   a task's address), which is acknowledged on its own.
 - Entries the control plane acknowledged and no longer running are deleted after 7 days, checked every 5 minutes.
+
+**Restarts** (`agent/internal/reboot`). A `reboot` item restarts the Server for its System update, as the last
+thing the Agent does in that boot:
+
+1. With a kernel named, the Agent pins the fallback (the named kernel when there is none) as the kernel every boot
+   uses and boots the named one once with `grub-reboot` (`kernel.PrepareBoot`, [Kernels](server-security.md#kernels)).
+   A Server without GRUB boots its default kernel. A kernel that cannot be chosen fails the item, and the Server
+   does not restart.
+2. It journals the item `RESTARTING` with the boot ID it is in, sends it, and waits up to a minute for the control
+   plane to acknowledge it, so the step shows the restart while the Server is away; then it runs
+   `systemctl reboot`. A refused reboot fails the item, and so does a Server that has not stopped the Agent 10
+   minutes later.
+3. The Agent that starts after the boot ends the item before it runs anything (`work.Config.Restarted`): `SUCCEEDED`
+   with `The Server restarted on kernel <release>.` when the boot ID changed and the running kernel is the one named,
+   if one was; otherwise `FAILED` with what happened (`The Server did not restart: its Agent started again in the same
+   boot.`, or the kernel it came back on instead). The journal answers a second delivery of the item with that end,
+   so a restart never runs twice.
+
+The control plane keeps the item while its step waits for the Server to come back, takes `FAILED` from either Agent
+as the step's failure, and leaves the restart's phase only once the item `SUCCEEDED`, the Server reported a new boot
+and its session is open; a `SUCCEEDED` that arrives before its `RESTARTING` moves the step to that phase
+(`system-update.service.ts`).
 
 **Results.** A result's first change to an item is applied: the same state of the same attempt again, an older attempt,
 `RUNNING` once the attempt reported more, and anything after a final state (`SUCCEEDED`, `FAILED`, `ROLLED_BACK`) are
@@ -1472,10 +1495,12 @@ is free, one per storage report.
 
 The control plane keeps the report on the Server and reconciles it with its Volumes (`src/server/runtime/volume.service.ts`):
 each `AppVolume` names its image by `handle` and holds its Server, and a deleted Volume leaves a `VolumeDeletion` row
-until `volume.delete` succeeds (a moved Volume's old image waits a day first, `notBefore`). An image the report lists
+until `volume.delete` succeeds (a moved Volume's old image waits a day first, `notBefore`, unless the Server needs its
+room). An image the report lists
 that neither names, nor a restore, move, PostgreSQL upgrade or Test restore under way, gets `volume.quarantine` at once, and
 the Server's quarantined images raise "Volume at risk". The room a Server still has for Volumes is the filesystem's
-size less all of these images, so the control plane refuses what the Agent would.
+size less all of these images but those queued for deletion, so an image a restore replaced or a move left never stands in
+the way of an Undo restore or another Volume.
 
 **After a Server loss** (`src/server/runtime/volume-relocation.service.ts`). The control plane restores a
 lost Server's Volumes on another Server only in two ways: by itself, for a Continuous PostgreSQL database (`postgres:`

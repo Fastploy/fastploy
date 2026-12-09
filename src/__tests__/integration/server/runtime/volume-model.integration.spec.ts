@@ -226,7 +226,7 @@ describe("the volume model", () => {
         expect(await volumeService.roomOn(db(), only)).toBe(1 * GIB);
     });
 
-    it("keeps a deleted Volume's image and room until its Server deletes it, also when its App goes", async () => {
+    it("keeps a deleted Volume's image until its Server deletes it, also when its App goes, but not its room", async () => {
         const setup = await compute({ only: 4 * GIB });
         const app = await appWithVolume(setup, 100);
         const only = setup.ids.only as string;
@@ -239,7 +239,7 @@ describe("the volume model", () => {
         expect(await db().volumeDeletion.findMany()).toEqual([
             expect.objectContaining({ handle: volume.handle, serverId: only, sizeBytes: BigInt(300 * MIB) }),
         ]);
-        expect(await volumeService.roomOn(db(), only)).toBe(4 * GIB - 300 * MIB);
+        expect(await volumeService.roomOn(db(), only)).toBe(4 * GIB);
         const [deletion] = await volumeService.workFor(only);
         expect(deletion).toEqual({
             kind: "volume.delete",

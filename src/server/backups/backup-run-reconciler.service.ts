@@ -7,6 +7,7 @@ import { backupRunChanged } from "./backup-live.utils";
 import backupRetentionService from "./backup-retention.service";
 import backupStorageService from "./backup-storage.service";
 import {
+    RUNNER_DEADLINE_GRACE_MS,
     RUNNER_TIMEOUT_SECONDS,
     type RunnerOutcome,
     type RunnerResult,
@@ -26,8 +27,6 @@ type ReconciledRun = BackupRun & {
 
 /** Longer than starting a run's task takes, which a run without one waits before it counts as stopped. */
 const MISSING_RUNNER_GRACE_MS = 10 * 60_000;
-/** After a run's task should have ended by its timeout, how long its Server gets to say so. */
-const DEADLINE_GRACE_MS = 15 * 60_000;
 const STUCK_AFTER_MS = 15 * 60_000;
 const RUNNER_DEADLINE_MS = RUNNER_TIMEOUT_SECONDS * 1_000;
 const CONCURRENCY = 4;
@@ -80,7 +79,7 @@ class BackupRunReconcilerService {
             where: {
                 OR: [
                     { status: "PENDING", updatedAt: { lt: before(MISSING_RUNNER_GRACE_MS) } },
-                    { status: "RUNNING", startedAt: { lt: before(RUNNER_DEADLINE_MS + DEADLINE_GRACE_MS) } },
+                    { status: "RUNNING", startedAt: { lt: before(RUNNER_DEADLINE_MS + RUNNER_DEADLINE_GRACE_MS) } },
                 ],
             },
             select: { id: true, organizationId: true, computeId: true, policyId: true, status: true },
@@ -132,7 +131,7 @@ class BackupRunReconcilerService {
         if (!task) return this.reconcileWithoutTask(run);
         if (!task.finishedAt) {
             const overdue =
-                (run.startedAt ?? run.createdAt).getTime() < Date.now() - RUNNER_DEADLINE_MS - DEADLINE_GRACE_MS;
+                (run.startedAt ?? run.createdAt).getTime() < Date.now() - RUNNER_DEADLINE_MS - RUNNER_DEADLINE_GRACE_MS;
             if (overdue && (await this.fail(run, "RUNNER_DEADLINE_EXCEEDED", CLOSE_MESSAGES.RUNNER_DEADLINE_EXCEEDED)))
                 await taskService.cancel(task.id);
             return;

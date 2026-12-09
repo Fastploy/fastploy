@@ -265,10 +265,12 @@ A run is a list of steps, one Server at a time, App Servers first and Control Se
 2. **Runs** on the Server: the Agent receives it as a `security.operation` work item (a restart as `reboot`)
    and runs a fixed script as a transient systemd unit (`fastploy-system-update-*`), with
    `DEBIAN_FRONTEND=noninteractive`, `NEEDRESTART_SUSPEND=1` and apt's lock timeout, and reports the result and
-   the last 8 KB of output as the item's result. For a restart, the Agent reports first and restarts only once
-   Fastploy has recorded it.
-3. **Checks the restarted Server** once it reports a new boot ID and is connected, before it takes Apps
-   again: a heartbeat after the check began must say Fastploy's containerd answers (within 2 minutes), then
+   the last 8 KB of output as the item's result. For a restart, the Agent reports `RESTARTING` first and waits up
+   to a minute for Fastploy to record it, restarts the Server, and once it starts again reports whether the
+   Server came back on the kernel it was to boot ([Agent protocol](agent-protocol.md), "Restarts"). A restart
+   that failed, or came back on another kernel, fails the step with the Agent's reason.
+3. **Checks the restarted Server** once it reports a new boot ID, its Agent reported the restart, and it is
+   connected, before it takes Apps again: a heartbeat after the check began must say Fastploy's containerd answers (within 2 minutes), then
    the Agent runs the runtime check (`runtime.check`, [Agent protocol](agent-protocol.md#updates-and-the-server-bundle)):
    a container drops to an unprivileged user as `gosu` does in every database image when it starts. Servers
    whose Agent predates the check are checked by the heartbeat alone (see [Kernels](#kernels)).

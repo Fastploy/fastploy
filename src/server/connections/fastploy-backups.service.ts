@@ -40,9 +40,6 @@ const ACTIONS: Record<BackupStorageUse, R2Action[]> = {
     ],
 };
 
-/** Outlives the job's 24-hour deadline, retries included, since its spec cannot change. */
-export const JOB_STORAGE_TTL_SECONDS = 25 * 3600;
-
 const ALLOWANCE_BYTES_PER_SERVER = 10 * 1024 ** 3;
 
 const policyPrefix = (organizationId: string, policyId: string) =>
