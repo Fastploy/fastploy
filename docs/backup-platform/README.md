@@ -8,7 +8,7 @@ This directory is the implementation contract for Fastploy backups.
   directly to the Organization's Storage Connection. Fastploy Backups, Fastploy's own R2
   bucket, holds logical database backups and is where Production databases are backed up by
   default ([ADR 0019](../adr/0019-fastploy-backups.md)), and Volume backups: every new Volume
-  is backed up daily there by default (ADR 0034 decision 8): saved in the dashboard, the schedule
+  but a database's, which its database backups cover, is backed up daily there by default (ADR 0034 decision 8): saved in the dashboard, the schedule
   comes with it; created any other way (the REST API, a Compose Stack, `fastploy.yaml`), it comes
   once the Volume's Server made its image (`volume-work.service.ts`). Continuous PostgreSQL backups need
   the Organization's own Storage Connection.
@@ -85,7 +85,8 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
   verification, Continuous PostgreSQL's base backups, physical restore and its
   verification too. Volume Backups and Volume restores run on Agent
   tasks too: the Backup reads a snapshot on the Volume's Server; a restore writes a
-  new image, saves the Volume, and swaps it in, so Undo restore brings the saved copy back.
+  new image, stops the Volume's Apps, saves the Volume, swaps the new image in and starts them, so Undo
+  restore brings back every write.
 - The worker owns retention: it deletes expired Backups, and the WAL no kept Backup needs,
   itself, so no Server holds a credential that deletes a Backup.
 - One WAL stream per Continuous PostgreSQL policy, a Replica of role `BACKUP` on the

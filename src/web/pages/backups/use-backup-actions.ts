@@ -93,7 +93,7 @@ export function useBackupActions() {
     const restoreVolume = async (policy: BackupPolicyRow, artifactId: string, volumeId: string) => {
         const confirmed = await openConfirmDialog({
             title: "Restore this Volume?",
-            description: `This replaces the Volume's data in ${policy.appName} and restarts the App. Fastploy saves the Volume as it is now first, so Undo restore brings it back; anything the App writes after that is not kept.`,
+            description: `This replaces the Volume's data in ${policy.appName}. The App stops, Fastploy saves the Volume as it is now, and the App starts on the Backup's data. Undo restore brings back everything the App wrote until it stopped.`,
             okButton: "Restore Volume",
             destructive: true,
         });

@@ -92,9 +92,10 @@ materialized archive; parallel restore is not implemented. A logical Backup rest
 any database of the same engine and the same or a newer version, on any Compute of the
 Organization.
 
-Volume restore writes the Backup's files into a new image on the Volume's Server, saves the
-current Volume as a snapshot, and swaps the new image in one step while the App is stopped;
-Undo restore swaps the saved snapshot back. The image the restore replaced is deleted from the
+Volume restore writes the Backup's files into a new image on the Volume's Server, stops the
+Volume's Apps, saves the current Volume as a snapshot, swaps the new image in one step, and
+starts the Apps again, on each tick until the Volume's Server accepted their deploys; Undo
+restore swaps the saved snapshot back, with every write the Apps made before they stopped. The image the restore replaced is deleted from the
 Server, never quarantined.
 
 Database verification (the restore test) restores the full artifact into a disposable
@@ -121,9 +122,10 @@ catalog extensions the Backup's Deployment had into the target, then restores; U
 restores the saved Backup the same way. Physical PostgreSQL verification runs the runner on any
 Server of the Compute: it reconstructs the chain and the WAL into its own scratch space, starts
 a real PostgreSQL server from the runner's PostgreSQL tools, waits for readiness, and runs
-`SELECT 1`. A physical restore is a Volume restore: the runner, as root, writes the chain and
+`SELECT 1`, then reports its tables and extensions; as for a logical Backup, the test fails with
+`EXTENSIONS_MISSING` when it lacks an extension the Backup recorded, which every base backup does. A physical restore is a Volume restore: the runner, as root, writes the chain and
 the WAL to replay up to the chosen time into a new image on the database's Server, owned by
-the database's user; the Agent saves the current Volume as a restore point, swaps the new
+the database's user; the database stops, the Agent saves the current Volume as a restore point, swaps the new
 image in, and the database starts on it, recovering to the time. Undo restore swaps the saved
 copy back. A failure before the swap leaves the database as it was.
 
