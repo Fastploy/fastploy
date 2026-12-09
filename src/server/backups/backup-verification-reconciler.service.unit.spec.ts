@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
     findTask: vi.fn(),
     cancelTask: vi.fn(),
     enforceRetention: vi.fn(),
+    findPolicy: vi.fn(),
+    findRestore: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -15,6 +17,8 @@ vi.mock("../adapters/db.client", () => ({
         client: {
             $transaction: mocks.transaction,
             backupArtifact: { update: mocks.artifactUpdate },
+            backupPolicy: { findUnique: mocks.findPolicy },
+            restoreRun: { findFirst: mocks.findRestore },
             backupVerification: {
                 findFirst: mocks.findPrevious,
                 findUnique: mocks.findVerificationUnique,
@@ -42,6 +46,8 @@ describe("BackupVerificationReconcilerService", () => {
         mocks.transaction.mockResolvedValue([]);
         mocks.verificationUpdateMany.mockResolvedValue({ count: 1 });
         mocks.enforceRetention.mockResolvedValue(undefined);
+        mocks.findPolicy.mockResolvedValue({ appId: "app-1", volumeId: null });
+        mocks.findRestore.mockResolvedValue(null);
     });
 
     const result = {

@@ -232,19 +232,41 @@ class BackupVerificationReconcilerService {
 
     /**
      * Comparing with one that failed only for shrinking means an intended drop fails one Test restore, which alerts,
-     * and the next compares with the smaller size and passes.
+     * and the next compares with the smaller size and passes. A restore replaces the data on purpose, so only Backups
+     * taken since the latest one count.
      */
     private async previousVerified(verification: CompletingVerification) {
         const completedAt = verification.artifact.completedAt;
         if (!completedAt) return null;
+        const policyId = verification.artifact.run.policyId;
+        const restoredAt = await this.lastRestoreBefore(policyId, completedAt);
         return dataAccess.client.backupVerification.findFirst({
             where: {
                 OR: [{ status: "COMPLETED", restoreVerified: true }, { errorCode: "SHRANK_SINCE_PREVIOUS" }],
-                artifact: { completedAt: { lt: completedAt }, run: { policyId: verification.artifact.run.policyId } },
+                artifact: { completedAt: { lt: completedAt, gt: restoredAt }, run: { policyId } },
             },
             orderBy: [{ artifact: { completedAt: "desc" } }, { finishedAt: "desc" }],
             select: { tableCount: true, restoredSizeBytes: true },
         });
+    }
+
+    /** When the latest restore into the schedule's database or Volume finished before `before`, if one did. */
+    private async lastRestoreBefore(policyId: string, before: Date): Promise<Date | undefined> {
+        const policy = await dataAccess.client.backupPolicy.findUnique({
+            where: { id: policyId },
+            select: { appId: true, volumeId: true },
+        });
+        const targets = [
+            ...(policy?.appId ? [{ targetAppId: policy.appId }] : []),
+            ...(policy?.volumeId ? [{ targetVolumeId: policy.volumeId }] : []),
+        ];
+        if (targets.length === 0) return undefined;
+        const restore = await dataAccess.client.restoreRun.findFirst({
+            where: { status: "COMPLETED", finishedAt: { lt: before }, OR: targets },
+            orderBy: { finishedAt: "desc" },
+            select: { finishedAt: true },
+        });
+        return restore?.finishedAt ?? undefined;
     }
 
     /** Fewer tables, or under half the data of the one before. */

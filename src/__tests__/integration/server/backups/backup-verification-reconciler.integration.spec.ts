@@ -61,7 +61,7 @@ describe("a Test restore compared with the one before it", () => {
             });
             return { artifact, verification };
         };
-        return { db, organization, compute, nightly, other, backup };
+        return { db, organization, compute, app, nightly, other, backup };
     }
 
     /** Finishes the task of a Test restore whose runner reported `tables` tables. */
@@ -161,5 +161,28 @@ describe("a Test restore compared with the one before it", () => {
 
         expect(verification).toMatchObject({ status: "COMPLETED", restoreVerified: true, errorCode: null });
         expect(artifact.lastVerifiedAt).not.toBeNull();
+    });
+    it("compares a Backup taken after a restore into the database only with Backups since that restore", async () => {
+        const setup = await schedule();
+        await setup.backup(setup.nightly.id, 1, 30);
+        // The Backup a restore takes first ("Saved before restore") is of the same schedule.
+        await setup.backup(setup.nightly.id, 2, 30);
+        await setup.db.restoreRun.create({
+            data: {
+                organizationId: setup.organization.id,
+                computeId: setup.compute.id,
+                targetAppId: setup.app.id,
+                status: "COMPLETED",
+                finishedAt: new Date(Date.UTC(2026, 9, 1, 2, 30)),
+            },
+        });
+        const restored = await setup.backup(setup.nightly.id, 3);
+
+        const first = await finish(setup, restored, 12);
+        expect(first.verification).toMatchObject({ status: "COMPLETED", restoreVerified: true, errorCode: null });
+
+        // The next one compares with the Backup after the restore again.
+        const next = await setup.backup(setup.nightly.id, 4);
+        expect((await finish(setup, next, 10)).verification.errorCode).toBe("SHRANK_SINCE_PREVIOUS");
     });
 });
