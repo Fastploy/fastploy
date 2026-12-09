@@ -126,7 +126,7 @@ verify_engine() {
             ;;
         MONGODB)
             docker exec "$MONGO" mongosh --quiet -u "$username" -p "$password" --authenticationDatabase "$auth_source" \
-                --eval "db.getSiblingDB('${database}').items.deleteMany({}); db.getSiblingDB('${database}').items.insertOne({_id: 2, value: 'mutated'});" >/dev/null
+                --eval "db.getSiblingDB('${database}').items.deleteMany({}); db.getSiblingDB('${database}').items.insertOne({_id: 2, value: 'mutated'}); db.getSiblingDB('${database}').after_backup.insertOne({_id: 1});" >/dev/null
             ;;
         CLICKHOUSE)
             clickhouse "TRUNCATE TABLE app.items"
@@ -152,6 +152,8 @@ verify_engine() {
             ;;
         MONGODB)
             [[ "$(docker exec "$MONGO" mongosh --quiet -u "$username" -p "$password" --authenticationDatabase "$auth_source" --eval "db.getSiblingDB('${database}').items.findOne({_id: 1}).value")" == "original-✓" ]]
+            # The restore replaces the database: a collection made after the Backup is gone.
+            [[ "$(docker exec "$MONGO" mongosh --quiet -u "$username" -p "$password" --authenticationDatabase "$auth_source" --eval "db.getSiblingDB('${database}').getCollectionNames().join(',')")" == "items" ]]
             ;;
         CLICKHOUSE)
             # The table, the materialized view's own rows and the other database come back, counted once.

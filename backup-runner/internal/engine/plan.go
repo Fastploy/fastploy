@@ -26,7 +26,8 @@ type Plan struct {
 	// verification reports the restored database's, so the control plane can tell one that lost an extension.
 	ExtensionsCommand pipeline.Command
 	// EmptyCommand empties the database before a restore writes the Backup into it (PostgreSQL, MySQL and MariaDB), so
-	// the restore replaces the database: their dumps drop and make only the objects the Backup has.
+	// the restore replaces the database: their dumps drop and make only the objects the Backup has. The runner empties
+	// a MongoDB database itself (application.dropMongoDBDatabase), and ClickHouse's restore replaces the database.
 	EmptyCommand pipeline.Command
 	Codec        pipeline.Codec
 	Cleanup      func() error
@@ -340,7 +341,7 @@ func mongoDBPlan(credentialDir, toolRoot string, action run.Action, database run
 			return Plan{}, err
 		}
 		command.Binary = filepath.Join(binDir, "mongorestore")
-		command.Args = append(append(common, "--drop", "--stopOnError"), args...)
+		command.Args = append(append(common, "--stopOnError"), args...)
 	}
 	return Plan{Command: command, Codec: pipeline.CodecNone}, nil
 }
