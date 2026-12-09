@@ -67,6 +67,9 @@ func (s *supervisor) update(replica v1.Replica) {
 	if running && replica.Spec.Certificate != nil && s.renewing.CompareAndSwap(false, true) {
 		go s.renewCertificate(replica.Spec)
 	}
+	if replica.WALStream != nil {
+		s.markDraining(replica)
+	}
 }
 
 // mountImages mounts the images of the spec the running container does not have yet; each sync tries again after a
@@ -263,7 +266,7 @@ func (s *supervisor) start(ctx context.Context) (int, error) {
 		create.Init, create.Mounts = s.r.Init, mounts
 	}
 	if replica.WALStream != nil {
-		mounts, err := s.r.WAL.Mounts(s.r.Secrets, id, *replica.WALStream, spec.User)
+		mounts, err := s.r.WAL.Mounts(s.r.Secrets, id, *replica.WALStream, spec.User, replica.State == v1.ReplicaDrain)
 		if err != nil {
 			return 0, fmt.Errorf("the WAL stream: %w", err)
 		}
@@ -287,6 +290,9 @@ func (s *supervisor) start(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("the container was not made: %w", err)
 	}
 	if err := s.r.Logs.NewRun(id); err != nil {
+		return 0, fmt.Errorf("the container's log: %w", err)
+	}
+	if err := s.r.Logs.Own(id, replica.Environment); err != nil {
 		return 0, fmt.Errorf("the container's log: %w", err)
 	}
 	started, err := s.r.Runtime.Start(ctx, id)

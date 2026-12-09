@@ -295,6 +295,89 @@ describe("Replica logs from the Agent", () => {
             "2026-12-08T10:00:03Z",
         ]);
     });
+
+    it("follows a Replica a deploy replaced to its last line, once, then leaves it", async () => {
+        const { first, second, project, environment, app, key, session } = await setup();
+        const stack = await db().stack.create({
+            data: {
+                organizationId: project.organizationId,
+                projectId: project.id,
+                environmentId: environment.id,
+                name: "shop",
+                configurationMode: "FILE",
+                sourceType: "GITHUB",
+            },
+        });
+        await db().stackMember.create({ data: { stackId: stack.id, serviceName: "web", appId: app.id } });
+        const old = new ContainerLog();
+        old.current = [entry("2026-12-08T10:00:00Z", "ready")];
+        const next = new ContainerLog();
+        first.streams.logs = (replica, query) =>
+            replica === "rweb000000001" ? old.read(query) : replica === "rweb000000004" ? next.read(query) : 404;
+        second.streams.logs = () => [];
+        const between = [
+            // The deploy starts the next Replica and stops the old one, which says so on its way down.
+            async () => {
+                await db().replica.create({
+                    data: {
+                        id: "rweb000000004",
+                        appId: app.id,
+                        environmentId: environment.id,
+                        serverId: first.id,
+                        phase: "RUNNING",
+                    },
+                });
+                await db().replica.update({ where: { id: "rweb000000001" }, data: { desiredState: "STOP" } });
+                next.current.push(entry("2026-12-08T10:00:02Z", "booting"));
+                old.current.push(entry("2026-12-08T10:00:02.500Z", "SIGTERM received, draining"));
+            },
+            // The rollout finishes and deletes it; its last line comes after.
+            async () => {
+                await db().replica.delete({ where: { id: "rweb000000001" } });
+                old.current.push(entry("2026-12-08T10:00:05Z", "bye"));
+            },
+            async () => {},
+            // Ten minutes later the list lets it go.
+            async () => {
+                await db().removedReplica.updateMany({ data: { removedAt: new Date(Date.now() - 11 * 60_000) } });
+            },
+        ];
+        const { root } = tempRepository({ projectId: project.id, environmentId: environment.id, stackId: stack.id });
+        const context = testContext({
+            cwd: root,
+            origin: ORIGIN,
+            fetch: fastploy,
+            keychain: memoryKeychain({ [ORIGIN]: key }),
+            sleep: async () => {
+                const step = between.shift();
+                if (!step) throw new CliError("stop");
+                await step();
+            },
+        });
+
+        await expect(run(logs, context, "web", "--follow")).rejects.toThrow("stop");
+
+        expect(context.printed).toEqual([
+            "rweb000000001 | 2026-12-08T10:00:00Z ready",
+            "rweb000000001 | 2026-12-08T10:00:02.500Z SIGTERM received, draining",
+            "rweb000000004 | 2026-12-08T10:00:02Z booting",
+            "rweb000000001 | 2026-12-08T10:00:05Z bye",
+        ]);
+        // Read on each poll until the list let it go, from the second of its last printed line.
+        expect(
+            first.streamRequests
+                .filter(({ replica }) => replica === "rweb000000001")
+                .map(({ query }) => query.get("since")),
+        ).toEqual([null, "2026-12-08T10:00:00Z", "2026-12-08T10:00:02Z", "2026-12-08T10:00:05Z"]);
+
+        // While it is listed, the dashboard streams it too.
+        await db().removedReplica.updateMany({ data: { removedAt: new Date() } });
+        const streamed = await runRoute(replicaLogsRoute, session, {
+            request: new Request(`${ORIGIN}/api/replica-logs`, { method: "POST" }),
+            body: { replicaId: "rweb000000001", linesCount: 1 },
+        });
+        expect(await eventText(streamed)).toBe("2026-12-08T10:00:05Z bye\n");
+    });
 });
 
 /** The text a Server-Sent Events response carried, its `data:` events joined. */

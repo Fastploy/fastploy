@@ -170,9 +170,10 @@ func TestSnapshotsAndClones(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("TIMING snapshot of a mounted 4 GiB volume: %d ms", time.Since(start).Milliseconds())
-	if output, err := run(ctx, "systemctl", "list-units", "--all", "--no-legend", "fastploy-thaw-*"); err != nil ||
+	if output, err := run(ctx, "systemctl", "list-units", "--all", "--no-legend", "fastploy-thaw-*",
+		"fastploy-frozen-*"); err != nil ||
 		strings.TrimSpace(string(output)) != "" {
-		t.Errorf("thaw timers left after the snapshot: %q, %v", output, err)
+		t.Errorf("thaw units left after the snapshot: %q, %v", output, err)
 	}
 	if err := store.DeleteVolume(ctx, "vol-source"); !errors.Is(err, ErrInUse) {
 		t.Fatalf("deleted a mounted volume: %v", err)

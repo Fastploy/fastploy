@@ -134,6 +134,36 @@ describe("a pooler's PgBouncer", () => {
         await crashing.stop();
     });
 
+    it.each([
+        ["after a query", true],
+        ["before its first query", false],
+    ])("keeps a session held through the session port %s until its client ends it", async (_when, queried) => {
+        const stopping = await startPooler();
+        const session = connect(stopping.getMappedPort(POOLER_PORTS.session), database.password, stopping);
+        await session.connect();
+        if (queried) await session.query("SELECT 1");
+        await stopping.exec(["/bin/bash", "-c", `kill -${spec.stopSignal?.replace("SIG", "")} 1`]);
+        // Its shutdown has begun once it takes no new session.
+        await vi.waitFor(
+            async () => {
+                const probe = connect(stopping.getMappedPort(POOLER_PORTS.session), database.password, stopping);
+                probe.on("error", () => undefined);
+                const refused = await probe.connect().then(
+                    () => false,
+                    () => true,
+                );
+                await probe.end().catch(() => undefined);
+                expect(refused).toBe(true);
+            },
+            { timeout: 10_000, interval: 200 },
+        );
+        const { rows } = await session.query("SELECT 2 AS two");
+        expect(rows).toEqual([{ two: 2 }]);
+        await session.end();
+        expect(await exitCode(stopping)).toBe(0);
+        await stopping.stop();
+    });
+
     it("stops cleanly on its stop signal", async () => {
         const stopping = await startPooler();
         await stopping.exec(["/bin/bash", "-c", `kill -${spec.stopSignal?.replace("SIG", "")} 1`]);
