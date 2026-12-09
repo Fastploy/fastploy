@@ -1,0 +1,15 @@
+{
+    "workId": "0a1b2c3d-0031-4000-8000-000000000031",
+    "attempt": 1,
+    "state": "FAILED",
+    "output": "Running migrations...\nerror: relation \"users\" already exists\n",
+    "error": "The command exited with code 1.",
+    "data": {
+        "address": "10.42.0.17",
+        "exitCode": 1,
+        "oomKilled": false,
+        "timedOut": false,
+        "cancelled": false,
+        "fenced": false
+    }
+}

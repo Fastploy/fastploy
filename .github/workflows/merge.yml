@@ -1,0 +1,115 @@
+name: Merge
+# Merges the owner's pull request once its CI run passed (docs/release-workflow.md). A workflow_run always runs this
+# file as it is on main, never a pull request's copy, on a fresh GitHub-hosted VM with the release App's key and no
+# checkout: no pull request's code runs beside the key. It merges as the App,
+# whose merge starts the Release workflow (a merge with GITHUB_TOKEN would start nothing), only the head that run
+# checked, and only when that head contains main as it is now, or main gained only release commits since; else it
+# updates the branch, and that push runs CI again. A draft, the label "merge: hold", another author or a Dependabot
+# update that is a major or not grouped leaves the merge to a person. A push straight to main deploys untested code: never push to main.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: merge
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # Read now, not from the event: a hold added, a title edited, a push or a merge to main since counts.
+      - name: Decide the merge
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ vars.AUTO_MERGE_AUTHOR }}
+          # True when main gained only release commits since the head's own main: the release App's
+          # `chore(release): vX.Y.Z`, which change the changelog, the version line of package.json and
+          # agent/version.json, none of which a test reads. Every release moves main, so without this each merge
+          # would send every open pull request through CI again.
+          RELEASE_ONLY: >-
+            .status == "ahead" and .ahead_by == (.commits | length)
+            and (.commits | all(.author.login == "fastploy-release[bot]" and (.commit.message | startswith("chore(release): v"))))
+            and (.files | all(.filename == "CHANGELOG.md" or .filename == "agent/version.json"
+            or (.filename == "package.json" and ([.patch | splits("\n") | select(test("^[-+]"))]
+            | all(test("^[-+] *\"version\": \"[0-9][^\"]*\",$"))))))
+        run: |
+          set -euo pipefail
+          none() { echo "::notice title=$1::$2"; echo 'action=none' >>"$GITHUB_OUTPUT"; exit 0; }
+          [ -n "$PR" ] || none 'No pull request' 'The run names no pull request of this repository.'
+          # A run that only answered a label runs no ready job and proves nothing.
+          ready=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" --jq '[.jobs[] | select(.name == "ready")][0].conclusion // ""')
+          [ "$ready" = success ] || none 'Nothing to merge' "The run's ready job did not pass ($ready)."
+          read -r state draft author head < <(gh pr view "$PR" --json state,isDraft,author,headRefOid \
+            --jq '[.state, (.isDraft | tostring), .author.login, .headRefOid] | join(" ")')
+          [ "$state" = OPEN ] || none 'Not open' "#$PR is $state."
+          [ "$draft" = false ] || none 'Draft' "#$PR is a draft."
+          # gh names an App author app/<slug>.
+          if [ "$author" = app/dependabot ]; then
+            # Dependabot's commit message carries its metadata: only a grouped update with no major merges itself.
+            message=$(gh api "repos/$GH_REPO/commits/$SHA" --jq .commit.message)
+            if ! grep -q '^ *dependency-group: ' <<<"$message"; then
+              none 'Merge left to a person' 'Only grouped updates merge themselves.'
+            fi
+            if grep -q 'update-type: version-update:semver-major' <<<"$message"; then
+              none 'Merge left to a person' 'A major update waits for a person.'
+            fi
+          elif [ "$author" != "$OWNER" ]; then
+            none 'Merge left to a person' "#$PR is by $author."
+          fi
+          [ "$head" = "$SHA" ] || none 'Head moved' "#$PR moved on since this run; its own run decides."
+          if grep -qx 'merge: hold' <<<"$(gh pr view "$PR" --json labels --jq '.labels[].name')"; then
+            none 'Merge held' 'The pull request has the label merge: hold.'
+          fi
+          main=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          base=$(gh api "repos/$GH_REPO/compare/$main...$SHA" --jq .merge_base_commit.sha)
+          action=update
+          if [ "$base" = "$main" ]; then
+            action=merge
+          # A compare that fails prints nothing, so the branch is updated.
+          elif [ "$(gh api "repos/$GH_REPO/compare/$base...$main" --jq "$RELEASE_ONLY")" = true ]; then
+            echo '::notice title=Merged past releases::main gained only release commits since the head.'
+            action=merge
+          fi
+          echo "action=$action" >>"$GITHUB_OUTPUT"
+          # The files API pages up to 3000 files; `gh pr diff` stops at 300.
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[].filename')
+          if grep -q '^\.github/' <<<"$files"; then echo 'workflows=write' >>"$GITHUB_OUTPUT"; fi
+          echo "title=$(gh pr view "$PR" --json title --jq .title)" >>"$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        if: steps.decide.outputs.action != 'none'
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          # Empty, so not requested, unless the pull request changes .github/.
+          permission-workflows: ${{ steps.decide.outputs.workflows }}
+      # main moved on since the head: bring it in, as the App, so CI runs on the result.
+      - name: Update the branch with main
+        if: steps.decide.outputs.action == 'update'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          echo '::notice title=Branch updated::main moved on; CI runs again on the updated branch.'
+          gh pr update-branch "$PR"
+      - name: Merge the green pull request
+        if: steps.decide.outputs.action == 'merge'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TITLE: ${{ steps.decide.outputs.title }}
+        run: gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE (#$PR)" --body ''

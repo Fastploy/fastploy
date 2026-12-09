@@ -1,0 +1,204 @@
+{
+    "scenario": "missing-image",
+    "frames": [
+        {
+            "read": "rolloutEnd",
+            "deployment": "48d6688c-6231-44b1-91fb-57b65cad979e",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:55:12.946Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:55:12.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 10,
+                    "image": "nginx:0.0.0-fastploy-missing",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": null
+                },
+                "replicas": [
+                    {
+                        "id": "b397c647-f88f-4f2d-8497-4fd22caeaf34-86996b5fd4-gjdcg",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "PULLING",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": null,
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:55:12.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:55:07.946Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "48d6688c-6231-44b1-91fb-57b65cad979e",
+            "verdict": {
+                "failed": true,
+                "detail": "The image nginx:0.0.0-fastploy-missing does not exist. Check its name and tag.",
+                "image": true,
+                "stopped": false
+            },
+            "facts": {
+                "now": "2026-12-02T05:55:16.277Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:55:12.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 10,
+                    "image": "nginx:0.0.0-fastploy-missing",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": null
+                },
+                "replicas": [
+                    {
+                        "id": "b397c647-f88f-4f2d-8497-4fd22caeaf34-86996b5fd4-gjdcg",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "BACKOFF",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": null,
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": "the image nginx:0.0.0-fastploy-missing could not be pulled: failed to pull and unpack image \"docker.io/library/nginx:0.0.0-fastploy-missing\": failed to resolve reference \"docker.io/library/nginx:0.0.0-fastploy-missing\": docker.io/library/nginx:0.0.0-fastploy-missing: not found; Fastploy tries again in 10s.",
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:55:12.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:55:11.277Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "756dd0b4-7ec1-47e8-a628-d498ec09ffa8",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:55:26.401Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:55:17.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 10,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": null
+                },
+                "replicas": [
+                    {
+                        "id": "b397c647-f88f-4f2d-8497-4fd22caeaf34-759dcb6988-fbvlm",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "RUNNING",
+                        "ready": true,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:55:17.000Z",
+                        "readySince": "2026-12-02T05:55:17.000Z",
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:55:17.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:55:21.401Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        },
+        {
+            "read": "rolloutEnd",
+            "deployment": "756dd0b4-7ec1-47e8-a628-d498ec09ffa8",
+            "verdict": {
+                "failed": false
+            },
+            "facts": {
+                "now": "2026-12-02T05:55:32.550Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:55:17.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 300,
+                    "minReadySeconds": 10,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": null,
+                    "readiness": null
+                },
+                "replicas": [
+                    {
+                        "id": "b397c647-f88f-4f2d-8497-4fd22caeaf34-759dcb6988-fbvlm",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "RUNNING",
+                        "ready": true,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:55:17.000Z",
+                        "readySince": "2026-12-02T05:55:17.000Z",
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": null,
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:55:17.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:55:27.550Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        }
+    ]
+}

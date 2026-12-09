@@ -1,0 +1,138 @@
+{
+    "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+    "vcs": {
+        "enabled": true,
+        "clientKind": "git",
+        "useIgnoreFile": true
+    },
+    "files": {
+        "includes": ["**", "!!**/node_modules", "!!dist", "!!coverage", "!!public/**/*.svg", "!**/*.md"]
+    },
+    "formatter": {
+        "enabled": true,
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 120
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "preset": "recommended"
+        },
+        "domains": {
+            "playwright": "none"
+        }
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "double",
+            "semicolons": "always"
+        }
+    },
+    "yaml": {
+        "formatter": {
+            "enabled": false
+        }
+    },
+    "css": {
+        "parser": {
+            "tailwindDirectives": true
+        }
+    },
+    "overrides": [
+        {
+            "includes": ["src/web/**", "!**/api/**", "!**/*.spec.*", "!**/*.test.*"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedGlobals": {
+                            "level": "error",
+                            "options": {
+                                "deniedGlobals": {
+                                    "TextDecoderStream": "Use TextStream (src/web/lib/utils/text-stream.ts) for browser fetch decoding so cancellation owns the original reader.",
+                                    "AbortController": "Use TextStream so browser streaming cancellation has one lifecycle owner."
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["src/web/lib/utils/text-stream.ts"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedGlobals": {
+                            "level": "error",
+                            "options": {
+                                "deniedGlobals": {
+                                    "TextDecoderStream": "Use TextStream (src/web/lib/utils/text-stream.ts) for browser fetch decoding so cancellation owns the original reader."
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["src/shared/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedImports": {
+                            "level": "error",
+                            "options": {
+                                "patterns": [
+                                    {
+                                        "group": ["node:*"],
+                                        "message": "src/shared runs in the browser and the CLI too; Node built-ins belong in src/server."
+                                    },
+                                    {
+                                        "group": [
+                                            "@/server/**",
+                                            "@/api/**",
+                                            "@/frontend/**",
+                                            "@/app/**",
+                                            "@/components/**",
+                                            "@/cli/**"
+                                        ],
+                                        "message": "src/shared imports only src/shared (ADR 0029); move the code that needs this to src/server or src/api."
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["src/worker/**"],
+            "linter": {
+                "rules": {
+                    "style": {
+                        "noRestrictedImports": {
+                            "level": "error",
+                            "options": {
+                                "patterns": [
+                                    {
+                                        "group": ["socket.io", "socket.io/**", "@/api/socket-io"],
+                                        "message": "Only the API serves Socket.IO (ADR 0028); the worker publishes live changes with liveChanges.publish, through PostgreSQL."
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "includes": ["e2e/**", "playwright.config.ts"],
+            "linter": {
+                "domains": {
+                    "playwright": "recommended"
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,57 @@
+#!/bin/sh
+# The control plane's continuous WAL archive: PostgreSQL's archive_command and restore_command.
+#   fastploy-wal push PATH NAME   archive_command: compress the finished WAL file at PATH and store it as NAME.zst
+#   fastploy-wal fetch NAME PATH  restore_command: fetch NAME into PATH; exit 1 when the archive has no such file
+# The archive is the rclone remote "wal" of /run/fastploy-wal/rclone.conf, a crypt remote over the backup bucket that
+# deploy/backup.sh writes with FP_CHECKPOINT_KEY, so every file is encrypted before it leaves the host. Files live
+# under the cluster's system identifier: a cluster made afresh (initdb, a logical restore) never writes over another
+# one's WAL, and a point-in-time restore, which keeps the identifier, continues on a new timeline beside the old one.
+# Both run with the data directory as the working directory, as PostgreSQL runs them.
+set -eu
+
+config=/run/fastploy-wal/rclone.conf
+# Exit codes above 125 abort a recovery rather than end it, so an archive that cannot be read is never taken for
+# the archive's end (a recovery that ended there early would lose every commit after it).
+abort=126
+
+[ -r "$config" ] || {
+  echo "fastploy-wal: $config is missing: deploy/backup.sh wal-config writes it." >&2
+  exit "$abort"
+}
+cluster="$(pg_controldata . | sed -n 's/^Database system identifier: *//p')"
+[ -n "$cluster" ] || {
+  echo 'fastploy-wal: pg_controldata named no system identifier.' >&2
+  exit "$abort"
+}
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+rclone() { command rclone --config "$config" --retries 3 --low-level-retries 3 --contimeout 10s --timeout 60s "$@"; }
+
+case "${1:-}" in
+  push)
+    path="$2" name="$3"
+    zstd --quiet -6 -o "$work/$name.zst" "$path"
+    # A file already stored is one an earlier attempt stored before PostgreSQL noted it: the same file again.
+    rclone copyto --ignore-existing "$work/$name.zst" "wal:$cluster/$name.zst"
+    ;;
+  fetch)
+    name="$2" path="$3"
+    status=0
+    rclone copyto "wal:$cluster/$name.zst" "$work/$name.zst" 2>"$work/error" || status=$?
+    # 3 and 4: rclone found no such directory or file; object storage, which has no directories, may also answer a
+    # missing file as an empty directory, copying nothing. Either ends the archive, or this timeline's part of it.
+    [ "$status" -ne 0 ] || [ -f "$work/$name.zst" ] || exit 1
+    case "$status" in
+      0) zstd --quiet --decompress --force -o "$path" "$work/$name.zst" || exit "$abort" ;;
+      3 | 4) exit 1 ;;
+      *)
+        cat "$work/error" >&2
+        exit "$abort"
+        ;;
+    esac
+    ;;
+  *)
+    echo 'Usage: fastploy-wal push PATH NAME | fetch NAME PATH' >&2
+    exit "$abort"
+    ;;
+esac

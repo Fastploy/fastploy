@@ -1,0 +1,122 @@
+[
+    {
+        "slug": "index",
+        "title": "Introduction",
+        "group": "Get started",
+        "description": "What Fastploy does, and the fastest way to deploy with it."
+    },
+    {
+        "slug": "quickstart",
+        "title": "Quickstart",
+        "group": "Get started",
+        "description": "From a GitHub repository to a running App with its address, in five commands."
+    },
+    {
+        "slug": "agents",
+        "title": "AI agents",
+        "group": "Get started",
+        "description": "Let a coding agent install the CLI, deploy, and prove the result, without seeing a secret."
+    },
+    {
+        "slug": "concepts",
+        "title": "Concepts",
+        "group": "Get started",
+        "description": "Organizations, Projects, Environments, Compute, Apps and Deployments."
+    },
+    {
+        "slug": "dashboard",
+        "title": "Add services in the dashboard",
+        "group": "Guides",
+        "description": "One search for repositories, images, databases and templates, and how the Apps connect."
+    },
+    {
+        "slug": "fastploy-yaml",
+        "title": "fastploy.yaml",
+        "group": "Guides",
+        "description": "Declare every service, database, domain, cron job and backup of an application in one file."
+    },
+    {
+        "slug": "secrets",
+        "title": "Variables and secrets",
+        "group": "Guides",
+        "description": "References between services, shared variables, and secrets nobody pastes into a chat."
+    },
+    {
+        "slug": "registries",
+        "title": "Private images",
+        "group": "Guides",
+        "description": "Pull private images from GHCR, Docker Hub, GitLab and other registries, checked and pinned at every deploy."
+    },
+    {
+        "slug": "domains",
+        "title": "Custom domains",
+        "group": "Guides",
+        "description": "Point your own domain at your Apps: the records to add, the root, Cloudflare, each status, and who can reach an App domain."
+    },
+    {
+        "slug": "cli",
+        "title": "The CLI",
+        "group": "Guides",
+        "description": "Install, log in, deploy, follow, and update the fastploy command."
+    },
+    {
+        "slug": "builds",
+        "title": "Builds and Build Servers",
+        "group": "Guides",
+        "description": "How Fastploy builds your code on your Compute, Build Servers that run only builds, and when to build in CI instead."
+    },
+    {
+        "slug": "ci",
+        "title": "CI and GitHub Actions",
+        "group": "Guides",
+        "description": "Deploy or verify from a pipeline with a scoped key."
+    },
+    {
+        "slug": "deploy-images-from-ci",
+        "title": "Deploy images from CI",
+        "group": "Guides",
+        "description": "Deploy the image GitHub Actions built and pushed, without a build or a commit per release."
+    },
+    {
+        "slug": "deploy-hooks",
+        "title": "Deploy hooks",
+        "group": "Guides",
+        "description": "A secret URL that deploys an App on a POST from any CI or tool, without a key or the CLI."
+    },
+    {
+        "slug": "troubleshooting",
+        "title": "When a deployment fails",
+        "group": "Guides",
+        "description": "How fast a failed deployment ends, where its reason shows, and the fix for each reason."
+    },
+    {
+        "slug": "monitoring",
+        "title": "Monitoring",
+        "group": "Guides",
+        "description": "Usage charts, usage Alerts, and an App's CPU, memory, requests and response times from the CLI or the API, for you or your agent."
+    },
+    {
+        "slug": "notifications",
+        "title": "Notifications and GitHub",
+        "group": "Guides",
+        "description": "Each deployment on its GitHub commit and pull request, and results and Alerts in Slack, Discord or any HTTPS endpoint."
+    },
+    {
+        "slug": "fastploy-yaml-reference",
+        "title": "fastploy.yaml keys",
+        "group": "Reference",
+        "description": "Every key of the file, generated from the model Fastploy validates with."
+    },
+    {
+        "slug": "cli-reference",
+        "title": "CLI commands",
+        "group": "Reference",
+        "description": "Every command and option, generated from the CLI itself."
+    },
+    {
+        "slug": "api",
+        "title": "REST API",
+        "group": "Reference",
+        "description": "Keys, scopes and routes for everything the CLI does."
+    }
+]

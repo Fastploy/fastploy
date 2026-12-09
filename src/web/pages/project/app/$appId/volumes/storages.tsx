@@ -1,0 +1,383 @@
+import type { AppVolume } from "@prisma/client";
+import {
+    IconDatabase as Disk,
+    IconDownload as Download,
+    IconPencil as EditIcon,
+    IconHistory as HistoryIcon,
+    IconArrowsExchange as MoveIcon,
+    IconPlus as Plus,
+    IconShare3 as Share2,
+    IconTrash as TrashIcon,
+    IconLinkOff as Unlink,
+} from "@tabler/icons-react";
+import React from "react";
+import { appContracts } from "@/shared/contracts/app";
+import type { AppExtendedModel } from "@/shared/model/app-extended.model";
+import { required } from "@/shared/utils/required.utils";
+import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { CollectionCard } from "@/web/components/custom/collection-card";
+import { formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
+import { Button } from "@/web/components/ui/button";
+import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { Progress } from "@/web/components/ui/progress";
+import { StatusBadge } from "@/web/components/ui/status-badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
+import { mutationResult } from "@/web/lib/api/use-api-form";
+import { useConfirmDialog } from "@/web/lib/states/zustand.states";
+import { Actions } from "@/web/lib/utils/actions.utils";
+import { Toast } from "@/web/lib/utils/toast.utils";
+import { usageTone } from "@/web/lib/utils/usage-tone.utils";
+import { useFileGuardedSave } from "../managed-by-file";
+import { MoveVolumeDialog } from "./move-volume-dialog";
+import { RestorePointsDialog } from "./restore-points-dialog";
+import { ReturnedCopies } from "./returned-copies";
+import SharedStorageEditDialog from "./shared-storage-edit-overlay";
+import DialogEditDialog from "./storage-edit-overlay";
+
+type AppVolumeWithCapacity = AppVolume & {
+    usedBytes?: number;
+    capacityBytes?: number;
+    usedPercentage?: number;
+};
+
+export default function StorageList({ app, readonly }: { app: AppExtendedModel; readonly: boolean }) {
+    const guarded = useFileGuardedSave(app.id);
+    const [isLoading, setIsLoading] = React.useState(false);
+    const usage = useVolumeUsage(app.id);
+    // The rows follow the App's Volumes at once; usage joins them when the Compute reports it.
+    const volumesWithStorage = app.appVolumes.map((volume) =>
+        withUsage(volume as AppVolume, usage.get(volume.sharedVolumeId || volume.id)),
+    );
+
+    const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
+    const openInputDialog = useConfirmDialog((state) => state.openInputDialog);
+    const remove = useApiMutation(appContracts.deleteVolume, { problems: "caller" });
+    const download = useApiMutation(appContracts.downloadVolumeData, { problems: "caller" });
+
+    const confirmRemoval = (volume: AppVolume) => {
+        if (volume.sharedVolumeId)
+            return openDialog({
+                title: `Detach ${volume.containerMountPath}?`,
+                description: "It detaches on the next deploy. Its data stays with the original Volume.",
+                okButton: "Detach Volume",
+            });
+        // A Volume holds data, so deleting one asks for its path.
+        return openInputDialog({
+            title: `Delete ${volume.containerMountPath}?`,
+            description: "Its data is deleted on the next deploy. This can't be undone.",
+            okButton: "Delete Volume",
+            destructive: true,
+            fieldName: `Enter ${volume.containerMountPath} to confirm`,
+            placeholder: volume.containerMountPath,
+            confirmationValue: volume.containerMountPath,
+        }).then((typed) => typed === volume.containerMountPath);
+    };
+
+    const asyncDeleteVolume = async (volume: AppVolume) => {
+        try {
+            if (!(await confirmRemoval(volume))) return;
+            setIsLoading(true);
+            await guarded(["appVolumes"], () =>
+                Toast.fromAction(() =>
+                    mutationResult(
+                        () => remove.mutateAsync({ params: { volumeId: volume.id } }),
+                        ({ detached }) => (detached ? "Volume detached" : "Volume deleted"),
+                    ),
+                ),
+            );
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const asyncDownloadPvcData = async (volumeId: string) => {
+        try {
+            setIsLoading(true);
+            const result = await Toast.fromMutation(
+                () => download.mutateAsync({ params: { volumeId } }),
+                "Download ready",
+                "Preparing download…",
+            );
+            if (result) window.open(`/api/volume-data-download?ticket=${encodeURIComponent(result.ticket)}`);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    return (
+        <div className="space-y-4">
+            <CollectionCard
+                title="Volumes"
+                description={null}
+                empty="No Volumes. Files are lost on restart."
+                count={app.appVolumes.length}
+                action={
+                    !readonly && (
+                        <div className="flex items-center gap-1">
+                            <SharedStorageEditDialog app={app}>
+                                <Button variant="ghost" size="sm">
+                                    Attach Volume
+                                </Button>
+                            </SharedStorageEditDialog>
+                            <DialogEditDialog app={app}>
+                                <Button variant="outline" size="sm">
+                                    <Plus /> Add Volume
+                                </Button>
+                            </DialogEditDialog>
+                        </div>
+                    )
+                }
+            >
+                <ListRowGroup role="list">
+                    {volumesWithStorage.map((volume) => (
+                        <VolumeRow key={volume.containerMountPath} volume={volume}>
+                            <VolumeActions
+                                app={app}
+                                volume={volume}
+                                readonly={readonly}
+                                isLoading={isLoading}
+                                onDownload={Actions.handler(() => asyncDownloadPvcData(volume.id))}
+                                onDelete={Actions.handler(() => asyncDeleteVolume(volume))}
+                            />
+                        </VolumeRow>
+                    ))}
+                </ListRowGroup>
+            </CollectionCard>
+            <ReturnedCopies appId={app.id} />
+        </div>
+    );
+}
+
+/** Bytes used per Volume, by the Volume it mounts; a new Volume has none until its App deploys. */
+function useVolumeUsage(appId: string) {
+    const { data } = useApiQuery(appContracts.getAppVolumeUsage, { params: { appId } });
+    return new Map((data ?? []).map(({ volumeId, usedBytes }) => [volumeId, usedBytes]));
+}
+
+function withUsage(volume: AppVolume, usedBytes: number | undefined): AppVolumeWithCapacity {
+    if (usedBytes === undefined) return volume;
+    const capacityBytes = SizeConverter.fromMegabytesToBytes(volume.size);
+    return { ...volume, usedBytes, capacityBytes, usedPercentage: Math.round((usedBytes / capacityBytes) * 100) };
+}
+
+/** One Volume: its path and sharing on top, size, type and who mounts it underneath, usage and actions on the right. */
+function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; children: React.ReactNode }) {
+    return (
+        <ListRow role="listitem" density="comfortable" className="gap-4">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-surface-hover text-muted-foreground">
+                <Disk className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-mono text-label-14">{volume.containerMountPath}</span>
+                    <VolumeSharing volume={volume} />
+                    {!volume.sharedAccess && (
+                        <Tooltip delayDuration={200}>
+                            <TooltipTrigger asChild>
+                                <StatusBadge tone="warning" size="sm">
+                                    Brief downtime on deploy
+                                </StatusBadge>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                                <p>One replica mounts it, so the App stops before its new version starts.</p>
+                            </TooltipContent>
+                        </Tooltip>
+                    )}
+                    <VolumeState volume={volume} />
+                </div>
+                <p className="truncate text-copy-13 text-muted-foreground">
+                    {formatMegabytes(volume.size)} · {mountedByLabel(volume)}
+                </p>
+            </div>
+            <VolumeUsage volume={volume} />
+            {children}
+        </ListRow>
+    );
+}
+
+function VolumeUsage({ volume }: { volume: AppVolumeWithCapacity }) {
+    if (volume.usedPercentage === undefined) return null;
+    return (
+        <div className="hidden w-36 shrink-0 space-y-2 md:block">
+            <Progress value={volume.usedPercentage} tone={usageTone(volume.usedPercentage)} />
+            <p className="whitespace-nowrap text-label-12 tabular-nums text-muted-foreground">
+                {`${SizeConverter.convertBytesToReadableSize(required(volume.usedBytes))} used (${volume.usedPercentage}%)`}
+            </p>
+        </div>
+    );
+}
+
+/** A Volume whose image is being made or grown on its Server, or could not be: an attached one shows none. */
+function VolumeState({ volume }: { volume: AppVolumeWithCapacity }) {
+    if (volume.sharedVolumeId) return null;
+    if (volume.movingSince)
+        return (
+            <Tooltip delayDuration={200}>
+                <TooltipTrigger asChild>
+                    <StatusBadge tone="info" size="sm" busy>
+                        Moving
+                    </StatusBadge>
+                </TooltipTrigger>
+                <TooltipContent>
+                    <p className="max-w-[350px]">
+                        Its files are being copied to another Server. Its Apps start there once the copy matched.
+                    </p>
+                </TooltipContent>
+            </Tooltip>
+        );
+    if (volume.state === "CREATING" || volume.state === "RESIZING")
+        return (
+            <StatusBadge tone="info" size="sm" busy>
+                {volume.state === "CREATING" ? "Creating" : "Growing"}
+            </StatusBadge>
+        );
+    const problem = volume.state === "FAILED" ? "Not created" : volume.stateError ? "Not grown" : undefined;
+    if (!problem) return null;
+    return (
+        <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+                <StatusBadge tone="destructive" size="sm">
+                    {problem}
+                </StatusBadge>
+            </TooltipTrigger>
+            <TooltipContent>
+                <p className="max-w-[350px]">{volume.stateError} Deploy the App to try again.</p>
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+function VolumeSharing({ volume }: { volume: AppVolumeWithCapacity }) {
+    if (!volume.shareWithOtherApps && !volume.sharedVolumeId) return null;
+    const shared = !!volume.sharedVolumeId;
+    return (
+        <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+                <StatusBadge tone={shared ? "info" : "neutral"} size="sm" icon={<Share2 />}>
+                    {shared ? "Attached" : "Shareable"}
+                </StatusBadge>
+            </TooltipTrigger>
+            <TooltipContent>
+                <p>{shared ? "Attached from another App" : "Other Apps in this Environment can attach it"}</p>
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+/** Download a Volume's files, open its restore points, move it to another Server, edit it, and delete or detach it. */
+function VolumeActions({
+    app,
+    volume,
+    readonly,
+    isLoading,
+    onDownload,
+    onDelete,
+}: {
+    app: AppExtendedModel;
+    volume: AppVolumeWithCapacity;
+    /** People who can only read the App download. */
+    readonly: boolean;
+    isLoading: boolean;
+    onDownload: () => void;
+    onDelete: () => void;
+}) {
+    return (
+        <div className="flex shrink-0 items-center">
+            {!volume.sharedVolumeId && (
+                <Tooltip delayDuration={200}>
+                    <TooltipTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Download ${volume.containerMountPath}`}
+                            onClick={onDownload}
+                            disabled={isLoading}
+                        >
+                            <Download />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Download</p>
+                    </TooltipContent>
+                </Tooltip>
+            )}
+            {!volume.sharedVolumeId && (
+                <RestorePointsDialog volume={volume} readonly={readonly}>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Restore points of ${volume.containerMountPath}`}
+                        disabled={isLoading}
+                    >
+                        <HistoryIcon />
+                    </Button>
+                </RestorePointsDialog>
+            )}
+            {!readonly && !volume.sharedVolumeId && (
+                <MoveVolumeDialog volume={volume}>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Move ${volume.containerMountPath}`}
+                        disabled={isLoading || !!volume.movingSince}
+                    >
+                        <MoveIcon />
+                    </Button>
+                </MoveVolumeDialog>
+            )}
+            {!readonly && (
+                <>
+                    {volume.sharedVolumeId ? (
+                        <Tooltip delayDuration={200}>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`Edit ${volume.containerMountPath}`}
+                                    disabled={true}
+                                >
+                                    <EditIcon />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                                <p>Attached Volumes keep the original's settings</p>
+                            </TooltipContent>
+                        </Tooltip>
+                    ) : (
+                        <DialogEditDialog app={app} volume={volume}>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Edit ${volume.containerMountPath}`}
+                                disabled={isLoading}
+                            >
+                                <EditIcon />
+                            </Button>
+                        </DialogEditDialog>
+                    )}
+                    <Tooltip delayDuration={200}>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`${volume.sharedVolumeId ? "Detach" : "Delete"} ${volume.containerMountPath}`}
+                                onClick={onDelete}
+                                disabled={isLoading}
+                            >
+                                {volume.sharedVolumeId ? <Unlink /> : <TrashIcon />}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            <p>{volume.sharedVolumeId ? "Detach" : "Delete"}</p>
+                        </TooltipContent>
+                    </Tooltip>
+                </>
+            )}
+        </div>
+    );
+}
+
+function mountedByLabel(volume: Pick<AppVolume, "sharedAccess">) {
+    return volume.sharedAccess ? "All replicas" : "One replica";
+}

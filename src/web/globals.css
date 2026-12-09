@@ -1,0 +1,873 @@
+/* React Flow puts its stylesheet in the `xyflow` layer. Ordered here, before Tailwind declares its own layers, it
+   sits above the preflight and below the components layer, so the canvas rules there and every utility win. */
+@layer theme, base, xyflow, components, utilities;
+
+/* Scan only src/ for classes. Auto-detection walks the whole repo (node_modules, .fastploy VM disks)
+   on every rebuild, which made each hot reload take ~850 ms instead of ~25 ms. */
+@import "tailwindcss" source("../");
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ============================================================================
+   Layer 1 — Primitives.
+   Raw measured values: surfaces, text, lines, sizes, and durations. The
+   brand, status, chart, and sidebar colours are set directly in Layer 2, so
+   reskinning the product means editing both blocks.
+   ========================================================================= */
+:root {
+    color-scheme: dark;
+
+    /* Reviewcanvas dark palette, converted from OKLCH to preserve HSL consumers. */
+    --surface-canvas: 217.038616 13.506619% 4.962363%;
+    --surface-raised: 217.038423 10.801674% 7.814577%;
+    --surface-floating: 217.039755 10.753382% 9.355042%;
+    --surface-input: 217.038789 9.932485% 10.252067%;
+    --surface-hover: 217.037988 9.231360% 11.159369%;
+    --surface-active: 217.038844 9.215745% 13.046868%;
+
+    --scrim: 0 0% 0%;
+
+    /* Text. */
+    --text-primary: 214.017053 12.999276% 94.914934%;
+    --text-secondary: 215.787016 4.967359% 60.201276%;
+    --text-tertiary: 215.787016 4.967359% 60.201276%;
+    --text-disabled: 0 0% 33.3%;
+
+    /* Strokes carry surface separation on the dark canvas. */
+    --stroke-subtle: 217.037353 8.085418% 15.214988%;
+    --stroke-strong: 217.037947 8.121222% 17.377514%;
+    --focus: var(--brand);
+
+    /* Control heights. */
+    /* One 32px row for buttons and fields alike; `sm` is the 28px toolbar size. */
+    --control-height: 2rem;
+    --control-height-compact: 1.75rem;
+    --button-height: 2rem;
+    --button-height-sm: 1.75rem;
+    --button-height-lg: 2.25rem;
+
+    /* Corner radii. Consumed by the --radius-* theme keys below. */
+    --shape-control: 0.375rem;
+    --shape-field: var(--shape-control);
+
+    /* Motion. Consumed by the duration-* utilities below. */
+    --motion-fast: 150ms;
+    --motion-base: 200ms;
+    --motion-slow: 300ms;
+    --motion-slower: 500ms;
+
+    /* The space between a page's content and the frame's edge, wider as the screen widens. */
+    --page-gutter: 1rem;
+
+    /* Stacking layers, lowest first. Consumed by the z-* utilities below; nothing uses a number. */
+    --z-base: 0;
+    --z-raised: 10;
+    --z-sticky: 20;
+    --z-overlay: 40;
+    --z-dialog: 50;
+    --z-popover: 60;
+    --z-toast: 70;
+    --z-tooltip: 80;
+}
+
+@media (min-width: 48rem) {
+    :root {
+        --page-gutter: 1.5rem;
+    }
+}
+
+@media (min-width: 64rem) {
+    :root {
+        --page-gutter: 2rem;
+    }
+}
+
+/* Reduced motion: every named duration becomes instant. 1ms rather than 0, so code waiting for a
+   transition's end still hears it. */
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --motion-fast: 1ms;
+        --motion-base: 1ms;
+        --motion-slow: 1ms;
+        --motion-slower: 1ms;
+    }
+}
+
+/* Touch screens get 40px buttons and 44px fields; 16px field text keeps iOS from zooming. */
+@media (pointer: coarse) {
+    :root {
+        --control-height: 2.75rem;
+        --button-height: 2.5rem;
+    }
+
+    input,
+    textarea,
+    select {
+        font-size: 1rem;
+    }
+}
+
+/* ============================================================================
+   Layer 2 — Semantic tokens.
+   Named by role, never by value. Components reference these, not Layer 1.
+   ========================================================================= */
+:root {
+    --background: var(--surface-canvas);
+    --foreground: var(--text-primary);
+    --card: var(--surface-raised);
+    --card-foreground: var(--text-primary);
+    --popover: var(--surface-floating);
+    --popover-foreground: var(--text-primary);
+    --primary: var(--text-primary);
+    --primary-foreground: var(--surface-canvas);
+    /* Reviewcanvas #f45120, expressed as HSL for existing consumers. */
+    --brand: 13.86792453 90.59829060% 54.11764706%;
+    --brand-strong: 13.86792453 78.76080567% 42.44286013%;
+    /* The Deploy button's fill: the brand hue deep enough for white text at 4.6:1. */
+    --brand-fill: 13.86792453 78.76080567% 46%;
+    --brand-foreground: 0 0% 100%;
+    --secondary: var(--surface-active);
+    --secondary-foreground: 214.013331 9.786268% 91.066438%;
+    --muted: var(--surface-hover);
+    --muted-foreground: var(--text-secondary);
+    --accent: var(--surface-active);
+    --accent-foreground: 214.013616 13.873475% 93.664635%;
+    --destructive: 0 72.2% 50.6%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 158 64% 52%;
+    --warning: 45 93% 58%;
+    --danger: 5 89% 69%;
+    --info: 213 94% 68%;
+    --border: var(--stroke-subtle);
+    --input: var(--stroke-subtle);
+    --input-surface: var(--surface-input);
+    --console: var(--surface-canvas);
+    --brand-mark-surface: 0 0% 96.5%;
+    --ring: var(--focus);
+
+    /* Categorical chart ramp. Use in order; do not hand-pick chart colours. */
+    --chart-1: var(--brand);
+    --chart-2: 213 94% 68%;
+    --chart-3: 158 64% 52%;
+    --chart-4: 45 93% 58%;
+    --chart-5: 220 6% 63%;
+
+    --sidebar-background: 218.49203 17.443688% 3.382951%;
+    --sidebar-foreground: 215.797206 4.883338% 74.671837%;
+    --sidebar-primary: var(--brand);
+    --sidebar-primary-foreground: var(--brand-foreground);
+    --sidebar-accent: 217.039755 10.753382% 9.355042%;
+    --sidebar-accent-foreground: var(--text-primary);
+    --sidebar-border: 217.037988 9.231360% 11.159369%;
+    --sidebar-active: 217.039689 9.816067% 12.119389%;
+    --border-subtle: 217.038844 9.215745% 13.046868%;
+    --sidebar-ring: var(--focus);
+
+    /* The one scrollbar thumb; see "Scrollbars" below. */
+    --scrollbar-thumb: var(--text-disabled);
+}
+
+/* ============================================================================
+   Layer 3 — Tailwind theme.
+   Projects the semantic tokens onto utility classes. Adding a token here is
+   what makes it reachable as `bg-*`, `text-*`, `rounded-*`, `shadow-*`.
+   ========================================================================= */
+@theme inline {
+    --color-surface-canvas: hsl(var(--surface-canvas));
+    --color-surface-raised: hsl(var(--surface-raised));
+    --color-surface-floating: hsl(var(--surface-floating));
+    --color-surface-input: hsl(var(--surface-input));
+    --color-surface-hover: hsl(var(--surface-hover));
+    --color-surface-active: hsl(var(--surface-active));
+    --color-scrim: hsl(var(--scrim));
+
+    --color-tertiary: hsl(var(--text-tertiary));
+    --color-scrollbar-thumb: hsl(var(--scrollbar-thumb));
+    --color-disabled: hsl(var(--text-disabled));
+
+    --color-border: hsl(var(--border));
+    --color-input: hsl(var(--input));
+    --color-ring: hsl(var(--ring));
+    --color-background: hsl(var(--background));
+    --color-foreground: hsl(var(--foreground));
+    --color-brand-mark: hsl(var(--brand-mark-surface));
+    --color-input-surface: hsl(var(--input-surface));
+    --color-console: hsl(var(--console));
+
+    --color-brand: hsl(var(--brand));
+    --color-brand-strong: hsl(var(--brand-strong));
+    --color-brand-fill: hsl(var(--brand-fill));
+    --color-brand-foreground: hsl(var(--brand-foreground));
+
+    --color-success: hsl(var(--success));
+    --color-warning: hsl(var(--warning));
+    --color-danger: hsl(var(--danger));
+    --color-info: hsl(var(--info));
+
+    --color-primary: hsl(var(--primary));
+    --color-primary-foreground: hsl(var(--primary-foreground));
+    --color-secondary: hsl(var(--secondary));
+    --color-secondary-foreground: hsl(var(--secondary-foreground));
+    --color-destructive: hsl(var(--destructive));
+    --color-destructive-foreground: hsl(var(--destructive-foreground));
+    --color-muted: hsl(var(--muted));
+    --color-muted-foreground: hsl(var(--muted-foreground));
+    --color-accent: hsl(var(--accent));
+    --color-accent-foreground: hsl(var(--accent-foreground));
+    --color-popover: hsl(var(--popover));
+    --color-popover-foreground: hsl(var(--popover-foreground));
+    --color-card: hsl(var(--card));
+    --color-card-foreground: hsl(var(--card-foreground));
+
+    --color-sidebar: hsl(var(--sidebar-background));
+    --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+    --color-sidebar-primary: hsl(var(--sidebar-primary));
+    --color-sidebar-primary-foreground: hsl(var(--sidebar-primary-foreground));
+    --color-sidebar-accent: hsl(var(--sidebar-accent));
+    --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
+    --color-sidebar-border: hsl(var(--sidebar-border));
+    --color-sidebar-active: hsl(var(--sidebar-active));
+    --color-border-subtle: hsl(var(--border-subtle));
+    --color-stroke-strong: hsl(var(--stroke-strong));
+    --color-sidebar-ring: hsl(var(--sidebar-ring));
+}
+
+@theme {
+    --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* ------------------------------------------------------------------
+       Type scale. Named by role and size, so `text-heading-16` is a 16px
+       heading. Each step carries its own line-height, letter-spacing, and
+       weight, so one utility fully specifies the text.
+
+         heading-*  titles                     weight 500-600, tracking tightens with size
+         copy-*     prose and body             weight 400
+         label-*    labels, menus, nav, tabs   weight 400
+         button-*   button and control text    weight 500
+
+       Tailwind's stock steps coincide with three of these and stay in use for
+       plain body copy: text-xs = label-12 (12/16), text-sm = copy-14 (14/20),
+       text-base = copy-16 (16/24). There is no step below 12px.
+       ------------------------------------------------------------------ */
+    --text-heading-14: 0.875rem;
+    --text-heading-14--line-height: 1.25rem;
+    --text-heading-14--letter-spacing: -0.28px;
+    --text-heading-14--font-weight: 500;
+
+    --text-heading-16: 1rem;
+    --text-heading-16--line-height: 1.5rem;
+    --text-heading-16--letter-spacing: -0.32px;
+    --text-heading-16--font-weight: 600;
+
+    --text-heading-20: 1.25rem;
+    --text-heading-20--line-height: 1.625rem;
+    --text-heading-20--letter-spacing: -0.4px;
+    --text-heading-20--font-weight: 600;
+
+    --text-heading-24: 1.5rem;
+    --text-heading-24--line-height: 2rem;
+    --text-heading-24--letter-spacing: -0.96px;
+    --text-heading-24--font-weight: 600;
+
+    --text-heading-32: 2rem;
+    --text-heading-32--line-height: 2.5rem;
+    --text-heading-32--letter-spacing: -1.28px;
+    --text-heading-32--font-weight: 600;
+
+    --text-heading-40: 2.5rem;
+    --text-heading-40--line-height: 3rem;
+    --text-heading-40--letter-spacing: -2.4px;
+    --text-heading-40--font-weight: 600;
+
+    --text-copy-13: 0.8125rem;
+    --text-copy-13--line-height: 1.125rem;
+    --text-copy-13--font-weight: 400;
+
+    --text-copy-14: 0.875rem;
+    --text-copy-14--line-height: 1.25rem;
+    --text-copy-14--font-weight: 400;
+
+    --text-copy-16: 1rem;
+    --text-copy-16--line-height: 1.5rem;
+    --text-copy-16--font-weight: 400;
+
+    --text-label-12: 0.75rem;
+    --text-label-12--line-height: 1rem;
+    --text-label-12--font-weight: 400;
+
+    --text-label-13: 0.8125rem;
+    --text-label-13--line-height: 1rem;
+    --text-label-13--font-weight: 400;
+
+    --text-label-14: 0.875rem;
+    --text-label-14--line-height: 1.25rem;
+    --text-label-14--font-weight: 400;
+
+    --text-button-14: 0.875rem;
+    --text-button-14--line-height: 1.5rem;
+    --text-button-14--font-weight: 500;
+
+    --text-button-13: 0.8125rem;
+    --text-button-13--line-height: 1.25rem;
+    --text-button-13--font-weight: 500;
+
+    /* Corner radii. Buttons and other controls use `rounded-control`; inputs,
+       selects, and textareas use `rounded-field`. Floating surfaces and
+       one-off containers use the t-shirt scale: small corners everywhere, 10px
+       for cards and panels, 14px for the inset canvas. */
+    --radius-control: var(--shape-control);
+    --radius-field: var(--shape-field);
+    /* Keep nested controls concentric with a 3px-padded rounded-lg track. */
+    --radius-inner: 0.25rem;
+    /* Chips, badges and keycaps: square enough to read as a label, not a pill. */
+    --radius-chip: 0.3125rem;
+    --radius-xs: 0.1875rem;
+    --radius-sm: 0.25rem;
+    --radius-md: 0.3125rem;
+    --radius-lg: var(--shape-field);
+    --radius-xl: 0.625rem;
+    --radius-2xl: 0.875rem;
+
+    /* Reviewcanvas dark elevation; the inset shell uses its shallow surface shadow. */
+    --shadow-sm: 0 1px 2px 0 hsl(var(--scrim) / 0.24);
+    --shadow-inset: 0 1px 3px 0 hsl(var(--scrim) / 0.3);
+    --shadow-md: 0 4px 14px -3px hsl(var(--scrim) / 0.42);
+    --shadow-lg: 0 16px 40px -12px hsl(var(--scrim) / 0.55);
+    --shadow-xl: var(--shadow-lg);
+
+    /* Ring and hairline shadows. */
+    --shadow-ring-selected: 0 0 0 3px hsl(var(--brand) / 0.16);
+    --shadow-ring-hover: 0 0 0 3px hsl(var(--brand) / 0.12);
+    --shadow-ring-node: 0 0 0 4px hsl(var(--text-primary) / 0.07), 0 16px 40px -12px hsl(var(--scrim) / 0.55);
+    --shadow-hairline: 0 0 0 1px hsl(var(--sidebar-border));
+    --shadow-hairline-accent: 0 0 0 1px hsl(var(--sidebar-accent));
+
+    /* Spacing. Tailwind's 4px step stays the unit, and only the steps 1, 2, 3, 4, 6, 8 and 12
+       (4, 8, 12, 16, 24, 32 and 48px) are used for padding, margins and gaps; yarn lint:design
+       refuses the others and arbitrary values. Named steps for the page's own rhythm: */
+    --spacing-page-gutter: var(--page-gutter);
+    --spacing-section-gap: 1.5rem;
+    --spacing-row-sm: 2rem;
+    --spacing-row-md: 2.5rem;
+    --spacing-row-lg: 3rem;
+
+    /* Widths: the content column's maximum and the side column beside it. */
+    --container-content: 75rem;
+    --container-aside: 22rem;
+
+    /* Breakpoints, mobile first from 390px: md 768, lg 1024, desktop 1440. Tailwind's sm and xl
+       steps are removed, so a sm: or xl: class generates nothing. */
+    --breakpoint-*: initial;
+    --breakpoint-md: 48rem;
+    --breakpoint-lg: 64rem;
+    --breakpoint-desktop: 90rem;
+
+    /* Easing, beside the four durations: standard for a change in place, enter for something
+       arriving, exit for something leaving. Tailwind's ease-in/out/in-out are removed. */
+    --ease-*: initial;
+    --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+    --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+    --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Stacking layers, over the --z-* primitives. */
+@utility z-base {
+    z-index: var(--z-base);
+}
+@utility z-raised {
+    z-index: var(--z-raised);
+}
+@utility z-sticky {
+    z-index: var(--z-sticky);
+}
+@utility z-overlay {
+    z-index: var(--z-overlay);
+}
+@utility z-dialog {
+    z-index: var(--z-dialog);
+}
+@utility z-popover {
+    z-index: var(--z-popover);
+}
+@utility z-toast {
+    z-index: var(--z-toast);
+}
+@utility z-tooltip {
+    z-index: var(--z-tooltip);
+}
+
+/* The focus ring: 2px of --focus, 2px outside the element, with a variant for focus-visible
+   (`focus-visible:focus-ring`). Rows that fill their container use the inset one, which the
+   container's overflow cannot clip. Fields keep their own one-line outline (see Control heights). */
+@utility focus-ring {
+    outline: 2px solid hsl(var(--focus));
+    outline-offset: 2px;
+}
+@utility focus-ring-inset {
+    outline: 2px solid hsl(var(--focus));
+    outline-offset: -2px;
+}
+
+/* Motion utilities. Tailwind has no `--duration-*` theme namespace, so the
+   named steps are declared as utilities over the Layer 1 primitives. */
+@utility duration-fast {
+    transition-duration: var(--motion-fast);
+}
+@utility duration-base {
+    transition-duration: var(--motion-base);
+}
+@utility duration-slow {
+    transition-duration: var(--motion-slow);
+}
+@utility duration-slower {
+    transition-duration: var(--motion-slower);
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+
+    /* Scrollbars. Every scroll area draws the same thin thumb, and only while it is in use: while
+       the pointer is over the area or it scrolls. The page's own scrollbar shows only while the page
+       scrolls, since the pointer is always over the page. `data-scrolling` comes from
+       watchScrollActivity. A browser without `scrollbar-color` keeps its native scrollbars. */
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: transparent transparent;
+    }
+    :hover:not(:root),
+    [data-scrolling] {
+        scrollbar-color: hsl(var(--scrollbar-thumb)) transparent;
+    }
+    body {
+        @apply bg-background text-copy-14 text-foreground;
+        background-image: none;
+    }
+    /* No rubber band past either end: the frame is an app, so the rail, sidebar and breadcrumb bar
+       stay put instead of the whole window bouncing away from the screen edge. */
+    html,
+    body {
+        overscroll-behavior-y: none;
+    }
+}
+
+.max-w-8xl {
+    @apply max-w-[90rem];
+}
+
+@layer components {
+    .console-surface {
+        @apply rounded-lg;
+    }
+
+    /*
+     * SimpleDataTable: a row that opens from its first column is one target. The link's overlay spans the
+     * row; the row's other controls sit above it. In the components layer, so a control's own position wins.
+     */
+    [data-row-target] {
+        position: relative;
+    }
+
+    [data-row-target] :is(a, button, input, select, [role="button"], [role="checkbox"]):not([data-row-link]) {
+        position: relative;
+        z-index: 10;
+    }
+
+    /* Grouped, floating canvas controls: each group is one rounded stack of icon buttons. */
+    .fastploy-flow-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        box-shadow: none;
+    }
+
+    .fastploy-flow-controls .canvas-control-group {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid hsl(var(--border));
+        border-radius: var(--radius-lg);
+        background: hsl(var(--popover) / 0.92);
+        box-shadow: var(--shadow-md);
+        backdrop-filter: blur(8px);
+    }
+
+    .fastploy-flow-controls .react-flow__controls-button {
+        width: 2rem;
+        height: 2rem;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: hsl(var(--text-secondary));
+        transition:
+            background-color var(--motion-fast),
+            color var(--motion-fast);
+    }
+
+    .fastploy-flow-controls .react-flow__controls-button svg {
+        width: 1rem;
+        height: 1rem;
+        max-width: none;
+        max-height: none;
+    }
+
+    /* React Flow fills its control icons; Tabler's outline icons stay unfilled. */
+    .fastploy-flow-controls .react-flow__controls-button svg[fill="none"] {
+        fill: none;
+    }
+
+    .fastploy-flow-controls .react-flow__controls-button:hover:not(:disabled),
+    .fastploy-flow-controls .react-flow__controls-button[aria-pressed="true"] {
+        background: hsl(var(--surface-active));
+        color: hsl(var(--text-primary));
+    }
+
+    .fastploy-flow-controls .react-flow__controls-button:focus-visible {
+        outline: 2px solid hsl(var(--ring) / 0.5);
+        outline-offset: -2px;
+    }
+
+    .fastploy-flow-controls .react-flow__controls-button:disabled {
+        opacity: 0.4;
+    }
+
+    /* Docs code blocks: YAML keys, strings and comments in the product's state colours, never orange. */
+    .docs-code .tok-propertyName {
+        color: hsl(var(--info));
+    }
+
+    .docs-code .tok-string {
+        color: hsl(var(--success));
+    }
+
+    .docs-code .tok-comment {
+        color: hsl(var(--text-tertiary));
+    }
+
+    .docs-code .tok-punctuation {
+        color: hsl(var(--muted-foreground));
+    }
+
+    /* The canvas: a quiet dotted field, with edges that read as flowing traffic. */
+    .fastploy-canvas {
+        --xy-background-color: hsl(var(--background));
+        --xy-node-boxshadow-selected: none;
+        --xy-edge-stroke-width: 1.5;
+    }
+
+    .fastploy-canvas .react-flow__node:focus-visible {
+        outline: none;
+    }
+
+    .fastploy-canvas .react-flow__node:focus-visible > div {
+        box-shadow: 0 0 0 2px hsl(var(--ring) / 0.5);
+    }
+
+    /*
+     * Traffic: a quiet line with short pulses running toward the service being called. Every pulse
+     * shares one animation (NetBird's Control Center does the same), which keeps a busy canvas smooth.
+     */
+    .fastploy-canvas .react-flow__edge {
+        pointer-events: none;
+        transition: opacity var(--motion-base) var(--ease-enter);
+    }
+
+    .fastploy-canvas .fastploy-traffic-line {
+        stroke-width: 1.5;
+    }
+
+    .fastploy-canvas .fastploy-edge-public .fastploy-traffic-line {
+        stroke: hsl(var(--info) / 0.45);
+    }
+
+    .fastploy-canvas .fastploy-edge-private .fastploy-traffic-line {
+        stroke: hsl(var(--text-secondary) / 0.4);
+    }
+
+    .fastploy-canvas .fastploy-traffic-pulse {
+        stroke-width: 2.5;
+        stroke-linecap: round;
+        stroke-dasharray: 8 40;
+        animation: fastploy-traffic 1.2s linear infinite;
+    }
+
+    .fastploy-canvas .fastploy-edge-public .fastploy-traffic-pulse {
+        stroke: hsl(var(--info));
+    }
+
+    .fastploy-canvas .fastploy-edge-private .fastploy-traffic-pulse {
+        stroke: hsl(var(--foreground) / 0.75);
+    }
+
+    /* An open App keeps its own traffic and quiets the rest of the canvas. */
+    .fastploy-canvas .fastploy-edge-focused .fastploy-traffic-line {
+        stroke-width: 2;
+    }
+
+    .fastploy-canvas .react-flow__edge.fastploy-edge-dimmed {
+        opacity: 0.15;
+    }
+
+    .fastploy-canvas .fastploy-edge-dimmed .fastploy-traffic-pulse {
+        visibility: hidden;
+    }
+
+    /*
+     * A panel over the canvas stops the pulses it quiets or hides, so they do not repaint every frame
+     * behind it; the open App's own traffic keeps moving until the panel spans the whole canvas.
+     */
+    [data-project-workspace]:has([data-canvas-panel="expanded"]) .fastploy-canvas .fastploy-traffic-pulse {
+        animation-play-state: paused;
+    }
+
+    [data-project-workspace]:has([data-canvas-panel])
+        .fastploy-canvas
+        .react-flow__edge:not(.fastploy-edge-focused)
+        .fastploy-traffic-pulse {
+        animation-play-state: paused;
+    }
+
+    .fastploy-canvas .react-flow__node {
+        transition: opacity var(--motion-base) var(--ease-enter);
+    }
+
+    .fastploy-canvas .react-flow__node.fastploy-dimmed {
+        opacity: 0.35;
+    }
+
+    .fastploy-canvas .react-flow__viewport {
+        transition: opacity var(--motion-fast) var(--ease-enter);
+    }
+
+    /* Hidden until the first fit lands, so the canvas never flashes at the default zoom. */
+    .fastploy-canvas-prefit .react-flow__viewport {
+        opacity: 0;
+    }
+}
+
+@keyframes fastploy-traffic {
+    from {
+        stroke-dashoffset: 48;
+    }
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+@utility bg-staged {
+    background: linear-gradient(hsl(var(--success) / 0.05), hsl(var(--success) / 0.05)), hsl(var(--card));
+}
+
+@keyframes canvas-progress {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(300%);
+    }
+}
+
+/*
+ * Something being deleted: the trash can's lid, which Tabler's IconTrash draws first and its handle last,
+ * lifts on its right hinge, settles, and rests. DeletingIcon leaves it still under reduced motion.
+ */
+.fastploy-trash-lid > path:is(:first-child, :last-child) {
+    transform-box: view-box;
+    transform-origin: 20px 7px;
+    animation: fastploy-trash-lid calc(var(--motion-slower) * 4) var(--ease-standard) infinite;
+}
+
+@keyframes fastploy-trash-lid {
+    0%,
+    45%,
+    100% {
+        transform: rotate(0deg);
+    }
+    15%,
+    28% {
+        transform: rotate(16deg);
+    }
+}
+
+/* Without motion the lines stay and their arrowheads show the direction. */
+@media (prefers-reduced-motion: reduce) {
+    .fastploy-canvas .fastploy-traffic-pulse {
+        display: none;
+    }
+}
+
+/* Unlayered, so these beat the utilities on the elements they restyle (ScrollArea is `relative`, Card has a border). */
+/* The 40px breadcrumb bar sticks to the top of every page, so sticky page content sits below it. */
+.page-frame {
+    --settings-sticky-top: 40px;
+}
+
+/* Settings keep their tab bar in reach while the panel scrolls; the settings filter sticks below it. */
+.canvas-panel-scroll {
+    --settings-sticky-top: 2.5rem;
+}
+
+/* The sticky filter spans the panel's padding so scrolled content never shows beside or above it. */
+.canvas-panel-scroll [data-settings-filter] {
+    margin-inline: -1.25rem;
+    padding-inline: 1.25rem;
+}
+
+.canvas-panel-scroll [data-app-tabs-nav] {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin-inline: -1.25rem;
+    padding-inline: 1.25rem;
+    padding-top: 0.25rem;
+    background: hsl(var(--background));
+}
+
+/* Inside a settings section, cards read as flat subsections under the section's rail. */
+[data-settings-section] [data-slot="card"] {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+[data-settings-section] [data-slot="card"] + [data-slot="card"] {
+    border-top: 1px solid hsl(var(--border));
+    padding-top: 1.5rem;
+}
+
+[data-settings-section] [data-slot="card"] > [data-slot="card-header"],
+[data-settings-section] [data-slot="card"] > * > [data-slot="card-content"],
+[data-settings-section] [data-slot="card"] > [data-slot="card-content"],
+[data-settings-section] [data-slot="card"] > * > [data-slot="card-footer"],
+[data-settings-section] [data-slot="card"] > [data-slot="card-footer"] {
+    padding-inline: 0;
+}
+
+[data-settings-section] [data-slot="card"] > [data-slot="card-header"] {
+    padding-top: 0;
+}
+
+/* The section heading already names the card right under it; cards after it keep their titles. */
+[data-merge-heading] [data-settings-heading] + [data-slot="card"] > [data-slot="card-header"] h3 {
+    display: none;
+}
+
+/* The card's description then sits under the section title, as the section's own would. */
+[data-merge-heading] [data-settings-heading] + [data-slot="card"] > [data-slot="card-header"] {
+    margin-top: -1.375rem;
+}
+
+/*
+ * An action sits on the line of the title it belongs to. In a merged section that title is the section's,
+ * so the card's actions (Add, Create, a switch) move up beside it, as on a page header. In a narrow
+ * container they wrap under the description, as every CardHeader's actions do.
+ */
+@container settings (width >= 40rem) {
+    [data-merge-heading]
+        [data-settings-heading]
+        + [data-slot="card"]
+        > [data-slot="card-header"]
+        > [data-slot="card-actions"] {
+        position: absolute;
+        top: 0;
+        right: 0;
+        min-height: 2rem;
+    }
+}
+
+[data-settings-section] [data-slot="card"] > * > [data-slot="card-content"],
+[data-settings-section] [data-slot="card"] > [data-slot="card-content"] {
+    padding-bottom: 0;
+}
+
+[data-settings-section] [data-slot="card"] > * > [data-slot="card-footer"],
+[data-settings-section] [data-slot="card"] > [data-slot="card-footer"] {
+    margin-top: 1.25rem;
+    padding-bottom: 0;
+}
+
+/*
+ * SimpleDataTable in a narrow container, such as a phone: each row stacks into a card instead of
+ * scrolling sideways. The first column is its title, actions sit beside it, and every other visible
+ * column is a line with the column's name as its label. Unlayered, so it beats the cells' own padding.
+ */
+@container data-table (width < 36rem) {
+    [data-simple-table] :is(table, tbody) {
+        display: block;
+    }
+
+    [data-simple-table] thead {
+        display: none;
+    }
+
+    [data-simple-table] tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0.375rem 0.75rem;
+        height: auto;
+        padding: 0.75rem;
+    }
+
+    [data-simple-table] tbody tr:has(> [data-cell="select"]) {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    [data-simple-table] tbody td {
+        display: block;
+        min-width: 0;
+        padding: 0;
+    }
+
+    [data-simple-table] td[data-cell="select"] {
+        grid-area: 1 / 1;
+    }
+
+    [data-simple-table] td[data-cell="primary"] {
+        grid-row: 1;
+        grid-column: 1;
+    }
+
+    [data-simple-table] tr:has(> [data-cell="select"]) td[data-cell="primary"] {
+        grid-column: 2;
+    }
+
+    [data-simple-table] td[data-cell="actions"] {
+        grid-row: 1;
+        grid-column: -2;
+    }
+
+    [data-simple-table] td[data-label] {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        text-align: right;
+    }
+
+    [data-simple-table] tr:has(> [data-cell="select"]) td[data-label] {
+        grid-column: 2 / -1;
+    }
+
+    [data-simple-table] td[data-label]::before {
+        content: attr(data-label);
+        flex-shrink: 0;
+        font-size: var(--text-copy-13);
+        line-height: var(--text-copy-13--line-height);
+        color: hsl(var(--muted-foreground));
+        text-align: left;
+    }
+
+    [data-simple-table] td[data-label] > * {
+        min-width: 0;
+    }
+
+    [data-simple-table] td[data-label]:empty {
+        display: none;
+    }
+}

@@ -1,0 +1,39 @@
+{
+    "$comment": "The extensions Fastploy builds as images, one per PostgreSQL major (ADR 0034 decision 43): docker-bake.hcl builds them (postgres-images.unit.spec.ts holds the two lists equal), postgres-catalog.ts offers them, and tools/verify/verify-postgres-images.mjs proves each image. name: the image's tag and its directory under /opt/fastploy/extensions; packages: its PGDG packages without the postgresql-<major>- prefix; requires: the images it needs mounted too; preload: the library it needs in shared_preload_libraries, if any; sql: the extensions it lets CREATE EXTENSION make, the first one its own.",
+    "extensions": [
+        { "name": "vector", "packages": ["pgvector"], "requires": [], "preload": null, "sql": ["vector"] },
+        {
+            "name": "postgis",
+            "packages": ["postgis-3", "address-standardizer", "postgis-tiger-geocoder"],
+            "requires": [],
+            "preload": null,
+            "sql": [
+                "postgis",
+                "postgis_raster",
+                "postgis_topology",
+                "postgis_sfcgal",
+                "address_standardizer",
+                "address_standardizer_data_us",
+                "postgis_tiger_geocoder"
+            ]
+        },
+        {
+            "name": "pgrouting",
+            "packages": ["pgrouting"],
+            "requires": ["postgis"],
+            "preload": null,
+            "sql": ["pgrouting"]
+        },
+        { "name": "pg_cron", "packages": ["cron"], "requires": [], "preload": "pg_cron", "sql": ["pg_cron"] },
+        {
+            "name": "pg_partman",
+            "packages": ["partman"],
+            "requires": [],
+            "preload": null,
+            "sql": ["pg_partman"]
+        },
+        { "name": "hypopg", "packages": ["hypopg"], "requires": [], "preload": null, "sql": ["hypopg"] },
+        { "name": "pg_repack", "packages": ["repack"], "requires": [], "preload": null, "sql": ["pg_repack"] },
+        { "name": "pgaudit", "packages": ["pgaudit"], "requires": [], "preload": "pgaudit", "sql": ["pgaudit"] }
+    ]
+}

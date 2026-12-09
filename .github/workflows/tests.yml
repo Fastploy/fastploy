@@ -1,0 +1,399 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+    # A run:* label forces jobs; removing the label "merge: hold" runs CI again, and merge.yml merges after it.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Any other label added or removed starts a run that does nothing; its own group keeps it from cancelling the real one.
+  group: >-
+    ci-${{ github.event.pull_request.number || github.ref }}${{ ((github.event.action == 'labeled'
+    && !startsWith(github.event.label.name, 'run:')) || (github.event.action == 'unlabeled'
+    && !startsWith(github.event.label.name, 'run:') && github.event.label.name != 'merge: hold'))
+    && format('-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# Pull request CI decides a merge (docs/release-workflow.md). Every job runs on a fresh GitHub-hosted VM
+# (docs/release-workflow.md#runners). The changes job picks the jobs the changes need (tools/ci-changes.mjs), and the test
+# jobs run only the spec files the changes reach (tools/test-selection.mjs). The labels run:e2e and run:visual force
+# those jobs; a manual run or a change to CI itself runs everything. Images are built and proven at release
+# (build-release.yml) and every night (nightly.yml), which also runs every spec, so what a selection misses fails
+# there. The ready job ends every run; merge.yml merges the owner's green pull requests after it.
+env:
+  DATABASE_URL: postgresql://fastploy:fastploy@127.0.0.1:5432/fastploy?schema=public
+jobs:
+  changes:
+    # A draft runs nothing: its author iterates with yarn verify, and marking it ready for review runs CI once.
+    if: >-
+      !github.event.pull_request.draft
+      && !((github.event.action == 'labeled' && !startsWith(github.event.label.name, 'run:'))
+      || (github.event.action == 'unlabeled' && !startsWith(github.event.label.name, 'run:')
+      && github.event.label.name != 'merge: hold'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads the pull request's current labels, so a re-run sees a label added since.
+      pull-requests: read
+    outputs:
+      all: ${{ steps.select.outputs.all }}
+      tests: ${{ steps.select.outputs.tests }}
+      go: ${{ steps.select.outputs.go }}
+      workflows: ${{ steps.select.outputs.workflows }}
+      e2e: ${{ steps.select.outputs.e2e }}
+      visual: ${{ steps.select.outputs.visual }}
+      images: ${{ steps.select.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Select jobs for the changed files
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=(--all)
+          if [ -n "$PR" ]; then
+            args=(--base "$BASE")
+            labels=$(node tools/retry.mjs -- gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')
+            for job in e2e visual; do
+              if grep -qx "run:$job" <<<"$labels"; then args+=(--force "$job"); fi
+            done
+          fi
+          node tools/ci-changes.mjs "${args[@]}" | tee -a "$GITHUB_OUTPUT" >>"$GITHUB_STEP_SUMMARY"
+  # The repository is public: no private names, personal addresses, secrets (gitleaks, pinned), large files or
+  # compiled binaries in any tracked file. It runs for every pull request, documentation alone included, and needs
+  # only Node and Git.
+  public:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Keep private data, secrets and binaries out
+        run: node tools/open-source-check.mjs --gitleaks
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: |
+            agent/go.sum
+            backup-runner/go.sum
+            proxy/go.sum
+      - working-directory: agent
+        run: go vet ./... && go test -race ./...
+      - working-directory: backup-runner
+        run: go vet ./... && go test -race ./...
+      # fastploy-proxy, with its load tests of a target switch and a binary upgrade (proxy/NOTICE).
+      - working-directory: proxy
+        run: go vet ./... && go test -race ./...
+  # Tier T1 (docs/runtime-ux-invariants.md): the Agent's tests as root in a throwaway privileged Incus container (Ubuntu 26.04), where kernel WireGuard, nftables, loop devices and XFS work. The
+  # GitHub-hosted VM is made a test bed for the job by tools/drills/test-bed.sh ci (docs/release-workflow.md#runners).
+  # The test binaries build on the runner and run in the container through go test -exec; tests behind the
+  # integration build tag run there only.
+  go-integration:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GUEST: gi-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Make this VM a test bed
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tools/drills/test-bed.sh ci
+      - name: Use the test bed's Node
+        run: echo /opt/fastploy-drill/node/bin >> "$GITHUB_PATH"
+      # The runtime's tests replay the rollout corpus from the source tree, at the same path as on the runner.
+      - name: Create the container
+        run: |
+          node tools/drills/guest.mjs create "$GUEST" --bridge br-pub --job "$GUEST"
+          node tools/drills/guest.mjs push "$GUEST" agent "$GITHUB_WORKSPACE/agent"
+          node tools/drills/guest.mjs push "$GUEST" src/__tests__/fixtures/runtime-rollouts \
+            "$GITHUB_WORKSPACE/src/__tests__/fixtures/runtime-rollouts"
+      # The Ubuntu image is minimal: the Volumes' tests make and grow XFS file systems, and the firewall's and the
+      # mesh's and the container network's build network namespaces with ip and load their rules with nft.
+      - name: Install the tests' tools in the container
+        run: >-
+          node tools/drills/guest.mjs exec "$GUEST" -- sh -c
+          'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xfsprogs nftables iproute2 apparmor >/dev/null'
+      # The runtime's tests run Fastploy's containerd from the programs install step 8 puts in place, fastploy-init
+      # (built as the release builds it) among them.
+      - name: Put the runtime's programs in the container
+        run: |
+          node tools/server-bundle.mjs runtime "$RUNNER_TEMP/runtime-bin"
+          (cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/runtime-bin/fastploy-init" ./cmd/fastploy-init)
+          node tools/drills/guest.mjs push "$GUEST" "$RUNNER_TEMP/runtime-bin" /usr/local/lib/fastploy/bin
+      # One package at a time: the packages share the guest's systemd and mounts (install and volumes both write
+      # fastploy-volumes.service), so parallel packages race.
+      - working-directory: agent
+        run: go test -p 1 -tags integration -exec "node $GITHUB_WORKSPACE/tools/drills/guest.mjs exec-test $GUEST" ./...
+  # The static checks (about 13 seconds together) and the selected unit, DOM and tools specs. Tests run without
+  # coverage: the whole-project coverage and CRAP report runs nightly (nightly.yml).
+  check:
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    # A run of every spec (a schema or CI change) takes about three minutes.
+    timeout-minutes: 45
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Fallow, the ratchet and the API contract check compare with the pull request base.
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: node tools/release.mjs versions
+      - run: yarn lint
+      - run: yarn lint:design
+      - run: yarn doctor
+      - run: yarn typecheck
+      # Dead code and complexity (cyclomatic 20, cognitive 15) need no coverage. The audit adds duplication and new
+      # findings in the changed files.
+      - name: Reject dead code and complex functions
+        run: yarn quality:static && yarn fallow audit --quiet --max-crap 0 --base "$BASE"
+      - name: Keep the ratcheted patterns from spreading
+        run: node tools/ratchet.mjs --base "$BASE"
+      - name: Oxlint's type-aware rules
+        run: yarn lint:oxlint
+      - name: Check the workflows with actionlint
+        if: needs.changes.outputs.workflows == 'true'
+        run: node tools/pinned-tools.mjs actionlint
+      # The unit test of src/api/v1/api-index.ts fails when the committed OpenAPI document differs from the one the
+      # routes produce; this step reports a breaking change against the base branch's document, with the oasdiff
+      # build tools/pinned-tools.mjs pins. Fastploy has no external API users yet, so it warns and does not block.
+      - name: Report breaking changes to the REST API
+        id: api
+        continue-on-error: true
+        run: node tools/pinned-tools.mjs openapi-breaking "$BASE"
+      - name: Summarize the REST API check
+        if: steps.api.outcome == 'failure'
+        run: |
+          echo '::warning title=REST API breaking change::This pull request breaks the REST API against its base. The check step lists each change.'
+          echo '### REST API: breaking changes against the base (not blocking; see the check step)' >>"$GITHUB_STEP_SUMMARY"
+      # Four workers: the hosted VM's four vCPUs. Only the unit and DOM specs the changes can affect run, all
+      # of them on a manual run or a change to CI. The tools tests read the repository itself, so they run whole.
+      - name: Select the unit and DOM specs
+        id: select
+        run: >-
+          node tools/test-selection.mjs --base "$BASE" ${{ needs.changes.outputs.all == 'true' && '--all' || '' }}
+          unit >> "$GITHUB_OUTPUT"
+      - name: Run the selected unit and DOM specs
+        if: steps.select.outputs.unit != '[]'
+        env:
+          SPECS: ${{ steps.select.outputs.unit }}
+        run: |
+          set -euo pipefail
+          # "all" passes no file, so the projects run whole.
+          mapfile -t specs < <(jq -r 'arrays | .[]' <<<"$SPECS")
+          yarn vitest run --project unit --project dom --maxWorkers=4 "${specs[@]}"
+      - run: yarn vitest run --project tools --maxWorkers=4
+  # Chooses the integration spec files the changes can affect (tools/test-selection.mjs): every one on a manual run, a
+  # change to CI, or a change to what every spec loads; none when the changes reach none, which skips the job.
+  select:
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      integration: ${{ steps.select.outputs.integration }}
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Select the integration specs
+        id: select
+        run: >-
+          node tools/test-selection.mjs --base "$BASE" ${{ needs.changes.outputs.all == 'true' && '--all' || '' }}
+          integration >> "$GITHUB_OUTPUT"
+  integration:
+    needs: select
+    if: needs.select.outputs.integration != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FP_TEST_CONTAINER_OWNER: ${{ github.run_id }}-${{ github.run_attempt }}-integration
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      # The Agent protocol's contract run builds the Go Agents' tests (docs/agent-protocol.md).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      # Fewer workers than the check job: each keeps the job's PostgreSQL server busy as well.
+      - name: Run the selected integration specs
+        env:
+          SPECS: ${{ needs.select.outputs.integration }}
+        run: |
+          set -euo pipefail
+          # "all" passes no file, so the project runs whole.
+          mapfile -t specs < <(jq -r 'arrays | .[]' <<<"$SPECS")
+          yarn vitest run --project integration --maxWorkers=3 "${specs[@]}"
+      # A cancelled job's Vitest dies before its teardown (src/__tests__/testcontainers-owner.utils.ts).
+      - name: Remove this job's test containers
+        if: always()
+        run: docker ps -aq --filter "label=com.fastploy.test-owner=$FP_TEST_CONTAINER_OWNER" | xargs -r docker rm -f
+  # The dashboard's Playwright smoke suite and the visual baselines, against one production build with a throwaway
+  # PostgreSQL and Mailpit (docs/development-environment.md#end-to-end-tests). Every page opens in Chromium of the
+  # pinned Playwright image (e2e/support/browser-server.ts): the baselines were made in it, and in its own network
+  # namespace it does not see the interfaces other jobs' containers add to a shared VM (net::ERR_NETWORK_CHANGED).
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true' || needs.changes.outputs.visual == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      E2E: ${{ needs.changes.outputs.e2e }}
+      VISUAL: ${{ needs.changes.outputs.visual }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      # Playwright's browsers come from the Actions cache, keyed by the installed Playwright.
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('playwright-core/package.json').version")" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.playwright.outputs.version
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - run: yarn playwright install --only-shell chromium
+      - run: yarn e2e:build
+      - name: Run the dashboard's smoke suite
+        id: dashboard
+        if: env.E2E == 'true'
+        run: yarn playwright test --forbid-only --project=dashboard
+      # Each suite's evidence is uploaded before the next run starts: the visual run writes its own report, test
+      # results and logs over the same e2e/.output folder.
+      - name: Upload the smoke suite's report
+        if: ${{ !cancelled() && steps.dashboard.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-dashboard
+          # The HTML report with each failed test's trace and screenshot, and the log of each of Fastploy's roles.
+          path: |
+            e2e/.output/report
+            e2e/.output/test-results
+            e2e/.output/migrate.log
+            e2e/.output/api.log
+            e2e/.output/worker.log
+          include-hidden-files: true
+          retention-days: 7
+      - name: Run the visual baselines
+        id: visual
+        if: env.VISUAL == 'true' && !cancelled()
+        run: yarn playwright test --forbid-only --project=visual
+      - name: Upload the visual baselines' report
+        if: ${{ !cancelled() && steps.visual.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-visual
+          # The HTML report with each differing screen's image diff, and the log of each of Fastploy's roles.
+          path: |
+            e2e/.output/report
+            e2e/.output/test-results
+            e2e/.output/migrate.log
+            e2e/.output/api.log
+            e2e/.output/worker.log
+          include-hidden-files: true
+          retention-days: 7
+  # An AMD64 build of each image whose build inputs changed (tools/ci-changes.mjs), pushing nothing and writing no
+  # registry cache; the application image is loaded and started as a release checks it. Releases build and
+  # check every image before they deploy, and the nightly run builds every one.
+  images:
+    name: images (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.images != '[]' && needs.changes.outputs.images != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.images) }}
+    env:
+      # The application image's tag, of this run alone.
+      TAG: fastploy-ci:${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The image check pulls its PostgreSQL image with tools/retry.mjs.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.name == 'fastploy' || matrix.bake
+        with:
+          node-version-file: .nvmrc
+      - name: Build
+        env:
+          NAME: ${{ matrix.name }}
+          CONTEXT: ${{ matrix.context }}
+          FILE: ${{ matrix.file }}
+          BAKE: ${{ matrix.bake }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BAKE" ]; then
+            # Loaded under this run's own names, proven as the Agent runs them, then removed.
+            VERSION="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" REGISTRY=fastploy-ci GIT_SHA="$GITHUB_SHA" \
+              docker buildx bake --file docker-bake.hcl --set '*.platform=linux/amd64' --load "$BAKE"
+            status=0
+            node tools/verify/verify-postgres-images.mjs fastploy-ci/postgres "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" || status=$?
+            docker image ls --format '{{.Repository}}:{{.Tag}}' fastploy-ci/postgres | grep -- "-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT\$" | xargs -r docker image rm --force >/dev/null
+            exit "$status"
+          fi
+          output=(--output type=cacheonly)
+          if [ "$NAME" = fastploy ]; then output=(--load --tag "$TAG"); fi
+          docker buildx build --platform linux/amd64 "${output[@]}" --build-arg "GIT_SHA=$GITHUB_SHA" --file "$FILE" "$CONTEXT"
+      - name: Start the application image
+        if: matrix.name == 'fastploy'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash tools/verify/verify-control-plane-image.sh "$TAG"
+      - name: Remove the application image
+        if: always() && matrix.name == 'fastploy'
+        run: docker image rm --force "$TAG" >/dev/null 2>&1 || true
+  # Ends every pull request's run: fails when a job failed or was cancelled. It holds no secret, as no pull request job
+  # does; merge.yml, which runs main's copy after CI, holds the release App's key.
+  ready:
+    needs: [changes, public, go, go-integration, check, select, integration, e2e, images]
+    if: >-
+      always() && !github.event.pull_request.draft
+      && !((github.event.action == 'labeled' && !startsWith(github.event.label.name, 'run:'))
+      || (github.event.action == 'unlabeled' && !startsWith(github.event.label.name, 'run:')
+      && github.event.label.name != 'merge: hold'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job that ran to pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' <<<"$NEEDS" >/dev/null
+          jq -e '.changes.result == "success"' <<<"$NEEDS" >/dev/null

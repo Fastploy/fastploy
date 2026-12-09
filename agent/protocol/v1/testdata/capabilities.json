@@ -1,0 +1,33 @@
+{
+    "capabilities": [
+        "builds",
+        "bundle",
+        "cleanup",
+        "kernel.choice",
+        "mesh",
+        "mesh.hub",
+        "mesh.probe",
+        "net",
+        "proxy",
+        "proxy.upgrade",
+        "reboot",
+        "registry",
+        "runtime.check",
+        "runtime.streams",
+        "security.blocking",
+        "security.countryRanges",
+        "security.keyRemoval",
+        "security.report",
+        "security.signinWatch",
+        "storage.credentials",
+        "tasks",
+        "tasks.sidecars",
+        "terminal",
+        "update",
+        "volume.images",
+        "volume.snapshots",
+        "volumes",
+        "wal.streams",
+        "workloads"
+    ]
+}

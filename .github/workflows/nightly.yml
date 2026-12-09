@@ -1,0 +1,233 @@
+name: Nightly
+# What pull requests leave out: every spec, the e2e and visual suites, every image, and the CRAP check, on main.
+# Each report keeps one rolling issue up to date (tools/rolling-issue.mjs): it opens or rewrites the issue while
+# something is wrong and closes it once the report is green.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+env:
+  DATABASE_URL: postgresql://fastploy:fastploy@127.0.0.1:5432/fastploy?schema=public
+jobs:
+  # The static checks, every unit, DOM, tools and integration spec with coverage, both Go modules, then the
+  # whole-project CRAP check: cyclomatic² × (1 − coverage)³ + cyclomatic must stay below 30 for every function. Pull
+  # requests run only the specs their changes reach and check complexity without coverage: what a selection missed, or
+  # what CRAP finds, fails here.
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      static: ${{ steps.static.outcome }}
+      go: ${{ steps.go.outcome }}
+      tests: ${{ steps.tests.outcome }}
+      crap: ${{ steps.crap.outcome }}
+    env:
+      FP_TEST_CONTAINER_OWNER: ${{ github.run_id }}-${{ github.run_attempt }}-nightly-quality
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      # The Agent protocol's contract run builds the Go Agents' tests (docs/agent-protocol.md).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache: false
+      - name: Static checks
+        id: static
+        continue-on-error: true
+        run: >-
+          node tools/release.mjs versions && yarn typecheck && yarn lint && yarn lint:oxlint && yarn lint:design
+          && yarn doctor && node tools/pinned-tools.mjs actionlint
+      - name: Go tests
+        id: go
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          (cd agent && go vet ./... && go test -race ./...)
+          (cd backup-runner && go vet ./... && go test -race ./...)
+          (cd proxy && go vet ./... && go test -race ./...)
+      - name: Unit, DOM, tools and integration specs with coverage
+        id: tests
+        continue-on-error: true
+        run: yarn vitest run --coverage --project unit --project dom --project tools --project integration --maxWorkers=3
+      - name: Check dead code, complexity and CRAP
+        id: crap
+        if: steps.tests.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          yarn quality:check 2>&1 | tee "$RUNNER_TEMP/quality.txt"
+          status=$?
+          { echo '```'; tail -c 60000 "$RUNNER_TEMP/quality.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Remove this job's test containers
+        if: always()
+        run: docker ps -aq --filter "label=com.fastploy.test-owner=$FP_TEST_CONTAINER_OWNER" | xargs -r docker rm -f
+  # The dashboard's smoke suite and the visual baselines against one production build.
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: yarn playwright install --only-shell chromium
+      - run: yarn e2e:build
+      - id: dashboard
+        run: yarn playwright test --forbid-only --project=dashboard
+      # Uploaded before the visual run writes its own report, test results and logs over e2e/.output.
+      - if: ${{ !cancelled() && steps.dashboard.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-dashboard
+          path: |
+            e2e/.output/report
+            e2e/.output/test-results
+            e2e/.output/migrate.log
+            e2e/.output/api.log
+            e2e/.output/worker.log
+          include-hidden-files: true
+          retention-days: 7
+      - id: visual
+        if: ${{ !cancelled() }}
+        run: yarn playwright test --forbid-only --project=visual
+      - if: ${{ !cancelled() && steps.visual.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-visual
+          path: |
+            e2e/.output/report
+            e2e/.output/test-results
+            e2e/.output/migrate.log
+            e2e/.output/api.log
+            e2e/.output/worker.log
+          include-hidden-files: true
+          retention-days: 7
+  # Every image builds for AMD64, keeping only the runner's layer cache, and the application image starts and migrates
+  # as a release checks it (tools/verify/verify-control-plane-image.sh). Releases build every platform on the release
+  # runner.
+  images:
+    name: images (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fastploy, context: ., file: Dockerfile }
+          - { name: postgres, context: infra/postgres, file: infra/postgres/Dockerfile }
+          - { name: backupRunner, context: backup-runner, file: backup-runner/Dockerfile }
+          - { name: databasePostgres, bake: postgres-images }
+    env:
+      TAG: fastploy-nightly:${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The image check pulls its PostgreSQL image with tools/retry.mjs.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.name == 'fastploy' || matrix.bake
+        with:
+          node-version-file: .nvmrc
+      - name: Build
+        env:
+          NAME: ${{ matrix.name }}
+          CONTEXT: ${{ matrix.context }}
+          FILE: ${{ matrix.file }}
+          BAKE: ${{ matrix.bake }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BAKE" ]; then
+            # Loaded under this run's own names, proven as the Agent runs them, then removed.
+            VERSION="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" REGISTRY=fastploy-ci GIT_SHA="$GITHUB_SHA" \
+              docker buildx bake --file docker-bake.hcl --set '*.platform=linux/amd64' --load "$BAKE"
+            status=0
+            node tools/verify/verify-postgres-images.mjs fastploy-ci/postgres "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" || status=$?
+            docker image ls --format '{{.Repository}}:{{.Tag}}' fastploy-ci/postgres | grep -- "-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT\$" | xargs -r docker image rm --force >/dev/null
+            exit "$status"
+          fi
+          output=(--output type=cacheonly)
+          if [ "$NAME" = fastploy ]; then output=(--load --tag "$TAG"); fi
+          docker buildx build --platform linux/amd64 "${output[@]}" --build-arg "GIT_SHA=$GITHUB_SHA" --file "$FILE" "$CONTEXT"
+      - name: Start the application image
+        if: matrix.name == 'fastploy'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash tools/verify/verify-control-plane-image.sh "$TAG"
+      - name: Remove the application image
+        if: always() && matrix.name == 'fastploy'
+        run: docker image rm --force "$TAG" >/dev/null 2>&1 || true
+  # Keeps the rolling issue: open while any part of the nightly run failed, closed once it is green.
+  report:
+    needs: [quality, e2e, images]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Update the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: >-
+            static checks: ${{ needs.quality.outputs.static || 'not run' }}, Go: ${{ needs.quality.outputs.go || 'not run' }},
+            specs: ${{ needs.quality.outputs.tests || 'not run' }}, CRAP: ${{ needs.quality.outputs.crap || 'not run' }},
+            e2e and visual: ${{ needs.e2e.result }}, images: ${{ needs.images.result }}
+          GREEN: >-
+            ${{ needs.quality.outputs.static == 'success' && needs.quality.outputs.go == 'success'
+            && needs.quality.outputs.tests == 'success' && needs.quality.outputs.crap == 'success'
+            && needs.e2e.result == 'success' && needs.images.result == 'success' }}
+        run: |
+          set -euo pipefail
+          title='Nightly code quality report'
+          if [ "$GREEN" = true ]; then
+            node tools/rolling-issue.mjs close "$title" "Green again in $RUN_URL."
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "The nightly run of \`main\` at $GITHUB_SHA failed: $RUN_URL"
+            echo
+            echo "$RESULTS"
+            echo
+            echo 'A CRAP finding is fixed in the code: add the missing tests or split the function. Thresholds and suppressions stay as they are. The quality job summary lists the findings.'
+          } >"$body"
+          node tools/rolling-issue.mjs open "$title" "$body"
+          exit 1
+
+  # What lapses unless someone renews it: the registration of the platform's own domains (RDAP) and the certificates
+  # of its public hostnames, warned at 30, 14 and 7 days. Customer domains are not checked. Billing that needs an
+  # account login is on the owner checklist in deploy/README.md#renewals.
+  renewals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Check domain and certificate expiry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # fastploy.app is the platform domain; Zeeli Vault holds the production configuration every release reads.
+          DOMAINS: fastploy.com fastploy.app zeeli.dev
+          HOSTNAMES: app.fastploy.com vault.zeeli.dev
+        run: |
+          node tools/renewal-report.mjs --domains "$DOMAINS" --hostnames "$HOSTNAMES" --issue 'Renewals due' \
+            --out "$RUNNER_TEMP/renewals.md"

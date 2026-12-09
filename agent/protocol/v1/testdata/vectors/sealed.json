@@ -1,0 +1,5 @@
+{
+    "$comment": "A certificate key sealed by the control plane (src/server/compute/age-seal.utils.ts) to the sealing key of vectors/signatures.json, which agent/internal/identity opens. Test keys only.",
+    "plaintext": "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----\n",
+    "sealed": "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBwNjQ0dnM0WHVLSzdCTGUrYmg3MmlLTlo5RVU2dWxObk4wTDdEYWtFbkdzCjkyUzBERW9seGp6a3JuTndXczMvVVMvUGFwalYzUUowVU40QklycnNleE0KLS0tIEhuQzlrZFNWcXBBT0hocVFHRytJajdmdjRYd0t5U3pqcldnUTJVZkw5UzgKszNyCozFgPdaSQ4ivv2dxczaWoPvdjdgYjffYJnWR5A0JU9LE9nsLSlDlccBKSmqX8owIrxmrbB4ZShEn/GkkuJW3IxqlvdfxXzjAcOLwxZXs3FjF8XuuzcgBQ=="
+}

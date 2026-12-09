@@ -1,0 +1,14 @@
+services:
+  cloudflared:
+    # The existing tunnel origin resolves to the app container in this mode.
+    extra_hosts: !override
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      fastploy:
+        condition: service_healthy
+
+  fastploy:
+    networks:
+      default:
+        aliases:
+          - vscode-container

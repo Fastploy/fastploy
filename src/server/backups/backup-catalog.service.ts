@@ -1,0 +1,254 @@
+import type { Prisma } from "@prisma/client";
+import type { AppBackupsApiModel, BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
+import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
+import dataAccess from "../adapters/db.client";
+import { parseManaged } from "../apps/app-source-ownership.service";
+import { keptUntil, restorableSchedules } from "./backup-policy.utils";
+
+class BackupCatalogService {
+    async getAll(organizationId: string, now = new Date()) {
+        return dataAccess.client.backupPolicy.findMany({
+            where: { organizationId, ...restorableSchedules(now) },
+            omit: { encryptedRecoveryKey: true },
+            include: {
+                app: {
+                    select: {
+                        id: true,
+                        name: true,
+                        project: { select: { name: true } },
+                        appVolumes: { select: { server: { select: { lossConfirmedAt: true } } } },
+                        stackMemberships: {
+                            where: { stack: { configurationMode: "FILE" } },
+                            select: { managedFields: true, stack: { select: { name: true } } },
+                        },
+                    },
+                },
+                volume: { select: { id: true } },
+                // Its Environment outlives the App.
+                environment: { select: { project: { select: { name: true } } } },
+                storageConnection: { select: { name: true } },
+                runs: {
+                    orderBy: { createdAt: "desc" },
+                    take: 50,
+                    include: {
+                        artifact: {
+                            include: {
+                                restoreRuns: {
+                                    orderBy: { createdAt: "desc" },
+                                    take: 5,
+                                    include: { preRestoreSnapshot: { select: { state: true } } },
+                                },
+                                verifications: { orderBy: { createdAt: "desc" }, take: 5 },
+                            },
+                        },
+                    },
+                },
+            },
+            orderBy: [{ deletedAt: { sort: "desc", nulls: "first" } }, { enabled: "desc" }, { createdAt: "desc" }],
+        });
+    }
+
+    async getRows(organizationId: string): Promise<BackupPolicyRow[]> {
+        const policies = await this.getAll(organizationId);
+        return policies.map((policy) => ({
+            id: policy.id,
+            name: policy.name,
+            kind: policy.kind,
+            schedule: policy.schedule,
+            enabled: policy.enabled,
+            retentionMode: policy.retentionMode,
+            retentionCount: policy.retentionCount,
+            retentionDays: policy.retentionDays,
+            keepHourly: policy.keepHourly,
+            keepDaily: policy.keepDaily,
+            keepWeekly: policy.keepWeekly,
+            keepMonthly: policy.keepMonthly,
+            keepYearly: policy.keepYearly,
+            maxAttempts: policy.maxAttempts,
+            appId: policy.app?.id,
+            volumeId: policy.volume?.id,
+            fileStack: fileStackOf(policy.kind, policy.app?.stackMemberships[0]),
+            appName: policy.app?.name ?? (policy.kind === "VOLUME" ? "Deleted App" : "Deleted database"),
+            serverLost: policy.app?.appVolumes.some(({ server }) => !!server?.lossConfirmedAt) ?? false,
+            projectName: policy.app?.project.name ?? policy.environment?.project.name ?? "Deleted Project",
+            databaseEngine: policy.databaseEngine ?? undefined,
+            keptUntil: policy.deletedAt ? keptUntil(policy.deletedAt).toISOString() : undefined,
+            storageName: policy.storageConnection.name,
+            runs: policy.runs.map((run) => ({
+                id: run.id,
+                status: run.status,
+                trigger: run.trigger,
+                createdAt: run.createdAt.toISOString(),
+                finishedAt: run.finishedAt?.toISOString(),
+                errorMessage: run.errorMessage,
+                attemptCount: run.attemptCount,
+                durationMs: run.durationMs ?? undefined,
+                artifact:
+                    run.artifact && !run.artifact.deletedAt
+                        ? {
+                              id: run.artifact.id,
+                              kind: run.artifact.kind,
+                              restoreBlockedReason:
+                                  run.artifact.kind.startsWith("POSTGRES_PHYSICAL_") &&
+                                  !run.artifact.sourceIdentityFingerprint
+                                      ? "This Backup can't be restored. Take a new Backup."
+                                      : undefined,
+                              sizeBytes: run.artifact.sizeBytes?.toString(),
+                              rawSizeBytes: run.artifact.rawSizeBytes?.toString(),
+                              completedAt: run.artifact.completedAt?.toISOString(),
+                              lastVerifiedAt: run.artifact.lastVerifiedAt?.toISOString(),
+                              restores: run.artifact.restoreRuns.map((restore) => ({
+                                  id: restore.id,
+                                  status: restore.status,
+                                  errorMessage: restore.errorMessage,
+                                  createdAt: restore.createdAt.toISOString(),
+                                  preRestoreArtifactId: restore.preRestoreArtifactId ?? undefined,
+                                  // While its Server keeps the copy it saved first.
+                                  undoable:
+                                      !!restore.preRestoreArtifactId || restore.preRestoreSnapshot?.state === "READY",
+                                  targetAppId: restore.targetAppId ?? undefined,
+                                  recoveredAt: restore.recoveredAt?.toISOString(),
+                              })),
+                              verifications: run.artifact.verifications.map((verification) => ({
+                                  id: verification.id,
+                                  status: verification.status,
+                                  createdAt: verification.createdAt.toISOString(),
+                                  durationMs: verification.durationMs ?? undefined,
+                                  restoredSizeBytes: verification.restoredSizeBytes?.toString(),
+                                  tableCount: verification.tableCount ?? undefined,
+                                  schemaCount: verification.schemaCount ?? undefined,
+                                  fileCount: verification.fileCount ?? undefined,
+                                  restoreVerified: verification.restoreVerified,
+                                  errorMessage: verification.errorMessage ?? undefined,
+                              })),
+                          }
+                        : undefined,
+            })),
+        }));
+    }
+}
+
+/** Volume schedules are never in it. */
+function fileStackOf(kind: string, membership: { managedFields: string; stack: { name: string } } | undefined) {
+    if (kind === "VOLUME" || !membership) return undefined;
+    return parseManaged(membership.managedFields).includes("backupPolicy") ? membership.stack.name : undefined;
+}
+
+const apiRunSelect = {
+    id: true,
+    status: true,
+    trigger: true,
+    createdAt: true,
+    finishedAt: true,
+    errorMessage: true,
+    policy: { select: { name: true } },
+    artifact: {
+        select: {
+            sizeBytes: true,
+            verifications: {
+                where: { status: { in: ["COMPLETED", "FAILED"] } },
+                orderBy: { createdAt: "desc" },
+                take: 1,
+                select: { status: true },
+            },
+        },
+    },
+} satisfies Prisma.BackupRunSelect;
+
+function apiBackup(run: Prisma.BackupRunGetPayload<{ select: typeof apiRunSelect }>): BackupApiModel {
+    const verification = run.artifact?.verifications[0];
+    const size = run.artifact?.sizeBytes;
+    return {
+        id: run.id,
+        schedule: run.policy.name,
+        status: run.status as BackupApiModel["status"],
+        trigger: run.trigger,
+        createdAt: run.createdAt,
+        finishedAt: run.finishedAt,
+        sizeBytes: size === null || size === undefined ? null : Number(size),
+        verified: verification ? verification.status === "COMPLETED" : null,
+        error: run.errorMessage,
+    };
+}
+
+class AppBackupsService {
+    async list(organizationId: string, appId: string): Promise<AppBackupsApiModel> {
+        const schedule = { organizationId, appId, deletedAt: null };
+        const [schedules, runs] = await Promise.all([
+            dataAccess.client.backupPolicy.findMany({
+                where: schedule,
+                orderBy: { createdAt: "asc" },
+                select: {
+                    name: true,
+                    kind: true,
+                    schedule: true,
+                    enabled: true,
+                    storageConnection: { select: { name: true } },
+                },
+            }),
+            dataAccess.client.backupRun.findMany({
+                // Retention deletes old Backups' data; those are no longer Backups to restore.
+                where: { policy: schedule, NOT: { artifact: { is: { deletedAt: { not: null } } } } },
+                orderBy: { createdAt: "desc" },
+                take: 20,
+                select: apiRunSelect,
+            }),
+        ]);
+        return {
+            schedules: schedules.map(({ storageConnection, kind, ...rest }) => ({
+                ...rest,
+                kind: kind as AppBackupsApiModel["schedules"][number]["kind"],
+                storage: storageConnection.name,
+            })),
+            backups: runs.map(apiBackup),
+        };
+    }
+
+    async get(organizationId: string, appId: string, backupId: string): Promise<BackupApiModel | undefined> {
+        const run = await dataAccess.client.backupRun.findFirst({
+            where: { id: backupId, organizationId, policy: { appId } },
+            select: apiRunSelect,
+        });
+        return run ? apiBackup(run) : undefined;
+    }
+
+    async restoreSource(organizationId: string, appId: string, backupId: string): Promise<string | undefined> {
+        const run = await dataAccess.client.backupRun.findFirst({
+            where: { id: backupId, organizationId, policy: { appId } },
+            select: { artifact: { select: { id: true } } },
+        });
+        return run?.artifact?.id;
+    }
+
+    async getRestore(organizationId: string, appId: string, restoreId: string): Promise<RestoreApiModel | undefined> {
+        const restore = await dataAccess.client.restoreRun.findFirst({
+            where: { id: restoreId, organizationId, targetAppId: appId, artifactId: { not: null } },
+            select: {
+                id: true,
+                status: true,
+                preRestoreBackupRunId: true,
+                createdAt: true,
+                finishedAt: true,
+                recoveredAt: true,
+                errorMessage: true,
+                artifact: { select: { runId: true } },
+            },
+        });
+        if (!restore?.artifact) return undefined;
+        return {
+            id: restore.id,
+            backupId: restore.artifact.runId,
+            status: restore.status as RestoreApiModel["status"],
+            safetyBackupId: restore.preRestoreBackupRunId,
+            createdAt: restore.createdAt,
+            finishedAt: restore.finishedAt,
+            recoveredAt: restore.recoveredAt,
+            error: restore.errorMessage,
+        };
+    }
+}
+
+export const appBackupsService = new AppBackupsService();
+
+const backupCatalogService = new BackupCatalogService();
+export default backupCatalogService;

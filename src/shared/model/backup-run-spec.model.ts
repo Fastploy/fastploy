@@ -1,0 +1,205 @@
+import * as z from "zod";
+
+const runStorageModel = z.object({
+    endpoint: z.string(),
+    region: z.string(),
+    bucket: z.string().min(1),
+    accessKey: z.string().min(1),
+    secretKey: z.string().min(1),
+    /** Short-lived credentials, such as Fastploy Backups', come with a session token. */
+    sessionToken: z.string().min(1).optional(),
+    usePathStyle: z.boolean(),
+    skipTlsVerify: z.literal(false),
+    storageClass: z.string().optional(),
+});
+
+const backupRunSpecBaseModel = z.object({
+    version: z.literal(1),
+    action: z.enum(["BACKUP", "RESTORE", "VERIFY", "PHYSICAL_BACKUP", "PHYSICAL_RESTORE", "WAL_STREAM"]),
+    engine: z.enum(["POSTGRESQL", "MYSQL", "MARIADB", "MONGODB", "CLICKHOUSE", "VOLUME"]),
+    organizationId: z.string().min(1),
+    computeId: z.string().min(1),
+    environmentId: z.string().min(1),
+    policyId: z.string().min(1),
+    runId: z.string().min(1),
+    artifactId: z.string().uuid(),
+    objectKey: z.string().min(1),
+    recoveryKey: z.string().min(1),
+    sourceIdentityFingerprint: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+    database: z
+        .object({
+            host: z.string().min(1),
+            port: z.number().int().min(1).max(65_535),
+            name: z.string().min(1),
+            username: z.string().min(1),
+            password: z.string().min(1),
+            version: z.string().min(1),
+            sslMode: z.string().optional(),
+            authSource: z.string().optional(),
+            /** The database a restored Backup was taken from; MongoDB restores its collections into `name`. */
+            sourceName: z.string().min(1).optional(),
+        })
+        .optional(),
+    /**
+     * A Volume Backup's files: the snapshot a Backup reads, or the new Volume a restore writes; also the
+     * new Volume a Continuous PostgreSQL restore writes its data directory into.
+     */
+    volume: z
+        .object({
+            path: z
+                .string()
+                .regex(/^\/[^\0]+$/)
+                .refine((path) => !path.split("/").some((part) => part === "." || part === ".."), "A clean path."),
+        })
+        .optional(),
+    /** A WAL stream carries none: it reads its credential from the file its Agent keeps fresh. */
+    storage: runStorageModel.optional(),
+    physical: z
+        .object({
+            type: z.enum(["FULL", "INCREMENTAL"]),
+            slotName: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/),
+            manifestObjectKey: z.string().min(1),
+            parentArtifactId: z.string().uuid().optional(),
+            parentManifestObjectKey: z.string().min(1).optional(),
+            /** The WAL stream's slot, which a Backup creates first so WAL from its start on stays until streamed. */
+            walSlotName: z
+                .string()
+                .regex(/^[a-z_][a-z0-9_]{0,62}$/)
+                .optional(),
+            /**
+             * An incremental Backup's read-only credential for the schedule's Backups, its parent's manifest among them:
+             * the run's own credential writes only its own objects.
+             */
+            parentStorage: runStorageModel.optional(),
+        })
+        .optional(),
+    physicalRestore: z
+        .object({
+            artifacts: z
+                .array(
+                    z.object({
+                        type: z.enum(["FULL", "INCREMENTAL"]),
+                        artifactId: z.string().uuid(),
+                        objectKey: z.string().min(1),
+                        manifestObjectKey: z.string().min(1),
+                        codec: z.enum(["ZSTD", "NONE"]),
+                        timelineId: z.string().regex(/^\d+$/),
+                        walEnd: z.string().regex(/^[0-9A-F]+\/[0-9A-F]+$/),
+                        completedAt: z.string().datetime(),
+                    }),
+                )
+                .min(1),
+            includeWal: z.boolean().optional(),
+            walObjectPrefix: z.string().min(1).optional(),
+            recoveryTargetTime: z.string().datetime().optional(),
+            /** A Test restore: recovered in the runner's own directory and inspected there, then thrown away. */
+            verify: z.boolean().optional(),
+            /** The database's user, who owns the restored files and runs recovery. */
+            ownerUid: z.number().int().min(1),
+            ownerGid: z.number().int().min(0),
+        })
+        .optional(),
+    wal: z
+        .object({
+            slotName: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/),
+            objectPrefix: z.string().min(1),
+            /** WAL goes to `<objectPrefix>/<generation>/`; each restore of the database starts the next generation. */
+            generation: z.number().int().min(1),
+            credentialFile: z.string().regex(/^\/[^\0]+$/),
+        })
+        .optional(),
+});
+
+type BackupRunSpec = z.infer<typeof backupRunSpecBaseModel>;
+type SpecRefinement = (spec: BackupRunSpec, context: z.RefinementCtx) => void;
+
+const issue = (context: z.RefinementCtx, path: string, message: string): void => {
+    context.addIssue({ code: "custom", message, path: [path] });
+};
+
+const refinements: SpecRefinement[] = [
+    (spec, context) => {
+        if (spec.engine !== "VOLUME" && !spec.database) issue(context, "database", "Database connection is required.");
+    },
+    (spec, context) => {
+        if (spec.engine !== "VOLUME") {
+            if (spec.volume && spec.action !== "PHYSICAL_RESTORE")
+                issue(context, "volume", "A Volume is only valid for a Volume Backup or a PostgreSQL restore.");
+            return;
+        }
+        if (!spec.volume) issue(context, "volume", "The Volume's path is required.");
+        if (spec.database) issue(context, "database", "A Volume Backup has no database.");
+        // A Test restore of a Volume Backup is a restore into a throwaway Volume.
+        if (!["BACKUP", "RESTORE"].includes(spec.action))
+            issue(context, "action", "A Volume Backup is backed up or restored.");
+    },
+    (spec, context) => {
+        if (spec.action === "PHYSICAL_BACKUP" && (spec.engine !== "POSTGRESQL" || !spec.physical)) {
+            issue(context, "physical", "PostgreSQL physical settings are required.");
+        }
+    },
+    (spec, context) => {
+        if (spec.action !== "PHYSICAL_BACKUP" && spec.physical) {
+            issue(context, "physical", "Physical settings are not valid for this action.");
+        }
+    },
+    (spec, context) => {
+        if (spec.action === "PHYSICAL_RESTORE" && (spec.engine !== "POSTGRESQL" || !spec.physicalRestore)) {
+            issue(context, "physicalRestore", "PostgreSQL restore chain is required.");
+        }
+    },
+    (spec, context) => {
+        if (spec.action !== "PHYSICAL_RESTORE" && spec.physicalRestore) {
+            issue(context, "physicalRestore", "Physical restore chain is not valid for this action.");
+        }
+    },
+    (spec, context) => {
+        if (spec.action === "WAL_STREAM" && (spec.engine !== "POSTGRESQL" || !spec.wal)) {
+            issue(context, "wal", "PostgreSQL WAL settings are required.");
+        }
+    },
+    (spec, context) => {
+        if ((spec.action === "WAL_STREAM") === Boolean(spec.storage))
+            issue(context, "storage", "A WAL stream reads its credential from a file; every other run carries one.");
+    },
+    (spec, context) => {
+        if (spec.action !== "WAL_STREAM" && spec.wal)
+            issue(context, "wal", "WAL settings are not valid for this action.");
+    },
+    (spec, context) => {
+        if (spec.physicalRestore && Boolean(spec.physicalRestore.verify) === Boolean(spec.volume)) {
+            issue(context, "physicalRestore", "A restore writes a new Volume, and a Test restore none.");
+        }
+    },
+    (spec, context) => {
+        if (spec.physicalRestore?.includeWal && !spec.physicalRestore.walObjectPrefix) {
+            issue(context, "physicalRestore", "WAL object prefix is required.");
+        }
+    },
+    (spec, context) => {
+        if (
+            !spec.physicalRestore?.includeWal &&
+            (spec.physicalRestore?.walObjectPrefix || spec.physicalRestore?.recoveryTargetTime)
+        ) {
+            issue(context, "physicalRestore", "WAL replay must be enabled.");
+        }
+    },
+    (spec, context) => {
+        if (
+            spec.physical?.type === "INCREMENTAL" &&
+            (!spec.physical.parentArtifactId || !spec.physical.parentManifestObjectKey || !spec.physical.parentStorage)
+        ) {
+            issue(context, "physical", "Incremental Backup parent is required.");
+        }
+        if (spec.physical?.type === "FULL" && spec.physical.parentStorage) {
+            issue(context, "physical", "A full Backup reads no parent.");
+        }
+    },
+];
+
+export const backupRunSpecModel = backupRunSpecBaseModel.superRefine((spec, context) => {
+    for (const refine of refinements) refine(spec, context);
+});

@@ -1,0 +1,740 @@
+import { setTimeout as delay } from "node:timers/promises";
+import type { Prisma } from "@prisma/client";
+import { DeploymentFailedException } from "@/shared/model/service.exception.model";
+import dataAccess from "../adapters/db.client";
+import appDeploymentService from "../deployments/app-deployment.service";
+import { dlog } from "../deployments/deployment-logs.service";
+import { liveChanges } from "../utils/live-changes.utils";
+import endpointsPort from "./endpoints.port";
+import placementService from "./placement.service";
+import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
+import { isWait, type MachineFacts, type MachineReplica, type Step, step } from "./rollout.machine";
+import { type RolloutServer, reportIsFresh } from "./rollout-decide.utils";
+import type { RuntimeSpec } from "./runtime-spec.utils";
+import volumeService from "./volume.service";
+import workloadDesiredService from "./workload-desired.service";
+import { newReplicaId } from "./workload-plan.utils";
+
+type Transaction = Prisma.TransactionClient;
+
+type RolloutPlan = {
+    strategy: "ROLLING" | "RECREATE";
+    replicas: number;
+    drainSeconds: number;
+    minReadySeconds: number;
+    progressDeadlineSeconds: number;
+    /** Nulls for a fixed count. */
+    autoscaleMinReplicas: number | null;
+    autoscaleMaxReplicas: number | null;
+    autoscaleCpuPercent: number | null;
+};
+
+/** So a bug never spins one App's loop. */
+const MAX_PASSES = 8;
+const UNSTARTED = ["PENDING", "BUILDING"];
+/** One with a rollout keeps its rollout's drain time. */
+const MOVE_DRAIN_SECONDS = 5;
+const CONTAINER_RUNS = ["PULLING", "STARTING", "RUNNING", "BACKOFF"];
+
+const REPLICA_FACTS = {
+    id: true,
+    deploymentId: true,
+    serverId: true,
+    desiredState: true,
+    phase: true,
+    ready: true,
+    restarts: true,
+    startedAt: true,
+    readySince: true,
+    lastExitCode: true,
+    lastExitOomKilled: true,
+    lastExitAt: true,
+    lastExitOutput: true,
+    message: true,
+    createdAt: true,
+    drainingAt: true,
+    rolloutId: true,
+    rollout: { select: { acceptedAt: true } },
+} satisfies Prisma.ReplicaSelect;
+
+const OPEN_ROLLOUT = {
+    id: true,
+    deploymentId: true,
+    appId: true,
+    strategy: true,
+    replicas: true,
+    drainSeconds: true,
+    minReadySeconds: true,
+    progressDeadlineSeconds: true,
+    startedAt: true,
+    acceptedAt: true,
+    deployment: { select: { status: true, image: true, buildJobName: true } },
+    app: { select: { environmentId: true, environment: { select: { computeId: true } } } },
+} satisfies Prisma.RolloutSelect;
+type OpenRollout = Prisma.RolloutGetPayload<{ select: typeof OPEN_ROLLOUT }>;
+
+/** So a rollout waiting for room says so once per reason. */
+const toldRefusals = new Map<string, string>();
+
+/**
+ * It never acts on a Server's word before that Server applied its current document. Every write is conditional, so a
+ * cancel or a newer deploy in between ends a rollout one way only.
+ */
+class RolloutService {
+    /** Replicas of a version that never served stop at its first pass. */
+    async open(deploymentId: string, appId: string, plan: RolloutPlan): Promise<string> {
+        await this.assertFits(deploymentId, appId, plan.replicas);
+        const { id, replaced } = await dataAccess.client.$transaction(async (tx) => {
+            const open = await tx.rollout.findMany({
+                where: { appId, endedAt: null },
+                select: { id: true, deploymentId: true },
+            });
+            await tx.rollout.updateMany({
+                where: { id: { in: open.map((rollout) => rollout.id) } },
+                data: { endedAt: new Date() },
+            });
+            const { id } = await tx.rollout.create({ data: { deploymentId, appId, ...plan }, select: { id: true } });
+            await tx.app.update({ where: { id: appId }, data: { liveReplicas: plan.replicas } });
+            return { id, replaced: open.filter((rollout) => rollout.deploymentId !== deploymentId) };
+        });
+        for (const rollout of replaced) await appDeploymentService.supersedeRollout(appId, rollout.deploymentId);
+        await dlog(deploymentId, rolloutWords(plan));
+        return id;
+    }
+
+    async waitForEnd(rolloutId: string, timeoutMs: number, pollMs = 1_000) {
+        const deadline = Date.now() + timeoutMs;
+        for (;;) {
+            const rollout = await dataAccess.client.rollout.findUniqueOrThrow({
+                where: { id: rolloutId },
+                select: { endedAt: true, deployment: { select: { status: true, errorMessage: true } } },
+            });
+            if (rollout.endedAt) return rollout.deployment;
+            if (Date.now() >= deadline)
+                throw new Error(`The rollout did not end within ${Math.round(timeoutMs / 1000)} seconds.`);
+            await delay(pollMs);
+        }
+    }
+
+    /** Answers the Deployments whose failed rollout should roll the App back to the version before. */
+    async follow(appId: string): Promise<string[]> {
+        const rollBack: string[] = [];
+        for (let pass = 0; pass < MAX_PASSES; pass++) {
+            const rollout = await dataAccess.client.rollout.findFirst({
+                where: { appId, endedAt: null },
+                orderBy: { startedAt: "desc" },
+                select: OPEN_ROLLOUT,
+            });
+            // Opened by a deploy whose request turns DEPLOYING once its step returns: nothing is decided before.
+            if (!rollout || UNSTARTED.includes(rollout.deployment.status)) break;
+            const next = step(await this.facts(rollout));
+            if (isWait(next)) break;
+            if (await this.carryOut(rollout, next)) rollBack.push(rollout.deploymentId);
+        }
+        return rollBack;
+    }
+
+    async openApps(): Promise<string[]> {
+        const open = await dataAccess.client.rollout.findMany({
+            where: { endedAt: null },
+            select: { appId: true },
+            distinct: ["appId"],
+        });
+        return open.map(({ appId }) => appId);
+    }
+
+    async openAppsOf(serverId: string, replicaIds?: string[]): Promise<string[]> {
+        const open = await dataAccess.client.rollout.findMany({
+            where: {
+                endedAt: null,
+                app: { replicaRows: { some: { serverId, ...(replicaIds ? { id: { in: replicaIds } } : {}) } } },
+            },
+            select: { appId: true },
+            distinct: ["appId"],
+        });
+        return open.map(({ appId }) => appId);
+    }
+
+    async tidy(): Promise<void> {
+        await this.finishMoves();
+        await this.restoreYielded();
+        await this.finishScaleIns();
+    }
+
+    /**
+     * Surplus Replicas leave every entrance's rotation first and go once their drain time passed. Answers undefined,
+     * changing nothing, while the App rolls out or is stopped: a rollout keeps its count itself.
+     */
+    async scale(appId: string, replicas: number): Promise<ScaleResult | undefined> {
+        const computeId = await computeOf(appId);
+        const result = await placementService.withPlacement(computeId, (tx, state) =>
+            this.writeScale(tx, appId, replicas, state),
+        );
+        if (!result) return undefined;
+        const { touched, drained, ...answer } = result;
+        if (touched.length === 0) return answer;
+        await this.publish(computeId, touched, drained.length > 0);
+        if (drained.length > 0) await startDrainClock(drained);
+        liveChanges.publish({ topic: "app", id: appId });
+        return answer;
+    }
+
+    private async writeScale(tx: Transaction, appId: string, replicas: number, state: PlacementStateLike) {
+        const app = await tx.app.findUniqueOrThrow({ where: { id: appId }, select: { desiredState: true } });
+        const rolling = await tx.rollout.count({ where: { appId, endedAt: null } });
+        const running = await tx.rollout.findFirst({
+            where: { appId, acceptedAt: { not: null } },
+            orderBy: { startedAt: "desc" },
+            select: OPEN_ROLLOUT,
+        });
+        if (app.desiredState === "STOPPED" || rolling > 0 || !running) return undefined;
+        await tx.app.update({ where: { id: appId }, data: { liveReplicas: replicas } });
+        await tx.rollout.update({ where: { id: running.id }, data: { replicas } });
+        const present = await presentReplicas(tx, running.id);
+        if (present.length < replicas) {
+            const { touched, placed, refused } = await this.place(tx, running, replicas - present.length, state);
+            return { touched, drained: [], running: present.length + placed, waiting: refused };
+        }
+        const surplus = surplusOf(present, present.length - replicas);
+        const yielded = surplus.filter(({ desiredState }) => desiredState === "STOP").map(({ id }) => id);
+        const drained = surplus.filter(({ desiredState }) => desiredState === "RUN").map(({ id }) => id);
+        await tx.replica.deleteMany({ where: { id: { in: yielded } } });
+        await tx.replica.updateMany({
+            where: { id: { in: drained }, desiredState: "RUN" },
+            data: { desiredState: "DRAIN", drainingAt: new Date() },
+        });
+        const touched = surplus.filter(({ desiredState }) => desiredState === "RUN").map(({ serverId }) => serverId);
+        return { touched, drained, running: replicas, waiting: undefined };
+    }
+
+    /** A Replica being moved, one a rollout or a Stop drains, is theirs to stop. */
+    private async finishScaleIns(now = new Date()) {
+        const draining = await dataAccess.client.replica.findMany({
+            where: {
+                role: "APP",
+                desiredState: "DRAIN",
+                drainingAt: { not: null },
+                rollout: { acceptedAt: { not: null }, autoscaleMaxReplicas: { not: null } },
+                app: { desiredState: "RUNNING", liveReplicas: { gt: 0 }, rollouts: { none: { endedAt: null } } },
+            },
+            select: { id: true, serverId: true, drainingAt: true, rollout: { select: { drainSeconds: true } } },
+        });
+        if (draining.length === 0) return;
+        const replacing = await dataAccess.client.replica.findMany({
+            where: { replacesId: { in: idsOf(draining) } },
+            select: { replacesId: true },
+        });
+        const moved = new Set(replacing.map(({ replacesId }) => replacesId));
+        const due = draining.filter(
+            ({ id, drainingAt, rollout }) =>
+                !moved.has(id) &&
+                now.getTime() - (drainingAt?.getTime() ?? now.getTime()) >= (rollout?.drainSeconds ?? 0) * 1000,
+        );
+        if (due.length === 0) return;
+        await dataAccess.client.replica.deleteMany({ where: { id: { in: idsOf(due) }, desiredState: "DRAIN" } });
+        await workloadDesiredService.publish([...new Set(due.map(({ serverId }) => serverId))]);
+    }
+
+    /** The Replicas leave every entrance's rotation first, so no new request reaches one, then stop. */
+    async stopAll(appId: string) {
+        const computeId = await computeOf(appId);
+        const drained = await placementService.withPlacement(computeId, async (tx) => {
+            await tx.app.update({ where: { id: appId }, data: { liveReplicas: 0 } });
+            const serving = await tx.replica.findMany({
+                where: { appId, role: "APP", desiredState: "RUN" },
+                select: { id: true, serverId: true },
+            });
+            await tx.replica.updateMany({
+                where: { id: { in: serving.map(({ id }) => id) }, desiredState: "RUN" },
+                data: { desiredState: "DRAIN", drainingAt: new Date() },
+            });
+            return serving.map(({ serverId }) => serverId);
+        });
+        if (drained.length > 0) await this.publish(computeId, drained, true);
+        const stopped = await placementService.withPlacement(computeId, async (tx) => {
+            const running = await tx.replica.findMany({
+                where: { appId, role: "APP", desiredState: { not: "STOP" } },
+                select: { id: true, serverId: true },
+            });
+            await tx.replica.updateMany({
+                where: { id: { in: running.map(({ id }) => id) } },
+                data: { desiredState: "STOP" },
+            });
+            return running.map(({ serverId }) => serverId);
+        });
+        if (stopped.length > 0) await this.publish(computeId, stopped, true);
+    }
+
+    /** Nothing writes to its Volumes once this returns. */
+    async waitForStopped(appId: string, timeoutMs: number, pollMs = 1_000) {
+        const deadline = Date.now() + timeoutMs;
+        for (;;) {
+            if (await this.isStopped(appId)) return;
+            if (Date.now() >= deadline)
+                throw new Error(`The App's containers did not stop within ${Math.round(timeoutMs / 1000)} seconds.`);
+            await delay(pollMs);
+        }
+    }
+
+    async runningContainers(appIds: string[]): Promise<number> {
+        return dataAccess.client.replica.count({
+            where: { appId: { in: appIds }, role: "APP", phase: { in: CONTAINER_RUNS } },
+        });
+    }
+
+    async isStopped(appId: string) {
+        const running = await dataAccess.client.replica.count({
+            where: { appId, role: "APP", phase: { in: CONTAINER_RUNS } },
+        });
+        return running === 0;
+    }
+
+    async runningRollouts(appIds: string[]) {
+        const rollouts = await dataAccess.client.rollout.findMany({
+            where: { appId: { in: appIds }, OR: [{ acceptedAt: { not: null } }, { endedAt: null }] },
+            orderBy: { startedAt: "asc" },
+            select: { id: true, appId: true, deploymentId: true },
+        });
+        return new Map(rollouts.map((rollout) => [rollout.appId, rollout]));
+    }
+
+    private async assertFits(deploymentId: string, appId: string, replicas: number) {
+        if (replicas === 0) return;
+        const computeId = await computeOf(appId);
+        const refused = await placementService.withPlacement(computeId, async (tx, state) => {
+            const servers = await sealedServers(tx, deploymentId, state.servers);
+            const others = state.replicas.filter((replica) => replica.appId !== appId);
+            const request = await placementService.requestFor(tx, appId, state);
+            const result = placeAll(Array(replicas).fill(request), servers, others, String);
+            return "refused" in result ? result.refused : undefined;
+        });
+        if (refused && !refused.waits) throw new DeploymentFailedException(refused.detail, "ROLLOUT");
+    }
+
+    private async facts(rollout: OpenRollout): Promise<MachineFacts> {
+        // A database's connection pooler rolls on its own (connection-pooler.service.ts), never with the database.
+        const rows = await dataAccess.client.replica.findMany({
+            where: { appId: rollout.appId, role: "APP" },
+            select: REPLICA_FACTS,
+            orderBy: { id: "asc" },
+        });
+        const replicas: MachineReplica[] = rows.map(({ rollout: startedBy, ...row }) => ({
+            ...row,
+            proven: !!startedBy?.acceptedAt,
+        }));
+        const [spec, servers] = await Promise.all([
+            workloadDesiredService.specOf(rollout.deploymentId),
+            this.servers([...new Set(rows.map(({ serverId }) => serverId))]),
+        ]);
+        return {
+            now: new Date(),
+            open: rollout.deployment.status === "DEPLOYING",
+            rollout: machineRollout(rollout, spec),
+            replicas,
+            servers: servers.map(({ server }) => server),
+            pendingServerIds: servers.filter(({ pending }) => pending).map(({ server }) => server.id),
+        };
+    }
+
+    /** A Server declared lost is never waited on: its Replicas were stopped or replaced, and it may not come back. */
+    private async servers(ids: string[]): Promise<{ server: RolloutServer; pending: boolean }[]> {
+        const rows = await dataAccess.client.computeNode.findMany({
+            where: { id: { in: ids } },
+            select: {
+                id: true,
+                name: true,
+                lostAt: true,
+                eventCursor: { select: { heartbeatAt: true, runtimeHealthy: true, workloadsRevision: true } },
+            },
+        });
+        return Promise.all(
+            rows.map(async ({ id, name, lostAt, eventCursor }) => {
+                const { revision } = await workloadDesiredService.desiredFor(id);
+                return {
+                    server: {
+                        id,
+                        name,
+                        heartbeatAt: eventCursor?.heartbeatAt ?? null,
+                        runtimeHealthy: eventCursor?.runtimeHealthy ?? null,
+                    },
+                    pending: !lostAt && eventCursor?.workloadsRevision !== revision,
+                };
+            }),
+        );
+    }
+
+    private async carryOut(rollout: OpenRollout, next: Step) {
+        const { deploymentId, appId } = rollout;
+        const computeId = rollout.app.environment.computeId;
+        const touched = await placementService.withPlacement(computeId, (tx, state) =>
+            this.write(tx, rollout, next, state),
+        );
+        const endpointsMoved = next.drain.length > 0 || next.stop.length > 0 || next.accept;
+        const late = await this.publish(computeId, touched, endpointsMoved);
+        if (next.drain.length > 0) {
+            await startDrainClock(next.drain);
+            await dlog(deploymentId, drainWords(next.drain, late, rollout.drainSeconds));
+        }
+        if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
+        if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
+        liveChanges.publish({ topic: "app", id: appId });
+        if (next.fail) return this.failed(rollout, next.fail);
+        if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
+            await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
+        return false;
+    }
+
+    private async write(tx: Transaction, rollout: OpenRollout, next: Step, state: PlacementStateLike) {
+        const touched = new Set<string>();
+        const now = new Date();
+        const changed = await tx.replica.findMany({
+            where: { appId: rollout.appId, id: { in: [...next.stop, ...next.drain] } },
+            select: { serverId: true },
+        });
+        for (const { serverId } of changed) touched.add(serverId);
+        await tx.replica.updateMany({
+            where: { appId: rollout.appId, id: { in: next.stop } },
+            data: { desiredState: "STOP" },
+        });
+        await tx.replica.updateMany({
+            where: { appId: rollout.appId, id: { in: next.drain }, desiredState: "RUN" },
+            data: { desiredState: "DRAIN", drainingAt: now },
+        });
+        if (next.place > 0)
+            for (const id of (await this.place(tx, rollout, next.place, state)).touched) touched.add(id);
+        const ends = next.end || next.finish || !!next.fail;
+        if (next.accept || ends)
+            await tx.rollout.updateMany({
+                where: { id: rollout.id, endedAt: null },
+                data: { ...(next.accept ? { acceptedAt: now } : {}), ...(ends ? { endedAt: now } : {}) },
+            });
+        // Replicas of versions before the one that now serves go with their logs once its rollout finished.
+        if (next.finish)
+            await tx.replica.deleteMany({
+                where: { appId: rollout.appId, role: "APP", desiredState: "STOP", rolloutId: { not: rollout.id } },
+            });
+        return [...touched];
+    }
+
+    /** A Replica that fits nowhere waits for capacity until the progress deadline; the log says so once. */
+    private async place(tx: Transaction, rollout: OpenRollout, count: number, state: PlacementStateLike) {
+        const touched: string[] = [];
+        const servers = await sealedServers(tx, rollout.deploymentId, state.servers);
+        let request = await placementService.requestFor(tx, rollout.appId, state);
+        for (let index = 0; index < count; index++) {
+            const placement = place(request, servers, state.replicas);
+            if ("refused" in placement) {
+                await this.tellRefusal(rollout.deploymentId, placement.refused.detail);
+                return { touched, placed: index, refused: placement.refused.detail };
+            }
+            touched.push(...(await makeRoom(tx, placement, state)));
+            // The App's new Volumes get this Server, and its next Replicas follow them.
+            if (request.newVolumeBytes) await volumeService.assign(tx, rollout.appId, placement.serverId);
+            request = pinnedTo(request, placement.serverId);
+            const id = newReplicaId();
+            await tx.replica.create({
+                data: {
+                    id,
+                    appId: rollout.appId,
+                    environmentId: rollout.app.environmentId,
+                    deploymentId: rollout.deploymentId,
+                    rolloutId: rollout.id,
+                    serverId: placement.serverId,
+                },
+            });
+            state.replicas.push({ ...request, id, serverId: placement.serverId, movable: false });
+            touched.push(placement.serverId);
+            await dlog(rollout.deploymentId, `Starting Replica ${id} on ${serverName(servers, placement.serverId)}.`);
+        }
+        return { touched, placed: count, refused: undefined };
+    }
+
+    private async tellRefusal(deploymentId: string, detail: string) {
+        if (toldRefusals.get(deploymentId) === detail) return;
+        toldRefusals.set(deploymentId, detail);
+        await dlog(deploymentId, `[WARN] Waiting for room: ${detail}`);
+    }
+
+    /**
+     * True when the App should roll back: the new Replicas crashed, or nothing of the version before serves any more.
+     */
+    private async failed(rollout: OpenRollout, verdict: NonNullable<Step["fail"]>) {
+        const { appId, deploymentId } = rollout;
+        toldRefusals.delete(deploymentId);
+        const stage = verdict.image ? "IMAGE" : "ROLLOUT";
+        if (!(await appDeploymentService.finishRollout(appId, deploymentId, verdict.detail, stage))) return false;
+        await dlog(deploymentId, `[ERROR] Rollout failed: ${verdict.detail}`);
+        if (verdict.output) {
+            await dlog(deploymentId, "Last output of the failed Replica:");
+            await dlog(
+                deploymentId,
+                verdict.output.endsWith("\n") ? verdict.output : `${verdict.output}\n`,
+                false,
+                false,
+            );
+        }
+        const serving = await dataAccess.client.replica.count({
+            where: { appId, role: "APP", desiredState: "RUN", rollout: { acceptedAt: { not: null } } },
+        });
+        return verdict.stopped || serving === 0;
+    }
+
+    private async publish(computeId: string, serverIds: string[], endpointsMoved: boolean) {
+        if (serverIds.length > 0) await workloadDesiredService.publish([...new Set(serverIds)]);
+        return endpointsMoved ? endpointsPort.changed(computeId) : [];
+    }
+
+    /**
+     * Every entrance routes to a ready Replica of the App at every moment: the old Replica leaves the rotation only
+     * once its replacement is available, and its drain time starts only once every entrance applied that.
+     */
+    private async finishMoves() {
+        const moving = await dataAccess.client.replica.findMany({
+            where: { replacesId: { not: null } },
+            select: { ...REPLICA_FACTS, replacesId: true, appId: true },
+        });
+        const unacknowledged = new Map<string, string[]>();
+        for (const replacement of moving) {
+            const waiting = await this.finishMove(replacement).catch((error: unknown) => {
+                console.error(`[Rollout] The move of Replica ${replacement.replacesId} did not advance.`, error);
+                return undefined;
+            });
+            if (waiting)
+                unacknowledged.set(waiting.computeId, [...(unacknowledged.get(waiting.computeId) ?? []), waiting.id]);
+        }
+        for (const [computeId, ids] of unacknowledged) {
+            const late = await endpointsPort.changed(computeId);
+            if (late.length === 0) await startDrainClock(ids);
+            else
+                console.warn(
+                    `[Rollout] ${late.join(", ")} still route to ${replicaWords(ids)}, which keep serving until they apply.`,
+                );
+        }
+    }
+
+    private async finishMove(replacement: { id: string; appId: string; replacesId: string | null } & MovingFacts) {
+        const moved = await dataAccess.client.replica.findUnique({
+            where: { id: replacement.replacesId ?? "" },
+            select: MOVED,
+        });
+        if (replacement.desiredState === "STOP" && moved?.desiredState === "DRAIN")
+            return this.finishDrain(moved, replacement.id, await computeOf(replacement.appId));
+        if (!moved || moved.desiredState === "STOP" || replacement.desiredState === "STOP") {
+            await dataAccess.client.replica.update({ where: { id: replacement.id }, data: { replacesId: null } });
+            return undefined;
+        }
+        const [answer] = await this.servers([replacement.serverId]);
+        if (!answer || answer.pending || !replacement.ready || !reportIsFresh(answer.server, new Date()))
+            return undefined;
+        const computeId = await computeOf(replacement.appId);
+        if (moved.desiredState === "RUN") {
+            // Out of the rotation, with no drain time yet: it starts once every entrance applied this.
+            await dataAccess.client.replica.updateMany({
+                where: { id: moved.id, desiredState: "RUN" },
+                data: { desiredState: "DRAIN", drainingAt: null },
+            });
+            await this.publish(computeId, [moved.serverId], false);
+            return { computeId, id: moved.id };
+        }
+        return this.finishDrain(moved, replacement.id, computeId);
+    }
+
+    private async finishDrain(moved: MovedReplica, replacementId: string, computeId: string) {
+        if (!moved.drainingAt) return { computeId, id: moved.id };
+        const drainMs = (moved.rollout?.drainSeconds ?? MOVE_DRAIN_SECONDS) * 1000;
+        if (Date.now() - moved.drainingAt.getTime() < drainMs) return undefined;
+        await dataAccess.client.$transaction([
+            dataAccess.client.replica.update({ where: { id: moved.id }, data: { desiredState: "STOP" } }),
+            dataAccess.client.replica.update({ where: { id: replacementId }, data: { replacesId: null } }),
+        ]);
+        await this.publish(computeId, [moved.serverId], true);
+        return undefined;
+    }
+
+    /** Each is started again where it fits without making room, while its version is still the one its App runs. */
+    private async restoreYielded() {
+        const yielded = await dataAccess.client.replica.findMany({
+            where: { yieldedAt: { not: null }, desiredState: "STOP", app: { desiredState: { not: "STOPPED" } } },
+            select: YIELDED,
+        });
+        const running = await this.runningRollouts([...new Set(yielded.map(({ appId }) => appId))]);
+        for (const replica of yielded) {
+            if (!replica.rolloutId || running.get(replica.appId)?.id !== replica.rolloutId)
+                await dataAccess.client.replica.deleteMany({ where: { id: replica.id } });
+            else await this.restore(replica);
+        }
+    }
+
+    private async restore(replica: Prisma.ReplicaGetPayload<{ select: typeof YIELDED }>) {
+        const computeId = await computeOf(replica.appId);
+        const serverId = await placementService.withPlacement(computeId, async (tx, state) => {
+            const servers = await sealedServers(tx, replica.deploymentId ?? "", state.servers);
+            const request = await placementService.requestFor(tx, replica.appId, state);
+            const placement = place(request, servers, state.replicas);
+            if ("refused" in placement || placement.moves.length > 0 || placement.stops.length > 0) return undefined;
+            if (request.newVolumeBytes) await volumeService.assign(tx, replica.appId, placement.serverId);
+            await tx.replica.delete({ where: { id: replica.id } });
+            const { id: _id, ...rest } = replica;
+            await tx.replica.create({ data: { ...rest, id: newReplicaId(), serverId: placement.serverId } });
+            return placement.serverId;
+        });
+        if (serverId) await this.publish(computeId, [serverId], false);
+    }
+}
+
+const YIELDED = { id: true, appId: true, deploymentId: true, environmentId: true, rolloutId: true } as const;
+
+const MOVED = {
+    id: true,
+    serverId: true,
+    desiredState: true,
+    drainingAt: true,
+    rollout: { select: { drainSeconds: true } },
+} as const;
+
+type MovedReplica = Prisma.ReplicaGetPayload<{ select: typeof MOVED }>;
+
+type ScaleResult = { running: number; waiting: string | undefined };
+
+type PresentReplica = { id: string; serverId: string; desiredState: string; ready: boolean; createdAt: Date };
+
+const idsOf = (rows: { id: string }[]) => rows.map(({ id }) => id);
+
+/**
+ * A Replica a move replaces does not count (its replacement does); those a higher priority class stopped do, as they
+ * come back on their own.
+ */
+async function presentReplicas(tx: Transaction, rolloutId: string): Promise<PresentReplica[]> {
+    const rows = await tx.replica.findMany({
+        where: {
+            rolloutId,
+            role: "APP",
+            OR: [{ desiredState: "RUN" }, { desiredState: "STOP", yieldedAt: { not: null } }],
+        },
+        select: { id: true, serverId: true, desiredState: true, ready: true, createdAt: true },
+    });
+    const replacing = await tx.replica.findMany({
+        where: { replacesId: { in: idsOf(rows) } },
+        select: { replacesId: true },
+    });
+    const moved = new Set(replacing.map(({ replacesId }) => replacesId));
+    return rows.filter(({ id }) => !moved.has(id));
+}
+
+/** Priority-stopped first, then not ready, then on the Server running most of the App's, then the newest. */
+function surplusOf(present: PresentReplica[], count: number) {
+    const perServer = new Map<string, number>();
+    for (const { serverId } of present) perServer.set(serverId, (perServer.get(serverId) ?? 0) + 1);
+    const rank = (replica: PresentReplica) => [
+        replica.desiredState === "STOP" ? 0 : 1,
+        replica.ready ? 1 : 0,
+        -(perServer.get(replica.serverId) ?? 0),
+        -replica.createdAt.getTime(),
+    ];
+    const byRank = (a: PresentReplica, b: PresentReplica) => {
+        const [left, right] = [rank(a), rank(b)];
+        const index = left.findIndex((value, at) => value !== right[at]);
+        return index < 0 ? a.id.localeCompare(b.id) : (left[index] ?? 0) - (right[index] ?? 0);
+    };
+    return [...present].sort(byRank).slice(0, Math.max(0, count));
+}
+
+type PlacementStateLike = { servers: PlacementServer[]; replicas: PlacedReplica[] };
+type MovingFacts = { serverId: string; desiredState: string; ready: boolean };
+
+function machineRollout(rollout: OpenRollout, spec: RuntimeSpec | undefined): MachineFacts["rollout"] {
+    return {
+        id: rollout.id,
+        strategy: rollout.strategy === "RECREATE" ? "RECREATE" : "ROLLING",
+        replicas: rollout.replicas,
+        drainSeconds: rollout.drainSeconds,
+        minReadySeconds: rollout.minReadySeconds,
+        progressDeadlineSeconds: rollout.progressDeadlineSeconds,
+        startedAt: rollout.startedAt,
+        acceptedAt: rollout.acceptedAt,
+        image: rollout.deployment.image ?? spec?.image ?? "",
+        built: !!rollout.deployment.buildJobName,
+        memoryLimitBytes: spec?.resources.memoryLimitBytes ?? null,
+        startup: spec?.startup ?? null,
+        readiness: spec?.readiness ?? null,
+    };
+}
+
+export async function makeRoom(
+    tx: Transaction,
+    placement: { moves: { replicaId: string; from: string; to: string }[]; stops: string[] },
+    state: PlacementStateLike,
+) {
+    const touched: string[] = [];
+    if (placement.stops.length > 0) {
+        await tx.replica.updateMany({
+            where: { id: { in: placement.stops } },
+            data: { desiredState: "STOP", yieldedAt: new Date() },
+        });
+        const stopped = state.replicas.filter(({ id }) => placement.stops.includes(id));
+        touched.push(...stopped.map(({ serverId }) => serverId));
+        state.replicas = state.replicas.filter(({ id }) => !placement.stops.includes(id));
+    }
+    for (const move of placement.moves) {
+        const moved = await tx.replica.findUniqueOrThrow({
+            where: { id: move.replicaId },
+            select: { appId: true, environmentId: true, deploymentId: true, rolloutId: true },
+        });
+        await tx.replica.create({
+            data: { ...moved, id: newReplicaId(), serverId: move.to, replacesId: move.replicaId },
+        });
+        const placed = state.replicas.find(({ id }) => id === move.replicaId);
+        if (placed) placed.serverId = move.to;
+        touched.push(move.to);
+    }
+    return touched;
+}
+
+/** Only they can open its variables. */
+async function sealedServers(tx: Transaction, deploymentId: string, servers: PlacementServer[]) {
+    const sealed = await tx.sealedArtifact.findMany({ where: { deploymentId }, select: { serverId: true } });
+    const ids = new Set(sealed.map(({ serverId }) => serverId));
+    return servers.filter(({ id }) => ids.has(id));
+}
+
+async function computeOf(appId: string) {
+    const app = await dataAccess.client.app.findUniqueOrThrow({
+        where: { id: appId },
+        select: { environment: { select: { computeId: true } } },
+    });
+    return app.environment.computeId;
+}
+
+function serverName(servers: PlacementServer[], id: string) {
+    return servers.find((server) => server.id === id)?.name ?? id;
+}
+
+/**
+ * So a drained Replica serves what is in flight for the whole drain time after the last proxy stopped sending it more.
+ */
+async function startDrainClock(ids: string[]) {
+    await dataAccess.client.replica.updateMany({
+        where: { id: { in: ids }, desiredState: "DRAIN" },
+        data: { drainingAt: new Date() },
+    });
+}
+
+function drainWords(ids: string[], late: string[], drainSeconds: number) {
+    const stopping = `stopping in ${drainSeconds}s.`;
+    if (late.length === 0) return `Took ${replicaWords(ids)} out of rotation on every entrance; ${stopping}`;
+    const servers = late.length === 1 ? `Server ${late[0]}` : `Servers ${late.join(", ")}`;
+    return `[WARN] Took ${replicaWords(ids)} out of rotation; ${servers} did not apply it within 10s and keeps routing there until it does; ${stopping}`;
+}
+
+const replicaWords = (ids: string[]) => (ids.length === 1 ? `Replica ${ids[0]}` : `Replicas ${ids.join(", ")}`);
+
+function rolloutWords(plan: RolloutPlan) {
+    if (plan.replicas === 0) return "The App is stopped, so it stays stopped. Start it to run this Deployment.";
+    const count = plan.replicas === 1 ? "1 Replica" : `${plan.replicas} Replicas`;
+    return plan.strategy === "RECREATE"
+        ? `Rolling out ${count}: the running version stops first, as its Volume is not shared.`
+        : `Rolling out ${count}, one at a time: each old Replica stops once a new one is available.`;
+}
+
+const rolloutService = new RolloutService();
+export default rolloutService;

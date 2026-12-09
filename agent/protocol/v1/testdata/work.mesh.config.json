@@ -1,0 +1,40 @@
+{
+    "id": "0a1b2c3d-0009-4000-8000-000000000009",
+    "kind": "mesh.config",
+    "revision": "sha256:5c1f9e0d2b7a4c3e8f6a1d9b0e2c7f4a3b8d6e1c9f0a2b5d7e4c1a8f3b6d9e0c",
+    "payload": {
+        "self": {
+            "address": "10.192.37.4/24",
+            "listenPort": 51820,
+            "containerSubnet": "10.42.6.0/23",
+            "forward": []
+        },
+        "peers": [
+            {
+                "server": "test-bed-1",
+                "publicKey": "kZ3p0yGJmBQ2t8b0x5eYvM6Vn1hRw9sLc4aTqUoPiE8=",
+                "path": "DIRECT",
+                "endpoint": "203.0.113.5:51820",
+                "previousEndpoint": "192.168.1.20:51820",
+                "revertAfter": 15,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.1/32", "10.42.0.0/23"],
+                "keepalive": 25
+            },
+            {
+                "server": "home-vm-2",
+                "publicKey": "Hq7rM2cXv9nB4sKd0wLp6yTf3jUa8gZe1oVi5NbRcQs=",
+                "path": "HUB",
+                "endpoint": null,
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": "test-bed-1",
+                "probe": false,
+                "allowedIps": [],
+                "keepalive": null
+            }
+        ]
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

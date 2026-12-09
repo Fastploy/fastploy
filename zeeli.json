@@ -1,0 +1,7 @@
+{
+    "scripts": {
+        "setup": "yarn install",
+        "teardown": "yarn dev:stop",
+        "run": "yarn dev:stack"
+    }
+}

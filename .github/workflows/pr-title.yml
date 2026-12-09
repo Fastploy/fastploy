@@ -1,0 +1,28 @@
+name: PR title
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened]
+permissions:
+  contents: read
+jobs:
+  title:
+    # The squash commit takes the PR title, and tools/bump-release.mjs reads it, so it must be a
+    # Conventional Commit. Editing the title reruns only this job, not the test suite.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # tools/release.mjs imports the release public keys from the deploy action.
+          sparse-checkout: |
+            tools
+            integrations/deploy-action
+      # The repository's Node, which no runner has of its own.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Validate squash commit title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node tools/release.mjs title

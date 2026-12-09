@@ -1,0 +1,107 @@
+{
+    "replicas": [
+        {
+            "id": "r-web1",
+            "app": "app-web",
+            "environment": "env-prod",
+            "role": "APP",
+            "priority": "PRODUCTION",
+            "state": "RUN",
+            "spec": {
+                "image": "docker.io/library/nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
+                "command": null,
+                "args": null,
+                "sealed": null,
+                "workingDir": null,
+                "user": null,
+                "resources": {
+                    "cpuLimitMillis": 500,
+                    "cpuReservationMillis": 100,
+                    "memoryLimitBytes": 134217728,
+                    "pidsLimit": null
+                },
+                "stopSignal": "SIGQUIT",
+                "gracePeriodSeconds": 10,
+                "startup": {
+                    "http": null,
+                    "tcp": {
+                        "port": 80
+                    },
+                    "command": null,
+                    "initialDelaySeconds": 0,
+                    "periodSeconds": 1,
+                    "timeoutSeconds": 1,
+                    "failureThreshold": 30,
+                    "successThreshold": 1
+                },
+                "readiness": {
+                    "http": {
+                        "port": 80,
+                        "path": "/",
+                        "https": false,
+                        "headers": []
+                    },
+                    "tcp": null,
+                    "command": null,
+                    "initialDelaySeconds": 0,
+                    "periodSeconds": 5,
+                    "timeoutSeconds": 1,
+                    "failureThreshold": 3,
+                    "successThreshold": 1
+                },
+                "volumes": [],
+                "preStop": null,
+                "imageMounts": null,
+                "certificate": null
+            },
+            "walStream": null
+        },
+        {
+            "id": "r-ticker",
+            "app": "app-ticker",
+            "environment": "env-prod",
+            "role": "APP",
+            "priority": "PREVIEW",
+            "state": "RUN",
+            "spec": {
+                "image": "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec",
+                "command": ["sh", "-c"],
+                "args": [
+                    "i=0; while true; do i=$((i+1)); echo tick $i; echo warn $i >&2; [ -f /tmp/crash ] && { echo crashing on purpose >&2; exit 3; }; sleep 1; done"
+                ],
+                "sealed": null,
+                "workingDir": null,
+                "user": {
+                    "uid": 65534,
+                    "gid": 65534
+                },
+                "resources": {
+                    "cpuLimitMillis": null,
+                    "cpuReservationMillis": null,
+                    "memoryLimitBytes": null,
+                    "pidsLimit": 64
+                },
+                "stopSignal": "SIGTERM",
+                "gracePeriodSeconds": 3,
+                "startup": null,
+                "readiness": {
+                    "http": null,
+                    "tcp": null,
+                    "command": ["true"],
+                    "initialDelaySeconds": 0,
+                    "periodSeconds": 5,
+                    "timeoutSeconds": 2,
+                    "failureThreshold": 3,
+                    "successThreshold": 1
+                },
+                "volumes": [],
+                "preStop": null,
+                "imageMounts": null,
+                "certificate": null
+            },
+            "walStream": null
+        }
+    ],
+    "ownership": [],
+    "cronJobs": []
+}

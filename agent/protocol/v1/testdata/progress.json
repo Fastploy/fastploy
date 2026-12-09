@@ -1,0 +1,5 @@
+{
+    "step": "preflight",
+    "state": "FAILED",
+    "detail": "Resources: 1 CPU, at least 2 are needed."
+}

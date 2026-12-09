@@ -1,0 +1,67 @@
+{
+    "scenario": "wrong-port",
+    "frames": [
+        {
+            "read": "rolloutEnd",
+            "deployment": "d4b99aaf-e8b5-40f3-ad87-8fbd2ee259d5",
+            "verdict": null,
+            "facts": {
+                "now": "2026-12-02T05:55:37.603Z",
+                "rollout": {
+                    "replicas": 1,
+                    "startedAt": "2026-12-02T05:55:12.000Z",
+                    "acceptedAt": null,
+                    "progressDeadlineSeconds": 360,
+                    "minReadySeconds": 0,
+                    "image": "nginx:1.27-alpine",
+                    "built": false,
+                    "memoryLimitBytes": null,
+                    "startup": {
+                        "http": {
+                            "path": "/",
+                            "port": 8080
+                        },
+                        "tcp": null,
+                        "command": null
+                    },
+                    "readiness": {
+                        "http": {
+                            "path": "/",
+                            "port": 8080
+                        },
+                        "tcp": null,
+                        "command": null
+                    }
+                },
+                "replicas": [
+                    {
+                        "id": "2f7bb9c2-540c-49ef-9f61-b1de67e35ffa-5f7b6b44db-r6jzh",
+                        "serverId": "f8221c5ff182",
+                        "desiredState": "RUN",
+                        "phase": "STARTING",
+                        "ready": false,
+                        "restarts": 0,
+                        "startedAt": "2026-12-02T05:55:15.000Z",
+                        "readySince": null,
+                        "lastExitCode": null,
+                        "lastExitSignal": null,
+                        "lastExitOomKilled": null,
+                        "lastExitAt": null,
+                        "lastExitOutput": null,
+                        "message": "The startup check fails: nothing answers on port 8080 (dial tcp 127.0.0.1:8080: connect: connection refused); the container listens on no TCP port",
+                        "ports": [],
+                        "createdAt": "2026-12-02T05:55:12.000Z"
+                    }
+                ],
+                "servers": [
+                    {
+                        "id": "f8221c5ff182",
+                        "name": "f8221c5ff182",
+                        "heartbeatAt": "2026-12-02T05:55:32.603Z",
+                        "runtimeHealthy": true
+                    }
+                ]
+            }
+        }
+    ]
+}

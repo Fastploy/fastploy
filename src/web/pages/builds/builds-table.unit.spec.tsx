@@ -1,0 +1,203 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
+import { appContracts } from "@/shared/contracts/app";
+import type { GlobalBuildJobModel } from "@/shared/model/global-build-job.model";
+
+const mocks = vi.hoisted(() => ({
+    confirm: vi.fn(),
+    remove: vi.fn(),
+    activities: [] as unknown[],
+    writeAccess: vi.fn(),
+    logs: vi.fn(),
+}));
+vi.mock("@/web/lib/states/zustand.states", () => ({
+    useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
+        selector({ openConfirmDialog: mocks.confirm }),
+    useDeploymentActivity: (selector: (state: { activities: unknown[] }) => unknown) =>
+        selector({ activities: mocks.activities }),
+}));
+vi.mock("@/web/lib/utils/toast.utils", () => ({
+    Toast: { fromMutation: (run: () => Promise<unknown>) => run().catch(() => undefined) },
+}));
+vi.mock("@/web/lib/permissions/use-permissions", () => ({
+    usePermissions: () => ({ permissions: { canWriteApp: mocks.writeAccess } }),
+}));
+vi.mock("./build-logs-dialog", () => ({
+    BuildLogsDialog: ({ build, onClose }: { build?: unknown; onClose: () => void }) => {
+        mocks.logs(build);
+        return build ? (
+            <button type="button" onClick={onClose}>
+                Close logs
+            </button>
+        ) : null;
+    },
+}));
+
+import BuildsTable from "./builds-table";
+
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
+const build = (name: string, overrides: Partial<GlobalBuildJobModel> = {}): GlobalBuildJobModel => ({
+    name,
+    startTime: hoursAgo(1),
+    completionTime: hoursAgo(0.5),
+    status: "SUCCEEDED",
+    gitCommit: "abcdef123",
+    gitCommitMessage: `Commit ${name}`,
+    deploymentId: `deployment-${name}`,
+    appId: `app-${name}`,
+    projectId: "project",
+    appName: `App ${name}`,
+    projectName: "Project",
+    environmentId: "env",
+    environmentName: "Production",
+    computeId: "compute",
+    computeName: "Primary",
+    ...overrides,
+});
+/** What `GET /builds` answers; a test changes it, or answers a problem, before the next read. */
+let listed: unknown;
+let api = createTestApi();
+const reads = () => api.calls.filter(({ contract }) => contract === appContracts.listBuilds).length;
+const renderBuilds = (builds: GlobalBuildJobModel[], available = true) => {
+    listed = { builds, available };
+    const routing = createTestRouter("/builds");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+        <routing.wrapper>
+            <api.wrapper>{children}</api.wrapper>
+        </routing.wrapper>
+    );
+    return render(<BuildsTable />, { wrapper });
+};
+const row = (text: string) => within(screen.getByText(text).closest("tr") as HTMLElement);
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    api = createTestApi();
+    api.answer(appContracts.listBuilds, () => listed);
+    api.answer(appContracts.stopBuild, ({ params }) => {
+        mocks.remove(params.buildId);
+        return undefined;
+    });
+    mocks.activities = [];
+    localStorage.clear();
+    sessionStorage.clear();
+});
+afterEach(cleanup);
+
+const kpi = (label: string) =>
+    within(screen.getByRole("region", { name: "Build metrics" })).getByText(label).parentElement?.textContent;
+
+it("sums up builds in progress, recent failures and the weekly built rate as KPIs", async () => {
+    renderBuilds([
+        build("running", { status: "RUNNING", completionTime: undefined }),
+        build("queued", { status: "PENDING", completionTime: undefined }),
+        build("failed", { status: "FAILED" }),
+        build("deploy-failed", { deploymentFailed: true }),
+        build("old-failure", { status: "FAILED", startTime: hoursAgo(48) }),
+        build("ok"),
+        build("ancient", { startTime: hoursAgo(24 * 30) }),
+    ]);
+    await screen.findByText("App running");
+    expect(kpi("In progress")).toBe("In progress2");
+    // A build whose deploy failed counts as the Failed its badge says.
+    expect(kpi("Failed, last 24 hours")).toBe("Failed, last 24 hours2");
+    expect(kpi("Built, last 7 days")).toBe("Built, last 7 days25%of 4");
+    expect(row("App running").getByText("Building")).toBeTruthy();
+    expect(row("App queued").getByText("Queued")).toBeTruthy();
+    expect(row("App ok").getByText("Built")).toBeTruthy();
+});
+
+it("shows a dash without finished builds, and only an empty state when builds could not load", async () => {
+    const { unmount } = renderBuilds([]);
+    expect(await screen.findByText("No builds yet")).toBeTruthy();
+    expect(kpi("Built, last 7 days")).toBe("Built, last 7 days—");
+    unmount();
+    renderBuilds([], false);
+    expect(await screen.findByText("Builds could not load")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Build metrics" })).toBeNull();
+});
+
+it("shows App context, deleted Apps and durations", async () => {
+    renderBuilds([
+        build("live"),
+        build("gone", { orphaned: true, buildMethod: "DOCKERFILE" }),
+        build("unknown", { status: "UNKNOWN" }),
+    ]);
+    await screen.findByText("App live");
+    expect(row("App live").getByText("Project · Production").getAttribute("title")).toBe(
+        "Project · Production · Primary",
+    );
+    // The id of a deleted App waits in its tooltip.
+    expect(screen.queryByText("app-gone")).toBeNull();
+    expect(row("Deleted App").getByText("Deleted App").getAttribute("title")).toBe("app-gone");
+    // Method is a column to turn on from View.
+    expect(screen.queryByText("Dockerfile")).toBeNull();
+    expect(row("App unknown").getByText("—")).toBeTruthy();
+});
+
+it("offers Stop only for in-flight Builds the user can change, and stops after confirmation", async () => {
+    mocks.writeAccess.mockImplementation((appId: string) => appId !== "app-readonly");
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderBuilds([
+        build("pending", { status: "PENDING", completionTime: undefined }),
+        build("readonly", { status: "RUNNING" }),
+        build("done", { deploymentId: "" }),
+    ]);
+    await screen.findByText("App pending");
+    expect(row("App readonly").queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(row("App done").queryByRole("button", { name: "Logs" })).toBeNull();
+    const stop = row("App pending").getByRole("button", { name: "Stop" });
+    fireEvent.click(stop);
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(mocks.remove).not.toHaveBeenCalled();
+    // Stopping makes the list stale, and the next read no longer has it.
+    listed = { builds: [build("done", { deploymentId: "" })], available: true };
+    fireEvent.click(stop);
+    await waitFor(() => expect(screen.queryByText("App pending")).toBeNull());
+    expect(mocks.remove).toHaveBeenCalledWith("pending");
+});
+
+it("opens and closes Build logs", async () => {
+    renderBuilds([build("live")]);
+    await screen.findByText("App live");
+    fireEvent.click(row("App live").getByRole("button", { name: "Logs" }));
+    expect(mocks.logs).toHaveBeenLastCalledWith(expect.objectContaining({ deploymentId: "deployment-live" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close logs" }));
+    expect(mocks.logs).toHaveBeenLastCalledWith(undefined);
+});
+
+it("keeps the current list when a read fails, and shows newer builds on the next one", async () => {
+    renderBuilds([build("old")]);
+    await screen.findByText("App old");
+    listed = new ApiProblem(503, { detail: "Compute offline" });
+    await act(() => api.queryClient.refetchQueries());
+    expect(screen.getByText("App old")).toBeTruthy();
+    listed = { builds: [build("new")], available: true };
+    await act(() => api.queryClient.refetchQueries());
+    expect(await screen.findByText("App new")).toBeTruthy();
+});
+
+it("reads the builds again when deployment activity is reported, and not again for the same deploys", async () => {
+    mocks.activities = [{ deploymentId: "d1", status: "BUILDING", appName: "API" }];
+    const view = renderBuilds([build("old")]);
+    await screen.findByText("App old");
+    await waitFor(() => expect(reads()).toBeGreaterThan(0));
+    const before = reads();
+    mocks.activities = [{ deploymentId: "d1", status: "BUILDING", appName: "API renamed" }];
+    view.rerender(<BuildsTable />);
+    expect(reads()).toBe(before);
+    mocks.activities = [{ deploymentId: "d1", status: "DEPLOYING", appName: "API renamed" }];
+    view.rerender(<BuildsTable />);
+    await waitFor(() => expect(reads()).toBe(before + 1));
+});
+
+it("names the build method Automatic or Dockerfile once Method is turned on", async () => {
+    localStorage.setItem("table-/builds", JSON.stringify({ columnVisibility: { buildMethod: true } }));
+    renderBuilds([build("auto", { buildMethod: "RAILPACK" }), build("file", { buildMethod: "DOCKERFILE" })]);
+    await screen.findByText("App auto");
+    expect(row("App auto").getByText("Automatic")).toBeTruthy();
+    expect(row("App file").getByText("Dockerfile")).toBeTruthy();
+});

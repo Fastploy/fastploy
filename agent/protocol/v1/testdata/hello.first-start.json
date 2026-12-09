@@ -1,0 +1,37 @@
+{
+    "protocol": 1,
+    "minProtocol": 1,
+    "agent": {
+        "version": "0.8.0",
+        "commit": "c0a5c5bf",
+        "bundle": null
+    },
+    "server": {
+        "id": "4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12",
+        "identityKey": "ed25519:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "sealingKey": "age12ld5kdvlywh9u9rwfcj3ypt8q3ez2p353s2sc9r485xfx0gy6sss5uskuv"
+    },
+    "capabilities": ["security.report", "update"],
+    "facts": {
+        "hostname": "home-vm-2",
+        "os": {
+            "id": "ubuntu",
+            "version": "26.04",
+            "kernel": "7.0.0-44-generic",
+            "bootId": "8a7b6c5d-4e3f-4210-9fed-cba987654321"
+        },
+        "arch": "arm64",
+        "cpus": 2,
+        "memoryBytes": 4294967296,
+        "addresses": {
+            "lan": [],
+            "publicIpv4": null
+        },
+        "volumeFs": null,
+        "mesh": null,
+        "runtime": null,
+        "clock": {
+            "synchronized": false
+        }
+    }
+}

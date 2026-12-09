@@ -1,0 +1,3449 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js" // TODO: Upgrade to use native js client in prisma 7
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Better Auth core and two-factor authentication schema
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Session {
+  id                      String    @id
+  expiresAt               DateTime
+  token                   String    @unique
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  ipAddress               String?
+  userAgent               String?
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeOrganizationId    String?
+  impersonatedBy          String?
+  operatorStepUpHash      String?   @unique
+  operatorStepUpExpiresAt DateTime?
+
+  @@index([userId])
+  @@index([operatorStepUpExpiresAt])
+  @@map("session")
+}
+
+model User {
+  id               String    @id
+  name             String
+  email            String    @unique
+  emailVerified    Boolean   @default(false)
+  image            String?
+  twoFactorEnabled Boolean?  @default(false)
+  role             String    @default("user")
+  banned           Boolean   @default(false)
+  banReason        String?
+  banExpires       DateTime?
+  deletedAt        DateTime?
+
+  accounts                   Account[]
+  sessions                   Session[]
+  twoFactors                 TwoFactor[]
+  restApiKeys                RestApiKey[]
+  cliDeviceAuthorizations    CliDeviceAuthorization[]
+  variableRequests           VariableRequest[]
+  members                    Member[]
+  invitations                Invitation[]               @relation("InvitationInviter")
+  githubIntegrationStates    GitHubIntegrationState[]
+  zeeliVaultLinks            ZeeliVaultLink[]
+  zeeliVaultLinkRequests     ZeeliVaultLinkRequest[]
+  zeeliVaultInstallations    ZeeliVaultInstallation[]
+  zeeliVaultInstallRequests  ZeeliVaultInstallRequest[]
+  cloudflareConnections      CloudflareConnection[]
+  cloudflareConnectRequests  CloudflareConnectRequest[]
+  platformInvitationsSent    PlatformInvitation[]       @relation("PlatformInvitationInviter")
+  platformInvitationAccepted PlatformInvitation[]       @relation("PlatformInvitationAcceptor")
+  platformAuditEvents        PlatformAuditEvent[]       @relation("PlatformAuditActor")
+  alertReads                 AlertRead[]
+  platformBootstrapClaim     PlatformBootstrapClaim?    @relation("PlatformBootstrapClaimer")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([deletedAt])
+  @@map("user")
+}
+
+model RestApiKey {
+  id             String       @id @default(uuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  keyHash        String       @unique
+  expiresAt      DateTime?
+  /// FULL acts as its user; DEPLOY plans, applies, deploys and sets variables; READ only reads.
+  role           String       @default("FULL")
+  /// The Projects the key reaches; empty reaches every Project its user can.
+  projectIds     String[]     @default([])
+  /// The Environments the key reaches within those Projects; empty reaches all of them.
+  environmentIds String[]     @default([])
+  /// SETTINGS for keys made in Settings, CLI for keys a CLI login created, which renew on use.
+  source         String       @default("SETTINGS")
+  lastUsedAt     DateTime?
+  /// The User-Agent of its last request, which names the CLI and the coding agent or CI that ran it.
+  lastUserAgent  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, organizationId, name])
+  @@index([organizationId])
+}
+
+/// A CLI signing in (RFC 8628): the CLI polls with its device code while a person approves the user code in
+/// the browser, and receives a REST API key once. Rows live ten minutes.
+model CliDeviceAuthorization {
+  id             String        @id @default(uuid())
+  deviceCodeHash String        @unique
+  userCode       String        @unique
+  deviceName     String
+  /// PENDING | APPROVED | DENIED
+  status         String        @default("PENDING")
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// The role and Projects the approver chose for the key.
+  role           String        @default("FULL")
+  projectIds     String[]      @default([])
+  expiresAt      DateTime
+  lastPolledAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+/// Variable names someone, usually an agent, asked a person to set through a link to the dashboard. The
+/// values go from the person's browser to the App's or Environment's variables and never to the requester.
+model VariableRequest {
+  id                String       @id @default(uuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// The App whose variables receive the values, or null for the Environment's shared variables.
+  appId             String?
+  app               App?         @relation(fields: [appId], references: [id], onDelete: Cascade)
+  environmentId     String
+  environment       Environment  @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  /// Values go to the App's Preview variables instead of its own.
+  preview           Boolean      @default(false)
+  names             String[]
+  note              String?
+  requestedByUserId String?
+  requestedBy       User?        @relation(fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  expiresAt         DateTime
+  completedAt       DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([appId])
+  @@index([environmentId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model TwoFactor {
+  id                      String    @id
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean?  @default(true)
+  failedVerificationCount Int?      @default(0)
+  lockedUntil             DateTime?
+
+  @@index([secret])
+  @@index([userId])
+  @@map("twoFactor")
+}
+
+// *** FROM HERE CUSTOM CLASSES
+
+model Organization {
+  id              String    @id
+  name            String
+  slug            String    @unique
+  logo            String?
+  metadata        String?
+  createdAt       DateTime
+  updatedAt       DateTime?
+  platformStatus  String    @default("ACTIVE") // ACTIVE | SUSPENDED
+  suspendedAt     DateTime?
+  suspendedReason String?
+  alertEmails     Boolean   @default(true) // Email owners and admins when an Alert opens or resolves
+
+  members                   Member[]
+  invitations               Invitation[]
+  compute                   Compute[]
+  projects                  Project[]
+  environments              Environment[]
+  userGroups                UserGroup[]
+  restApiKeys               RestApiKey[]
+  cliDeviceAuthorizations   CliDeviceAuthorization[]
+  variableRequests          VariableRequest[]
+  storageConnections        ObjectStorageConnection[]
+  domains                   Domain[]
+  gitConnections            GitConnection[]
+  githubAppInstallations    GitHubAppInstallation[]
+  githubIntegrationStates   GitHubIntegrationState[]
+  githubWebhookDeliveries   GitHubWebhookDelivery[]
+  registryConnections       ContainerRegistryConnection[]
+  backupPolicies            BackupPolicy[]
+  backupRuns                BackupRun[]
+  restoreRuns               RestoreRun[]
+  stacks                    Stack[]
+  notificationWebhooks      NotificationWebhook[]
+  acmeDelegations           AcmeDelegation[]
+  alerts                    Alert[]
+  usageAlertRules           UsageAlertRule[]
+  cloudflareConnections     CloudflareConnection[]
+  cloudflareConnectRequests CloudflareConnectRequest[]
+  zeeliVaultInstallation    ZeeliVaultInstallation?
+  zeeliVaultInstallRequests ZeeliVaultInstallRequest[]
+  activityEvents            ActivityEvent[]
+
+  @@map("organization")
+}
+
+model PlatformBootstrapClaim {
+  id               String   @id @default("platform-owner-bootstrap")
+  claimedByUserId  String   @unique
+  claimedBy        User     @relation("PlatformBootstrapClaimer", fields: [claimedByUserId], references: [id], onDelete: Restrict)
+  tokenFingerprint String
+  claimedAt        DateTime @default(now())
+  source           String   @default("environment")
+
+  @@map("platform_bootstrap_claim")
+}
+
+model PlatformInvitation {
+  id               String    @id @default(uuid())
+  email            String
+  role             String
+  tokenHash        String    @unique
+  invitedByUserId  String
+  invitedBy        User      @relation("PlatformInvitationInviter", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+  acceptedByUserId String?
+  acceptedBy       User?     @relation("PlatformInvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([email, expiresAt])
+  @@index([invitedByUserId])
+  @@map("platform_invitation")
+}
+
+model PlatformAuditEvent {
+  id             String   @id @default(uuid())
+  actorUserId    String?
+  actor          User?    @relation("PlatformAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorEmail     String?
+  actorRole      String?
+  action         String
+  targetType     String
+  targetId       String?
+  organizationId String?
+  outcome        String   @default("SUCCESS") // SUCCESS | DENIED | FAILURE
+  reason         String?
+  requestId      String?
+  ipAddress      String?
+  userAgent      String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([action, createdAt])
+  @@map("platform_audit_event")
+}
+
+model Member {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// owner, admin or member. Owners and admins may do everything; a member may do what their group allows.
+  role           String       @default("member")
+  userGroupId    String?
+  userGroup      UserGroup?   @relation(fields: [userGroupId], references: [id], onDelete: SetNull)
+  alertEmails    Boolean      @default(true) // An owner or admin can turn off their own Alert emails
+  createdAt      DateTime
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@index([userGroupId])
+  @@map("member")
+}
+
+model Invitation {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  role           String
+  /// The group the person joins with once they accept.
+  userGroupId    String?
+  status         String       @default("pending")
+  expiresAt      DateTime?
+  inviterId      String
+  inviter        User         @relation("InvitationInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  createdAt      DateTime
+
+  @@index([organizationId])
+  @@index([email])
+  @@index([inviterId])
+  @@map("invitation")
+}
+
+model Compute {
+  id                         String            @id @default(uuid())
+  organizationId             String
+  organization               Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                       String
+  status                     String            @default("CONNECTING") // CONNECTING | READY | UNREACHABLE | DECOMMISSIONING
+  /// Set when the control plane's database was restored from an earlier point: until every Server of the
+  /// Compute renewed its lease since, which adopts its ownership epochs and workloads generation, no Server is sent a
+  /// workloads or network document, no Cron job moves, and renewals name no revision.
+  restoreHeldSince           DateTime?
+  privateNetworkCidr         String?
+  agentCredentialHash        String?           @unique
+  agentVersion               String?
+  agentEnrolledAt            DateTime?
+  agentLastSeenAt            DateTime?
+  agentRevokedAt             DateTime?
+  publicIpv4                 String?
+  /// Where the Compute's registry answers now: its Server's wg0 address and port, which every Server's
+  /// network document names for pulls and builds.
+  registryHost               String?
+  /// The registry's key, encrypted with CryptoUtils: every registry credential is the HMAC of its username under it
+  /// (ADR 0026). Made with the first registry, sealed only to the registry's Server.
+  registryKey                String?
+  /// When the operator last asked for the registry to be set up again ("update registry"): its container is made anew.
+  registryRedeployedAt       DateTime?
+  /// When a garbage collection of the registry was asked for; null once its result came (`registry.gc`). No build
+  /// starts meanwhile.
+  registryCollectRequestedAt DateTime?
+  /// The SHA-256 of the FP_POSTGRES_IMAGES whose images were last copied into its registry (`fastploy/postgres`), or
+  /// null before the first copy: a release with other images copies them again before a database pulls one.
+  postgresImagesMirrored     String?
+  // One label below the platform domain. Generated domains of the Compute's Apps and tools sit under it
+  // (web.<label>.<platform domain>), covered by one wildcard record and one wildcard certificate.
+  addressLabel               String?           @unique
+  /// 1: the first Compute layer, retired. 2: the Compute layer of ADR 0031, whose Servers enroll with protocol 1.
+  generation                 Int               @default(1)
+  /// Generation 2: the /24 of 10.192.0.0/10 its Servers' wg0 addresses come from, chosen at its first enrollment.
+  meshCidr                   String?           @unique
+  meshPairs                  ComputeMeshPair[]
+  /// The mesh's hub: kept while it is PUBLIC and its Agent names mesh.hub. While another replaces it, meshNextHubId
+  /// forwards every pair first (since meshHubChangeStartedAt), and the pairs switch once it does.
+  meshHubId                  String?           @unique
+  meshHub                    ComputeNode?      @relation("ComputeMeshHub", fields: [meshHubId], references: [id], onDelete: SetNull)
+  meshNextHubId              String?           @unique
+  meshNextHub                ComputeNode?      @relation("ComputeMeshNextHub", fields: [meshNextHubId], references: [id], onDelete: SetNull)
+  meshHubChangeStartedAt     DateTime?
+  /// The addresses its DNS records list (ADR 0034 decision 34): its passing entrances', as last published,
+  /// and whether the platform zone still has to take them (a write failed or is under way).
+  entranceAddresses          String[]          @default([])
+  entranceDnsPending         Boolean           @default(false)
+
+  settings            ComputeSetting[]
+  environments        Environment[]
+  registrationTokens  ComputeRegistrationToken[]
+  nodes               ComputeNode[]              @relation("ComputeNodes")
+  decommission        ComputeDecommission?
+  publicPorts         AppPublicPort[]
+  backupPolicies      BackupPolicy[]
+  backupRuns          BackupRun[]
+  restoreRuns         RestoreRun[]
+  domains             Domain[]
+  acmeDelegation      AcmeDelegation?
+  certificates        Certificate[]
+  alerts              Alert[]
+  serverMetrics       ServerMetric[]
+  securityPolicy      ComputeSecurityPolicy?
+  firewallRules       ComputeFirewallRule[]
+  trafficBlocking     ComputeTrafficBlocking?
+  blockedAddresses    ComputeBlockedAddress[]
+  blockedTraffic      ComputeBlockedTrafficDay[]
+  systemUpdateRuns    SystemUpdateRun[]
+  maintenanceRuns     MaintenanceRun[]
+  securityActivity    SecurityActivity[]
+  serverInstallations ServerInstallation[]
+  privateAddresses    PrivateAddress[]
+  credentials         ComputeCredential[]
+  storageUsage        ComputeStorageUsage[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@index([status])
+}
+
+model ComputeNode {
+  id                       String                  @id @default(uuid())
+  computeId                String
+  compute                  Compute                 @relation("ComputeNodes", fields: [computeId], references: [id], onDelete: Cascade)
+  name                     String
+  privateIp                String? // generation 1 only
+  publicIpv4               String?
+  networkInterface         String? // generation 1 only
+  status                   String                  @default("ENROLLING") // ENROLLING | ACTIVE | OFFLINE | DECOMMISSIONING | CLEANED | ERROR
+  agentCredentialHash      String?                 @unique // generation 1 only
+  agentVersion             String?
+  architecture             String?
+  agentUpdates             AgentUpdateTask[]
+  lastSeenAt               DateTime?
+  installedAt              DateTime?
+  lastError                String?
+  cleanupTask              ComputeNodeCleanupTask?
+  securityReport           ServerSecurityReport?
+  exposureScan             ServerExposureScan?
+  /// Someone asked for a fresh security report and outside scan. Each is due while it is older than this.
+  securityCheckRequestedAt DateTime?
+  /// The revision of the lockdown and firewall the Server Agent last applied, and what failed, if anything.
+  securityAppliedRevision  String?
+  securityAppliedAt        DateTime?
+  securityApplyError       String?
+  /// No account had an SSH key, so the lockdown kept password sign-in on.
+  sshPasswordKept          Boolean                 @default(false)
+  firewallRules            ComputeFirewallRule[]
+  systemUpdateSteps        SystemUpdateStep[]
+  maintenanceSteps         MaintenanceStep[]
+  terminalSessions         ServerTerminalSession[]
+  sshKeyRemovals           SshKeyRemoval[]
+  requestNonces            AgentRequestNonce[]
+  agentSessions            AgentSession[]
+  agentWork                AgentWork[]
+  replicas                 Replica[]
+  tasks                    Task[]
+  builds                   AppDeployment[]
+  eventCursor              ServerEventCursor?
+  lease                    ServerLease?
+  ownedWorkloads           WorkloadOwnership[]
+  cronRuns                 AppJobRun[]
+  sealedArtifacts          SealedArtifact[]
+  volumes                  AppVolume[]
+  volumeDeletions          VolumeDeletion[]
+  returnedVolumes          ReturnedVolume[]
+  testRestoreVolumes       BackupVerification[]
+  volumeSnapshots          VolumeSnapshot[]
+  storageCredentials       ComputeCredential[]
+
+  /// Protocol 1 (ADR 0031). A generation 2 Server has an identity instead of an Agent credential, a private address
+  /// and a network interface: its keys stay on the Server, and only their public halves are stored here.
+  generation               Int                       @default(1)
+  /// "ed25519:<base64url>": signed requests and sessions are verified with it.
+  identityPublicKey        String?                   @unique
+  /// The age X25519 recipient secrets are sealed to, and the identity key's signature over it.
+  sealingPublicKey         String?
+  sealingKeySignature      String?
+  protocolVersion          Int?
+  /// The setup code the Server enrolled with; a retry must bring both the same code and the same keys.
+  enrollmentTokenId        String?                   @unique
+  capabilities             String[]                  @default([])
+  /// What the Server takes (serverRoleZodModel): Apps run only on Servers with "general" (ADR 0034, placement), and
+  /// one with "ingress" is an entrance, which every Server is by default (decision 34).
+  roles                    String[]                  @default(["general", "ingress"])
+  /// The address the Compute's DNS lists it at, null while it lists it nowhere; and when DNS stopped listing it, kept
+  /// until visitors' resolvers forgot it (60 s TTL plus a margin), so its proxy drains and its restart waits that long.
+  entranceAddress          String?
+  entranceLeftAt           DateTime?
+  /// False while it is closed to new Replicas, as during a drain or a restart.
+  schedulable              Boolean                   @default(true)
+  /// Its CPU and memory, from the facts of its latest hello; placement claims reservations against them.
+  cpuMillis                Int?
+  memoryBytes              BigInt?
+  /// From the facts of its latest hello: its operating system ("ubuntu 26.04"), kernel, and the version of Fastploy's
+  /// containerd, null before the runtime is installed. Whether the runtime answers comes with each heartbeat.
+  osVersion                String?
+  kernelVersion            String?
+  containerdVersion        String?
+  /// Set while its Replicas are out of every endpoint, as before a System update restart; cleared once it is back.
+  endpointsWithdrawnAt     DateTime?
+  /// Set while Fastploy moves its Apps and Cron jobs to other Servers before a removal or a System update restart
+  /// (`drain.service.ts`), and what that drain waits for now, as the Compute page and the System updates
+  /// tab show it. Cleared once the Server takes Apps again.
+  drainingSince            DateTime?
+  drainWaitingFor          String?
+  /// When the failure detector declared it lost: its Replicas left every endpoint and its stateless ones
+  /// were started elsewhere. Cleared once it is back and has applied its current workloads document.
+  lostAt                   DateTime?
+  /// When all three signals of ADR 0031 first said the lost Server is gone: from then on its Apps that
+  /// keep data there are offered "Restore on another Server". Cleared with `lostAt`.
+  lossConfirmedAt          DateTime?
+  bundleVersion            String?
+  /// The SHA-256 of the bundle.json the Server last installed (bundle.apply's source).
+  bundleSha256             String?
+  /// The IPv4 address Cloudflare saw at enrollment (CF-Connecting-IP), never one the Server reports.
+  observedPublicIpv4       String?
+  /// A revoked Server's signed requests and sessions are refused at once.
+  revokedAt                DateTime?
+  fencedAt                 DateTime?
+  /// The mesh (ADR 0031). The public half of the Server's WireGuard key, from its hello or facts report.
+  wgPublicKey              String?                   @unique
+  /// Its wg0 address in the Compute's meshCidr, as "10.192.37.4/24", given at enrollment.
+  meshAddress              String?
+  /// The /23 of 10.42.0.0/16 its containers take their addresses from (ADR 0034, "The network"), given at enrollment.
+  containerSubnet          String?
+  /// PUBLIC when the outside probe's datagram reached it at a Cloudflare-seen address, NAT otherwise; null until probed.
+  reachability             String?
+  /// Where peers reach it: {public: "ip:port" | null, lan: ["192.168.1.20/24"]} (serverEndpointsZodModel).
+  endpoints                Json?
+  reachabilityCheckedAt    DateTime?
+  /// Outside probe rounds unanswered in a row: a PUBLIC Server is NAT only at the third.
+  reachabilityMisses       Int                       @default(0)
+  /// The round sent and not judged yet; judged (and cleared) by its answer, or a minute without one.
+  reachabilityRoundAt      DateTime?
+  /// The mesh document revision the Agent last applied (a SUCCEEDED mesh.config result).
+  meshAppliedRevision      String?
+  /// The workloads document revision the Agent last applied (a SUCCEEDED workloads.desired result).
+  workloadsAppliedRevision String?
+  /// The generation of its latest workloads document, raised whenever the document's content changes, and
+  /// that content's revision without the generation: the Agent refuses a document of a lower generation than it applied.
+  workloadsGeneration      Int                       @default(0)
+  workloadsContent         String?
+  /// The network document revision the Agent last applied, or refused (a final net.config result).
+  netAppliedRevision       String?
+  /// The takeover set of the network document it last applied: the other Servers with the Apps role it probes.
+  netTakeover              String[]                  @default([])
+  /// The proxy document revision the Agent last applied (a SUCCEEDED proxy.config result), and the SHA-256 of each
+  /// certificate chain that revision installed: a hostname is Live at an entrance once its certificate is there.
+  proxyAppliedRevision     String?
+  proxyCertificates        String[]                  @default([])
+  /// The storage credentials document revision the Agent last applied (a SUCCEEDED storage.credentials result).
+  storageAppliedRevision   String?
+  /// The latest mesh report: each peer's handshake, traffic and round trip.
+  meshReport               Json?
+  meshReportedAt           DateTime?
+  /// The latest storage report (agentStorageReportZodModel): the volume filesystem, every volume image with its size
+  /// and use, and the images kept in orphan/.
+  storageReport            Json?
+  storageReportedAt        DateTime?
+  meshPairsAsA             ComputeMeshPair[]         @relation("MeshPairA")
+  meshPairsAsB             ComputeMeshPair[]         @relation("MeshPairB")
+  reachabilityProbes       ServerReachabilityProbe[]
+  meshHubOf                Compute?                  @relation("ComputeMeshHub")
+  meshNextHubOf            Compute?                  @relation("ComputeMeshNextHub")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([computeId, name])
+  @@unique([computeId, meshAddress])
+  @@unique([computeId, containerSubnet])
+  @@unique([computeId, privateIp])
+  @@index([computeId, status])
+}
+
+/// A signed request's nonce or a session challenge's random part, recorded once, so a replay is refused on every API
+/// instance (ADR 0031). Each is deleted once it expires. A challenge (`challenge:<random>`) is spent once whatever the
+/// Server, by a partial unique index in the migration.
+model AgentRequestNonce {
+  serverId  String
+  server    ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  nonce     String
+  expiresAt DateTime
+
+  @@id([serverId, nonce])
+  @@index([expiresAt])
+}
+
+/// A protocol 1 session of a Server's Agent, held by one gateway instance (ADR 0031). A Server has at most one open
+/// (`closedAt` null; a partial unique index in the migration): a newer session closes the older, revoking, fencing or
+/// removing the Server closes it, and one its gateway stopped renewing for 90 seconds is closed as lost within the
+/// next minute.
+model AgentSession {
+  /// Chosen by the gateway before it asks the API, so the gateway can tell it from the Server's other sessions.
+  id              String      @id
+  serverId        String
+  server          ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  /// The gateway process holding it (a new ID at each start), and where its internal API answers.
+  gatewayInstance String
+  gatewayUrl      String
+  protocol        Int
+  capabilities    String[]
+  agentVersion    String
+  connectedAt     DateTime
+  /// The last time its gateway reported it live, every 20 seconds.
+  renewedAt       DateTime
+  closedAt        DateTime?
+  closeReason     String? // replaced | revoked | fenced | removed | disconnected | lost
+  /// The address the gateway saw on the upgrade (CF-Connecting-IP), one the outside probe may check.
+  address         String?
+
+  @@index([serverId, closedAt])
+  @@index([closedAt, renewedAt])
+}
+
+/// One work item for a generation 2 Server's Agent (ADR 0031; docs/agent-protocol.md, "Work and results"). Each source
+/// of work (the lockdown, a report request, a system update step, an SSH key removal, a terminal, a cleanup) makes one
+/// item per state it wants, found again by its `source`; the item carries what was sent and the latest result, and its
+/// source keeps the state the product shows. Kinds without a table of their own (mesh.config, bundle.apply, cluster.*,
+/// volumes.*) will keep their state here.
+model AgentWork {
+  id            String      @id @default(uuid())
+  serverId      String
+  server        ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  kind          String
+  /// What the item comes from, unique per Server and kind: a document's revision, or its source row and state.
+  source        String
+  revision      String?
+  payload       Json
+  deadline      DateTime
+  state         String      @default("PENDING") // PENDING | RUNNING | SUCCEEDED | FAILED | RESTARTING | ROLLED_BACK
+  attempt       Int         @default(0)
+  output        String?
+  error         String?
+  data          Json?
+  createdAt     DateTime    @default(now())
+  /// The last time the Agent was sent the item, through its session or in answer to GET /v1/work.
+  sentAt        DateTime?
+  /// Set once a final state (SUCCEEDED, FAILED, ROLLED_BACK) reached its source, or when the source no longer wants
+  /// the item; it is pending until then.
+  finishedAt    DateTime?
+  /// Set while an instance tells the source of the item's state, and left set when it could not: such a state is
+  /// told again ten minutes later. applyingClaim names the instance's claim, so only it finishes or gives it back.
+  applyingSince DateTime?
+  applyingClaim String?
+  /// How often a state of the item was told to its source; past ten failed tries Fastploy gives up (givenUpAt), fails
+  /// the item and raises an Alert for its Server.
+  applyAttempts Int         @default(0)
+  givenUpAt     DateTime?
+  /// The control plane refused the item without sending it: the Server's Agent lacks a capability it needs.
+  refused       Boolean     @default(false)
+
+  @@unique([serverId, kind, source])
+  @@index([serverId, finishedAt])
+  @@index([finishedAt, deadline])
+  @@index([applyingSince])
+  @@index([givenUpAt])
+}
+
+/// The mesh path between two generation 2 Servers of a Compute (ADR 0031), serverA's ID sorting before
+/// serverB's. `path` is the one in use (LAN | DIRECT | HUB | RELAY); `step` a change under way (SWAP | PROBE | MOVE |
+/// FORWARD) toward `target`, since `stepStartedAt`. A path whose trial was reverted is not tried again until its
+/// FailedUntil.
+model ComputeMeshPair {
+  computeId          String
+  compute            Compute     @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  serverAId          String
+  serverA            ComputeNode @relation("MeshPairA", fields: [serverAId], references: [id], onDelete: Cascade)
+  serverBId          String
+  serverB            ComputeNode @relation("MeshPairB", fields: [serverBId], references: [id], onDelete: Cascade)
+  path               String
+  step               String?
+  target             String?
+  stepStartedAt      DateTime?
+  /// During a SWAP, the side swapping now: one side at a time.
+  stepServerId       String?
+  /// When the pair took its path: a younger path is never judged dead.
+  pathSince          DateTime?
+  lanFailedUntil     DateTime?
+  /// LAN trials that failed in a row on the same addresses ("a|b"): an hour, four, then none until they change.
+  lanFailures        Int         @default(0)
+  lanFailedAddresses String?
+  directFailedUntil  DateTime?
+  /// When the path was first seen dead by both sides; a sighting a minute later condemns it, a live one clears it.
+  deadSince          DateTime?
+  updatedAt          DateTime    @updatedAt
+
+  @@id([serverAId, serverBId])
+  @@index([computeId])
+}
+
+/// One datagram of a Server's outside probe round (ADR 0031), by its nonce, so two Servers behind one
+/// address never overwrite each other's. The Agent is told the nonces first (mesh.probe) and answers only those.
+model ServerReachabilityProbe {
+  /// 16 random bytes, unpadded base64url, carried after FPPROBE1 in the datagram.
+  nonce      String      @id
+  address    String
+  serverId   String
+  server     ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  sentAt     DateTime
+  answeredAt DateTime?
+  /// Whether TCP 80 and 443 accepted a connection, for the entrances (MS4); null until tried.
+  tcp80      Boolean?
+  tcp443     Boolean?
+
+  @@index([serverId, sentAt])
+}
+
+/// When the outside probe last sent to an address: at most once a minute, whichever Server and instance asks.
+model ServerReachabilityAddress {
+  address  String   @id
+  probedAt DateTime
+}
+
+/// One generation 2 Server's installation (ADR 0031): one per setup code, which installs one Server. The
+/// preflight runs and reports before the Server exists, so the install steps' progress belongs to the installation;
+/// the Server it enrolls is linked to it by `ComputeNode.enrollmentTokenId`.
+model ServerInstallation {
+  /// The setup code's ID: one installation per code.
+  id        String                   @id
+  setupCode ComputeRegistrationToken @relation(fields: [id], references: [id], onDelete: Cascade)
+  computeId String
+  compute   Compute                  @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  steps     ServerInstallStep[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([computeId, createdAt])
+}
+
+/// An install step's latest state (POST /v1/progress): RUNNING, then SUCCEEDED, FAILED or SKIPPED. A later repair
+/// reports it again, and the last report wins.
+model ServerInstallStep {
+  setupCodeId  String
+  installation ServerInstallation @relation(fields: [setupCodeId], references: [id], onDelete: Cascade)
+  step         String // preflight | enroll | session | packages | firewall | volumes | mesh | runtime | network | proxy | checks | installed
+  state        String // RUNNING | SUCCEEDED | FAILED | SKIPPED
+  detail       String?
+  updatedAt    DateTime
+
+  @@id([setupCodeId, step])
+}
+
+/// The latest security report a Server Agent sent: facts about the operating system, validated with
+/// serverSecurityReportZodModel. Findings are derived from the facts when they are read (ADR 0013).
+model ServerSecurityReport {
+  nodeId               String      @id
+  node                 ComputeNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  facts                Json
+  collectedAt          DateTime
+  receivedAt           DateTime
+  /// When pending security updates last appeared on a Server that had none, to tell how long they waited.
+  securityUpdatesSince DateTime?
+}
+
+/// How Fastploy locks down a Compute's Servers (ADR 0013). A Compute without a row uses the Standard lockdown.
+model ComputeSecurityPolicy {
+  computeId                String    @id
+  compute                  Compute   @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  lockdown                 String    @default("STANDARD") // OFF | STANDARD | STRICT
+  /// Re-apply sets this, which changes the desired state so every Server applies it again.
+  reappliedAt              DateTime  @default(now())
+  /// Install security updates every day, without restarting.
+  automaticSecurityUpdates Boolean   @default(true)
+  /// Restart Servers that need it in the weekly window, one at a time with Apps moved off first.
+  automaticRestarts        Boolean   @default(true)
+  /// In the first window of each month, install every update, not only security fixes.
+  monthlyUpdates           Boolean   @default(true)
+  /// The weekly window: day 0 is Sunday, at this hour in this IANA time zone.
+  restartDay               Int       @default(0)
+  restartHour              Int       @default(3)
+  timeZone                 String    @default("UTC")
+  /// The window the day-before notice of a planned restart was sent for.
+  restartNoticeSentFor     DateTime?
+  /// Owners and admins may open a browser terminal to the Servers, after two-factor verification.
+  terminalEnabled          Boolean   @default(true)
+  updatedAt                DateTime  @updatedAt
+}
+
+/// A port the Organization opened in a Compute's firewall, on every Server or on one.
+model ComputeFirewallRule {
+  id          String       @id @default(uuid())
+  computeId   String
+  compute     Compute      @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  nodeId      String?
+  node        ComputeNode? @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  protocol    String // TCP | UDP
+  portStart   Int
+  portEnd     Int
+  /// An IPv4 or IPv6 address or CIDR range; anyone when null.
+  source      String?
+  description String       @default("")
+  createdAt   DateTime     @default(now())
+  /// A temporary rule closes at this time; open for good when null.
+  expiresAt   DateTime?
+
+  @@index([computeId])
+}
+
+/// Which visitors a Compute's Servers turn away (docs/traffic-blocking.md). A Compute without a row blocks nothing.
+model ComputeTrafficBlocking {
+  computeId      String   @id
+  compute        Compute  @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// ISO 3166-1 alpha-2 codes of the countries whose visitors are blocked.
+  countries      String[] @default([])
+  /// Web traffic (80, 443) is accepted only from Cloudflare's addresses.
+  cloudflareOnly Boolean  @default(false)
+  updatedAt      DateTime @updatedAt
+}
+
+/// An address or range a Compute's Servers drop on every port but 80, and the proxy refuses behind Cloudflare.
+model ComputeBlockedAddress {
+  id        String    @id @default(uuid())
+  computeId String
+  compute   Compute   @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// An IPv4 or IPv6 address or CIDR range, written the way Fastploy normalizes it.
+  address   String
+  note      String    @default("")
+  /// Blocked until then; null blocks until removed.
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([computeId, address])
+}
+
+/// Packets a Compute's firewalls dropped from blocked visitors on one UTC day, by country code, or
+/// "addresses" for blocked addresses. Kept for 90 days.
+model ComputeBlockedTrafficDay {
+  computeId String
+  compute   Compute  @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  day       DateTime @db.Date
+  source    String
+  packets   BigInt
+
+  @@id([computeId, day, source])
+}
+
+/// The latest DB-IP Lite Country file that downloaded and parsed, kept when a later download fails.
+model IpCountryDataset {
+  id         String   @id
+  /// The month of the file, like 2026-10.
+  month      String
+  /// The file as downloaded, gzip-compressed CSV.
+  data       Bytes
+  /// SHA-256 of data; part of each blocked-country revision.
+  sha256     String
+  rangeCount Int
+  fetchedAt  DateTime
+}
+
+/// Installing operating system updates or restarting a Compute's Servers, one Server at a time (ADR 0013).
+/// A Compute runs at most one at a time.
+model SystemUpdateRun {
+  id               String             @id @default(uuid())
+  computeId        String
+  compute          Compute            @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  trigger          String // WINDOW | MANUAL
+  /// The weekly window a WINDOW run belongs to, so each window starts at most one run.
+  windowStart      DateTime?
+  requestedByEmail String?
+  state            String             @default("RUNNING") // RUNNING | COMPLETED | FAILED
+  lastError        String?
+  createdAt        DateTime           @default(now())
+  finishedAt       DateTime?
+  steps            SystemUpdateStep[]
+
+  @@unique([computeId, windowStart])
+  @@index([computeId, state])
+  @@index([state])
+}
+
+/// One Server's part of a system update run. The Server Agent runs the step while it is RUNNING.
+model SystemUpdateStep {
+  id                String          @id @default(uuid())
+  runId             String
+  run               SystemUpdateRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  nodeId            String
+  node              ComputeNode     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  position          Int
+  action            String // UPDATE_SECURITY | UPDATE_ALL | RESTART | RESTART_IF_NEEDED
+  state             String          @default("PENDING") // PENDING | RUNNING | RESTARTING | CHECKING | COMMITTING | SETTLING | DONE | SKIPPED | FAILED
+  /// The Server moved its Apps off for this step and must take them back.
+  drained           Boolean         @default(false)
+  /// The boot before a restart; the restart is done when the Server reports another one.
+  bootIdBefore      String?
+  /// The kernel the Server ran when the restart began, which it goes back to when another one fails its check.
+  kernelBefore      String?
+  /// The kernel this restart boots.
+  kernelTarget      String?
+  /// Why the Server went back to kernelBefore; the step fails with it once the Server takes Apps again.
+  rollbackReason    String?
+  /// When the Agent answered the runtime check of the restarted Server, and why it failed; cleared each
+  /// time the step starts checking.
+  runtimeCheckedAt  DateTime?
+  runtimeCheckError String?
+  output            String?
+  error             String?
+  phaseStartedAt    DateTime        @default(now())
+  finishedAt        DateTime?
+
+  @@index([runId])
+  @@index([nodeId, state])
+}
+
+/// A Fastploy OS update of one Compute: each of its Servers takes the running release's Agent, then the
+/// runtime (containerd, its shim, runc and fastploy-init) and the proxy of its Server bundle, one Server at a time,
+/// each drained first. The canary Compute's run comes before every other Compute's
+/// (src/server/compute/maintenance.service.ts).
+model MaintenanceRun {
+  id              String              @id @default(uuid())
+  computeId       String
+  compute         Compute             @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// The platform release whose Agent and Server bundle the run installs.
+  platformVersion String
+  /// The Server bundle's version, which is the Agent's: one run per Compute and version.
+  bundleVersion   String
+  /// The run on FP_CANARY_COMPUTE_ID, which every other Compute's run of the version waits for.
+  canary          Boolean             @default(false)
+  state           MaintenanceRunState @default(RUNNING)
+  lastError       String?
+  createdAt       DateTime            @default(now())
+  finishedAt      DateTime?
+  steps           MaintenanceStep[]
+
+  @@unique([computeId, bundleVersion])
+  @@index([state])
+}
+
+/// One Server's part of a Fastploy OS update.
+model MaintenanceStep {
+  id             String                @id @default(uuid())
+  runId          String
+  run            MaintenanceRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
+  nodeId         String
+  node           ComputeNode           @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  position       Int
+  state          MaintenanceStepState  @default(PENDING)
+  /// What the Server updates while the step is UPDATING.
+  component      MaintenanceComponent?
+  /// The step drained the Server, which it opens to Apps again when it ends.
+  drained        Boolean               @default(false)
+  phaseStartedAt DateTime              @default(now())
+  error          String?
+  finishedAt     DateTime?
+
+  @@index([runId])
+  @@index([nodeId, state])
+}
+
+enum MaintenanceRunState {
+  RUNNING
+  COMPLETED
+  FAILED
+  /// A newer Fastploy OS reached the control plane before the run ended; the next run installs it.
+  SUPERSEDED
+}
+
+enum MaintenanceStepState {
+  PENDING
+  DRAINING
+  UPDATING
+  DONE
+  SKIPPED
+  FAILED
+}
+
+/// What a Fastploy OS update updates on a Server, in this order: the Agent, then the runtime, then the proxy.
+enum MaintenanceComponent {
+  AGENT
+  RUNTIME
+  PROXY
+}
+
+/// A kernel that failed Fastploy's check after a restart on some Server. No Server of any Compute boots it again,
+/// so the first Server to meet a broken kernel protects every other.
+model FailedKernel {
+  release  String   @id // Such as 7.0.0-42-generic
+  reason   String
+  failedAt DateTime @default(now())
+}
+
+/// A browser terminal to a Server's host, opened by an owner or admin after two-factor verification, with its
+/// output recorded (ADR 0013).
+model ServerTerminalSession {
+  id                 String      @id @default(uuid())
+  nodeId             String
+  node               ComputeNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  userId             String
+  userEmail          String
+  reason             String
+  state              String      @default("PENDING") // PENDING | ACTIVE | ENDED
+  endReason          String?
+  createdAt          DateTime    @default(now())
+  startedAt          DateTime?
+  endedAt            DateTime?
+  /// What the terminal showed, as gzip-compressed asciicast v2 in base64, encrypted with CryptoUtils.
+  recording          String?     @map("encryptedRecording")
+  recordingTruncated Boolean     @default(false)
+
+  @@index([nodeId, state])
+}
+
+/// Removing one SSH key from an account on a Server, asked for on the Security tab after a two-factor code. The
+/// Server Agent removes it while the request is PENDING; one the Server never picks up expires.
+model SshKeyRemoval {
+  id               String      @id @default(uuid())
+  nodeId           String
+  node             ComputeNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  account          String
+  fingerprint      String
+  state            String      @default("PENDING") // PENDING | SUCCEEDED | FAILED | EXPIRED
+  /// How many lines held the key; one file can list a key twice.
+  removed          Int         @default(0)
+  error            String?
+  requestedByEmail String
+  createdAt        DateTime    @default(now())
+  finishedAt       DateTime?
+
+  @@index([nodeId, state])
+}
+
+/// What happened to a Compute's security and by whom, for the Security tab's history and the REST API. Written
+/// only through securityActivityService.record; kept for a year.
+model SecurityActivity {
+  id         String   @id @default(uuid())
+  computeId  String
+  compute    Compute  @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// The Server it happened on, if one. Not a relation: the history outlives a removed Server, by its name.
+  nodeId     String?
+  serverName String?
+  appId      String?
+  actorType  String // USER | API_KEY | SYSTEM
+  actorId    String?
+  /// The user's email, the REST API key's name, or "Fastploy".
+  actorName  String
+  action     String
+  summary    String
+  details    Json     @default("{}")
+  /// Records an event seen more than once, such as a sign-in listed in every report, only once.
+  dedupeKey  String?  @unique
+  createdAt  DateTime @default(now())
+
+  @@index([computeId, createdAt])
+  @@index([createdAt])
+}
+
+/// The latest scan of a Server's public IPv4 address from the control plane: the TCP ports that answered.
+model ServerExposureScan {
+  nodeId               String      @id
+  node                 ComputeNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  address              String
+  openTcpPorts         Int[]
+  /// The open ports Fastploy meant to open when it scanned, such as a public database's. Deleting the database
+  /// closes its port, but the scan says it was open until the next one; that is not an exposure.
+  intendedOpenTcpPorts Int[]       @default([])
+  /// Ports Fastploy opens to anyone that got no answer at all while the Server was online: something in front
+  /// of it drops them, such as the hosting provider's firewall. A port nothing listens on refuses instead.
+  blockedTcpPorts      Int[]       @default([])
+  scannedPorts         Int
+  scannedAt            DateTime
+}
+
+model AgentUpdateTask {
+  id              String            @id @default(uuid())
+  nodeId          String
+  node            ComputeNode       @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  platformVersion String
+  component       String
+  architecture    String
+  version         String
+  sha256          String
+  size            Int
+  status          AgentUpdateStatus @default(PENDING)
+  lastError       String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([nodeId, platformVersion, component])
+  @@index([nodeId, status])
+}
+
+enum AgentUpdateStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  ROLLED_BACK
+}
+
+model ComputeNodeCleanupTask {
+  id             String      @id @default(uuid())
+  nodeId         String      @unique
+  node           ComputeNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  /// DRAIN while its Apps move to other Servers (no Agent leases it then), UNINSTALL, then FINALIZE.
+  mode           String      @default("UNINSTALL") // DRAIN | UNINSTALL | FINALIZE
+  eraseData      Boolean     @default(false)
+  status         String      @default("PENDING") // PENDING | RUNNING | SUCCEEDED | FAILED
+  attempts       Int         @default(0)
+  leaseExpiresAt DateTime?
+  requestedAt    DateTime    @default(now())
+  startedAt      DateTime?
+  completedAt    DateTime?
+  lastError      String?
+
+  updatedAt DateTime @updatedAt
+
+  @@index([status, leaseExpiresAt])
+}
+
+model ComputeDecommission {
+  id          String    @id @default(uuid())
+  computeId   String    @unique
+  compute     Compute   @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  mode        String // UNINSTALL | FORGET
+  eraseData   Boolean   @default(false)
+  status      String    @default("PENDING") // PENDING | RUNNING | PARTIAL | SUCCEEDED
+  requestedAt DateTime  @default(now())
+  completedAt DateTime?
+  lastError   String?
+
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+}
+
+model ComputeSetting {
+  id        String  @id @default(uuid())
+  computeId String
+  compute   Compute @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  name      String
+  value     String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([computeId, name])
+}
+
+model ComputeRegistrationToken {
+  id           String              @id @default(uuid())
+  computeId    String
+  compute      Compute             @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  tokenHash    String              @unique
+  /// The roles the joining Server starts with (serverRoleZodModel).
+  serverRoles  String[]            @default(["general", "ingress"])
+  expiresAt    DateTime
+  usedAt       DateTime?
+  installation ServerInstallation?
+
+  createdAt DateTime @default(now())
+
+  @@index([computeId])
+}
+
+model UserGroup {
+  id               String       @id @default(uuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name             String
+  description      String?
+  canAccessBackups Boolean      @default(false)
+  /// Reads and deploys every Project of the Organization, new ones included. The built-in Member group does.
+  everyProject     Boolean      @default(false)
+
+  members                Member[]
+  roleProjectPermissions RoleProjectPermission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model RoleProjectPermission {
+  id          String    @id @default(uuid())
+  userGroup   UserGroup @relation(fields: [userGroupId], references: [id], onDelete: Cascade)
+  userGroupId String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId   String
+  createApps  Boolean   @default(false)
+  deleteApps  Boolean   @default(false)
+  writeApps   Boolean   @default(false)
+  readApps    Boolean   @default(false)
+
+  roleAppPermissions RoleAppPermission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userGroupId, projectId])
+}
+
+model RoleAppPermission {
+  id                      String                 @id @default(uuid())
+  app                     App                    @relation(fields: [appId], references: [id], onDelete: Cascade)
+  appId                   String
+  permission              String // READ, READWRITE
+  roleProjectPermission   RoleProjectPermission? @relation(fields: [roleProjectPermissionId], references: [id])
+  roleProjectPermissionId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([roleProjectPermissionId, appId])
+}
+
+model Project {
+  id                     String                  @id @default(uuid())
+  name                   String
+  organizationId         String
+  organization           Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  apps                   App[]
+  environments           Environment[]
+  roleProjectPermissions RoleProjectPermission[]
+  stacks                 Stack[]
+  /// Set once deletion starts; the App deletion reconciler deletes the Project when its last App is gone.
+  deletionRequestedAt    DateTime?
+  /// How many Apps the deletion found, so its card can say how many of them are gone.
+  deletionAppCount       Int?
+  /// Why the Project itself could not be removed once its Apps were; the reconciler keeps retrying.
+  deletionError          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Names are unique among the Organization's Projects that are not being deleted: the partial unique index
+  // "Project_live_organizationId_name_key" in migration 20261018100000_live_name_uniqueness, which Prisma
+  // cannot express. A new Project may take the name of one still being deleted.
+  @@index([organizationId])
+}
+
+model Environment {
+  id                     String                  @id
+  organizationId         String
+  organization           Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId              String
+  project                Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  computeId              String
+  compute                Compute                 @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  name                   String
+  slug                   String
+  type                   String                  @default("PRODUCTION") // PRODUCTION | STAGING | DEVELOPMENT | CUSTOM | PREVIEW (an Environment Preview)
+  protected              Boolean                 @default(false)
+  /// Set once the Environment is being deleted with its Apps; the App deletion reconciler deletes it once they are gone.
+  deletionRequestedAt    DateTime?
+  sharedVariables        EnvironmentVariables?
+  zeeliVaultLink         ZeeliVaultLink?
+  zeeliVaultLinkRequests ZeeliVaultLinkRequest[]
+  apps                   App[]                   @relation("AppEnvironment")
+  previewingApps         App[]                   @relation("AppPreviewEnvironment")
+  backupPolicies         BackupPolicy[]
+  restoreRuns            RestoreRun[]
+  stacks                 Stack[]
+  variableRequests       VariableRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Slugs are unique among the Project's Environments that are not being deleted: the partial unique index
+  // "Environment_live_projectId_slug_key" in migration 20261018100000_live_name_uniqueness.
+  @@index([organizationId])
+  @@index([computeId])
+  @@index([projectId])
+}
+
+model App {
+  id            String      @id @default(uuid())
+  name          String
+  appType       String      @default("APP") // APP, POSTGRES, MYSQL, MARIADB, MONGODB, CLICKHOUSE, REDIS
+  iconSource    String? // Template icon URL or local template icon filename
+  templateName  String? // The template the App was created from, counted for the New menu's template stats
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environmentId String
+  environment   Environment @relation("AppEnvironment", fields: [environmentId], references: [id], onDelete: Cascade)
+  sourceType    String      @default("GIT") // GITHUB, GIT, GIT_SSH, CONTAINER
+  buildMethod   String      @default("AUTOMATIC") // AUTOMATIC, DOCKERFILE
+
+  containerImageSource          String?
+  containerRegistryConnectionId String?
+  containerRegistryConnection   ContainerRegistryConnection? @relation(fields: [containerRegistryConnectionId], references: [id], onDelete: SetNull)
+  containerRegistryUsername     String?
+  containerRegistryPassword     String?                      @map("encryptedContainerRegistryPassword")
+  containerCommand              String? // Custom command to override container ENTRYPOINT
+  containerEntrypointJson       String? // JSON ENTRYPOINT array; null uses containerCommand
+  containerArgs                 String? // Custom args to override container CMD (JSON array string)
+  preDeployCommand              String? // Runs to completion in the new image before each rollout, e.g. database migrations
+  preDeployBackup               Boolean                      @default(false) // Backs up the databases the App references before the pre-deploy command
+  securityContextRunAsUser      Int?
+  securityContextRunAsGroup     Int?
+  securityContextFsGroup        Int?
+  securityContextPrivileged     Boolean?                     @default(false)
+
+  gitUrl                  String?
+  gitBranch               String?
+  gitConnectionId         String?
+  gitConnection           GitConnection?         @relation(fields: [gitConnectionId], references: [id], onDelete: SetNull)
+  githubAppInstallationId String?
+  githubAppInstallation   GitHubAppInstallation? @relation(fields: [githubAppInstallationId], references: [id], onDelete: SetNull)
+  githubRepositoryId      String?
+  githubRepositoryOwner   String?
+  githubRepositoryName    String?
+  gitUsername             String?
+  gitToken                String?                @map("encryptedGitToken")
+  dockerfilePath          String                 @default("./Dockerfile")
+  dockerBuildContext      String?
+  dockerBuildTarget       String?
+  dockerBuildArgs         String?                @map("encryptedDockerBuildArgs")
+  rootDirectory           String? // Repository folder Railpack builds from; null is the repository root
+  /// Variables the build reads besides those the automatic rule picks (isBuildVariable in
+  /// src/shared/utils/build-variables.utils.ts), by name, from any source: App variables, Zeeli Vault, references.
+  buildVariableNames      String[]               @default([])
+
+  // Git automation
+  autoDeploy    Boolean  @default(true)
+  deployTrigger String   @default("PUSH") // PUSH (new commits on gitBranch) | TAG (new tags)
+  watchPaths    String[] @default([]) // Glob patterns; a push deploys only when a changed file matches one
+
+  // Pull request previews (GitHub sources). Previews are on while a Preview Environment is chosen: another
+  // Environment of the Project, never the App's own. Previews run there and deploy with the App's Preview
+  // variables (a JSON object of name to value, encrypted like encryptedVariables), never with its variables.
+  previewEnvironmentId      String?
+  previewEnvironment        Environment? @relation("AppPreviewEnvironment", fields: [previewEnvironmentId], references: [id], onDelete: SetNull)
+  encryptedPreviewVariables String?
+  previewSourceAppId        String?
+  previewSourceApp          App?         @relation("AppPreviews", fields: [previewSourceAppId], references: [id], onDelete: SetNull)
+  previews                  App[]        @relation("AppPreviews")
+  previewPullRequest        Int?
+
+  privateAddresses   PrivateAddress[]
+  replicas           Int              @default(1)
+  /// RUNNING, or STOPPED once someone stops it: deploys then keep it at zero Replicas and its cron jobs pause.
+  desiredState       String           @default("RUNNING")
+  /// The Replicas the App runs now: its newest rollout's count, 0 once stopped; the autoscaler moves it between the
+  /// minimum and the maximum, and a restart or a deploy of an autoscaled App keeps it. Null before a rollout.
+  liveReplicas       Int?
+  // App variables: a JSON object of name to value, encrypted with CryptoUtils; null when there are none.
+  encryptedVariables String?
+  // Zeeli Vault keys the App receives while its Environment is linked: ALL, SELECTED (vaultKeys) or NONE.
+  vaultSelection     String           @default("ALL")
+  vaultKeys          String[]         @default([])
+  // Keyed hash of the App's selected Vault values at Vault version vaultDigestVersion, written by change
+  // polling to tell whether the running Deployment is behind. Never the values.
+  vaultDigest        String?
+  vaultDigestVersion Int?
+
+  autoscalingEnabled        Boolean @default(false)
+  autoscalingMinReplicas    Int     @default(1)
+  autoscalingMaxReplicas    Int     @default(3)
+  autoscalingCpuUtilization Int     @default(70)
+  availabilityMode          String  @default("PREFER_SPREADING") // STANDARD | PREFER_SPREADING | REQUIRE_SPREADING
+
+  memoryReservation Int?
+  memoryLimit       Int?
+  cpuReservation    Int?
+  cpuLimit          Int?
+
+  /// SHA-256 hash of the ID in the App's Deploy hook URL. The URL itself is shown once, when it is made.
+  deployHookIdHash String? @unique
+
+  /// The App's Traffic rules (ADR 0034 decision 4), each ALLOW_ALL, ENVIRONMENT_ONLY, INTERNET_ONLY or DENY_ALL. Nothing
+  /// crosses Environments whatever they say; networkPolicyPeerAppIds, a JSON list of App IDs of the Environment, narrows
+  /// the Environment to those Apps.
+  inboundTraffic          String   @default("ALLOW_ALL")
+  outboundTraffic         String   @default("ALLOW_ALL")
+  networkPolicyPeerAppIds String?
+  // Who reaches the App's domains: NONE (anyone), PASSWORD (its AppBasicAuth credentials) or TEAM (signed-in members of its Organization who may read it)
+  protection              String   @default("NONE")
+  // Traffic protection, which the proxy checks per visitor before protection and the App. rateLimit is OFF, NORMAL,
+  // STRICT or CUSTOM; CUSTOM reads rateLimitAverage requests per rateLimitPeriod (SECOND or MINUTE), a burst and
+  // an optional cap on one visitor's open requests. Allowed addresses (IPv4 or IPv6, optionally with a prefix
+  // length) also limit a database's public access and the App's public ports; empty lets anyone in.
+  rateLimit               String   @default("OFF")
+  rateLimitAverage        Int?
+  rateLimitPeriod         String   @default("SECOND")
+  rateLimitBurst          Int?
+  rateLimitConcurrent     Int?
+  allowedAddresses        String[] @default([])
+  securityHeaders         Boolean  @default(false)
+
+  /// A PostgreSQL App's major version (18 or 19, src/shared/postgres/postgres-catalog.ts), chosen at creation; each
+  /// deploy runs that major's newest patch.
+  postgresMajor      Int?
+  /// The catalog extensions whose images a PostgreSQL App's container mounts, such as vector or postgis. One enabled
+  /// here can be created in any of its databases; pg_cron and pgaudit also load at start.
+  postgresExtensions String[] @default([])
+  // PgBouncer in front of a PostgreSQL App
+  connectionPooling  Boolean  @default(false)
+  connectionPoolSize Int      @default(20)
+  // Set while a database is reachable from the internet over TLS at this generated domain
+  publicDomain       String?  @unique
+
+  deletionStatus          String? // PENDING | RUNNING | FAILED
+  deletionError           String?
+  deletionAttempts        Int       @default(0)
+  deletionRequestedAt     DateTime?
+  deletionStartedAt       DateTime?
+  /// Someone chose to delete the App without the last Backup deletion otherwise takes, such as after that Backup failed.
+  deletionSkipsLastBackup Boolean   @default(false)
+
+  // healthCheck startupProbe, readinessProbe, livenessProbe
+  healthChechHttpGetPath      String?
+  healthCheckHttpScheme       String? // HTTP, HTTPS
+  healthCheckHttpHeadersJson  String? @map("encryptedHealthCheckHttpHeadersJson") // JSON stringified key-value pairs, encrypted with CryptoUtils
+  healthCheckHttpPort         Int?
+  healthCheckPeriodSeconds    Int     @default(15)
+  healthCheckTimeoutSeconds   Int     @default(5)
+  healthCheckFailureThreshold Int     @default(3)
+
+  healthCheckTcpPort              Int?
+  healthCheckCommand              String? // JSON exec command array
+  healthCheckStartPeriodSeconds   Int     @default(0)
+  /// Seconds between checks during the start period, as Compose's `start_interval`.
+  healthCheckStartIntervalSeconds Int     @default(5)
+
+  /// The signal a stopping Replica's main process gets instead of its image's, as Compose's `stop_signal`, such as SIGINT.
+  stopSignal             String?
+  /// Seconds a stopping Replica has after its stop signal before it is killed, as Compose's `stop_grace_period`.
+  stopGracePeriodSeconds Int?
+
+  domains              AppDomain[]
+  appPorts             AppPort[]
+  publicPorts          AppPublicPort[]
+  appVolumes           AppVolume[]
+  appFileMounts        AppFileMount[]
+  serverLossRecoveries ServerLossRecovery[]
+  cronJobs             AppCronJob[]
+  jobRuns              AppJobRun[]
+  tasks                Task[]
+  appBasicAuths        AppBasicAuth[]
+  appGitSshKey         AppGitSshKey?
+  roleAppPermissions   RoleAppPermission[]
+  backupPolicies       BackupPolicy[]
+  restoreRuns          RestoreRun[]
+  postgresUpgrades     PostgresUpgrade[]
+  stackMemberships     StackMember[]
+  variableRequests     VariableRequest[]
+  stackDeploymentApps  StackDeploymentApp[]
+  deployments          AppDeployment[]
+  replicaRows          Replica[]
+  rollouts             Rollout[]
+  events               AppEvent[]
+  alerts               Alert[]
+  metrics              AppMetric[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([environmentId, name])
+  @@unique([previewSourceAppId, previewPullRequest])
+  @@index([containerRegistryConnectionId])
+  @@index([gitConnectionId])
+  @@index([githubAppInstallationId])
+  @@index([githubRepositoryOwner, githubRepositoryName, gitBranch])
+  @@index([projectId])
+  @@index([environmentId])
+  @@index([previewEnvironmentId])
+  @@index([deletionStatus, deletionRequestedAt])
+}
+
+model Stack {
+  /// FILE: fastploy.yaml in the linked repository manages the Stack. IMPORTED: a one-time Compose import.
+  configurationMode    String       @default("FILE")
+  id                   String       @id @default(uuid())
+  name                 String
+  organizationId       String
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId            String
+  project              Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environmentId        String
+  environment          Environment  @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  sourceType           String       @default("INLINE") // INLINE | GITHUB
+  autoDeploy           Boolean      @default(true)
+  /// FILE Stacks: the newest push that arrived while a Stack Deployment ran; it deploys once that one ends.
+  queuedCommitSha      String?
+  desiredState         String       @default("RUNNING") // RUNNING | STOPPED
+  lifecycleStatus      String       @default("IDLE") // IDLE | DEPLOYING | RUNNING | STARTING | STOPPING | STOPPED | RESTARTING | DELETING | ERROR
+  lifecycleError       String?
+  /// FILE Stacks: each pull request into gitBranch gets an Environment Preview that runs the file at its head commit.
+  previewsEnabled      Boolean      @default(false)
+  /// Set on the Stack of an Environment Preview: the Stack it previews and the pull request it follows.
+  previewSourceStackId String?
+  previewSourceStack   Stack?       @relation("StackPreviews", fields: [previewSourceStackId], references: [id], onDelete: SetNull)
+  previews             Stack[]      @relation("StackPreviews")
+  previewPullRequest   Int?
+  /// The comment on that pull request that says how the preview stands, edited in place as it changes.
+  previewCommentId     String?
+
+  githubAppInstallationId String?
+  githubAppInstallation   GitHubAppInstallation? @relation(fields: [githubAppInstallationId], references: [id], onDelete: SetNull)
+  githubRepositoryId      String?
+  githubRepositoryOwner   String?
+  githubRepositoryName    String?
+  gitBranch               String?
+  /// The Compose file an import read, or the fastploy.yaml a FILE Stack follows.
+  sourcePath              String?
+
+  drafts              StackDraft[]
+  releases            StackRelease[]
+  members             StackMember[]
+  deployments         StackDeployment[]
+  lifecycleOperations StackLifecycleOperation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([environmentId, name])
+  @@unique([previewSourceStackId, previewPullRequest])
+  @@index([organizationId])
+  @@index([projectId])
+  @@index([environmentId])
+  @@index([githubAppInstallationId])
+  @@index([githubRepositoryOwner, githubRepositoryName, gitBranch])
+}
+
+model StackLifecycleOperation {
+  id                    String    @id @default(uuid())
+  stackId               String
+  stack                 Stack     @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  type                  String // START | STOP | RESTART | DELETE
+  status                String    @default("PENDING") // PENDING | RUNNING | COMPLETED | ERROR
+  requestedDesiredState String
+  confirmationName      String?
+  errorMessage          String?
+  startedAt             DateTime?
+  finishedAt            DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([stackId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt, id]) // The console's Operations list pages by time, then ID
+}
+
+model StackDraft {
+  id                  String         @id @default(uuid())
+  stackId             String
+  stack               Stack          @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  status              String         @default("INVALID") // INVALID | READY
+  encryptedSourceYaml String
+  encryptedEnvFile    String
+  encryptedSpec       String
+  issuesJson          Json
+  sourceCommitSha     String?
+  sourceContentHash   String
+  /// FILE Stacks: the plan of this draft, and the fingerprint of the Environment it was planned against.
+  planJson            Json?
+  environmentRevision String?
+  releases            StackRelease[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stackId, createdAt])
+}
+
+model StackMember {
+  id               String               @id @default(uuid())
+  stackId          String
+  stack            Stack                @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  serviceName      String
+  appId            String
+  app              App                  @relation(fields: [appId], references: [id], onDelete: Cascade)
+  sortOrder        Int                  @default(0)
+  managedFields    String               @default("[]")
+  /// Managed fields saved in the dashboard since the file last applied (JSON array); the next apply overwrites them and clears this.
+  overriddenFields String               @default("[]")
+  /// The service's `image:` in fastploy.yaml when it was last applied. A tag CI deployed stays until this changes.
+  fileImage        String?
+  deployments      StackDeploymentApp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([stackId, serviceName])
+  @@unique([stackId, appId])
+  @@index([appId])
+}
+
+model StackRelease {
+  id                  String            @id @default(uuid())
+  stackId             String
+  stack               Stack             @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  draftId             String
+  draft               StackDraft        @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  version             Int
+  encryptedSourceYaml String
+  encryptedEnvFile    String
+  encryptedSpec       String
+  sourceCommitSha     String?
+  sourceContentHash   String
+  deployments         StackDeployment[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([stackId, version])
+  @@index([draftId])
+}
+
+model StackDeployment {
+  id                 String               @id @default(uuid())
+  stackId            String
+  stack              Stack                @relation(fields: [stackId], references: [id], onDelete: Cascade)
+  releaseId          String
+  release            StackRelease         @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  status             String               @default("PENDING") // PENDING | DEPLOYING | DEPLOYED | ERROR
+  trigger            String               @default("MANUAL") // MANUAL | GITHUB | CLI | RETRY | ROLLBACK | PROMOTE
+  /// The key a client sent with the apply, so sending it again returns this deployment instead of a new one.
+  idempotencyKey     String?
+  errorMessage       String?
+  /// The deployment Fastploy reported this to on GitHub, for its later statuses.
+  githubDeploymentId String?
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  apps               StackDeploymentApp[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([stackId, idempotencyKey])
+  @@index([stackId, createdAt])
+  @@index([status])
+  @@index([createdAt, id]) // The console's Operations list pages by time, then ID
+}
+
+model StackDeploymentApp {
+  id                String          @id @default(uuid())
+  stackDeploymentId String
+  stackDeployment   StackDeployment @relation(fields: [stackDeploymentId], references: [id], onDelete: Cascade)
+  stackMemberId     String
+  stackMember       StackMember     @relation(fields: [stackMemberId], references: [id], onDelete: Cascade)
+  appId             String
+  app               App             @relation(fields: [appId], references: [id], onDelete: Cascade)
+  deploymentId      String          @unique
+  status            String          @default("PENDING") // PENDING | BUILDING | DEPLOYING | DEPLOYED | ERROR
+  errorMessage      String?
+  sortOrder         Int             @default(0)
+  startedAt         DateTime?
+  finishedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([stackDeploymentId, stackMemberId])
+  @@index([appId])
+  @@index([status])
+}
+
+model AppGitSshKey {
+  id                  String @id @default(uuid())
+  appId               String @unique
+  app                 App    @relation(fields: [appId], references: [id], onDelete: Cascade)
+  publicKey           String
+  encryptedPrivateKey String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AppPort {
+  id       String @id @default(uuid())
+  appId    String
+  app      App    @relation(fields: [appId], references: [id], onDelete: Cascade)
+  port     Int
+  protocol String @default("TCP")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([appId, port, protocol])
+}
+
+model AppPublicPort {
+  id                String  @id @default(uuid())
+  appId             String
+  app               App     @relation(fields: [appId], references: [id], onDelete: Cascade)
+  computeId         String
+  compute           Compute @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  port              Int
+  /// The number visitors connect to on every entrance of the Compute: assigned at random from 10000 to 65535, or
+  /// asked for from 1024 to 65535 outside Fastploy's own ports (ADR 0034 decision 5).
+  publicPort        Int
+  protocol          String  @default("TCP")
+  /// The App sees each visitor's own address: an entrance translates the port only to its own Replicas, so the
+  /// port answers only on the Servers running one of them.
+  keepClientAddress Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// One App owns a number on its Compute, for TCP and UDP both; the App service refuses it to every other App.
+  @@unique([computeId, publicPort, protocol])
+  @@index([appId])
+}
+
+/// A domain an organization owns. A CNAME at _acme-challenge.<name> delegates certificate challenges
+/// to Fastploy and proves ownership; a wildcard record sends every hostname below it to one Compute.
+model Domain {
+  id                     String                @id @default(uuid())
+  organizationId         String
+  organization           Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                   String // registrable domain, e.g. acme.com
+  computeId              String? // Compute the wildcard record *.<name> points at
+  compute                Compute?              @relation(fields: [computeId], references: [id], onDelete: SetNull)
+  // Set while Fastploy writes the domain's records into this zone through one of the Organization's Cloudflare connections
+  cloudflareZoneId       String?
+  // The zone's own name, which can be a parent of the domain; Cloudflare's free certificate covers it and one level below
+  cloudflareZoneName     String?
+  cloudflareConnectionId String?
+  cloudflareConnection   CloudflareConnection? @relation(fields: [cloudflareConnectionId], references: [id], onDelete: SetNull)
+  // Set when the last sync into the zone failed for a reason that usually passes, such as Cloudflare not answering,
+  // after the one before it worked; the Domains page shows "Retrying" for it rather than "Needs attention"
+  cloudflareRetrying     Boolean               @default(false)
+  status                 String                @default("PENDING") // PENDING | VERIFIED
+  statusMessage          String?
+  verifiedAt             DateTime?
+  lastCheckedAt          DateTime?
+  appDomains             AppDomain[]
+  acmeDelegation         AcmeDelegation?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([status, lastCheckedAt])
+  @@index([computeId])
+  @@index([cloudflareConnectionId])
+}
+
+/// Answers ACME DNS challenges for a Domain or for a Compute's generated domains. The customer
+/// points `_acme-challenge.<name>` at `<label>.acme.<platform domain>` once; Fastploy writes the
+/// challenge records there, so certificates issue and renew whatever the DNS provider proxies.
+model AcmeDelegation {
+  id             String        @id @default(uuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  domainId       String?       @unique
+  domain         Domain?       @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  computeId      String?       @unique
+  compute        Compute?      @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  label          String        @unique // DNS label under acme.<platform domain>
+  certificates   Certificate[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+/// A certificate the control plane's worker issues from Let's Encrypt over the DNS challenge, answered through an
+/// AcmeDelegation, and renews 30 days before it expires (ADR 0034, decision 3). Its key is encrypted here and sealed
+/// to each Server that routes its names, in that Server's proxy document. A Compute has one for its generated
+/// domains (`*.<compute domain>`), one per Domain (`d` and `*.d`), and one per hostname deeper than its Domain's
+/// wildcard.
+model Certificate {
+  id            String         @id @default(uuid())
+  computeId     String
+  compute       Compute        @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  delegationId  String
+  delegation    AcmeDelegation @relation(fields: [delegationId], references: [id], onDelete: Cascade)
+  /// The names it covers, sorted.
+  names         String[]
+  /// PENDING (never issued) | ISSUED | FAILED (the last attempt failed; an issued chain may still serve)
+  status        String         @default("PENDING")
+  /// The PEM chain, leaf first, and its SHA-256, which names it in proxy documents.
+  chain         String?
+  fingerprint   String?
+  encryptedKey  String?
+  notAfter      DateTime?
+  /// When the worker renews it: 30 days before notAfter.
+  renewAt       DateTime?
+  issuedAt      DateTime?
+  /// What the last attempt failed on, when, how many attempts failed in a row, and when the next one runs.
+  lastError     String?
+  failedAt      DateTime?
+  failures      Int            @default(0)
+  nextAttemptAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([computeId, names])
+  @@index([delegationId])
+  @@index([nextAttemptAt])
+  @@map("certificate")
+}
+
+/// The ACME account the worker orders certificates with, one per directory, its key encrypted.
+model AcmeAccount {
+  directoryUrl String   @id
+  encryptedKey String
+  accountUrl   String?
+  createdAt    DateTime @default(now())
+
+  @@map("acme_account")
+}
+
+/// An App's domain: sends requests for a hostname and path prefix to an App port over automatic HTTPS. Generated
+/// domains live in the platform domain and have no Domain.
+model AppDomain {
+  id                   String    @id @default(uuid())
+  hostname             String
+  pathPrefix           String    @default("/")
+  port                 Int
+  appId                String
+  app                  App       @relation(fields: [appId], references: [id], onDelete: Cascade)
+  domainId             String?
+  domain               Domain?   @relation(fields: [domainId], references: [id], onDelete: Restrict)
+  // Only on a Domain in a zone of the Organization's Cloudflare connection: the hostname goes through Cloudflare's proxy
+  cloudflareProxied    Boolean   @default(false)
+  status               String    @default("PENDING_VERIFICATION") // PENDING_VERIFICATION | PENDING_DNS | ISSUING_CERTIFICATE | WAITING_FOR_DEPLOYMENT | ACTIVE | ERROR
+  statusMessage        String?
+  lastCheckedAt        DateTime?
+  // Read from the certificate on every sync, for Alerts about certificates that fail or run out.
+  certificateExpiresAt DateTime?
+  certificateFailedAt  DateTime?
+  // What the certificate's last order reported while it is not issued or failed to renew, raw
+  certificateError     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([hostname, pathPrefix])
+  @@index([appId])
+  @@index([domainId])
+  @@index([status, lastCheckedAt])
+}
+
+model AppVolume {
+  id                 String            @id @default(uuid())
+  containerMountPath String
+  size               Int
+  sharedAccess       Boolean           @default(false) // several Replicas, or Apps, on its Server mount it at once
+  shareWithOtherApps Boolean           @default(false)
+  sharedVolumeId     String?
+  stackVolumeName    String?
+  readOnly           Boolean           @default(false)
+  /// The image's name on its Server (docs/agent-protocol.md, "Volumes"). Only a base Volume has an image.
+  handle             String            @unique @default(uuid())
+  /// The Server that holds the image: set when the App's first Replica is placed, then never changed.
+  serverId           String?
+  server             ComputeNode?      @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  /// PENDING (no Server yet) | CREATING | READY | RESIZING | FAILED (stateError says why)
+  state              String            @default("PENDING")
+  stateError         String?
+  /// The size in MB the image was made or last grown to; the App's next deploy grows it to `size`.
+  imageSize          Int?
+  /// Set while the Volume moves to another Server (VolumeMove): its Apps stay stopped and take no change or deploy.
+  movingSince        DateTime?
+  moveCopies         VolumeMoveCopy[]
+  appId              String
+  app                App               @relation(fields: [appId], references: [id], onDelete: Cascade)
+  backupPolicies     BackupPolicy[]
+  restoreRuns        RestoreRun[]
+  snapshots          VolumeSnapshot[]
+  postgresUpgrades   PostgresUpgrade[]
+  sharedVolume       AppVolume?        @relation("SharedVolume", fields: [sharedVolumeId], references: [id], onDelete: Cascade)
+  sharedVolumes      AppVolume[]       @relation("SharedVolume")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([appId, containerMountPath])
+  @@index([stackVolumeName])
+}
+
+/// A deleted Volume's image, kept until its Server's Agent deleted it (volume.delete). A trigger on AppVolume writes it.
+/// A snapshot of a Volume's image on its Server: a restore point someone took, the source a Volume Backup
+/// reads, or the copy a restore takes first. Its image stays on the Server until the Agent deleted it; then its row goes.
+model VolumeSnapshot {
+  id                  String            @id @default(uuid())
+  /// The snapshot image's name on its Server.
+  name                String            @unique
+  /// The Volume it was taken of; null once that Volume was deleted, when its image is deleted next.
+  volumeId            String?
+  volume              AppVolume?        @relation(fields: [volumeId], references: [id], onDelete: SetNull)
+  /// The image it was taken of: the Volume's handle at the time.
+  handle              String
+  serverId            String
+  server              ComputeNode       @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  kind                String // RESTORE_POINT | BACKUP_SOURCE | PRE_RESTORE | PRE_UPGRADE
+  state               String            @default("PENDING") // PENDING | READY | FAILED | DELETING
+  /// A restore point's name, as someone gave it.
+  label               String?
+  /// The bytes of the image it copied.
+  sizeBytes           BigInt?
+  /// How long the Volume's writes waited while the snapshot was taken.
+  blockedMicroseconds Int?
+  error               String?
+  /// The Volume Backup that reads it; the snapshot is deleted once that run ended.
+  backupRunId         String?           @unique
+  backupRun           BackupRun?        @relation(fields: [backupRunId], references: [id], onDelete: SetNull)
+  restoresFrom        RestoreRun[]      @relation("RestoreSourceSnapshot")
+  savedBefore         RestoreRun[]      @relation("RestorePreRestoreSnapshot")
+  /// The upgrades that took it (PRE_UPGRADE) and the Undo that clones it back.
+  postgresUpgrades    PostgresUpgrade[]
+  readyAt             DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([volumeId])
+  @@index([serverId, state])
+}
+
+/// A PostgreSQL database's upgrade to a newer major in place, or the Undo of one. An upgrade stops the
+/// database, saves its Volume (a PRE_UPGRADE snapshot), clones that into a new image, runs `pg_upgrade --link` on the
+/// clone by an Agent task, and only then gives the Volume the new image and the App the new major, in one transaction,
+/// and deploys it. Until then the Volume and the App are as they were, and a failure deploys the database again on its
+/// old major. Undo clones the saved snapshot back and returns the App to the major it upgraded from.
+model PostgresUpgrade {
+  id                String           @id @default(uuid())
+  appId             String
+  app               App              @relation(fields: [appId], references: [id], onDelete: Cascade)
+  volumeId          String
+  volume            AppVolume        @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  /// UPGRADE, or UNDO of the upgrade in `undoOfId`.
+  kind              String
+  fromMajor         Int
+  toMajor           Int
+  /// RUNNING | COMPLETED | FAILED
+  status            String           @default("RUNNING")
+  /// Where it is, in order: STOPPING | SAVING | CLONING | UPGRADING, then SWAPPED once it completed. Undo starts at CLONING.
+  phase             String
+  /// The App while it runs: one upgrade or Undo at a time, and none beside a restore.
+  activeAppId       String?          @unique
+  /// The new image the Volume takes when it succeeds.
+  replacementHandle String           @unique
+  /// The upgrade's PRE_UPGRADE snapshot, which an Undo clones.
+  snapshotId        String?
+  snapshot          VolumeSnapshot?  @relation(fields: [snapshotId], references: [id], onDelete: SetNull)
+  /// The upgrade an Undo brings back from.
+  undoOfId          String?          @unique
+  undoOf            PostgresUpgrade? @relation("PostgresUpgradeUndo", fields: [undoOfId], references: [id], onDelete: SetNull)
+  undoneBy          PostgresUpgrade? @relation("PostgresUpgradeUndo")
+  /// The upgrade's task (`postgres-upgrade-<id>`) on the Volume's Server.
+  taskId            String?
+  /// Why it failed, as the dashboard says it.
+  error             String?
+  /// Who started it, as Deployments name who triggered them.
+  requestedBy       String?
+  finishedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([appId, createdAt])
+  @@index([volumeId])
+  @@index([snapshotId])
+  @@index([status])
+}
+
+model VolumeDeletion {
+  handle      String      @id
+  serverId    String
+  server      ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  /// The bytes the image counts against its Server's volume filesystem until it is gone.
+  sizeBytes   BigInt
+  requestedAt DateTime    @default(now())
+  /// Kept until then, as a moved Volume's old image is for 24 hours (VolumeMove); null to delete it now.
+  notBefore   DateTime?
+
+  @@index([serverId])
+}
+
+/// A move of Volumes to another Server of their Compute: the Volume asked for, with every Volume its Apps
+/// keep or attach, which run on one Server. Their Apps stop, each Volume's files are copied over wg0 into a new image on
+/// the target (volumes.copy) and checked against one manifest on both sides, then, in one transaction, every Volume
+/// takes its new image and the target, and its Apps start there. The old images are kept 24 hours. A move that ends
+/// before that transaction leaves every Volume on its Server, and its Apps start there again.
+model VolumeMove {
+  id             String           @id @default(uuid())
+  computeId      String
+  sourceServerId String
+  targetServerId String
+  /// STOPPING (its Apps stop) | COPYING | MOVED | FAILED (error says why)
+  phase          String           @default("STOPPING")
+  error          String?
+  /// The Apps that stop for the move; those that ran start again once it ended.
+  appIds         String[]
+  /// When its Apps were started again after it ended; null until then.
+  appsStartedAt  DateTime?
+  copyStartedAt  DateTime?
+  endedAt        DateTime?
+  copies         VolumeMoveCopy[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([phase])
+}
+
+/// One Volume's copy within a move: its image on the source, the new one on the target, the one-time token sealed to
+/// each Server, and the digest of the manifest each side reported.
+model VolumeMoveCopy {
+  id               String     @id @default(uuid())
+  moveId           String
+  move             VolumeMove @relation(fields: [moveId], references: [id], onDelete: Cascade)
+  volumeId         String
+  volume           AppVolume  @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  sourceHandle     String
+  /// The new image's name on the target, which the Volume takes once moved.
+  targetHandle     String     @unique
+  sizeBytes        BigInt
+  sealedForSource  String?
+  sealedForTarget  String?
+  sentManifest     String?
+  receivedManifest String?
+  error            String?
+
+  @@index([moveId])
+  @@index([volumeId])
+}
+
+/// A lost Server's data brought back on another Server of its Compute (ADR 0034 decision 9): a Continuous
+/// PostgreSQL relocated by itself under the lease rule (AUTOMATIC), or the Volumes of an App and of every App they tie
+/// to it, restored by a person's "Restore on another Server" (RESTORE). Each Volume is restored into a new image on the
+/// target (a RestoreRun each, `targetServerId`); once all of them are written, one transaction gives every Volume its
+/// new image and the target, its old copy kept apart on the lost Server (ReturnedVolume), and the Apps deploy there. A
+/// database whose newest Backup is a logical one then restores it into the new, empty database.
+model ServerLossRecovery {
+  id                 String           @id @default(uuid())
+  organizationId     String
+  computeId          String
+  /// The App it was asked for, and every App whose Volumes go with it.
+  appId              String
+  app                App              @relation(fields: [appId], references: [id], onDelete: Cascade)
+  appIds             String[]
+  lostServerId       String
+  lostServerName     String
+  targetServerId     String
+  /// AUTOMATIC | RESTORE
+  kind               String
+  /// RESTORING | DEPLOYING | DATABASE (a logical restore runs) | COMPLETED | FAILED (error says why)
+  phase              String           @default("RESTORING")
+  error              String?
+  /// T0: the lost Server's last renewal (its last heartbeat when it never renewed).
+  lostAt             DateTime
+  /// The newest point the restored data was known to reach when it started: the Backup's time, or the end of a
+  /// Continuous PostgreSQL archive. Null when a Volume had no Backup and started empty.
+  dataUpTo           DateTime?
+  /// The last commit a restored Continuous PostgreSQL replayed.
+  lastCommitAt       DateTime?
+  /// A logical database Backup restored into the new database once it runs, and that restore.
+  databaseArtifactId String?
+  databaseRestoreId  String?
+  requestedById      String?
+  restores           RestoreRun[]
+  returnedVolumes    ReturnedVolume[]
+  finishedAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([phase])
+  @@index([appId])
+  @@index([lostServerId])
+}
+
+/// A Volume's copy left on a lost Server when it was restored elsewhere: quarantined from the moment a
+/// restore is confirmed (the lost Server's peers answer it "moved", so it never starts there), moved to returned/ by
+/// volume.return once the Server is back, offered for download for 7 days with its image's SHA-256, then deleted.
+model ReturnedVolume {
+  /// The copy's image on the lost Server.
+  handle     String              @id
+  serverId   String
+  server     ComputeNode         @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  recoveryId String?
+  recovery   ServerLossRecovery? @relation(fields: [recoveryId], references: [id], onDelete: SetNull)
+  appId      String?
+  appName    String
+  volumeId   String?
+  mountPath  String
+  sizeBytes  BigInt
+  createdAt  DateTime            @default(now())
+  /// When the Agent moved it to returned/, with its image's SHA-256; null while the Server is away.
+  returnedAt DateTime?
+  sha256     String?
+  /// Its download is offered until then, and it is deleted after.
+  expiresAt  DateTime?
+
+  @@index([serverId])
+  @@index([appId])
+}
+
+model AppFileMount {
+  id                 String @id @default(uuid())
+  containerMountPath String
+  content            String @map("encryptedContent")
+  appId              String
+  app                App    @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([appId, containerMountPath])
+}
+
+/// A command an App runs on a UTC cron schedule, as a task of the App's current Deployment on one of its Servers.
+model AppCronJob {
+  id             String  @id @default(uuid())
+  appId          String
+  app            App     @relation(fields: [appId], references: [id], onDelete: Cascade)
+  name           String
+  schedule       String // five cron fields, UTC
+  command        String // run with /bin/sh -c
+  enabled        Boolean @default(true)
+  timeoutMinutes Int     @default(60)
+
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  runs      AppJobRun[]
+
+  @@unique([appId, name])
+}
+
+/// A run of a command or a Cron job: its ID names it in the API and the CLI, and its task runs it. Kept 7 days.
+model AppJobRun {
+  id              String       @id @default(uuid())
+  appId           String
+  app             App          @relation(fields: [appId], references: [id], onDelete: Cascade)
+  taskId          String?      @unique
+  task            Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  cronJobId       String?
+  cronJob         AppCronJob?  @relation(fields: [cronJobId], references: [id], onDelete: SetNull)
+  cronJobName     String? // the Cron job's name when it ran, kept when it is deleted
+  trigger         String // SCHEDULE or PERSON
+  command         String
+  status          String // RUNNING, SUCCEEDED, FAILED or SKIPPED
+  /// The Server whose Agent fired a scheduled run, which serves its log while it runs; null for a run a
+  /// task runs, which names its Server, and once that Server is gone.
+  serverId        String?
+  server          ComputeNode? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  exitCode        Int?
+  failureReason   String? // see AppJobRunFailureReason
+  failure         String?
+  dueAt           DateTime? // the schedule's time for the run, for runs the schedule started
+  startedAt       DateTime
+  finishedAt      DateTime?
+  output          String? // the end of its output, read once it ended
+  outputTruncated Boolean      @default(false)
+
+  @@index([appId, startedAt])
+  @@index([cronJobId, startedAt])
+  @@index([cronJobId, dueAt])
+  @@index([startedAt])
+}
+
+/// A one-shot container of an App on one of its Compute's Servers (docs/agent-protocol.md, "Tasks"): its
+/// pre-deploy step or a command run, with its Deployment's image, variables and files and a command of its own. Its
+/// Server's work makes its `task.run` item from `payload`, and `task.cancel` once someone cancels it or its App is
+/// deleted (appId null).
+model Task {
+  /// t and 12 hex digits: names its container and its logs on its Server.
+  id                String           @id
+  appId             String?
+  app               App?             @relation(fields: [appId], references: [id], onDelete: SetNull)
+  environmentId     String
+  /// What it is for, one task each: pre-deploy-<deploymentId>, run-<runId>, or a backup operation's
+  /// (backup-<runId>-<attempt>, verify-<verificationId>, restore-<restoreId>).
+  source            String           @unique
+  serverId          String
+  server            ComputeNode      @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  /// The `task.run` payload: the Deployment's spec with the task's command, and its bundle sealed to the Server.
+  payload           Json
+  timeoutSeconds    Int
+  /// PENDING (not started) | RUNNING | SUCCEEDED | FAILED
+  state             String           @default("PENDING")
+  /// Its container's address while it runs, which the Compute's Traffic rules name.
+  address           String?
+  exitCode          Int?
+  /// Why it failed, in the Agent's words or the control plane's.
+  error             String?
+  oomKilled         Boolean          @default(false)
+  timedOut          Boolean          @default(false)
+  cancelled         Boolean          @default(false)
+  /// The Server's lease stopped it: a Run now of a Cron job fenced on its Server.
+  fenced            Boolean          @default(false)
+  cancelRequestedAt DateTime?
+  createdAt         DateTime         @default(now())
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  /// The end of its output its final result carried (16 KiB), which a backup's task reads its runner's result from.
+  output            String?
+  run               AppJobRun?
+  /// The bundles sealed for it alone, such as a backup runner's spec; they go with it.
+  sealedArtifacts   SealedArtifact[]
+
+  @@index([appId, createdAt])
+  @@index([serverId, finishedAt])
+  @@index([finishedAt])
+  @@map("task")
+}
+
+model Parameter {
+  name  String @id
+  value String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ObjectStorageConnection {
+  id                   String         @id @default(uuid())
+  name                 String
+  organizationId       String
+  organization         Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bucketName           String
+  endpoint             String
+  region               String
+  usePathStyle         Boolean        @default(true)
+  storageClass         String?
+  /// Fastploy Backups: the platform's bucket. It holds no keys; jobs get short-lived credentials instead.
+  managed              Boolean        @default(false)
+  encryptedAccessKeyId String
+  encryptedSecretKey   String
+  /// An IAM role Fastploy assumes with a session policy to scope each credential to one prefix; without it, an
+  /// Amazon S3 key gets federation tokens, and other S3 storage gets the key itself.
+  roleArn              String?
+  backupPolicies       BackupPolicy[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model ContainerRegistryConnection {
+  id                String       @id @default(uuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name              String
+  provider          String       @default("GENERIC") // DOCKER_HUB | GHCR | GITLAB | GENERIC
+  registryHost      String
+  username          String?
+  encryptedPassword String?
+  lastTestedAt      DateTime?
+  lastTestSucceeded Boolean?
+  apps              App[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model GitConnection {
+  id                String       @id @default(uuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name              String
+  provider          String       @default("GENERIC") // GITHUB | GITLAB | GENERIC
+  host              String
+  username          String?
+  encryptedToken    String?
+  lastTestedAt      DateTime?
+  lastTestSucceeded Boolean?
+  apps              App[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model GitHubAppInstallation {
+  id                  String       @id @default(uuid())
+  organizationId      String
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  installationId      String       @unique
+  accountLogin        String
+  accountType         String
+  repositorySelection String
+  permissions         Json
+  suspendedAt         DateTime?
+  removedAt           DateTime?
+  apps                App[]
+  stacks              Stack[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+model GitHubIntegrationState {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenDigest    String       @unique
+  expiresAt      DateTime
+  consumedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// The Zeeli Vault environment an Environment reads its secrets from. Vault stays the only copy of the
+// values; this row holds the link's identity and what Fastploy last saw. Names and IDs come from Vault's
+// exchange response, never from the browser.
+model ZeeliVaultLink {
+  environmentId         String      @id
+  environment           Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  vaultLinkId           String      @unique
+  vaultOrganizationId   String
+  vaultOrganizationName String
+  vaultProjectId        String
+  vaultProjectName      String
+  vaultEnvironmentId    String
+  vaultEnvironmentName  String
+  autoDeploy            Boolean     @default(false)
+  latestVersion         Int?
+  lastCheckedAt         DateTime?
+  lastError             String?
+  // Set when Vault no longer knows the link; Deployments fail until it is connected again.
+  disconnectedAt        DateTime?
+  /// Made through the Organization's Zeeli Vault installation, without a browser; uninstalling removes it.
+  viaInstallation       Boolean     @default(false)
+  createdByUserId       String?
+  createdBy             User?       @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdByUserId])
+}
+
+model ZeeliVaultInstallation {
+  organizationId        String       @id
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vaultInstallationId   String       @unique
+  vaultOrganizationId   String
+  vaultOrganizationName String
+  createdByUserId       String?
+  createdBy             User?        @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdByUserId])
+}
+
+model ZeeliVaultInstallRequest {
+  id             String       @id @default(uuid())
+  stateDigest    String       @unique
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// One Connect Zeeli Vault attempt. Only the hash of its state is stored; it is bound to the user and
+// Environment, valid for ten minutes, and used once.
+/// One Cloudflare login's grant to an Organization, reaching the accounts chosen on Cloudflare's consent page.
+/// An Organization can hold several, one per Cloudflare login. Both tokens are encrypted.
+model CloudflareConnection {
+  id                    String       @id @default(uuid())
+  organizationId        String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  accountIds            String[] // The Cloudflare accounts the grant reached when it was made
+  accountNames          String[]     @default([]) // Their names when Cloudflare last answered, in the order of accountIds, so a refused grant still names them
+  encryptedAccessToken  String
+  accessTokenExpiresAt  DateTime
+  encryptedRefreshToken String
+  scopes                String[]
+  connectedByUserId     String?
+  connectedBy           User?        @relation(fields: [connectedByUserId], references: [id], onDelete: SetNull)
+  lastError             String? // Why the connection cannot be used, such as a grant revoked in Cloudflare
+  domains               Domain[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([connectedByUserId])
+}
+
+/// A single-use OAuth request, from "Connect Cloudflare" until Cloudflare sends the browser back.
+model CloudflareConnectRequest {
+  id                    String       @id @default(uuid())
+  stateDigest           String       @unique
+  organizationId        String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId                String
+  user                  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  encryptedCodeVerifier String
+  expiresAt             DateTime
+  consumedAt            DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model ZeeliVaultLinkRequest {
+  id            String      @id @default(uuid())
+  stateDigest   String      @unique
+  environmentId String
+  environment   Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([environmentId])
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Keys Fastploy signs its own short-lived identity tokens with (ES256). Private keys are encrypted with
+// FP_ENCRYPTION_KEY, and the JWKS derives each public key from its private key, so a row written without
+// that key is never published. A retired key stays published for 30 minutes so tokens in flight still verify.
+model TokenSigningKey {
+  kid                 String    @id
+  encryptedPrivateKey String
+  createdAt           DateTime  @default(now())
+  retiredAt           DateTime?
+
+  @@index([retiredAt])
+}
+
+model GitHubWebhookDelivery {
+  id             String        @id @default(uuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deliveryId     String        @unique
+  event          String
+  installationId String?
+  status         String        @default("PROCESSING") // PROCESSING | PROCESSED | FAILED
+  errorMessage   String?
+  processedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([installationId])
+  @@index([status])
+}
+
+model BackupPolicy {
+  id                   String                  @id @default(uuid())
+  organizationId       String
+  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  computeId            String
+  compute              Compute                 @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  environmentId        String?
+  environment          Environment?            @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  appId                String?
+  app                  App?                    @relation(fields: [appId], references: [id], onDelete: Cascade)
+  volumeId             String?
+  volume               AppVolume?              @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  storageConnectionId  String
+  storageConnection    ObjectStorageConnection @relation(fields: [storageConnectionId], references: [id], onDelete: Restrict)
+  name                 String
+  kind                 String // DATABASE_LOGICAL | POSTGRES_PHYSICAL | VOLUME
+  databaseEngine       String? // POSTGRESQL | MYSQL | MARIADB | MONGODB | CLICKHOUSE
+  databaseVersion      String?
+  schedule             String
+  enabled              Boolean                 @default(true)
+  maxAttempts          Int                     @default(3)
+  verificationMode     String                  @default("AFTER_BACKUP") // MANUAL | AFTER_BACKUP | SCHEDULED
+  verificationSchedule String?
+  retentionMode        String                  @default("COUNT") // COUNT | TIME | GFS
+  retentionCount       Int?                    @default(14)
+  retentionDays        Int?
+  keepHourly           Int?
+  keepDaily            Int?
+  keepWeekly           Int?
+  keepMonthly          Int?
+  keepYearly           Int?
+  encryptedRecoveryKey String
+  /// A Continuous PostgreSQL policy's WAL generation: its WAL stream uploads to `runs/wal/<generation>/`,
+  /// and each swap of the database's data (a restore, a PostgreSQL upgrade or its Undo) starts the next one, whose
+  /// first Backup is a full one.
+  walGeneration        Int                     @default(1)
+  /// When the current WAL generation started: only a database Replica started since streams it.
+  walGenerationAt      DateTime?
+  runs                 BackupRun[]
+  /// A Continuous PostgreSQL policy's WAL stream: a Replica of role BACKUP beside the database.
+  walStreams           Replica[]
+  deletedAt            DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([computeId])
+  @@index([environmentId])
+  @@index([appId])
+  @@index([volumeId])
+  @@index([storageConnectionId])
+  @@index([enabled])
+  @@index([deletedAt])
+}
+
+model BackupRun {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  computeId      String
+  compute        Compute         @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  policyId       String
+  policy         BackupPolicy    @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  activeKey      String?         @unique
+  trigger        String          @default("SCHEDULED") // SCHEDULED | MANUAL | VERIFICATION
+  scheduleSlot   DateTime?
+  status         String          @default("PENDING") // PENDING | RUNNING | COMPLETED | FAILED | CANCELLED
+  /// The task of its current attempt (backup-<id>-<attempt>), on the database's Server.
+  taskId         String?
+  errorCode      String?
+  errorMessage   String?
+  attemptCount   Int             @default(0)
+  durationMs     Int?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  artifact       BackupArtifact?
+  safetyRestore  RestoreRun?     @relation("RestoreSafetyBackup")
+  /// A Volume Backup's snapshot, which its task reads.
+  volumeSnapshot VolumeSnapshot?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([policyId, scheduleSlot])
+  @@index([organizationId])
+  @@index([computeId])
+  @@index([policyId, createdAt])
+  @@index([status])
+  @@index([createdAt, id]) // The console's Operations list pages by time, then ID
+}
+
+model BackupArtifact {
+  id                        String               @id @default(uuid())
+  runId                     String               @unique
+  run                       BackupRun            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  kind                      String // DATABASE_LOGICAL | POSTGRES_PHYSICAL_FULL | POSTGRES_PHYSICAL_INCREMENTAL | POSTGRES_WAL | VOLUME
+  objectKey                 String?
+  metadataObjectKey         String?
+  providerReference         String?              @unique
+  providerUrl               String?
+  sizeBytes                 BigInt?
+  rawSizeBytes              BigInt?
+  sha256                    String?
+  encryptionFormat          String?
+  codec                     String?
+  sourceIdentityFingerprint String?
+  sourceDatabaseName        String?
+  sourceVersion             String?
+  timelineId                String?
+  /// A Continuous PostgreSQL Backup's WAL generation: the WAL it is restored with is `runs/wal/<generation>/`.
+  walGeneration             Int?
+  walStart                  String?
+  walEnd                    String?
+  parentArtifactId          String?
+  parentArtifact            BackupArtifact?      @relation("BackupArtifactChain", fields: [parentArtifactId], references: [id], onDelete: Restrict)
+  childArtifacts            BackupArtifact[]     @relation("BackupArtifactChain")
+  completedAt               DateTime?
+  lastVerifiedAt            DateTime?
+  deletionStatus            String?
+  deletionError             String?
+  /// The catalog extensions the database's Deployment mounted when it was backed up: a test restore mounts them, and
+  /// a restore mounts them into its target first, so the extensions come back with the data.
+  postgresExtensions        String[]             @default([])
+  /// The extensions the backed-up PostgreSQL database had, by SQL name, as the runner listed them: a Test restore
+  /// passes only when the restored database has each of them.
+  databaseExtensions        String[]             @default([])
+  /// A Volume Backup's files and their bytes, as the runner listed them in its manifest: a Test restore passes only
+  /// when it restores as many.
+  fileCount                 Int?
+  fileBytes                 BigInt?
+  deletedAt                 DateTime?
+  verifications             BackupVerification[]
+  restoreRuns               RestoreRun[]         @relation("RestoreSourceArtifact")
+  safetyForRestores         RestoreRun[]         @relation("RestoreSafetyArtifact")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kind])
+  @@index([parentArtifactId])
+  @@index([completedAt])
+  @@index([deletionStatus])
+  @@index([deletedAt])
+}
+
+model BackupVerification {
+  id                String         @id @default(uuid())
+  artifactId        String
+  activeKey         String?        @unique
+  artifact          BackupArtifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  status            String         @default("PENDING") // PENDING | RUNNING | COMPLETED | FAILED | CANCELLED
+  trigger           String         @default("MANUAL") // MANUAL | AFTER_BACKUP | SCHEDULED
+  scheduleSlot      DateTime?
+  /// A Backup's test restore task (verify-<id>).
+  taskId            String?
+  errorCode         String?
+  errorMessage      String?
+  durationMs        Int?
+  restoredSizeBytes BigInt?
+  tableCount        Int?
+  schemaCount       Int?
+  /// The files a Volume Backup's Test restore wrote, each checked against the Backup's manifest.
+  fileCount         Int?
+  reportJson        Json?
+  restoreVerified   Boolean        @default(false)
+  /// The throwaway image a Volume Backup's Test restore writes on the Volume's Server, until the Test restore ended and
+  /// the image was queued for deletion (null again then).
+  volumeHandle      String?        @unique
+  serverId          String?
+  server            ComputeNode?   @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  startedAt         DateTime?
+  finishedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([artifactId, scheduleSlot])
+  @@index([artifactId, createdAt])
+  @@index([status])
+  @@index([serverId])
+}
+
+model RestoreRun {
+  id                    String              @id @default(uuid())
+  activeTargetKey       String?             @unique
+  organizationId        String
+  organization          Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  computeId             String
+  compute               Compute             @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// The Backup it restores; null for a Volume restored from one of its snapshots (`sourceSnapshotId`).
+  artifactId            String?
+  artifact              BackupArtifact?     @relation("RestoreSourceArtifact", fields: [artifactId], references: [id], onDelete: Restrict)
+  /// A Volume restored from a restore point, or by Undo restore from the snapshot its restore took first.
+  sourceSnapshotId      String?
+  sourceSnapshot        VolumeSnapshot?     @relation("RestoreSourceSnapshot", fields: [sourceSnapshotId], references: [id], onDelete: SetNull)
+  /// The snapshot a Volume restore takes of the Volume before it swaps it, which Undo restore brings back.
+  preRestoreSnapshotId  String?
+  preRestoreSnapshot    VolumeSnapshot?     @relation("RestorePreRestoreSnapshot", fields: [preRestoreSnapshotId], references: [id], onDelete: SetNull)
+  /// The new image a Volume restore writes, which replaces the Volume's in one transaction.
+  replacementHandle     String?             @unique
+  /// Where a Volume restore is: CREATING | RESTORING | CLONING | SAVING | RESTORED (a recovery's, written) | SWAPPED.
+  volumePhase           String?
+  preRestoreBackupRunId String?             @unique
+  preRestoreBackupRun   BackupRun?          @relation("RestoreSafetyBackup", fields: [preRestoreBackupRunId], references: [id], onDelete: SetNull)
+  preRestoreArtifactId  String?
+  preRestoreArtifact    BackupArtifact?     @relation("RestoreSafetyArtifact", fields: [preRestoreArtifactId], references: [id], onDelete: SetNull)
+  targetEnvironmentId   String?
+  targetEnvironment     Environment?        @relation(fields: [targetEnvironmentId], references: [id], onDelete: SetNull)
+  targetAppId           String?
+  targetApp             App?                @relation(fields: [targetAppId], references: [id], onDelete: SetNull)
+  targetVolumeId        String?
+  targetVolume          AppVolume?          @relation(fields: [targetVolumeId], references: [id], onDelete: SetNull)
+  recoveryMode          String              @default("RECOVERY_POINT") // RECOVERY_POINT | LATEST | POINT_IN_TIME
+  recoveryTargetTime    DateTime?
+  status                String              @default("PENDING") // PREPARING | PENDING | RUNNING | FINALIZING | CANCELLING | COMPLETED | FAILED | CANCELLED
+  /// A restore's task (restore-<id>), on the target's Server.
+  taskId                String?
+  /// A Volume restored on another Server than its own, lost: its new image is made there, nothing is
+  /// saved first, and its recovery swaps it with the rest of its group (phase RESTORED until then).
+  targetServerId        String?
+  recoveryId            String?
+  recovery              ServerLossRecovery? @relation(fields: [recoveryId], references: [id], onDelete: Cascade)
+  /// A Continuous PostgreSQL restore: the WAL position recovery stopped at, and the time of the last transaction it
+  /// replayed.
+  recoveredLsn          String?
+  recoveredAt           DateTime?
+  errorCode             String?
+  errorMessage          String?
+  durationMs            Int?
+  startedAt             DateTime?
+  finishedAt            DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([computeId])
+  @@index([artifactId, createdAt])
+  @@index([preRestoreArtifactId])
+  @@index([targetEnvironmentId])
+  @@index([targetAppId])
+  @@index([targetVolumeId])
+  @@index([sourceSnapshotId])
+  @@index([preRestoreSnapshotId])
+  @@index([recoveryId])
+  @@index([status])
+  @@index([createdAt, id]) // The console's Operations list pages by time, then ID
+}
+
+model AppBasicAuth {
+  id               String  @id @default(uuid())
+  username         String
+  password         String  @map("encryptedPassword")
+  // Set by fastploy.yaml: the variable each Deployment reads the password from, before it stores it in password
+  passwordVariable String?
+  appId            String
+  app              App     @relation(fields: [appId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Shared variables of an Environment, referenced by its Apps as ${{environment.NAME}}. A table of
+// its own so they're never loaded with an Environment unless a query asks for them.
+model EnvironmentVariables {
+  environmentId      String      @id
+  environment        Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  // A JSON object of name to value, encrypted with CryptoUtils.
+  encryptedVariables String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// An outgoing webhook of an Organization for Deployment results and Alerts (Slack, Discord, or any HTTPS endpoint).
+model NotificationWebhook {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  url            String       @map("encryptedUrl")
+  // Every body is signed with HMAC-SHA256 under this key, so a receiver can tell it came from Fastploy.
+  signingSecret  String       @map("encryptedSigningSecret")
+  // deployment.succeeded | deployment.failed | deployment.rolled_back | alerts
+  events         String[]
+  // The Environments whose Deployment results it receives; empty for every Environment. Alerts ignore it.
+  environmentIds String[]     @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+model AppDeployment {
+  id                     String          @id
+  appId                  String
+  app                    App             @relation(fields: [appId], references: [id], onDelete: Cascade)
+  sequence               BigInt          @unique @default(autoincrement())
+  /// The settings and variables it ran with (AppExecutionModel), encrypted. Cleared once it is older than the
+  /// Deployments a roll back can reach (AppDeploymentService.forgetOldSnapshots).
+  encryptedApp           String?
+  /// The image reference an image App's Deployment runs, for its history and roll backs.
+  image                  String?
+  gitCommitHash          String?
+  gitCommitMessage       String?
+  /// The build whose image this Deployment runs, the image's tag in the Compute's registry: its own build's ID
+  /// (`b` and 12 hexadecimal digits), or the build a reuse, copy or roll back names.
+  buildJobName           String?
+  /// Its own build's state in the Compute's build queue: QUEUED, ASSIGNED (to buildServer), RUNNING,
+  /// SUCCEEDED, FAILED or CANCELLED; null when it ran no build of its own.
+  buildState             String?
+  buildMethod            String?
+  buildServerId          String?
+  buildServer            ComputeNode?    @relation(fields: [buildServerId], references: [id], onDelete: SetNull)
+  buildQueuedAt          DateTime?
+  buildAssignedAt        DateTime?
+  buildStartedAt         DateTime?
+  buildFinishedAt        DateTime?
+  /// How many times the build was handed to a Server: an Agent that stopped or never took it sends it back to the
+  /// queue, up to BUILD_ATTEMPTS.
+  buildAttempts          Int             @default(0)
+  buildCancelRequestedAt DateTime?
+  /// What the build needs until it ends (BuildPlan: its Git source and credential, script and variables), encrypted.
+  buildPlan              String?
+  /// The build.run payload its Server runs, its secrets sealed to that Server, until the build ends.
+  buildPayload           Json?
+  /// The digest of the image the build pushed.
+  buildDigest            String?
+  /// Why the build failed, once FAILED.
+  buildError             String?
+  /// The time of the last log entry copied into the Deployment log, and when the copy reached the log's end.
+  buildLogAt             String?
+  buildLogDoneAt         DateTime?
+  /// When the worker handed the ended build's outcome to its Deployment (AppService.completeBuild or failBuild).
+  buildHandledAt         DateTime?
+  /// appBuildConfigFingerprint of the build whose image this Deployment runs: a later Deployment of the same
+  /// commit and fingerprint reuses that image while the registry has it.
+  buildFingerprint       String?
+  /// The Deployment of another App whose build of the same commit and fingerprint this one waits for instead of
+  /// building the same image again; it runs again once that build ends (BuildService.buildApp).
+  buildWaitsForId        String?
+  buildWaitsFor          AppDeployment?  @relation("BuildWait", fields: [buildWaitsForId], references: [id], onDelete: SetNull)
+  buildWaiters           AppDeployment[] @relation("BuildWait")
+  // The digest an image App's Deployment runs, resolved from its tag when it deployed; a roll back runs it again.
+  imageDigest            String?
+  forceBuild             Boolean
+  /// What started it (DeploymentTrigger: deploy, redeploy, rollback, cancel, push, file, cli, api, deploy-hook, vault, settings);
+  /// a roll back copies an earlier Deployment.
+  trigger                String
+  /// Who started it: a person's name, or null for a Deploy hook or a push without a pusher.
+  triggeredBy            String?
+  /// Who cancelled it, once CANCELLED.
+  cancelledBy            String?
+  /// The deployment Fastploy reported this to on GitHub, for its later statuses.
+  githubDeploymentId     String?
+  status                 String          @default("PENDING") // PENDING | BUILDING | DEPLOYING (rolling out) | APPLIED (running) | SUPERSEDED | ERROR | CANCELLED
+  errorMessage           String?
+  /// Where a failed Deployment stopped: BUILD, IMAGE (pull), PREDEPLOY, ROLLOUT (Replicas never became ready) or CONFIG.
+  failedStage            String?
+  /// Since when an open request has failed with an error that may pass, such as an offline Agent. It is tried
+  /// again until it succeeds, or fails for good after a while.
+  failingSince           DateTime?
+  // The Zeeli Vault values this Deployment delivers: the version (set before the rollout when rolling back),
+  // the Vault environment and names it came from, and a keyed hash of the values. Never the values.
+  vaultVersion           Int?
+  vaultEnvironmentId     String?
+  vaultProjectName       String?
+  vaultEnvironmentName   String?
+  vaultDigest            String?
+  /// A PostgreSQL App's major version and catalog extensions when it deployed, so a restore, a move or a Server's
+  /// loss mounts the same set again.
+  postgresMajor          Int?
+  postgresExtensions     String[]        @default([])
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  replicas        Replica[]
+  rollouts        Rollout[]
+  sealedArtifacts SealedArtifact[]
+  /// The runtime spec its Replicas run (src/server/runtime/workload-desired.service.ts), from its App's settings and
+  /// its image by digest; Deployments whose specs are identical share one.
+  runtimeSpecHash String?
+  runtimeSpec     RuntimeSpec?     @relation(fields: [runtimeSpecHash], references: [specHash])
+
+  @@index([appId, sequence])
+  @@index([status])
+  @@index([buildWaitsForId])
+  @@index([buildState])
+  @@index([buildServerId])
+  @@index([createdAt, id]) // The console's Operations list pages by time, then ID
+}
+
+/// How finely a metric row sums up usage. Each collection writes MINUTE rows; coarser rows are rolled up from the
+/// next finer ones, and every resolution is kept only as long as the chart range that reads it
+/// (src/shared/model/metrics.model.ts). Metric rows are left out of control-plane backups.
+enum MetricResolution {
+  MINUTE
+  FIVE_MINUTES
+  FIFTEEN_MINUTES
+  HOUR
+  SIX_HOURS
+}
+
+/// One Server's usage over one interval starting at `at`. Averages, except the `Max` columns, which keep the
+/// highest minute so a short spike survives roll-ups. Written by the metrics collector (src/server/metrics).
+model ServerMetric {
+  computeId                String
+  compute                  Compute          @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  serverName               String
+  resolution               MetricResolution
+  at                       DateTime
+  cpuCores                 Float
+  cpuCoresMax              Float
+  cpuCapacity              Float
+  memoryBytes              Float
+  memoryBytesMax           Float
+  memoryCapacity           Float
+  diskUsedBytes            Float
+  diskCapacity             Float
+  networkInBytesPerSecond  Float
+  networkOutBytesPerSecond Float
+
+  @@id([computeId, serverName, resolution, at])
+  @@index([resolution, at])
+}
+
+/// One App's usage over one interval starting at `at`, summed over its Replicas. Request counts come from each
+/// Server's fastploy-proxy and count HTTP requests the App answered; WebSocket upgrades and the proxy's own answers are
+/// left out. They are null when a proxy of the Compute could not be read,
+/// and `responseP95Seconds` also when no request came in; roll-ups weigh it by requests, an approximation of the
+/// true 95th percentile.
+model AppMetric {
+  appId                    String
+  app                      App              @relation(fields: [appId], references: [id], onDelete: Cascade)
+  resolution               MetricResolution
+  at                       DateTime
+  cpuCores                 Float
+  cpuCoresMax              Float
+  memoryBytes              Float
+  memoryBytesMax           Float
+  networkInBytesPerSecond  Float
+  networkOutBytesPerSecond Float
+  replicas                 Float
+  restarts                 Int
+  volumeUsedBytes          Float?
+  requests                 Int?
+  responses2xx             Int?
+  responses3xx             Int?
+  responses4xx             Int?
+  responses5xx             Int?
+  responseSecondsSum       Float?
+  responseP95Seconds       Float?
+  /// Requests the proxy refused before they reached the App: the rate limit or open-request cap (429) and allowed addresses (403).
+  rateLimitedRequests      Int?
+  blockedRequests          Int?
+
+  @@id([appId, resolution, at])
+  @@index([resolution, at])
+}
+
+/// Something in production that needs attention. A subject has at most one open Alert per kind:
+/// `openKey` holds `kind:subjectId` while the Alert is open and is cleared when it resolves, so
+/// seeing the same problem again never opens or notifies twice.
+model Alert {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind           AlertKind
+  subjectId      String // The App, Server, backup schedule, certificate, Volume, or Compute the Alert is about
+  subjectName    String
+  path           String // The page that shows the subject, relative to PUBLIC_URL
+  detail         String
+  appId          String?
+  app            App?            @relation(fields: [appId], references: [id], onDelete: Cascade)
+  computeId      String?
+  compute        Compute?        @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  openKey        String?         @unique
+  openedAt       DateTime        @default(now())
+  resolvedAt     DateTime?
+  deliveries     AlertDelivery[]
+  reads          AlertRead[]
+
+  @@index([organizationId, resolvedAt])
+  @@index([kind, resolvedAt])
+  @@index([appId])
+  @@index([computeId])
+}
+
+/// One person has read an Alert: it leaves their Overview and their sidebar count, and stays on the Alerts page.
+model AlertRead {
+  alertId String
+  alert   Alert    @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  userId  String
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt  DateTime @default(now())
+
+  @@id([alertId, userId])
+  @@index([userId])
+}
+
+enum AlertKind {
+  REPLICA_CRASH_LOOP
+  REPLICA_OUT_OF_MEMORY
+  IMAGE_PULL_FAILED
+  DEPLOYMENT_FAILED
+  SERVER_OFFLINE
+  BACKUP_FAILED
+  BACKUP_OVERDUE
+  CERTIFICATE_FAILED
+  CERTIFICATE_EXPIRING
+  VOLUME_FULL
+  SERVER_SECURITY_UPDATES
+  SERVER_PORT_EXPOSED
+  SERVER_PORT_BLOCKED
+  SERVER_OS_UNSUPPORTED
+  SERVER_SECURITY_RISK
+  SYSTEM_UPDATE_FAILED
+  SERVER_UNHEALTHY
+  VOLUME_UNHEALTHY
+  BACKUP_STUCK
+  APP_NOT_RUNNING
+  SERVER_CPU_HIGH
+  SERVER_MEMORY_HIGH
+  SERVER_DISK_HIGH
+  APP_CPU_HIGH
+  APP_MEMORY_HIGH
+  APP_SERVER_ERRORS
+  APP_SLOW_RESPONSES
+  SERVER_SIGN_IN
+  CRON_JOB_FAILED
+  SERVER_WORK_FAILED
+  COMPUTE_CREDENTIALS_EXPIRING
+  STUCK_ON_LOST_SERVER
+  SERVER_VOLUME_SPACE_LOW
+}
+
+/// An Organization's setting for one usage Alert: whether it is on, the level that opens it, and how many minutes
+/// usage must stay there. A kind without a row uses its default (src/shared/model/usage-alert.model.ts).
+model UsageAlertRule {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind           AlertKind
+  enabled        Boolean
+  threshold      Float
+  minutes        Int
+
+  @@id([organizationId, kind])
+}
+
+/// One notification that an Alert opened or resolved, for one email recipient or the webhook. Queued
+/// in the transaction that opens or resolves the Alert, and retried with back-off until it is sent.
+model AlertDelivery {
+  id            String    @id @default(uuid())
+  alertId       String
+  alert         Alert     @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  event         String // OPENED | RESOLVED
+  recipient     String // A User id for email, or "webhook:<NotificationWebhook id>"
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  sentAt        DateTime?
+  lastError     String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([alertId, event, recipient])
+  @@index([sentAt, nextAttemptAt])
+}
+
+/// The active worker's heartbeat, written every 15 seconds; `/api/health` reads the newest row.
+model WorkerHeartbeat {
+  /// One per worker process, random at its start.
+  id                      String    @id
+  startedAt               DateTime
+  beatAt                  DateTime
+  /// The Fastploy release the worker runs.
+  version                 String
+  /// `{ scheduled: string[], overdue: string[] }`: the worker's schedules, and those past their time limit.
+  schedules               Json
+  /// How often the worker's LISTEN connection was opened again after it broke.
+  listenReconnects        Int       @default(0)
+  /// Since when the worker has not reached the API's Agent gateway, its way to every Compute; null while it does.
+  gatewayUnreachableSince DateTime?
+  // No index on beatAt: the table holds a row per worker that beat within a day, and an index on a column every
+  // beat updates would keep PostgreSQL from updating the row in place (HOT).
+}
+
+/// How often one client called a route anyone may call, in the current window. Every API instance shares them.
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+  @@map("rate_limit_bucket")
+}
+
+/// A lease on work that calls out of Fastploy, such as to an Agent or Cloudflare, so no transaction stays open
+/// while it waits (`src/server/utils/lease.utils.ts`). A row exists while someone holds the key, or until a holder
+/// that died lets it expire.
+model Lease {
+  /// What it holds, such as `fastploy:app:<appId>`.
+  key       String   @id
+  /// Random for each holding: renewals and the writes it fences check it.
+  owner     String
+  expiresAt DateTime @db.Timestamptz(3)
+}
+
+/// What someone or something did in an Organization through the API (ADR 0032 "Activity"): destructive changes and
+/// membership changes, recorded by the request pipeline after the change ran (`src/api/activity.ts`). Kept 90 days.
+model ActivityEvent {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorType      String // USER | API_KEY | SYSTEM
+  /// The user's ID, or the REST API key's; none for Fastploy itself.
+  actorId        String?
+  /// The user's email, or the REST API key's user with "(REST API key)".
+  actorName      String
+  /// What happened, such as `restApiKey.delete`.
+  action         String
+  targetType     String
+  targetId       String
+  /// Where it happened, when the target sits in a Project. Not relations: the history outlives what it names.
+  projectId      String?
+  environmentId  String?
+  appId          String?
+  outcome        String // SUCCESS | FAILURE
+  summary        String
+  metadata       Json         @default("{}")
+  requestId      String
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([appId, createdAt])
+  @@index([createdAt])
+  @@map("activity_event")
+}
+
+/// A Replica (ADR 0034, "State in PostgreSQL"): one container of an App on one Server, its desired and observed state
+/// in one row. The ID is the stable short ID the Agent names its container, its logs and its terminal by, kept across
+/// the container's restarts; it replaces the pod name. The observed columns come only from the Server's
+/// `report.runtime` (src/server/runtime/runtime-report.service.ts).
+model Replica {
+  id                String          @id
+  appId             String
+  app               App             @relation(fields: [appId], references: [id], onDelete: Cascade)
+  environmentId     String
+  /// APP, one of the App's own Replicas, or POOLER, a PostgreSQL database's connection pooler (PgBouncer), which runs
+  /// beside the database and answers on its private name `svc-pgb-<appId>`, or BACKUP, a PostgreSQL database's WAL
+  /// stream, which runs beside it too. A rollout of the App never counts either.
+  role              String          @default("APP")
+  /// A WAL stream's Continuous PostgreSQL policy.
+  backupPolicyId    String?
+  backupPolicy      BackupPolicy?   @relation(fields: [backupPolicyId], references: [id], onDelete: Cascade)
+  /// The Deployment whose runtime spec it runs; a pooler and a WAL stream have none.
+  deploymentId      String?
+  deployment        AppDeployment?  @relation(fields: [deploymentId], references: [id], onDelete: SetNull)
+  /// A pooler's or WAL stream's own spec, and the SHA-256 of that spec and its configuration: a new configuration
+  /// starts a new one.
+  runtimeSpecHash   String?
+  runtimeSpec       RuntimeSpec?    @relation(fields: [runtimeSpecHash], references: [specHash])
+  configHash        String?
+  /// A pooler's or WAL stream's sealed configuration, sealed to its Server.
+  sealedArtifact    SealedArtifact?
+  serverId          String
+  server            ComputeNode     @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  /// RUN | DRAIN (running, out of the proxy's rotation) | STOP
+  desiredState      String          @default("RUN")
+  /// PENDING (not reported yet) | PULLING | STARTING | RUNNING | BACKOFF | STOPPED | FAILED | LOST (its Server's
+  /// snapshot no longer holds it)
+  phase             String          @default("PENDING")
+  ready             Boolean         @default(false)
+  restarts          Int             @default(0)
+  /// Its runs in a row that crashed, as of the last one: a run of 10 minutes starts the count again, and so does its
+  /// Server's restart, which is no crash. "Replicas keep crashing" needs two.
+  crashes           Int             @default(0)
+  startedAt         DateTime?
+  /// Since when it is ready, on the Server's clock.
+  readySince        DateTime?
+  /// How its last container ended: the exit code, the signal, whether the kernel killed it for memory, when, and the
+  /// last 4 KiB of its log.
+  lastExitCode      Int?
+  lastExitSignal    String?
+  lastExitOomKilled Boolean?
+  lastExitAt        DateTime?
+  lastExitOutput    String?
+  /// The Agent's words for its state: a pull error, a failed check.
+  message           String?
+  /// The TCP ports it listens on, and its container's address on the Compute's container network, which the
+  /// proxy reaches it at.
+  ports             Int[]           @default([])
+  address           String?
+  /// When the report that last changed it was observed on the Server.
+  observedAt        DateTime?
+  /// The rollout that started it: a restart starts the same Deployment's Replicas again under a new one.
+  rolloutId         String?
+  rollout           Rollout?        @relation(fields: [rolloutId], references: [id], onDelete: SetNull)
+  /// When a rollout took it out of the proxy's rotation (DRAIN): it stops once the rollout's drain time passed.
+  drainingAt        DateTime?
+  /// The Replica it replaces on another Server, to make room (decision 38): that one stops once this one is available.
+  replacesId        String?
+  /// When it stopped so a higher priority class could run (decision 39): it comes back once capacity frees.
+  yieldedAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([serverId])
+  @@index([appId, role])
+  @@index([backupPolicyId])
+  @@index([deploymentId])
+  @@index([replacesId])
+  @@index([rolloutId])
+  @@map("replica")
+}
+
+/// A Deployment's rollout on Fastploy's runtime (ADR 0034, "Rollouts"; src/server/runtime/rollout.machine.ts): how it
+/// rolls, from its App's settings when the Deployment was made, and how far it got. A restart or a start rolls the
+/// same Deployment out again under a new one. The worker resumes every rollout without `endedAt` from these rows.
+model Rollout {
+  id                      String        @id @default(uuid())
+  deploymentId            String
+  deployment              AppDeployment @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  appId                   String
+  app                     App           @relation(fields: [appId], references: [id], onDelete: Cascade)
+  /// ROLLING (a surge of one, nothing unavailable) | RECREATE (an App with an unshared volume)
+  strategy                String
+  /// The Replicas the version runs; zero for a stopped App. The autoscaler changes it once the rollout served.
+  replicas                Int
+  drainSeconds            Int
+  minReadySeconds         Int
+  progressDeadlineSeconds Int
+  /// The range the autoscaler (src/worker/jobs/autoscaler.service.ts) moves the App's Replicas within, and
+  /// its CPU target as a percentage of each Replica's CPU reservation, from its App's settings when it opened; null
+  /// for a fixed count. The autoscaler writes `replicas` while it runs the App's Deployment.
+  autoscaleMinReplicas    Int?
+  autoscaleMaxReplicas    Int?
+  autoscaleCpuPercent     Int?
+  startedAt               DateTime      @default(now())
+  /// When every Replica of it was available: from then on it serves, and a later crash never fails it.
+  acceptedAt              DateTime?
+  /// When it ended: accepted with the old Replicas stopped, failed, cancelled, or replaced by a newer one.
+  endedAt                 DateTime?
+
+  startedReplicas Replica[]
+
+  @@index([appId, endedAt])
+  @@index([endedAt])
+  @@index([deploymentId])
+  @@map("rollout")
+}
+
+/// An App's private address (ADR 0034, "The network"): a stable virtual address in 10.43.0.0/16, unique in
+/// its Compute, which every Server of the Compute translates to the App's ready Replicas. `svc-<appId>` and the App's
+/// Stack aliases resolve to it in its Environment (src/server/runtime/net-config.service.ts).
+model PrivateAddress {
+  appId     String
+  /// APP, the App's own address, or POOLER, its connection pooler's (`svc-pgb-<appId>`).
+  role      String   @default("APP")
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  computeId String
+  compute   Compute  @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  address   String
+  createdAt DateTime @default(now())
+
+  @@id([appId, role])
+  @@unique([computeId, address])
+  @@map("private_address")
+}
+
+/// An App's Replica and placement events (ADR 0034), kept 7 days. The Replica and the
+/// Server are kept as IDs, so an event outlives its Replica.
+model AppEvent {
+  id        String   @id @default(uuid())
+  appId     String
+  app       App      @relation(fields: [appId], references: [id], onDelete: Cascade)
+  replicaId String?
+  serverId  String?
+  /// What happened, such as PULLED, STARTED, READY, EXITED, OOM_KILLED, CHECK_FAILED, LOST, VOLUME_MOVED or
+  /// VOLUME_MOVE_FAILED.
+  reason    String
+  message   String
+  /// When it happened, on the Server's clock.
+  at        DateTime
+  createdAt DateTime @default(now())
+
+  @@index([appId, at])
+  @@index([replicaId, at])
+  @@index([at])
+  @@map("app_event")
+}
+
+/// Where a Server's `report.runtime` stands (ADR 0034): the epoch of the Agent's event journal and the last sequence
+/// applied, the digest of its state at its last heartbeat, and the document revisions it applied. A batch applies only
+/// when it follows `sequence` in `epoch`; reports of one Server serialize on this row.
+model ServerEventCursor {
+  serverId          String      @id
+  server            ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  epoch             String
+  sequence          BigInt
+  /// The digest of the Agent's state at its last heartbeat or snapshot.
+  digest            String?
+  /// The next report must be a snapshot: a heartbeat's digest differed from the rows.
+  snapshotWanted    Boolean     @default(false)
+  heartbeatAt       DateTime?
+  /// The workloads document revision the Agent last applied, from its heartbeat.
+  workloadsRevision String?
+  /// Whether the Agent's containerd answered at its last heartbeat.
+  runtimeHealthy    Boolean?
+  /// What the Server was short of at its last report: memory, disk where the runtime keeps its data, process IDs.
+  memoryPressure    Boolean     @default(false)
+  diskPressure      Boolean     @default(false)
+  pidPressure       Boolean     @default(false)
+  updatedAt         DateTime    @updatedAt
+
+  @@map("server_event_cursor")
+}
+
+/// A Server's lease (ADR 0034, "Server leases"), renewed by the answer to every heartbeat its Agent sends,
+/// with what that heartbeat said of its takeover set. Times are the database's clock, never a Server's.
+model ServerLease {
+  serverId      String      @id
+  server        ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  /// T0: the database's `clock_timestamp()` when the last renewal was written, before its answer was sent.
+  renewedAt     DateTime
+  /// When the Agent sent that heartbeat, on its clock: a heartbeat sent earlier never replaces it (null before).
+  sentAt        DateTime?
+  /// When the Agent started keeping its contacts: the renewal's time less the heartbeat's `watchingMs`.
+  watchingSince DateTime
+  /// Each takeover-set member's last contact as [{server, at}]: the renewal's time less the reported age, never
+  /// earlier than the real contact; `at` null when none came since `watchingSince` (leaseContactsZodModel).
+  contacts      Json
+  /// The highest ownership epochs the Agent has seen, as reported: [{workload, epoch, held}].
+  epochs        Json
+
+  @@map("server_lease")
+}
+
+/// The PostgreSQL cluster the control plane's database last ran on: its system identifier and timeline.
+/// Another one at startup means the database was restored, by a point-in-time recovery (a new timeline) or into a new
+/// cluster (a new identifier), so the control plane holds every Compute until its Agents reported what they hold.
+model ControlPlaneDatabase {
+  id               Int      @id @default(1)
+  systemIdentifier String
+  timeline         Int
+  recordedAt       DateTime @default(now())
+
+  @@map("control_plane_database")
+}
+
+/// Who owns a fenceable workload (ADR 0034, "Server leases"): a Cron job, a Continuous PostgreSQL database
+/// or a volume, named "cron:<id>", "postgres:<id>" or "volume:<id>". The epoch rises on every move; a Server never
+/// starts a workload at an epoch below one it has seen.
+model WorkloadOwnership {
+  workload  String      @id
+  serverId  String
+  server    ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  epoch     Int
+  /// The Server it moved away from, until that Server reports the move's epoch: its takeover set answers its probes
+  /// with "moved" meanwhile.
+  movedFrom String?
+  /// The Server a move goes to: until `serverId` acknowledged a document without the workload, no
+  /// Server's document holds it, and then it moves at a raised epoch.
+  movingTo  String?
+  /// When the workload became `serverId`'s: a Cron job's due times after it are that Server's to fire.
+  since     DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([serverId])
+  @@map("workload_ownership")
+}
+
+/// A runtime spec (ADR 0034, "State in PostgreSQL"): how a Deployment's Replicas run, as the workloads
+/// document carries it without its Server's sealed bundle (src/server/runtime/runtime-spec.utils.ts). Identical specs
+/// are one row, found by their hash.
+model RuntimeSpec {
+  /// The SHA-256 of the spec's JSON, hexadecimal.
+  specHash      String          @id
+  /// The spec's JSON, encrypted with CryptoUtils: its command and its checks' headers may hold values.
+  encryptedSpec String
+  createdAt     DateTime        @default(now())
+  deployments   AppDeployment[]
+  replicas      Replica[]
+
+  @@map("runtime_spec")
+}
+
+/// A Deployment's variables, file mounts and registry credential sealed to one Server's key (ADR 0034, "Sealed
+/// artifacts"): the age file the Agent fetches as `sealed.<hash>`, kept as it was sent so the hash in the
+/// workloads document keeps naming the same bytes. Fastploy cannot open it.
+model SealedArtifact {
+  /// The SHA-256 of `sealed`, hexadecimal.
+  hash         String         @id
+  serverId     String
+  server       ComputeNode    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  /// A Deployment's bundle, a pooler Replica's configuration, or a task's own bundle: exactly one of the three.
+  deploymentId String?
+  deployment   AppDeployment? @relation(fields: [deploymentId], references: [id], onDelete: Cascade)
+  replicaId    String?        @unique
+  replica      Replica?       @relation(fields: [replicaId], references: [id], onDelete: Cascade)
+  /// The task it was sealed for alone, such as a backup runner's spec or its test database's variables.
+  taskId       String?
+  task         Task?          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  sealed       Bytes
+  createdAt    DateTime       @default(now())
+
+  @@unique([deploymentId, serverId])
+  @@index([serverId])
+  @@index([taskId])
+  @@map("sealed_artifact")
+}
+
+/// A credential for one consumer of a Compute's object storage, scoped to its prefix as far as the storage allows,
+/// and sealed to the Server that uses it in that Server's storage.credentials document (from #393's CR1).
+/// The worker mints it again before it expires; the Agent keeps the last one it got with the control plane away.
+model ComputeCredential {
+  id                  String      @id @default(uuid())
+  computeId           String
+  compute             Compute     @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// The Server it is sealed to: the registry's, or one its database's WAL stream runs on (two while one hands over).
+  serverId            String
+  server              ComputeNode @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  /// REGISTRY | WAL
+  consumer            String
+  /// What it is for within its consumer: "registry", or the Continuous PostgreSQL policy's ID.
+  subject             String
+  /// The database whose WAL it carries.
+  appId               String?
+  /// The key prefix it reaches, ending in a slash.
+  prefix              String
+  /// R2 (signed locally), STS (a session policy) or KEY (the bucket's own key, which reaches the whole bucket).
+  scoping             String
+  /// The storage it was minted for (`storageRevision`); one minted for another is minted again.
+  storageRevision     String?
+  /// The credential as JSON, encrypted with FP_ENCRYPTION_KEY; it reaches the Server only sealed to it.
+  encryptedCredential String?
+  mintedAt            DateTime?
+  /// When the credential stops working; null for a KEY.
+  expiresAt           DateTime?
+  /// When the credential its Server last took stops working: the Server's consumers use that one until it takes a
+  /// newer document, so the expiry Alert reads it.
+  heldExpiresAt       DateTime?
+  /// Why the last mint failed, cleared by the next one that succeeds.
+  error               String?
+  failedAt            DateTime?
+
+  @@unique([computeId, consumer, subject, serverId])
+  @@index([serverId])
+  @@index([expiresAt])
+}
+
+/// What one consumer's prefix of a Compute's storage held on one day, from the daily listing (from #393's
+/// MT1): the registry's images, or one database's WAL.
+model ComputeStorageUsage {
+  id                  String   @id @default(uuid())
+  computeId           String
+  compute             Compute  @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// The day (UTC) of the listing.
+  day                 DateTime @db.Date
+  /// REGISTRY | WAL
+  consumer            String
+  /// The key prefix listed, ending in a slash.
+  prefix              String
+  /// The Organization's own bucket it is in, or null for Fastploy's storage, where WAL counts toward Fastploy Backups.
+  storageConnectionId String?
+  bytes               BigInt
+  objects             Int
+  measuredAt          DateTime
+
+  @@unique([computeId, day, prefix])
+  @@index([day])
+}

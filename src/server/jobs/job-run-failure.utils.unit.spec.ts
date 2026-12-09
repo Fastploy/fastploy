@@ -1,0 +1,60 @@
+import { taskFailure } from "./job-run-failure.utils";
+
+const ended = (patch = {}) => ({
+    exitCode: null,
+    oomKilled: false,
+    timedOut: false,
+    cancelled: false,
+    error: null,
+    timeoutSeconds: 3600,
+    ...patch,
+});
+
+describe("taskFailure", () => {
+    it.each([
+        [{ exitCode: 3 }, { reason: "EXIT_CODE", message: "the command exited with code 3." }],
+        [
+            { exitCode: 137, oomKilled: true },
+            { reason: "OUT_OF_MEMORY", message: "it ran out of memory. Raise the App's memory limit." },
+        ],
+        [
+            { exitCode: 143, timedOut: true },
+            { reason: "TIMED_OUT", message: "it ran longer than 60 minutes." },
+        ],
+        [
+            { exitCode: 143, cancelled: true },
+            { reason: "UNKNOWN", message: "it was cancelled." },
+        ],
+        [
+            {
+                exitCode: 137,
+                fenced: true,
+                error: "This Server stopped it: the lease expired and no member of the takeover set answered within 10s.",
+            },
+            {
+                reason: "UNKNOWN",
+                message:
+                    "its Server stopped it so that it never runs on two Servers at once: the lease expired and no member of the takeover set answered within 10s.",
+            },
+        ],
+        [{ lost: true }, { reason: "UNKNOWN", message: "the Server lost it before Fastploy saw how it ended." }],
+        [
+            { error: "The image ghcr.io/acme/app@sha256:aa could not be pulled: not found." },
+            {
+                reason: "IMAGE_PULL",
+                message:
+                    "its image could not be downloaded. The image ghcr.io/acme/app@sha256:aa could not be pulled: not found.",
+            },
+        ],
+        [
+            { error: "The item's deadline passed before the Agent could start it." },
+            {
+                reason: "COULD_NOT_START",
+                message: "it could not start. The item's deadline passed before the Agent could start it.",
+            },
+        ],
+        [{}, { reason: "COULD_NOT_START", message: "it could not start. Its Server did not say why." }],
+    ])("words %o as what ended it", (task, failure) => {
+        expect(taskFailure(ended(task))).toEqual(failure);
+    });
+});

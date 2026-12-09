@@ -1,0 +1,131 @@
+import { Prisma } from "@prisma/client";
+import { AGENT_INSTALL_STEPS, type AgentProgress } from "@/shared/agent-protocol/v1/enroll";
+import dataAccess from "../adapters/db.client";
+import { liveChanges } from "../utils/live-changes.utils";
+import { ComputeRegistrationTokenUtils } from "./compute-registration-token.utils";
+import { EnrollmentRefusedError, refuseEnrollmentToken, SETUP_CODE_REFUSED } from "./server-enrollment.utils";
+
+const SETUP_CODE_STEPS: readonly string[] = ["preflight", "enroll"] satisfies AgentProgress["step"][];
+const STATES: readonly string[] = ["RUNNING", "SUCCEEDED", "FAILED", "SKIPPED"] satisfies AgentProgress["state"][];
+
+type Installation = { setupCodeId: string; computeId: string };
+type StepRow = { step: string; state: string; detail: string | null };
+type ReportedStep = StepRow & Pick<AgentProgress, "step" | "state">;
+type ServerInstall = { steps: ReportedStep[]; serverName: string | null };
+
+const isReported = (row: StepRow): row is ReportedStep =>
+    (AGENT_INSTALL_STEPS as readonly string[]).includes(row.step) && STATES.includes(row.state);
+
+/** Malformed is refused as unknown is. */
+function findSetupCode(setupCode: string) {
+    try {
+        ComputeRegistrationTokenUtils.normalize(setupCode);
+    } catch {
+        return null;
+    }
+    return dataAccess.client.computeRegistrationToken.findUnique({
+        where: { tokenHash: ComputeRegistrationTokenUtils.hash(setupCode) },
+        select: {
+            id: true,
+            computeId: true,
+            usedAt: true,
+            expiresAt: true,
+            compute: { select: { generation: true, status: true, organization: { select: { platformStatus: true } } } },
+        },
+    });
+}
+
+async function writeReport({ setupCodeId, computeId }: Installation, progress: AgentProgress, now: Date) {
+    const step = { state: progress.state, detail: progress.detail, updatedAt: now };
+    await dataAccess.client.$transaction(async (transaction) => {
+        await transaction.serverInstallation.upsert({
+            where: { id: setupCodeId },
+            create: { id: setupCodeId, computeId, createdAt: now, updatedAt: now },
+            update: { updatedAt: now },
+        });
+        await transaction.serverInstallStep.upsert({
+            where: { setupCodeId_step: { setupCodeId, step: progress.step } },
+            create: { setupCodeId, step: progress.step, ...step },
+            update: step,
+        });
+    });
+}
+
+class ServerInstallProgressService {
+    /** Every refusal is the same, so a caller learns nothing it did not know. */
+    async installationOf(setupCode: string, now = new Date()): Promise<Installation> {
+        const token = await findSetupCode(setupCode);
+        try {
+            refuseEnrollmentToken(token, now);
+        } catch (error) {
+            if (error instanceof EnrollmentRefusedError) throw new EnrollmentRefusedError(SETUP_CODE_REFUSED);
+            throw error;
+        }
+        if (token.usedAt) throw new EnrollmentRefusedError(SETUP_CODE_REFUSED);
+        return { setupCodeId: token.id, computeId: token.computeId };
+    }
+
+    async recordBySetupCode(setupCode: string, progress: AgentProgress, now = new Date()) {
+        if (!SETUP_CODE_STEPS.includes(progress.step)) {
+            throw new EnrollmentRefusedError("Report this step as a signed request.");
+        }
+        await this.record(await this.installationOf(setupCode, now), progress, now);
+    }
+
+    async recordForServer(serverId: string, progress: AgentProgress, now = new Date()) {
+        const server = await dataAccess.client.computeNode.findUnique({
+            where: { id: serverId, generation: 2 },
+            select: { computeId: true, enrollmentTokenId: true },
+        });
+        if (!server?.enrollmentTokenId) throw new EnrollmentRefusedError("This Server has no installation.");
+        if (progress.step === "installed" && progress.state === "SUCCEEDED") {
+            await dataAccess.client.computeNode.updateMany({
+                where: { id: serverId, status: "ENROLLING" },
+                data: { status: "ACTIVE" },
+            });
+            await dataAccess.client.compute.updateMany({
+                where: { id: server.computeId, status: "CONNECTING" },
+                data: { status: "READY" },
+            });
+        }
+        await this.record({ setupCodeId: server.enrollmentTokenId, computeId: server.computeId }, progress, now);
+    }
+
+    async installOf(computeId: string, setupCode: string): Promise<ServerInstall> {
+        const token = await findSetupCode(setupCode);
+        if (token?.computeId !== computeId) return { steps: [], serverName: null };
+        const [steps, server] = await Promise.all([
+            dataAccess.client.serverInstallStep.findMany({
+                where: { setupCodeId: token.id },
+                select: { step: true, state: true, detail: true },
+            }),
+            dataAccess.client.computeNode.findUnique({
+                where: { enrollmentTokenId: token.id },
+                select: { name: true },
+            }),
+        ]);
+        return {
+            steps: steps
+                .filter(isReported)
+                .sort((a, b) => AGENT_INSTALL_STEPS.indexOf(a.step) - AGENT_INSTALL_STEPS.indexOf(b.step)),
+            serverName: server?.name ?? null,
+        };
+    }
+
+    /**
+     * Two first reports may both try to create the installation or step; the one refused writes once more, now
+     * updating.
+     */
+    private async record(installation: Installation, progress: AgentProgress, now: Date) {
+        try {
+            await writeReport(installation, progress, now);
+        } catch (error) {
+            if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+            await writeReport(installation, progress, now);
+        }
+        liveChanges.publish({ topic: "compute", id: installation.computeId });
+    }
+}
+
+const serverInstallProgressService = new ServerInstallProgressService();
+export default serverInstallProgressService;

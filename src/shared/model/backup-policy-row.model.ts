@@ -1,0 +1,84 @@
+import * as z from "zod";
+
+const restoreRowZodModel = z.object({
+    id: z.string(),
+    status: z.string(),
+    errorMessage: z.string().nullish(),
+    createdAt: z.string(),
+    preRestoreArtifactId: z.string().optional(),
+    /** Undo restore applies: the safety Backup or the Volume's copy saved before the restore is still there. */
+    undoable: z.boolean(),
+    targetAppId: z.string().optional(),
+    /** A Continuous PostgreSQL restore: the time of the last transaction the restored database holds. */
+    recoveredAt: z.string().optional(),
+});
+
+const verificationRowZodModel = z.object({
+    id: z.string(),
+    status: z.string(),
+    createdAt: z.string(),
+    durationMs: z.number().optional(),
+    restoredSizeBytes: z.string().optional(),
+    tableCount: z.number().optional(),
+    schemaCount: z.number().optional(),
+    /** A Volume Backup's Test restore: the files it wrote, each checked against the Backup's manifest. */
+    fileCount: z.number().optional(),
+    restoreVerified: z.boolean(),
+    errorMessage: z.string().optional(),
+});
+
+const runRowZodModel = z.object({
+    id: z.string(),
+    status: z.string(),
+    trigger: z.string(),
+    createdAt: z.string(),
+    finishedAt: z.string().optional(),
+    errorMessage: z.string().nullable(),
+    attemptCount: z.number(),
+    durationMs: z.number().optional(),
+    artifact: z
+        .object({
+            id: z.string(),
+            kind: z.string(),
+            restoreBlockedReason: z.string().optional(),
+            sizeBytes: z.string().optional(),
+            rawSizeBytes: z.string().optional(),
+            completedAt: z.string().optional(),
+            lastVerifiedAt: z.string().optional(),
+            restores: z.array(restoreRowZodModel),
+            verifications: z.array(verificationRowZodModel),
+        })
+        .optional(),
+});
+
+/** Times are ISO 8601 strings. */
+export const backupPolicyRowZodModel = z.object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.string(),
+    schedule: z.string(),
+    enabled: z.boolean(),
+    retentionMode: z.string(),
+    retentionCount: z.number().nullable(),
+    retentionDays: z.number().nullable(),
+    keepHourly: z.number().nullable(),
+    keepDaily: z.number().nullable(),
+    keepWeekly: z.number().nullable(),
+    keepMonthly: z.number().nullable(),
+    keepYearly: z.number().nullable(),
+    maxAttempts: z.number(),
+    appId: z.string().optional(),
+    volumeId: z.string().optional(),
+    /** The Stack whose fastploy.yaml sets this schedule; a change here lasts until the file applies again. */
+    fileStack: z.string().optional(),
+    appName: z.string(),
+    /** Its App's Server was lost, as all three signals confirmed: Restore on another Server is offered. */
+    serverLost: z.boolean().optional(),
+    projectName: z.string(),
+    databaseEngine: z.string().optional(),
+    /** A deleted schedule's Backups are restorable until then; live schedules have none. */
+    keptUntil: z.string().optional(),
+    storageName: z.string(),
+    runs: z.array(runRowZodModel),
+});
+export type BackupPolicyRow = z.infer<typeof backupPolicyRowZodModel>;

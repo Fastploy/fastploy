@@ -1,0 +1,9 @@
+{
+    "id": "0a1b2c3d-0054-4000-8000-000000000054",
+    "kind": "proxy.upgrade",
+    "revision": null,
+    "payload": {
+        "version": "0.63.0"
+    },
+    "deadline": "2026-12-08T11:00:00Z"
+}

@@ -1,0 +1,61 @@
+{
+    "revision": "sha256:2d98b8c9635a94a60d2914f00633ff6739a0ad88ea6f2739289e44a20d3dbb9c",
+    "payload": {
+        "self": {
+            "address": "10.192.37.2/24",
+            "listenPort": 51820,
+            "containerSubnet": null,
+            "forward": []
+        },
+        "peers": [
+            {
+                "server": "alt",
+                "publicKey": "TUj7ps9ffWq/s15pX0Uyl4cKelZWjOrpaPBtBHAbAEc=",
+                "path": "DIRECT",
+                "endpoint": "198.51.100.3:51820",
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.3/32"],
+                "keepalive": 25
+            },
+            {
+                "server": "hub",
+                "publicKey": "CNM1A+4n1MEwVdDO/sXnML5O8uQc1s/OQ0k27B58nUs=",
+                "path": "DIRECT",
+                "endpoint": "198.51.100.1:51820",
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.1/32"],
+                "keepalive": 25
+            },
+            {
+                "server": "n1",
+                "publicKey": "Z2uLuEznJn3VIN7KSBHI8QpT5jY1LwaYf0L+QlrO3YA=",
+                "path": "DIRECT",
+                "endpoint": null,
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.4/32"],
+                "keepalive": 25
+            },
+            {
+                "server": "n2",
+                "publicKey": "BICpPS6bCUuJ4I4Bl2CJrBgZOvgCxmtjHMjS3BuujIg=",
+                "path": "DIRECT",
+                "endpoint": null,
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.5/32"],
+                "keepalive": 25
+            }
+        ]
+    }
+}

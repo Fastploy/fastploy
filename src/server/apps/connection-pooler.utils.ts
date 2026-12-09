@@ -1,0 +1,167 @@
+import { createHash, createHmac } from "node:crypto";
+import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
+import type { AppExtendedModel } from "@/shared/model/app-extended.model";
+import type { DatabaseTemplateInfoModel } from "@/shared/model/database-template-info.model";
+import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
+import type { RuntimeSpec } from "../runtime/runtime-spec.utils";
+import { CryptoUtils } from "../utils/crypto.utils";
+
+/** Ports as Supabase and most tooling expect them: transaction pooling on 6543, session pooling on 5432. */
+export const POOLER_PORTS = { transaction: 6543, session: 5432 } as const;
+type PoolMode = keyof typeof POOLER_PORTS;
+
+export const PGBOUNCER_IMAGE =
+    "ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:4bc1a2f2310e9ca5b3211e72edab97b1e1c2370c36961c253a279a341d5d2ee6";
+const MiB = 1024 * 1024;
+/** The pgbouncer user and group baked into the image. */
+const PGBOUNCER_UID = 998;
+const PGBOUNCER_GID = 996;
+const CONFIG_DIR = "/etc/pgbouncer";
+const POOLER_ROLE = "pgbouncer";
+
+type Database = Pick<DatabaseTemplateInfoModel, "hostname" | "port" | "username" | "password" | "databaseName">;
+
+/** Never stored: derived from the platform's encryption key. */
+export function poolerRolePassword(appId: string) {
+    return createHmac("sha256", CryptoUtils.getKey()).update(`pgbouncer:${appId}`).digest("hex");
+}
+
+/**
+ * Through one function instead of a copy of every password, so all roles can use the pooler and password changes need
+ * no update.
+ */
+export function poolerRoleSql(password: string) {
+    return `DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${POOLER_ROLE}') THEN CREATE ROLE ${POOLER_ROLE}; END IF;
+END $$;
+ALTER ROLE ${POOLER_ROLE} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${password}';
+CREATE SCHEMA IF NOT EXISTS ${POOLER_ROLE};
+CREATE OR REPLACE FUNCTION ${POOLER_ROLE}.get_auth(p_usename text) RETURNS TABLE(usename name, passwd text)
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
+    SELECT usename, passwd FROM pg_catalog.pg_shadow
+    WHERE usename = p_usename AND (valuntil IS NULL OR valuntil > pg_catalog.now())
+$$;
+REVOKE ALL ON FUNCTION ${POOLER_ROLE}.get_auth(text) FROM PUBLIC;
+GRANT USAGE ON SCHEMA ${POOLER_ROLE} TO ${POOLER_ROLE};
+GRANT EXECUTE ON FUNCTION ${POOLER_ROLE}.get_auth(text) TO ${POOLER_ROLE};`;
+}
+
+function pgbouncerConfig(database: Database, mode: PoolMode, poolSize: number) {
+    return [
+        "[databases]",
+        `* = host=${database.hostname} port=${database.port}`,
+        "",
+        "[pgbouncer]",
+        "listen_addr = 0.0.0.0",
+        `listen_port = ${POOLER_PORTS[mode]}`,
+        "unix_socket_dir =",
+        "auth_type = scram-sha-256",
+        `auth_file = ${CONFIG_DIR}/userlist.txt`,
+        `auth_user = ${POOLER_ROLE}`,
+        `auth_query = SELECT usename, passwd FROM ${POOLER_ROLE}.get_auth($1)`,
+        `auth_dbname = ${database.databaseName}`,
+        `pool_mode = ${mode}`,
+        `default_pool_size = ${poolSize}`,
+        `max_db_connections = ${poolSize}`,
+        "max_client_conn = 1000",
+        // Protocol-level prepared statements from drivers keep working in transaction mode.
+        "max_prepared_statements = 200",
+        // JDBC sends it on every connection; PostgreSQL would refuse the pooled session without this.
+        "ignore_startup_parameters = extra_float_digits",
+        "",
+    ].join("\n");
+}
+
+export function pgbouncerFiles(
+    appId: string,
+    database: Database,
+    settings: Pick<AppExtendedModel, "connectionPoolSize">,
+): Record<string, string> {
+    return {
+        "transaction.ini": pgbouncerConfig(database, "transaction", settings.connectionPoolSize),
+        "session.ini": pgbouncerConfig(database, "session", settings.connectionPoolSize),
+        "userlist.txt": `"${POOLER_ROLE}" "${poolerRolePassword(appId)}"\n`,
+    };
+}
+
+export function poolerHostname(appId: string) {
+    return ResourceNameUtils.toPrivateDomain(ResourceNameUtils.toConnectionPoolerId(appId));
+}
+
+export function pooledConnectionUrls(appId: string, database: Database) {
+    const auth = `${encodeURIComponent(database.username)}:${encodeURIComponent(database.password)}`;
+    const url = (mode: PoolMode) =>
+        `postgresql://${auth}@${poolerHostname(appId)}:${POOLER_PORTS[mode]}/${encodeURIComponent(database.databaseName)}`;
+    return { transaction: url("transaction"), session: url("session") };
+}
+
+export const POOLER_CLAIM = { cpuMillis: 20, memoryBytes: 32 * MiB };
+
+/**
+ * Either process ending ends the container, which the Agent starts again; SIGINT makes each wait for its transactions,
+ * then exit.
+ */
+const POOLER_SCRIPT = [
+    "trap 'stopping=1; kill -INT $transaction $session 2>/dev/null' TERM INT",
+    `pgbouncer ${CONFIG_DIR}/transaction.ini & transaction=$!`,
+    `pgbouncer ${CONFIG_DIR}/session.ini & session=$!`,
+    "wait -n $transaction $session; code=$?",
+    '[ -n "$stopping" ] || kill -INT $transaction $session 2>/dev/null',
+    "while kill -0 $transaction 2>/dev/null || kill -0 $session 2>/dev/null; do wait; done",
+    '[ -n "$stopping" ] && exit 0',
+    "exit $(( code == 0 ? 1 : code ))",
+].join("\n");
+
+const BOTH_PORTS = Object.values(POOLER_PORTS)
+    .map((port) => `exec {fd}<>/dev/tcp/127.0.0.1/${port}`)
+    .join(" && ");
+const poolerCheck = (failureThreshold: number) => ({
+    http: null,
+    tcp: null,
+    command: ["/bin/bash", "-c", BOTH_PORTS],
+    initialDelaySeconds: 0,
+    periodSeconds: 5,
+    timeoutSeconds: 2,
+    failureThreshold,
+    successThreshold: 1,
+});
+
+export function poolerSpec(): RuntimeSpec {
+    return {
+        image: PGBOUNCER_IMAGE,
+        command: ["/bin/bash", "-c", POOLER_SCRIPT],
+        args: null,
+        workingDir: null,
+        user: { uid: PGBOUNCER_UID, gid: PGBOUNCER_GID },
+        resources: {
+            cpuLimitMillis: null,
+            cpuReservationMillis: POOLER_CLAIM.cpuMillis,
+            memoryLimitBytes: 256 * MiB,
+            pidsLimit: 64,
+        },
+        stopSignal: "SIGTERM",
+        gracePeriodSeconds: 30,
+        startup: poolerCheck(24),
+        readiness: poolerCheck(3),
+        volumes: [],
+        preStop: null,
+        imageMounts: null,
+    };
+}
+
+export function poolerBundle(files: Record<string, string>): SealedBundle {
+    return {
+        variables: [],
+        files: Object.entries(files).map(([name, content]) => ({
+            path: `${CONFIG_DIR}/${name}`,
+            mode: 0o400,
+            content: Buffer.from(content).toString("base64"),
+        })),
+        registry: null,
+    };
+}
+
+/** A pooler running another one is replaced. */
+export function poolerConfigHash(spec: RuntimeSpec, files: Record<string, string>) {
+    return createHash("sha256").update(JSON.stringify({ spec, files })).digest("hex");
+}

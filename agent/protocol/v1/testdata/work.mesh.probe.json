@@ -1,0 +1,9 @@
+{
+    "id": "0a1b2c3d-0021-4000-8000-000000000021",
+    "kind": "mesh.probe",
+    "revision": null,
+    "payload": {
+        "nonces": ["q8Zt3vN1xR5bL0wK7mJ2cA"]
+    },
+    "deadline": "2026-12-01T10:02:00Z"
+}

@@ -1,0 +1,306 @@
+vi.mock("undici", async (original) =>
+    (await import("@/__tests__/fake-registry.utils")).withFakeRegistry(await original()),
+);
+// The spec drives the worker's passes itself, one at a time.
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/deployments/deployment-logs.service", () => ({
+    default: {
+        setOwnerAppId: vi.fn(),
+        catchErrosAndLog: vi.fn(async (_id: string, operation: () => Promise<unknown>) => operation()),
+    },
+    dlog: vi.fn(),
+}));
+
+import type { Server } from "node:http";
+import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
+import { type FakeImage, fakeImageDigest, setFakeRegistry, startFakeRegistry } from "@/__tests__/fake-registry.utils";
+import { memoryRegistry } from "@/__tests__/memory-registry.utils";
+import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import appService from "@/server/apps/app.service";
+import appTemplateService from "@/server/apps/app-template.service";
+import { withPostgresMajor } from "@/server/apps/app-template.utils";
+import postgresExtensionService from "@/server/apps/postgres-extension.service";
+import agentWorkService from "@/server/compute/agent-work.service";
+import rolloutService from "@/server/runtime/rollout.service";
+import { closeListenConnection } from "@/server/signals/notify";
+import { CryptoUtils } from "@/server/utils/crypto.utils";
+import { type AgentContainerStatus, workloadsDesiredZodModel } from "@/shared/agent-protocol/v1/runtime";
+import { postgresVersion } from "@/shared/postgres/postgres-catalog";
+import { postgreAppTemplate } from "@/shared/templates/databases/postgres.template";
+
+const base: FakeImage = { ports: ["5432/tcp"], revision: 19 };
+/** Each extension's image, as ghcr.io serves it. */
+const extensions: Record<string, FakeImage> = {
+    vector: { layers: ["vector"] },
+    postgis: { layers: ["postgis"] },
+    pg_cron: { layers: ["pg_cron"] },
+};
+const extensionImage = (name: string) => `ghcr.io/fastploy/postgres:19-${name}@${fakeImageDigest(extensions[name])}`;
+/** Its copy in the Compute's registry, which a Server pulls. */
+const copyOf = (image: string) => image.replace("ghcr.io/", "registry.fastploy.internal/");
+const images = () =>
+    [
+        `19=ghcr.io/fastploy/postgres@${fakeImageDigest(base)}`,
+        ...Object.keys(extensions).map((name) => `19/${name}=${extensionImage(name)}`),
+    ].join(",");
+
+type Replica = ReturnType<typeof workloadsDesiredZodModel.parse>["replicas"][number];
+
+/**
+ * PostgreSQL databases against PostgreSQL and the FakeAgent: a database on the major it
+ * chose, deployed through the real deploy path, then extensions enabled in it as the dashboard enables them. The fake
+ * Agent answers the database's SQL as PostgreSQL would.
+ */
+describe("PostgreSQL databases on the runtime", () => {
+    const ctx = createPrismaTestContext("postgres-databases");
+    const db = () => ctx.getDataAccess().client;
+    let registryServer: Server;
+    let registry: ReturnType<typeof memoryRegistry>;
+    let fake: Awaited<ReturnType<typeof startFakeAgent>> | undefined;
+    /** What the database has: the extensions it offers and those created, as the fake PostgreSQL keeps them. */
+    let offered: Set<string>;
+    let created: Set<string>;
+    let preloaded: string[];
+    const statements: string[] = [];
+
+    beforeAll(async () => {
+        registryServer = await startFakeRegistry({ hosts: {} });
+    });
+    afterAll(async () => {
+        registryServer.close();
+        await closeListenConnection();
+    });
+    beforeEach(() => {
+        vi.clearAllMocks();
+        setFakeRegistry({
+            hosts: {
+                "ghcr.io": {
+                    repositories: {
+                        "fastploy/postgres": {
+                            private: false,
+                            tags: {
+                                "19.0": base,
+                                ...Object.fromEntries(
+                                    Object.entries(extensions).map(([name, image]) => [`19-${name}`, image]),
+                                ),
+                            },
+                        },
+                    },
+                },
+            },
+        });
+        vi.stubEnv("BETTER_AUTH_SECRET", "postgres-databases-integration-secret");
+        vi.stubEnv("FP_PLATFORM_DOMAIN", "fastploy.test");
+        vi.stubEnv("FP_AGENT_GATEWAY_KEY", "postgres-databases-integration-gateway-key-1");
+        vi.stubEnv("FP_POSTGRES_IMAGES", images());
+        offered = new Set(["pg_trgm", "plpgsql"]);
+        created = new Set(["plpgsql"]);
+        preloaded = ["pg_stat_statements"];
+        statements.length = 0;
+    });
+    afterEach(async () => {
+        await fake?.close();
+        vi.unstubAllEnvs();
+    });
+
+    /** The fake PostgreSQL behind the Agent's exec stream. */
+    function answer(sql: string) {
+        statements.push(sql);
+        if (sql.includes("FROM pg_available_extensions e"))
+            return JSON.stringify(
+                [...offered].map((name) => ({
+                    name,
+                    defaultVersion: "1.0",
+                    installedVersion: created.has(name) ? "1.0" : null,
+                    schema: created.has(name) ? "public" : null,
+                    comment: "",
+                })),
+            );
+        const waiting = /WHERE name = '([^']+)'\) \|\| ' ' \|\| current_setting/.exec(sql);
+        if (waiting) return `${offered.has(waiting[1]) ? 1 : 0} ${preloaded.join(",")}`;
+        const create = /CREATE EXTENSION IF NOT EXISTS "([^"]+)"/.exec(sql);
+        if (create) created.add(create[1]);
+        const drop = /DROP EXTENSION IF EXISTS "([^"]+)"/.exec(sql);
+        if (drop) created.delete(drop[1]);
+        if (sql.startsWith("SELECT datname")) return "postgresdb";
+        if (sql === "SELECT extname FROM pg_extension") return [...created].join("\n");
+        return "";
+    }
+
+    async function seed() {
+        fake = await startFakeAgent({ servers: 1, capabilities: ["workloads", "volume.images"] });
+        await db().computeNode.updateMany({
+            where: { computeId: fake.computeId },
+            data: {
+                cpuMillis: 4000,
+                memoryBytes: BigInt(8 * 1024 ** 3),
+                storageReport: { filesystem: { sizeBytes: 100 * 1024 ** 3 }, volumes: [], orphans: [] },
+            },
+        });
+        const compute = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
+        const { project, environment } = await createTestProjectAndEnvironment(
+            "Databases",
+            compute.organizationId,
+            compute.id,
+        );
+        const [appId] = await appTemplateService.createAppFromTemplate(
+            project.id,
+            environment.id,
+            withPostgresMajor(structuredClone(postgreAppTemplate), 19),
+        );
+        const [server] = fake.servers;
+        // The Server runs the Compute's registry, which the release's images are copied into.
+        await db().computeCredential.create({
+            data: {
+                computeId: compute.id,
+                consumer: "REGISTRY",
+                subject: "registry",
+                serverId: server.id,
+                prefix: "registry/",
+                scoping: "KEY",
+                storageRevision: "test",
+                encryptedCredential: CryptoUtils.encrypt("{}"),
+            },
+        });
+        registry = memoryRegistry();
+        server.registry = registry.route;
+        server.streams.exec = (_replica, request, output) => {
+            output.stdout(answer(request.command.at(-1) ?? ""));
+            return { code: 0, signal: null, oomKilled: false, error: null };
+        };
+        return { appId, server };
+    }
+
+    /** The Agent takes its documents and reports its container running and ready; answers the Replica it runs. */
+    async function agentApplies(server: FakeServer) {
+        await agentWorkService.deliver(server.id);
+        const document = server.latest("workloads.desired");
+        if (!document) return undefined;
+        const { replicas } = workloadsDesiredZodModel.parse(document.payload);
+        server.journal.revision = document.revision;
+        const ago = new Date(Date.now() - 60_000).toISOString();
+        const changes = replicas.map((replica) => ({
+            replica: replica.id,
+            container: {
+                id: replica.id,
+                app: replica.app,
+                environment: replica.environment,
+                phase: replica.state === "STOP" ? "STOPPED" : "RUNNING",
+                ready: replica.state !== "STOP",
+                restarts: 0,
+                crashes: 0,
+                startedAt: ago,
+                readySince: ago,
+                lastExit: null,
+                message: null,
+                ports: [5432],
+                address: "10.42.0.9",
+            } satisfies AgentContainerStatus,
+        }));
+        const sent = await server.report(server.journal.events(changes));
+        if (sent.status === 409) await server.report(server.journal.snapshot());
+        await server.report(server.journal.heartbeat());
+        return replicas.find(({ state }) => state === "RUN");
+    }
+
+    async function deploy(appId: string, server: FakeServer) {
+        const deploymentId = await appService.buildAndDeploy(appId);
+        for (let round = 0; round < 20; round++) {
+            await rolloutService.follow(appId);
+            // The Agent made the Volume's image.
+            await db().appVolume.updateMany({ where: { appId, state: "CREATING" }, data: { state: "READY" } });
+            await agentApplies(server);
+            if ((await db().rollout.count({ where: { appId, endedAt: null } })) === 0) break;
+        }
+        return deploymentId;
+    }
+
+    it("runs the major chosen, with no extension image until one is enabled, then mounts each without a restart", async () => {
+        const { appId, server } = await seed();
+        const app = await db().app.findUniqueOrThrow({ where: { id: appId } });
+        expect(app).toMatchObject({ postgresMajor: 19, postgresExtensions: [] });
+        expect(app.containerImageSource).toBe(
+            `ghcr.io/fastploy/postgres:${postgresVersion(19)}@${fakeImageDigest(base)}`,
+        );
+
+        const first = await deploy(appId, server);
+        expect(await db().appDeployment.findUniqueOrThrow({ where: { id: first } })).toMatchObject({
+            status: "APPLIED",
+            postgresMajor: 19,
+            postgresExtensions: [],
+        });
+        const running = (await agentApplies(server)) as Replica;
+        // The App names the release's image; its Servers pull the copy in the Compute's registry.
+        expect(running.spec).toMatchObject({
+            image: copyOf(`ghcr.io/fastploy/postgres:${postgresVersion(19)}@${fakeImageDigest(base)}`),
+            imageMounts: { root: "/opt/fastploy/extensions", images: [] },
+            preStop: ["sh", "-c", expect.stringContaining("CHECKPOINT")],
+            gracePeriodSeconds: 60,
+        });
+        expect(running.spec.readiness?.command?.[2]).toContain("pg_isready");
+        expect(running.spec.args).toContain("shared_preload_libraries=pg_stat_statements");
+
+        // The list shows what the database could mount, and which of those restart it.
+        const listed = await postgresExtensionService.list(appId);
+        expect(listed.find(({ name }) => name === "vector")).toMatchObject({ defaultVersion: "", restarts: false });
+        expect(listed.find(({ name }) => name === "pg_cron")).toMatchObject({ restarts: true });
+
+        // pgvector: the running Replica's spec gains its image, and nothing else changes, so the Agent mounts it live.
+        offered.add("vector");
+        await postgresExtensionService.install(appId, "vector");
+        const withVector = (await agentApplies(server)) as Replica;
+        expect(withVector.id).toBe(running.id);
+        expect(withVector.spec).toEqual({
+            ...running.spec,
+            imageMounts: {
+                root: "/opt/fastploy/extensions",
+                images: [{ name: "vector", image: copyOf(extensionImage("vector")) }],
+            },
+        });
+        // Copied before the spec named it, by its digest's tag.
+        expect(registry.references("fastploy/postgres")).toContain(
+            fakeImageDigest(extensions.vector).replace(":", "-"),
+        );
+        expect(registry.references("fastploy/postgres")).not.toContain(
+            fakeImageDigest(extensions.postgis).replace(":", "-"),
+        );
+        expect(statements).toContain('CREATE EXTENSION IF NOT EXISTS "vector" CASCADE');
+        expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
+            postgresExtensions: ["vector"],
+        });
+        expect(await db().appDeployment.findUniqueOrThrow({ where: { id: first } })).toMatchObject({
+            postgresExtensions: ["vector"],
+        });
+
+        // pg_cron must be preloaded: the settings change too, so the Agent starts the container again with them.
+        offered.add("pg_cron");
+        preloaded = ["pg_stat_statements", "pg_cron"];
+        await postgresExtensionService.install(appId, "pg_cron");
+        const withCron = (await agentApplies(server)) as Replica;
+        expect(withCron.spec.args).toContain("shared_preload_libraries=pg_stat_statements,pg_cron");
+        expect(withCron.spec.imageMounts?.images.map(({ name }) => name)).toEqual(["vector", "pg_cron"]);
+
+        // The next deployment records and mounts the same set.
+        const second = await deploy(appId, server);
+        expect(await db().appDeployment.findUniqueOrThrow({ where: { id: second } })).toMatchObject({
+            postgresMajor: 19,
+            postgresExtensions: ["vector", "pg_cron"],
+        });
+
+        // Removed from every database, pgvector stops being mounted at the next deployment.
+        await postgresExtensionService.remove(appId, "vector");
+        expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
+            postgresExtensions: ["pg_cron"],
+        });
+    }, 60_000);
+
+    it("refuses to enable an extension while the database deploys", async () => {
+        const { appId, server } = await seed();
+        await deploy(appId, server);
+        const deploymentId = await appService.buildAndDeploy(appId);
+        expect(deploymentId).toBeTruthy();
+        await expect(postgresExtensionService.install(appId, "vector")).rejects.toThrow(
+            "The database is deploying. Try again once the deployment finished.",
+        );
+    });
+});

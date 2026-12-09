@@ -1,0 +1,11 @@
+<svg width="500" height="500" viewBox="0 0 500 500" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>Fastploy mark</title>
+  <defs>
+    <linearGradient id="fp-silver" x1="250" y1="110" x2="250" y2="310" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F5F5F5"/>
+      <stop offset="1" stop-color="#6E6E6E"/>
+    </linearGradient>
+  </defs>
+  <path d="M124 276 L250 150 L376 276" stroke="url(#fp-silver)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M160 382 L340 382" stroke="#6E6E6E" stroke-width="58" stroke-linecap="round" opacity="0.5"/>
+</svg>

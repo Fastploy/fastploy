@@ -1,0 +1,25 @@
+{
+    "revision": "sha256:a08ed8f6263a4819569fda36a2d89d1795c6e40b906350355135c3b6fcbcd62d",
+    "payload": {
+        "self": {
+            "address": "10.192.37.3/24",
+            "listenPort": 51820,
+            "containerSubnet": null,
+            "forward": []
+        },
+        "peers": [
+            {
+                "server": "lan-a",
+                "publicKey": "2uWZHFxVzr1ttV2d3qAhSXuxO4oBdiDVCcX5WcdYSYU=",
+                "path": "LAN",
+                "endpoint": "192.168.1.10:51820",
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.2/32"],
+                "keepalive": 25
+            }
+        ]
+    }
+}

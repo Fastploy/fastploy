@@ -1,0 +1,10 @@
+{
+    "id": "0a1b2c3d-0013-4000-8000-000000000013",
+    "kind": "security.operation",
+    "revision": null,
+    "payload": {
+        "action": "SET_BOOT_KERNEL",
+        "kernel": "7.0.0-44-generic"
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

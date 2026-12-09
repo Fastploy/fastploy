@@ -1,0 +1,154 @@
+name: fastploy-dev
+
+services:
+  fastploy:
+    profiles: [build]
+    image: fastploy/app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3851"
+      HOSTNAME: "0.0.0.0"
+      DATABASE_URL: ${FP_DOCKER_DATABASE_URL:-postgresql://unconfigured@postgres:5432/fastploy}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in Zeeli Vault}
+      PUBLIC_URL: ${PUBLIC_URL:?Run Compose through the yarn dev commands}
+      FP_ENCRYPTION_KEY: ${FP_ENCRYPTION_KEY:?Set FP_ENCRYPTION_KEY in Zeeli Vault}
+      FP_AGENT_GATEWAY_KEY: ${FP_AGENT_GATEWAY_KEY:?Set FP_AGENT_GATEWAY_KEY in Zeeli Vault}
+      FP_START_AGENT_GATEWAY: "true"
+      FP_AGENT_GATEWAY_BINARY: /usr/local/bin/fastploy-agent-gateway
+      FP_GATEWAY_LISTEN_ADDRESS: ":3850"
+      FP_GATEWAY_INTERNAL_LISTEN_ADDRESS: "127.0.0.1:3901"
+      FP_APP_UPSTREAM_URL: http://127.0.0.1:3851
+      FP_AGENT_GATEWAY_INTERNAL_URL: http://127.0.0.1:3901
+      FP_STORAGE_ROOT: /app/storage
+      FP_GIT_SSH_KNOWN_HOSTS_FILE: /app/dev-config/known_hosts
+      GITHUB_APP_PRIVATE_KEY_FILE: ""
+      GITHUB_APP_WEBHOOK_SECRET_FILE: ""
+      GITHUB_APP_CLIENT_SECRET_FILE: ""
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      GITHUB_APP_WEBHOOK_SECRET: ${GITHUB_APP_WEBHOOK_SECRET:-}
+      GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
+      GITHUB_APP_ID:
+      GITHUB_APP_SLUG:
+      GITHUB_APP_CLIENT_ID:
+      FP_PLATFORM_DOMAIN:
+      FP_CLOUDFLARE_ZONE_ID:
+      FP_CLOUDFLARE_DNS_API_TOKEN_FILE: /run/secrets/cloudflare-dns-token
+      FP_PLATFORM_DNS_TTL_SECONDS:
+      FP_ACME_EMAIL:
+      FP_EMAIL_FROM:
+      FP_SMTP_URL:
+      FP_PLATFORM_BOOTSTRAP_TOKEN:
+      FP_BACKUP_RUNNER_IMAGE:
+      FP_POSTGRES_IMAGES:
+      FP_DOMAIN_CONNECT_PRIVATE_KEY_FILE:
+      FP_ENABLE_PRIVILEGED_APPS:
+      # Production requires a dead-man check. A local build pages nobody: unless the developer sets one, it pings an
+      # empty data: URL, which answers without leaving the container.
+      FP_DEAD_MAN_URL: ${FP_DEAD_MAN_URL:-data:,}
+    ports:
+      - "127.0.0.1:3850:3850/tcp"
+    volumes:
+      - fastploy-storage:/app/storage
+      - type: volume
+        source: fastploy-config
+        target: /app/dev-config
+        read_only: true
+    secrets:
+      # Copied into the container rather than bind-mounted, because Docker Desktop cannot bind-mount
+      # from an external macOS drive. The server requires a file only its own user can read.
+      - source: cloudflare-dns-token
+        target: /run/secrets/cloudflare-dns-token
+        uid: "1001"
+        gid: "1001"
+        mode: 0o400
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3850/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+
+  fastploy-config-init:
+    # Explicitly run by dev:build; ordinary stack startup must not overwrite the file with empty stdin.
+    profiles: [config]
+    image: fastploy/app:local
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - 'umask 022; cat > /config/known_hosts.next; chmod 0644 /config/known_hosts.next; mv -f /config/known_hosts.next /config/known_hosts'
+    command: []
+    volumes:
+      - fastploy-config:/config
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  postgres:
+    image: fastploy/postgres:18.7-alpine-hardened
+    build:
+      context: .
+      dockerfile: infra/postgres/Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Run Compose through the yarn dev commands}
+      POSTGRES_USER: ${POSTGRES_USER:?Run Compose through the yarn dev commands}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run Compose through the yarn dev commands}
+      PGDATA: /var/lib/postgresql/18/docker
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432/tcp"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.0@sha256:9b49eed8f62806d5d45ddf59ecefb5710429598ea6d3fcccd2af938f621b2b07
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--loglevel", "info", "--metrics", "0.0.0.0:2000", "run"]
+    environment:
+      # dev:stack and dev:infra refuse to start without it; dev:local starts PostgreSQL alone, without it.
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      # dev.fastploy.com currently targets this private origin hostname.
+      - "vscode-container:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+secrets:
+  cloudflare-dns-token:
+    # dev:build reads the token from FP_CLOUDFLARE_DNS_API_TOKEN_FILE on the host.
+    environment: FP_DOCKER_CLOUDFLARE_DNS_API_TOKEN
+
+volumes:
+  fastploy-config:
+  fastploy-storage:
+  postgres-data:

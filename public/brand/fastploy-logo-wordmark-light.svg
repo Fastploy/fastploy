@@ -1,0 +1,12 @@
+<svg width="235" height="80" viewBox="0 0 470 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>Fastploy</title>
+  <defs>
+    <linearGradient id="fp-mark" x1="70" y1="24" x2="70" y2="88" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#171717"/>
+      <stop offset="1" stop-color="#5C5C5C"/>
+    </linearGradient>
+  </defs>
+  <path d="M30 92 L70 52 L110 92" stroke="url(#fp-mark)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M42 126 L98 126" stroke="#5C5C5C" stroke-width="18" stroke-linecap="round" opacity="0.5"/>
+  <text x="142" y="112" font-family="Geist, -apple-system, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="76" font-weight="600" letter-spacing="-2.5" fill="#171717">fastploy</text>
+</svg>

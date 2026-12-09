@@ -1,0 +1,9 @@
+{
+    "id": "0a1b2c3d-0058-4000-8000-000000000058",
+    "kind": "volume.return",
+    "revision": null,
+    "payload": {
+        "volume": "2c7d3b8e-7a5f-4c8e-9d1a-0b1c2d3e4f50"
+    },
+    "deadline": "2026-12-01T10:15:00Z"
+}

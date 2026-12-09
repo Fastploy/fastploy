@@ -1,0 +1,72 @@
+import type http from "node:http";
+import { type Namespace, Server } from "socket.io";
+import terminalService from "@/server/apps/terminal.service";
+import userSessionService from "@/server/auth/user-session.service";
+import serverTerminalBridge from "@/server/compute/server-terminal-bridge";
+import { toWebHeaders } from "@/server/utils/http-headers.utils";
+import { liveChanges } from "@/server/utils/live-changes.utils";
+import { serveLiveChanges } from "@/server/utils/live-changes-socket.utils";
+import { liveRoomOf, refreshOfRoom } from "@/shared/api/live";
+import { CatchUtils } from "@/shared/utils/catch.utils";
+
+class SocketIoServer {
+    private io?: Server;
+    private stopLiveChanges?: () => void;
+
+    initialize(server: http.Server<typeof http.IncomingMessage, typeof http.ServerResponse>) {
+        const configuredUrl = process.env.PUBLIC_URL?.trim();
+        if (!configuredUrl) throw new Error("PUBLIC_URL is required for Socket.IO.");
+        const allowedOrigin = new URL(configuredUrl).origin;
+        const io = new Server(server, {
+            allowRequest: (request, callback) => callback(null, request.headers.origin === allowedOrigin),
+        });
+        this.io = io;
+        const replicaTerminals = this.authenticated(io.of("/replica-terminal"));
+        replicaTerminals.on("connection", (socket) => {
+            terminalService.streamTerminal(socket);
+        });
+
+        this.authenticated(io.of("/server-terminal")).on("connection", (socket) =>
+            serverTerminalBridge.serveBrowser(socket),
+        );
+
+        const liveChangesNamespace = this.authenticated(io.of("/live-changes"));
+        liveChangesNamespace.on("connection", serveLiveChanges);
+        this.stopLiveChanges = liveChanges.subscribe(
+            (change) => liveChangesNamespace.to(liveRoomOf(change)).emit("changed", change),
+            // Changes sent while the listening connection was down are lost: every open room reads everything again.
+            () => {
+                for (const room of liveChangesNamespace.adapter.rooms.keys())
+                    for (const change of refreshOfRoom(room)) liveChangesNamespace.to(room).emit("changed", change);
+            },
+        );
+    }
+
+    /**
+     * Socket.IO's close waits until every other connection on the shared HTTP server ended, so nothing waits for it:
+     * the caller closes the HTTP server with a deadline.
+     */
+    shutdown() {
+        this.stopLiveChanges?.();
+        this.stopLiveChanges = undefined;
+        const io = this.io;
+        this.io = undefined;
+        if (io) CatchUtils.detach(io.close(), "[Socket.IO] Closing");
+    }
+
+    private authenticated(namespace: Namespace) {
+        namespace.use((socket, next) => {
+            userSessionService.getFromHeaders(toWebHeaders(socket.request.headers)).then(
+                (session) => {
+                    if (!session) return next(new Error("Unauthorized"));
+                    socket.data.userSession = session;
+                    next();
+                },
+                () => next(new Error("Unauthorized")),
+            );
+        });
+        return namespace;
+    }
+}
+const socketIoServer = new SocketIoServer();
+export default socketIoServer;

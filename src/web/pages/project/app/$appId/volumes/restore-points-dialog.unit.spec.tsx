@@ -1,0 +1,120 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createTestApi } from "@/__tests__/api-test-client";
+
+const mocks = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock("@/web/lib/states/zustand.states", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/web/lib/states/zustand.states")>()),
+    useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
+        selector({ openConfirmDialog: mocks.confirm }),
+}));
+vi.mock("@/web/lib/utils/toast.utils", () => ({
+    Toast: { fromMutation: (run: () => Promise<unknown>) => run().catch(() => undefined) },
+}));
+
+import { appContracts } from "@/shared/contracts/app";
+import type { RestorePoint } from "@/shared/contracts/app/app-storage";
+import { restorePointDetail } from "./restore-points.utils";
+import { RestorePointsDialog } from "./restore-points-dialog";
+
+const volume = { id: "volume-1", containerMountPath: "/data" };
+const point = (patch: Partial<RestorePoint>): RestorePoint => ({
+    id: "point-1",
+    kind: "RESTORE_POINT",
+    label: null,
+    state: "READY",
+    sizeBytes: 1024,
+    error: null,
+    createdAt: new Date("2026-12-08T10:00:00Z"),
+    ...patch,
+});
+
+let api = createTestApi();
+
+function open(readonly = false) {
+    render(
+        <RestorePointsDialog volume={volume} readonly={readonly}>
+            <button type="button">Restore points</button>
+        </RestorePointsDialog>,
+        { wrapper: api.wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Restore points" }));
+}
+
+beforeEach(() => {
+    api = createTestApi();
+    mocks.confirm.mockResolvedValue(true);
+});
+afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+});
+
+it("lists a Volume's restore points, and saves a new one", async () => {
+    const created = vi.fn(() => ({ id: "point-3" }));
+    api.answer(appContracts.listRestorePoints, () => [
+        point({ label: "Before the import" }),
+        point({ id: "point-2", kind: "PRE_RESTORE", state: "PENDING" }),
+    ]);
+    api.answer(appContracts.createRestorePoint, created);
+    open();
+
+    expect(await screen.findByText("Before the import")).toBeTruthy();
+    expect(screen.getByText("Saving")).toBeTruthy();
+    expect(screen.getByText(/Saved before restore/)).toBeTruthy();
+    // Only a saved restore point can be restored.
+    const restores = screen.getAllByRole("button", { name: /^Restore \/data to/ }) as HTMLButtonElement[];
+    expect(restores.map((button) => button.disabled)).toEqual([false, true]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save restore point" }));
+    await waitFor(() => expect(created).toHaveBeenCalledOnce());
+    expect(created).toHaveBeenCalledWith(expect.objectContaining({ params: { volumeId: "volume-1" }, body: {} }));
+});
+
+it("restores a Volume only once someone confirmed that later writes are not kept", async () => {
+    const restored = vi.fn(() => undefined);
+    api.answer(appContracts.listRestorePoints, () => [point({})]);
+    api.answer(appContracts.restoreRestorePoint, restored);
+    open();
+    mocks.confirm.mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByRole("button", { name: /^Restore \/data to/ }));
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(restored).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Restore \/data to/ }));
+
+    await waitFor(() => expect(restored).toHaveBeenCalledOnce());
+    expect(mocks.confirm).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+            description: expect.stringContaining("anything the App writes after that is not kept"),
+            destructive: true,
+        }),
+    );
+    expect(restored).toHaveBeenCalledWith(expect.objectContaining({ params: { snapshotId: "point-1" } }));
+});
+
+it("deletes a restore point once confirmed", async () => {
+    const deleted = vi.fn(() => undefined);
+    api.answer(appContracts.listRestorePoints, () => [point({})]);
+    api.answer(appContracts.deleteRestorePoint, deleted);
+    open();
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete the restore point of/ }));
+
+    await waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+});
+
+it("shows people who can only read the App the restore points, without actions", async () => {
+    api.answer(appContracts.listRestorePoints, () => []);
+    open(true);
+
+    expect(await screen.findByText("No restore points yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save restore point" })).toBeNull();
+});
+
+it("says why a restore point could not be saved", () => {
+    expect(restorePointDetail(point({ state: "FAILED", error: "The Volume's filesystem is full." }), "now")).toBe(
+        "The Volume's filesystem is full.",
+    );
+    expect(restorePointDetail(point({ state: "FAILED" }), "now")).toBe("The Server couldn't save it.");
+    expect(restorePointDetail(point({ label: "Nightly" }), "8 Dec 2026")).toBe("Restore point · 8 Dec 2026");
+});

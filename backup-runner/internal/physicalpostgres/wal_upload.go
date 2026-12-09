@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package physicalpostgres
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/fastploy/fastploy/backup-runner/internal/blob"
+	"github.com/fastploy/fastploy/backup-runner/internal/run"
+)
+
+// walCredentialMargin is how long before its expiry a credential is no longer used, so no upload starts on one that
+// stops working halfway.
+const walCredentialMargin = 30 * time.Second
+
+// WALCredential is the WAL stream's storage credential as the Agent writes it to the stream's credential file
+// (agent/internal/runtime, walCredentialFile), and replaces it each time the control plane renews it.
+// ExpiresAt is nil for a bucket's own key.
+type WALCredential struct {
+	Bucket          string     `json:"bucket"`
+	Endpoint        string     `json:"endpoint"`
+	Region          string     `json:"region"`
+	PathStyle       bool       `json:"pathStyle"`
+	Prefix          string     `json:"prefix"`
+	AccessKeyID     string     `json:"accessKeyId"`
+	SecretAccessKey string     `json:"secretAccessKey"`
+	SessionToken    string     `json:"sessionToken"`
+	ExpiresAt       *time.Time `json:"expiresAt"`
+}
+
+// BackendFactory is the storage a WAL credential signs for.
+type BackendFactory func(WALCredential) (blob.Backend, error)
+
+// walStorage is the store of the stream's current credential, read again from its file on every upload pass, so a
+// renewed credential is used from the next pass on without a restart.
+type walStorage struct {
+	file       string
+	prefix     string
+	newBackend BackendFactory
+	now        func() time.Time
+	signature  [32]byte
+	store      *blob.Store
+}
+
+func newWALStorage(spec run.Spec, newBackend BackendFactory, now func() time.Time) *walStorage {
+	return &walStorage{file: spec.WAL.CredentialFile, prefix: spec.WAL.ObjectPrefix + "/", newBackend: newBackend, now: now}
+}
+
+// current is the store to upload with, or why there is none: the credential has not arrived, reaches another prefix,
+// or expired and no new one has come.
+func (w *walStorage) current() (*blob.Store, error) {
+	body, err := os.ReadFile(w.file)
+	if err != nil {
+		return nil, errors.New("its storage credential has not arrived")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	var credential WALCredential
+	if err := decoder.Decode(&credential); err != nil {
+		return nil, errors.New("its storage credential file cannot be read")
+	}
+	if credential.Prefix != w.prefix {
+		return nil, errors.New("its storage credential reaches another policy's WAL")
+	}
+	if credential.ExpiresAt != nil && !w.now().Add(walCredentialMargin).Before(*credential.ExpiresAt) {
+		return nil, fmt.Errorf("its storage credential expired at %s and no new one has arrived",
+			credential.ExpiresAt.UTC().Format(time.RFC3339))
+	}
+	signature := sha256.Sum256(body)
+	if w.store != nil && signature == w.signature {
+		return w.store, nil
+	}
+	backend, err := w.newBackend(credential)
+	if err != nil {
+		return nil, fmt.Errorf("its storage credential cannot be used: %w", err)
+	}
+	store, err := blob.NewStore(backend, blob.Options{})
+	if err != nil {
+		return nil, err
+	}
+	w.store, w.signature = store, signature
+	return store, nil
+}
+
+// partialUpload is the last upload of a generation's segment in progress: its file and when it was last changed.
+type partialUpload struct {
+	name     string
+	modified time.Time
+	at       time.Time
+}
+
+// walUploader uploads the spool: each generation's finished segments and timeline histories, then the segment in
+// progress every walPartialInterval while it changes. An older generation, which a restore of the database ended, is
+// uploaded to its end, partial segment included, and then removed from the spool.
+type walUploader struct {
+	spec     run.Spec
+	storage  *walStorage
+	root     string
+	now      func() time.Time
+	partials map[int]partialUpload
+	paused   string
+}
+
+func newWALUploader(spec run.Spec, storage *walStorage, root string, now func() time.Time) *walUploader {
+	return &walUploader{spec: spec, storage: storage, root: root, now: now, partials: map[int]partialUpload{}}
+}
+
+func (u *walUploader) run(ctx context.Context) {
+	ticker := time.NewTicker(walUploadPollInterval)
+	defer ticker.Stop()
+	for {
+		_ = u.pass(ctx)
+		select {
+		case <-ctx.Done():
+			// The segment in progress as it stands when the stream stops, so a restart loses no recovery point.
+			_ = u.pass(context.WithoutCancel(ctx))
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// pass uploads what the spool holds now. While the credential is missing or expired it uploads nothing and the spool
+// keeps every segment, up to its high mark, after which pg_receivewal pauses and the database keeps the rest for the
+// stream's slot. The stream is healthy after a pass that uploaded everything, or that waits for its credential as it
+// should; one whose uploads fail is not.
+func (u *walUploader) pass(ctx context.Context) error {
+	store, err := u.storage.current()
+	if err != nil {
+		if u.paused != err.Error() {
+			fmt.Fprintf(os.Stderr, "WAL uploads paused: %s; the WAL stays on this Server until it can be uploaded\n", err)
+			u.paused = err.Error()
+		}
+		u.healthy()
+		return err
+	}
+	if u.paused != "" {
+		fmt.Fprintln(os.Stderr, "WAL uploads resumed")
+		u.paused = ""
+	}
+	var uploadErrors []error
+	for _, generation := range u.generations() {
+		if generation > u.spec.WAL.Generation {
+			continue
+		}
+		queue := filepath.Join(u.root, strconv.Itoa(generation))
+		if err := u.uploadFinished(ctx, store, generation, queue); err != nil {
+			uploadErrors = append(uploadErrors, err)
+			continue
+		}
+		ended := generation < u.spec.WAL.Generation
+		if err := u.uploadPartial(ctx, store, generation, queue, ended); err != nil {
+			uploadErrors = append(uploadErrors, err)
+			continue
+		}
+		if ended {
+			_ = os.RemoveAll(queue)
+			delete(u.partials, generation)
+		}
+	}
+	if len(uploadErrors) > 0 {
+		return errors.Join(uploadErrors...)
+	}
+	u.healthy()
+	return nil
+}
+
+// healthy writes the time of the pass to the spool's `.health`, which the stream's startup and readiness checks read.
+func (u *walUploader) healthy() {
+	_ = os.WriteFile(filepath.Join(u.root, ".health"), []byte(u.now().UTC().Format(time.RFC3339)), 0o600)
+}
+
+// generations are the spool's generation folders, oldest first.
+func (u *walUploader) generations() []int {
+	entries, _ := os.ReadDir(u.root)
+	generations := make([]int, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() || !generationPattern.MatchString(entry.Name()) {
+			continue
+		}
+		generation, _ := strconv.Atoi(entry.Name())
+		generations = append(generations, generation)
+	}
+	sort.Ints(generations)
+	return generations
+}
+
+func (u *walUploader) objectKey(generation int, fileName string) string {
+	return fmt.Sprintf("%s/%d/%s", u.spec.WAL.ObjectPrefix, generation, fileName)
+}
+
+// uploadFinished uploads each finished segment and timeline history and removes it from the spool once its record is
+// stored.
+func (u *walUploader) uploadFinished(ctx context.Context, store *blob.Store, generation int, queue string) error {
+	entries, err := os.ReadDir(queue)
+	if err != nil {
+		return err
+	}
+	var uploadErrors []error
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if entry.IsDir() || !finalizedWALPattern.MatchString(entry.Name()) {
+			continue
+		}
+		path := filepath.Join(queue, entry.Name())
+		body, err := readWALFile(path)
+		if err != nil {
+			uploadErrors = append(uploadErrors, err)
+			continue
+		}
+		if err := u.upload(ctx, store, generation, entry.Name(), body); err != nil {
+			uploadErrors = append(uploadErrors, err)
+			continue
+		}
+		_ = os.Remove(path)
+		_ = os.Remove(filepath.Join(queue, "archive_status", entry.Name()+".done"))
+	}
+	return errors.Join(uploadErrors...)
+}
+
+// uploadPartial uploads the segment pg_receivewal is writing, as it stands, when it changed since its last upload and
+// that was walPartialInterval ago; ended uploads it at once, as the last of its generation.
+func (u *walUploader) uploadPartial(ctx context.Context, store *blob.Store, generation int, queue string, ended bool) error {
+	entries, err := os.ReadDir(queue)
+	if err != nil {
+		return err
+	}
+	name := ""
+	for _, entry := range entries {
+		if !entry.IsDir() && partialWALPattern.MatchString(entry.Name()) && entry.Name() > name {
+			name = entry.Name()
+		}
+	}
+	if name == "" {
+		return nil
+	}
+	path := filepath.Join(queue, name)
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	last := u.partials[generation]
+	if last.name == name && !info.ModTime().After(last.modified) {
+		return nil
+	}
+	if !ended && last.name == name && u.now().Sub(last.at) < walPartialInterval {
+		return nil
+	}
+	body, err := readWALFile(path)
+	if err != nil {
+		return err
+	}
+	if err := u.upload(ctx, store, generation, name, body); err != nil {
+		return err
+	}
+	u.partials[generation] = partialUpload{name: name, modified: info.ModTime(), at: u.now()}
+	return nil
+}
+
+// upload stores one WAL file, compressed and encrypted, and then its signed record, which makes it part of the
+// archive.
+func (u *walUploader) upload(ctx context.Context, store *blob.Store, generation int, fileName string, body []byte) error {
+	objectKey := u.objectKey(generation, fileName)
+	artifactID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(objectKey))
+	result, err := putCompressedEncrypted(ctx, store, artifactID, objectKey, u.spec.RecoveryKey, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	var history []byte
+	if strings.HasSuffix(fileName, ".history") {
+		history = body
+	}
+	metadata, err := newWALMetadata(u.spec, generation, fileName, objectKey, result, u.now().UTC(), history)
+	if err != nil {
+		return err
+	}
+	signed, err := signWALMetadata(metadata, u.spec.RecoveryKey)
+	if err != nil || store.PutSmall(ctx, objectKey+walMetadataSuffix, signed, "application/json") != nil {
+		return errors.New("commit WAL metadata")
+	}
+	return nil
+}
+
+// readWALFile reads a WAL file whole: a segment is 16 MiB, and a timeline history is far smaller.
+func readWALFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, 64*1024*1024+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > 64*1024*1024 {
+		return nil, fmt.Errorf("WAL file %s is larger than a segment can be", filepath.Base(path))
+	}
+	return body, nil
+}

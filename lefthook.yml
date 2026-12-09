@@ -1,0 +1,11 @@
+# Checks the staged files before every commit, for people and agents alike. Yarn runs no install scripts in this
+# repository, so install the Git hook once per clone: yarn lefthook install
+pre-commit:
+  parallel: true
+  jobs:
+    - name: biome
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,json,jsonc,css}"
+      run: node_modules/.bin/biome check --no-errors-on-unmatched {staged_files}
+    - name: oxlint
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      run: node_modules/.bin/oxlint {staged_files}

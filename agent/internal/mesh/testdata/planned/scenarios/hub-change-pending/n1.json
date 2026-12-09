@@ -1,0 +1,49 @@
+{
+    "revision": "sha256:2dc40a2047bcfcb6c8358482f3f9968d4d2f876063fb80c7b3d2493e6d386538",
+    "payload": {
+        "self": {
+            "address": "10.192.37.4/24",
+            "listenPort": 51820,
+            "containerSubnet": null,
+            "forward": []
+        },
+        "peers": [
+            {
+                "server": "hub",
+                "publicKey": "CNM1A+4n1MEwVdDO/sXnML5O8uQc1s/OQ0k27B58nUs=",
+                "path": "RELAY",
+                "endpoint": null,
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": [],
+                "keepalive": null
+            },
+            {
+                "server": "n2",
+                "publicKey": "BICpPS6bCUuJ4I4Bl2CJrBgZOvgCxmtjHMjS3BuujIg=",
+                "path": "HUB",
+                "endpoint": null,
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": "hub",
+                "probe": false,
+                "allowedIps": [],
+                "keepalive": null
+            },
+            {
+                "server": "next",
+                "publicKey": "xsHJqchUPx5M2YAGTPFiXuthqQcDskZP/wOfIWglCLM=",
+                "path": "DIRECT",
+                "endpoint": "198.51.100.2:51820",
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.2/32"],
+                "keepalive": 25
+            }
+        ]
+    }
+}

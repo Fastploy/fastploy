@@ -1,0 +1,418 @@
+import type { Prisma } from "@prisma/client";
+import type { AgentRuntimeSpec } from "@/shared/agent-protocol/v1/runtime";
+import type { AppVolumeMonitoringUsageModel } from "@/shared/model/app-volume-monitoring-usage.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
+import dataAccess from "../adapters/db.client";
+import { signalNodeWork } from "../compute/node-work-signal.utils";
+import { NO_VOLUME_SERVER } from "./placement.utils";
+import {
+    type HeldImages,
+    imageBytes,
+    noRoomWords,
+    type StorageReport,
+    unknownImages,
+    volumeRoom,
+} from "./volume.utils";
+
+type Client = Prisma.TransactionClient | typeof dataAccess.client;
+
+const MIB = 1024 * 1024;
+const MADE = ["READY", "RESIZING"];
+
+export type VolumeWork =
+    | { kind: "volume.create"; source: string; payload: { volume: string; sizeBytes: number } }
+    | { kind: "volume.resize"; source: string; payload: { volume: string; sizeBytes: number } }
+    | { kind: "volume.delete"; source: string; payload: { volume: string } }
+    | { kind: "volume.quarantine"; source: string; payload: { volume: string } };
+
+type VolumePlacement = {
+    /** `NO_VOLUME_SERVER` when that Server is gone, null when none has one yet. */
+    serverId: string | null;
+    newBytes: number;
+    pendingIds: string[];
+};
+
+const imageSelect = {
+    handle: true,
+    sharedVolumeId: true,
+    server: { select: { storageReport: true } },
+} as const;
+
+function imageUsage(volume: { handle: string; server: { storageReport: unknown } | null }) {
+    const report = volume.server?.storageReport as StorageReport | null | undefined;
+    const image = report?.volumes.find(({ id }) => id === volume.handle);
+    return image && { usedBytes: image.allocatedBytes, capacityBytes: image.sizeBytes };
+}
+
+/** The larger size a deploy will grow it to counts. */
+const heldBytes = ({ size, imageSize }: { size: number; imageSize: number | null }) =>
+    imageBytes(Math.max(size, imageSize ?? 0));
+
+/**
+ * An image Fastploy does not know is quarantined, never deleted. A Volume attached from another App (`sharedVolumeId`)
+ * has no image of its own.
+ */
+class VolumeService {
+    async roomOn(client: Client, serverId: string): Promise<number | null> {
+        const rooms = await this.roomsOn(client, [serverId]);
+        return rooms.get(serverId) ?? null;
+    }
+
+    async roomsOn(client: Client, serverIds: string[]): Promise<Map<string, number | null>> {
+        const [servers, volumes, deletions, replacements, returned] = await Promise.all([
+            client.computeNode.findMany({
+                where: { id: { in: serverIds } },
+                select: { id: true, storageReport: true },
+            }),
+            client.appVolume.findMany({
+                where: { serverId: { in: serverIds } },
+                select: { serverId: true, handle: true, size: true, imageSize: true },
+            }),
+            client.volumeDeletion.findMany({
+                where: { serverId: { in: serverIds } },
+                select: { serverId: true, handle: true, sizeBytes: true },
+            }),
+            this.replacementsOn(client, serverIds),
+            // A copy kept apart after a restore elsewhere takes its room until it is deleted.
+            client.returnedVolume.findMany({
+                where: { serverId: { in: serverIds } },
+                select: { serverId: true, handle: true, sizeBytes: true },
+            }),
+        ]);
+        const held = (serverId: string): HeldImages => [
+            ...replacements.filter((replacement) => replacement.serverId === serverId),
+            ...volumes
+                .filter((volume) => volume.serverId === serverId)
+                .map((volume) => ({ handle: volume.handle, bytes: heldBytes(volume) })),
+            ...[...deletions, ...returned]
+                .filter((deletion) => deletion.serverId === serverId)
+                .map(({ handle, sizeBytes }) => ({ handle, bytes: Number(sizeBytes) })),
+        ];
+        return new Map(
+            servers.map(({ id, storageReport }) => [id, volumeRoom(storageReport as StorageReport | null, held(id))]),
+        );
+    }
+
+    /** The Agent never overcommits. A Volume whose App has no Server yet is checked by placement. */
+    async assertRoom(
+        client: Client,
+        appId: string,
+        volume: { size?: unknown; sharedVolumeId?: unknown },
+        previous?: { size: number; imageSize: number | null; serverId: string | null },
+    ) {
+        if (volume.sharedVolumeId || typeof volume.size !== "number") return;
+        const needed = imageBytes(volume.size) - (previous ? heldBytes(previous) : 0);
+        if (needed <= 0) return;
+        const serverId = previous ? previous.serverId : (await this.placementOf(client, appId)).serverId;
+        if (!serverId) return;
+        const room = await this.roomOn(client, serverId);
+        if (room === null || needed <= room) return;
+        const server = await client.computeNode.findUnique({ where: { id: serverId }, select: { name: true } });
+        throw new ServiceException(noRoomWords(server?.name ?? "Its Server", room, needed));
+    }
+
+    /** A Volume whose image was made on a Server since removed pins the App nowhere. */
+    async placementOf(client: Client, appId: string): Promise<VolumePlacement> {
+        const volumes = await this.baseVolumesOf(client, appId);
+        const placed = volumes.filter(({ state }) => state !== "PENDING");
+        const pending = volumes.filter(({ state }) => state === "PENDING");
+        const lost = placed.some(({ serverId }) => !serverId);
+        const serverId = lost ? NO_VOLUME_SERVER : (placed.find((volume) => volume.serverId)?.serverId ?? null);
+        return {
+            serverId,
+            newBytes: pending.reduce((sum, volume) => sum + imageBytes(volume.size), 0),
+            pendingIds: pending.map(({ id }) => id),
+        };
+    }
+
+    async assign(tx: Prisma.TransactionClient, appId: string, serverId: string) {
+        const { pendingIds } = await this.placementOf(tx, appId);
+        if (pendingIds.length === 0) return;
+        const volumes = await tx.appVolume.findMany({
+            where: { id: { in: pendingIds } },
+            select: { id: true, size: true },
+        });
+        for (const { id, size } of volumes) {
+            await tx.appVolume.updateMany({
+                where: { id, state: "PENDING" },
+                data: { serverId, state: "CREATING", imageSize: size, stateError: null },
+            });
+        }
+        signalNodeWork(serverId);
+    }
+
+    async prepareDeploy(appId: string) {
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { appId, sharedVolumeId: null, serverId: { not: null }, state: { in: ["READY", "FAILED"] } },
+            select: { id: true, state: true, size: true, imageSize: true, serverId: true },
+        });
+        const servers = new Set<string>();
+        for (const volume of volumes) {
+            const state = volume.state === "FAILED" ? "CREATING" : "RESIZING";
+            if (state === "RESIZING" && volume.size <= (volume.imageSize ?? 0)) continue;
+            await dataAccess.client.appVolume.updateMany({
+                where: { id: volume.id, state: volume.state },
+                data: { state, stateError: null, ...(state === "CREATING" ? { imageSize: volume.size } : {}) },
+            });
+            if (volume.serverId) servers.add(volume.serverId);
+        }
+        for (const serverId of servers) signalNodeWork(serverId);
+    }
+
+    /** An attached Volume mounts its original's image. */
+    async specVolumes(
+        volumes: { id: string; sharedVolumeId?: string | null; containerMountPath: string; readOnly: boolean }[],
+    ): Promise<AgentRuntimeSpec["volumes"]> {
+        const ids = volumes.map((volume) => volume.sharedVolumeId ?? volume.id);
+        const rows = await dataAccess.client.appVolume.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, handle: true },
+        });
+        const handles = new Map(rows.map(({ id, handle }) => [id, handle]));
+        return volumes.map((volume) => {
+            const handle = handles.get(volume.sharedVolumeId ?? volume.id);
+            if (!handle) throw new ServiceException(`The Volume at ${volume.containerMountPath} was deleted.`);
+            return { volume: handle, path: volume.containerMountPath, readOnly: volume.readOnly, snapshot: null };
+        });
+    }
+
+    /** A running Replica keeps a deleted Volume's image until it stops. */
+    async mountableOn(serverId: string): Promise<Set<string>> {
+        const [volumes, deletions] = await Promise.all([
+            dataAccess.client.appVolume.findMany({
+                where: { serverId, state: { in: MADE } },
+                select: { handle: true },
+            }),
+            dataAccess.client.volumeDeletion.findMany({ where: { serverId }, select: { handle: true } }),
+        ]);
+        return new Set([...volumes, ...deletions].map(({ handle }) => handle));
+    }
+
+    async workFor(serverId: string): Promise<VolumeWork[]> {
+        const [volumes, deletions, server] = await Promise.all([
+            dataAccess.client.appVolume.findMany({
+                where: { serverId, state: { in: ["CREATING", "RESIZING"] } },
+                select: { handle: true, state: true, size: true, imageSize: true },
+                orderBy: { handle: "asc" },
+            }),
+            // An image a move left is kept on its Server for a day first (volume-move.service.ts).
+            dataAccess.client.volumeDeletion.findMany({
+                where: { serverId, OR: [{ notBefore: null }, { notBefore: { lte: new Date() } }] },
+                select: { handle: true },
+                orderBy: { handle: "asc" },
+            }),
+            dataAccess.client.computeNode.findUnique({ where: { id: serverId }, select: { storageReport: true } }),
+        ]);
+        const made: VolumeWork[] = volumes.map(({ handle, state, size, imageSize }) =>
+            state === "CREATING"
+                ? {
+                      kind: "volume.create",
+                      source: `create:${handle}`,
+                      payload: { volume: handle, sizeBytes: (imageSize ?? size) * MIB },
+                  }
+                : {
+                      kind: "volume.resize",
+                      source: `resize:${handle}:${size}`,
+                      payload: { volume: handle, sizeBytes: size * MIB },
+                  },
+        );
+        const deleted: VolumeWork[] = deletions.map(({ handle }) => ({
+            kind: "volume.delete",
+            source: `delete:${handle}`,
+            payload: { volume: handle },
+        }));
+        const quarantined: VolumeWork[] = (
+            await this.unknownOn(serverId, server?.storageReport as StorageReport | null)
+        ).map((handle) => ({ kind: "volume.quarantine", source: `quarantine:${handle}`, payload: { volume: handle } }));
+        return [...made, ...deleted, ...quarantined];
+    }
+
+    async recordResult(
+        serverId: string,
+        work: { kind: string; payload: unknown },
+        outcome: { state: string; error: string | null; data?: unknown },
+    ) {
+        const { volume: handle, sizeBytes } = work.payload as { volume: string; sizeBytes?: number };
+        const succeeded = outcome.state === "SUCCEEDED";
+        const error = outcome.error || "The Server could not do this.";
+        if (work.kind === "volume.create") {
+            await dataAccess.client.appVolume.updateMany({
+                where: { handle, serverId, state: "CREATING" },
+                data: succeeded ? { state: "READY", stateError: null } : { state: "FAILED", stateError: error },
+            });
+            // Its Replicas join the Server's workloads document once the image is there.
+            if (succeeded) signalNodeWork(serverId);
+        } else if (work.kind === "volume.resize") {
+            await dataAccess.client.appVolume.updateMany({
+                where: { handle, serverId, state: "RESIZING" },
+                data: succeeded
+                    ? { state: "READY", stateError: null, imageSize: Math.round((sizeBytes ?? 0) / MIB) }
+                    : { state: "READY", stateError: error },
+            });
+        } else if (work.kind === "volume.delete" && succeeded) {
+            await dataAccess.client.volumeDeletion.deleteMany({ where: { handle, serverId } });
+        }
+        if (!succeeded) console.warn(`[Volumes] ${work.kind} of ${handle} on Server ${serverId} failed: ${error}`);
+    }
+
+    /** Never deleted: quarantined in orphan/, where it raises "Volume at risk". */
+    async reconcile(serverId: string, report: StorageReport) {
+        if ((await this.unknownOn(serverId, report)).length > 0) signalNodeWork(serverId);
+    }
+
+    /** They take room, and a storage report lists them while no Volume names them. */
+    private async replacementsOn(client: Client, serverIds: string[]) {
+        const [restores, moves, upgrades, testRestores] = await Promise.all([
+            client.restoreRun.findMany({
+                where: {
+                    replacementHandle: { not: null },
+                    status: "RUNNING",
+                    volumePhase: { not: "SWAPPED" },
+                    OR: [
+                        { targetServerId: { in: serverIds } },
+                        { targetServerId: null, targetVolume: { serverId: { in: serverIds } } },
+                    ],
+                },
+                select: {
+                    replacementHandle: true,
+                    targetServerId: true,
+                    targetVolume: { select: { serverId: true, size: true, imageSize: true } },
+                },
+            }),
+            client.volumeMoveCopy.findMany({
+                where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
+                select: { targetHandle: true, sizeBytes: true, move: { select: { targetServerId: true } } },
+            }),
+            client.postgresUpgrade.findMany({
+                where: { status: "RUNNING", volume: { serverId: { in: serverIds } } },
+                select: {
+                    replacementHandle: true,
+                    volume: { select: { serverId: true, size: true, imageSize: true } },
+                },
+            }),
+            client.backupVerification.findMany({
+                where: { volumeHandle: { not: null }, serverId: { in: serverIds } },
+                select: {
+                    volumeHandle: true,
+                    serverId: true,
+                    artifact: {
+                        select: {
+                            run: {
+                                select: { policy: { select: { volume: { select: { size: true, imageSize: true } } } } },
+                            },
+                        },
+                    },
+                },
+            }),
+        ]);
+        return [
+            ...restores.map(({ replacementHandle, targetServerId, targetVolume }) => ({
+                serverId: targetServerId ?? targetVolume?.serverId,
+                handle: replacementHandle as string,
+                bytes: heldBytes({ size: targetVolume?.size ?? 0, imageSize: targetVolume?.imageSize ?? null }),
+            })),
+            ...moves.map(({ targetHandle, sizeBytes, move }) => ({
+                serverId: move.targetServerId,
+                handle: targetHandle,
+                bytes: Number(sizeBytes),
+            })),
+            ...upgrades.map(({ replacementHandle, volume }) => ({
+                serverId: volume.serverId,
+                handle: replacementHandle,
+                bytes: heldBytes(volume),
+            })),
+            ...testRestores.map(({ volumeHandle, serverId, artifact }) => ({
+                serverId: serverId ?? undefined,
+                handle: volumeHandle as string,
+                bytes: heldBytes(artifact.run.policy.volume ?? { size: 0, imageSize: null }),
+            })),
+        ];
+    }
+
+    /** A copy kept apart after a restore elsewhere goes to returned/, not orphan/. */
+    private async unknownOn(serverId: string, report: StorageReport | null) {
+        if (!report || report.volumes.length === 0) return [];
+        const ids = report.volumes.map(({ id }) => id);
+        const [volumes, deletions, replacements, returned] = await Promise.all([
+            dataAccess.client.appVolume.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
+            dataAccess.client.volumeDeletion.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
+            this.replacementsOn(dataAccess.client, [serverId]),
+            dataAccess.client.returnedVolume.findMany({ where: { handle: { in: ids } }, select: { handle: true } }),
+        ]);
+        const known = [...volumes, ...deletions, ...replacements, ...returned].map(({ handle }) => handle);
+        return unknownImages(report, new Set(known));
+    }
+
+    async usageOfApp(appId: string) {
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { appId },
+            select: { id: true, sharedVolume: { select: imageSelect }, ...imageSelect },
+        });
+        return volumes.flatMap(({ id, sharedVolume, ...own }) => {
+            const usage = imageUsage(sharedVolume ?? own);
+            return usage
+                ? [{ volumeId: sharedVolume ? (own.sharedVolumeId ?? id) : id, usedBytes: usage.usedBytes }]
+                : [];
+        });
+    }
+
+    async usageOfOrganization(organizationId: string): Promise<AppVolumeMonitoringUsageModel[]> {
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { app: { project: { organizationId } } },
+            select: {
+                id: true,
+                containerMountPath: true,
+                appId: true,
+                sharedVolume: { select: imageSelect },
+                ...imageSelect,
+                app: {
+                    select: {
+                        name: true,
+                        projectId: true,
+                        environmentId: true,
+                        project: { select: { name: true } },
+                        environment: { select: { name: true, computeId: true, compute: { select: { name: true } } } },
+                    },
+                },
+            },
+        });
+        const rows = volumes.flatMap(({ id, sharedVolume, app, containerMountPath, appId, ...own }) => {
+            const usage = imageUsage(sharedVolume ?? own);
+            if (!usage) return [];
+            return [
+                {
+                    computeId: app.environment.computeId,
+                    computeName: app.environment.compute.name,
+                    projectId: app.projectId,
+                    projectName: app.project.name,
+                    environmentId: app.environmentId,
+                    environmentName: app.environment.name,
+                    appName: app.name,
+                    appId,
+                    volumeId: id,
+                    mountPath: containerMountPath,
+                    ...usage,
+                    isBaseVolume: !sharedVolume,
+                },
+            ];
+        });
+        return rows.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.appName.localeCompare(b.appName));
+    }
+
+    private async baseVolumesOf(client: Client, appId: string) {
+        const select = { id: true, size: true, state: true, serverId: true } as const;
+        const own = await client.appVolume.findMany({
+            where: { appId },
+            select: { ...select, sharedVolume: { select } },
+        });
+        const byId = new Map(
+            own
+                .map(({ sharedVolume, ...volume }) => (sharedVolume ? sharedVolume : volume))
+                .map((volume) => [volume.id, volume]),
+        );
+        return [...byId.values()];
+    }
+}
+
+const volumeService = new VolumeService();
+export default volumeService;

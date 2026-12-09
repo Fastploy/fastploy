@@ -1,0 +1,86 @@
+# Managed by Fastploy's Agent, which renders it from /etc/fastploy/firewall.json and loads it whole with nft -f.
+# Change the rules on the Compute's Security tab.
+table inet fastploy {}
+flush table inet fastploy
+destroy chain inet fastploy inbound
+destroy chain inet fastploy blocks
+table inet fastploy {
+	set container_subnets { type ipv4_addr; flags interval; }
+}
+flush set inet fastploy container_subnets
+add element inet fastploy container_subnets { 10.42.0.0/16 }
+table inet fastploy {
+	set hub_forward { type ipv4_addr . ipv4_addr; flags interval; }
+}
+flush set inet fastploy hub_forward
+table inet fastploy {
+	counter drops_addresses {}
+	set exempt4 { type ipv4_addr; flags interval; }
+	set exempt6 { type ipv6_addr; flags interval; }
+	set blocked4 { type ipv4_addr; flags interval; }
+	set blocked6 { type ipv6_addr; flags interval; }
+	map countries4 { type ipv4_addr : counter; flags interval; }
+	map countries6 { type ipv6_addr : counter; flags interval; }
+}
+flush set inet fastploy exempt4
+flush set inet fastploy exempt6
+flush set inet fastploy blocked4
+flush set inet fastploy blocked6
+flush map inet fastploy countries4
+flush map inet fastploy countries6
+add element inet fastploy exempt4 { 173.245.48.0-173.245.63.255 }
+table inet fastploy {
+	set probes4 { type ipv4_addr; size 65536; flags dynamic,timeout; timeout 1m; }
+	set probes6 { type ipv6_addr; size 65536; flags dynamic,timeout; timeout 1m; }
+	chain protect_host {
+		type filter hook prerouting priority -310; policy accept;
+		udp dport 51820 @th,64,64 0x465050524f424531 update @probes4 { ip saddr limit rate 10/minute } log group 5182 drop
+		udp dport 51820 @th,64,64 0x465050524f424531 update @probes6 { ip6 saddr limit rate 10/minute } log group 5182 drop
+		udp dport 51820 @th,64,64 0x465050524f424531 drop
+	}
+	chain protect_containers {
+		type filter hook prerouting priority -300; policy accept;
+		iifname "fpc*" meta nfproto ipv6 counter drop
+		iifname "fpc*" fib saddr . iif oif missing counter drop
+	}
+	chain protect_ports {
+		type filter hook prerouting priority -160; policy accept;
+		iifname { "lo", "wg0" } accept
+		iifname "fpc*" ip saddr @container_subnets accept
+		ct direction reply accept
+	}
+	chain forward {
+		type filter hook forward priority -10; policy accept;
+		tcp flags syn / syn,rst tcp option maxseg size set rt mtu
+		iifname "wg0" oifname "wg0" ip saddr . ip daddr @hub_forward accept
+		iifname "wg0" oifname "wg0" counter drop
+		iifname { "docker0", "br-*" } oifname "fpc*" counter drop
+		oifname "fpc*" iifname != "wg0" iifname != "fpc*" ct state new ct status & dnat == 0 counter drop
+	}
+	chain container_nat {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 10.42.0.0/16 ip daddr != 10.42.0.0/16 oifname != "wg0" masquerade
+	}
+	chain inbound {
+		type filter hook prerouting priority -150; policy accept;
+		fib daddr type != local accept
+		iifname { "lo", "wg0", "tailscale0" } accept
+		iifname "fpc*" ip saddr @container_subnets accept
+		ct state established,related accept
+		meta l4proto { icmp, ipv6-icmp } accept
+		udp dport { 68, 546 } accept
+		tcp dport 80 accept
+		ip saddr 173.245.48.0/20 tcp dport 443 accept
+		udp dport 51820 accept
+		tcp dport 30500 accept
+		ip saddr 203.0.113.0/24 tcp dport 30600 accept
+		ip saddr 198.51.100.7/32 tcp dport 30600 accept
+		udp dport 30601-30610 accept
+		udp dport 30605-30620 accept
+		tcp dport 5432 accept
+		ip saddr 192.0.2.0/24 tcp dport 22 accept
+		ip6 saddr 2001:db8:5::/48 tcp dport 22 accept
+		ip6 saddr 2001:db8::7/128 tcp dport 30600 accept
+		counter drop
+	}
+}

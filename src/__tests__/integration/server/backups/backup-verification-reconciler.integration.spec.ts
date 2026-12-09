@@ -1,0 +1,188 @@
+import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
+import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import backupVerificationReconcilerService from "@/server/backups/backup-verification-reconciler.service";
+
+describe("a Test restore compared with the one before it", () => {
+    const ctx = createPrismaTestContext("backup-verification-reconciler");
+
+    async function schedule() {
+        const db = ctx.getDataAccess().client;
+        const { organization, compute } = await createGenerationTwoCompute("verify");
+        const { project, environment } = await createTestProjectAndEnvironment("verify", organization.id, compute.id);
+        const app = await db.app.create({
+            data: { name: "Postgres", appType: "POSTGRES", projectId: project.id, environmentId: environment.id },
+        });
+        const storage = await db.objectStorageConnection.create({
+            data: {
+                name: "Backups",
+                organizationId: organization.id,
+                bucketName: "test",
+                endpoint: "https://storage.example.test",
+                region: "test",
+                encryptedAccessKeyId: "test",
+                encryptedSecretKey: "test",
+            },
+        });
+        const policy = (name: string) =>
+            db.backupPolicy.create({
+                data: {
+                    organizationId: organization.id,
+                    computeId: compute.id,
+                    environmentId: environment.id,
+                    appId: app.id,
+                    storageConnectionId: storage.id,
+                    name,
+                    kind: "DATABASE_LOGICAL",
+                    schedule: "0 0 * * *",
+                    encryptedRecoveryKey: "test",
+                },
+            });
+        const nightly = await policy("Nightly");
+        const other = await policy("Other");
+        /** A Backup of `policyId` finished at `hour`, with a passed Test restore of `tables` tables when given. */
+        const backup = async (policyId: string, hour: number, tables?: number) => {
+            const run = await db.backupRun.create({
+                data: { organizationId: organization.id, computeId: compute.id, policyId, status: "COMPLETED" },
+            });
+            const artifact = await db.backupArtifact.create({
+                data: { runId: run.id, kind: "DATABASE_LOGICAL", completedAt: new Date(Date.UTC(2026, 9, 1, hour)) },
+            });
+            const verification = await db.backupVerification.create({
+                data:
+                    tables === undefined
+                        ? { artifactId: artifact.id, status: "RUNNING", activeKey: artifact.id }
+                        : {
+                              artifactId: artifact.id,
+                              status: "COMPLETED",
+                              restoreVerified: true,
+                              tableCount: tables,
+                              restoredSizeBytes: BigInt(1_000),
+                          },
+            });
+            return { artifact, verification };
+        };
+        return { db, organization, compute, app, nightly, other, backup };
+    }
+
+    /** Finishes the task of a Test restore whose runner reported `tables` tables. */
+    async function finish(
+        setup: Awaited<ReturnType<typeof schedule>>,
+        current: { artifact: { id: string }; verification: { id: string } },
+        tables: number,
+    ) {
+        const log = JSON.stringify({
+            version: 1,
+            action: "VERIFY",
+            status: "COMPLETED",
+            runId: current.verification.id,
+            artifactId: current.artifact.id,
+            durationMs: 1_000,
+            restoreVerified: true,
+            restoredSizeBytes: 1_000,
+            tableCount: tables,
+            completedAt: "2026-10-02T00:00:00.000Z",
+        });
+        const server = await setup.db.computeNode.create({
+            data: {
+                computeId: setup.compute.id,
+                name: `server-${current.verification.id}`,
+                status: "ACTIVE",
+                generation: 2,
+                identityPublicKey: `ed25519:${crypto.randomUUID()}`,
+                sealingPublicKey: `age1${crypto.randomUUID()}`,
+            },
+        });
+        const task = await setup.db.task.create({
+            data: {
+                id: `t${current.verification.id.replaceAll("-", "").slice(0, 12)}`,
+                environmentId: "environment",
+                source: `verify-${current.verification.id}`,
+                serverId: server.id,
+                payload: {},
+                timeoutSeconds: 3_600,
+                state: "SUCCEEDED",
+                output: `${log}\n`,
+                finishedAt: new Date(),
+            },
+        });
+        await setup.db.backupVerification.update({
+            where: { id: current.verification.id },
+            data: { taskId: task.id },
+        });
+        await backupVerificationReconcilerService.reconcile(current.verification.id);
+        const [verification, artifact] = await Promise.all([
+            setup.db.backupVerification.findUniqueOrThrow({ where: { id: current.verification.id } }),
+            setup.db.backupArtifact.findUniqueOrThrow({ where: { id: current.artifact.id } }),
+        ]);
+        return { verification, artifact };
+    }
+
+    it("fails a Backup with fewer tables than the schedule's newest older one, and leaves it unverified", async () => {
+        const setup = await schedule();
+        await setup.backup(setup.nightly.id, 1, 30);
+        await setup.backup(setup.nightly.id, 2, 12);
+        // Newer Backups, and another schedule's, are not the one before.
+        await setup.backup(setup.nightly.id, 9, 5);
+        await setup.backup(setup.other.id, 3, 40);
+        const current = await setup.backup(setup.nightly.id, 4);
+
+        const { verification, artifact } = await finish(setup, current, 10);
+
+        expect(verification).toMatchObject({
+            status: "FAILED",
+            errorCode: "SHRANK_SINCE_PREVIOUS",
+            errorMessage: "This Backup has 10 tables; the one before it had 12.",
+            tableCount: 10,
+            activeKey: null,
+        });
+        expect(artifact.lastVerifiedAt).toBeNull();
+    });
+
+    it("passes a Backup that kept its tables", async () => {
+        const setup = await schedule();
+        await setup.backup(setup.nightly.id, 1, 30);
+        await setup.backup(setup.nightly.id, 2, 12);
+        const current = await setup.backup(setup.nightly.id, 4);
+
+        const { verification, artifact } = await finish(setup, current, 12);
+
+        expect(verification).toMatchObject({ status: "COMPLETED", restoreVerified: true, errorCode: null });
+        expect(artifact.lastVerifiedAt).toEqual(new Date("2026-10-02T00:00:00.000Z"));
+    });
+
+    it("fails an intended drop once, then compares with the smaller Backup and passes", async () => {
+        const setup = await schedule();
+        await setup.backup(setup.nightly.id, 1, 30);
+        const dropped = await setup.backup(setup.nightly.id, 2);
+        expect((await finish(setup, dropped, 20)).verification.status).toBe("FAILED");
+
+        const next = await setup.backup(setup.nightly.id, 3);
+        const { verification, artifact } = await finish(setup, next, 20);
+
+        expect(verification).toMatchObject({ status: "COMPLETED", restoreVerified: true, errorCode: null });
+        expect(artifact.lastVerifiedAt).not.toBeNull();
+    });
+    it("compares a Backup taken after a restore into the database only with Backups since that restore", async () => {
+        const setup = await schedule();
+        await setup.backup(setup.nightly.id, 1, 30);
+        // The Backup a restore takes first ("Saved before restore") is of the same schedule.
+        await setup.backup(setup.nightly.id, 2, 30);
+        await setup.db.restoreRun.create({
+            data: {
+                organizationId: setup.organization.id,
+                computeId: setup.compute.id,
+                targetAppId: setup.app.id,
+                status: "COMPLETED",
+                finishedAt: new Date(Date.UTC(2026, 9, 1, 2, 30)),
+            },
+        });
+        const restored = await setup.backup(setup.nightly.id, 3);
+
+        const first = await finish(setup, restored, 12);
+        expect(first.verification).toMatchObject({ status: "COMPLETED", restoreVerified: true, errorCode: null });
+
+        // The next one compares with the Backup after the restore again.
+        const next = await setup.backup(setup.nightly.id, 4);
+        expect((await finish(setup, next, 10)).verification.errorCode).toBe("SHRANK_SINCE_PREVIOUS");
+    });
+});

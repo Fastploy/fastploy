@@ -1,0 +1,271 @@
+import type { Prisma } from "@prisma/client";
+import dataAccess from "../adapters/db.client";
+import { AgeSealUtils } from "../compute/age-seal.utils";
+import { signalNodeWork } from "../compute/node-work-signal.utils";
+import certificateService, { type IssuedCertificate } from "../domains/certificate.service";
+import { covers } from "../domains/certificate-name.utils";
+import { CryptoUtils } from "../utils/crypto.utils";
+import { environmentPriority } from "./placement.utils";
+import { type RuntimeSpec, runtimeSpecHash } from "./runtime-spec.utils";
+import volumeService from "./volume.service";
+import {
+    cronWorkload,
+    type PlanCronJob,
+    type PlanReplica,
+    type WorkloadPlan,
+    withGeneration,
+    workloadPlan,
+} from "./workload-plan.utils";
+
+const replicaSelect = (serverId: string) =>
+    ({
+        id: true,
+        appId: true,
+        environmentId: true,
+        role: true,
+        desiredState: true,
+        app: { select: { publicDomain: true, environment: { select: { type: true } } } },
+        deployment: {
+            select: {
+                runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
+                sealedArtifacts: { where: { serverId }, select: { hash: true } },
+            },
+        },
+        backupPolicyId: true,
+        runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
+        sealedArtifact: { select: { hash: true } },
+    }) satisfies Prisma.ReplicaSelect;
+
+type ReplicaRow = Prisma.ReplicaGetPayload<{ select: ReturnType<typeof replicaSelect> }>;
+
+/**
+ * A spec is kept once per distinct spec; a Server's document is made whenever its work is made, so a new revision
+ * reaches the Server only when it changed.
+ */
+class WorkloadDesiredService {
+    async keepSpec(spec: RuntimeSpec): Promise<string> {
+        const specHash = runtimeSpecHash(spec);
+        await dataAccess.client.runtimeSpec.upsert({
+            where: { specHash },
+            create: { specHash, encryptedSpec: CryptoUtils.encrypt(JSON.stringify(spec)) },
+            update: {},
+        });
+        return specHash;
+    }
+
+    async saveSpec(deploymentId: string, spec: RuntimeSpec): Promise<string> {
+        const specHash = await this.keepSpec(spec);
+        await dataAccess.client.appDeployment.update({
+            where: { id: deploymentId },
+            data: { runtimeSpecHash: specHash },
+        });
+        return specHash;
+    }
+
+    async specOf(deploymentId: string): Promise<RuntimeSpec | undefined> {
+        const deployment = await dataAccess.client.appDeployment.findUnique({
+            where: { id: deploymentId },
+            select: { runtimeSpec: { select: { encryptedSpec: true } } },
+        });
+        const encrypted = deployment?.runtimeSpec?.encryptedSpec;
+        return encrypted ? (JSON.parse(CryptoUtils.decrypt(encrypted)) as RuntimeSpec) : undefined;
+    }
+
+    /**
+     * A Replica lacking a spec or a sealed bundle cannot run as its Deployment says, so it is left out (and stopped, if
+     * it ran); so is one whose Volumes' images are not on this Server yet.
+     */
+    async desiredFor(serverId: string): Promise<WorkloadPlan> {
+        const [rows, ownership, mountable] = await Promise.all([
+            dataAccess.client.replica.findMany({ where: { serverId }, select: replicaSelect(serverId) }),
+            // A workload a move takes away is in no document until this Server acknowledged one without it.
+            dataAccess.client.workloadOwnership.findMany({
+                where: { serverId, movingTo: null },
+                select: { workload: true, epoch: true, since: true },
+            }),
+            volumeService.mountableOn(serverId),
+        ]);
+        const specs = new Map<string, RuntimeSpec>();
+        const planned = rows.flatMap((row) => {
+            const replica = planReplica(row, specs);
+            if (!replica) console.warn(`[Runtime] Replica ${row.id} has no runtime spec or sealed bundle to run.`);
+            return replica?.spec.volumes.every(({ volume }) => mountable.has(volume)) ? [replica] : [];
+        });
+        const replicas = await this.withCertificates(serverId, planned, rows);
+        const owned = ownership.map(({ workload, epoch }) => ({ workload, epoch }));
+        const content = workloadPlan(replicas, owned, await this.cronJobsFor(serverId, ownership, specs));
+        return withGeneration(content, await this.generationOf(serverId, content.revision));
+    }
+
+    /** Every new document has a higher generation than the one before it. */
+    private async generationOf(serverId: string, content: string): Promise<number> {
+        const [raised] = await dataAccess.client.$queryRaw<{ generation: number }[]>`
+            UPDATE "ComputeNode" SET "workloadsGeneration" = "workloadsGeneration" + 1, "workloadsContent" = ${content}
+            WHERE "id" = ${serverId} AND "workloadsContent" IS DISTINCT FROM ${content}
+            RETURNING "workloadsGeneration" AS "generation"`;
+        if (raised) return raised.generation;
+        const server = await dataAccess.client.computeNode.findUnique({
+            where: { id: serverId },
+            select: { workloadsGeneration: true },
+        });
+        return server?.workloadsGeneration ?? 1;
+    }
+
+    /**
+     * A renewed certificate reaches the running server this way. One without an issued certificate, or on a Server
+     * without a sealing key, is left out.
+     */
+    private async withCertificates(
+        serverId: string,
+        replicas: PlanReplica[],
+        rows: ReplicaRow[],
+    ): Promise<PlanReplica[]> {
+        if (!replicas.some(({ spec }) => spec.certificate)) return replicas;
+        const server = await dataAccess.client.computeNode.findUniqueOrThrow({
+            where: { id: serverId },
+            select: { computeId: true, sealingPublicKey: true },
+        });
+        const issued = await certificateService.issuedFor(server.computeId);
+        const hostnames = new Map(rows.map(({ id, app }) => [id, app.publicDomain]));
+        return replicas.flatMap((replica) => {
+            if (!replica.spec.certificate) return [replica];
+            const certificate = servedCertificate(issued, hostnames.get(replica.id) ?? null);
+            if (!certificate?.chain || !certificate.fingerprint || !server.sealingPublicKey) {
+                console.warn(`[Runtime] Replica ${replica.id} has no certificate to serve on this Server yet.`);
+                return [];
+            }
+            const key = Buffer.from(certificateService.keyOf(certificate));
+            const sealedKey = AgeSealUtils.seal(server.sealingPublicKey, key).toString("base64");
+            return [
+                {
+                    ...replica,
+                    certificate: { chain: certificate.chain, fingerprint: certificate.fingerprint, sealedKey },
+                },
+            ];
+        });
+    }
+
+    /** The others stay the Server's, paused. */
+    private async cronJobsFor(
+        serverId: string,
+        ownership: { workload: string; since: Date }[],
+        specs: Map<string, RuntimeSpec>,
+    ): Promise<PlanCronJob[]> {
+        const since = new Map(ownership.map(({ workload, since }) => [workload, since]));
+        const ids = ownership.flatMap(({ workload }) => (workload.startsWith("cron:") ? [workload.slice(5)] : []));
+        if (ids.length === 0) return [];
+        const jobs = await dataAccess.client.appCronJob.findMany({
+            where: { id: { in: ids }, enabled: true, app: { desiredState: { not: "STOPPED" }, deletionStatus: null } },
+            select: {
+                id: true,
+                appId: true,
+                schedule: true,
+                command: true,
+                timeoutMinutes: true,
+                app: { select: { environmentId: true, environment: { select: { type: true } } } },
+            },
+        });
+        const deployments = await currentDeployments([...new Set(jobs.map(({ appId }) => appId))], serverId);
+        return jobs.flatMap((job) => {
+            const deployment = deployments.get(job.appId);
+            const stored = deployment?.runtimeSpec;
+            const sealed = deployment?.sealedArtifacts[0]?.hash;
+            if (!stored || !sealed) return [];
+            return [
+                {
+                    id: job.id,
+                    appId: job.appId,
+                    environmentId: job.app.environmentId,
+                    priority: environmentPriority(job.app.environment.type),
+                    schedule: job.schedule,
+                    command: job.command,
+                    spec: decryptSpec(stored, specs),
+                    sealed,
+                    timeoutSeconds: job.timeoutMinutes * 60,
+                    since: since.get(cronWorkload(job.id)) ?? new Date(0),
+                },
+            ];
+        });
+    }
+
+    /** The next change makes a new revision either way. */
+    async recordApplied(serverId: string, revision: string): Promise<void> {
+        await dataAccess.client.computeNode.update({
+            where: { id: serverId },
+            data: { workloadsAppliedRevision: revision },
+        });
+    }
+
+    async publish(serverIds: string[]): Promise<void> {
+        const servers = await dataAccess.client.computeNode.findMany({
+            where: { id: { in: serverIds } },
+            select: { id: true, workloadsAppliedRevision: true },
+        });
+        for (const { id, workloadsAppliedRevision } of servers) {
+            const { revision } = await this.desiredFor(id);
+            if (revision !== workloadsAppliedRevision) signalNodeWork(id);
+        }
+    }
+}
+
+async function currentDeployments(appIds: string[], serverId: string) {
+    if (appIds.length === 0) return new Map();
+    const rollouts = await dataAccess.client.rollout.findMany({
+        where: { appId: { in: appIds }, acceptedAt: { not: null } },
+        orderBy: { acceptedAt: "desc" },
+        distinct: ["appId"],
+        select: {
+            appId: true,
+            deployment: {
+                select: {
+                    runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
+                    sealedArtifacts: { where: { serverId }, select: { hash: true } },
+                },
+            },
+        },
+    });
+    return new Map(rollouts.map(({ appId, deployment }) => [appId, deployment]));
+}
+
+/**
+ * The Compute's wildcard while it has none: its public access was just turned off, and its next Deployment serves no
+ * certificate.
+ */
+function servedCertificate(issued: IssuedCertificate[], hostname: string | null) {
+    return hostname
+        ? issued.find(({ names }) => covers(names, hostname))
+        : issued.find(({ computeWide }) => computeWide);
+}
+
+function decryptSpec(stored: { specHash: string; encryptedSpec: string }, specs: Map<string, RuntimeSpec>) {
+    let spec = specs.get(stored.specHash);
+    if (!spec) {
+        spec = JSON.parse(CryptoUtils.decrypt(stored.encryptedSpec)) as RuntimeSpec;
+        specs.set(stored.specHash, spec);
+    }
+    return spec;
+}
+
+function planReplica(row: ReplicaRow, specs: Map<string, RuntimeSpec>): PlanReplica | undefined {
+    // A pooler and a WAL stream have no Deployment: each one's spec and configuration are its own.
+    const role = row.role === "POOLER" || row.role === "BACKUP" ? row.role : "APP";
+    const own = role !== "APP";
+    const stored = own ? row.runtimeSpec : row.deployment?.runtimeSpec;
+    const sealed = own ? row.sealedArtifact?.hash : row.deployment?.sealedArtifacts[0]?.hash;
+    if (!stored || !sealed || (role === "BACKUP" && !row.backupPolicyId)) return undefined;
+    const spec = decryptSpec(stored, specs);
+    return {
+        id: row.id,
+        appId: row.appId,
+        environmentId: row.environmentId,
+        role,
+        ...(role === "BACKUP" && row.backupPolicyId ? { walStream: row.backupPolicyId } : {}),
+        desiredState: row.desiredState as PlanReplica["desiredState"],
+        priority: environmentPriority(row.app.environment.type),
+        spec,
+        sealed,
+    };
+}
+
+const workloadDesiredService = new WorkloadDesiredService();
+export default workloadDesiredService;

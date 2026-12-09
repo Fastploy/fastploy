@@ -1,0 +1,46 @@
+{
+    "revision": "sha256:943f7f9676372172658f769d074e78f4c8c418079d2eae5ae54011d5d52ee3bf",
+    "payload": {
+        "self": {
+            "address": "10.192.37.1/24",
+            "listenPort": 51820,
+            "containerSubnet": null,
+            "forward": [
+                {
+                    "from": "10.192.37.6/32",
+                    "to": "10.192.37.7/32"
+                },
+                {
+                    "from": "10.192.37.7/32",
+                    "to": "10.192.37.6/32"
+                }
+            ]
+        },
+        "peers": [
+            {
+                "server": "nat",
+                "publicKey": "2RmhAM5rRVJNQV1S0IjVgXWHxt2MNpGwO4BjxE0ENSM=",
+                "path": "DIRECT",
+                "endpoint": null,
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.7/32"],
+                "keepalive": 25
+            },
+            {
+                "server": "pub",
+                "publicKey": "ABfep3cPfs/3qzwgUGVGEp6Wveui9US7jlQU63l4YSI=",
+                "path": "DIRECT",
+                "endpoint": "198.51.100.6:51820",
+                "previousEndpoint": null,
+                "revertAfter": null,
+                "via": null,
+                "probe": false,
+                "allowedIps": ["10.192.37.6/32"],
+                "keepalive": 25
+            }
+        ]
+    }
+}

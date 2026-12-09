@@ -1,0 +1,9 @@
+{
+    "protocol": 1,
+    "sessionId": "9e8d7c6b-5a49-4382-a716-0f1e2d3c4b5a",
+    "desired": {
+        "securityRevision": "4f2c9b1d8e7a6f5c4b3a291807f6e5d4c3b2a1908f7e6d5c4b3a291807f6e5d4",
+        "meshRevision": null,
+        "bundleVersion": "2026.12.1"
+    }
+}

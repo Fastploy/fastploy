@@ -1,0 +1,6 @@
+{
+    "code": 137,
+    "signal": "SIGKILL",
+    "oomKilled": true,
+    "error": null
+}

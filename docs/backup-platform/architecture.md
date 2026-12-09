@@ -1,0 +1,156 @@
+# Backup Architecture
+
+## Modules
+
+### Backup control
+
+TypeScript Module responsible for Organization authorization, policy persistence,
+starting the runner's tasks, reading their results, retention, and UI data. Its
+Interface accepts metadata only.
+
+### Backup runner
+
+Go Module executed inside a Compute as an Agent task (`task.run`): a Backup's on
+the database's Server when it can, a restore's on the target's, a restore test's on any Apps
+Server with a throwaway copy of the database as the task's sidecar, reached on 127.0.0.1. Its
+narrow Interface accepts one immutable run specification, a file of the task's sealed bundle at
+`/run/fastploy/spec.json` in tmpfs, and prints one completion record as the last line of its
+output, which the task's result carries. Implementations provide database
+engines, streaming authenticated encryption, S3-compatible storage, cancellation,
+progress, and restore verification.
+
+### Volume backup
+
+A Volume Backup is a backup runner task on the Volume's Server. The Agent takes a snapshot of
+the Volume's image (one reflink while its filesystem is frozen, so it is consistent as of one
+instant, `volume-snapshot.service.ts`), the runner reads the Volume's files from it read-only
+and uploads them with a credential that writes only its run's folder, and the snapshot is
+deleted when the run ends. A Volume keeps at most 10 snapshots; restore points are the ones
+someone took.
+
+### Continuous PostgreSQL
+
+PostgreSQL 17 to 19 Apps get native physical protection, on by default in Production, on Agent
+tasks. Scheduled backups create a Full Backup followed
+by bounded incremental chains (`summarize_wal`): a new Full starts after 6 incrementals, after
+7 days, or with a new WAL generation. A WAL stream, a Replica of role `BACKUP` on the
+database's Server, receives WAL through a persistent replication slot, keeps it in a spool on
+that Server, and uploads finished segments and, every 5 seconds, the one in progress, with a
+credential that writes only the policy's WAL prefix and that the Agent renews without a
+restart; with no valid credential, the WAL waits in the spool. Every swap of the database's
+Volume (a restore, a PostgreSQL upgrade, either's Undo) starts a new WAL generation, a folder of its own whose first base
+backup the worker starts at once. An incremental Backup reads its parent's manifest with a
+read-only credential of its own. Every segment and timeline history file has authenticated,
+Organization-scoped metadata.
+
+Restores resolve the exact Full-plus-incremental ancestry, verify each native manifest,
+combine the chain with `pg_combinebackup`, then optionally replay a contiguous WAL set.
+Recovery modes are selected recovery point, latest protected data, or explicit UTC time.
+The source Database is not required to be reachable during physical restore.
+
+## Artifact commit protocol
+
+1. Runner writes fixed-memory encrypted stream chunks.
+2. Large artifacts roll across provider-safe multipart objects.
+3. Every committed object records byte length and SHA-256.
+4. Runner writes the part manifest last. Its presence is the atomic completion marker.
+5. Runner writes a versioned recovery sidecar containing non-secret metadata.
+6. Fastploy marks the run completed only after the runner's result, read from the end of its
+   task's output, names the run's artifact and object key, the metadata sidecar, the stored
+   size, and the SHA-256, and the control plane, with its own key, finds the part manifest
+   with that size and SHA-256, every part, and the metadata in the storage. A run that
+   stopped halfway left no part manifest, so a partial dump never counts as a Backup.
+7. A run's credential writes only its run's prefix and cannot delete, on Fastploy Backups
+   and on an own bucket alike (R2 signed credentials, STS session policies). The worker
+   deletes what a failed or canceled run wrote, then retries the run as a new task while the
+   schedule allows more attempts. A bucket that can mint no limited credential (`KEY`
+   scoping: S3 other than R2 or Amazon S3, without a role) hands the runner its key, which
+   reaches and deletes the whole bucket, so only a Production Environment's Apps, never a
+   preview's, use it, as the Storage Connection's page says: a schedule of another
+   Environment's database or Volume is refused when it is saved, a restore into one when it
+   is asked for, and a run of one saved before fails to start (`SCHEDULE_FAILED`) with
+   nothing sent to a Server (`assertMayHoldStorageKey` in `backup-policy.utils.ts`, checked
+   again by `backupStorageService.runCredentials` for the App each run's task runs for).
+
+## Scheduling
+
+Policy reconciliation registers UTC schedules in the Fastploy process. Every scheduled
+run uses the exact cron fire time as a database-unique slot. On restart, Fastploy starts
+the latest missed slot once. Manual and scheduled execution start tasks from the same
+immutable template. A control-plane outage does not stop a task already running on its
+Server; a missed schedule starts after Fastploy returns, and the worker reads every task
+that ended meanwhile on its minute tick.
+
+Runners print sanitized structured status and write completion sidecars. Fastploy does not
+rebuild missing metadata from those sidecars; the control-plane backup restores it.
+
+## Restore
+
+Database restore streams directly from storage into the engine-native restore process.
+PostgreSQL restore runs single-worker `pg_restore` from the stream and needs no
+materialized archive; parallel restore is not implemented. A logical Backup restores into
+any database of the same engine and the same or a newer version, on any Compute of the
+Organization.
+
+Volume restore writes the Backup's files into a new image on the Volume's Server, saves the
+current Volume as a snapshot, and swaps the new image in one step while the App is stopped;
+Undo restore swaps the saved snapshot back. The image the restore replaced is deleted from the
+Server, never quarantined.
+
+Database verification (the restore test) restores the full artifact into a disposable
+copy of the database: its current Deployment's spec with no Volume, no checks, and a
+database, user and password of its own, with the PostgreSQL extensions the Backup's
+Deployment had mounted. The runner reports its size, tables, schemas and extensions; the
+test fails when the restored database lacks an extension the backed-up one had
+(`EXTENSIONS_MISSING`), or shrank against the test before it. By default it runs after every
+Backup.
+
+A Volume Backup's Test restore is a restore that replaces nothing (`volume-verification.service.ts`):
+the Volume's Server makes a throwaway image as large as the Volume, the runner's task writes
+the Backup into it as root with a credential that only reads the schedule's Backups, checking
+every file's SHA-256 against the archive's manifest (`VOLUME_MANIFEST_MISMATCH` otherwise),
+and the control plane then compares the files and bytes it wrote with those the Backup
+recorded when it was taken (`VOLUME_FILES_MISMATCH`) and with the test before it, as for a
+database. However it ends, the throwaway image is queued for deletion; until then the
+Server's storage reports count it as known, so it is never quarantined. A Volume's schedule
+tests its latest Backup every Sunday at 04:30 UTC by default; failures raise the same Backup
+failed Alert as a database's.
+
+A restore first takes the Backup "Saved before restore" of the target, then mounts the
+catalog extensions the Backup's Deployment had into the target, then restores; Undo restore
+restores the saved Backup the same way. Physical PostgreSQL verification runs the runner on any
+Server of the Compute: it reconstructs the chain and the WAL into its own scratch space, starts
+a real PostgreSQL server from the runner's PostgreSQL tools, waits for readiness, and runs
+`SELECT 1`. A physical restore is a Volume restore: the runner, as root, writes the chain and
+the WAL to replay up to the chosen time into a new image on the database's Server, owned by
+the database's user; the Agent saves the current Volume as a restore point, swaps the new
+image in, and the database starts on it, recovering to the time. Undo restore swaps the saved
+copy back. A failure before the swap leaves the database as it was.
+
+## Encryption
+
+Artifacts use a versioned chunked AES-256-GCM format (`FPBACK02`). Each artifact receives
+independent salt and nonce material. Keys are derived with PBKDF2-SHA256 from the Backup
+schedule's recovery key, the artifact ID, and the salt. Authentication failure is a hard
+corruption error.
+
+Recovery metadata is stored beside the artifact. Secret recovery material remains
+encrypted in Fastploy and is sealed only into a run's task, to its Server's key. A signed recovery
+package escrows a Backup schedule's recovery key and storage location; schedules on
+Fastploy Backups have none, since their bucket is not the customer's. Fastploy does not
+rebuild metadata from bucket sidecars; the control-plane backup restores it.
+
+## Fastploy Backups
+
+[ADR 0019](../adr/0019-fastploy-backups.md) records the decision. Objects live below
+`organizations/<organization>/backup-policies/<policy>/runs/<run>/` in one R2 bucket of
+Fastploy's account (`FP_BACKUPS_R2_*`). The control plane keeps the parent key and signs a
+temporary credential per task: a backup may write, read, and use multipart uploads in its own
+run's prefix; a restore or restore test may read and list the policy's prefix. Only the
+control plane deletes: the worker's retention removes an expired run's prefix and, for
+Continuous PostgreSQL, the WAL no kept Backup needs, in Fastploy Backups and in an own
+Storage Connection alike, and a sweep at 05:30 UTC
+removes failed or canceled runs, runs retention deleted, the backups of schedules deleted
+more than 7 days before, and objects over 7 days old whose schedule record is gone. Each
+Organization may store 10 GB per connected Server, at least 10 GB; a full allowance refuses
+new Backups except the one a Restore takes first.
