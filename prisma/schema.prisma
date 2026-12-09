@@ -2645,6 +2645,10 @@ model BackupVerification {
   fileCount         Int?
   reportJson        Json?
   restoreVerified   Boolean        @default(false)
+  /// A Continuous PostgreSQL Test restore that replayed its WAL: the WAL position recovery stopped at, and the time of
+  /// the last transaction it replayed, so its schedule is restorable up to then.
+  recoveredLsn      String?
+  recoveredAt       DateTime?
   /// The throwaway image a Volume Backup's Test restore writes on the Volume's Server, until the Test restore ended and
   /// the image was queued for deletion (null again then).
   volumeHandle      String?        @unique

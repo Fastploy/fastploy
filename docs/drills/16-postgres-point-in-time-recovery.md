@@ -23,11 +23,11 @@
 8. **Restore to the latest, and the recovery point.** Note the time, then stop the writer with `kill -9` of the Server's power (power the guest off in Proxmox, not a clean shutdown) at a moment you did not pick in advance. Move `ledger` to the other Apps Server or start the Server again, then restore **Latest backed-up data**. Pass: the newest restored row is at most 10 seconds older than the newest row the writer reported as committed. Record the difference: this is the recovery point.
 9. **Restore to a Backup.** Restore the Full of step 2 to **This Backup**. Pass: the rows are those at the end of that Backup and no later; Undo restore brings the latest back.
 10. **10 GB.** Fill a fresh `ledger10` to 10 GB with `pgbench -i -s 680`, wait for its Full, write with `pgbench -T 60`, and restore **Latest backed-up data**. Record the restore's duration from **Restore** to the database answering, and compare it with the local benchmark (`tools/benchmark/README.md`, "Continuous PostgreSQL").
-11. **Test restore with WAL.** Run **Test restore** on the latest continuous Backup. Pass: it passes, on any Apps Server, with no Volume; the run's log says it replayed WAL.
+11. **Test restore with WAL.** With the writer running, run **Test restore** on the latest continuous Backup from the Backups page. Pass: it passes, on any Apps Server, with no Volume; the run's log says it replayed WAL; the schedule's line on the Backups page says "Restorable up to" a time after the latest Backup ended and before the Test restore started, and `fastploy backups list ledger` says the same time as "restorable up to"; the Test restore's `recoveredLsn` (`BackupVerification` in the control plane's database) is after the latest Backup's end. Run **Test restore** on the Full of step 2. Pass: it passes without replaying WAL, and "Restorable up to" is unchanged.
 
 ## Evidence
 
-The release and Agent version; the policy ID and the Replica of step 1; the Backup IDs of steps 2 and 4 with their kinds and parents; the time, LSN and both manifests of steps 3 and 5 and the restore's `recoveredLsn`; the segment listings of steps 6 and 7; the spool listing during the cut; the recovery point of step 8; the 10 GB restore time of step 10; the Test restore of step 11.
+The release and Agent version; the policy ID and the Replica of step 1; the Backup IDs of steps 2 and 4 with their kinds and parents; the time, LSN and both manifests of steps 3 and 5 and the restore's `recoveredLsn`; the segment listings of steps 6 and 7; the spool listing during the cut; the recovery point of step 8; the 10 GB restore time of step 10; the Test restores of step 11 with the "Restorable up to" time and the `recoveredLsn`.
 
 ## Cleanup
 

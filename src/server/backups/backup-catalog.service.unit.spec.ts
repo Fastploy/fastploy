@@ -1,15 +1,35 @@
-const mocks = vi.hoisted(() => ({ findPolicies: vi.fn(), findRuns: vi.fn(), findRun: vi.fn(), findRestore: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    findPolicies: vi.fn(),
+    findRuns: vi.fn(),
+    findRun: vi.fn(),
+    findRestore: vi.fn(),
+    findTest: vi.fn(),
+}));
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
             backupPolicy: { findMany: mocks.findPolicies },
             backupRun: { findMany: mocks.findRuns, findFirst: mocks.findRun },
             restoreRun: { findFirst: mocks.findRestore },
+            backupVerification: { findFirst: mocks.findTest },
         },
     },
 }));
 
 import backupCatalogService, { appBackupsService } from "./backup-catalog.service";
+
+const replayedTo = {
+    where: {
+        status: "COMPLETED",
+        restoreVerified: true,
+        recoveredAt: { not: null },
+        artifact: { deletedAt: null, run: { policyId: "POSTGRES_PHYSICAL" } },
+    },
+    orderBy: { recoveredAt: "desc" },
+    select: { recoveredAt: true },
+};
+
+beforeEach(() => mocks.findTest.mockResolvedValue(null));
 
 describe("Backup catalog restore availability", () => {
     beforeEach(() => {
@@ -21,6 +41,19 @@ describe("Backup catalog restore availability", () => {
                 runs: [],
             })),
         );
+    });
+    it("says up to when a Continuous PostgreSQL schedule is restorable, from its latest Test restore that replayed WAL", async () => {
+        mocks.findTest.mockResolvedValue({ recoveredAt: new Date("2026-09-27T10:15:00Z") });
+
+        const rows = await backupCatalogService.getRows("organization-1");
+
+        expect(rows.map(({ kind, restorableUpTo }) => ({ kind, restorableUpTo }))).toEqual([
+            { kind: "POSTGRES_PHYSICAL", restorableUpTo: "2026-09-27T10:15:00.000Z" },
+            { kind: "DATABASE_LOGICAL", restorableUpTo: undefined },
+            { kind: "VOLUME", restorableUpTo: undefined },
+        ]);
+        expect(mocks.findTest).toHaveBeenCalledTimes(1);
+        expect(mocks.findTest).toHaveBeenCalledWith(replayedTo);
     });
     it("names no Stack for a schedule the file leaves to the dashboard, or for a Volume's", async () => {
         const membership = (managedFields: string[]) => [
@@ -281,7 +314,14 @@ describe("An App's Backups for the API", () => {
         ]);
         const listed = await appBackupsService.list("org-1", "app-1");
         expect(listed.schedules).toEqual([
-            { name: "db backups", kind: "DATABASE_LOGICAL", schedule: "0 3 * * *", enabled: true, storage: "r2" },
+            {
+                name: "db backups",
+                kind: "DATABASE_LOGICAL",
+                schedule: "0 3 * * *",
+                enabled: true,
+                storage: "r2",
+                restorableUpTo: null,
+            },
         ]);
         expect(
             listed.backups.map(({ id, sizeBytes, verified, error }) => ({ id, sizeBytes, verified, error })),
@@ -298,6 +338,27 @@ describe("An App's Backups for the API", () => {
                 },
             }),
         );
+    });
+
+    it("says up to when a Continuous PostgreSQL schedule is restorable", async () => {
+        const recoveredAt = new Date("2026-09-27T10:15:00Z");
+        mocks.findTest.mockResolvedValue({ recoveredAt });
+        mocks.findPolicies.mockResolvedValue([
+            {
+                id: "POSTGRES_PHYSICAL",
+                name: "continuous",
+                kind: "POSTGRES_PHYSICAL",
+                schedule: "0 * * * *",
+                enabled: true,
+                storageConnection: { name: "r2" },
+            },
+        ]);
+        mocks.findRuns.mockResolvedValue([]);
+
+        const listed = await appBackupsService.list("org-1", "app-1");
+
+        expect(listed.schedules[0].restorableUpTo).toEqual(recoveredAt);
+        expect(mocks.findTest).toHaveBeenCalledWith(replayedTo);
     });
 
     it("finds one Backup of the App, and nothing of another App's", async () => {

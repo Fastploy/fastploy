@@ -218,6 +218,8 @@ class BackupVerificationReconcilerService {
                     errorCode: null,
                     errorMessage: null,
                     restoreVerified: true,
+                    recoveredLsn: result.recoveredLsn,
+                    recoveredAt: result.recoveredAt,
                     finishedAt: result.completedAt,
                     status: "COMPLETED",
                 },
