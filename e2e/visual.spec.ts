@@ -85,7 +85,8 @@ const screens: Screen[] = [
         name: "domains",
         role: "owner",
         path: () => "/domains",
-        ready: (page) => [page.getByText("Connect Cloudflare again")],
+        // The list shows each domain as Checking DNS until the page has read its records.
+        ready: (page) => [page.getByText("Connect Cloudflare again"), page.getByText("DNS not checked")],
     },
     {
         name: "monitoring",
