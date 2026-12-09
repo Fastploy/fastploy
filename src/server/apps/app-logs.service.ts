@@ -22,7 +22,8 @@ class AppLogsService {
 
     /**
      * A client following the logs passes `after`, so nothing is skipped however much a Replica prints between two
-     * polls. A Replica whose Server cannot be reached reads as no lines.
+     * polls. A Replica taken out in the last minutes is read too, so its last lines show. A Replica whose Server cannot be
+     * reached reads as no lines.
      */
     async getCurrentLogs(
         appId: string,
@@ -30,14 +31,17 @@ class AppLogsService {
         sinceTime?: string,
         after?: Record<string, string>,
     ): Promise<AppLogEntryModel[]> {
-        const replicas = await runtimeClient.liveReplicas(appId);
+        const replicas = await runtimeClient.loggedReplicas(appId);
         return Promise.all(
             replicas.map(async (replica) => ({
-                replica: replica.id,
+                replica: replica.replicaId,
                 logs: await runtimeClient
-                    .logText(replica, { tail: after ? undefined : lines, since: after?.[replica.id] ?? sinceTime })
+                    .logText(replica, {
+                        tail: after ? undefined : lines,
+                        since: after?.[replica.replicaId] ?? sinceTime,
+                    })
                     .catch((error: unknown) => {
-                        console.warn(`The logs of Replica ${replica.id} could not be read:`, error);
+                        console.warn(`The logs of Replica ${replica.replicaId} could not be read:`, error);
                         return "";
                     }),
             })),

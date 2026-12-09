@@ -669,7 +669,11 @@ its expiry. Each new credential replaces the file by a rename, and the runner re
 rotation needs no restart and loses no WAL. While the credential is missing or within 30 seconds of its expiry, the
 runner keeps receiving WAL into the spool and uploads nothing until a fresh one arrives. It uploads each finished
 segment and, every 5 seconds while it grows, the segment in progress, so a restore loses at most those seconds; it
-writes `.health` after each pass, paused or not. A spool whose stream left the document and that still holds WAL is
+writes `.health` after each pass, paused or not. While the stream's Replica is `DRAIN` (the stream left on a Server
+the database moved away from, until its handover passed), the Agent keeps an empty `/run/fastploy/storage/draining`
+beside the credential, written as the state arrives, without a restart: the runner then stops `pg_receivewal`, or
+never starts it, and only uploads its spool, so it never takes the replication slot from the database's new stream.
+A spool whose stream left the document and that still holds WAL is
 kept 7 days. The stream writes to `<walPrefix>/<generation>/`: every swap of the database's Volume (a restore, a PostgreSQL upgrade, either's Undo)
 raises the policy's WAL generation and starts the generation's first base backup, and the stream of the new generation
 starts only once a Replica made after the swap is ready. A stream whose database removed WAL it had not received (its slot
@@ -691,8 +695,8 @@ container that exits starts again after a backoff of 10 seconds doubling to 5 mi
 10 minutes of running; its last exit carries the code, the signal (a code over 128), whether the cgroup's `oom_kill`
 count says the kernel killed it for memory, and the last 4 KiB of its log. A pull that fails is retried with the same
 backoff and its reason. A new spec replaces the container; a Replica that leaves the document is stopped with its stop
-signal, killed after its grace period, and removed with its logs; a container labelled as a Replica's that no Replica
-owns is removed. The Agent stopping stops no container: the shims outlive it, and the next Agent adopts each container
+signal, killed after its grace period, and removed, its logs kept ("Logs"); a container labelled as a Replica's that no
+Replica owns is removed the same way. The Agent stopping stops no container: the shims outlive it, and the next Agent adopts each container
 by its labels, watching a running one without restarting it and starting one that ended while it was away. Each
 status counts `restarts`, every restart since the Replica was made, and `crashes`, the runs in a row that ended in an
 exit or a failed start as of the last one, back to the start after 10 minutes of running. After the Server restarts,
@@ -759,7 +763,10 @@ writes the container's stdout and stderr as JSON lines (`log.entry.json`, lines 
 `<replica>/current.log`, rotated at 10 MiB and kept as three files; the previous run's files are kept as
 `previous.log*`. Each entry's time is taken as it is written, under one lock for both streams, so the file's entries
 lie in the order of their times: a reader resuming from a time (the logs stream's `since`, which also reads the
-previous run) relies on it. A container logs on while the Agent restarts.
+previous run) relies on it. A container logs on while the Agent restarts. Beside the log, `replica.json` names the
+Replica's Environment (no secret), written at each start, so the logs stream still serves the log of a Replica that
+left the document, its shutdown lines or its crash on the way down, until housekeeping deletes it ("Housekeeping");
+a follow of it ends once its container is gone and the log was read to its end.
 
 **Housekeeping.** The Agent itself collects images (ADR 0034's `image.prune`; no work item carries it) and old logs,
 at start and every 5 minutes, once it knows a workloads document. An image in the `fastploy` namespace that no
@@ -768,8 +775,8 @@ under a quarter of the reserve (`volumes.Reserve`, the Builds role's when the vo
 "The volume filesystem"), the Agent removes unused images, oldest pull first, each waiting for containerd to free its
 content and snapshots, until the free space is back at two fifths of the reserve; it logs each image it removes, and
 warns when every unused image is gone and the root is still short. A log directory whose name is no container and no
-Replica of the document, such as one whose container was removed while the Agent was stopped, is deleted 24 hours
-after its last write.
+Replica of the document, such as a Replica's that left the document or one whose container was removed while the
+Agent was stopped, is deleted 24 hours after its last write.
 
 **Streams**, served on `agent:80` and reached through the gateway's `/server/{serverId}/agent/{path}`:
 
@@ -786,7 +793,8 @@ after its last write.
 | `GET /v1/runtime/builds/{id}/logs?environment=&tail=&since=&follow=` | JSON lines of `log.entry.json` of a build ("Builds"): the clone's and BuildKit's output in one log, as a task's; `follow` ends once the build ended and its log was read to its end |
 | `POST /v1/runtime/images/resolve` | `image.resolved.json` for the `image.resolve.json` it is sent: the digest the image's tag names now, read from its registry as a pull reads it (the top-level digest, an index for a multi-architecture image), with the credential the request sealed to this Server, opened in memory for the request only; or the registry's `problem` (`unauthorized`, `forbidden`, `not_found`, or `unreachable` for anything else, a timeout included) and its own words. The control plane asks when it cannot reach a registry itself, as one on the customer's private network ([Registries](registries.md#the-check-before-a-deploy)). The registry gets 30 seconds. `400` for a request that is not one or a credential the Agent cannot open, `403` for an image in the Compute's own registry, `404` on a Server without the runtime |
 
-A Replica not in the document, or a task the Server does not know, is `404`; a stream that names another Environment than the Replica's is refused (`403`,
+A Replica not in the document (for logs, one whose log the Server no longer keeps), or a task the Server does not
+know, is `404`; a stream that names another Environment than the Replica's is refused (`403`,
 or for exec an exit with the error). At most 64 log streams, 32 exec streams, 32 forwards and 8 archives run at once,
 each kind on its own, so log follows never take a terminal's or a database tunnel's room (`429`, `Retry-After: 1`).
 
@@ -1429,8 +1437,11 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
 `s/<snapshot>.img` with its record:
 
 - `volume.snapshot` copies the image in one `FICLONE`: when the volume is mounted, a `syncfs` first writes its dirty
-  data out while the containers keep writing, then a transient systemd timer (`systemd-run --on-active=15s`) is armed
-  to thaw it if the Agent dies, the filesystem is frozen (`FIFREEZE`), the copy made, and thawed (`FITHAW`), with an
+  data out while the containers keep writing, then a transient systemd service (`fastploy-frozen-<volume>`) whose stop
+  thaws the filesystem is started, and a transient timer (`fastploy-thaw-<volume>`, `--on-active=15s`) that stops it
+  if the Agent dies; the service also stops first thing when the Server shuts down (`Conflicts=` and
+  `Before=shutdown.target`, `RequiresMountsFor=` the volume), so a shutdown within those 15 seconds does not hang on
+  writers blocked by the freeze. Then the filesystem is frozen (`FIFREEZE`), the copy made, and thawed (`FITHAW`), with an
   in-process watchdog thawing after 10 seconds and discarding the copy. The copy is fsynced and renamed into place
   after the thaw. Its result (`result.volume.snapshot.json`) holds the snapshot's size and the microseconds the
   volume's writes were blocked. A volume keeps at most 10, and none is taken while less than 20% of the volume

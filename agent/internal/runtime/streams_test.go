@@ -78,6 +78,25 @@ func TestLogsNeedTheReplicasEnvironment(t *testing.T) {
 	}
 }
 
+func TestAReplicaThatLeftTheDocumentKeepsItsLastLinesReadable(t *testing.T) {
+	fake, r, server := streamsFor(t)
+	writeRun(t, r.Logs, "r-a", time.Now(), "serving", "shutting down")
+	stopped := testReplica("r-stopped")
+	stopped.State = v1.ReplicaStop
+	apply(t, r, "2", stopped)
+	eventually(t, "its container is gone", func() bool { _, ok := fake.container("r-a"); return !ok })
+	code, body := get(t, server.URL+Prefix+"containers/r-a/logs?environment=prod&follow=true")
+	if code != 200 || !strings.Contains(body, `"log":"shutting down"`) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, _ := get(t, server.URL+Prefix+"containers/r-a/logs?environment=staging"); code != http.StatusForbidden {
+		t.Fatalf("another Environment: %d", code)
+	}
+	if code, _ := get(t, server.URL+Prefix+"containers/r-a/exec"); code != http.StatusNotFound {
+		t.Fatalf("a terminal: %d", code)
+	}
+}
+
 func dialExec(t *testing.T, server *httptest.Server, request string) *websocket.Conn {
 	t.Helper()
 	url := "ws" + strings.TrimPrefix(server.URL, "http") + Prefix + "containers/r-a/exec"

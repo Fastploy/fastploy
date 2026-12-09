@@ -85,7 +85,8 @@ describe("the pooler on the runtime", () => {
         expect(script).toContain("pgbouncer /etc/pgbouncer/transaction.ini &");
         expect(script).toContain("pgbouncer /etc/pgbouncer/session.ini &");
         expect(spec.stopSignal).toBe("SIGTERM");
-        expect(script).toContain("kill -INT $transaction $session");
+        expect(script).toContain("kill -INT $transaction 2>/dev/null; kill -TERM $session");
+        expect(spec.gracePeriodSeconds).toBe(300);
         for (const check of [spec.startup, spec.readiness]) {
             for (const port of Object.values(POOLER_PORTS)) expect(check?.command?.[2]).toContain(`/127.0.0.1/${port}`);
         }

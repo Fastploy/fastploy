@@ -90,6 +90,27 @@ func TestARenewedWALCredentialIsWrittenWithoutARestart(t *testing.T) {
 	}
 }
 
+// A stream the database moved away from drains: it is told so without a restart, and leaves the slot to the new one.
+func TestADrainingWALStreamIsToldSoWithoutARestart(t *testing.T) {
+	s := newSealer(t)
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	r, fake, _ := walReconciler(t, s, &now)
+	runReconciler(t, r)
+	apply(t, r, "1", walReplica("policy-1"))
+	eventually(t, "it runs", func() bool { return phaseOf(r, "r-wal") == v1.PhaseRunning })
+	marker := filepath.Join(credentialDirectory(r.Secrets, "r-wal"), "draining")
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a running stream is told it drains")
+	}
+	draining := walReplica("policy-1")
+	draining.State = v1.ReplicaDrain
+	apply(t, r, "2", draining)
+	eventually(t, "it is told it drains", func() bool { _, err := os.Stat(marker); return err == nil })
+	if fake.count("create r-wal") != 1 {
+		t.Fatalf("the stream was replaced: %v", fake.called())
+	}
+}
+
 // A stream whose credential has not arrived starts anyway and keeps its WAL; the credential is written once it comes.
 func TestAWALStreamStartsWithoutACredentialAndGetsItWhenItArrives(t *testing.T) {
 	s := newSealer(t)

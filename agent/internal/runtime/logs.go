@@ -36,6 +36,9 @@ const (
 	writingMark = "current.writing"
 	// loggerDrain bounds how long a crash's output waits for the logger to finish.
 	loggerDrain = 2 * time.Second
+	// replicaMeta is the file beside a Replica's log that names its Environment, so the log is still served after the
+	// Replica left the document; it holds no secret.
+	replicaMeta = "replica.json"
 )
 
 // Logs is the directory that holds every container's log directory.
@@ -79,7 +82,33 @@ func (l Logs) NewRun(id string) error {
 	return nil
 }
 
-// Remove deletes a container's logs, once its Replica is gone.
+type replicaMetaFile struct {
+	Environment string `json:"environment"`
+}
+
+// Own records the Environment of the Replica whose container writes the log.
+func (l Logs) Own(id, environment string) error {
+	data, err := json.Marshal(replicaMetaFile{Environment: environment})
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(l.dir(id), replicaMeta), data)
+}
+
+// owner is the Environment Own recorded for a Replica's log.
+func (l Logs) owner(id string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(l.dir(id), replicaMeta))
+	if err != nil {
+		return "", false
+	}
+	var meta replicaMetaFile
+	if json.Unmarshal(data, &meta) != nil || meta.Environment == "" {
+		return "", false
+	}
+	return meta.Environment, true
+}
+
+// Remove deletes a container's logs, once housekeeping or a task's retention lets them go.
 func (l Logs) Remove(id string) error {
 	return os.RemoveAll(l.dir(id))
 }

@@ -2,6 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { DatabaseTemplateInfoModel } from "@/shared/model/database-template-info.model";
+import { MAX_STOP_GRACE_SECONDS } from "@/shared/model/stop-signal.model";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 import type { RuntimeSpec } from "../runtime/runtime-spec.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
@@ -98,11 +99,12 @@ export function pooledConnectionUrls(appId: string, database: Database) {
 export const POOLER_CLAIM = { cpuMillis: 20, memoryBytes: 32 * MiB };
 
 /**
- * Either process ending ends the container, which the Agent starts again; SIGINT makes each wait for its transactions,
- * then exit.
+ * Either process ending ends the container, which the Agent starts again. On the stop signal, the transaction pool
+ * waits for its transactions (SIGINT) and the session pool for its clients to disconnect (SIGTERM), as a session holds
+ * its server for as long as it lasts, until the grace period ends.
  */
 const POOLER_SCRIPT = [
-    "trap 'stopping=1; kill -INT $transaction $session 2>/dev/null' TERM INT",
+    "trap 'stopping=1; kill -INT $transaction 2>/dev/null; kill -TERM $session 2>/dev/null' TERM INT",
     `pgbouncer ${CONFIG_DIR}/transaction.ini & transaction=$!`,
     `pgbouncer ${CONFIG_DIR}/session.ini & session=$!`,
     "wait -n $transaction $session; code=$?",
@@ -140,7 +142,8 @@ export function poolerSpec(): RuntimeSpec {
             pidsLimit: 64,
         },
         stopSignal: "SIGTERM",
-        gracePeriodSeconds: 30,
+        /** As long as an App may wait: how long a session held through a replaced pooler lasts. */
+        gracePeriodSeconds: MAX_STOP_GRACE_SECONDS,
         startup: poolerCheck(24),
         readiness: poolerCheck(3),
         volumes: [],
