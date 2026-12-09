@@ -46,9 +46,9 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 		t.Fatalf("hello %s", encoded)
 	}
 	want := []v1.Capability{v1.CapabilityBundle, v1.CapabilityCleanup, v1.CapabilityKernelChoice, v1.CapabilityMesh,
-		v1.CapabilityMeshProbe, v1.CapabilitySecurityBlocking, v1.CapabilitySecurityCountryRanges,
-		v1.CapabilitySecurityKeyRemoval, v1.CapabilitySecurityReport, v1.CapabilityUpdate, v1.CapabilityVolumeImages,
-		v1.CapabilityVolumes}
+		v1.CapabilityMeshProbe, v1.CapabilityReboot, v1.CapabilitySecurityBlocking,
+		v1.CapabilitySecurityCountryRanges, v1.CapabilitySecurityKeyRemoval, v1.CapabilitySecurityReport,
+		v1.CapabilityUpdate, v1.CapabilityVolumeImages, v1.CapabilityVolumes}
 	if !slices.Equal(hello.Capabilities, want) {
 		t.Fatalf("capabilities %v", hello.Capabilities)
 	}
@@ -167,12 +167,14 @@ func TestAFencedRefusalFencesTheFirewallAndNoOtherDoes(t *testing.T) {
 		v1.Refusal{Refused: v1.RefusedFenced})
 }
 
-// Until install wrote the update's unit, the Agent does not name the update, so it is never sent one it cannot
-// supervise.
-func TestTheUpdateIsNamedOnlyOnceItsUnitIsInstalled(t *testing.T) {
+// Until install wrote the update's unit, the Agent does not name the update or the restart, so it is never sent one
+// whose end no Agent started by systemd would report.
+func TestTheUpdateAndTheRestartAreNamedOnlyOnceTheUpdatesUnitIsInstalled(t *testing.T) {
 	without, with := Capabilities(false, false, false, false), Capabilities(true, false, false, false)
-	if slices.Contains(without, v1.CapabilityUpdate) || !slices.Contains(with, v1.CapabilityUpdate) {
-		t.Fatal(without, with)
+	for _, capability := range []v1.Capability{v1.CapabilityUpdate, v1.CapabilityReboot} {
+		if slices.Contains(without, capability) || !slices.Contains(with, capability) {
+			t.Fatal(capability, without, with)
+		}
 	}
 	if fileExists(filepath.Join(t.TempDir(), "fastploy-agent-update@.service")) {
 		t.Fatal("a missing unit exists")

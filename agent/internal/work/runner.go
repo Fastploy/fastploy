@@ -87,6 +87,9 @@ type Config struct {
 	// Held says an item that was running when the Agent stopped is not interrupted but handed over (Outcome), so it is
 	// neither run again nor failed when the Agent starts; nil holds none.
 	Held func(Entry) bool
+	// Restarted ends an item journalled RESTARTING once the Agent starts again, so a restart of the Server is reported
+	// once, by the Agent that came back; nil leaves such items RESTARTING.
+	Restarted func(Entry) Outcome
 }
 
 // Runner accepts work on agent:80, pulls it from the control plane when woken, runs one item at a time, and
@@ -157,6 +160,10 @@ func (r *Runner) resume() error {
 	}
 	for _, entry := range r.config.Journal.Entries() {
 		switch {
+		case entry.State == v1.ResultRestarting && r.config.Restarted != nil:
+			if _, err := r.finish(entry.Work.ID, r.config.Restarted(entry)); err != nil {
+				return err
+			}
 		case entry.State != v1.ResultRunning:
 		case !entry.Started || entry.Work.Kind.Document():
 			r.enqueue(entry.Work.ID)
@@ -278,6 +285,27 @@ func (r *Runner) Finish(id string, outcome Outcome) error {
 	}
 	kick(r.send)
 	return nil
+}
+
+// Restarting journals an item RESTARTING in boot, the Server's boot ID, before its executor restarts the Server, and
+// sends it. The item then neither runs again nor fails as interrupted: Config.Restarted ends it once the Agent starts
+// again.
+func (r *Runner) Restarting(id, boot string) error {
+	if _, err := r.config.Journal.Update(id, func(entry *Entry) {
+		entry.State = v1.ResultRestarting
+		entry.Boot = boot
+		entry.UpdatedAt = r.config.Now().UTC()
+	}); err != nil {
+		return err
+	}
+	kick(r.send)
+	return nil
+}
+
+// Acknowledged says the control plane has the state the journal holds for an item.
+func (r *Runner) Acknowledged(id string) bool {
+	entry, ok := r.config.Journal.Get(id)
+	return ok && entry.acknowledged()
 }
 
 // Progress journals the data of an item an executor handed over (Outcome) while it still runs, such as a task's address
