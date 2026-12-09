@@ -13,6 +13,7 @@ import {
     serverLossVerdict,
 } from "./server-loss.utils";
 import workloadDesiredService from "./workload-desired.service";
+import { postgresWorkload } from "./workload-ownership.utils";
 import { isEmptyWorkloads } from "./workload-plan.utils";
 
 type Transaction = Prisma.TransactionClient;
@@ -168,8 +169,9 @@ class ServerLeaseService {
             select: { workload: true, serverId: true, epoch: true, movedFrom: true },
         });
         const stored = new Map(rows.map((row) => [row.workload, row]));
-        // An Agent keeps the epochs it held: a deleted Cron job's would come back each heartbeat, then be dropped.
-        const gone = await goneCronJobs(
+        // An Agent keeps the epochs it held: a deleted Cron job's or database's would come back each heartbeat, then be
+        // dropped, and the Server's document would change each time.
+        const gone = await goneWorkloads(
             transaction,
             epochs.filter(({ workload }) => !stored.has(workload)).map(({ workload }) => workload),
         );
@@ -189,15 +191,37 @@ class ServerLeaseService {
     }
 }
 
-async function goneCronJobs(transaction: Transaction, workloads: string[]): Promise<Set<string>> {
+async function goneWorkloads(transaction: Transaction, workloads: string[]): Promise<Set<string>> {
+    const cron = await goneCronJobs(transaction, workloads);
+    return new Set([...cron, ...(await goneDatabases(transaction, workloads))]);
+}
+
+async function goneCronJobs(transaction: Transaction, workloads: string[]): Promise<string[]> {
     const cron = workloads.filter((workload) => workload.startsWith("cron:"));
-    if (cron.length === 0) return new Set();
+    if (cron.length === 0) return [];
     const jobs = await transaction.appCronJob.findMany({
         where: { id: { in: cron.map((workload) => workload.slice("cron:".length)) } },
         select: { id: true },
     });
     const existing = new Set(jobs.map(({ id }) => `cron:${id}`));
-    return new Set(cron.filter((workload) => !existing.has(workload)));
+    return cron.filter((workload) => !existing.has(workload));
+}
+
+/** As volume-relocation.service.ts `reconcileOwnership` keeps them: a PostgreSQL App on a Continuous schedule. */
+async function goneDatabases(transaction: Transaction, workloads: string[]): Promise<string[]> {
+    const databases = workloads.filter((workload) => workload.startsWith(postgresWorkload("")));
+    if (databases.length === 0) return [];
+    const apps = await transaction.app.findMany({
+        where: {
+            id: { in: databases.map((workload) => workload.slice(postgresWorkload("").length)) },
+            appType: "POSTGRES",
+            deletionStatus: null,
+            backupPolicies: { some: { kind: "POSTGRES_PHYSICAL", enabled: true, deletedAt: null } },
+        },
+        select: { id: true },
+    });
+    const streaming = new Set(apps.map(({ id }) => postgresWorkload(id)));
+    return databases.filter((workload) => !streaming.has(workload));
 }
 
 const serverLeaseService = new ServerLeaseService();

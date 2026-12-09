@@ -69,6 +69,44 @@ describe("Server leases", () => {
         return `cron:${job.id}`;
     }
 
+    /** A PostgreSQL App's workload ("postgres:<appId>"), streaming its WAL on a Continuous PostgreSQL schedule. */
+    async function postgresWorkload(name: string) {
+        const { organizationId } = await db().compute.findUniqueOrThrow({ where: { id: fake?.computeId ?? "" } });
+        const { project, environment } = await createTestProjectAndEnvironment(
+            `server-lease-${name}`,
+            organizationId,
+            fake?.computeId ?? "",
+        );
+        const app = await db().app.create({
+            data: { name, appType: "POSTGRES", projectId: project.id, environmentId: environment.id },
+        });
+        const storage = await db().objectStorageConnection.create({
+            data: {
+                name: `storage-${name}`,
+                organizationId,
+                bucketName: "test",
+                endpoint: "https://storage.example.test",
+                region: "test",
+                encryptedAccessKeyId: "test",
+                encryptedSecretKey: "test",
+            },
+        });
+        const policy = await db().backupPolicy.create({
+            data: {
+                organizationId,
+                computeId: fake?.computeId ?? "",
+                environmentId: environment.id,
+                appId: app.id,
+                storageConnectionId: storage.id,
+                name: `${name} continuous backups`,
+                kind: "POSTGRES_PHYSICAL",
+                schedule: "0 3 * * *",
+                encryptedRecoveryKey: "test",
+            },
+        });
+        return { workload: `postgres:${app.id}`, appId: app.id, policyId: policy.id };
+    }
+
     it("renews with the database's clock, and turns contact ages into times never earlier than the contact", async () => {
         const [a, b] = await servers(2);
         if (!a || !b) throw new Error("two Servers");
@@ -155,6 +193,28 @@ describe("Server leases", () => {
 
         expect(await owner(gone)).toBeNull();
         expect(await owner(kept)).toMatchObject({ serverId: a.id, epoch: 1 });
+        expect((await workloadDesiredService.desiredFor(a.id)).revision).toBe(revision);
+    });
+
+    it("never brings back the ownership of a database that was deleted or stopped streaming", async () => {
+        const [a] = await servers(1);
+        if (!a) throw new Error("a Server");
+        const kept = await postgresWorkload("kept");
+        const deleted = await postgresWorkload("deleted");
+        const stopped = await postgresWorkload("stopped");
+        await db().workloadOwnership.create({ data: { workload: kept.workload, serverId: a.id, epoch: 1 } });
+        await db().app.delete({ where: { id: deleted.appId } });
+        await db().backupPolicy.update({ where: { id: stopped.policyId }, data: { enabled: false } });
+        // The Agent held all three before, and keeps saying so.
+        const epochs = [kept, deleted, stopped].map(({ workload }) => ({ workload, epoch: 1, held: true }));
+
+        await heartbeat(a, { epochs });
+        const { revision } = await workloadDesiredService.desiredFor(a.id);
+        await heartbeat(a, { epochs });
+
+        expect(await owner(deleted.workload)).toBeNull();
+        expect(await owner(stopped.workload)).toBeNull();
+        expect(await owner(kept.workload)).toMatchObject({ serverId: a.id, epoch: 1 });
         expect((await workloadDesiredService.desiredFor(a.id)).revision).toBe(revision);
     });
 
