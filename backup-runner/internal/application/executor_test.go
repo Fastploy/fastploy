@@ -281,3 +281,35 @@ func TestRestoreEmptiesThePostgreSQLDatabaseBeforeWritingTheBackup(t *testing.T)
 		}
 	}
 }
+
+// A restore empties the database only once its Backup opened: a Backup that is gone or whose manifest is damaged
+// leaves the database as it was.
+func TestARestoreOfABackupItCannotReadLeavesTheDatabaseAlone(t *testing.T) {
+	toolRoot := t.TempDir()
+	binDir := filepath.Join(toolRoot, "postgresql", "postgresql-18", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(t.TempDir(), "calls")
+	writeExecutable(t, filepath.Join(binDir, "pg_restore"), "#!/bin/sh\ncat > /dev/null\necho pg_restore >> '"+calls+"'")
+	writeExecutable(t, filepath.Join(binDir, "psql"), "#!/bin/sh\ncase \"$*\" in\n"+
+		"*'DROP SCHEMA'*) echo empty >> '"+calls+"' ;;\n"+
+		"*) printf '1\\t1\\t23\\n' ;;\nesac")
+
+	spec := testSpec()
+	spec.Action = run.ActionRestore
+	spec.Database.Host = "127.0.0.1"
+	spec.Database.Port = startTestDatabase(t)
+	executor := Executor{
+		Backend: blobtest.New(), ToolRoot: toolRoot, TempRoot: t.TempDir(),
+		DatabaseReadinessTimeout: time.Second, DatabaseReadinessRetry: 10 * time.Millisecond,
+	}
+	_, err := executor.Execute(context.Background(), spec)
+	var failure *ExecutionError
+	if !errors.As(err, &failure) || failure.Code != ErrorStorage {
+		t.Fatalf("restoring a missing Backup ended with %v, want %s", err, ErrorStorage)
+	}
+	if got, _ := os.ReadFile(calls); len(got) > 0 {
+		t.Fatalf("restoring a missing Backup ran %q against the database, want nothing", got)
+	}
+}

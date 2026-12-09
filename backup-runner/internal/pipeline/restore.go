@@ -24,6 +24,9 @@ type RestoreInput struct {
 	ObjectKey   string
 	RecoveryKey string
 	Store       *blob.Store
+	// Prepare, when set, runs once the Backup opened and before the restore command starts: a restore empties the
+	// database there, so a Backup that is gone or damaged leaves the database as it was.
+	Prepare func(context.Context) error
 }
 
 func Restore(ctx context.Context, input RestoreInput) error {
@@ -51,6 +54,11 @@ func Restore(ctx context.Context, input RestoreInput) error {
 		return fmt.Errorf("create backup decoder: %w", err)
 	}
 	defer decoded.Close()
+	if input.Prepare != nil {
+		if err := input.Prepare(ctx); err != nil {
+			return err
+		}
+	}
 
 	command := exec.CommandContext(ctx, input.Command.Binary, input.Command.Args...)
 	command.Env = append(os.Environ(), input.Command.Env...)

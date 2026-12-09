@@ -235,12 +235,15 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 		return result, nil
 	}
 
-	if err := engine.EmptyDatabase(ctx, plan.EmptyCommand); err != nil {
-		return Result{}, &ExecutionError{Code: ErrorDatabaseCommand, cause: err}
+	emptyDatabase := func(ctx context.Context) error {
+		if err := engine.EmptyDatabase(ctx, plan.EmptyCommand); err != nil {
+			return &ExecutionError{Code: ErrorDatabaseCommand, cause: err}
+		}
+		return nil
 	}
 	if err := pipeline.Restore(ctx, pipeline.RestoreInput{
 		ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
-		ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store,
+		ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store, Prepare: emptyDatabase,
 	}); err != nil {
 		return Result{}, executionError(err)
 	}
@@ -370,6 +373,9 @@ func backupKind(spec run.Spec) string {
 func metadataObjectKey(objectKey string) string { return objectKey + ".metadata.json" }
 
 func executionError(err error) error {
+	if failure := (*ExecutionError)(nil); errors.As(err, &failure) {
+		return failure
+	}
 	if errors.Is(err, physicalpostgres.ErrWALGap) {
 		return &ExecutionError{Code: ErrorWALGap, cause: err}
 	}
