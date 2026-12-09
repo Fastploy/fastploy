@@ -24,11 +24,29 @@ const (
 	cannotConnectNow = "57P03"
 )
 
-// waitForDatabase waits until the database accepts connections. PostgreSQL is probed the way pg_isready does: its port
-// can accept a TCP connection while the server still answers every session with "the database system is starting up".
-// Another engine is ready once its port accepts a connection: MongoDB closes a session that opens with PostgreSQL's
-// startup message, and the other engines' clients wait for their own server.
-func waitForDatabase(ctx context.Context, host string, port int, engine run.Engine, user, database string, timeout, retry time.Duration) error {
+// databaseProbe tries the database once: nil when it takes sessions.
+type databaseProbe func(ctx context.Context, dialer *net.Dialer, address string, answerTimeout time.Duration) error
+
+// readinessProbe chooses how to tell that the database takes sessions. PostgreSQL is probed the way pg_isready does:
+// its port can accept a TCP connection while the server still answers every session with "the database system is
+// starting up". A Test restore's throwaway MongoDB first runs the image's setup server on the same port, without
+// authentication, to create its user, so it is ready once it demands authentication. Another database is ready once
+// its port accepts a connection: MongoDB closes a session that opens with PostgreSQL's startup message.
+func readinessProbe(action run.Action, engine run.Engine, user, database string) databaseProbe {
+	switch {
+	case engine == run.EnginePostgreSQL:
+		return func(ctx context.Context, dialer *net.Dialer, address string, answerTimeout time.Duration) error {
+			return probeDatabase(ctx, dialer, address, user, database, answerTimeout)
+		}
+	case engine == run.EngineMongoDB && action == run.ActionVerify:
+		return probeMongoDBDemandsAuthentication
+	default:
+		return probePort
+	}
+}
+
+// waitForDatabase waits until the probe finds the database taking sessions.
+func waitForDatabase(ctx context.Context, host string, port int, probe databaseProbe, timeout, retry time.Duration) error {
 	if timeout <= 0 {
 		timeout = defaultDatabaseReadinessTimeout
 	}
@@ -45,12 +63,7 @@ func waitForDatabase(ctx context.Context, host string, port int, engine run.Engi
 	var lastErr error
 
 	for {
-		var err error
-		if engine == run.EnginePostgreSQL {
-			err = probeDatabase(readyCtx, &dialer, address, user, database, attempt)
-		} else {
-			err = probePort(readyCtx, &dialer, address)
-		}
+		err := probe(readyCtx, &dialer, address, attempt)
 		if err == nil {
 			return nil
 		}
@@ -69,7 +82,7 @@ func waitForDatabase(ctx context.Context, host string, port int, engine run.Engi
 	}
 }
 
-func probePort(ctx context.Context, dialer *net.Dialer, address string) error {
+func probePort(ctx context.Context, dialer *net.Dialer, address string, _ time.Duration) error {
 	connection, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return err

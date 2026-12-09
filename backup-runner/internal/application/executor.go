@@ -140,9 +140,7 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 			ctx,
 			spec.Database.Host,
 			spec.Database.Port,
-			spec.Engine,
-			spec.Database.Username,
-			spec.Database.Name,
+			readinessProbe(spec.Action, spec.Engine, spec.Database.Username, spec.Database.Name),
 			e.DatabaseReadinessTimeout,
 			e.DatabaseReadinessRetry,
 		); err != nil {

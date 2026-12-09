@@ -17,6 +17,8 @@ import (
 	"github.com/fastploy/fastploy/backup-runner/internal/run"
 )
 
+var postgres = readinessProbe(run.ActionBackup, run.EnginePostgreSQL, "app", "db")
+
 // authenticationOK is the answer of a server that takes the session.
 var authenticationOK = []byte{'R', 0, 0, 0, 8, 0, 0, 0, 0}
 
@@ -73,7 +75,7 @@ func TestWaitForDatabaseWaitsWhileTheServerIsStartingUp(t *testing.T) {
 		}
 		return authenticationOK
 	})
-	if err := waitForDatabase(context.Background(), "127.0.0.1", port, run.EnginePostgreSQL, "app", "db", 5*time.Second, 10*time.Millisecond); err != nil {
+	if err := waitForDatabase(context.Background(), "127.0.0.1", port, postgres, 5*time.Second, 10*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	if got := sessions.Load(); got != 3 {
@@ -85,14 +87,14 @@ func TestWaitForDatabaseTreatsAnyOtherErrorAsReady(t *testing.T) {
 	port, _ := startFakePostgres(t, func(int64) []byte {
 		return errorResponse("28P01", `password authentication failed for user "app"`)
 	})
-	if err := waitForDatabase(context.Background(), "127.0.0.1", port, run.EnginePostgreSQL, "app", "db", 5*time.Second, 10*time.Millisecond); err != nil {
+	if err := waitForDatabase(context.Background(), "127.0.0.1", port, postgres, 5*time.Second, 10*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestWaitForDatabaseIsNotReadyOnAPortThatOnlyAcceptsTCP(t *testing.T) {
 	port, sessions := startFakePostgres(t, func(int64) []byte { return nil })
-	err := waitForDatabase(context.Background(), "127.0.0.1", port, run.EnginePostgreSQL, "app", "db", 2*time.Second, 100*time.Millisecond)
+	err := waitForDatabase(context.Background(), "127.0.0.1", port, postgres, 2*time.Second, 100*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "no answer to a new session") {
 		t.Fatalf("error = %v, want a timeout after unanswered sessions", err)
 	}
@@ -105,7 +107,7 @@ func TestWaitForDatabaseReportsTheStartingUpError(t *testing.T) {
 	port, _ := startFakePostgres(t, func(int64) []byte {
 		return errorResponse(cannotConnectNow, "the database system is starting up")
 	})
-	err := waitForDatabase(context.Background(), "127.0.0.1", port, run.EnginePostgreSQL, "app", "db", 2*time.Second, 100*time.Millisecond)
+	err := waitForDatabase(context.Background(), "127.0.0.1", port, postgres, 2*time.Second, 100*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "the database system is starting up (57P03)") {
 		t.Fatalf("error = %v, want the 57P03 message", err)
 	}
@@ -114,7 +116,7 @@ func TestWaitForDatabaseReportsTheStartingUpError(t *testing.T) {
 func TestWaitForDatabaseStopsWhenContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := waitForDatabase(ctx, "127.0.0.1", 1, run.EnginePostgreSQL, "app", "db", time.Second, 10*time.Millisecond)
+	err := waitForDatabase(ctx, "127.0.0.1", 1, postgres, time.Second, 10*time.Millisecond)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context cancellation", err)
 	}
@@ -125,7 +127,7 @@ func TestWaitForDatabaseStopsWhenContextIsCancelled(t *testing.T) {
 func TestWaitForDatabaseOfAnotherEngineNeedsOnlyItsPort(t *testing.T) {
 	port, sessions := startFakePostgres(t, func(int64) []byte { return nil })
 	for _, engine := range []run.Engine{run.EngineMongoDB, run.EngineMySQL, run.EngineMariaDB, run.EngineClickHouse} {
-		if err := waitForDatabase(context.Background(), "127.0.0.1", port, engine, "app", "db", 2*time.Second, 100*time.Millisecond); err != nil {
+		if err := waitForDatabase(context.Background(), "127.0.0.1", port, readinessProbe(run.ActionBackup, engine, "app", "db"), 2*time.Second, 100*time.Millisecond); err != nil {
 			t.Fatalf("%s: %v, want ready once the port accepts", engine, err)
 		}
 	}
