@@ -61,18 +61,50 @@ async function imagesInUse(appIds: string[]) {
 
 /** A rollout another deploy replaced is not live in Fastploy's records, yet may be what runs. */
 async function imagesRunning(computeId: string) {
-    const replicas = await dataAccess.client.replica.findMany({
-        where: { server: { computeId }, desiredState: { not: "STOP" }, deployment: { buildJobName: { not: null } } },
-        select: { deployment: { select: { appId: true, buildJobName: true } } },
-    });
+    const [replicas, tasks] = await Promise.all([
+        dataAccess.client.replica.findMany({
+            where: {
+                server: { computeId },
+                desiredState: { not: "STOP" },
+                deployment: { buildJobName: { not: null } },
+            },
+            select: { deployment: { select: { appId: true, buildJobName: true } } },
+        }),
+        tasksRunning(computeId),
+    ]);
     const running = new Map<string, Set<string>>();
-    for (const { deployment } of replicas) {
+    for (const deployment of [...replicas.map((replica) => replica.deployment), ...tasks]) {
         if (!deployment?.buildJobName) continue;
         const tags = running.get(deployment.appId) ?? new Set<string>();
         tags.add(deployment.buildJobName);
         running.set(deployment.appId, tags);
     }
     return running;
+}
+
+/**
+ * A command or Cron job run keeps the image of the Deployment it started on, which may be older than every kept one.
+ * Its task names the image by digest, so the build that pushed that digest gives the tag.
+ */
+async function tasksRunning(computeId: string) {
+    const tasks = await dataAccess.client.task.findMany({
+        where: { server: { computeId }, state: { in: ["PENDING", "RUNNING"] }, appId: { not: null } },
+        select: { appId: true, payload: true },
+    });
+    const digests = tasks.flatMap(({ payload }) => {
+        const image = (payload as { spec?: { image?: string } } | null)?.spec?.image ?? "";
+        const digest = image.startsWith(`${COMPUTE_REGISTRY}/`) ? image.split("@")[1] : undefined;
+        return digest ? [digest] : [];
+    });
+    if (digests.length === 0) return [];
+    return dataAccess.client.appDeployment.findMany({
+        where: {
+            appId: { in: [...new Set(tasks.flatMap(({ appId }) => (appId ? [appId] : [])))] },
+            buildDigest: { in: [...new Set(digests)] },
+            buildJobName: { not: null },
+        },
+        select: { appId: true, buildJobName: true },
+    });
 }
 
 /**
