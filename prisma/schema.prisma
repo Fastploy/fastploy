@@ -3196,6 +3196,20 @@ model Replica {
   @@map("replica")
 }
 
+/// An App's Replica that a rollout, a scale-in or a Stop took out (its row deleted or told to STOP), written by a
+/// trigger on `replica` and kept 10 minutes, so the App's logs still read how it ended: its Server keeps its log
+/// (docs/agent-protocol.md, "Logs"). No foreign keys: a row outlives its App or Server only until it expires.
+model RemovedReplica {
+  id            String   @id
+  appId         String
+  environmentId String
+  serverId      String
+  removedAt     DateTime @default(now())
+
+  @@index([appId])
+  @@index([removedAt])
+}
+
 /// A Deployment's rollout on Fastploy's runtime (ADR 0034, "Rollouts"; src/server/runtime/rollout.machine.ts): how it
 /// rolls, from its App's settings when the Deployment was made, and how far it got. A restart or a start rolls the
 /// same Deployment out again under a new one. The worker resumes every rollout without `endedAt` from these rows.

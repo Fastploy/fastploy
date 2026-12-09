@@ -42,6 +42,9 @@ const (
 	walQueueHighBytes  = int64(1024 * 1024 * 1024)
 	walQueueLowBytes   = int64(256 * 1024 * 1024)
 	walMetadataVersion = 2
+	// walDrainingFile is the file the Agent keeps beside the credential while the stream drains.
+	walDrainingFile = "draining"
+	walDrainPoll    = time.Second
 )
 
 var (
@@ -84,7 +87,8 @@ type walMetadata struct {
 
 // StreamWAL streams the database's WAL into its spool with pg_receivewal and uploads it from there, until ctx ends.
 // It holds the spool's lock, so a second stream of the same policy waits rather than writes beside it, and starts
-// once the database accepts writes: a database still replaying a restore has no slot to stream from.
+// once the database accepts writes: a database still replaying a restore has no slot to stream from. A draining stream
+// only uploads (untilDraining).
 func StreamWAL(ctx context.Context, spec run.Spec, newBackend BackendFactory, toolRoot, tempRoot string) error {
 	if spec.Action != run.ActionWALStream || spec.WAL == nil {
 		return errors.New("PostgreSQL WAL stream configuration is required")
@@ -123,13 +127,50 @@ func StreamWAL(ctx context.Context, spec run.Spec, newBackend BackendFactory, to
 	defer func() { cancelUploads(); uploads.Wait() }()
 
 	binDir := filepath.Join(toolRoot, "postgresql", fmt.Sprintf("postgresql-%d", major), "bin")
-	if err := waitForPrimary(ctx, filepath.Join(binDir, "psql"), pgpassPath, spec.Database); err != nil {
-		return nil
+	marker := filepath.Join(filepath.Dir(spec.WAL.CredentialFile), walDrainingFile)
+	return untilDraining(ctx, marker, walDrainPoll, func(ctx context.Context) error {
+		if err := waitForPrimary(ctx, filepath.Join(binDir, "psql"), pgpassPath, spec.Database); err != nil {
+			return nil
+		}
+		if err := ensureWALSlot(ctx, filepath.Join(binDir, "psql"), pgpassPath, spec.Database, spec.WAL.SlotName, queue); err != nil {
+			return err
+		}
+		return receiveWAL(ctx, spec, filepath.Join(binDir, "pg_receivewal"), pgpassPath, walQueueRoot, queue)
+	})
+}
+
+// untilDraining runs stream until ctx ends or the Agent marks the stream draining (marker, beside the credential;
+// agent/internal/proto/v1 WALDrainingPath), and then only lets the uploads go on until ctx ends: a stream the
+// database moved away from never takes the replication slot from the database's new stream.
+func untilDraining(ctx context.Context, marker string, poll time.Duration, stream func(context.Context) error) error {
+	draining := func() bool { _, err := os.Stat(marker); return err == nil }
+	if !draining() {
+		streamCtx, stop := context.WithCancel(ctx)
+		watched := make(chan struct{})
+		go func() {
+			defer close(watched)
+			for {
+				select {
+				case <-streamCtx.Done():
+					return
+				case <-time.After(poll):
+					if draining() {
+						stop()
+						return
+					}
+				}
+			}
+		}()
+		err := stream(streamCtx)
+		stop()
+		<-watched
+		if ctx.Err() != nil || !draining() {
+			return err
+		}
 	}
-	if err := ensureWALSlot(ctx, filepath.Join(binDir, "psql"), pgpassPath, spec.Database, spec.WAL.SlotName, queue); err != nil {
-		return err
-	}
-	return receiveWAL(ctx, spec, filepath.Join(binDir, "pg_receivewal"), pgpassPath, walQueueRoot, queue)
+	fmt.Fprintln(os.Stderr, "this WAL stream drains: it uploads its spool and leaves the replication slot to the database's new stream")
+	<-ctx.Done()
+	return nil
 }
 
 // receiveWAL runs pg_receivewal until ctx ends, pausing it while the spool (root) is over its high mark and restarting

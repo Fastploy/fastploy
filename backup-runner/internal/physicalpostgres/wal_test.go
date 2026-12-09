@@ -621,6 +621,67 @@ esac
 	}
 }
 
+func TestADrainingStreamNeverOpensTheReplicationSlot(t *testing.T) {
+	t.Parallel()
+	marker := filepath.Join(t.TempDir(), walDrainingFile)
+	if err := os.WriteFile(marker, nil, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	streamed := false
+	err := untilDraining(ctx, marker, time.Millisecond, func(context.Context) error {
+		streamed = true
+		return nil
+	})
+	if err != nil || streamed {
+		t.Fatalf("a draining stream streamed: %v, %v", streamed, err)
+	}
+}
+
+func TestAStreamToldToDrainLetsGoOfTheSlotAndKeepsUploading(t *testing.T) {
+	t.Parallel()
+	marker := filepath.Join(t.TempDir(), walDrainingFile)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	letGo := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- untilDraining(ctx, marker, time.Millisecond, func(streamCtx context.Context) error {
+			if err := os.WriteFile(marker, nil, 0o444); err != nil {
+				return err
+			}
+			<-streamCtx.Done()
+			close(letGo)
+			return errors.New("pg_receivewal stopped")
+		})
+	}()
+	select {
+	case <-letGo:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream kept the slot after it was told to drain")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the draining stream ended before its uploads: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAStreamThatFailsWithoutDrainingSaysWhy(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("pg_receivewal failed repeatedly")
+	err := untilDraining(context.Background(), filepath.Join(t.TempDir(), walDrainingFile), time.Millisecond,
+		func(context.Context) error { return failed })
+	if !errors.Is(err, failed) {
+		t.Fatalf("untilDraining = %v", err)
+	}
+}
+
 func walStreamTestSpec() run.Spec {
 	return run.Spec{
 		Database: run.Database{Host: "db", Port: 5432, Name: "app", Username: "app", Password: "secret", Version: "18"},
