@@ -2,13 +2,16 @@ import { createTestApp } from "@/__tests__/app-test.utils";
 import { startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import connectionPoolerService, { POOLER_DRAIN_MS } from "@/server/apps/connection-pooler.service";
-import { PGBOUNCER_IMAGE, poolerHostname } from "@/server/apps/connection-pooler.utils";
+import { PGBOUNCER_IMAGE, poolerConfigHash, poolerHostname, poolerSpec } from "@/server/apps/connection-pooler.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import netConfigService from "@/server/runtime/net-config.service";
 import runtimeClient from "@/server/runtime/runtime-client";
+import { runtimeSpecHash } from "@/server/runtime/runtime-spec.utils";
+import workloadDesiredService from "@/server/runtime/workload-desired.service";
 import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
 import { netConfigZodModel } from "@/shared/agent-protocol/v1/net";
 import { workloadsDesiredZodModel } from "@/shared/agent-protocol/v1/runtime";
+import { MAX_STOP_GRACE_SECONDS } from "@/shared/model/stop-signal.model";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 
 const VARIABLES = { POSTGRES_USER: "shop", POSTGRES_PASSWORD: "shop-password", POSTGRES_DB: "shop" };
@@ -105,7 +108,13 @@ describe("the pooler on the runtime", () => {
                 app: app().id,
                 role: "POOLER",
                 state: "RUN",
-                spec: { image: PGBOUNCER_IMAGE, sealed: pooler?.sealedArtifact?.hash, user: { uid: 998, gid: 996 } },
+                spec: {
+                    image: PGBOUNCER_IMAGE,
+                    sealed: pooler?.sealedArtifact?.hash,
+                    user: { uid: 998, gid: 996 },
+                    stopSignal: "SIGTERM",
+                    gracePeriodSeconds: MAX_STOP_GRACE_SECONDS,
+                },
             },
         ]);
 
@@ -165,6 +174,28 @@ describe("the pooler on the runtime", () => {
         expect(await poolers(app().id)).toHaveLength(2);
         await connectionPoolerService.settle(app().id, new Date(now.getTime() + POOLER_DRAIN_MS));
         expect((await poolers(app().id)).map(({ id }) => id)).toEqual([replacement?.id]);
+    });
+
+    it("replaces a pooler at the worker's next pass once a release changed its spec", async () => {
+        const { app } = await seed();
+        await connectionPoolerService.reconcile(app());
+        const [old] = await poolers(app().id);
+        const spec = { ...poolerSpec(), gracePeriodSeconds: 30 };
+        await db().replica.update({
+            where: { id: old?.id },
+            data: {
+                ready: true,
+                runtimeSpecHash: await workloadDesiredService.keepSpec(spec),
+                configHash: poolerConfigHash(spec, {}),
+            },
+        });
+
+        expect(await connectionPoolerService.tidy()).toEqual([app().id]);
+        await connectionPoolerService.reconcile(app());
+        const [, replacement, ...rest] = await poolers(app().id);
+        expect(rest).toEqual([]);
+        expect(replacement).toMatchObject({ desiredState: "RUN", runtimeSpecHash: runtimeSpecHash(poolerSpec()) });
+        expect(await connectionPoolerService.tidy()).toEqual([]);
     });
 
     it("waits for the database, and the worker's pass starts and removes poolers", async () => {
