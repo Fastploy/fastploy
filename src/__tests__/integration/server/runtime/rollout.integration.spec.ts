@@ -56,13 +56,25 @@ type Replica = ReturnType<typeof workloadsDesiredZodModel.parse>["replicas"][num
 type Behaviour = (replica: Replica) => Partial<AgentContainerStatus>;
 
 const MINUTE_AGO = () => new Date(Date.now() - 60_000).toISOString();
+/**
+ * Each Replica keeps the address it first got, and no two share one, as on a Server: a test that asks whether an
+ * entrance still balances over a Replica's address must never find another Replica's there.
+ */
+const addresses = new Map<string, string>();
+function addressOf(replicaId: string) {
+    const known = addresses.get(replicaId);
+    if (known) return known;
+    const address = `10.42.${Math.floor(addresses.size / 250)}.${(addresses.size % 250) + 2}`;
+    addresses.set(replicaId, address);
+    return address;
+}
 /** A container that started and passed its checks a minute ago, at an address of its own. */
 const healthy: Behaviour = (replica) => ({
     phase: "RUNNING",
     ready: true,
     startedAt: MINUTE_AGO(),
     readySince: MINUTE_AGO(),
-    address: `10.42.0.${(Number.parseInt(replica.id.slice(-2), 16) % 250) + 2}`,
+    address: addressOf(replica.id),
 });
 const crashing: Behaviour = () => ({
     phase: "BACKOFF",
