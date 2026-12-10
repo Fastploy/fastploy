@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     shareable: vi.fn(),
     pack: vi.fn(),
     issue: vi.fn(),
-    backUpVolume: vi.fn(),
+    backUpNewApps: vi.fn(),
     snapshots: vi.fn(),
     take: vi.fn(),
     removeSnapshot: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock("@/server/apps/app.service", () => ({
 vi.mock("@/server/runtime/volume.service", () => ({ default: { usageOfApp: mocks.usage } }));
 vi.mock("@/server/runtime/volume-archive.service", () => ({ default: { prepareDownload: mocks.pack } }));
 vi.mock("@/server/platform/download-ticket.service", () => ({ default: { issue: mocks.issue } }));
-vi.mock("@/server/backups/backup-policy.service", () => ({ default: { backUpVolumeByDefault: mocks.backUpVolume } }));
+vi.mock("@/server/backups/backup-policy.service", () => ({ default: { backUpNewApps: mocks.backUpNewApps } }));
 vi.mock("@/server/runtime/volume-snapshot.service", () => ({
     default: { listForVolume: mocks.snapshots, take: mocks.take, remove: mocks.removeSnapshot },
 }));
@@ -69,7 +69,7 @@ const shared = (patch: object = {}) => ({
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.save.mockResolvedValue({ id: "volume-new" });
-    mocks.backUpVolume.mockResolvedValue(undefined);
+    mocks.backUpNewApps.mockResolvedValue(undefined);
     mocks.resolve.mockResolvedValue({
         rows: {
             app: { id: "app-a", projectId: "project", environmentId: "production" },
@@ -94,13 +94,7 @@ describe("saving a Volume", () => {
             id: undefined,
             sharedVolumeId: null,
         });
-        expect(mocks.backUpVolume).toHaveBeenCalledWith(expect.any(String), "volume-new");
-    });
-
-    it("saves the Volume even when its default daily Backup can't be made yet", async () => {
-        vi.spyOn(console, "warn").mockImplementation(() => undefined);
-        mocks.backUpVolume.mockRejectedValueOnce(new Error("storage down"));
-        expect((await call("POST", "/apps/app-a/volumes", volume())).status).toBe(200);
+        expect(mocks.backUpNewApps).toHaveBeenCalledWith(expect.any(String), ["app-a"]);
     });
 
     it("changes only the App's own Volume", async () => {

@@ -108,8 +108,6 @@ it("runs each daily task even after an earlier one fails", async () => {
 
     // Once when the control plane starts, so a new release frees older ones before the next backup.
     expect(mocks.prune).toHaveBeenCalledTimes(2);
-    // Production databases still without backups get the default at startup and every day.
-    expect(mocks.missingDefaults).toHaveBeenCalledTimes(2);
     // Security activity older than a year goes once a day.
     expect(mocks.pruneActivity).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
@@ -293,6 +291,20 @@ it("deletes Activity past its retention daily and logs a failure instead of reje
     expect(log).toHaveBeenCalledWith("[Maintenance] Old Activity could not be deleted.", expect.any(Error));
 });
 
+it("gives what lacks its default Backups them at startup and every 5 minutes, logging a failure instead of rejecting", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    maintenanceService.configureMaintenanceCronJobs();
+    expect(mocks.missingDefaults).toHaveBeenCalledOnce();
+    const [name, cron, run] =
+        vi.mocked(scheduleService.scheduleJob).mock.calls.find(([name]) => name === "backup-defaults") ?? [];
+    expect([name, cron]).toEqual(["backup-defaults", "*/5 * * * *"]);
+    mocks.missingDefaults.mockRejectedValueOnce(new Error("database restarting"));
+    await expect((run as () => Promise<void>)()).resolves.toBeUndefined();
+    expect(mocks.missingDefaults).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith("[Maintenance] Default Backups could not be checked.", expect.any(Error));
+});
+
 describe("connection poolers during an encryption key rotation", () => {
     afterEach(() => vi.unstubAllEnvs());
 
@@ -312,6 +324,7 @@ describe("connection poolers during an encryption key rotation", () => {
             "compute-storage-usage",
             "rate-limit-buckets",
             "activity-retention",
+            "backup-defaults",
         ]);
 
         vi.mocked(scheduleService.scheduleJob).mockClear();

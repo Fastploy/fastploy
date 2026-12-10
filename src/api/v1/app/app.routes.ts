@@ -5,6 +5,7 @@ import { accessChanges } from "@/server/apps/app-access.utils";
 import appDeletionService from "@/server/apps/app-deletion.service";
 import appLogsService from "@/server/apps/app-logs.service";
 import { appForViewer } from "@/server/apps/app-view.utils";
+import backupPolicyService from "@/server/backups/backup-policy.service";
 import appMetricsReportService from "@/server/metrics/app-metrics-report.service";
 import {
     ensureCreateAppInProject,
@@ -67,6 +68,7 @@ export const appRoutes = [
             ensureOrgAdmin(identity);
         }
         const saved = await appService.saveAppExtendedModel({ ...existing, ...body });
+        await backupPolicyService.backUpNewApps(identity.session.organizationId, [saved.id]);
         // Applied at once, as in the dashboard, rather than at the next Route check.
         if (existing && accessChanges(saved.name, existing, saved).length) {
             const { userId, email } = identity.session;

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     backup: vi.fn(),
     backupDelete: vi.fn(),
     backupEnabled: vi.fn(),
+    backUpNewApps: vi.fn(),
     saveAppDomain: vi.fn(),
     removeAppDomain: vi.fn(),
     builtIn: vi.fn(),
@@ -64,7 +65,12 @@ vi.mock("../../apps/app-template.service", () => ({ default: { createAppFromTemp
 vi.mock("../../apps/app-variables.service", () => ({ default: { setValues: mocks.setValues } }));
 vi.mock("../../apps/app-deletion.service", () => ({ default: { deleteById: mocks.deleteApp } }));
 vi.mock("../../backups/backup-policy.service", () => ({
-    default: { save: mocks.backup, setEnabled: mocks.backupEnabled, delete: mocks.backupDelete },
+    default: {
+        save: mocks.backup,
+        setEnabled: mocks.backupEnabled,
+        delete: mocks.backupDelete,
+        backUpNewApps: mocks.backUpNewApps,
+    },
 }));
 vi.mock("../../domains/app-domain.service", () => ({
     default: { save: mocks.saveAppDomain, remove: mocks.removeAppDomain, assignGeneratedDomain: mocks.builtIn },
@@ -526,6 +532,22 @@ describe("fileApplyService", () => {
                 FROM_FILE,
             ],
         ]);
+    });
+
+    it("gives new and changed services their default Backups once they are members of the Stack", async () => {
+        mocks.db.stackMember.upsert.mockImplementation(async () => {
+            expect(mocks.backUpNewApps).not.toHaveBeenCalled();
+        });
+        await fileApplyService.apply(
+            stack,
+            [service(), service({ name: "worker" }), service({ name: "api" })],
+            new Map([
+                ...existing(),
+                ["api", { appId: "app-api", name: "api", appType: "APP", variables: {} } as CurrentService],
+            ]),
+            new Set(["web"]),
+        );
+        expect(mocks.backUpNewApps).toHaveBeenCalledExactlyOnceWith("org", ["app-web", "app-new"]);
     });
 
     it("saves the file's cron jobs by name and deletes the others", async () => {
