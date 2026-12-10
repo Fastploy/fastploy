@@ -13,7 +13,7 @@ import controlPlaneRestoreService from "./control-plane-restore.service";
 import rolloutService from "./rollout.service";
 import { startAppsAgain } from "./start-apps-again.utils";
 import volumeService from "./volume.service";
-import { imageBytes } from "./volume.utils";
+import { imageBytes, refusedForRoom } from "./volume.utils";
 import {
     type GroupVolume,
     groupRefusal,
@@ -200,7 +200,9 @@ class VolumeMoveService {
                     serverId: sourceServerId,
                     state: "READY",
                 },
-                data: { movingSince: new Date() },
+                // The copy is made at the Volume's full size, so a size it could not grow to no longer applies. While
+                // it moves, the field says why the move waits (recordCopy).
+                data: { movingSince: new Date(), stateError: null },
             });
             if (marked.count !== volumes.length) throw new ServiceException("The Volume changed. Choose it again.");
             return tx.volumeMove.create({
@@ -233,8 +235,12 @@ class VolumeMoveService {
         }
     }
 
+    /**
+     * A target that holds back its images for its deletions (volume.service.ts `deletionsDue`) gets no receiver, and
+     * the source no sender, which would give up on a receiver that never listens.
+     */
     async workFor(serverId: string): Promise<CopyWork[]> {
-        const copies = await dataAccess.client.volumeMoveCopy.findMany({
+        const found = await dataAccess.client.volumeMoveCopy.findMany({
             where: {
                 error: null,
                 move: { phase: "COPYING", OR: [{ sourceServerId: serverId }, { targetServerId: serverId }] },
@@ -242,6 +248,8 @@ class VolumeMoveService {
             orderBy: { targetHandle: "asc" },
             include: { move: { select: { sourceServerId: true, targetServerId: true } } },
         });
+        const held = await this.holding([...new Set(found.map(({ move }) => move.targetServerId))]);
+        const copies = found.filter(({ move }) => !held.has(move.targetServerId));
         if (copies.length === 0) return [];
         const ids = [...new Set(copies.flatMap(({ move }) => [move.sourceServerId, move.targetServerId]))];
         const servers = new Map(
@@ -300,11 +308,15 @@ class VolumeMoveService {
             where: receiving
                 ? { targetHandle: volume, move: { targetServerId: serverId, phase: "COPYING" } }
                 : { sourceHandle: volume, move: { sourceServerId: serverId, phase: "COPYING" } },
-            select: { id: true, moveId: true },
+            select: { id: true, moveId: true, volumeId: true, volume: { select: { appId: true, stateError: true } } },
         });
         if (!copy) return;
         const result = volumesCopyResultZodModel.safeParse(outcome.data);
         const succeeded = outcome.state === "SUCCEEDED" && result.success;
+        if (!succeeded && (await this.waitsForDeletions(serverId, copy, receiving, outcome.error))) return;
+        // Its image is made, so its sender's failures count again.
+        if (succeeded && receiving)
+            await dataAccess.client.appVolume.updateMany({ where: { id: copy.volumeId }, data: { stateError: null } });
         const manifest = result.data?.manifestSha256 ?? null;
         await dataAccess.client.volumeMoveCopy.updateMany({
             where: { id: copy.id, error: null },
@@ -316,6 +328,31 @@ class VolumeMoveService {
         });
         if (!succeeded) console.warn(`[VolumeMove] ${direction} of ${volume} on ${serverId} failed: ${outcome.error}`);
         await this.reconcile(copy.moveId);
+    }
+
+    private async holding(serverIds: string[]) {
+        const short = await Promise.all(serverIds.map(async (id) => (await volumeService.deletionsDue(id)).short));
+        return new Set(serverIds.filter((_, index) => short[index]));
+    }
+
+    /**
+     * A receiver its target refused for room while it deletes images waits for them, the moving Volume saying so; its
+     * sender, which gives up on a receiver that never listened, goes again with it.
+     */
+    private async waitsForDeletions(
+        serverId: string,
+        copy: { volumeId: string; volume: { appId: string; stateError: string | null } },
+        receiving: boolean,
+        error: string | null,
+    ) {
+        if (!receiving) return refusedForRoom(copy.volume.stateError);
+        return volumeService.waitForDeletions(serverId, error, "the Volume's copy", async (stateError) => {
+            await dataAccess.client.appVolume.updateMany({
+                where: { id: copy.volumeId, movingSince: { not: null } },
+                data: { stateError },
+            });
+            liveChanges.publish({ topic: "app", id: copy.volume.appId });
+        });
     }
 
     async reconcileOpen(): Promise<void> {
@@ -470,7 +507,7 @@ class VolumeMoveService {
             if (claimed.count !== 1) return false;
             await tx.appVolume.updateMany({
                 where: { id: { in: move.copies.map(({ volumeId }) => volumeId) } },
-                data: { movingSince: null },
+                data: { movingSince: null, stateError: null },
             });
             if (move.phase === "COPYING" && target)
                 await tx.volumeDeletion.createMany({

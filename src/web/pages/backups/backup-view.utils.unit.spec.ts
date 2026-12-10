@@ -1,5 +1,5 @@
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
-import { recoveryPointFacts, retentionLabel, schedulesNeedingAttention } from "./backup-view.utils";
+import { recoveryPointFacts, recoveryPointWait, retentionLabel, schedulesNeedingAttention } from "./backup-view.utils";
 
 describe("retentionLabel", () => {
     const base = { retentionCount: null, retentionDays: null } as unknown as BackupPolicyRow;
@@ -72,5 +72,39 @@ describe("recoveryPointFacts", () => {
             ),
         ).toEqual(["Test passed"]);
         expect(recoveryPointFacts(run({ status: "FAILED" }))).toEqual([]);
+    });
+});
+
+describe("recoveryPointWait", () => {
+    const WAIT = "Server web-1 is still deleting Volumes to make room for the Volume its Test restore writes.";
+    const run = (verifications: { status: string; errorMessage?: string }[]) =>
+        ({
+            id: "r",
+            status: "COMPLETED",
+            trigger: "SCHEDULED",
+            createdAt: "",
+            errorMessage: null,
+            attemptCount: 1,
+            artifact: {
+                id: "a",
+                kind: "VOLUME",
+                restores: [],
+                verifications: verifications.map((item) => ({
+                    id: "v",
+                    createdAt: "",
+                    restoreVerified: false,
+                    ...item,
+                })),
+            },
+        }) satisfies BackupPolicyRow["runs"][number];
+
+    it("says why a Test restore under way waits, without the Agent's own words, and nothing once it ended", () => {
+        expect(recoveryPointWait(run([{ status: "PENDING", errorMessage: `${WAIT}\na Volume does not fit` }]))).toBe(
+            WAIT,
+        );
+        expect(recoveryPointWait(run([{ status: "PENDING" }]))).toBeUndefined();
+        expect(
+            recoveryPointWait(run([{ status: "FAILED", errorMessage: "The test restore failed." }])),
+        ).toBeUndefined();
     });
 });

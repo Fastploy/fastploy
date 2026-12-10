@@ -268,19 +268,14 @@ class VolumeRestoreService {
         await this.reconcile(restore.id);
     }
 
-    /**
-     * Refused for room while its Server still deletes images, the image keeps the refusal and is made again once they
-     * are gone (volume.service.ts `deletionsDue`).
-     */
-    private async waitForDeletions(serverId: string, restoreId: string, phase: Phase, error: string | null) {
-        if (!(await volumeService.waitsForDeletions(serverId, error))) return false;
-        await dataAccess.client.restoreRun.updateMany({
-            where: { id: restoreId, status: "RUNNING", volumePhase: phase },
-            data: { errorMessage: `Its Server deletes Volumes to make room for the restored Volume first.\n${error}` },
+    private waitForDeletions(serverId: string, restoreId: string, phase: Phase, error: string | null) {
+        return volumeService.waitForDeletions(serverId, error, "the restored Volume", async (errorMessage) => {
+            await dataAccess.client.restoreRun.updateMany({
+                where: { id: restoreId, status: "RUNNING", volumePhase: phase },
+                data: { errorMessage },
+            });
+            restoreRunChanged(restoreId);
         });
-        restoreRunChanged(restoreId);
-        signalNodeWork(serverId);
-        return true;
     }
 
     async reconcileOpen(): Promise<void> {

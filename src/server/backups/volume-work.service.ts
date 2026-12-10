@@ -56,9 +56,9 @@ class VolumeWorkService {
             return this.recordSnapshot(serverId, work, outcome);
         const { volume: handle } = work.payload as { volume: string };
         if (work.kind === "volume.create" && (await volumeVerificationService.isImage(handle)))
-            return volumeVerificationService.recordImage(handle, outcome);
+            return volumeVerificationService.recordImage(serverId, handle, outcome);
         if (work.kind === "volume.clone" && (await postgresUpgradeService.isClone(handle)))
-            return postgresUpgradeService.recordClone(handle, outcome);
+            return postgresUpgradeService.recordClone(serverId, handle, outcome);
         if (work.kind === "volume.clone" || (work.kind === "volume.create" && (await this.isReplacement(handle))))
             return volumeRestoreService.recordImage(serverId, handle, work.kind, outcome);
         if (work.kind === "volume.delete" && outcome.state === "SUCCEEDED")

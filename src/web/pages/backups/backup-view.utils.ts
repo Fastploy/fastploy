@@ -35,6 +35,16 @@ export function isSafetyBackup(policy: BackupPolicyRow, run: BackupRunRow): bool
     );
 }
 
+/**
+ * Why a restore or Test restore of the Backup under way waits, such as for its Server to delete Volumes: the first line
+ * of its message, the Agent's own words being on the next.
+ */
+export function recoveryPointWait(run: BackupRunRow): string | undefined {
+    const restores = run.artifact?.restores.filter((item) => isActiveStatus(item.status)) ?? [];
+    const tests = run.artifact?.verifications.filter((item) => isQueuedOrRunning(item.status)) ?? [];
+    return [...restores, ...tests].map((item) => item.errorMessage?.split("\n")[0]).find(Boolean);
+}
+
 /** The newest Test restore of a Backup that finished, passed or failed. */
 export const latestTest = (run: BackupRunRow) =>
     run.artifact?.verifications.find((item) => ["COMPLETED", "FAILED"].includes(item.status));

@@ -15,6 +15,10 @@ export const NO_ROOM = "does not fit";
 
 export const refusedForRoom = (error: string | null) => error?.includes(NO_ROOM) ?? false;
 
+/** Why an image waits, the same for an App's Volume and every other image a Server makes. */
+export const deletionWaitWords = (server: string, image: string) =>
+    `Server ${server} is still deleting Volumes to make room for ${image}.`;
+
 /** What the Agent says when it refuses an image something mounts (`ErrInUse`, agent/internal/volumes/image/store.go). */
 export const refusedInUse = (error: string | null) => error?.includes("is in use") ?? false;
 
@@ -82,7 +86,7 @@ export function volumeWaitWords(wait: VolumeWait, volume: { path: string; server
     if (wait !== "FAILED") {
         const words: Record<Exclude<VolumeWait, "FAILED">, string> = {
             UNREACHABLE: `Server ${server} can't be reached, so it has not made the App's Volume at ${path}. Check the Server.`,
-            DELETING: `Server ${server} is still deleting Volumes to make room for the App's Volume at ${path}.`,
+            DELETING: deletionWaitWords(server, `the App's Volume at ${path}`),
             MAKING: `Server ${server} has not made the App's Volume at ${path} yet.`,
         };
         return { detail: words[wait], terminal: false };
