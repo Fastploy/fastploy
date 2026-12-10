@@ -11,6 +11,7 @@ import { assertAppSettings } from "../apps/app-settings.utils";
 import connectionPoolerService from "../apps/connection-pooler.service";
 import { managedPostgresOf, managedPostgresSpec, postgresExtensionImages } from "../apps/managed-postgres.utils";
 import { isManagedPostgresImage } from "../apps/postgres-images";
+import postgresPasswordService from "../apps/postgres-password.service";
 import { ownTlsSpec } from "../apps/public-database.utils";
 import buildService from "../builds/build.service";
 import registryService from "../builds/registry.service";
@@ -77,6 +78,8 @@ class DeploymentService {
         const spec = await this.saveRuntimeSpec(deploymentId, app, image);
         await volumeService.prepareDeploy(app.id);
         if (app.preDeployCommand?.trim()) await preDeployService.run(deploymentId, app);
+        // The running database takes a changed password before it is replaced, as it reads the variable only once.
+        await postgresPasswordService.follow(deploymentId, app);
         await rolloutService.open(deploymentId, app.id, {
             ...rolloutTiming(app, spec),
             ...autoscaleOf(app),
