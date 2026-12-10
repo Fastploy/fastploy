@@ -61,11 +61,15 @@ export interface RolloutSpec {
     readiness: CheckShape | null;
 }
 
+/** Why Replicas wait before they run, as a Volume not made yet or no Server with room: what a deadline then says. */
+export type Waiting = { detail: string; terminal: boolean };
+
 export interface RolloutFacts {
     now: Date;
     rollout: RolloutSpec;
     replicas: RolloutReplica[];
     servers: RolloutServer[];
+    waiting?: Waiting;
 }
 
 /** `stopped` (crashed or out of memory) rolls the App back. */
@@ -233,10 +237,12 @@ export function decide(facts: RolloutFacts): Verdict | undefined {
     const problems = live.flatMap((replica) => problemsOf(replica, facts, servers));
     const terminal = problems.find((problem) => problem.terminal);
     if (terminal) return failure(terminal);
+    if (facts.waiting?.terminal) return { failed: true, detail: facts.waiting.detail, image: false, stopped: false };
     const deadline = facts.rollout.startedAt.getTime() + facts.rollout.progressDeadlineSeconds * 1000;
     if (facts.now.getTime() < deadline) return undefined;
     const minutes = Math.round(facts.rollout.progressDeadlineSeconds / 60);
     const [cause] = problems;
-    if (!cause) return { failed: true, detail: deadlineWords(minutes), image: false, stopped: false };
+    if (!cause)
+        return { failed: true, detail: deadlineWords(minutes, facts.waiting?.detail), image: false, stopped: false };
     return { ...failure(cause, deadlineWords(minutes, cause.detail)), stopped: false };
 }

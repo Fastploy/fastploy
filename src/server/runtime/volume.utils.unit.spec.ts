@@ -5,7 +5,22 @@ import {
     type StorageReport,
     unknownImages,
     volumeRoom,
+    volumeWaitWords,
 } from "./volume.utils";
+
+describe("volumeWaitWords", () => {
+    it("ends the rollout on a refused image, saying why in plain words first", () => {
+        const volume = { path: "/data", server: "b", error: "mkfs.xfs exited 1" };
+        expect(volumeWaitWords("FAILED", volume)).toEqual({
+            detail: "Server b could not make the App's Volume at /data. Deploy again to try once more.\nmkfs.xfs exited 1",
+            terminal: true,
+        });
+        expect(volumeWaitWords("FAILED", { ...volume, error: null })).toEqual({
+            detail: "Server b could not make the App's Volume at /data. Deploy again to try once more.",
+            terminal: true,
+        });
+    });
+});
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;

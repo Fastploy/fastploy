@@ -282,10 +282,16 @@ function stopsFor(
     return undefined;
 }
 
-function refusal(request: ReplicaRequest, reasons: Map<string, ServerReason>) {
+function refusal(request: ReplicaRequest, reasons: Map<string, ServerReason>, servers: readonly PlacementServer[]) {
     const counts: Partial<Record<ServerReason, number>> = {};
-    for (const reason of reasons.values()) counts[reason] = (counts[reason] ?? 0) + 1;
-    const { detail, waits } = serverReasonWords(counts, request.claim);
+    const names: Partial<Record<ServerReason, string[]>> = {};
+    for (const server of servers) {
+        const reason = reasons.get(server.id);
+        if (!reason) continue;
+        counts[reason] = (counts[reason] ?? 0) + 1;
+        names[reason] = [...(names[reason] ?? []), server.name];
+    }
+    const { detail, waits } = serverReasonWords(names, { ...request.claim, newVolumeBytes: request.newVolumeBytes });
     return { refused: { reasons: counts, detail, waits } };
 }
 
@@ -301,7 +307,7 @@ export function place(
     return (
         roomByMoving(request, ordered, replicas, reasons) ??
         roomByStopping(request, ordered, replicas, reasons) ??
-        refusal(request, reasons)
+        refusal(request, reasons, ordered)
     );
 }
 
@@ -445,7 +451,7 @@ export function relocations(
         const others = targets(replica).filter(({ id }) => id !== replica.serverId);
         const { best, reasons } = bestFit(request, others, rest);
         if (!best) {
-            const { detail } = refusal(request, reasons).refused;
+            const { detail } = refusal(request, reasons, others).refused;
             stuck.push({ replicaId: replica.id, appId: replica.appId, pinned: false, detail });
             continue;
         }
