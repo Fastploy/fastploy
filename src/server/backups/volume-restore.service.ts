@@ -9,6 +9,7 @@ import appDeploymentService from "../deployments/app-deployment.service";
 import rolloutService from "../runtime/rollout.service";
 import { startAppsAgain } from "../runtime/start-apps-again.utils";
 import taskService from "../runtime/task.service";
+import volumeService from "../runtime/volume.service";
 import { imageBytes } from "../runtime/volume.utils";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { CryptoUtils } from "../utils/crypto.utils";
@@ -164,6 +165,7 @@ class VolumeRestoreService {
         return restore;
     }
 
+    /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
     async workFor(serverId: string): Promise<RestoreImageWork[]> {
         const restores = await dataAccess.client.restoreRun.findMany({
             where: {
@@ -179,6 +181,7 @@ class VolumeRestoreService {
                 sourceSnapshot: { select: { name: true, sizeBytes: true } },
             },
         });
+        if (restores.length === 0 || (await volumeService.deletionsDue(serverId)).short) return [];
         return restores.flatMap(
             ({ replacementHandle, volumePhase, targetVolume, sourceSnapshot }): RestoreImageWork[] => {
                 if (!replacementHandle || !targetVolume) return [];
@@ -207,7 +210,12 @@ class VolumeRestoreService {
         );
     }
 
-    async recordImage(handle: string, kind: string, outcome: { state: string; error: string | null }) {
+    async recordImage(
+        serverId: string,
+        handle: string,
+        kind: string,
+        outcome: { state: string; error: string | null },
+    ) {
         const restore = await dataAccess.client.restoreRun.findUnique({
             where: { replacementHandle: handle },
             select: { id: true, status: true, volumePhase: true, recoveryId: true, artifactId: true },
@@ -215,6 +223,7 @@ class VolumeRestoreService {
         const phase = kind === "volume.create" ? "CREATING" : "CLONING";
         if (restore?.status !== "RUNNING" || restore.volumePhase !== phase) return;
         if (outcome.state !== "SUCCEEDED") {
+            if (await this.waitForDeletions(serverId, restore.id, phase, outcome.error)) return;
             await this.fail(
                 restore.id,
                 "VOLUME_IMAGE_FAILED",
@@ -230,10 +239,25 @@ class VolumeRestoreService {
         const next = restore.recoveryId && !restore.artifactId ? "RESTORED" : "RESTORING";
         await dataAccess.client.restoreRun.updateMany({
             where: { id: restore.id, status: "RUNNING", volumePhase: phase },
-            data: { volumePhase: next },
+            data: { volumePhase: next, errorMessage: null },
         });
         restoreRunChanged(restore.id);
         await this.reconcile(restore.id);
+    }
+
+    /**
+     * Refused for room while its Server still deletes images, the image keeps the refusal and is made again once they
+     * are gone (volume.service.ts `deletionsDue`).
+     */
+    private async waitForDeletions(serverId: string, restoreId: string, phase: Phase, error: string | null) {
+        if (!(await volumeService.waitsForDeletions(serverId, error))) return false;
+        await dataAccess.client.restoreRun.updateMany({
+            where: { id: restoreId, status: "RUNNING", volumePhase: phase },
+            data: { errorMessage: `Its Server deletes Volumes to make room for the restored Volume first.\n${error}` },
+        });
+        restoreRunChanged(restoreId);
+        signalNodeWork(serverId);
+        return true;
     }
 
     async reconcileOpen(): Promise<void> {
@@ -416,7 +440,7 @@ class VolumeRestoreService {
             : [];
         const stopping = await dataAccess.client.restoreRun.updateMany({
             where: { id: restoreId, status: "RUNNING", volumePhase: phase },
-            data: { volumePhase: "STOPPING", appIds, durationMs },
+            data: { volumePhase: "STOPPING", appIds, durationMs, errorMessage: null },
         });
         if (stopping.count !== 1) return false;
         restoreRunChanged(restoreId);

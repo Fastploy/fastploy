@@ -279,12 +279,16 @@ class VolumeService {
     }
 
     /**
-     * Refused for room while the Server still has images to delete, it stays CREATING with the refusal and is made
-     * again once they are gone (deletionsDue): the Agent counts them until then.
+     * An image refused for room while its Server still has images to delete is made again once they are gone
+     * (deletionsDue): the Agent counts them until then.
      */
+    async waitsForDeletions(serverId: string, error: string | null) {
+        return refusedForRoom(error) && (await dataAccess.client.volumeDeletion.count({ where: { serverId } })) > 0;
+    }
+
+    /** Refused for room while its Server deletes images, it stays CREATING with the refusal. */
     private async recordCreate(serverId: string, handle: string, error: string | null) {
-        const waits =
-            refusedForRoom(error) && (await dataAccess.client.volumeDeletion.count({ where: { serverId } })) > 0;
+        const waits = await this.waitsForDeletions(serverId, error);
         const state = error === null ? "READY" : waits ? "CREATING" : "FAILED";
         await dataAccess.client.appVolume.updateMany({
             where: { handle, serverId, state: "CREATING" },
@@ -296,10 +300,11 @@ class VolumeService {
 
     /**
      * An image a move left is kept on its Server for a day first (volume-move.service.ts), unless the room it takes is
-     * needed: the room counts no queued image, so what it promised fits only once they are all gone. A Volume the
-     * Agent refused for room says so too, whatever the room reads. Only an image nothing mounts goes (deletionFree).
+     * needed: the room counts no queued image, so what it promised fits only once they are all gone. A Volume or a
+     * restored Volume the Agent refused for room says so too, whatever the room reads. Only an image nothing mounts
+     * goes (deletionFree). `short` holds back every image the Server makes until then.
      */
-    private async deletionsDue(serverId: string) {
+    async deletionsDue(serverId: string) {
         const [deletions, room, refused, server] = await Promise.all([
             dataAccess.client.volumeDeletion.findMany({
                 where: { serverId },
@@ -307,9 +312,7 @@ class VolumeService {
                 orderBy: { handle: "asc" },
             }),
             this.roomOn(dataAccess.client, serverId),
-            dataAccess.client.appVolume.count({
-                where: { serverId, state: "CREATING", stateError: { contains: NO_ROOM } },
-            }),
+            this.refusedForRoomOn(serverId),
             dataAccess.client.computeNode.findUnique({
                 where: { id: serverId },
                 select: { storageReport: true, storageReportedAt: true },
@@ -326,6 +329,24 @@ class VolumeService {
             short: false,
             report,
         };
+    }
+
+    /** A restore keeps the Agent's refusal while it waits (volume-restore.service.ts `waitForDeletions`). */
+    private async refusedForRoomOn(serverId: string) {
+        const [volumes, restores] = await Promise.all([
+            dataAccess.client.appVolume.count({
+                where: { serverId, state: "CREATING", stateError: { contains: NO_ROOM } },
+            }),
+            dataAccess.client.restoreRun.count({
+                where: {
+                    status: "RUNNING",
+                    volumePhase: { in: ["CREATING", "CLONING"] },
+                    errorMessage: { contains: NO_ROOM },
+                    OR: [{ targetServerId: serverId }, { targetServerId: null, targetVolume: { serverId } }],
+                },
+            }),
+        ]);
+        return volumes + restores;
     }
 
     /** What keeps the App's Replicas from starting on their Volumes' Server, a failed image first. */

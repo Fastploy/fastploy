@@ -60,7 +60,7 @@ class VolumeWorkService {
         if (work.kind === "volume.clone" && (await postgresUpgradeService.isClone(handle)))
             return postgresUpgradeService.recordClone(handle, outcome);
         if (work.kind === "volume.clone" || (work.kind === "volume.create" && (await this.isReplacement(handle))))
-            return volumeRestoreService.recordImage(handle, work.kind, outcome);
+            return volumeRestoreService.recordImage(serverId, handle, work.kind, outcome);
         if (work.kind === "volume.delete" && outcome.state === "SUCCEEDED")
             await volumeRelocationService.recordDeleted(serverId, handle);
         await volumeService.recordResult(serverId, work, outcome);
