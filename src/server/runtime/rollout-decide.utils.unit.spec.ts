@@ -225,7 +225,7 @@ describe("decide", () => {
             "The readiness check fails: nothing answers on port 8080 (dial tcp 127.0.0.1:8080: connect: connection refused); the container listens on 80";
         const late = { progressDeadlineSeconds: 60 };
         expect(decide(facts([failing(refused)], { readiness: tcp, ...late }))).toMatchObject({
-            detail: "No Replica accepts connections on port 8080. Check that the App listens on 0.0.0.0:8080, or change its port. The new Replicas did not become ready within 1 minutes.",
+            detail: "No Replica accepts connections on port 8080. Check that the App listens on 0.0.0.0:8080, or change its port. The new Replicas did not become ready within 1 minute.",
         });
         const results: [string, string][] = [
             ["no answer within 1s: context deadline exceeded", "The Health Check got no answer in time."],
@@ -243,7 +243,7 @@ describe("decide", () => {
         ];
         for (const [error, words] of results) {
             expect(decide(facts([failing(`The readiness check fails: ${error}`)], late))).toMatchObject({
-                detail: `A Replica fails its Health Check.\n${words} The new Replicas did not become ready within 1 minutes.`,
+                detail: `A Replica fails its Health Check. The new Replicas did not become ready within 1 minute.\n${words}`,
             });
         }
     });
@@ -253,7 +253,7 @@ describe("decide", () => {
         const room = "No Server can take a new Replica of this App: Server b lacks free memory.";
         expect(decide({ ...unplaced, waiting: { detail: room, terminal: false } })).toEqual({
             failed: true,
-            detail: `${room} The new Replicas did not become ready within 1 minutes.`,
+            detail: `${room} The new Replicas did not become ready within 1 minute.`,
             image: false,
             stopped: false,
         });
@@ -275,7 +275,7 @@ describe("decide", () => {
         const deadline = { progressDeadlineSeconds: 60 };
         expect(decide(facts([replica({ phase: "PULLING", ready: false })], deadline))).toEqual({
             failed: true,
-            detail: "The new Replicas did not become ready within 1 minutes.",
+            detail: "The new Replicas did not become ready within 1 minute.",
             image: false,
             stopped: false,
         });
@@ -290,7 +290,7 @@ describe("decide", () => {
         });
         expect(decide(facts([crashing], deadline))).toEqual({
             failed: true,
-            detail: "A Replica stopped with exit code 1 and keeps restarting. The App exited with an error. Check the App's logs. The new Replicas did not become ready within 1 minutes.",
+            detail: "A Replica stopped with exit code 1 and keeps restarting. The App exited with an error. Check the App's logs. The new Replicas did not become ready within 1 minute.",
             output: "boom",
             image: false,
             stopped: false,

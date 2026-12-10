@@ -141,8 +141,12 @@ export const refusedPortWords = (port: number | string) =>
 
 export const failsCheckWords = (result?: string) => withTechnical("A Replica fails its Health Check.", result);
 
-export const deadlineWords = (minutes: number, cause?: string) =>
-    `${cause ? `${cause} ` : ""}The new Replicas did not become ready within ${minutes} minutes.`;
+/** The cause's plain sentence and the deadline stay on the first line, the one pages show; its facts fold below. */
+export function deadlineWords(minutes: number, cause?: string) {
+    const deadline = `The new Replicas did not become ready within ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+    const [plain, ...facts] = cause?.trim().split("\n") ?? [];
+    return withTechnical(plain ? `${plain} ${deadline}` : deadline, facts.join("\n"));
+}
 
 type Asked = "memory" | "cpu" | "volumes";
 

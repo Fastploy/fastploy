@@ -287,6 +287,8 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
     it("starts an old Replica's drain time only once every entrance applied its removal, and stops it after", async () => {
         const { appId, servers } = await seed(1, ["workloads", "net"]);
         const ack = entrances(servers);
+        // Only the entrances end the wait, however long a loaded machine takes.
+        endpointsPort.boundMs = 60 * 60_000;
         try {
             await appService.buildAndDeploy(appId);
             await settle(appId, () => healthy);
@@ -326,11 +328,13 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
                 expect(netAppliedRevision).toBe(server.latest("net.config")?.revision);
             }
 
+            // A drain time no loaded machine outlasts, so the next pass sees it still running.
+            await db().rollout.updateMany({ where: { appId, endedAt: null }, data: { drainSeconds: 60 * 60 } });
             await agentsApply(servers, () => healthy);
             await rolloutService.follow(appId);
             expect((await replicaOf(old)).desiredState).toBe("DRAIN");
             // Once it passed, the Replica stops and the rollout finishes, which removes it.
-            await drainPasses();
+            await db().replica.update({ where: { id: old }, data: { drainingAt: new Date(0) } });
             await rolloutService.follow(appId);
             expect(await db().replica.findUnique({ where: { id: old } })).toBeNull();
             expect(await deployment(second)).toMatchObject({ status: "APPLIED" });
