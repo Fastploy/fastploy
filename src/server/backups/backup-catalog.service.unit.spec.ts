@@ -392,6 +392,10 @@ describe("An App's Backups for the API", () => {
                 preRestoreBackupRunId: "run-safety",
                 createdAt,
                 finishedAt: null,
+                recoveredAt: null,
+                recoveredLsn: null,
+                stoppedLsn: null,
+                recoveryMode: "RECOVERY_POINT",
                 errorMessage: null,
                 artifact: { runId: "run-1" },
             })
@@ -403,6 +407,9 @@ describe("An App's Backups for the API", () => {
             safetyBackupId: "run-safety",
             createdAt,
             finishedAt: null,
+            recoveredAt: null,
+            recoveredLsn: null,
+            recoveredTo: null,
             error: null,
         });
         expect(mocks.findRestore).toHaveBeenCalledWith(
@@ -411,5 +418,30 @@ describe("An App's Backups for the API", () => {
             }),
         );
         await expect(appBackupsService.getRestore("org-1", "app-2", "restore-1")).resolves.toBeUndefined();
+    });
+
+    it.each([
+        ["0/3000028", "STOP"],
+        [null, "ARCHIVE"],
+    ])("says where a Restore to the latest data replayed to (stopped at %s)", async (stoppedLsn, recoveredTo) => {
+        const recoveredAt = new Date("2026-12-09T16:49:59.120Z");
+        mocks.findRestore.mockResolvedValueOnce({
+            id: "restore-1",
+            status: "COMPLETED",
+            preRestoreBackupRunId: null,
+            createdAt: recoveredAt,
+            finishedAt: recoveredAt,
+            recoveredAt,
+            recoveredLsn: "0/3000028",
+            stoppedLsn,
+            recoveryMode: "LATEST",
+            errorMessage: null,
+            artifact: { runId: "run-1" },
+        });
+        await expect(appBackupsService.getRestore("org-1", "app-1", "restore-1")).resolves.toMatchObject({
+            recoveredAt,
+            recoveredLsn: "0/3000028",
+            recoveredTo,
+        });
     });
 });

@@ -95,6 +95,11 @@ const backupRunSpecBaseModel = z.object({
             includeWal: z.boolean().optional(),
             walObjectPrefix: z.string().min(1).optional(),
             recoveryTargetTime: z.string().datetime().optional(),
+            /**
+             * A restore to the latest data: the database's Volume as saved once it stopped, bound read-only. The runner
+             * replays the WAL to where it stopped, once the archive holds it.
+             */
+            savedVolumePath: z.string().startsWith("/").optional(),
             /** A Test restore: recovered in the runner's own directory and inspected there, then thrown away. */
             verify: z.boolean().optional(),
             /** The database's user, who owns the restored files and runs recovery. */

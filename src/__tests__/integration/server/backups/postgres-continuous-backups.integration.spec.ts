@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { GenericContainer, Network, type StartedNetwork, type StartedTestContainer, Wait } from "testcontainers";
@@ -13,7 +14,7 @@ import backupExecutionService from "@/server/backups/backup-execution.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
 import postgresWalStreamService from "@/server/backups/postgres-wal-stream.service";
 import { VOLUME_TASK_PATH } from "@/server/backups/volume-backup.service";
-import volumeRestoreService from "@/server/backups/volume-restore.service";
+import volumeRestoreService, { SAVED_VOLUME_TASK_PATH } from "@/server/backups/volume-restore.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import computeCredentialsService from "@/server/compute/compute-credentials.service";
 import { closeListenConnection } from "@/server/signals/notify";
@@ -117,17 +118,19 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         return container;
     }
 
-    /** The database, as Fastploy's PostgreSQL template runs it, reachable on the test network by its private name. */
+    /**
+     * The database, as Fastploy's PostgreSQL template runs it, reachable on the test network by its private name. Its
+     * container outlives PostgreSQL, so a restore can stop it cleanly and save its files, as the Server does.
+     */
     async function database(appId: string) {
         const container = await new GenericContainer(POSTGRES)
             .withNetwork(network)
             .withNetworkAliases(ResourceNameUtils.toPrivateDomain(appId))
             .withEnvironment({ POSTGRES_DB: "app", POSTGRES_USER: "app", POSTGRES_PASSWORD: PASSWORD })
-            .withCommand(
-                "postgres -c wal_level=replica -c summarize_wal=on -c max_wal_senders=10 -c max_replication_slots=10".split(
-                    " ",
-                ),
-            )
+            .withEntrypoint(["sh", "-c"])
+            .withCommand([
+                'trap "exit 0" TERM; docker-entrypoint.sh postgres -c wal_level=replica -c summarize_wal=on -c max_wal_senders=10 -c max_replication_slots=10 & wait; sleep infinity & wait',
+            ])
             .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
             .withLabels(testContainerOwnerLabels())
             .start();
@@ -346,8 +349,21 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
     }
 
     /**
+     * The Server's snapshot of the database's Volume, at the restore's path for it in the runner's container: the
+     * database's files as they stand when `save` runs.
+     */
+    async function savedVolume(source: StartedTestContainer, runner: StartedTestContainer) {
+        const pgdata = await sh(source, 'echo "$PGDATA"');
+        const files = (await source.copyArchiveFromContainer(pgdata)) as Readable;
+        await sh(runner, `rm -rf ${SAVED_VOLUME_TASK_PATH} && mkdir -p ${SAVED_VOLUME_TASK_PATH}`);
+        await runner.copyArchiveToContainer(files, SAVED_VOLUME_TASK_PATH);
+        await sh(runner, `mv ${SAVED_VOLUME_TASK_PATH}/${path.basename(pgdata)} ${SAVED_VOLUME_TASK_PATH}/data`);
+    }
+
+    /**
      * Restores the database from the Backup through the API's path, as the Server runs it: the new image, the runner
-     * recovering the chain into it as root, the Volume saved, and the swap. Then starts the restored database in the
+     * recovering the chain into it as root, the Volume saved, and the swap. A restore to the latest data saves the
+     * Volume (`save`) before the runner starts, and the runner reads the copy. Then starts the restored database in the
      * runner's container as PostgreSQL's user and answers its rows.
      */
     async function restore(
@@ -356,21 +372,29 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         seen: Set<string>,
         artifactId: string,
         options: Parameters<typeof databaseRestoreService.start>[3],
+        save: () => Promise<void> = async () => undefined,
     ) {
         const { organizationId, server, app, volume } = context;
         const started = await databaseRestoreService.start(organizationId, artifactId, app.id, options);
         const created = await next(server, "volume.create", seen);
         await succeed(server, created, null);
+        const saveVolume = async () => {
+            const saved = await next(server, "volume.snapshot", seen);
+            expect((saved.payload as { volume: string }).volume).toBe(
+                (await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).handle,
+            );
+            await save();
+            await succeed(server, saved, { sizeBytes: 1024 ** 3, blockedMicroseconds: 1200 });
+            await volumeRestoreService.reconcile(started.id);
+        };
+        const latest = options?.mode === "LATEST";
+        if (latest) await saveVolume();
         const task = await next(server, "task.run", seen);
         const ran = await runTask(server, task, runner, `rm -rf ${VOLUME_TASK_PATH} && mkdir -p ${VOLUME_TASK_PATH}`);
         expect(ran.exitCode, ran.output).toBe(0);
         expect(ran.payload.spec.user).toEqual({ uid: 0, gid: 0 });
         expect(ran.spec.physicalRestore).toMatchObject({ ownerUid: POSTGRES_USER, ownerGid: POSTGRES_USER });
-        const saved = await next(server, "volume.snapshot", seen);
-        expect((saved.payload as { volume: string }).volume).toBe(
-            (await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).handle,
-        );
-        await succeed(server, saved, { sizeBytes: 1024 ** 3, blockedMicroseconds: 1200 });
+        if (!latest) await saveVolume();
         await volumeRestoreService.reconcile(started.id);
         const finished = await db().restoreRun.findUniqueOrThrow({ where: { id: started.id } });
         expect(finished, ran.output).toMatchObject({ status: "COMPLETED", volumePhase: "SWAPPED" });
@@ -481,13 +505,17 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         ).toBeGreaterThanOrEqual(0);
     }
 
-    it("streams WAL through a rotated and an expired credential with no gap, and restores to a recorded point and to the latest seconds", async () => {
-        const context = await seed();
-        const { organizationId, computeId, server, app, policy } = context;
-        const source = await database(app.id);
-        const runner = await runnerContainer();
-        const streamHost = await runnerContainer();
-        const seen = new Set<string>();
+    /**
+     * The policy's WAL stream placed beside the database and run as the Agent runs it, and the first Backup of its
+     * generation, a full one.
+     */
+    async function streamingWithFullBackup(
+        context: Awaited<ReturnType<typeof seed>>,
+        runner: StartedTestContainer,
+        streamHost: StartedTestContainer,
+        seen: Set<string>,
+    ) {
+        const { organizationId, computeId, server, policy } = context;
         const walPrefix = `organizations/${organizationId}/backup-policies/${policy.id}/runs/wal/1`;
 
         // The control plane places the stream beside the database, its spec sealed to the Server without a credential.
@@ -540,6 +568,22 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
             include: { artifact: true },
         });
         expect(fullRun).toMatchObject({ status: "COMPLETED", artifact: { walGeneration: 1 } });
+        return { stream, spec, firstKey, walPrefix, fullRun };
+    }
+
+    it("streams WAL through a rotated and an expired credential with no gap, and restores to a recorded point and to the latest seconds", async () => {
+        const context = await seed();
+        const { organizationId, computeId, server, app, policy } = context;
+        const source = await database(app.id);
+        const runner = await runnerContainer();
+        const streamHost = await runnerContainer();
+        const seen = new Set<string>();
+        const { stream, spec, firstKey, walPrefix, fullRun } = await streamingWithFullBackup(
+            context,
+            runner,
+            streamHost,
+            seen,
+        );
 
         // The database writes five rows a second from here on.
         await sh(
@@ -601,9 +645,18 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         const last = await query(source, `SELECT max(id) || '|' || ${ISO("max(at)")} FROM ledger`);
 
         // Restored to the latest: every row up to seconds before the loss, with no gap where the credential rotated
-        // or expired.
-        const latest = await restore(context, runner, seen, tip.id, { mode: "LATEST" });
+        // or expired. The database never shut down, so where it stopped is unknown and the restore says so.
+        const latest = await restore(context, runner, seen, tip.id, { mode: "LATEST" }, () =>
+            savedVolume(source, runner),
+        );
         await expectRestoredToLatest(source, latest, last);
+        expect(latest.output).toContain(
+            "did not shut down cleanly, so it is restored to the newest WAL in its archive",
+        );
+        expect(latest.output).toContain(
+            `restored to the newest WAL in the archive: WAL ${latest.finished.recoveredLsn}`,
+        );
+        expect(latest.finished.stoppedLsn).toBeNull();
         expect(sourceManifest).not.toBe("");
         await expectNextGeneration(context, stream, spec.wal.objectPrefix);
 
@@ -612,5 +665,46 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
             targetTime: new Date(point.at),
         });
         expectRestoredToPoint(recorded, point);
+    }, 900_000);
+
+    it("restores a running database to its latest data with every commit until the restore stopped it", async () => {
+        const context = await seed();
+        const source = await database(context.app.id);
+        const runner = await runnerContainer();
+        const streamHost = await runnerContainer();
+        const seen = new Set<string>();
+        const { fullRun } = await streamingWithFullBackup(context, runner, streamHost, seen);
+
+        // A client writes ten rows a second and notes each commit the database confirmed, through the restore.
+        await sh(
+            source,
+            `setsid sh -c 'while [ ! -f /tmp/stop ]; do psql -U app -d app -Atqc "INSERT INTO ledger (note) VALUES (md5(random()::text)) RETURNING id" >> /tmp/committed 2>/dev/null; sleep 0.1; done' > /dev/null 2>&1 &`,
+        );
+        await rowsWritten(source, 30);
+
+        // The restore stops the database cleanly while the client writes, and saves its Volume.
+        const stopAndSave = async () => {
+            await sh(source, 'gosu postgres pg_ctl stop -D "$PGDATA" -m fast -w');
+            await savedVolume(source, runner);
+        };
+        const latest = await restore(
+            context,
+            runner,
+            seen,
+            required(fullRun.artifact).id,
+            { mode: "LATEST" },
+            stopAndSave,
+        );
+        await sh(source, "touch /tmp/stop");
+        const committed = (await sh(source, "cat /tmp/committed")).split("\n").map(Number);
+        const lastCommitted = Math.max(...committed);
+
+        // Every commit the client saw is restored, the last one included: one client's rows come back in order.
+        expect(Number(latest.rows.manifest.split(":")[0])).toBeGreaterThanOrEqual(committed.length);
+        expect(Number(latest.rows.last.split("|")[0])).toBeGreaterThanOrEqual(lastCommitted);
+        expect(latest.finished).toMatchObject({ stoppedLsn: expect.stringMatching(/^[0-9A-F]+\/[0-9A-F]+$/) });
+        expect(atOrAfter(latest.finished.recoveredLsn ?? "0/0", latest.finished.stoppedLsn ?? "")).toBe(true);
+        expect(latest.output).toContain(`the database stopped at WAL ${latest.finished.stoppedLsn}`);
+        expect(latest.output).toContain(`restored to where the database stopped: WAL ${latest.finished.recoveredLsn}`);
     }, 900_000);
 });
