@@ -1904,6 +1904,8 @@ model VolumeSnapshot {
   /// How long the Volume's writes waited while the snapshot was taken.
   blockedMicroseconds Int?
   error               String?
+  /// When its Server deleted whatever a failed restore point left there; the row stays only to show why it failed.
+  clearedAt           DateTime?
   /// The Volume Backup that reads it; the snapshot is deleted once that run ended.
   backupRunId         String?           @unique
   backupRun           BackupRun?        @relation(fields: [backupRunId], references: [id], onDelete: SetNull)

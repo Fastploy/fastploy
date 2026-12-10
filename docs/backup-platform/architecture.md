@@ -26,7 +26,9 @@ the Volume's image (one reflink while its filesystem is frozen, so it is consist
 instant, `volume-snapshot.service.ts`), the runner reads the Volume's files from it read-only
 and uploads them with a credential that writes only its run's folder, and the snapshot is
 deleted when the run ends. A Volume keeps at most 10 snapshots; restore points are the ones
-someone took.
+someone took. A failed snapshot never counts: its Server deletes whatever it left at once,
+since an Agent that stopped mid-snapshot may have made it all the same, and the Volume lists
+only its latest failed restore point, with its reason, until a later one is saved.
 
 ### Continuous PostgreSQL
 
