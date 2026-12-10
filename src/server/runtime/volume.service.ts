@@ -8,7 +8,9 @@ import { NO_VOLUME_SERVER } from "./placement.utils";
 import {
     type HeldImages,
     imageBytes,
+    NO_ROOM,
     noRoomWords,
+    refusedForRoom,
     type StorageReport,
     unknownImages,
     volumeRoom,
@@ -194,12 +196,14 @@ class VolumeService {
     }
 
     async workFor(serverId: string): Promise<VolumeWork[]> {
-        const [volumes, { deletions, short }, server] = await Promise.all([
-            dataAccess.client.appVolume.findMany({
-                where: { serverId, state: { in: ["CREATING", "RESIZING"] } },
-                select: { handle: true, state: true, size: true, imageSize: true },
-                orderBy: { handle: "asc" },
-            }),
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { serverId, state: { in: ["CREATING", "RESIZING"] } },
+            select: { handle: true, state: true, size: true, imageSize: true },
+            orderBy: { handle: "asc" },
+        });
+        // Read after them, the room counts a Volume assigned meanwhile too, so it never goes out with the deletions it
+        // needs as though it fitted beside their images.
+        const [{ deletions, short }, server] = await Promise.all([
             this.deletionsDue(serverId),
             dataAccess.client.computeNode.findUnique({ where: { id: serverId }, select: { storageReport: true } }),
         ]);
@@ -237,12 +241,7 @@ class VolumeService {
         const succeeded = outcome.state === "SUCCEEDED";
         const error = outcome.error || "The Server could not do this.";
         if (work.kind === "volume.create") {
-            await dataAccess.client.appVolume.updateMany({
-                where: { handle, serverId, state: "CREATING" },
-                data: succeeded ? { state: "READY", stateError: null } : { state: "FAILED", stateError: error },
-            });
-            // Its Replicas join the Server's workloads document once the image is there.
-            if (succeeded) signalNodeWork(serverId);
+            await this.recordCreate(serverId, handle, succeeded ? null : error);
         } else if (work.kind === "volume.resize") {
             await dataAccess.client.appVolume.updateMany({
                 where: { handle, serverId, state: "RESIZING" },
@@ -259,20 +258,41 @@ class VolumeService {
     }
 
     /**
+     * Refused for room while the Server still has images to delete, it stays CREATING with the refusal and is made
+     * again once they are gone (deletionsDue): the Agent counts them until then.
+     */
+    private async recordCreate(serverId: string, handle: string, error: string | null) {
+        const waits =
+            refusedForRoom(error) && (await dataAccess.client.volumeDeletion.count({ where: { serverId } })) > 0;
+        const state = error === null ? "READY" : waits ? "CREATING" : "FAILED";
+        await dataAccess.client.appVolume.updateMany({
+            where: { handle, serverId, state: "CREATING" },
+            data: { state, stateError: error },
+        });
+        // Its Replicas join the Server's workloads document once the image is there.
+        if (state !== "FAILED") signalNodeWork(serverId);
+    }
+
+    /**
      * An image a move left is kept on its Server for a day first (volume-move.service.ts), unless the room it takes is
-     * needed: the room counts no queued image, so what it promised fits only once they are all gone.
+     * needed: the room counts no queued image, so what it promised fits only once they are all gone. A Volume the
+     * Agent refused for room says so too, whatever the room reads.
      */
     private async deletionsDue(serverId: string) {
-        const [deletions, room] = await Promise.all([
+        const [deletions, room, refused] = await Promise.all([
             dataAccess.client.volumeDeletion.findMany({
                 where: { serverId },
                 select: { handle: true, sizeBytes: true, notBefore: true },
                 orderBy: { handle: "asc" },
             }),
             this.roomOn(dataAccess.client, serverId),
+            dataAccess.client.appVolume.count({
+                where: { serverId, state: "CREATING", stateError: { contains: NO_ROOM } },
+            }),
         ]);
         const queued = deletions.reduce((sum, { sizeBytes }) => sum + Number(sizeBytes), 0);
-        if (room !== null && room < queued) return { deletions, short: true };
+        if ((room !== null && room < queued) || (refused > 0 && deletions.length > 0))
+            return { deletions, short: true };
         const now = Date.now();
         return {
             deletions: deletions.filter(({ notBefore }) => !notBefore || notBefore.getTime() <= now),

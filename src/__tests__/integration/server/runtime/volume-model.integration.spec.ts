@@ -287,6 +287,50 @@ describe("the volume model", () => {
         ]);
     });
 
+    it("makes a Volume its Server refused for room again once the images queued there are gone, a kept one early", async () => {
+        const setup = await compute({ only: 8 * GIB });
+        const only = setup.ids.only as string;
+        // A moved Volume's old image, kept a day.
+        await db().volumeDeletion.create({
+            data: {
+                handle: "moved-away",
+                serverId: only,
+                sizeBytes: BigInt(3 * GIB),
+                notBefore: new Date(Date.now() + 24 * 3_600_000),
+            },
+        });
+        const app = await appWithVolume(setup, 3 * 1024);
+        await placeOne(setup.computeId, app.id, setup.environment.id);
+        const volume = await db().appVolume.findFirstOrThrow({ where: { appId: app.id } });
+        const create = {
+            kind: "volume.create",
+            source: `create:${volume.handle}`,
+            payload: { volume: volume.handle, sizeBytes: 3 * GIB },
+        };
+        const deletion = { kind: "volume.delete", source: "delete:moved-away", payload: { volume: "moved-away" } };
+        expect(await volumeService.workFor(only)).toEqual([create]);
+        const refusal = "a Volume of 3 GB does not fit: the Volumes on this Server already take 6 GB of its 8 GB";
+
+        await volumeService.recordResult(only, create, { state: "FAILED", error: refusal });
+
+        expect((await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).state).toBe("CREATING");
+        expect(await volumeService.waitOf(app.id)).toEqual({
+            detail: "Server only is still deleting Volumes to make room for the App's Volume at /data.",
+            terminal: false,
+        });
+        expect(await volumeService.workFor(only)).toEqual([deletion]);
+
+        await volumeService.recordResult(only, deletion, { state: "SUCCEEDED", error: null });
+
+        expect(await volumeService.workFor(only)).toEqual([create]);
+        await volumeService.recordResult(only, create, { state: "FAILED", error: refusal });
+        expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+            state: "FAILED",
+            stateError: refusal,
+        });
+        expect(await volumeService.waitOf(app.id)).toMatchObject({ terminal: true });
+    });
+
     it("says why an App's Volume is not made: its Server deletes images first, is not connected, or refused it", async () => {
         const setup = await compute({ only: 4 * GIB });
         const only = setup.ids.only as string;
