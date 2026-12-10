@@ -213,6 +213,8 @@ describe("backups restore", () => {
         createdAt: "2026-10-06T10:00:00.000Z",
         finishedAt: "2026-10-06T10:05:00.000Z",
         recoveredAt: null,
+        recoveredLsn: null,
+        recoveredTo: null,
         error: null,
         ...patch,
     });
@@ -252,6 +254,8 @@ describe("backups restore", () => {
                 status: "COMPLETED",
                 safetyBackupId: "run-safety",
                 recoveredAt: null,
+                recoveredLsn: null,
+                recoveredTo: null,
                 error: null,
                 finishedAt: new Date("2026-10-06T10:05:00.000Z"),
             },
@@ -271,6 +275,7 @@ describe("backups restore", () => {
             "GET /api/v1/apps/app-db/restores/restore-1": restore({
                 safetyBackupId: null,
                 recoveredAt: "2026-12-08T09:29:59.812Z",
+                recoveredLsn: "0/3A0001F8",
             }),
         });
         const restored = await run(
@@ -284,9 +289,29 @@ describe("backups restore", () => {
             "--yes",
         );
         expect(restored.text).toBe(
-            "Restored db from Backup run-1. Its data is as of 2026-12-08T09:29:59.812Z; Undo restore on the Backups page brings back the data it replaced.",
+            "Restored db from Backup run-1. Its data is as of 2026-12-08T09:29:59.812Z, WAL 0/3A0001F8; Undo restore on the Backups page brings back the data it replaced.",
         );
         expect(server.calls.find(({ method }) => method === "POST")?.body).toEqual({ to: "2026-12-08T09:30:00Z" });
+    });
+
+    it.each([
+        ["STOP", "when the restore stopped the database"],
+        ["ARCHIVE", "the newest backed-up data, as the database couldn't be stopped cleanly"],
+    ])("says where a restore to the latest data replayed to (%s)", async (recoveredTo, words) => {
+        const { context } = setup({
+            "POST /api/v1/apps/app-db/backups/run-1/restore": { restoreId: "restore-1" },
+            "GET /api/v1/apps/app-db/restores/restore-1": restore({
+                safetyBackupId: null,
+                recoveredAt: "2026-12-09T16:49:59.120Z",
+                recoveredLsn: "0/3000028",
+                recoveredTo,
+            }),
+        });
+        const restored = await run(backupsRestore, context, "db", "--backup", "run-1", "--to", "latest", "--yes");
+        expect(restored.text).toBe(
+            `Restored db from Backup run-1. Its data is as of 2026-12-09T16:49:59.120Z, ${words}, WAL 0/3000028; Undo restore on the Backups page brings back the data it replaced.`,
+        );
+        expect(restored.data).toMatchObject({ recoveredLsn: "0/3000028", recoveredTo });
     });
 
     it("exits 1 with the error when the restore fails or is cancelled, and gives up after the timeout", async () => {

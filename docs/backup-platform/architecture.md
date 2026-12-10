@@ -50,6 +50,16 @@ combine the chain with `pg_combinebackup`, then optionally replay a contiguous W
 Recovery modes are selected recovery point, latest protected data, or explicit UTC time.
 The source Database is not required to be reachable during physical restore.
 
+Latest protected data is the database as the restore stopped it. The restore stops the
+database before the runner starts, saves its Volume, and binds that copy read-only into the
+runner, which reads the shutdown checkpoint from its control file, waits up to 10 minutes for
+the WAL stream to upload the WAL up to it (`pg_waldump` finds the record in the archive), and
+replays to it; the restore reports `recoveredLsn`, `stoppedLsn` and the last transaction's
+time. A database that did not shut down cleanly has no known end: its restore replays to the
+newest WAL in the archive, as the recovery after a Server loss does, and says so in its log and
+on the Backups page. Commits a client saw are never silently left out: when the archive does
+not reach the stop in time, the restore changes nothing and fails with `WAL_NOT_ARCHIVED`.
+
 ## Artifact commit protocol
 
 1. Runner writes fixed-memory encrypted stream chunks.

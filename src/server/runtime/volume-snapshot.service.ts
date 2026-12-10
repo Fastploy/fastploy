@@ -127,6 +127,7 @@ class VolumeSnapshotService {
                 createdAt: true,
                 backupRun: { select: { status: true } },
                 restoresFrom: { where: { status: { in: OPEN_RESTORES } }, select: { id: true } },
+                savedBefore: { where: { status: { in: OPEN_RESTORES } }, select: { id: true } },
                 postgresUpgrades: { where: { status: "RUNNING" }, select: { id: true } },
             },
         });
@@ -159,11 +160,13 @@ class VolumeSnapshotService {
             createdAt: Date;
             backupRun: { status: string } | null;
             restoresFrom: { id: string }[];
+            savedBefore: { id: string }[];
             postgresUpgrades: { id: string }[];
         },
         now: Date,
     ) {
-        if (snapshot.restoresFrom.length > 0 || snapshot.postgresUpgrades.length > 0) return false;
+        const readers = [...snapshot.restoresFrom, ...snapshot.savedBefore, ...snapshot.postgresUpgrades];
+        if (readers.length > 0) return false;
         if (snapshot.state === "DELETING" || snapshot.volumeId === null) return true;
         // An Agent that stopped while it took one may have made it all the same.
         if (snapshot.state === "FAILED") return snapshot.clearedAt === null;
@@ -255,6 +258,8 @@ class VolumeSnapshotService {
                 kind: { in: RECLAIMABLE },
                 state: "READY",
                 restoresFrom: { none: { status: { in: OPEN_RESTORES } } },
+                // A restore to the latest data reads where its database stopped from the copy it saved.
+                savedBefore: { none: { status: { in: OPEN_RESTORES } } },
             },
             orderBy: { createdAt: "asc" },
             select: { id: true, name: true },

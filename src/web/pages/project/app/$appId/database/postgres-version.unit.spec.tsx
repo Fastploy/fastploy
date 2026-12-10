@@ -79,6 +79,18 @@ it("shows the step of an upgrade that runs, with nothing to press", async () => 
     expect(screen.queryByRole("button")).toBeNull();
 });
 
+it("says why a step of an upgrade that runs waits, without the Agent's own words", async () => {
+    const error = "Server web-1 is still deleting Volumes to make room for the database's copy.\na Volume does not fit";
+    api.answer(appContracts.getPostgresUpgrade, { ...on18, latest: latest({ phase: "CLONING", error }) });
+    render(<PostgresVersion app={app} readonly={false} />);
+    expect(
+        await screen.findByText(
+            "Upgrading to PostgreSQL 19: Server web-1 is still deleting Volumes to make room for the database's copy.",
+        ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("says why the last upgrade failed and offers it again", async () => {
     const error =
         "The upgrade failed: could not load library postgis-3. The database runs PostgreSQL 18 again, as it was.";

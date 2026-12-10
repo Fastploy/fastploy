@@ -219,7 +219,10 @@ Builds run on the Compute's own Servers:
 - **The log.** The worker follows each running build's log on its Server and copies it into the
   Deployment log, masked as above, from where it stopped after a restart. Once the build ended and its log
   was copied, or after 30 seconds, the worker hands it to its Deployment (`AppService.completeBuild` or
-  `failBuild`).
+  `failBuild`). The control plane keeps the log of each App's latest 30 Deployments, of any Deployment from
+  the last 30 days, and of one that is still open, running, or offered by Roll back; the worker deletes the
+  others' logs every minute (`deploymentLogService.deleteLogsPastRetention`) and keeps the Deployments, whose
+  log the dashboard and the CLI then say is no longer kept.
 - **Losing a Server.** A build whose Agent stopped while it ran, or never took it, goes back to the queue,
   three attempts in all. A build whose Server was removed goes back too. A build that waited two hours in
   the queue fails, and a running build stops at the two-hour limit less its wait.

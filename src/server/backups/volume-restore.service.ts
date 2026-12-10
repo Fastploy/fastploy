@@ -28,6 +28,8 @@ import postgresPhysicalRestoreService, { type RecoveryMode } from "./postgres-ph
 import { VOLUME_TASK_PATH } from "./volume-backup.service";
 import { startWalGeneration } from "./wal-generation.utils";
 
+/** Where a restore to the latest data binds the copy saved once its database stopped, read-only. */
+export const SAVED_VOLUME_TASK_PATH = "/fastploy/saved";
 const MIB = 1024 * 1024;
 /** Nothing was changed yet. */
 const STEP_TIMEOUT_MS = 60 * 60_000;
@@ -35,9 +37,23 @@ const STOP_TIMEOUT_MS = 10 * 60_000;
 const CONCURRENCY = 4;
 const MADE = ["READY", "RESIZING"];
 const NOTHING_CHANGED = "Nothing was changed.";
+/** The runner's failures a restore explains; any other asks to try again. */
+const RUNNER_FAILURES: Record<string, string> = {
+    VOLUME_MANIFEST_MISMATCH: `The Backup's files don't match its manifest, so it was not restored. ${NOTHING_CHANGED}`,
+    WAL_NOT_ARCHIVED: `The database's last WAL didn't reach its Backups within 10 minutes of it stopping, so it was not restored to its latest data. ${NOTHING_CHANGED} Check its continuous backups, or restore it to a specific time.`,
+};
 
 /** A recovery's restore saves nothing: once written it waits, RESTORED, for its recovery to swap its group. */
 type Phase = "CREATING" | "RESTORING" | "CLONING" | "STOPPING" | "SAVING" | "RESTORED" | "SWAPPED";
+
+/**
+ * A restore to the latest data stops its database before it reads the WAL archive: the latest data is the database as
+ * the restore stopped it, and its WAL stream archives every commit until then. The runner reads where it stopped from
+ * the copy saved after the stop and waits for the archive to hold it. A recovery's database is on a lost Server, so
+ * its latest data is the newest WAL in the archive.
+ */
+const stopsFirst = (restore: Pick<RestoreRun, "recoveryMode" | "recoveryId">) =>
+    restore.recoveryMode === "LATEST" && !restore.recoveryId;
 
 export type RestoreImageWork =
     | { kind: "volume.create"; source: string; payload: { volume: string; sizeBytes: number } }
@@ -218,7 +234,14 @@ class VolumeRestoreService {
     ) {
         const restore = await dataAccess.client.restoreRun.findUnique({
             where: { replacementHandle: handle },
-            select: { id: true, status: true, volumePhase: true, recoveryId: true, artifactId: true },
+            select: {
+                id: true,
+                status: true,
+                volumePhase: true,
+                recoveryId: true,
+                artifactId: true,
+                recoveryMode: true,
+            },
         });
         const phase = kind === "volume.create" ? "CREATING" : "CLONING";
         if (restore?.status !== "RUNNING" || restore.volumePhase !== phase) return;
@@ -231,11 +254,11 @@ class VolumeRestoreService {
             );
             return;
         }
-        // A recovery's Volume without a Backup starts empty: its new image is all it needs.
-        if (phase === "CLONING") {
+        if (phase === "CLONING" || stopsFirst(restore)) {
             if (await this.stopApps(restore.id, phase)) await this.reconcile(restore.id);
             return;
         }
+        // A recovery's Volume without a Backup starts empty: its new image is all it needs.
         const next = restore.recoveryId && !restore.artifactId ? "RESTORED" : "RESTORING";
         await dataAccess.client.restoreRun.updateMany({
             where: { id: restore.id, status: "RUNNING", volumePhase: phase },
@@ -245,19 +268,14 @@ class VolumeRestoreService {
         await this.reconcile(restore.id);
     }
 
-    /**
-     * Refused for room while its Server still deletes images, the image keeps the refusal and is made again once they
-     * are gone (volume.service.ts `deletionsDue`).
-     */
-    private async waitForDeletions(serverId: string, restoreId: string, phase: Phase, error: string | null) {
-        if (!(await volumeService.waitsForDeletions(serverId, error))) return false;
-        await dataAccess.client.restoreRun.updateMany({
-            where: { id: restoreId, status: "RUNNING", volumePhase: phase },
-            data: { errorMessage: `Its Server deletes Volumes to make room for the restored Volume first.\n${error}` },
+    private waitForDeletions(serverId: string, restoreId: string, phase: Phase, error: string | null) {
+        return volumeService.waitForDeletions(serverId, error, "the restored Volume", async (errorMessage) => {
+            await dataAccess.client.restoreRun.updateMany({
+                where: { id: restoreId, status: "RUNNING", volumePhase: phase },
+                data: { errorMessage },
+            });
+            restoreRunChanged(restoreId);
         });
-        restoreRunChanged(restoreId);
-        signalNodeWork(serverId);
-        return true;
     }
 
     async reconcileOpen(): Promise<void> {
@@ -338,17 +356,19 @@ class VolumeRestoreService {
             }),
         ]);
         if (!artifact.objectKey || !volume.serverId) throw new ServiceException("This Backup is no longer available.");
+        const saved = await this.savedMount(restore);
         const spec = artifact.kind.startsWith("POSTGRES_PHYSICAL_")
-            ? await postgresPhysicalRestoreService.taskSpec(restore, VOLUME_TASK_PATH, volume.appId)
+            ? await postgresPhysicalRestoreService.taskSpec(restore, VOLUME_TASK_PATH, volume.appId, saved?.path)
             : await this.volumeSpec(restore, artifact, artifact.run.policy, volume.appId);
         const task = await taskService.startOwn({
             appId: volume.appId,
             source: restoreTaskSource(restore.id),
             timeoutSeconds: RUNNER_TIMEOUT_SECONDS,
             placement: { serverId: restore.targetServerId ?? volume.serverId },
-            needs: [],
+            needs: saved ? ["volume.snapshots"] : [],
             main: runnerContainer(spec, [
                 { volume: restore.replacementHandle, path: VOLUME_TASK_PATH, readOnly: false, snapshot: null },
+                ...(saved ? [saved] : []),
             ]),
             sidecars: [],
         });
@@ -358,6 +378,17 @@ class VolumeRestoreService {
         });
         restoreRunChanged(restore.id);
         return task;
+    }
+
+    /** The copy saved once the database stopped, which holds where it stopped. */
+    private async savedMount(restore: VolumeRestore) {
+        if (!stopsFirst(restore)) return undefined;
+        const snapshot = await dataAccess.client.volumeSnapshot.findFirst({
+            where: { id: restore.preRestoreSnapshotId ?? "", state: "READY" },
+            select: { name: true, handle: true },
+        });
+        if (!snapshot) throw new ServiceException("The copy saved before this restore is no longer kept.");
+        return { volume: snapshot.handle, path: SAVED_VOLUME_TASK_PATH, readOnly: true, snapshot: snapshot.name };
     }
 
     private async volumeSpec(
@@ -393,9 +424,8 @@ class VolumeRestoreService {
                 outcome.errorCode,
                 unstartable
                     ? `${unstartable} ${NOTHING_CHANGED}`
-                    : outcome.errorCode === "VOLUME_MANIFEST_MISMATCH"
-                      ? `The Backup's files don't match its manifest, so it was not restored. ${NOTHING_CHANGED}`
-                      : `The restore failed on your Compute. ${NOTHING_CHANGED} Try again.`,
+                    : (RUNNER_FAILURES[outcome.errorCode] ??
+                          `The restore failed on your Compute. ${NOTHING_CHANGED} Try again.`),
             );
             return;
         }
@@ -416,7 +446,11 @@ class VolumeRestoreService {
         if (postgres)
             await dataAccess.client.restoreRun.updateMany({
                 where: { id: restore.id, status: "RUNNING", volumePhase: "RESTORING" },
-                data: { recoveredLsn: result.recoveredLsn, recoveredAt: result.recoveredAt ?? null },
+                data: {
+                    recoveredLsn: result.recoveredLsn,
+                    recoveredAt: result.recoveredAt ?? null,
+                    stoppedLsn: result.stoppedLsn ?? null,
+                },
             });
         if (restore.recoveryId) {
             await dataAccess.client.restoreRun.updateMany({
@@ -426,6 +460,8 @@ class VolumeRestoreService {
             restoreRunChanged(restore.id);
             return;
         }
+        // Its database stopped and was saved before the runner started.
+        if (stopsFirst(restore)) return this.swap(restore, "RESTORING", result.durationMs);
         if (await this.stopApps(restore.id, "RESTORING", result.durationMs)) await this.reconcileNow(restore.id);
     }
 
@@ -505,11 +541,18 @@ class VolumeRestoreService {
             );
             return;
         }
-        await this.swap(restore);
+        if (!stopsFirst(restore)) return this.swap(restore, "SAVING");
+        const restoring = await dataAccess.client.restoreRun.updateMany({
+            where: { id: restore.id, status: "RUNNING", volumePhase: "SAVING" },
+            data: { volumePhase: "RESTORING" },
+        });
+        if (restoring.count !== 1) return;
+        restoreRunChanged(restore.id);
+        await this.reconcileNow(restore.id);
     }
 
     /** Its Apps stopped before the save, so no Replica mounts the old image and its deletion goes at once. */
-    private async swap(restore: VolumeRestore) {
+    private async swap(restore: VolumeRestore, phase: "SAVING" | "RESTORING", durationMs?: number) {
         const finishedAt = new Date();
         const swapped = await dataAccess.client.$transaction(async (tx) => {
             const volume = await tx.appVolume.findUniqueOrThrow({
@@ -523,11 +566,12 @@ class VolumeRestoreService {
                 },
             });
             const claimed = await tx.restoreRun.updateMany({
-                where: { id: restore.id, status: "RUNNING", volumePhase: "SAVING" },
+                where: { id: restore.id, status: "RUNNING", volumePhase: phase },
                 data: {
                     status: "COMPLETED",
                     volumePhase: "SWAPPED",
                     activeTargetKey: null,
+                    durationMs,
                     finishedAt,
                     errorCode: null,
                     errorMessage: null,

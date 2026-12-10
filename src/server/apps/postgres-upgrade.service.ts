@@ -17,6 +17,7 @@ import { signalNodeWork } from "../compute/node-work-signal.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
 import rolloutService from "../runtime/rollout.service";
 import taskService from "../runtime/task.service";
+import volumeService from "../runtime/volume.service";
 import { imageBytes } from "../runtime/volume.utils";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
@@ -215,6 +216,7 @@ class PostgresUpgradeService {
         }
     }
 
+    /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
     async workFor(serverId: string): Promise<UpgradeImageWork[]> {
         const upgrades = await dataAccess.client.postgresUpgrade.findMany({
             where: { status: "RUNNING", phase: "CLONING", volume: { serverId } },
@@ -225,6 +227,7 @@ class PostgresUpgradeService {
                 snapshot: { select: { name: true, sizeBytes: true } },
             },
         });
+        if (upgrades.length === 0 || (await volumeService.deletionsDue(serverId)).short) return [];
         return upgrades.flatMap(({ replacementHandle, volume, snapshot }): UpgradeImageWork[] => {
             if (!snapshot) return [];
             const sizeBytes = Math.max(volume.imageSize ?? volume.size, volume.size) * MIB;
@@ -250,11 +253,12 @@ class PostgresUpgradeService {
         return upgrade !== null;
     }
 
-    async recordClone(handle: string, outcome: { state: string; error: string | null }) {
+    async recordClone(serverId: string, handle: string, outcome: { state: string; error: string | null }) {
         const found = await dataAccess.client.postgresUpgrade.findUnique({ where: { replacementHandle: handle } });
         if (found?.status !== "RUNNING" || found.phase !== "CLONING") return;
         const upgrade = found as Running;
         if (outcome.state !== "SUCCEEDED") {
+            if (await this.waitForDeletions(serverId, upgrade, outcome.error)) return;
             await this.fail(
                 upgrade,
                 `The Server couldn't copy the database's Volume: ${outcome.error ?? "no reason given"}.`,
@@ -263,8 +267,16 @@ class PostgresUpgradeService {
         }
         const next: Phase = upgrade.kind === "UNDO" ? "SWAPPED" : "UPGRADING";
         if (next === "SWAPPED") await this.swap(upgrade, "CLONING");
-        else await this.moveOn(upgrade.id, "CLONING", { phase: next });
+        else await this.moveOn(upgrade.id, "CLONING", { phase: next, error: null });
         await this.reconcile(upgrade.id);
+    }
+
+    /** The card shows why it waits while it runs (postgres-version.tsx). */
+    private waitForDeletions(serverId: string, upgrade: Running, error: string | null) {
+        return volumeService.waitForDeletions(serverId, error, "the database's copy", async (wait) => {
+            await this.moveOn(upgrade.id, "CLONING", { error: wait });
+            liveChanges.publish({ topic: "app", id: upgrade.appId });
+        });
     }
 
     async reconcileOpen(): Promise<void> {

@@ -28,6 +28,7 @@ import {
     latestTest,
     recoveryPointActions,
     recoveryPointFacts,
+    recoveryPointWait,
 } from "./backup-view.utils";
 import type { BackupActions } from "./use-backup-actions";
 
@@ -73,6 +74,7 @@ export function RecoveryPointRow({
                         .filter(Boolean)
                         .join(" · ")}
                 </p>
+                <Waiting>{recoveryPointWait(run)}</Waiting>
                 <Problem>{run.status === "FAILED" ? run.errorMessage : undefined}</Problem>
                 <Problem>{latestRestore?.status === "FAILED" ? latestRestore.errorMessage : undefined}</Problem>
                 <Problem>{test?.status === "FAILED" ? test.errorMessage : undefined}</Problem>
@@ -85,7 +87,13 @@ export function RecoveryPointRow({
     );
 }
 
-/** The latest restore of the Backup, and for a Continuous PostgreSQL one the time its data reaches. */
+/** Where a restore to the latest data replayed to. */
+const RECOVERED_TO = {
+    STOP: "when the restore stopped the database",
+    ARCHIVE: "the newest backed-up data",
+} as const;
+
+/** The latest restore of the Backup, and for a Continuous PostgreSQL one the point its data reaches. */
 function restoreSummary(
     restore: NonNullable<BackupRunRow["artifact"]>["restores"][number] | undefined,
     formatDateTime: ReturnType<typeof useDateFormat>["formatDateTime"],
@@ -93,7 +101,17 @@ function restoreSummary(
     if (!restore) return undefined;
     if (isActiveStatus(restore.status)) return "Restoring…";
     const summary = `${describeStatus("restoreRun", restore.status).label} ${formatRelativeTime(restore.createdAt)}`;
-    return restore.recoveredAt ? `${summary}, data as of ${formatDateTime(restore.recoveredAt, true)}` : summary;
+    const point = [
+        restore.recoveredAt && `data as of ${formatDateTime(restore.recoveredAt, true)}`,
+        restore.recoveredTo && RECOVERED_TO[restore.recoveredTo],
+        restore.recoveredLsn && `WAL ${restore.recoveredLsn}`,
+    ].filter(Boolean);
+    return [summary, ...point].join(", ");
+}
+
+function Waiting({ children }: { children?: string }) {
+    if (!children) return null;
+    return <p className="wrap-anywhere text-copy-13 text-muted-foreground">{children}</p>;
 }
 
 /** A failure in full, wrapping inside the row instead of widening it. */

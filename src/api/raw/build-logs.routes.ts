@@ -1,4 +1,5 @@
 import { bind } from "@/api/bind";
+import { LOG_NOT_KEPT } from "@/server/deployments/deployment-log-retention.utils";
 import deploymentLogService from "@/server/deployments/deployment-logs.service";
 import { ensureReadApp } from "@/server/utils/shared-authorization.utils";
 import { recheckStreamAccess } from "@/server/utils/stream-access.utils";
@@ -10,7 +11,7 @@ import { SSE_HEADERS } from "./sse";
 export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ identity, body, request }) => {
     const { deploymentId, offset } = body;
     const appId = await deploymentLogService.getOwnerAppId(deploymentId);
-    if (!appId) throw new ServiceException("Deployment log not found.");
+    if (!appId) return refuseMissingLog(identity, deploymentId);
     await ensureReadApp(identity, appId);
     const session = identity.session;
 
@@ -67,3 +68,11 @@ export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ ide
 
     return new Response(customReadable, { headers: SSE_HEADERS });
 });
+
+/** Only someone who may read its App learns that retention deleted its log. */
+async function refuseMissingLog(identity: Parameters<typeof ensureReadApp>[0], deploymentId: string): Promise<never> {
+    const prunedFrom = await deploymentLogService.appOfPrunedLog(deploymentId);
+    if (!prunedFrom) throw new ServiceException("Deployment log not found.");
+    await ensureReadApp(identity, prunedFrom);
+    throw new ServiceException(LOG_NOT_KEPT);
+}

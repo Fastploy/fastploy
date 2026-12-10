@@ -61,6 +61,9 @@ describe("replicaSummary", () => {
         expect(replicaSummary(undefined, true)).toBeUndefined();
         expect(replicaSummary(undefined, false)).toBe("Not deployed yet");
         expect(replicaSummary(live({ hasDeployment: false }), true)).toBe("Not deployed yet");
+        expect(replicaSummary(live({ deploymentStatus: "UNKNOWN", replicas: 1, readyReplicas: 0 }), true)).toBe(
+            "Unknown",
+        );
     });
 });
 
@@ -74,6 +77,17 @@ describe("notReadyNote", () => {
         expect(notReadyNote(live({ deploymentStatus: "DEPLOYING", replicas: 3, readyReplicas: 1 }))).toBeUndefined();
         expect(notReadyNote(running({ replicas: 0 }))).toBeUndefined();
         expect(notReadyNote(undefined)).toBeUndefined();
+    });
+
+    it("names the Server that was lost or can't be reached instead of pointing at the logs", () => {
+        const lost = "node-2 was lost, so the Replica there serves nothing.";
+        expect(notReadyNote(live({ replicas: 2, readyReplicas: 1, serverReason: lost }))).toBe(
+            `The App runs on the ready ones. ${lost}`,
+        );
+        expect(
+            notReadyNote(live({ deploymentStatus: "UNKNOWN", replicas: 1, readyReplicas: 0, serverReason: lost })),
+        ).toBe(lost);
+        expect(notReadyNote(live({ deploymentStatus: "UNKNOWN", replicas: 1, readyReplicas: 0 }))).toBeUndefined();
     });
 });
 
@@ -130,6 +144,18 @@ describe("AppStatusSummary", () => {
         const details = screen.getByText("Technical details").closest("details") as HTMLDetailsElement;
         expect(details.open).toBe(false);
         expect(details.textContent).toContain("Deployment does not have minimum availability.");
+    });
+
+    it("says an App whose only Replica is on a lost Server is Unknown, and what to do", () => {
+        const reason = "node-1 was lost, so the Replica there serves nothing.";
+        mocks.appStatus.set(
+            "demo-app",
+            live({ deploymentStatus: "UNKNOWN", replicas: 1, readyReplicas: 0, serverReason: reason }),
+        );
+        render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
+        expect(screen.getByText(reason).previousElementSibling?.textContent).toBe("Unknown");
+        expect(screen.queryByText("Technical details")).toBeNull();
+        expect(screen.queryByText(/replicas running/)).toBeNull();
     });
 
     it("says a stopped App is stopped, and a database has no domains row", () => {

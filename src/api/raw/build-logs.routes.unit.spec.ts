@@ -1,6 +1,7 @@
 const session = vi.hoisted(() => ({ userId: "user-a", organizationId: "org-a" }));
 const mocks = vi.hoisted(() => ({
     ownerAppId: vi.fn(),
+    prunedApp: vi.fn(),
     logsStream: vi.fn(),
     authorize: vi.fn(),
     recheck: vi.fn(),
@@ -10,7 +11,11 @@ vi.mock("@/server/utils/shared-authorization.utils", () => ({ ensureReadApp: moc
 vi.mock("@/server/auth/user-session.service", () => ({ default: { getFromHeaders: mocks.recheck } }));
 vi.mock("@/shared/utils/role.utils", () => ({ UserGroupUtils: { sessionHasReadAccessForApp: mocks.canRead } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
-    default: { getOwnerAppId: mocks.ownerAppId, getLogsStream: mocks.logsStream },
+    default: {
+        getOwnerAppId: mocks.ownerAppId,
+        appOfPrunedLog: mocks.prunedApp,
+        getLogsStream: mocks.logsStream,
+    },
 }));
 
 import { buildLogsRoute } from "./build-logs.routes";
@@ -50,6 +55,29 @@ it("streams build log chunks after read authorization and stops listening on dis
     );
     await reader.cancel();
     expect(close).toHaveBeenCalledOnce();
+});
+
+it("says a log retention deleted is no longer kept, to whoever may read its App", async () => {
+    mocks.ownerAppId.mockResolvedValue(null);
+    mocks.prunedApp.mockResolvedValue("app-a");
+
+    const response = await POST();
+
+    expect(mocks.prunedApp).toHaveBeenCalledWith(deploymentId);
+    expect(mocks.authorize).toHaveBeenCalledWith({ type: "session", session }, "app-a");
+    expect(response.status).toBe(400);
+    expect((await response.json()).detail).toBe("This Deployment's log is no longer kept.");
+    expect(mocks.logsStream).not.toHaveBeenCalled();
+});
+
+it("refuses a log that does not exist without saying whose it was", async () => {
+    mocks.ownerAppId.mockResolvedValue(null);
+    mocks.prunedApp.mockResolvedValue(undefined);
+
+    const response = await POST();
+
+    expect(mocks.authorize).not.toHaveBeenCalled();
+    expect((await response.json()).detail).toBe("Deployment log not found.");
 });
 
 it("logs a failed log source and errors the stream instead of leaving an unhandled rejection", async () => {

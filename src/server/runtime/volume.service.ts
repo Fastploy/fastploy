@@ -8,6 +8,7 @@ import { databaseNow } from "../utils/database-now.utils";
 import { NO_VOLUME_SERVER } from "./placement.utils";
 import {
     deletionFree,
+    deletionWaitWords,
     type HeldImages,
     imageBytes,
     NO_ROOM,
@@ -282,8 +283,30 @@ class VolumeService {
      * An image refused for room while its Server still has images to delete is made again once they are gone
      * (deletionsDue): the Agent counts them until then.
      */
-    async waitsForDeletions(serverId: string, error: string | null) {
+    private async waitsForDeletions(serverId: string, error: string | null) {
         return refusedForRoom(error) && (await dataAccess.client.volumeDeletion.count({ where: { serverId } })) > 0;
+    }
+
+    /**
+     * Every image a Server makes besides an App's Volume: refused for room while its Server still has images to
+     * delete, `keep` records why it waits with the Agent's refusal, which holds back the Server's images until those
+     * deletions are done (refusedForRoomOn). False when it failed for good.
+     */
+    async waitForDeletions(
+        serverId: string,
+        error: string | null,
+        image: string,
+        keep: (wait: string) => Promise<unknown>,
+    ): Promise<boolean> {
+        if (!error || !(await this.waitsForDeletions(serverId, error))) return false;
+        const server = await dataAccess.client.computeNode.findUnique({
+            where: { id: serverId },
+            select: { name: true },
+        });
+        await keep(`${deletionWaitWords(server?.name ?? "", image)}\n${error}`);
+        // The deletions it waits for go out now, even those kept until later.
+        signalNodeWork(serverId);
+        return true;
     }
 
     /** Refused for room while its Server deletes images, it stays CREATING with the refusal. */
@@ -300,9 +323,9 @@ class VolumeService {
 
     /**
      * An image a move left is kept on its Server for a day first (volume-move.service.ts), unless the room it takes is
-     * needed: the room counts no queued image, so what it promised fits only once they are all gone. A Volume or a
-     * restored Volume the Agent refused for room says so too, whatever the room reads. Only an image nothing mounts
-     * goes (deletionFree). `short` holds back every image the Server makes until then.
+     * needed: the room counts no queued image, so what it promised fits only once they are all gone. Any image the
+     * Agent refused for room says so too, whatever the room reads. Only an image nothing mounts goes (deletionFree).
+     * `short` holds back every image the Server makes until then.
      */
     async deletionsDue(serverId: string) {
         const [deletions, room, refused, server] = await Promise.all([
@@ -331,22 +354,34 @@ class VolumeService {
         };
     }
 
-    /** A restore keeps the Agent's refusal while it waits (volume-restore.service.ts `waitForDeletions`). */
+    /** Each image that waits keeps the Agent's refusal where its flow says why it waits (waitForDeletions). */
     private async refusedForRoomOn(serverId: string) {
-        const [volumes, restores] = await Promise.all([
-            dataAccess.client.appVolume.count({
-                where: { serverId, state: "CREATING", stateError: { contains: NO_ROOM } },
-            }),
+        const refusal = { contains: NO_ROOM };
+        const counts = await Promise.all([
+            dataAccess.client.appVolume.count({ where: { serverId, state: "CREATING", stateError: refusal } }),
             dataAccess.client.restoreRun.count({
                 where: {
                     status: "RUNNING",
                     volumePhase: { in: ["CREATING", "CLONING"] },
-                    errorMessage: { contains: NO_ROOM },
+                    errorMessage: refusal,
                     OR: [{ targetServerId: serverId }, { targetServerId: null, targetVolume: { serverId } }],
                 },
             }),
+            dataAccess.client.backupVerification.count({
+                where: { serverId, status: "PENDING", taskId: null, errorMessage: refusal },
+            }),
+            dataAccess.client.postgresUpgrade.count({
+                where: { status: "RUNNING", phase: "CLONING", error: refusal, volume: { serverId } },
+            }),
+            dataAccess.client.appVolume.count({
+                where: {
+                    movingSince: { not: null },
+                    stateError: refusal,
+                    moveCopies: { some: { move: { phase: "COPYING", targetServerId: serverId } } },
+                },
+            }),
         ]);
-        return volumes + restores;
+        return counts.reduce((sum, count) => sum + count, 0);
     }
 
     /** What keeps the App's Replicas from starting on their Volumes' Server, a failed image first. */

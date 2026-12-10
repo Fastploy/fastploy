@@ -42,7 +42,9 @@ vi.mock("./terminal-overlay", () => ({ TerminalDialog: ({ children }: { children
 import Logs from "./logs";
 
 const app = createTestApp({ id: "app-proof", environmentId: "environment-proof" });
-const live = [{ replicaId: "postgres-running", phase: "RUNNING", ready: true, restarts: 0 }];
+const live = [
+    { replicaId: "postgres-running", phase: "RUNNING", ready: true, restarts: 0, serverReach: "CONNECTED" as const },
+];
 const empty: typeof live = [];
 let api = createTestApi();
 const render = (ui: ReactElement) => renderUi(ui, { wrapper: api.wrapper });
@@ -141,14 +143,14 @@ describe("App Logs replica refresh", () => {
         expect(screen.getByTestId("live-logs")).toBeTruthy();
     });
 
-    it("lists several Replicas and keeps the terminal from readers", async () => {
+    it("lists several Replicas, one on a lost Server as such, and keeps the terminal from readers", async () => {
         mocks.replicas.mockResolvedValue([
-            { replicaId: "api-1", phase: "RUNNING", ready: true, restarts: 0 },
-            { replicaId: "api-2", phase: "PULLING", ready: false, restarts: 0 },
+            { replicaId: "api-1", phase: "RUNNING", ready: true, restarts: 0, serverReach: "LOST" },
+            { replicaId: "api-2", phase: "PULLING", ready: false, restarts: 0, serverReach: "CONNECTED" },
         ]);
         render(<Logs app={app} role={RolePermissionEnum.READ} />);
         await tick(0);
-        expect(screen.getByRole("combobox", { name: "Replica" }).textContent).toContain("Replica 1");
+        expect(screen.getByRole("combobox", { name: "Replica" }).textContent).toContain("Replica 1 · Server lost");
         expect(screen.getByTestId("live-logs").textContent).toBe("api-1");
         expect(screen.getByRole("button", { name: "Fullscreen logs" })).toBeTruthy();
         expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
