@@ -83,12 +83,13 @@ type RelocationTurn =
     | { kind: "WAIT"; at: Date; error: string | null }
     | { kind: "STOPPED"; error: string | null; tries: number };
 
-const swapped = (recovery: PastRecovery) => recovery.restores.some(({ volumePhase }) => volumePhase === "SWAPPED");
+export const hasSwapped = (recovery: Pick<PastRecovery, "restores">) =>
+    recovery.restores.some(({ volumePhase }) => volumePhase === "SWAPPED");
 
 /** An archive that lagged records a failed recovery without restores. */
 const settles = (recovery: PastRecovery) =>
     recovery.phase !== "FAILED" ||
-    swapped(recovery) ||
+    hasSwapped(recovery) ||
     (recovery.kind === "AUTOMATIC" && recovery.restores.length === 0);
 
 /**

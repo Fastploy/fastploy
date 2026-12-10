@@ -858,7 +858,8 @@ epoch. The API takes it in the cursor's transaction (`src/server/runtime/server-
 gets `renewedAt`, T0, from `clock_timestamp()`, and each contact becomes T0 less its age, which is never earlier than
 the real contact, so a member whose wall clock is skewed or stopped can only make the control plane more careful. A
 held epoch higher than the stored one (after a restore of the control plane) is adopted with its holder, except a
-deleted Cron job's, which an Agent goes on holding, and so is the
+deleted Cron job's, which an Agent goes on holding, and a volume's, which a later restore elsewhere may have taken away,
+and so is the
 `generation` of the workloads document the Agent applied, when it is higher than the Server's ("The runtime"). The answer's
 `lease` is null except for a heartbeat: the Server's current workloads revision (null while it would be sent no
 document) and the epoch of each workload it owns. A heartbeat answered 409 renews nothing, nor does one the database's
@@ -896,9 +897,10 @@ peer send only from the addresses its key is given, and containers have addresse
 an answer to a pending probe are both a contact; an answer vouches for the prober and is a round trip only when it
 came back within P/2 of its probe.
 
-**The fence rule** (`agent/internal/runtime/lease.go`): an answer saying a workload moved fences it at once; once the
-lease expired, every workload the Server owns is fenced when its takeover set is non-empty and no member answered
-within the last P, evaluated every second. A one-Server Compute has an empty set and never fences; with its only peer
+**The fence rule** (`agent/internal/runtime/lease.go`): an answer saying a workload moved fences it at once, unless the
+applied document gives the Server that workload at a higher epoch than the answer's (the member does not know yet that
+it came back); once the lease expired, every workload the Server owns but a volume is fenced when its takeover set is
+non-empty and no member answered within the last P, evaluated every second. A one-Server Compute has an empty set and never fences; with its only peer
 down the Agent still fences. Until a network document is loaded the takeover set is unknown, not empty, and no
 fenceable workload runs; the Agent loads its network and workloads documents from disk before its lease, Cron jobs
 and probes start, and an answer taken before the workloads document is loaded vouches for nothing. A workload runs
@@ -916,9 +918,11 @@ Stopping what a fence covers, within G, belongs to the workloads themselves (Cro
 **What a fence stops** (`agent/internal/runtime/fence.go`). A fenced `postgres:<app>` stops the Replica of
 role `APP` of that App: the reconciler keeps it as a Replica whose state is `STOP`, so its container gets its stop
 signal (PostgreSQL's fast shutdown) and at most G before `SIGKILL`, and it does not start while the fence holds; its
-WAL stream goes with it. A `volume:<handle>` in an answer's `moved` means the volume was restored on another Server
-while this one was away: every Replica that binds it stops the same way and never starts again, and that fence is
-never lifted, since no document gives the Server that volume again. After a reboot the workloads document on disk may
+WAL stream goes with it. A `volume:<handle>` in an answer's `moved` means the volume is being, or was, restored on
+another Server while this one was away: every Replica that binds it stops the same way, and stays stopped until a
+document gives the Server that volume again (`ownership`), which happens only when the restore ended before its swap
+("Volumes"). The document of a Server whose volume is kept apart leaves out every Replica that binds it, whether or not
+a member told the Server yet. After a reboot the workloads document on disk may
 still hold such a Replica, so a Replica that binds any volume starts only once the Server **heard** in this boot
 (`Lease.Heard`): a member answered a probe (whose `moved` names every workload moved away from it), or it applied the
 workloads revision a renewal named; a Server without a takeover set has heard. A fence, an unfence or hearing wakes the
@@ -1535,7 +1539,9 @@ written, one transaction gives each Volume its new image and Server, moves `post
 with `movedFrom` the lost Server, and starts a new WAL generation, so the old timeline is never written to again; the
 Apps then deploy there. The old images are set apart at confirmation (`ReturnedVolume`): `net.config`'s `moved` names
 each as `volume:<handle>` from the lost Server, so its peers answer it "moved" and it fences them, and the control
-plane neither mounts nor deletes nor quarantines them.
+plane neither mounts nor deletes nor quarantines them. A recovery begins only while the lost Server has no session and
+has not renewed since T0, checked in the transaction that sets the images apart, which holds the Server's lease row: a
+renewal either comes first and calls the recovery off, or is answered with the images already apart.
 
 Once the Server is back and the recovery has swapped, it is sent `volume.return` for each (capability `volume.images`):
 the Agent moves the image to `returned/<volume>.img` with its record `meta/returned/<volume>.json` (its size, when it
@@ -1544,8 +1550,15 @@ was made and returned, and the SHA-256 of the image), refused while mounted (ask
 returned copy of it. The storage report lists the returned copies under `returned`, and they count against the
 filesystem. `GET /v1/runtime/volumes/{volume}/returned` serves a returned copy's image, gzip-compressed, with its
 SHA-256 in `X-Fastploy-Image-Sha256`; nothing mounts it. The control plane offers it for download for 7 days, then
-sends `volume.delete`, which removes a returned copy when no live image has that name. A recovery that failed before
-its swap keeps the old images apart (the fence on `volume:` holds), and Restore on another Server is offered again.
+sends `volume.delete`, which removes a returned copy when no live image has that name.
+
+A recovery that failed before its swap changed nothing, so it gives the old images back (`giveBack`): one transaction,
+holding the same lease row, deletes their `ReturnedVolume` rows and gives the lost Server each `volume:<handle>` in
+`workload_ownership` at an epoch above the one its peers answered. The Server runs its Apps from them as soon as it is
+back, or already is; until then the database may be tried elsewhere again, which takes the images away again at a higher
+epoch. Work the recovery's target took before the failure only ever writes the replacement image, which no Volume names
+and which is deleted. A control plane that stopped in between finishes on its next pass (every 10 seconds). Once a
+recovery swapped, the old images are never given back, even when it fails later.
 
 ### Storage credentials
 

@@ -194,16 +194,21 @@ class VolumeService {
         });
     }
 
-    /** A running Replica keeps a deleted Volume's image until it stops. */
+    /**
+     * A running Replica keeps a deleted Volume's image until it stops. A copy kept apart mounts nowhere, so a lost
+     * Server that is back runs nothing on it while a restore elsewhere is open, even before a peer told it so.
+     */
     async mountableOn(serverId: string): Promise<Set<string>> {
-        const [volumes, deletions] = await Promise.all([
+        const [volumes, deletions, apart] = await Promise.all([
             dataAccess.client.appVolume.findMany({
                 where: { serverId, state: { in: MADE } },
                 select: { handle: true },
             }),
             dataAccess.client.volumeDeletion.findMany({ where: { serverId }, select: { handle: true } }),
+            dataAccess.client.returnedVolume.findMany({ where: { serverId }, select: { handle: true } }),
         ]);
-        return new Set([...volumes, ...deletions].map(({ handle }) => handle));
+        const mountable = new Set([...volumes, ...deletions].map(({ handle }) => handle));
+        return mountable.difference(new Set(apart.map(({ handle }) => handle)));
     }
 
     async workFor(serverId: string): Promise<VolumeWork[]> {

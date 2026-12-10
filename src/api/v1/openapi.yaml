@@ -19866,13 +19866,10 @@ paths:
                           lostAt:
                             type: string
                             format: date-time
-                          back:
-                            type: boolean
                         required:
                           - id
                           - name
                           - lostAt
-                          - back
                         additionalProperties: false
                       - type: "null"
                   refusal:
@@ -19977,6 +19974,8 @@ paths:
                             type:
                               - string
                               - "null"
+                          swapped:
+                            type: boolean
                           lostAt:
                             type: string
                             format: date-time
@@ -20013,6 +20012,7 @@ paths:
                           - kind
                           - phase
                           - error
+                          - swapped
                           - lostAt
                           - lostServerName
                           - targetServerName

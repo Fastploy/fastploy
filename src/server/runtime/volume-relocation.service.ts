@@ -31,6 +31,7 @@ import {
     type Candidate,
     chooseSource,
     DEPLOY_WAIT_MS,
+    hasSwapped,
     lastCommitWords,
     lostWindowWords,
     noTargetWords,
@@ -44,13 +45,30 @@ import {
     SWAPPED_PHASES,
 } from "./volume-relocation.utils";
 import workloadDesiredService from "./workload-desired.service";
-import { assignOwnership, postgresWorkload } from "./workload-ownership.utils";
+import { assignOwnership, postgresWorkload, volumeWorkload, withdrawVolume } from "./workload-ownership.utils";
 
 type Transaction = Prisma.TransactionClient;
 
 const POSTGRES_VOLUME_PATH = "/var/lib/fp-postgres";
 const CONCURRENCY = 4;
 const PHYSICAL_KINDS = ["POSTGRES_PHYSICAL_FULL", "POSTGRES_PHYSICAL_INCREMENTAL"];
+
+const SWAPPED = { volumePhase: "SWAPPED" };
+/** A Compute held after a restore of the control plane waits, as all that moves between its Servers does. */
+const TO_GIVE_BACK = {
+    returnedAt: null,
+    server: { compute: { restoreHeldSince: null } },
+    recovery: { phase: "FAILED", restores: { none: SWAPPED } },
+} satisfies Prisma.ReturnedVolumeWhereInput;
+/** A restore that failed after its swap left the App on its new Server. */
+const TO_RETURN = {
+    returnedAt: null,
+    OR: [
+        { recoveryId: null },
+        { recovery: { phase: { in: SWAPPED_PHASES } } },
+        { recovery: { phase: "FAILED", restores: { some: SWAPPED } } },
+    ],
+} satisfies Prisma.ReturnedVolumeWhereInput;
 
 export type ReturnWork =
     | { kind: "volume.return"; source: string; payload: { volume: string } }
@@ -73,7 +91,7 @@ type Plan = {
     organizationId: string;
     computeId: string;
     environmentId: string;
-    lost: { id: string; name: string; t0: Date; confirmed: boolean; back: boolean } | null;
+    lost: { id: string; name: string; t0: Date; confirmed: boolean } | null;
     refusal: string | null;
     apps: { id: string; name: string }[];
     volumes: PlannedVolume[];
@@ -95,13 +113,14 @@ const recoveryView = {
     lastCommitAt: true,
     createdAt: true,
     finishedAt: true,
+    restores: { select: { volumePhase: true } },
 } satisfies Prisma.ServerLossRecoverySelect;
 
 /**
  * Nothing committed is lost silently and nothing runs twice. Only a Continuous PostgreSQL relocates by itself, under
  * the lease rule, when its archive ends less than 5 minutes before T0; everything else waits for a person. The old
- * copies are quarantined: the lost Server's peers answer "moved" for each, and once back it drops them before starting
- * anything.
+ * copies are quarantined while a restore is open and for good once it swapped: the lost Server's peers answer "moved"
+ * for each, and once back it drops them before starting anything. A restore that ended before its swap gives them back.
  */
 class VolumeRelocationService {
     private readonly turns = new KeyedQueue();
@@ -122,12 +141,7 @@ class VolumeRelocationService {
         const dataUpTo = oldestDataTime(plan.volumes.map(({ source }) => source.at));
         const empty = plan.volumes.some(({ source }) => source.kind === "EMPTY");
         return {
-            lostServer: plan.lost && {
-                id: plan.lost.id,
-                name: plan.lost.name,
-                lostAt: plan.lost.t0,
-                back: plan.lost.back,
-            },
+            lostServer: plan.lost && { id: plan.lost.id, name: plan.lost.name, lostAt: plan.lost.t0 },
             refusal: plan.refusal,
             apps: plan.apps,
             volumes: plan.volumes.map(({ id, appName, containerMountPath, source }) => ({
@@ -144,6 +158,7 @@ class VolumeRelocationService {
                 ...recovery,
                 kind: recovery.kind as "AUTOMATIC" | "RESTORE",
                 phase: recovery.phase as RecoveryPhase,
+                swapped: hasSwapped(recovery),
                 // A database that did not relocate by itself has no target.
                 targetServerName: recovery.targetServerId === recovery.lostServerId ? null : (target?.name ?? null),
                 lastCommit: recovery.lastCommitAt ? lastCommitWords(recovery.lastCommitAt) : null,
@@ -307,7 +322,7 @@ class VolumeRelocationService {
             first.sharedVolumeId ?? first.id,
         );
         const sourceServerId = groupVolumes.find(({ serverId }) => serverId)?.serverId ?? null;
-        const lost = sourceServerId ? await this.lostServer(sourceServerId, groupVolumes, options.t0) : null;
+        const lost = sourceServerId ? await this.lostServer(sourceServerId, options.t0) : null;
         const apps = await dataAccess.client.app.findMany({
             where: { id: { in: group.appIds } },
             select: { id: true, name: true, appType: true },
@@ -317,12 +332,12 @@ class VolumeRelocationService {
         const servers = await volumeMoveService.serversOf(computeId);
         const neededBytes = volumeMoveService.neededBytes(groupVolumes);
         const targets = servers
-            .filter(({ id }) => id !== sourceServerId || lost?.back)
+            .filter(({ id }) => id !== sourceServerId)
             .map((server) => ({
                 id: server.id,
                 name: server.name,
                 roomBytes: server.roomBytes,
-                refusal: targetRefusal(server, lost?.back ? "" : (sourceServerId ?? ""), neededBytes) ?? null,
+                refusal: targetRefusal(server, sourceServerId ?? "", neededBytes) ?? null,
             }));
         return {
             ...empty,
@@ -336,7 +351,7 @@ class VolumeRelocationService {
     }
 
     /** T0 is its last renewal. */
-    private async lostServer(serverId: string, volumes: { handle: string }[], t0?: Date) {
+    private async lostServer(serverId: string, t0?: Date) {
         const server = await dataAccess.client.computeNode.findUnique({
             where: { id: serverId },
             select: {
@@ -347,18 +362,12 @@ class VolumeRelocationService {
                 lease: { select: { renewedAt: true } },
             },
         });
-        if (!server) return null;
-        const quarantined = await dataAccess.client.returnedVolume.findFirst({
-            where: { handle: { in: volumes.map(({ handle }) => handle) }, returnedAt: null },
-            select: { recovery: { select: { lostAt: true } } },
-        });
-        if (!server.lostAt && !quarantined) return null;
+        if (!server?.lostAt) return null;
         return {
             id: server.id,
             name: server.name,
-            t0: t0 ?? quarantined?.recovery?.lostAt ?? server.lease?.renewedAt ?? server.lostAt ?? new Date(),
-            confirmed: !!server.lossConfirmedAt || !!quarantined,
-            back: !server.lostAt,
+            t0: t0 ?? server.lease?.renewedAt ?? server.lostAt,
+            confirmed: !!server.lossConfirmedAt,
         };
     }
 
@@ -367,14 +376,14 @@ class VolumeRelocationService {
         appIds: string[],
         volumes: { state: string; movingSince: Date | null }[],
     ): Promise<string | null> {
-        if (!lost) return "This App's Server is connected. Restore on another Server is offered once a Server is lost.";
-        if (!lost.confirmed)
-            return `${lost.name} stopped responding, but Fastploy has not confirmed it is gone yet. Restore on another Server is offered once it has, within a few minutes.`;
-        if (volumes.some(({ movingSince }) => movingSince)) return "This App's Volumes are moving.";
         const open = await dataAccess.client.serverLossRecovery.count({
             where: { appIds: { hasSome: appIds }, phase: { in: OPEN_PHASES } },
         });
         if (open > 0) return "This App is being restored on another Server.";
+        if (!lost) return "This App's Server is connected. Restore on another Server is offered once a Server is lost.";
+        if (!lost.confirmed)
+            return `${lost.name} stopped responding, but Fastploy has not confirmed it is gone yet. Restore on another Server is offered once it has, within a few minutes.`;
+        if (volumes.some(({ movingSince }) => movingSince)) return "This App's Volumes are moving.";
         return null;
     }
 
@@ -493,6 +502,7 @@ class VolumeRelocationService {
             );
         const logical = plan.volumes.find(({ source }) => source.kind === "DATABASE_BACKUP");
         const recovery = await appDeploymentService.inTransactionHolding(appIds, async (tx) => {
+            await this.assertStillLost(tx, lost);
             const open = await tx.serverLossRecovery.count({
                 where: { appIds: { hasSome: appIds }, phase: { in: OPEN_PHASES } },
             });
@@ -538,6 +548,19 @@ class VolumeRelocationService {
         return recovery;
     }
 
+    /**
+     * The Server renews nothing until the restore is committed, so its next renewal already finds its copies kept
+     * apart. One that renewed or connected since the decision runs its own data.
+     */
+    private async assertStillLost(tx: Transaction, lost: NonNullable<Plan["lost"]>) {
+        const renewedAt = await serverLeaseService.holdRenewals(tx, lost.id);
+        const away = await tx.computeNode.count({
+            where: { id: lost.id, lostAt: { not: null }, agentSessions: { none: { closedAt: null } } },
+        });
+        if (away === 1 && (!renewedAt || renewedAt.getTime() === lost.t0.getTime())) return;
+        throw new ServiceException(`${lost.name} is connected again, and its Apps run there. Nothing was restored.`);
+    }
+
     private async startRestore(
         tx: Transaction,
         plan: Plan,
@@ -564,19 +587,21 @@ class VolumeRelocationService {
                 recoveryId,
             },
         });
+        const epoch = await withdrawVolume(tx, volume.handle);
         await tx.returnedVolume.upsert({
             where: { handle: volume.handle },
             create: {
                 handle: volume.handle,
                 serverId: plan.lost?.id ?? "",
                 recoveryId,
+                epoch,
                 appId: volume.appId,
                 appName: volume.appName,
                 volumeId: volume.id,
                 mountPath: volume.containerMountPath,
                 sizeBytes: BigInt(imageBytes(Math.max(volume.size, volume.imageSize ?? 0))),
             },
-            update: { recoveryId },
+            update: { recoveryId, epoch },
         });
     }
 
@@ -590,6 +615,7 @@ class VolumeRelocationService {
                 console.error("[Server loss] Reconciling a recovery failed; it retries.", { recoveryId: id, error }),
             ),
         );
+        await this.giveBackEnded();
         const expired = await dataAccess.client.returnedVolume.findMany({
             where: { expiresAt: { lte: new Date() } },
             select: { serverId: true },
@@ -780,29 +806,84 @@ class VolumeRelocationService {
         this.changed(recovery.appIds);
     }
 
-    /**
-     * Nothing about the Volumes changed, and their copies on the lost Server stay apart: Restore on another Server is
-     * offered again.
-     */
+    /** Nothing about the Volumes changed, so their copies on the lost Server are given back. */
     private async fail(recoveryId: string, reason: string) {
         const claimed = await dataAccess.client.serverLossRecovery.updateMany({
             where: { id: recoveryId, phase: "RESTORING" },
             data: { phase: "FAILED", error: reason, finishedAt: new Date() },
         });
         if (claimed.count !== 1) return;
-        const recovery = await dataAccess.client.serverLossRecovery.findUniqueOrThrow({
-            where: { id: recoveryId },
-            include: { restores: { where: { status: "RUNNING" }, select: { id: true } } },
+        const recovery = await this.giveBack(recoveryId);
+        const away = await dataAccess.client.computeNode.count({
+            where: { id: recovery.lostServerId, lostAt: { not: null } },
         });
-        for (const restore of recovery.restores)
-            await volumeRestoreService.abandon(restore.id, "Another Volume of the restore on another Server failed.");
+        const home = recovery.lostServerName;
         await this.recordEvents(
             recovery.appIds,
             recovery.targetServerId,
             "RESTORE_ELSEWHERE_FAILED",
-            `Restore on another Server failed: ${reason} The copies on ${recovery.lostServerName} stay apart; try again.`,
+            `Restore on another Server failed: ${reason} Its data is still on ${home}, and it runs there again${away ? ` once ${home} is back` : ""}.`,
         );
+    }
+
+    /** Finishes what a control plane that stopped between a failure and its giveBack left. */
+    private async giveBackEnded() {
+        const ended = await dataAccess.client.returnedVolume.findMany({
+            where: TO_GIVE_BACK,
+            select: { recoveryId: true },
+            distinct: ["recoveryId"],
+        });
+        await mapConcurrent(
+            ended.flatMap(({ recoveryId }) => recoveryId ?? []),
+            CONCURRENCY,
+            (recoveryId) =>
+                this.turns
+                    .run(recoveryId, () => this.giveBack(recoveryId))
+                    .catch((error: unknown) =>
+                        console.error("[Server loss] Giving copies back failed; it retries.", { recoveryId, error }),
+                    ),
+        );
+    }
+
+    /**
+     * A copy that is still its Volume's image runs on its Server again: the peers stop answering that it moved, and the
+     * Server's document gives it the Volume at a higher epoch, which alone lifts its Agent's fence. A later restore
+     * that took the copies over keeps them: both hold the lost Server's renewals.
+     */
+    private async giveBack(recoveryId: string) {
+        const recovery = await dataAccess.client.serverLossRecovery.findUniqueOrThrow({
+            where: { id: recoveryId },
+            select: {
+                appIds: true,
+                computeId: true,
+                lostServerId: true,
+                lostServerName: true,
+                targetServerId: true,
+                restores: { where: { status: "RUNNING" }, select: { id: true } },
+            },
+        });
+        for (const restore of recovery.restores)
+            await volumeRestoreService.abandon(restore.id, "Another Volume of the restore on another Server failed.");
+        const { lostServerId } = recovery;
+        await dataAccess.client.$transaction(async (tx) => {
+            await serverLeaseService.holdRenewals(tx, lostServerId);
+            const copies = await tx.returnedVolume.findMany({
+                where: { ...TO_GIVE_BACK, recoveryId },
+                select: { handle: true },
+            });
+            const live = await tx.appVolume.findMany({
+                where: { handle: { in: copies.map(({ handle }) => handle) }, serverId: lostServerId },
+                select: { handle: true },
+            });
+            for (const { handle } of live) {
+                await assignOwnership(tx, volumeWorkload(handle), lostServerId, null, new Date());
+                await tx.returnedVolume.delete({ where: { handle } });
+            }
+        });
+        await workloadDesiredService.publish([lostServerId]);
+        await netConfigService.publish(recovery.computeId);
         this.changed(recovery.appIds, recovery.computeId);
+        return recovery;
     }
 
     async workFor(serverId: string): Promise<ReturnWork[]> {
@@ -814,10 +895,7 @@ class VolumeRelocationService {
         const rows = await dataAccess.client.returnedVolume.findMany({
             where: {
                 serverId,
-                OR: [
-                    { returnedAt: null, OR: [{ recoveryId: null }, { recovery: { phase: { in: SWAPPED_PHASES } } }] },
-                    { expiresAt: { lte: new Date() } },
-                ],
+                OR: [TO_RETURN, { expiresAt: { lte: new Date() } }],
             },
             select: { handle: true, returnedAt: true },
             orderBy: { handle: "asc" },
@@ -933,7 +1011,28 @@ class VolumeRelocationService {
                 touched.add(row.serverId);
             }
         });
+        for (const serverId of await this.forgetGivenBack()) touched.add(serverId);
         if (touched.size > 0) await workloadDesiredService.publish([...touched]);
+    }
+
+    /** A Volume given back stays its Server's until it has another image, moves or is deleted. */
+    private async forgetGivenBack(): Promise<string[]> {
+        const prefix = volumeWorkload("");
+        const rows = await dataAccess.client.workloadOwnership.findMany({
+            where: { workload: { startsWith: prefix }, server: { compute: { restoreHeldSince: null } } },
+            select: { workload: true, serverId: true },
+        });
+        if (rows.length === 0) return [];
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { handle: { in: rows.map(({ workload }) => workload.slice(prefix.length)) } },
+            select: { handle: true, serverId: true },
+        });
+        const homes = new Map(volumes.map(({ handle, serverId }) => [volumeWorkload(handle), serverId]));
+        const gone = rows.filter(({ workload, serverId }) => homes.get(workload) !== serverId);
+        await dataAccess.client.workloadOwnership.deleteMany({
+            where: { workload: { in: gone.map(({ workload }) => workload) } },
+        });
+        return gone.map(({ serverId }) => serverId);
     }
 
     private async recordEvents(appIds: string[], serverId: string, reason: string, message: string) {

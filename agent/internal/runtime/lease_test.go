@@ -657,9 +657,57 @@ func TestAVolumeAMemberSaysMovedIsFencedAndToldOfOnce(t *testing.T) {
 	if changes != before+1 {
 		t.Fatal("a fence already known was told again")
 	}
-	// The Server never owns that copy again: no renewal lets it run.
+	// No document gives the Server that copy again: no renewal lets it run.
 	bed.renew("r1", 1)
 	if bed.lease.Allowed(volume) {
 		t.Fatal("a volume restored elsewhere may run here again")
+	}
+}
+
+func TestAVolumeGivenBackRunsAgainOnceItsDocumentIsApplied(t *testing.T) {
+	bed := newLeaseBed(t, "b")
+	volume := VolumeWorkload("2c7d3b8e-7a5f-4c8e-9d1a-0b1c2d3e4f50")
+	fenced := func() bool { _, ok := bed.lease.Fenced()[volume]; return ok }
+	moved := []v1.OwnershipEpoch{{Workload: volume, Epoch: 1}}
+	bed.lease.Answered("b", bed.now, moved)
+	// The fence outlives the members' answers: without the document, the Server cannot tell a restore that ended from
+	// a member that knows nothing of it.
+	bed.lease.Answered("b", bed.now, nil)
+	bed.renew("r1", 1)
+	if !fenced() {
+		t.Fatal("the fence was lifted before a document gave the volume back")
+	}
+
+	bed.apply("r2", 1)
+	bed.ownership = append(bed.ownership, v1.OwnershipEpoch{Workload: volume, Epoch: 2})
+	bed.renew("r2", 1)
+	if fenced() {
+		t.Fatalf("the volume given back is still fenced: %v", bed.lease.Fenced())
+	}
+	// A member that has not applied the newest network document still says it moved at the epoch before.
+	bed.lease.Answered("b", bed.now, moved)
+	if fenced() {
+		t.Fatal("an answer older than the document fenced the volume")
+	}
+	// A later restore elsewhere takes it away again.
+	bed.lease.Answered("b", bed.now, []v1.OwnershipEpoch{{Workload: volume, Epoch: 3}})
+	bed.renew("r2", 1)
+	if !fenced() {
+		t.Fatal("the volume of a later restore elsewhere is not fenced")
+	}
+}
+
+func TestAnExpiredLeaseFencesNoVolume(t *testing.T) {
+	bed := newLeaseBed(t, "b")
+	volume := VolumeWorkload("2c7d3b8e-7a5f-4c8e-9d1a-0b1c2d3e4f50")
+	bed.ownership = append(bed.ownership, v1.OwnershipEpoch{Workload: volume, Epoch: 2})
+	bed.renew("r1", 1)
+	bed.at(LeaseDuration).allowed(false, "expired")
+	if reason, ok := bed.lease.Fenced()[volume]; ok {
+		t.Fatalf("the volume is fenced: %s", reason)
+	}
+	bed.servers = nil
+	if reason, ok := bed.lease.Fenced()[volume]; ok {
+		t.Fatalf("the volume is fenced without a network document: %s", reason)
 	}
 }

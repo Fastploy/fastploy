@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,10 +41,12 @@ const (
 // Lease is the Agent's side of the Server's lease and its mesh failsafe. It decides which fenceable workloads (Cron
 // jobs with any Run in progress, Continuous PostgreSQL, volumes) may run:
 //
-//   - A probe answer that says a workload moved fences it at once, whatever the lease says.
-//   - Once the lease expired, every workload the Server owns is fenced when its takeover set is non-empty and no
-//     member answered a probe within the last P, an answer counting only within P/2 of its probe. A one-Server
-//     Compute has an empty set and never fences.
+//   - A probe answer that says a workload moved fences it at once, whatever the lease says, unless the applied
+//     document gives the workload to this Server at a higher epoch: it came back since the move that member knows of.
+//   - Once the lease expired, every workload the Server owns, but a volume, is fenced when its takeover set is
+//     non-empty and no member answered a probe within the last P, an answer counting only within P/2 of its probe. A
+//     one-Server Compute has an empty set and never fences. No Server takes a volume over by itself, so only a moved
+//     answer fences one, and what keeps its data there runs on through a partition.
 //   - A fenced workload stays fenced, across restarts and reboots, until a renewal names a workloads revision the
 //     Agent then applied, holding the workload at an epoch no lower than any the Agent has seen.
 //   - A workload never runs at an epoch below one the Agent has seen.
@@ -193,7 +196,7 @@ func (l *Lease) Renewed(sent time.Duration, answer v1.LeaseAnswer) {
 }
 
 // Answered takes a member's answer to the probe sent at started: the member is heard from, and each workload it says
-// moved away from this Server is fenced at once. Only an answer within answerWithin of its probe, once the workloads
+// moved away from this Server is fenced at once, unless the applied document gave it back at a higher epoch. Only an answer within answerWithin of its probe, once the workloads
 // document is loaded, vouches for the Server or is a round trip: an older one proves nothing about when the member
 // last heard from it.
 func (l *Lease) Answered(peer string, started time.Duration, moved []v1.OwnershipEpoch) {
@@ -208,7 +211,11 @@ func (l *Lease) Answered(peer string, started time.Duration, moved []v1.Ownershi
 		l.times.Answered = max(l.times.Answered, now)
 		l.times.RoundTrip = max(l.times.RoundTrip, started)
 	}
+	_, owned := l.owned()
 	for _, workload := range moved {
+		if epoch, ok := owned[workload.Workload]; ok && epoch > workload.Epoch {
+			continue
+		}
 		l.see(workload.Workload, workload.Epoch)
 		l.fence(workload.Workload, fmt.Sprintf("Server %s answered that it moved at epoch %d", peer, workload.Epoch))
 	}
@@ -349,7 +356,7 @@ func (l *Lease) Fenced() map[string]string {
 	if _, known := l.members(); !known {
 		_, owned := l.owned()
 		for workload := range owned {
-			if _, ok := fenced[workload]; !ok {
+			if _, ok := fenced[workload]; !ok && leased(workload) {
 				fenced[workload] = "the network document is not loaded, so the Servers that could take it over are unknown"
 			}
 		}
@@ -408,12 +415,17 @@ func (l *Lease) check() {
 	}
 	if reason, expired := l.expired(); expired {
 		for workload := range owned {
-			l.fence(workload, reason)
+			if leased(workload) {
+				l.fence(workload, reason)
+			}
 		}
 		return
 	}
 	l.unfence(revision, owned)
 }
+
+// leased says whether the workload runs only under the Server's lease: every one but a volume.
+func leased(workload string) bool { return !strings.HasPrefix(workload, VolumeWorkload("")) }
 
 // expired says whether the lease expired with no member's answer within the last P, and why.
 func (l *Lease) expired() (string, bool) {

@@ -120,10 +120,13 @@ const BLOCKED_WORDS: Record<LossBlock, (peer: string) => string> = {
 export function stuckOnLostServerDetail(
     stuck: { app: string; server: string; lostAt: Date } & (
         | { why: "DATA"; note?: string }
+        | { why: "RESTORING"; target: string }
         | { why: LossBlock; workload: "cron job" | "database"; peer?: string }
     ),
 ) {
     const lost = `${stuck.server}, which Fastploy lost at ${formatDateTime(stuck.lostAt)}`;
+    if (stuck.why === "RESTORING")
+        return `${stuck.app} ran on ${lost}. Fastploy is restoring it on ${stuck.target}, where it starts next.`;
     const back = `It runs again when ${stuck.server} is back.`;
     if (stuck.why === "DATA") {
         const why = stuck.note ?? "Fastploy never moves data by itself, as the Server may still be running it.";

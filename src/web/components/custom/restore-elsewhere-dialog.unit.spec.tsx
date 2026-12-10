@@ -34,7 +34,7 @@ import { RestoreElsewhereDialog } from "./restore-elsewhere-dialog";
 const GIB = 1024 ** 3;
 const lostAt = new Date("2026-12-07T14:05:00Z");
 const loss = (patch: Partial<ServerLossModel> = {}): ServerLossModel => ({
-    lostServer: { id: "server-a", name: "server-a", lostAt, back: false },
+    lostServer: { id: "server-a", name: "server-a", lostAt },
     refusal: null,
     apps: [{ id: "app-1", name: "shop" }],
     volumes: [

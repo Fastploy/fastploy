@@ -13,7 +13,7 @@ import {
     serverLossVerdict,
 } from "./server-loss.utils";
 import workloadDesiredService from "./workload-desired.service";
-import { postgresWorkload } from "./workload-ownership.utils";
+import { postgresWorkload, volumeWorkload } from "./workload-ownership.utils";
 import { isEmptyWorkloads } from "./workload-plan.utils";
 
 type Transaction = Prisma.TransactionClient;
@@ -90,6 +90,16 @@ class ServerLeaseService {
         return true;
     }
 
+    /**
+     * Until `tx` ends, no heartbeat of the Server renews its lease, so its next renewal is answered from what `tx`
+     * decided. Answers the last renewal, null for none.
+     */
+    async holdRenewals(tx: Transaction, serverId: string): Promise<Date | null> {
+        await tx.$queryRaw`SELECT 1 FROM "server_lease" WHERE "serverId" = ${serverId} FOR UPDATE`;
+        const lease = await tx.serverLease.findUnique({ where: { serverId }, select: { renewedAt: true } });
+        return lease?.renewedAt ?? null;
+    }
+
     /** While its Compute is held after a restore, neither: a renewal then lets no fenced workload run again. */
     async answer(serverId: string): Promise<{ revision: string | null; epochs: AgentOwnershipEpoch[] }> {
         const held = await dataAccess.client.computeNode.findUnique({
@@ -161,8 +171,12 @@ class ServerLeaseService {
         if (behind.count > 0) await controlPlaneRestoreService.holdBehind(transaction, serverId);
     }
 
-    /** Only a restore of the control plane can leave the rows behind an Agent. */
-    private async adoptEpochs(transaction: Transaction, serverId: string, epochs: AgentLeaseReport["epochs"]) {
+    /**
+     * Only a restore of the control plane can leave the rows behind an Agent. A volume's are never adopted: an Agent
+     * goes on reporting the epoch at which it was given one that a later restore elsewhere took away.
+     */
+    private async adoptEpochs(transaction: Transaction, serverId: string, reported: AgentLeaseReport["epochs"]) {
+        const epochs = reported.filter(({ workload }) => !workload.startsWith(volumeWorkload("")));
         if (epochs.length === 0) return;
         const rows = await transaction.workloadOwnership.findMany({
             where: { workload: { in: epochs.map(({ workload }) => workload) } },

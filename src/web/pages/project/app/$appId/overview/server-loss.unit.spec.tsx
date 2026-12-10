@@ -20,6 +20,7 @@ const recovery = (patch: Partial<NonNullable<ServerLossModel["recovery"]>> = {})
     kind: "AUTOMATIC" as const,
     phase: "COMPLETED" as const,
     error: null,
+    swapped: true,
     lostAt,
     lostServerName: "server-a",
     targetServerName: "server-b",
@@ -44,14 +45,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 it("offers Restore on another Server once the loss is confirmed", async () => {
-    show({ ...none, lostServer: { id: "server-a", name: "server-a", lostAt, back: false }, refusal: null });
+    show({ ...none, lostServer: { id: "server-a", name: "server-a", lostAt }, refusal: null });
     expect(await screen.findByText(/server-a was lost at/)).toBeTruthy();
     expect(screen.getByText(/never moves by itself/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restore on another Server" })).toBeTruthy();
 });
 
 it("says why it cannot be restored yet, and offers nothing to a reader", async () => {
-    const lostServer = { id: "server-a", name: "server-a", lostAt, back: false };
+    const lostServer = { id: "server-a", name: "server-a", lostAt };
     show({ ...none, lostServer, refusal: "Fastploy has not confirmed it is gone yet." });
     expect(await screen.findByText("Fastploy has not confirmed it is gone yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
@@ -73,12 +74,27 @@ it("says why a database was not relocated, and offers the restore", async () => 
     const error = "Fastploy did not restore it on another Server by itself: its archive lagged.";
     show({
         ...none,
-        lostServer: { id: "server-a", name: "server-a", lostAt, back: false },
+        lostServer: { id: "server-a", name: "server-a", lostAt },
         refusal: null,
-        recovery: recovery({ phase: "FAILED", error, targetServerName: null, lastCommit: null, lastCommitAt: null }),
+        recovery: recovery({ phase: "FAILED", swapped: false, error, targetServerName: null, lastCommit: null }),
     });
     expect(await screen.findByText(error)).toBeTruthy();
+    expect(screen.queryByText(/The restored data reaches/)).toBeNull();
+    expect(screen.getByText("Its data stayed on server-a, where it runs again once server-a is back.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restore on another Server" })).toBeTruthy();
+});
+
+it("says a failed restore left the App on its Server, which is back, and offers no other", async () => {
+    show({ ...none, recovery: recovery({ phase: "FAILED", swapped: false, error: "The restore failed." }) });
+    expect(await screen.findByText("Its data stayed on server-a, where it runs again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
+});
+
+it("says nothing of the lost Server's data when a restore failed after its swap", async () => {
+    show({ ...none, recovery: recovery({ phase: "FAILED", error: "Its Backup did not restore into it." }) });
+    expect(await screen.findByText("Its Backup did not restore into it.")).toBeTruthy();
+    expect(screen.getByText(/The restored data reaches/)).toBeTruthy();
+    expect(screen.queryByText(/Its data stayed on/)).toBeNull();
 });
 
 it("shows nothing while the Server is connected and no restore happened", async () => {
