@@ -2,7 +2,7 @@ import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
 import type { AppExecutionModel, AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppBuildMethod } from "@/shared/model/app-source-info.model";
 import type { BuildJobStatus } from "@/shared/model/build-job";
-import type { DeploymentInfoModel, DeploymentStatus } from "@/shared/model/deployment-info.model";
+import { type DeploymentInfoModel, type DeploymentStatus, imageCopyOf } from "@/shared/model/deployment-info.model";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { required } from "@/shared/utils/required.utils";
@@ -430,7 +430,7 @@ function historyEntry(
         gitCommitMessage: request.gitCommitMessage ?? undefined,
         deploymentId: request.id,
         buildMethod,
-        copyingImage: request.status === "PENDING" && request.imageCopyStartedAt !== null ? true : undefined,
+        imageCopy: imageCopyOf(request),
     };
 }
 

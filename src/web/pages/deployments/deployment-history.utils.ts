@@ -1,3 +1,5 @@
+import type { ImageCopy } from "@/shared/model/deployment-info.model";
+
 /** The ways a person starts a Deployment themselves: the dashboard, the CLI and the REST API. */
 const PERSON_TRIGGERS = new Set(["deploy", "redeploy", "cli", "api"]);
 
@@ -16,11 +18,18 @@ export function isRequestedRebuild(entry: {
 
 /** The steps a Deployment passes, in order; a Deployment under way is at one of the first three. */
 const DEPLOY_STEPS = ["Queued", "Build", "Deploy", "Live"] as const;
-/** A database's Deployment waits for its image's copy into the Compute's registry where others wait in the queue. */
-export const COPYING_IMAGE_STEP = "Copying image";
+const IMAGE_COPY_STEPS: Record<ImageCopy, string> = {
+    WAITING_FOR_STORAGE: "Waiting for image storage",
+    COPYING: "Copying image",
+};
 
-export function deploySteps(copyingImage: boolean): string[] {
-    return copyingImage ? [COPYING_IMAGE_STEP, ...DEPLOY_STEPS.slice(1)] : [...DEPLOY_STEPS];
+/** A database's Deployment waits for its image's copy into the Compute's registry where others wait in the queue. */
+export function queuedStep(imageCopy?: ImageCopy | null) {
+    return imageCopy ? IMAGE_COPY_STEPS[imageCopy] : DEPLOY_STEPS[0];
+}
+
+export function deploySteps(imageCopy?: ImageCopy | null): string[] {
+    return [queuedStep(imageCopy), ...DEPLOY_STEPS.slice(1)];
 }
 
 const STEP_OF: Record<string, number> = { PENDING: 0, BUILDING: 1, DEPLOYING: 2 };

@@ -2838,6 +2838,8 @@ model AppDeployment {
   /// Since when a PostgreSQL Deployment waits, still PENDING, while the worker copies its images into the Compute's
   /// registry; the worker deploys it on once they are there (DeploymentImageCopyService).
   imageCopyStartedAt     DateTime?
+  /// Since when that copy waits for the Compute's image storage to free space, which no copy may run during.
+  imageStorageBusySince  DateTime?
   forceBuild             Boolean
   /// What started it (DeploymentTrigger: deploy, redeploy, rollback, cancel, push, file, cli, api, deploy-hook, vault, settings);
   /// a roll back copies an earlier Deployment.

@@ -60,6 +60,23 @@ export type DeploymentStage = z.infer<typeof deploymentStageZodModel>;
 /** A stored stage, or null for none. */
 export const deploymentStage = (value?: string | null) => deploymentStageZodModel.safeParse(value).data ?? null;
 
+/**
+ * A queued database's Deployment waits for its image's copy into the Compute's registry, as after a PostgreSQL update:
+ * first, while the Compute's image storage frees space, then while the copy runs.
+ */
+export const imageCopyZodModel = z.enum(["WAITING_FOR_STORAGE", "COPYING"]);
+export type ImageCopy = z.infer<typeof imageCopyZodModel>;
+
+/** Undefined for a Deployment that waits for no copy. */
+export function imageCopyOf(request: {
+    status: string;
+    imageCopyStartedAt: Date | null;
+    imageStorageBusySince: Date | null;
+}): ImageCopy | undefined {
+    if (request.status !== "PENDING" || !request.imageCopyStartedAt) return undefined;
+    return request.imageStorageBusySince ? "WAITING_FOR_STORAGE" : "COPYING";
+}
+
 export const deploymentInfoZodModel = z.object({
     rolloutId: z.string().optional(),
     buildJobName: z.string().optional(),
@@ -76,8 +93,7 @@ export const deploymentInfoZodModel = z.object({
     errorMessage: z.string().optional(),
     failedStage: deploymentStageZodModel.optional(),
     buildMethod: appBuildMethodZodModel.optional(),
-    /** Queued while its database's image is copied into the Compute's registry, as after a PostgreSQL update. */
-    copyingImage: z.boolean().optional(),
+    imageCopy: imageCopyZodModel.optional(),
     /** Seconds the Build took, when this Deployment ran one that has finished. */
     buildSeconds: z.number().optional(),
     /** The Zeeli Vault version and environment this Deployment's Vault variables came from. */

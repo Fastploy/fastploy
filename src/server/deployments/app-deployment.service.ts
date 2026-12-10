@@ -261,7 +261,19 @@ export class AppDeploymentService {
             await this.failUnstarted({ id, appId }, failure, "IMAGE");
             return;
         }
-        await dataAccess.client.appDeployment.updateMany({ where: { id, appId }, data: { imageCopyStartedAt: null } });
+        await dataAccess.client.appDeployment.updateMany({
+            where: { id, appId },
+            data: { imageCopyStartedAt: null, imageStorageBusySince: null },
+        });
+        appChanged(appId);
+    }
+
+    /** Null once the image storage is free and the copy starts. */
+    async imageStorageBusy(appId: string, id: string, since: Date | null) {
+        await dataAccess.client.appDeployment.updateMany({
+            where: { id, appId, status: "PENDING" },
+            data: { imageStorageBusySince: since },
+        });
         appChanged(appId);
     }
 
@@ -447,6 +459,7 @@ export class AppDeploymentService {
             gitCommitMessage: true,
             buildJobName: true,
             imageCopyStartedAt: true,
+            imageStorageBusySince: true,
         };
         const [recent, requested] = await Promise.all([
             dataAccess.client.appDeployment.findMany({

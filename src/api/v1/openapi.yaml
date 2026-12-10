@@ -15239,8 +15239,11 @@ paths:
                         - AUTOMATIC
                         - DOCKERFILE
                         - RAILPACK
-                    copyingImage:
-                      type: boolean
+                    imageCopy:
+                      type: string
+                      enum:
+                        - WAITING_FOR_STORAGE
+                        - COPYING
                     buildSeconds:
                       type: number
                     vault:
@@ -15748,8 +15751,11 @@ paths:
                       - AUTOMATIC
                       - DOCKERFILE
                       - RAILPACK
-                  copyingImage:
-                    type: boolean
+                  imageCopy:
+                    type: string
+                    enum:
+                      - WAITING_FOR_STORAGE
+                      - COPYING
                   buildSeconds:
                     type: number
                   vault:
