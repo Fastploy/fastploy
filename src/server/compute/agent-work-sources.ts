@@ -292,13 +292,20 @@ const terminal: WorkSource = {
 
 type CleanupPayload = z.infer<typeof cleanupZodModel>;
 
-/** At most one item at a time. A Server whose Agent cannot clean up is refused before its task is leased. */
+/**
+ * At most one item at a time. A Server whose Agent cannot clean up is refused before its task is leased.
+ * A draining Server keeps its software until its Apps left it, so its task makes no item yet.
+ */
 const cleanup: WorkSource = {
     kinds: ["cleanup"],
     async pending(server, { now, unfinished, capable }) {
         if (unfinished.some(({ kind }) => kind === "cleanup")) return [];
         const task = await computeDecommissionService.taskFor(server.id);
-        const runnable = task && ["PENDING", "FAILED"].includes(task.status) && task.attempts < MAX_CLEANUP_ATTEMPTS;
+        const runnable =
+            task &&
+            task.mode !== "DRAIN" &&
+            ["PENDING", "FAILED"].includes(task.status) &&
+            task.attempts < MAX_CLEANUP_ATTEMPTS;
         if (!runnable) return [];
         const candidate = (payload: CleanupPayload): WorkCandidate[] => [
             {
