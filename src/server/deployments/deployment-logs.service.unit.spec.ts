@@ -1,13 +1,38 @@
+const mocks = vi.hoisted(() => ({ queryRaw: vi.fn() }));
+vi.mock("@/server/adapters/db.client", () => ({ default: { client: { $queryRaw: mocks.queryRaw } } }));
+
 import fs from "node:fs/promises";
 import { mockPathUtilsForTests } from "@/__tests__/path-test.utils";
 import { PathUtils } from "../utils/path.utils";
+import type { LogRetentionFacts } from "./deployment-log-retention.utils";
 import deploymentLogService from "./deployment-logs.service";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The rows the retention query finds, by Deployment ID. */
+const deployments = new Map<string, LogRetentionFacts & { appId: string }>();
+const queriedIds = () =>
+    mocks.queryRaw.mock.calls.flatMap((call: unknown[]) => call.filter(Array.isArray).slice(1)).flat();
+const expired = {
+    appId: "app-1",
+    newer: 30,
+    createdAt: new Date(Date.now() - 31 * DAY_MS),
+    status: "SUPERSEDED",
+    rollbackable: false,
+};
 
 const { originalInternalDataRoot, originalTempDataRoot } = mockPathUtilsForTests();
 
 describe("deployment-logs.service", () => {
     beforeEach(async () => {
         await fs.rm(PathUtils.deploymentLogsPath, { recursive: true, force: true });
+        deployments.clear();
+        mocks.queryRaw.mockReset();
+        mocks.queryRaw.mockImplementation(async (_sql: TemplateStringsArray, ...values: unknown[]) =>
+            (values.find(Array.isArray) as string[]).flatMap((id) => {
+                const deployment = deployments.get(id);
+                return deployment ? [{ id, ...deployment }] : [];
+            }),
+        );
     });
 
     afterAll(async () => {
@@ -59,6 +84,48 @@ describe("deployment-logs.service", () => {
         await expect(deploymentLogService.getLogsById("missing-deploy")).resolves.toBe(
             "The log file for deployment missing-deploy does not exist.",
         );
+        deployments.set("recent", { ...expired, newer: 0 });
+        await expect(deploymentLogService.getLogsById("recent")).resolves.toBe(
+            "The log file for deployment recent does not exist.",
+        );
+    });
+
+    it("says a Deployment's log is no longer kept once retention deleted it", async () => {
+        deployments.set("pruned", expired);
+
+        await expect(deploymentLogService.getLogsById("pruned", 20)).resolves.toBe(
+            "This Deployment's log is no longer kept.",
+        );
+        await expect(deploymentLogService.appOfPrunedLog("pruned")).resolves.toBe("app-1");
+        await expect(deploymentLogService.appOfPrunedLog("unknown")).resolves.toBeUndefined();
+        deployments.set("rollbackable", { ...expired, rollbackable: true });
+        await expect(deploymentLogService.appOfPrunedLog("rollbackable")).resolves.toBeUndefined();
+    });
+
+    it("deletes the logs past retention, asking only about the Deployments that have a log", async () => {
+        for (const id of ["old", "running", "latest", "unknown"]) {
+            await writeLogFile(id, `${id}\n`);
+            await fs.writeFile(PathUtils.appDeploymentLogOwnerFile(id), "app-1", "utf-8");
+        }
+        await fs.writeFile(PathUtils.appDeploymentLogOwnerFile("queued"), "app-1", "utf-8");
+        deployments.set("old", expired);
+        deployments.set("running", { ...expired, status: "APPLIED" });
+        deployments.set("latest", { ...expired, newer: 0 });
+
+        await deploymentLogService.deleteLogsPastRetention();
+
+        expect(queriedIds().sort()).toEqual(["latest", "old", "running", "unknown"]);
+        await expect(fs.access(PathUtils.appDeploymentLogFile("old"))).rejects.toThrow();
+        await expect(fs.access(PathUtils.appDeploymentLogOwnerFile("old"))).rejects.toThrow();
+        for (const id of ["running", "latest", "unknown"])
+            await expect(fs.readFile(PathUtils.appDeploymentLogFile(id), "utf-8")).resolves.toBe(`${id}\n`);
+        await expect(fs.access(PathUtils.appDeploymentLogOwnerFile("queued"))).resolves.toBeUndefined();
+    });
+
+    it("asks nothing when no Deployment has a log", async () => {
+        await deploymentLogService.deleteLogsPastRetention();
+
+        expect(mocks.queryRaw).not.toHaveBeenCalled();
     });
 
     it("streams the existing log content before watching for updates", async () => {

@@ -9,7 +9,7 @@ vi.mock("@/server/apps/app.service", () => ({ default: { deleteById: cluster.del
 vi.mock("@/server/apps/connection-pooler.service", () => ({ default: { remove: vi.fn() } }));
 vi.mock("@/server/apps/app-logs.service", () => ({ default: { deleteLogsForMissingApps: vi.fn() } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
-    default: { deleteLogsForMissingApps: vi.fn() },
+    default: { deleteLogsForMissingApps: vi.fn(), deleteLogsPastRetention: vi.fn(async () => undefined) },
 }));
 vi.mock("@/worker/jobs/schedule.service", () => ({ default: { scheduleJob: cluster.scheduleJob } }));
 
