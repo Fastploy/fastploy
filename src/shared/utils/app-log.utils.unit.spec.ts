@@ -10,6 +10,8 @@ describe("app log utilities", () => {
         ["[debug] cache miss", "debug"],
         ["service is ready", "success"],
         ["ordinary output", "info"],
+        ["[Fastploy] The logs stopped: The Server of this Replica is not connected to Fastploy right now.", "info"],
+        ["[Fastploy] The logs stopped: fetch failed", "info"],
     ] as const)("classifies %s as %s", (message, expected) => {
         expect(classifyAppLog(message)).toBe(expected);
     });

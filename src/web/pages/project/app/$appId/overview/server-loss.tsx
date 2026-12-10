@@ -35,6 +35,14 @@ function shown(recovery: Recovery) {
     return !recovery.finishedAt || Date.now() - new Date(recovery.finishedAt).getTime() < SHOWN_FOR_MS;
 }
 
+/** Only a Continuous PostgreSQL database is ever restored elsewhere by itself (invariant 41). */
+function lostDetail({ volumes }: ServerLossModel, appName: string, server: string) {
+    const back = `It runs again when ${server} is back, or restore it on another Server from its latest Backups now.`;
+    if (volumes.some(({ source }) => source === "CONTINUOUS"))
+        return `${appName} keeps its data there. Fastploy restores it on another Server by itself only once the other Servers confirm ${server} is gone, and only if its archive ends less than 5 minutes before the loss. ${back}`;
+    return `${appName} keeps its data there, which Fastploy never moves by itself, as the Server may still be running it. ${back}`;
+}
+
 function LostServer({
     loss,
     appId,
@@ -54,7 +62,7 @@ function LostServer({
         : `${server.name} was lost at ${formatDateTime(server.lostAt, true)}`;
     const detail = server.back
         ? "A restore on another Server did not finish, so this App's data on that Server stays apart and the App does not start there. Restore it on another Server again."
-        : `${appName} keeps its data there, which Fastploy never moves by itself, as the Server may still be running it. It runs again when ${server.name} is back, or restore it on another Server from its latest Backups now.`;
+        : lostDetail(loss, appName, server.name);
     return (
         <Alert variant="warning">
             <AlertTitle>{title}</AlertTitle>
