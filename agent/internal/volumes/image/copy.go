@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -123,24 +124,49 @@ func (s *Store) copyImage(ctx context.Context, source imageSource, target, purpo
 	return timing, syncFile(target)
 }
 
-// armThaws starts the thaw service and its timer, and answers what stops both once the Agent thawed.
+// thawUnits are a volume's thaw timer and service, in the order they are stopped: the timer first, so it does not fire
+// while the service stops.
+func thawUnits(volume string) []string {
+	return []string{thawUnit(volume) + ".timer", thawServiceUnit(volume) + ".service"}
+}
+
+// armThaws starts the thaw service and its timer, and answers what stops both once the Agent thawed. The units an
+// earlier attempt left, from an Agent killed between arming and disarming, are stopped first: systemd-run refuses a
+// unit name still loaded. Callers hold s.mu.
 func (s *Store) armThaws(ctx context.Context, volume, mountPoint string) (func(), error) {
-	units := []string{thawUnit(volume) + ".timer", thawServiceUnit(volume) + ".service"}
+	s.clearThaws(ctx, volume)
+	units := thawUnits(volume)
 	disarm := func(armed []string) {
 		for _, unit := range armed {
-			if _, err := run(context.WithoutCancel(ctx), "systemctl", "stop", unit); err != nil {
+			if _, err := s.systemd(context.WithoutCancel(ctx), "systemctl", "stop", unit); err != nil {
 				s.log.Warn("cannot stop a thaw unit", "unit", unit, "error", err)
 			}
 		}
 	}
-	if _, err := run(ctx, "systemd-run", thawService(volume, mountPoint)...); err != nil {
+	if _, err := s.systemd(ctx, "systemd-run", thawService(volume, mountPoint)...); err != nil {
 		return nil, fmt.Errorf("arming the thaw: %w", err)
 	}
-	if _, err := run(ctx, "systemd-run", thawTimer(volume)...); err != nil {
+	if _, err := s.systemd(ctx, "systemd-run", thawTimer(volume)...); err != nil {
 		disarm(units[1:])
 		return nil, fmt.Errorf("arming the thaw timer: %w", err)
 	}
 	return func() { disarm(units) }, nil
+}
+
+// clearThaws stops a volume's thaw units that are loaded; stopping the service unfreezes the volume, which is harmless
+// when it is not frozen. Callers hold s.mu, which every freeze of this process holds throughout, so what it stops is
+// never a freeze under way.
+func (s *Store) clearThaws(ctx context.Context, volume string) {
+	for _, unit := range thawUnits(volume) {
+		if _, err := s.systemd(ctx, "systemctl", "stop", unit); err != nil && !unitNotLoaded(err) {
+			s.log.Warn("cannot stop a thaw unit an earlier attempt left", "unit", unit, "error", err)
+		}
+	}
+}
+
+// unitNotLoaded is systemctl's refusal to stop a unit it has not loaded: nothing to stop.
+func unitNotLoaded(err error) bool {
+	return strings.Contains(err.Error(), " not loaded")
 }
 
 // freezeTiming is how long a copy of a mounted volume took. sync is the syncfs before the freeze, while writers carry

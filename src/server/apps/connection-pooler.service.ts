@@ -2,6 +2,7 @@ import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import netConfigService from "../runtime/net-config.service";
+import { runtimeSpecHash } from "../runtime/runtime-spec.utils";
 import sealedArtifactService from "../runtime/sealed-artifact.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { newReplicaId } from "../runtime/workload-plan.utils";
@@ -92,6 +93,11 @@ class ConnectionPoolerService {
         if (app) await this.publish(result, app.environmentId);
     }
 
+    /**
+     * Answers the pooled databases to reconcile: those without a running pooler of the current spec beside them. A
+     * pooler a release changed the spec of is replaced at once, not at the App's next change, so it never stops a held
+     * session the way its outdated spec does (drill 09 step 11).
+     */
     async tidy(now = new Date()): Promise<string[]> {
         const [pooled, poolers] = await Promise.all([
             dataAccess.client.app.findMany({
@@ -103,9 +109,10 @@ class ConnectionPoolerService {
             }),
             dataAccess.client.replica.findMany({
                 where: POOLER,
-                select: { appId: true, environmentId: true, serverId: true, desiredState: true },
+                select: { appId: true, environmentId: true, serverId: true, desiredState: true, runtimeSpecHash: true },
             }),
         ]);
+        const current = runtimeSpecHash(poolerSpec());
         const pooledIds = new Set(pooled.map(({ id }) => id));
         const abandoned = new Map(
             poolers
@@ -122,8 +129,11 @@ class ConnectionPoolerService {
                 return (
                     !!database &&
                     !poolers.some(
-                        ({ appId, serverId, desiredState }) =>
-                            appId === id && serverId === database.serverId && desiredState === "RUN",
+                        (pooler) =>
+                            pooler.appId === id &&
+                            pooler.serverId === database.serverId &&
+                            pooler.desiredState === "RUN" &&
+                            pooler.runtimeSpecHash === current,
                     )
                 );
             })
