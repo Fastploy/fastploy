@@ -375,7 +375,7 @@ describe("Volume snapshots", () => {
         it("fails when the Server could not clone the restore point, naming its reason", async () => {
             const { serverId, made, restore } = await restoring();
 
-            await volumeRestoreService.recordImage(restore.replacementHandle as string, "volume.clone", {
+            await volumeRestoreService.recordImage(serverId, restore.replacementHandle as string, "volume.clone", {
                 state: "FAILED",
                 error: "no space left on device",
             });

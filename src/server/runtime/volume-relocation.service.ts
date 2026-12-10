@@ -33,11 +33,14 @@ import {
     DEPLOY_WAIT_MS,
     lastCommitWords,
     lostWindowWords,
+    noTargetWords,
     OPEN_PHASES,
     oldestDataTime,
     RETURNED_KEPT_MS,
     type RecoveryPhase,
     type RecoverySourceKind,
+    relocationTurn,
+    relocationTurnWords,
     SWAPPED_PHASES,
 } from "./volume-relocation.utils";
 import workloadDesiredService from "./workload-desired.service";
@@ -75,6 +78,8 @@ type Plan = {
     apps: { id: string; name: string }[];
     volumes: PlannedVolume[];
     targets: { id: string; name: string; roomBytes: number | null; refusal: string | null }[];
+    /** What the group's Volumes take on a Server. */
+    neededBytes: number;
 };
 
 const recoveryView = {
@@ -158,16 +163,21 @@ class VolumeRelocationService {
         return this.begin(plan, target.id, "RESTORE", options.requestedById ?? null);
     }
 
-    /** Each database is tried once per loss. */
-    async relocateLost(servers: LostServer[]) {
+    /**
+     * A database is tried again after a try that changed nothing (relocationTurn). Answers, by App, why the databases
+     * not relocated now wait.
+     */
+    async relocateLost(servers: LostServer[]): Promise<Map<string, string>> {
+        const waits = new Map<string, string>();
         for (const server of servers) {
-            await this.relocateFrom(server).catch((error: unknown) =>
+            await this.relocateFrom(server, waits).catch((error: unknown) =>
                 console.error(`[Server loss] The databases of ${server.name} were not relocated.`, error),
             );
         }
+        return waits;
     }
 
-    private async relocateFrom(server: LostServer) {
+    private async relocateFrom(server: LostServer, waits: Map<string, string>) {
         const owned = await dataAccess.client.workloadOwnership.findMany({
             where: { serverId: server.id, workload: { startsWith: postgresWorkload("") } },
             select: { workload: true },
@@ -187,37 +197,58 @@ class VolumeRelocationService {
         });
         if (verdict.decision !== "move") return;
         const t0 = lost.lease?.renewedAt ?? server.lostAt;
-        for (const { workload } of owned) {
-            const appId = workload.slice(postgresWorkload("").length);
-            const tried = await dataAccess.client.serverLossRecovery.count({
-                where: { appIds: { has: appId }, lostServerId: server.id, lostAt: t0 },
-            });
-            if (tried > 0) continue;
-            await this.relocateDatabase(appId, server, t0, lost.netTakeover);
+        const appIds = owned.map(({ workload }) => workload.slice(postgresWorkload("").length));
+        for (const appId of await this.largestFirst(appIds)) {
+            const why = await this.relocateTurn(appId, server, t0, lost.netTakeover);
+            if (why) waits.set(appId, why);
         }
     }
 
+    /** Placed largest first, the databases fit where the most room is left more often. */
+    private async largestFirst(appIds: string[]) {
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { appId: { in: appIds }, sharedVolumeId: null },
+            select: { appId: true, size: true, imageSize: true },
+        });
+        const bytes = (appId: string) =>
+            volumeMoveService.neededBytes(volumes.filter((volume) => volume.appId === appId));
+        return appIds.toSorted((a, b) => bytes(b) - bytes(a) || a.localeCompare(b));
+    }
+
+    private async relocateTurn(appId: string, server: LostServer, t0: Date, takeover: string[]) {
+        const past = await dataAccess.client.serverLossRecovery.findMany({
+            where: { appIds: { has: appId }, lostServerId: server.id, lostAt: t0 },
+            select: {
+                kind: true,
+                phase: true,
+                error: true,
+                finishedAt: true,
+                restores: { select: { volumePhase: true } },
+            },
+        });
+        const turn = relocationTurn(past, new Date());
+        if (turn.kind !== "TRY") return relocationTurnWords(turn);
+        return this.relocateDatabase(appId, server, t0, takeover);
+    }
+
+    /** Answers why it waits when it does not relocate now. */
     private async relocateDatabase(appId: string, server: LostServer, t0: Date, takeover: string[]) {
         const app = await dataAccess.client.app.findUnique({
             where: { id: appId },
             select: { project: { select: { organizationId: true } } },
         });
-        if (!app) return;
+        if (!app) return undefined;
         const plan = await this.plan(app.project.organizationId, appId, { t0 });
         const database = plan.volumes.find(({ source }) => source.kind === "CONTINUOUS");
-        if (plan.refusal || !plan.lost || !database) return;
+        if (plan.refusal || !plan.lost || !database) return undefined;
         const end = database.archiveEnd;
-        if (archiveLagged(t0, end)) {
-            await this.recordLagged(plan, appId, server, t0, end);
-            return;
-        }
+        if (archiveLagged(t0, end)) return this.recordLagged(plan, appId, server, t0, end);
         // Only a member of the takeover set, which confirmed the loss, takes the database.
-        const target = bestTarget(plan.targets.filter(({ id }) => takeover.includes(id)));
-        if (!target) {
-            console.warn(`[Server loss] No Server of ${server.name}'s takeover set has room for a database; it waits.`);
-            return;
-        }
+        const candidates = plan.targets.filter(({ id }) => takeover.includes(id));
+        const target = bestTarget(candidates);
+        if (!target) return noTargetWords(server.name, plan.neededBytes, candidates);
         await this.begin(plan, target.id, "AUTOMATIC", null);
+        return undefined;
     }
 
     private async recordLagged(plan: Plan, appId: string, server: LostServer, t0: Date, end: Date | undefined) {
@@ -244,6 +275,7 @@ class VolumeRelocationService {
         });
         liveChanges.publish({ topic: "app", id: appId });
         console.warn(`[Server loss] A database on ${server.name} is not relocated: its archive lagged.`);
+        return error;
     }
 
     private async plan(organizationId: string, appId: string, options: { t0?: Date } = {}): Promise<Plan> {
@@ -265,6 +297,7 @@ class VolumeRelocationService {
             apps: [],
             volumes: [],
             targets: [],
+            neededBytes: 0,
         };
         const [first] = app.appVolumes;
         if (!first)
@@ -282,14 +315,14 @@ class VolumeRelocationService {
         });
         const volumes = await this.sources(apps, groupVolumes);
         const servers = await volumeMoveService.serversOf(computeId);
-        const needed = volumeMoveService.neededBytes(groupVolumes);
+        const neededBytes = volumeMoveService.neededBytes(groupVolumes);
         const targets = servers
             .filter(({ id }) => id !== sourceServerId || lost?.back)
             .map((server) => ({
                 id: server.id,
                 name: server.name,
                 roomBytes: server.roomBytes,
-                refusal: targetRefusal(server, lost?.back ? "" : (sourceServerId ?? ""), needed) ?? null,
+                refusal: targetRefusal(server, lost?.back ? "" : (sourceServerId ?? ""), neededBytes) ?? null,
             }));
         return {
             ...empty,
@@ -298,6 +331,7 @@ class VolumeRelocationService {
             apps: apps.map(({ id, name }) => ({ id, name })),
             volumes,
             targets,
+            neededBytes,
         };
     }
 
@@ -574,14 +608,29 @@ class VolumeRelocationService {
             include: { restores: { select: { id: true, status: true, volumePhase: true, errorMessage: true } } },
         });
         if (!recovery) return;
-        if (recovery.phase === "RESTORING") {
-            const failed = recovery.restores.find(({ status }) => status === "FAILED" || status === "CANCELLED");
-            if (failed) return this.fail(recovery.id, failed.errorMessage ?? "A Volume's restore failed.");
-            if (recovery.restores.every(({ volumePhase }) => volumePhase === "RESTORED")) await this.swap(recovery.id);
-            return;
-        }
+        if (recovery.phase === "RESTORING") return this.reconcileRestoring(recovery);
         if (recovery.phase === "DEPLOYING") return this.reconcileDeploying(recovery);
         if (recovery.phase === "DATABASE") return this.reconcileDatabase(recovery);
+    }
+
+    /** A target lost before the swap ends it at once, so a database relocating by itself is tried elsewhere. */
+    private async reconcileRestoring(recovery: {
+        id: string;
+        targetServerId: string;
+        restores: { status: string; volumePhase: string | null; errorMessage: string | null }[];
+    }) {
+        const failed = recovery.restores.find(({ status }) => status === "FAILED" || status === "CANCELLED");
+        if (failed) return this.fail(recovery.id, failed.errorMessage ?? "A Volume's restore failed.");
+        const target = await dataAccess.client.computeNode.findUnique({
+            where: { id: recovery.targetServerId },
+            select: { name: true, lostAt: true },
+        });
+        if (!target || target.lostAt)
+            return this.fail(
+                recovery.id,
+                `${target?.name ?? "The Server"}, where it was being restored, stopped responding. Nothing was changed.`,
+            );
+        if (recovery.restores.every(({ volumePhase }) => volumePhase === "RESTORED")) await this.swap(recovery.id);
     }
 
     /** The old copies stay apart on the lost Server. */

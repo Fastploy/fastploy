@@ -174,12 +174,17 @@ class RuntimeAlertsService {
 
     /**
      * A volume App's or database's data never moves by itself; a Cron job or database stays when no Server that could
-     * take it over could confirm the loss. Computes not `judged` this time keep their Alerts as they are.
+     * take it over could confirm the loss. `waits` says, by App, why a database that relocates by itself has not yet.
+     * Computes not `judged` this time keep their Alerts as they are.
      */
-    async checkLostServers(lost: LostServer[], judged: ReadonlySet<string>): Promise<void> {
+    async checkLostServers(
+        lost: LostServer[],
+        judged: ReadonlySet<string>,
+        waits: ReadonlyMap<string, string>,
+    ): Promise<void> {
         const alerts: AlertInput[] = [];
         for (const server of lost) {
-            alerts.push(...(await this.stuckData(server)), ...(await this.blockedMoves(server)));
+            alerts.push(...(await this.stuckData(server, waits)), ...(await this.blockedMoves(server)));
         }
         await alertService.reconcile(
             "STUCK_ON_LOST_SERVER",
@@ -188,8 +193,8 @@ class RuntimeAlertsService {
         );
     }
 
-    /** A Continuous PostgreSQL that did not relocate by itself as its archive lagged says so. */
-    private async stuckData(server: LostServer): Promise<AlertInput[]> {
+    /** A Continuous PostgreSQL that did not relocate by itself says why, its latest try's failure without a word. */
+    private async stuckData(server: LostServer, waits: ReadonlyMap<string, string>): Promise<AlertInput[]> {
         const apps = await dataAccess.client.app.findMany({
             where: {
                 replicaRows: { some: { serverId: server.id, desiredState: { not: "STOP" } } },
@@ -197,7 +202,7 @@ class RuntimeAlertsService {
             },
             select: alertAppSelect,
         });
-        const lagged = await dataAccess.client.serverLossRecovery.findMany({
+        const failed = await dataAccess.client.serverLossRecovery.findMany({
             where: {
                 lostServerId: server.id,
                 kind: "AUTOMATIC",
@@ -205,8 +210,10 @@ class RuntimeAlertsService {
                 appId: { in: apps.map(({ id }) => id) },
             },
             select: { appId: true, error: true },
+            orderBy: { createdAt: "asc" },
         });
-        const notes = new Map(lagged.map(({ appId, error }) => [appId, error ?? undefined]));
+        const notes = new Map(failed.map(({ appId, error }) => [appId, error ?? undefined]));
+        for (const [appId, why] of waits) notes.set(appId, why);
         return apps.map((app) =>
             appAlert(
                 app,
