@@ -17,6 +17,8 @@ const restore = {
     status: "COMPLETED",
     safetyBackupId: null,
     recoveredAt: null,
+    recoveredLsn: null,
+    recoveredTo: null,
     error: null,
     createdAt: "2026-11-24T08:00:00.000Z",
     finishedAt: "2026-11-24T08:05:00.000Z",

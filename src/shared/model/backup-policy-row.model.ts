@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { recoveredToZodModel } from "./backup-api.model";
 
 const restoreRowZodModel = z.object({
     id: z.string(),
@@ -11,6 +12,9 @@ const restoreRowZodModel = z.object({
     targetAppId: z.string().optional(),
     /** A Continuous PostgreSQL restore: the time of the last transaction the restored database holds. */
     recoveredAt: z.string().optional(),
+    /** A Continuous PostgreSQL restore: the WAL position its replay ended at. */
+    recoveredLsn: z.string().optional(),
+    recoveredTo: recoveredToZodModel.optional(),
 });
 
 const verificationRowZodModel = z.object({

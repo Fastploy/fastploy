@@ -204,18 +204,46 @@ export const backupsRestore: Command = {
     },
 };
 
+const RECOVERED_TO = {
+    STOP: "when the restore stopped the database",
+    ARCHIVE: "the newest backed-up data, as the database couldn't be stopped cleanly",
+} as const;
+
+/** A Continuous PostgreSQL restore's point: the time of its last transaction, where it replayed to, and its WAL. */
+function recoveredPoint({ recoveredAt, recoveredTo, recoveredLsn }: RestoreApiModel) {
+    return [
+        recoveredAt && `as of ${new Date(recoveredAt).toISOString()}`,
+        recoveredTo && RECOVERED_TO[recoveredTo],
+        `WAL ${recoveredLsn}`,
+    ]
+        .filter(Boolean)
+        .join(", ");
+}
+
 /** Exit 0 only when it completed, otherwise 1 with its error. */
 function restoreResult(service: string, restore: RestoreApiModel) {
     const { id: restoreId, backupId, status, safetyBackupId, error, finishedAt, recoveredAt } = restore;
+    const { recoveredLsn, recoveredTo } = restore;
     const completed = status === "COMPLETED";
     // A Continuous PostgreSQL restore saves the Volume it replaces instead, which Undo restore brings back.
     const undo = safetyBackupId
         ? ` The data it replaced is Backup ${safetyBackupId}; restore that to undo it.`
-        : recoveredAt
-          ? ` Its data is as of ${new Date(recoveredAt).toISOString()}; Undo restore on the Backups page brings back the data it replaced.`
+        : recoveredLsn
+          ? ` Its data is ${recoveredPoint(restore)}; Undo restore on the Backups page brings back the data it replaced.`
           : "";
     return {
-        data: { service, restoreId, backupId, status, safetyBackupId, recoveredAt, error, finishedAt },
+        data: {
+            service,
+            restoreId,
+            backupId,
+            status,
+            safetyBackupId,
+            recoveredAt,
+            recoveredLsn,
+            recoveredTo,
+            error,
+            finishedAt,
+        },
         text: completed
             ? `Restored ${service} from Backup ${backupId}.${undo}`
             : `The restore of ${service} ${status === "CANCELLED" ? "was cancelled" : "failed"}${error ? `: ${error}` : "."}`,

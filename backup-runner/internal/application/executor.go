@@ -40,6 +40,9 @@ const (
 	// ErrorWALGap is a WAL stream whose database removed WAL it had not received: the control plane starts the
 	// policy's next WAL generation.
 	ErrorWALGap ErrorCode = "WAL_GAP"
+	// ErrorWALNotArchived is a restore to the latest data whose database's WAL up to where it stopped never reached
+	// the archive: it restores nothing rather than leave commits out.
+	ErrorWALNotArchived ErrorCode = "WAL_NOT_ARCHIVED"
 )
 
 type ExecutionError struct {
@@ -80,7 +83,9 @@ type Result struct {
 	// replayed: the point the restored database holds.
 	RecoveredLSN string     `json:"recoveredLsn,omitempty"`
 	RecoveredAt  *time.Time `json:"recoveredAt,omitempty"`
-	CompletedAt  time.Time  `json:"completedAt"`
+	// StoppedLSN is where the database stopped, for a restore to the latest data that replayed to there.
+	StoppedLSN  string    `json:"stoppedLsn,omitempty"`
+	CompletedAt time.Time `json:"completedAt"`
 }
 
 type Executor struct {
@@ -299,6 +304,7 @@ func (e Executor) physicalRestore(ctx context.Context, spec run.Spec, store *blo
 	result.RestoreVerified = true
 	result.RestoredSize = recovered.RestoredSize
 	result.RecoveredLSN = recovered.RecoveredLSN
+	result.StoppedLSN = recovered.StoppedLSN
 	result.TimelineID = recovered.RecoveredTimeline
 	if !recovered.RecoveredAt.IsZero() {
 		result.RecoveredAt = &recovered.RecoveredAt
@@ -400,6 +406,9 @@ func executionError(err error) error {
 	}
 	if errors.Is(err, physicalpostgres.ErrWALGap) {
 		return &ExecutionError{Code: ErrorWALGap, cause: err}
+	}
+	if errors.Is(err, physicalpostgres.ErrStopNotArchived) {
+		return &ExecutionError{Code: ErrorWALNotArchived, cause: err}
 	}
 	if errors.Is(err, pipeline.ErrStorageFailed) && errors.Is(err, pipeline.ErrCommandCanceled) {
 		return &ExecutionError{Code: ErrorStorage, cause: err}

@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, RestoreRun } from "@prisma/client";
 import type { AppBackupsApiModel, BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import dataAccess from "../adapters/db.client";
@@ -110,6 +110,8 @@ class BackupCatalogService {
                                       !!restore.preRestoreArtifactId || restore.preRestoreSnapshot?.state === "READY",
                                   targetAppId: restore.targetAppId ?? undefined,
                                   recoveredAt: restore.recoveredAt?.toISOString(),
+                                  recoveredLsn: restore.recoveredLsn ?? undefined,
+                                  recoveredTo: recoveredTo(restore),
                               })),
                               verifications: run.artifact.verifications.map((verification) => ({
                                   id: verification.id,
@@ -157,6 +159,12 @@ async function restorableUpTo(policies: { id: string; kind: string }[]): Promise
             return recoveredAt ? [[id, recoveredAt] as const] : [];
         }),
     );
+}
+
+/** A restore to the latest data that replayed WAL reached where it stopped the database, or the archive's newest WAL. */
+function recoveredTo(restore: Pick<RestoreRun, "recoveryMode" | "recoveredLsn" | "stoppedLsn">) {
+    if (restore.recoveryMode !== "LATEST" || !restore.recoveredLsn) return undefined;
+    return restore.stoppedLsn ? ("STOP" as const) : ("ARCHIVE" as const);
 }
 
 /** Volume schedules are never in it. */
@@ -264,6 +272,9 @@ class AppBackupsService {
                 createdAt: true,
                 finishedAt: true,
                 recoveredAt: true,
+                recoveredLsn: true,
+                stoppedLsn: true,
+                recoveryMode: true,
                 errorMessage: true,
                 artifact: { select: { runId: true } },
             },
@@ -277,6 +288,8 @@ class AppBackupsService {
             createdAt: restore.createdAt,
             finishedAt: restore.finishedAt,
             recoveredAt: restore.recoveredAt,
+            recoveredLsn: restore.recoveredLsn,
+            recoveredTo: recoveredTo(restore) ?? null,
             error: restore.errorMessage,
         };
     }

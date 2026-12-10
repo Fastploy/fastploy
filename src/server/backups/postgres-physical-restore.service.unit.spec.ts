@@ -175,5 +175,15 @@ describe("Continuous PostgreSQL restores", () => {
         );
         expect(asTaken.physicalRestore).toMatchObject({ includeWal: false });
         expect(asTaken.physicalRestore?.walObjectPrefix).toBeUndefined();
+        expect(asTaken.physicalRestore?.savedVolumePath).toBeUndefined();
+
+        const latest = await postgresPhysicalRestoreService.taskSpec(
+            { ...restore, recoveryMode: "LATEST", recoveryTargetTime: null } as never,
+            "/fastploy/volume",
+            "app-1",
+            "/fastploy/saved",
+        );
+        expect(latest.physicalRestore).toMatchObject({ includeWal: true, savedVolumePath: "/fastploy/saved" });
+        expect(latest.physicalRestore?.recoveryTargetTime).toBeUndefined();
     });
 });

@@ -40,6 +40,11 @@ export const backupRunResultModel = z.object({
         .regex(/^[0-9A-F]+\/[0-9A-F]+$/)
         .optional(),
     recoveredAt: z.coerce.date().optional(),
+    /** A restore to the latest data that read where the database stopped, which it replayed to. */
+    stoppedLsn: z
+        .string()
+        .regex(/^[0-9A-F]+\/[0-9A-F]+$/)
+        .optional(),
     completedAt: z.coerce.date(),
 });
 

@@ -29,6 +29,13 @@ export const appBackupsApiZodModel = z.object({
     backups: z.array(backupApiZodModel),
 });
 
+/**
+ * Where a Continuous PostgreSQL Restore to the latest data replayed to: STOP, where the Restore stopped the database,
+ * with every commit until then; ARCHIVE, the newest WAL its Backups hold, when the database had not shut down cleanly
+ * or its Server was lost.
+ */
+export const recoveredToZodModel = z.enum(["STOP", "ARCHIVE"]);
+
 export const restoreApiZodModel = z.object({
     id: z.string(),
     backupId: z.string(),
@@ -37,8 +44,11 @@ export const restoreApiZodModel = z.object({
     safetyBackupId: z.string().nullable(),
     createdAt: z.date(),
     finishedAt: z.date().nullable(),
-    /** For a Continuous PostgreSQL Restore, the time the restored data reaches. */
+    /** For a Continuous PostgreSQL Restore, the time of the last transaction the restored data holds. */
     recoveredAt: z.date().nullable(),
+    /** For a Continuous PostgreSQL Restore, the WAL position its replay ended at. */
+    recoveredLsn: z.string().nullable(),
+    recoveredTo: recoveredToZodModel.nullable(),
     error: z.string().nullable(),
 });
 

@@ -335,6 +335,33 @@ describe("Volume snapshots", () => {
         ]);
     });
 
+    it("reclaims the copy saved before a restore only once that restore stopped reading it", async () => {
+        const { organizationId, serverId, volume: made } = await volume();
+        const saved = await volumeSnapshotService.take(db(), made.id, "PRE_RESTORE");
+        await taken(serverId, saved.name, made.handle);
+        const { id: computeId } = await db().compute.findFirstOrThrow({ where: { organizationId } });
+        const restore = await db().restoreRun.create({
+            data: {
+                organizationId,
+                computeId,
+                status: "RUNNING",
+                volumePhase: "RESTORING",
+                recoveryMode: "LATEST",
+                targetVolumeId: made.id,
+                preRestoreSnapshotId: saved.id,
+            },
+        });
+
+        await serverStorageService.recordReport(serverId, report(GIB / 2));
+        expect(await volumeSnapshotService.workFor(serverId)).toEqual([]);
+
+        await db().restoreRun.update({ where: { id: restore.id }, data: { status: "FAILED" } });
+        await serverStorageService.recordReport(serverId, report(GIB / 2));
+        expect((await volumeSnapshotService.workFor(serverId)).map(({ payload }) => payload)).toEqual([
+            { snapshot: saved.name },
+        ]);
+    });
+
     describe("a restore from a restore point, stopped before its swap", () => {
         /** A restore of the Volume to a restore point it took, cloning the point into a new image on its Server. */
         async function restoring() {
