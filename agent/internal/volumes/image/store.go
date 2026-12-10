@@ -239,7 +239,7 @@ func (s *Store) reserve(size, current int64) error {
 		return err
 	}
 	if !fits(total, allocated-current, size) {
-		return fmt.Errorf("%d bytes %w: the volumes already take %d of %d", size, ErrNoRoom, allocated, total)
+		return noRoom(size, allocated-current, total)
 	}
 	return nil
 }
@@ -383,8 +383,8 @@ func (s *Store) snapshotAllowed(volume string) error {
 		return err
 	}
 	if !snapshotRoom(total, free) {
-		return fmt.Errorf("a snapshot %w: only %d of %d bytes are free, and a snapshot needs 20%%", ErrNoRoom, free,
-			total)
+		return fmt.Errorf("a snapshot %w: only %s of %s are free, and a snapshot needs 20%%", ErrNoRoom,
+			readableBytes(free), readableBytes(total))
 	}
 	return nil
 }
