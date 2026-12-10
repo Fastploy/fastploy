@@ -12,6 +12,7 @@ import {
     type StorageReport,
     unknownImages,
     volumeRoom,
+    volumeWaitWords,
 } from "./volume.utils";
 
 type Client = Prisma.TransactionClient | typeof dataAccess.client;
@@ -193,7 +194,7 @@ class VolumeService {
     }
 
     async workFor(serverId: string): Promise<VolumeWork[]> {
-        const [volumes, deletions, server] = await Promise.all([
+        const [volumes, { deletions, short }, server] = await Promise.all([
             dataAccess.client.appVolume.findMany({
                 where: { serverId, state: { in: ["CREATING", "RESIZING"] } },
                 select: { handle: true, state: true, size: true, imageSize: true },
@@ -202,7 +203,8 @@ class VolumeService {
             this.deletionsDue(serverId),
             dataAccess.client.computeNode.findUnique({ where: { id: serverId }, select: { storageReport: true } }),
         ]);
-        const made: VolumeWork[] = volumes.map(({ handle, state, size, imageSize }) =>
+        // The Agent counts an image until it is deleted, so what the deletions make room for waits for them.
+        const made: VolumeWork[] = (short ? [] : volumes).map(({ handle, state, size, imageSize }) =>
             state === "CREATING"
                 ? {
                       kind: "volume.create",
@@ -250,6 +252,8 @@ class VolumeService {
             });
         } else if (work.kind === "volume.delete" && succeeded) {
             await dataAccess.client.volumeDeletion.deleteMany({ where: { handle, serverId } });
+            // An image that waited for this room goes out now.
+            signalNodeWork(serverId);
         }
         if (!succeeded) console.warn(`[Volumes] ${work.kind} of ${handle} on Server ${serverId} failed: ${error}`);
     }
@@ -268,9 +272,47 @@ class VolumeService {
             this.roomOn(dataAccess.client, serverId),
         ]);
         const queued = deletions.reduce((sum, { sizeBytes }) => sum + Number(sizeBytes), 0);
-        if (room !== null && room < queued) return deletions;
+        if (room !== null && room < queued) return { deletions, short: true };
         const now = Date.now();
-        return deletions.filter(({ notBefore }) => !notBefore || notBefore.getTime() <= now);
+        return {
+            deletions: deletions.filter(({ notBefore }) => !notBefore || notBefore.getTime() <= now),
+            short: false,
+        };
+    }
+
+    /** What keeps the App's Replicas from starting on their Volumes' Server, a failed image first. */
+    async waitOf(appId: string) {
+        const image = {
+            state: true,
+            stateError: true,
+            serverId: true,
+            server: {
+                select: {
+                    name: true,
+                    lostAt: true,
+                    agentSessions: { where: { closedAt: null }, select: { id: true } },
+                },
+            },
+        } as const;
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { appId },
+            select: { containerMountPath: true, ...image, sharedVolume: { select: image } },
+            orderBy: { containerMountPath: "asc" },
+        });
+        const unmade = volumes
+            .map(({ containerMountPath, sharedVolume, ...own }) => ({
+                path: containerMountPath,
+                ...(sharedVolume ?? own),
+            }))
+            .filter(({ state, server }) => server && (state === "FAILED" || state === "CREATING"));
+        const [first] = unmade.toSorted((a, b) => Number(b.state === "FAILED") - Number(a.state === "FAILED"));
+        if (!first?.server || !first.serverId) return undefined;
+        const { server } = first;
+        const volume = { path: first.path, server: server.name, error: first.stateError };
+        if (first.state === "FAILED") return volumeWaitWords("FAILED", volume);
+        if (server.lostAt || server.agentSessions.length === 0) return volumeWaitWords("UNREACHABLE", volume);
+        const deleting = (await this.deletionsDue(first.serverId)).short;
+        return volumeWaitWords(deleting ? "DELETING" : "MAKING", volume);
     }
 
     /** Never deleted: quarantined in orphan/, where it raises "Volume at risk". */

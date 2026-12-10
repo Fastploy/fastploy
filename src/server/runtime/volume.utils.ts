@@ -50,3 +50,23 @@ export function quarantineWords(report: StorageReport) {
     const total = readable(report.orphans.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0));
     return `This Server keeps ${names.length === 1 ? "a Volume image" : `${names.length} Volume images`} Fastploy does not know (${shown}${more}), ${total} in all. Fastploy never deletes them: they may hold data from before the control plane was restored. Download what you need over SSH from /var/lib/fastploy/volumes/orphan, then remove them there to free the room.`;
 }
+
+/** Why a Volume an App's Replicas mount is not made yet: they start only once it is. */
+type VolumeWait = "FAILED" | "UNREACHABLE" | "DELETING" | "MAKING";
+
+/** A failed image is made again only by the next deploy, so it ends the rollout at once. */
+export function volumeWaitWords(wait: VolumeWait, volume: { path: string; server: string; error: string | null }) {
+    const { path, server, error } = volume;
+    if (wait !== "FAILED") {
+        const words: Record<Exclude<VolumeWait, "FAILED">, string> = {
+            UNREACHABLE: `Server ${server} can't be reached, so it has not made the App's Volume at ${path}. Check the Server.`,
+            DELETING: `Server ${server} is still deleting Volumes to make room for the App's Volume at ${path}.`,
+            MAKING: `Server ${server} has not made the App's Volume at ${path} yet.`,
+        };
+        return { detail: words[wait], terminal: false };
+    }
+    const plain = /does not fit/.test(error ?? "")
+        ? `Server ${server} has no room for the App's Volume at ${path}. Delete Volumes on ${server} or choose a smaller size, then deploy again.`
+        : `Server ${server} could not make the App's Volume at ${path}. Deploy again to try once more.`;
+    return { detail: error ? `${plain}\n${error}` : plain, terminal: true };
+}

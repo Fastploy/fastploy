@@ -6,6 +6,7 @@ import {
     type RolloutSpec,
     reportIsFresh,
     type Verdict,
+    type Waiting,
 } from "./rollout-decide.utils";
 
 /**
@@ -38,6 +39,7 @@ export interface MachineFacts {
     servers: RolloutServer[];
     /** Nothing is decided on their word. */
     pendingServerIds: string[];
+    waiting?: Waiting;
 }
 
 /** Empty lists and `place: 0` with no flag set mean: wait for the next report or tick. */
@@ -68,6 +70,7 @@ function verdictOf(facts: MachineFacts, current: MachineReplica[]) {
         rollout: { ...rollout, startedAt: new Date(lastStart) },
         replicas: current,
         servers: facts.servers,
+        waiting: facts.waiting,
     });
 }
 

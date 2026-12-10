@@ -256,6 +256,76 @@ describe("the volume model", () => {
         expect(await volumeService.roomOn(db(), only)).toBe(4 * GIB);
     });
 
+    it("makes a new Volume whose room a queued deletion frees only once its Server deleted that image", async () => {
+        const setup = await compute({ only: 4 * GIB });
+        const only = setup.ids.only as string;
+        const gone = await appWithVolume(setup, 3 * 1024);
+        await placeOne(setup.computeId, gone.id, setup.environment.id);
+        const old = await db().appVolume.findFirstOrThrow({ where: { appId: gone.id } });
+        await db().appVolume.update({ where: { id: old.id }, data: { state: "READY" } });
+        await db().app.delete({ where: { id: gone.id } });
+        const app = await appWithVolume(setup, 3 * 1024);
+
+        expect(await placeOne(setup.computeId, app.id, setup.environment.id)).toMatchObject({ serverId: only });
+
+        // The Agent counts the old image until it is deleted, so a create sent first would not fit.
+        const volume = await db().appVolume.findFirstOrThrow({ where: { appId: app.id } });
+        expect(await volumeService.workFor(only)).toEqual([
+            { kind: "volume.delete", source: `delete:${old.handle}`, payload: { volume: old.handle } },
+        ]);
+        await volumeService.recordResult(
+            only,
+            { kind: "volume.delete", payload: { volume: old.handle } },
+            { state: "SUCCEEDED", error: null },
+        );
+        expect(await volumeService.workFor(only)).toEqual([
+            {
+                kind: "volume.create",
+                source: `create:${volume.handle}`,
+                payload: { volume: volume.handle, sizeBytes: 3 * GIB },
+            },
+        ]);
+    });
+
+    it("says why an App's Volume is not made: its Server deletes images first, is not connected, or refused it", async () => {
+        const setup = await compute({ only: 4 * GIB });
+        const only = setup.ids.only as string;
+        const gone = await appWithVolume(setup, 3 * 1024);
+        await placeOne(setup.computeId, gone.id, setup.environment.id);
+        await db().app.delete({ where: { id: gone.id } });
+        const app = await appWithVolume(setup, 3 * 1024);
+        expect(await volumeService.waitOf(app.id)).toBeUndefined();
+        await placeOne(setup.computeId, app.id, setup.environment.id);
+
+        expect(await volumeService.waitOf(app.id)).toEqual({
+            detail: "Server only is still deleting Volumes to make room for the App's Volume at /data.",
+            terminal: false,
+        });
+        await db().volumeDeletion.deleteMany();
+        expect(await volumeService.waitOf(app.id)).toEqual({
+            detail: "Server only has not made the App's Volume at /data yet.",
+            terminal: false,
+        });
+        await db().agentSession.updateMany({ where: { serverId: only }, data: { closedAt: new Date() } });
+        expect(await volumeService.waitOf(app.id)).toEqual({
+            detail: "Server only can't be reached, so it has not made the App's Volume at /data. Check the Server.",
+            terminal: false,
+        });
+        const volume = await db().appVolume.findFirstOrThrow({ where: { appId: app.id } });
+        await volumeService.recordResult(
+            only,
+            { kind: "volume.create", payload: { volume: volume.handle } },
+            {
+                state: "FAILED",
+                error: "3221225472 bytes does not fit: the volumes already take 3221225472 of 4294967296",
+            },
+        );
+        expect(await volumeService.waitOf(app.id)).toEqual({
+            detail: "Server only has no room for the App's Volume at /data. Delete Volumes on only or choose a smaller size, then deploy again.\n3221225472 bytes does not fit: the volumes already take 3221225472 of 4294967296",
+            terminal: true,
+        });
+    });
+
     it("quarantines an image Fastploy does not know, keeps it, and raises Volume at risk", async () => {
         const setup = await compute({ only: 4 * GIB });
         const only = setup.ids.only as string;
