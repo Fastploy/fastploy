@@ -81,8 +81,10 @@ Each job's command writes where it ran, so two Servers running one due time show
    record for those due times beyond one; runs resume at the next due time after it starts.
 10. **The Agent restarts mid-run.** `systemctl restart fastploy-agent` on the owner during a run. Pass: the run is
     adopted and reports its end; no due time fires twice. Then `ctr -n fastploy tasks kill -s KILL <run id>` and
-    restart the Agent while it is stopped: the run ends **Failed**, "the Server lost it before Fastploy saw how it
-    ended."
+    restart the Agent while it is stopped: the run ends **Failed**, "the command exited with code 137.", since
+    containerd kept the killed task's exit status. Only a run whose container is gone too (`ctr -n fastploy tasks
+    delete` and `ctr -n fastploy containers delete` while the Agent is stopped) ends "the Server lost it before
+    Fastploy saw how it ended."
 
 11. **A Server that loses power, and the job's new owner with its only peer down** (ADR 0034's amendment of
     2026-12-08). `tools/drills/dr-loss.sh` runs this as DR-29's cases 4 to 7 on the two-Server Compute, `every-minute`
