@@ -10,6 +10,9 @@ export interface ParsedAppLogLine {
     level: AppLogLevel;
 }
 
+/** Starts the line that says why a log stream ended, in the words of whatever ended it. */
+export const LOGS_STOPPED = "[Fastploy] The logs stopped: ";
+
 const ANSI_ESCAPE_PATTERN =
     // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape codes are control characters by definition.
     /\u001B(?:[@-_][0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001B\\))/g;
@@ -69,7 +72,9 @@ function structuredLevel(message: string): AppLogLevel | undefined {
     }
 }
 
+/** Why a stream ended, such as "not connected to Fastploy", says nothing about the App, so that line is plain info. */
 export function classifyAppLog(message: string): AppLogLevel {
+    if (message.startsWith(LOGS_STOPPED)) return "info";
     const structured = structuredLevel(message);
     if (structured) return structured;
 

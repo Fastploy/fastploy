@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import type { ServerLossModel } from "@/shared/model/server-loss.model";
 import { type ServerTargetValues, serverTargetFormZodModel } from "@/shared/model/server-target-edit.model";
+import { lossWindowWords } from "@/shared/utils/server-loss.utils";
 import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { ErrorBlock } from "@/web/components/custom/error-block";
@@ -130,7 +131,8 @@ function RestoreElsewhereBody({
 
 /** Each Volume with the Backup it comes from and its time, then the writes that cannot come back. */
 function RestorePlan({ loss }: { loss: ServerLossModel }) {
-    const { formatDateTime } = useDateFormat();
+    const format = useDateFormat();
+    const { formatDateTime } = format;
     return (
         <div className="space-y-3 text-copy-14">
             {loss.lostServer && (
@@ -154,9 +156,16 @@ function RestorePlan({ loss }: { loss: ServerLossModel }) {
                     Volumes.
                 </p>
             )}
-            {loss.window && (
+            {loss.lostServer && (
                 <Alert variant="warning">
-                    <AlertDescription>{loss.window}</AlertDescription>
+                    <AlertDescription>
+                        {lossWindowWords(format, {
+                            server: loss.lostServer.name,
+                            lostAt: loss.lostServer.lostAt,
+                            dataUpTo: loss.dataUpTo,
+                            empty: loss.volumes.some(({ source }) => source === "EMPTY"),
+                        })}
+                    </AlertDescription>
                 </Alert>
             )}
         </div>
