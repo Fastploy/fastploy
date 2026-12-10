@@ -252,7 +252,7 @@ describe("the sources of protocol 1's work", () => {
             expect(item?.payload).toMatchObject({ blocking });
         });
 
-        it("records the revision applied, a failure with its reason, and nothing for a revision the state left", async () => {
+        it("records the revision applied, a failure with its reason, and only the revision for one the state left", async () => {
             const made = { kind: "security.desired", source: "r2", revision: "r2", payload: {} };
             mocks.desiredStateFor.mockResolvedValue(desired);
             await source?.record(server, made, { ...succeeded, data: { sshPasswordKept: true } });
@@ -273,10 +273,13 @@ describe("the sources of protocol 1's work", () => {
                 error: "The lockdown could not be applied.",
                 sshPasswordKept: undefined,
             });
+            // The Server holds r2 while the state is r3: r2 is recorded, so r3 goes out, and r3 is not marked applied.
             mocks.desiredStateFor.mockResolvedValue({ ...desired, revision: "r3" });
             await source?.record(server, made, succeeded);
+            expect(mocks.recordAppliedFor).toHaveBeenLastCalledWith(server.id, { revision: "r2" });
+            await source?.record(server, made, failed("nft failed"));
             await source?.record(server, made, { ...succeeded, state: "RESTARTING" });
-            expect(mocks.recordAppliedFor).toHaveBeenCalledTimes(3);
+            expect(mocks.recordAppliedFor).toHaveBeenCalledTimes(4);
         });
     });
 

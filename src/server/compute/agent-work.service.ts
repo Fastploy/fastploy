@@ -12,6 +12,7 @@ import { agentResultZodModel } from "@/shared/agent-protocol/v1/work";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
+import { withLease } from "../utils/lease.utils";
 import {
     AGENT_WORK_SOURCES,
     baseOf,
@@ -189,24 +190,53 @@ function asItem(row: Pick<WorkRow, "id" | "kind" | "revision" | "payload" | "dea
     });
 }
 
+/** The deliveries running in this process, by Server: `again` when one was asked for meanwhile. */
+const deliveries = new Map<string, { again: boolean }>();
+const deliveryLease = (serverId: string) => `fastploy:agent-work:${serverId}`;
+
 class AgentWorkService {
     async pending(serverId: string): Promise<AgentWorkItem[]> {
-        await this.sync(serverId);
-        const rows = await this.unsent(serverId);
-        if (rows.length > 0) {
-            await dataAccess.client.agentWork.updateMany({
-                where: { id: { in: rows.map(({ id }) => id) } },
-                data: { sentAt: new Date() },
-            });
-        }
-        return rows.map(asItem);
+        return withLease(deliveryLease(serverId), async () => {
+            await this.sync(serverId);
+            const rows = await this.unsent(serverId);
+            if (rows.length > 0) {
+                await dataAccess.client.agentWork.updateMany({
+                    where: { id: { in: rows.map(({ id }) => id) } },
+                    data: { sentAt: new Date() },
+                });
+            }
+            return rows.map(asItem);
+        });
     }
 
     /**
      * A Server without an open session gets its work when it opens one. An item the Agent refuses, or whose answer
      * cannot be read, is logged and does not hold back the others.
+     *
+     * One delivery at a time per Server: one that read its unsent items before another retired a document and sent
+     * the newer one would send the retired document last, and the Agent applies documents in the order they come, so a
+     * Server would keep a removed block or an old password. A delivery asked for while one runs in this process returns
+     * at once and the running one goes round again, so a burst of changes makes two deliveries rather than one each.
      */
     async deliver(serverId: string) {
+        const running = deliveries.get(serverId);
+        if (running) {
+            running.again = true;
+            return;
+        }
+        const delivery = { again: true };
+        deliveries.set(serverId, delivery);
+        try {
+            while (delivery.again) {
+                delivery.again = false;
+                await withLease(deliveryLease(serverId), () => this.deliverHeld(serverId));
+            }
+        } finally {
+            deliveries.delete(serverId);
+        }
+    }
+
+    private async deliverHeld(serverId: string) {
         await this.sync(serverId);
         const session = await dataAccess.client.agentSession.findFirst({
             where: { serverId, closedAt: null },
