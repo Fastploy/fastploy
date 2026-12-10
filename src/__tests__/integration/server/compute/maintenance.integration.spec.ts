@@ -21,8 +21,9 @@ const SUITE_TIMEOUT_MS = 60_000;
  * Fastploy OS updates against PostgreSQL and the FakeAgent: the worker's passes run each Compute's run, the fake Agents
  * answer the update, bundle.apply and proxy.upgrade items they are sent, and the run moves one drained Server at a
  * time, the canary Compute first.
- * Each pass syncs every Server's Agent work, about 100 syncs for the canary test: 4.5 s idle, up to 28 s with every
- * core busy. Nothing here waits on a clock, so the suite has its own timeout, over twice that.
+ * Each pass syncs the Agent work of the Servers whose run it follows, which reads every work source of the Server:
+ * about 50 syncs of 35 ms each for the canary test, 3 s idle and several times that with every core busy. Nothing
+ * here waits on a clock, so the suite has its own timeout, well over that.
  */
 describe("Fastploy OS updates", { timeout: SUITE_TIMEOUT_MS }, () => {
     const ctx = createPrismaTestContext("maintenance");
@@ -85,17 +86,18 @@ describe("Fastploy OS updates", { timeout: SUITE_TIMEOUT_MS }, () => {
     type Timeline = { server: string; kind: string; drained: boolean; othersBusy: number }[];
 
     /**
-     * Runs the worker's pass and each Agent's delivery until `done`; records, for each update item a Server received,
-     * whether the Server was drained then and how many other Servers of its run were in the middle of their step.
+     * Runs the worker's pass and the delivery to `servers`, by default every Server, until `done`; records, for each
+     * update item a Server received, whether the Server was drained then and how many other Servers of its run were in
+     * the middle of their step.
      */
-    function runUntil(done: () => Promise<boolean>, timeline: Timeline = []) {
-        const loop = passes(done, timeline);
+    function runUntil(done: () => Promise<boolean>, servers = fakes.flatMap((fake) => fake.servers)) {
+        const loop = passes(done, servers);
         loops.push(loop);
         return loop;
     }
 
-    async function passes(done: () => Promise<boolean>, timeline: Timeline) {
-        const servers = fakes.flatMap(({ servers }) => servers);
+    async function passes(done: () => Promise<boolean>, servers: FakeServer[]) {
+        const timeline: Timeline = [];
         for (let pass = 0; pass < 40; pass++) {
             signal?.throwIfAborted();
             await maintenanceService.advance();
@@ -205,12 +207,13 @@ describe("Fastploy OS updates", { timeout: SUITE_TIMEOUT_MS }, () => {
             `The canary Compute Canary updates to ${NEW} first.`,
         );
 
-        await runUntil(ended(canary.computeId));
+        await runUntil(ended(canary.computeId), canary.servers);
         expect(await runOf(canary.computeId)).toMatchObject({ state: "COMPLETED" });
-        // The fleet Compute's Servers got nothing while the canary ran.
+        // The fleet Compute's Servers had nothing to take while the canary ran.
+        for (const server of fleet.servers) await agentWorkService.deliver(server.id);
         expect(fleet.servers.flatMap(({ received }) => received).some(({ kind }) => kind === "update")).toBe(false);
 
-        await runUntil(ended(fleet.computeId));
+        await runUntil(ended(fleet.computeId), fleet.servers);
         expect(await runOf(fleet.computeId)).toMatchObject({ state: "COMPLETED", canary: false });
         const view = await maintenanceService.getView();
         expect(view.fleetWaitingFor).toBeNull();
