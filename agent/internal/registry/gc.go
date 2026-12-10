@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -34,8 +35,9 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 // registry container, killed at the payload's limit. Untagged manifests are the build caches a newer build replaced
 // and every image the control plane deleted; collection deletes their layers from the bucket. The control plane sends
 // it only while no build runs and starts none until its result, since collection would delete what a build pushes
-// while it marks.
-func (r *Registry) Collect(ctx context.Context, _ v1.Work, payload any) work.Outcome {
+// while it marks. A collection takes minutes on a full registry, so it runs in the background and hands its item
+// over: the Server's other work, a proxy's password or a deployment's containers, does not wait for it.
+func (r *Registry) Collect(ctx context.Context, item v1.Work, payload any) work.Outcome {
 	collect := *payload.(*v1.RegistryGC)
 	if collect.TimeoutSeconds <= 0 {
 		return work.Failed(errors.New("the collection names no time limit"))
@@ -51,8 +53,22 @@ func (r *Registry) Collect(ctx context.Context, _ v1.Work, payload any) work.Out
 		return work.Failed(errors.New("the Compute's registry is not running yet, so it collects nothing; it is " +
 			"collected again within the hour"))
 	}
-	limit := time.Duration(collect.TimeoutSeconds) * time.Second
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	go func() {
+		// The collection outlives the call, not the Agent: ctx is the Agent's work's. One the Agent's stop
+		// interrupted is not finished here; the next Agent answers it as interrupted.
+		outcome := r.collect(ctx, time.Duration(collect.TimeoutSeconds)*time.Second)
+		if ctx.Err() != nil || r.Finish == nil {
+			return
+		}
+		if err := r.Finish(item.ID, outcome); err != nil {
+			slog.Error("the registry collection's outcome was not journalled", "work", item.ID, "error", err)
+		}
+	}()
+	return work.Outcome{State: v1.ResultRunning}
+}
+
+func (r *Registry) collect(parent context.Context, limit time.Duration) work.Outcome {
+	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	output := &limitedBuffer{limit: gcOutputLimit}
 	process, err := r.Containers.Exec(ctx, ContainerID, fpruntime.ExecProcess{

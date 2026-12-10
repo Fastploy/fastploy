@@ -19,6 +19,7 @@ import (
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	fpruntime "github.com/fastploy/fastploy/agent/internal/runtime"
+	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
 const (
@@ -64,6 +65,8 @@ type Registry struct {
 	Listen func(network, address string) (net.Listener, error)
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// Finish ends a handed-over collection's item (work.Runner.Finish).
+	Finish func(id string, outcome work.Outcome) error
 
 	mu       sync.Mutex
 	listener *http.Server
