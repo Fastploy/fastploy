@@ -52,6 +52,9 @@ class AppDeletionReconcilerService {
             await Promise.all([
                 appLogsService.deleteLogsForMissingApps(existingAppIds),
                 deploymentLogService.deleteLogsForMissingApps(existingAppIds),
+                deploymentLogService
+                    .deleteLogsPastRetention()
+                    .catch((error: unknown) => console.error("Expired Deployment logs were not deleted:", error)),
             ]);
 
             const staleBefore = new Date(Date.now() - STALE_RUNNING_MS);
