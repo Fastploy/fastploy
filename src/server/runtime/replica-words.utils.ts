@@ -144,6 +144,10 @@ export const failsCheckWords = (result?: string) => withTechnical("A Replica fai
 export const deadlineWords = (minutes: number, cause?: string) =>
     `${cause ? `${cause} ` : ""}The new Replicas did not become ready within ${minutes} minutes.`;
 
+type Asked = "memory" | "cpu" | "volumes";
+
+const nameList = new Intl.ListFormat("en", { type: "conjunction" });
+
 export type ServerReasonKey =
     | "MEMORY"
     | "CPU"
@@ -165,7 +169,7 @@ export type ServerReasonKey =
 /** `clears` means it clears by itself, so a rollout waits for its deadline. */
 const SERVER_REASONS: Record<
     ServerReasonKey,
-    { says: [one: string, many: string]; fix?: string; asks?: "memory" | "cpu"; waits?: boolean }
+    { says: [one: string, many: string]; fix?: string; asks?: Asked; waits?: boolean }
 > = {
     MEMORY: {
         says: ["lacks free memory", "lack free memory"],
@@ -207,6 +211,7 @@ const SERVER_REASONS: Record<
     },
     VOLUME_ROOM: {
         says: ["lacks room for the App's new Volumes", "lack room for the App's new Volumes"],
+        asks: "volumes",
         fix: "Choose smaller Volumes, delete unused ones, or add a Server.",
     },
     NOT_ENTRANCE: {
@@ -233,37 +238,39 @@ const SERVER_REASONS: Record<
     },
 };
 
-function serverCountsWords(
-    counts: { count: number; reason?: ServerReasonKey }[],
-    asks: (resource: "memory" | "cpu") => string,
-) {
-    const said = counts.map(({ count, reason }, index) => {
-        const subject = index > 0 ? `${count}` : `${count} ${count === 1 ? "Server" : "Servers"}`;
-        if (!reason) return `${subject} for another reason`;
+/** Three at most by name, so a large Compute's sentence stays short. */
+function serverNamesWords(names: string[]) {
+    const shown = names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+    return `${names.length === 1 ? "Server" : "Servers"} ${nameList.format(shown)}`;
+}
+
+function serverListWords(entries: { names: string[]; reason: ServerReasonKey }[], asked: Record<Asked, string>) {
+    const said = entries.map(({ names, reason }) => {
         const words = SERVER_REASONS[reason];
-        return `${subject} ${words.says[count === 1 ? 0 : 1]}${words.asks ? asks(words.asks) : ""}`;
+        return `${serverNamesWords(names)} ${words.says[names.length === 1 ? 0 : 1]}${words.asks ? asked[words.asks] : ""}`;
     });
-    const fixes = [...new Set(counts.flatMap(({ reason }) => (reason ? (SERVER_REASONS[reason].fix ?? []) : [])))];
+    const fixes = [...new Set(entries.flatMap(({ reason }) => SERVER_REASONS[reason].fix ?? []))];
     return {
-        plain: [`No Server can take a new Replica of this App: ${said.join("; ")}.`, ...fixes].join(" "),
-        waits: counts.some(({ reason }) => reason && SERVER_REASONS[reason].waits),
+        detail: [`No Server can take a new Replica of this App: ${said.join("; ")}.`, ...fixes].join(" "),
+        waits: entries.some(({ reason }) => SERVER_REASONS[reason].waits),
     };
 }
 
+/** Names each Server with what it lacks: room, the Apps role, or a connection. */
 export function serverReasonWords(
-    counts: Partial<Record<ServerReasonKey, number>>,
-    claim: { cpuMillis: number; memoryBytes: number },
+    servers: Partial<Record<ServerReasonKey, string[]>>,
+    claim: { cpuMillis: number; memoryBytes: number; newVolumeBytes?: number },
 ) {
-    // In the table's order, so the sentence is the same whatever order the Servers were weighed in.
-    const entries = (Object.keys(SERVER_REASONS) as ServerReasonKey[]).flatMap((reason) =>
-        counts[reason] ? [{ count: counts[reason], reason }] : [],
-    );
+    // In the table's order, and each reason's Servers by name, so the sentence is the same in any order.
+    const entries = (Object.keys(SERVER_REASONS) as ServerReasonKey[]).flatMap((reason) => {
+        const names = servers[reason];
+        return names?.length ? [{ names: names.toSorted(), reason }] : [];
+    });
     if (entries.length === 0)
         return { detail: "No Server can take a new Replica of this App. Add a Server to the Compute.", waits: false };
-    const { plain, waits } = serverCountsWords(entries, (resource) =>
-        resource === "memory"
-            ? ` (the App asks for ${bytesWords(claim.memoryBytes)})`
-            : ` (the App asks for ${claim.cpuMillis / 1000} CPU)`,
-    );
-    return { detail: plain, waits };
+    return serverListWords(entries, {
+        memory: ` (the App asks for ${bytesWords(claim.memoryBytes)})`,
+        cpu: ` (the App asks for ${claim.cpuMillis / 1000} CPU)`,
+        volumes: claim.newVolumeBytes ? ` (they take ${bytesWords(claim.newVolumeBytes)})` : "",
+    });
 }

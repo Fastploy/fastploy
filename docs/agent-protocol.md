@@ -1512,7 +1512,9 @@ room). An image the report lists
 that neither names, nor a restore, move, PostgreSQL upgrade or Test restore under way, gets `volume.quarantine` at once, and
 the Server's quarantined images raise "Volume at risk". The room a Server still has for Volumes is the filesystem's
 size less all of these images but those queued for deletion, so an image a restore replaced or a move left never stands in
-the way of an Undo restore or another Volume.
+the way of an Undo restore or another Volume. The Agent counts an image until it is deleted, so while the room a
+Server has left is smaller than its queued deletions, it gets those deletions and no `volume.create` or `volume.resize`
+until they succeeded.
 
 **After a Server loss** (`src/server/runtime/volume-relocation.service.ts`). The control plane restores a
 lost Server's Volumes on another Server only in two ways: by itself, for a Continuous PostgreSQL database (`postgres:`
