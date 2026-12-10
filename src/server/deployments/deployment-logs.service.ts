@@ -2,7 +2,14 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import dataAccess from "../adapters/db.client";
 import { PathUtils } from "../utils/path.utils";
+import {
+    isLogKept,
+    KEPT_LOG_DEPLOYMENTS,
+    LOG_NOT_KEPT,
+    type LogRetentionFacts,
+} from "./deployment-log-retention.utils";
 
 const UNOWNED_LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
 const FILE_CONCURRENCY = 8;
@@ -53,6 +60,40 @@ class DeploymentLogService {
                 await fsPromises.rm(logPath, { force: true });
             } catch {}
         });
+    }
+
+    /** Reads file names only, and asks only about the Deployments that have a log. */
+    async deleteLogsPastRetention() {
+        const files = await fsPromises.readdir(PathUtils.deploymentLogsPath).catch((): string[] => []);
+        const ids = files.filter((file) => file.endsWith(".log")).map((file) => file.slice(0, -".log".length));
+        if (ids.length === 0) return;
+        const now = new Date();
+        const expired = (await this.retentionFacts(ids)).filter((facts) => !isLogKept(facts, now));
+        await mapConcurrent(expired, FILE_CONCURRENCY, ({ id }) =>
+            Promise.all([
+                fsPromises.rm(PathUtils.appDeploymentLogFile(id), { force: true }),
+                fsPromises.rm(PathUtils.appDeploymentLogOwnerFile(id), { force: true }),
+            ]),
+        );
+    }
+
+    /** The App of a Deployment whose log retention deleted, so whoever may read it is told why it is gone. */
+    async appOfPrunedLog(deploymentId: string): Promise<string | undefined> {
+        const [facts] = await this.retentionFacts([deploymentId]);
+        return facts && !isLogKept(facts, new Date()) ? facts.appId : undefined;
+    }
+
+    /** An ID without a Deployment is left out. Each count stops at the limit, on the `(appId, sequence)` index. */
+    private retentionFacts(ids: string[]) {
+        return dataAccess.client.$queryRaw<(LogRetentionFacts & { id: string; appId: string })[]>`
+            SELECT d.id, d."appId", d.status, d."createdAt", d."encryptedApp" IS NOT NULL AS rollbackable,
+                (SELECT count(*)::int FROM (
+                    SELECT 1 FROM "AppDeployment" later
+                    WHERE later."appId" = d."appId" AND later.sequence > d.sequence
+                    LIMIT ${KEPT_LOG_DEPLOYMENTS}
+                ) newer) AS newer
+            FROM "AppDeployment" d
+            WHERE d.id = ANY(${ids})`;
     }
 
     async deleteAllForApp(appId: string) {
@@ -185,6 +226,7 @@ class DeploymentLogService {
         const logFilePath = await this.getExistingLogFilePath(deploymentId);
 
         if (!logFilePath) {
+            if (await this.appOfPrunedLog(deploymentId)) return LOG_NOT_KEPT;
             return `The log file for deployment ${deploymentId} does not exist.`;
         }
 
