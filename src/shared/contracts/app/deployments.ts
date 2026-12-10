@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
 import { page, pageQuery } from "@/shared/api/paging";
+import { imageCopyZodModel } from "@/shared/model/deployment-info.model";
 
 const DEPLOYMENT_STATUSES = [
     "PENDING",
@@ -32,8 +33,7 @@ const deploymentRow = z.object({
     errorMessage: z.string().nullable(),
     /** Where a failed Deployment stopped: BUILD, IMAGE, PREDEPLOY, ROLLOUT or CONFIG. */
     failedStage: z.string().nullable(),
-    /** Queued while its database's image is copied into the Compute's registry. */
-    copyingImage: z.boolean(),
+    imageCopy: imageCopyZodModel.nullable(),
     createdAt: z.date(),
 });
 

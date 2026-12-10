@@ -2,6 +2,7 @@ import { bind } from "@/api/bind";
 import dataAccess from "@/server/adapters/db.client";
 import { pageRead, takePage } from "@/server/utils/cursor-page.utils";
 import { deploymentsContracts } from "@/shared/contracts/app/deployments";
+import { imageCopyOf } from "@/shared/model/deployment-info.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 
@@ -71,6 +72,7 @@ export const deploymentsRoutes = [
                 errorMessage: true,
                 failedStage: true,
                 imageCopyStartedAt: true,
+                imageStorageBusySince: true,
                 trigger: true,
                 triggeredBy: true,
                 createdAt: true,
@@ -87,9 +89,9 @@ export const deploymentsRoutes = [
         });
         const { items, nextCursor } = takePage(rows, query.limit);
         return {
-            items: items.map(({ app, imageCopyStartedAt, ...deployment }) => ({
+            items: items.map(({ app, imageCopyStartedAt, imageStorageBusySince, ...deployment }) => ({
                 ...deployment,
-                copyingImage: deployment.status === "PENDING" && imageCopyStartedAt !== null,
+                imageCopy: imageCopyOf({ ...deployment, imageCopyStartedAt, imageStorageBusySince }) ?? null,
                 appName: app.name,
                 gitBranch: app.gitBranch,
                 projectId: app.project.id,

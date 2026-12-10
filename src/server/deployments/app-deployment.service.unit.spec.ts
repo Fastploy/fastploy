@@ -558,6 +558,7 @@ describe("Deployment history sources", () => {
                 gitCommitMessage: true,
                 buildJobName: true,
                 imageCopyStartedAt: true,
+                imageStorageBusySince: true,
             },
         });
         expect(requests.findFirst).not.toHaveBeenCalled();

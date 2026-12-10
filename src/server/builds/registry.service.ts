@@ -10,6 +10,14 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { adminAuthorization, pullCredential } from "../utils/registry-credentials.utils";
 import { copyImageInto, copyTag } from "./image-copy.utils";
 
+/** No copy runs while the registry collects garbage, which takes a few minutes; one that waits tries again. */
+export class ImageStorageBusyException extends ServiceException {
+    constructor() {
+        super("The Compute's image storage is freeing space, which takes a few minutes. Try again then.");
+        this.name = ImageStorageBusyException.name;
+    }
+}
+
 /** A later deploy of the same build reuses them. */
 const KEPT_IMAGES = 5;
 const OPEN_DEPLOYMENTS = ["PENDING", "BUILDING", "DEPLOYING"];
@@ -223,10 +231,7 @@ class RegistryService {
         if (!repository.startsWith(`${COMPUTE_REGISTRY_SHARED}/`))
             throw new Error(`${repository} is not a shared repository.`);
         await this.takeTurn(computeId, async () => {
-            if (await computeRegistryService.collecting(computeId))
-                throw new ServiceException(
-                    "The Compute's image storage is freeing space, which takes a few minutes. Try again then.",
-                );
+            if (await computeRegistryService.collecting(computeId)) throw new ImageStorageBusyException();
             const registry = await this.requireRegistry(computeId);
             for (const image of images)
                 await copyImageInto(registry, repository, containerRegistryAdapter.reader(image), image);

@@ -5,7 +5,7 @@ import type { DeploymentInfoModel, DeploymentStatus, DeploymentTrigger } from "@
 import { describeStatus } from "@/shared/status/registry";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { imageReferenceLabel, shortImageLabel } from "@/web/lib/utils/app-source.utils";
-import { COPYING_IMAGE_STEP } from "@/web/pages/deployments/deployment-history.utils";
+import { queuedStep } from "@/web/pages/deployments/deployment-history.utils";
 
 /** A Build this long without finishing is worth a look. */
 const QUIET_BUILD_MINUTES = 10;
@@ -22,10 +22,10 @@ export type DeployStep = {
     passed: boolean;
 };
 
-/** Queued (or Copying image), Build, Deploy, Live: where this deploy is, with the times we know. */
+/** Queued (or where its image copy is), Build, Deploy, Live: where this deploy is, with the times we know. */
 export function getDeploySteps(item: DeploymentInfoModel, withBuild: boolean, elapsed?: number): DeployStep[] {
     const steps = [
-        { id: "queued", label: item.copyingImage ? COPYING_IMAGE_STEP : "Queued" },
+        { id: "queued", label: queuedStep(item.imageCopy) },
         ...(withBuild ? [{ id: "build", label: "Build" }] : []),
         { id: "deploy", label: "Deploy" },
         { id: "live", label: "Live" },

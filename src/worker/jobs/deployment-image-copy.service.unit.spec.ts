@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
     postgresImagesOf: vi.fn(),
     dlog: vi.fn(),
     scheduleJob: vi.fn(),
+    collecting: vi.fn(),
+    imageStorageBusy: vi.fn(),
 }));
 vi.mock("@/server/adapters/db.client", () => ({
     default: { client: { appDeployment: { findUnique: mocks.findUnique } } },
@@ -14,7 +16,11 @@ vi.mock("@/server/adapters/db.client", () => ({
 vi.mock("@/server/apps/app.service", () => ({ default: { buildAndDeploy: mocks.buildAndDeploy } }));
 vi.mock("@/server/apps/postgres-image-mirror.service", () => ({ default: { ensure: mocks.ensure } }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
-    default: { getAwaitingImageCopy: mocks.awaiting, endImageCopy: mocks.endImageCopy },
+    default: {
+        getAwaitingImageCopy: mocks.awaiting,
+        endImageCopy: mocks.endImageCopy,
+        imageStorageBusy: mocks.imageStorageBusy,
+    },
     decodeAppDeploymentSnapshot: (encrypted: string) => JSON.parse(encrypted),
 }));
 vi.mock("@/server/deployments/deployment.service", () => ({
@@ -22,14 +28,20 @@ vi.mock("@/server/deployments/deployment.service", () => ({
 }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({ dlog: mocks.dlog }));
 vi.mock("./schedule.service", () => ({ default: { scheduleJob: mocks.scheduleJob } }));
+vi.mock("@/server/compute/compute-registry.service", () => ({ default: { collecting: mocks.collecting } }));
+vi.mock("@/server/builds/registry.service", () => ({
+    ImageStorageBusyException: class extends Error {},
+}));
 
+import { ImageStorageBusyException } from "@/server/builds/registry.service";
 import deploymentImageCopyService from "./deployment-image-copy.service";
 
 const IMAGE = "ghcr.io/fastploy/postgres:19.0@sha256:aaaa";
-const waiting = (appId: string, status = "PENDING") => ({
+const waiting = (appId: string, status = "PENDING", imageStorageBusySince: Date | null = null) => ({
     appId,
     status,
     imageCopyStartedAt: new Date("2026-12-09T10:00:00Z"),
+    imageStorageBusySince,
     encryptedApp: JSON.stringify({ id: appId, environment: { computeId: "compute-1" } }),
 });
 
@@ -37,6 +49,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.postgresImagesOf.mockResolvedValue([IMAGE]);
+    mocks.collecting.mockResolvedValue(false);
     mocks.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
         waiting(where.id.replace("d-", "app-")),
     );
@@ -99,4 +112,54 @@ it("logs a Deployment that did not go on after its copy, and copies it again whe
 it("sweeps every minute for copies a stopped worker left", () => {
     deploymentImageCopyService.configure();
     expect(mocks.scheduleJob).toHaveBeenCalledWith("deployment-image-copies", "* * * * *", expect.any(Function));
+});
+
+describe("while the Compute's image storage frees space", () => {
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+    it("waits, saying so once, and copies nothing", async () => {
+        mocks.collecting.mockResolvedValue(true);
+        await deploymentImageCopyService.copy("app-1", "d-1");
+        expect(mocks.imageStorageBusy).toHaveBeenCalledWith("app-1", "d-1", expect.any(Date));
+        expect(mocks.dlog).toHaveBeenCalledWith(
+            "d-1",
+            expect.stringContaining("Waiting for your Compute's image storage"),
+        );
+        mocks.dlog.mockClear();
+        mocks.imageStorageBusy.mockClear();
+        mocks.findUnique.mockResolvedValue(waiting("app-1", "PENDING", minutesAgo(5)));
+        await deploymentImageCopyService.copy("app-1", "d-1");
+        expect(mocks.imageStorageBusy).not.toHaveBeenCalled();
+        expect(mocks.dlog).not.toHaveBeenCalled();
+        expect(mocks.ensure).not.toHaveBeenCalled();
+        expect(mocks.endImageCopy).not.toHaveBeenCalled();
+    });
+
+    it("fails the Deployment once it waited past 30 minutes", async () => {
+        mocks.collecting.mockResolvedValue(true);
+        mocks.findUnique.mockResolvedValue(waiting("app-1", "PENDING", minutesAgo(31)));
+        await deploymentImageCopyService.copy("app-1", "d-1");
+        expect(mocks.endImageCopy).toHaveBeenCalledWith(
+            "app-1",
+            "d-1",
+            "Your Compute's image storage was still freeing space after 30 minutes, so the PostgreSQL image was not copied. Deploy again once it is done.",
+        );
+        expect(mocks.buildAndDeploy).not.toHaveBeenCalled();
+    });
+
+    it("says the wait is over once the storage is free, then copies", async () => {
+        mocks.findUnique.mockResolvedValue(waiting("app-1", "PENDING", minutesAgo(5)));
+        await deploymentImageCopyService.copy("app-1", "d-1");
+        expect(mocks.imageStorageBusy).toHaveBeenCalledWith("app-1", "d-1", null);
+        expect(mocks.ensure).toHaveBeenCalled();
+        expect(mocks.buildAndDeploy).toHaveBeenCalledWith("app-1", false, "d-1");
+    });
+
+    it("waits too when the collection starts between the check and the copy", async () => {
+        mocks.ensure.mockRejectedValue(new ImageStorageBusyException());
+        await deploymentImageCopyService.copy("app-1", "d-1");
+        expect(mocks.imageStorageBusy).toHaveBeenCalledWith("app-1", "d-1", expect.any(Date));
+        expect(mocks.endImageCopy).not.toHaveBeenCalled();
+        expect(mocks.buildAndDeploy).not.toHaveBeenCalled();
+    });
 });
