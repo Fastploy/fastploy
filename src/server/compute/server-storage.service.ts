@@ -15,7 +15,7 @@ class ServerStorageService {
             data: { storageReport: report as Prisma.InputJsonValue, storageReportedAt: await databaseNow() },
             select: { id: true },
         });
-        await volumeService.reconcile(serverId, report);
+        await volumeService.reconcile(serverId);
         await volumeSnapshotService.reclaim(serverId, report);
     }
 }

@@ -62,7 +62,7 @@ const RECURRING: readonly string[] = [
  */
 const RETRIED_AFTER_MS: Readonly<Record<string, number>> = {
     "bundle.apply": 10 * 60_000,
-    // A Volume deleted while a Replica still mounts it goes once that Replica stops.
+    // A Volume's image something mounts waits until its Server reports it unmounted (volume.service.ts `deletionsDue`).
     "volume.delete": 10 * 60_000,
     "volume.quarantine": 10 * 60_000,
     // A copy a Replica still mounts goes to returned/ once that Replica stopped.

@@ -1495,7 +1495,7 @@ bind hides what the image has at that path. A Server whose Agent cannot open the
 container that binds a volume, with the reason.
 
 **The storage report** (`POST /v1/reports/storage`, `report.storage.json`) is sent after the first welcome, every 5
-minutes, and soon after each volume operation: the volume filesystem (loop file or device, the device, size, used and
+minutes, and soon after each volume operation and each time a volume is staged or unstaged: the volume filesystem (loop file or device, the device, size, used and
 free bytes, reflink, and a loop device's direct I/O), every image with its size, the bytes it takes, its snapshots and
 whether it is mounted, and every quarantined image with when; `error` instead when the filesystem is not mounted as it
 must be. None is sent before install step 6.
@@ -1510,7 +1510,10 @@ is free, one per storage report.
 The control plane keeps the report on the Server and reconciles it with its Volumes (`src/server/runtime/volume.service.ts`):
 each `AppVolume` names its image by `handle` and holds its Server, and a deleted Volume leaves a `VolumeDeletion` row
 until `volume.delete` succeeds (a moved Volume's old image waits a day first, `notBefore`, unless the Server needs its
-room). An image the report lists
+room). The Agent refuses to delete a mounted image, such as a deleted App's while its Replica still stops, so no
+`volume.delete` goes out while the report lists the image mounted; one refused as in use anyway (`inUseAt`) goes again
+as a new item once a report recorded since lists it unmounted, and each report that frees work sends it at once. An
+image the report lists
 that neither names, nor a restore, move, PostgreSQL upgrade or Test restore under way, gets `volume.quarantine` at once, and
 the Server's quarantined images raise "Volume at risk". The room a Server still has for Volumes is the filesystem's
 size less all of these images but those queued for deletion, so an image a restore replaced or a move left never stands in

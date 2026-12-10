@@ -1,4 +1,5 @@
 import {
+    deletionFree,
     imageBytes,
     noRoomWords,
     quarantineWords,
@@ -73,6 +74,28 @@ describe("volumeRoom", () => {
             [{ id: "old", sizeBytes: 3 * GIB }],
         );
         expect(volumeRoom(listed, held)).toBe(4 * GIB);
+    });
+});
+
+describe("deletionFree", () => {
+    const refused = new Date("2026-12-07T12:00:00Z");
+    const mounted = report([{ id: "a", sizeBytes: GIB }]);
+    const unmounted = { ...mounted, volumes: mounted.volumes.map((image) => ({ ...image, mounted: false })) };
+
+    it("holds an image its Server's last report lists mounted, and frees one it lists unmounted or not at all", () => {
+        expect(deletionFree({ handle: "a", inUseAt: null }, mounted, null)).toBe(false);
+        expect(deletionFree({ handle: "a", inUseAt: null }, unmounted, null)).toBe(true);
+        expect(deletionFree({ handle: "b", inUseAt: null }, mounted, null)).toBe(true);
+        expect(deletionFree({ handle: "a", inUseAt: null }, null, null)).toBe(true);
+    });
+
+    it("holds one the Agent refused as in use until a report recorded since lists it unmounted", () => {
+        const deletion = { handle: "a", inUseAt: refused };
+        expect(deletionFree(deletion, unmounted, null)).toBe(false);
+        expect(deletionFree(deletion, unmounted, new Date(refused.getTime() - 1))).toBe(false);
+        expect(deletionFree(deletion, mounted, new Date(refused.getTime() + 1))).toBe(false);
+        expect(deletionFree(deletion, unmounted, refused)).toBe(true);
+        expect(deletionFree(deletion, unmounted, new Date(refused.getTime() + 1))).toBe(true);
     });
 });
 

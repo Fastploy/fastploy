@@ -4,13 +4,16 @@ import type { AppVolumeMonitoringUsageModel } from "@/shared/model/app-volume-mo
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
+import { databaseNow } from "../utils/database-now.utils";
 import { NO_VOLUME_SERVER } from "./placement.utils";
 import {
+    deletionFree,
     type HeldImages,
     imageBytes,
     NO_ROOM,
     noRoomWords,
     refusedForRoom,
+    refusedInUse,
     type StorageReport,
     unknownImages,
     volumeRoom,
@@ -46,6 +49,13 @@ function imageUsage(volume: { handle: string; server: { storageReport: unknown }
     const image = report?.volumes.find(({ id }) => id === volume.handle);
     return image && { usedBytes: image.allocatedBytes, capacityBytes: image.sizeBytes };
 }
+
+/**
+ * One refused as in use goes as a new item once it is free, rather than after the wait between retries of
+ * agent-work.service.ts.
+ */
+const deletionSource = (handle: string, inUseAt: Date | null) =>
+    inUseAt ? `delete:${handle}:${inUseAt.getTime()}` : `delete:${handle}`;
 
 /** The larger size a deploy will grow it to counts. */
 const heldBytes = ({ size, imageSize }: { size: number; imageSize: number | null }) =>
@@ -203,10 +213,7 @@ class VolumeService {
         });
         // Read after them, the room counts a Volume assigned meanwhile too, so it never goes out with the deletions it
         // needs as though it fitted beside their images.
-        const [{ deletions, short }, server] = await Promise.all([
-            this.deletionsDue(serverId),
-            dataAccess.client.computeNode.findUnique({ where: { id: serverId }, select: { storageReport: true } }),
-        ]);
+        const { deletions, short, report } = await this.deletionsDue(serverId);
         // The Agent counts an image until it is deleted, so what the deletions make room for waits for them.
         const made: VolumeWork[] = (short ? [] : volumes).map(({ handle, state, size, imageSize }) =>
             state === "CREATING"
@@ -221,14 +228,16 @@ class VolumeService {
                       payload: { volume: handle, sizeBytes: size * MIB },
                   },
         );
-        const deleted: VolumeWork[] = deletions.map(({ handle }) => ({
+        const deleted: VolumeWork[] = deletions.map(({ handle, inUseAt }) => ({
             kind: "volume.delete",
-            source: `delete:${handle}`,
+            source: deletionSource(handle, inUseAt),
             payload: { volume: handle },
         }));
-        const quarantined: VolumeWork[] = (
-            await this.unknownOn(serverId, server?.storageReport as StorageReport | null)
-        ).map((handle) => ({ kind: "volume.quarantine", source: `quarantine:${handle}`, payload: { volume: handle } }));
+        const quarantined: VolumeWork[] = (await this.unknownOn(serverId, report)).map((handle) => ({
+            kind: "volume.quarantine",
+            source: `quarantine:${handle}`,
+            payload: { volume: handle },
+        }));
         return [...made, ...deleted, ...quarantined];
     }
 
@@ -249,12 +258,24 @@ class VolumeService {
                     ? { state: "READY", stateError: null, imageSize: Math.round((sizeBytes ?? 0) / MIB) }
                     : { state: "READY", stateError: error },
             });
-        } else if (work.kind === "volume.delete" && succeeded) {
+        } else if (work.kind === "volume.delete") {
+            await this.recordDelete(serverId, handle, succeeded ? null : error);
+        }
+        if (!succeeded) console.warn(`[Volumes] ${work.kind} of ${handle} on Server ${serverId} failed: ${error}`);
+    }
+
+    /** Refused as in use, it waits for a storage report that shows the image unmounted (deletionFree). */
+    private async recordDelete(serverId: string, handle: string, error: string | null) {
+        if (error === null) {
             await dataAccess.client.volumeDeletion.deleteMany({ where: { handle, serverId } });
             // An image that waited for this room goes out now.
             signalNodeWork(serverId);
+        } else if (refusedInUse(error)) {
+            await dataAccess.client.volumeDeletion.updateMany({
+                where: { handle, serverId },
+                data: { inUseAt: await databaseNow() },
+            });
         }
-        if (!succeeded) console.warn(`[Volumes] ${work.kind} of ${handle} on Server ${serverId} failed: ${error}`);
     }
 
     /**
@@ -276,27 +297,34 @@ class VolumeService {
     /**
      * An image a move left is kept on its Server for a day first (volume-move.service.ts), unless the room it takes is
      * needed: the room counts no queued image, so what it promised fits only once they are all gone. A Volume the
-     * Agent refused for room says so too, whatever the room reads.
+     * Agent refused for room says so too, whatever the room reads. Only an image nothing mounts goes (deletionFree).
      */
     private async deletionsDue(serverId: string) {
-        const [deletions, room, refused] = await Promise.all([
+        const [deletions, room, refused, server] = await Promise.all([
             dataAccess.client.volumeDeletion.findMany({
                 where: { serverId },
-                select: { handle: true, sizeBytes: true, notBefore: true },
+                select: { handle: true, sizeBytes: true, notBefore: true, inUseAt: true },
                 orderBy: { handle: "asc" },
             }),
             this.roomOn(dataAccess.client, serverId),
             dataAccess.client.appVolume.count({
                 where: { serverId, state: "CREATING", stateError: { contains: NO_ROOM } },
             }),
+            dataAccess.client.computeNode.findUnique({
+                where: { id: serverId },
+                select: { storageReport: true, storageReportedAt: true },
+            }),
         ]);
+        const report = (server?.storageReport ?? null) as StorageReport | null;
+        const free = deletions.filter((deletion) => deletionFree(deletion, report, server?.storageReportedAt ?? null));
         const queued = deletions.reduce((sum, { sizeBytes }) => sum + Number(sizeBytes), 0);
         if ((room !== null && room < queued) || (refused > 0 && deletions.length > 0))
-            return { deletions, short: true };
+            return { deletions: free, short: true, report };
         const now = Date.now();
         return {
-            deletions: deletions.filter(({ notBefore }) => !notBefore || notBefore.getTime() <= now),
+            deletions: free.filter(({ notBefore }) => !notBefore || notBefore.getTime() <= now),
             short: false,
+            report,
         };
     }
 
@@ -335,9 +363,12 @@ class VolumeService {
         return volumeWaitWords(deleting ? "DELETING" : "MAKING", volume);
     }
 
-    /** Never deleted: quarantined in orphan/, where it raises "Volume at risk". */
-    async reconcile(serverId: string, report: StorageReport) {
-        if ((await this.unknownOn(serverId, report)).length > 0) signalNodeWork(serverId);
+    /**
+     * What the report lets go goes out now: a deletion whose image a stopped Replica unmounted, an image that waited
+     * for the room a deleted one took, and an unknown image to quarantine.
+     */
+    async reconcile(serverId: string) {
+        if ((await this.workFor(serverId)).length > 0) signalNodeWork(serverId);
     }
 
     /** They take room, and a storage report lists them while no Volume names them. */
