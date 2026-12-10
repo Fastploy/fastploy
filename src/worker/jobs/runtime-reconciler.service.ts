@@ -79,7 +79,7 @@ class RuntimeReconcilerService {
             .catch((error: unknown) => console.error("[WalStream] The WAL streams were not tidied.", error));
     }
 
-    /** A pooled database without a pooler beside it (its first start, a move) gets one. */
+    /** A pooled database without a pooler of the current spec beside it (its first start, a move, a release) gets one. */
     async tidyPoolers() {
         const unplaced = await connectionPoolerService.tidy().catch((error: unknown) => {
             console.error("[Pooler] The connection poolers were not tidied.", error);

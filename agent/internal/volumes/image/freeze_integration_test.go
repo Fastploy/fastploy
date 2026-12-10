@@ -101,6 +101,34 @@ func TestAnAgentKilledMidFreezeLeavesNoVolumeFrozen(t *testing.T) {
 	}
 }
 
+// The thaw service an Agent killed after arming it left (drill 12) blocks no later snapshot of the volume, and a
+// snapshot leaves no thaw unit behind.
+func TestAThawServiceAnEarlierAttemptLeftBlocksNoSnapshot(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(Config{Root: volumeFilesystem(t, "4G"), ThawTimer: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateVolume(ctx, "vol-left", Size{Required: gib}, Source{}, Format{}); err != nil {
+		t.Fatal(err)
+	}
+	staging, unmount := mountVolume(t, store, "vol-left")
+	defer unmount()
+	if _, err := run(ctx, "systemd-run", thawService("vol-left", staging)...); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSnapshot(ctx, "snapshot-left", "vol-left"); err != nil {
+		t.Fatalf("a snapshot with a thaw service left: %v", err)
+	}
+	if output, err := run(ctx, "systemctl", "list-units", "--all", "--no-legend", "fastploy-thaw-*",
+		"fastploy-frozen-*"); err != nil || strings.TrimSpace(string(output)) != "" {
+		t.Errorf("thaw units left: %q, %v", output, err)
+	}
+	if err := store.DeleteSnapshot(ctx, "snapshot-left"); err != nil {
+		t.Error(err)
+	}
+}
+
 // A snapshot staged for a task is mounted read-only with what the volume held when it was taken, whatever is written
 // to the volume after; it cannot be deleted while staged, and is once unstaged.
 func TestASnapshotIsStagedReadOnly(t *testing.T) {
