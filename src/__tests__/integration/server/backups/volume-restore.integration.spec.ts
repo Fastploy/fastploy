@@ -297,7 +297,7 @@ describe("A Volume restore", () => {
         const restore = await volumeRestoreService.startPostgres(organizationId, artifact.id, app.id, {
             mode: "LATEST",
         });
-        await volumeRestoreService.recordImage(restore.replacementHandle as string, "volume.create", {
+        await volumeRestoreService.recordImage(server.id, restore.replacementHandle as string, "volume.create", {
             state: "SUCCEEDED",
             error: null,
         });
