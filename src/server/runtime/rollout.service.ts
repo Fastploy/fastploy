@@ -282,6 +282,21 @@ class RolloutService {
         });
     }
 
+    /** Those with a stopped Replica on this Server; undefined `replicaIds` means any of its Replicas. */
+    async stoppedAppsOf(serverId: string, replicaIds?: string[]): Promise<string[]> {
+        const stopped = await dataAccess.client.replica.findMany({
+            where: {
+                serverId,
+                role: "APP",
+                phase: { notIn: CONTAINER_RUNS },
+                ...(replicaIds ? { id: { in: replicaIds } } : {}),
+            },
+            select: { appId: true },
+            distinct: ["appId"],
+        });
+        return stopped.map(({ appId }) => appId);
+    }
+
     async isStopped(appId: string) {
         const running = await dataAccess.client.replica.count({
             where: { appId, role: "APP", phase: { in: CONTAINER_RUNS } },

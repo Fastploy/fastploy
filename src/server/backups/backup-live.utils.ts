@@ -22,6 +22,19 @@ export function backupRunChanged(id: string) {
     void publishRun("backup", id).catch((error) => console.warn(`[Live changes] Backup run ${id}:`, error));
 }
 
+/** A Test restore shows on its Backup, so the Backup changed. */
+async function publishTestedRun(verificationId: string) {
+    const verification = await dataAccess.client.backupVerification.findUnique({
+        where: { id: verificationId },
+        select: { artifact: { select: { runId: true } } },
+    });
+    if (verification) await publishRun("backup", verification.artifact.runId);
+}
+
+export function verificationChanged(id: string) {
+    void publishTestedRun(id).catch((error) => console.warn(`[Live changes] Test restore ${id}:`, error));
+}
+
 export function restoreRunChanged(id: string) {
     void publishRun("restore", id).catch((error) => console.warn(`[Live changes] Restore run ${id}:`, error));
 }

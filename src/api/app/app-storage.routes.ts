@@ -4,6 +4,7 @@ import appService from "@/server/apps/app.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
+import { signalNodeWork } from "@/server/compute/node-work-signal.utils";
 import downloadTicketService from "@/server/platform/download-ticket.service";
 import volumeService from "@/server/runtime/volume.service";
 import volumeArchiveService from "@/server/runtime/volume-archive.service";
@@ -103,6 +104,7 @@ export const appStorageRoutes = [
         const snapshot = await volumeSnapshotService.take(dataAccess.client, baseVolumeId(row), "RESTORE_POINT", {
             label: body.label || undefined,
         });
+        signalNodeWork(snapshot.serverId);
         return { id: snapshot.id };
     }),
     bind(appStorageContracts.deleteRestorePoint, async ({ identity: { session }, params: { snapshotId } }) => {

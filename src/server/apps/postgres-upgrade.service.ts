@@ -23,6 +23,7 @@ import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { liveChanges } from "../utils/live-changes.utils";
+import { withSessionLock } from "../utils/pg-lock.utils";
 import { AppTemplateUtils } from "./app-template.utils";
 import { postgresUpgradeContainer, postgresUpgradeImages } from "./managed-postgres.utils";
 import postgresImageMirrorService from "./postgres-image-mirror.service";
@@ -47,6 +48,8 @@ const STEP_TIMEOUT_MS = 60 * 60_000;
 const UNDO_KEPT_MS = 7 * 24 * 3_600_000;
 const MIB = 1024 * 1024;
 const CONCURRENCY = 4;
+/** What an upgrade that waits for room waits to make. */
+const IMAGE = "the database's copy";
 const MADE = ["READY", "RESIZING"];
 /** The official image runs PostgreSQL as this user when a spec names none. */
 const POSTGRES_IMAGE_USER = { uid: 999, gid: 999 };
@@ -70,6 +73,9 @@ function offered(major: PostgresMajor) {
  * Only when the task succeeded does one transaction give the Volume the new image and the App the new major; until then
  * a failure deletes the clone and deploys the database again on its old major. Undo keeps nothing the database wrote
  * since the upgrade.
+ *
+ * Each step follows the Agent's report that allows it, and the worker's job takes the steps whose signal was lost. One
+ * step of an upgrade runs at a time, across the API and the worker, so none is taken twice.
  */
 class PostgresUpgradeService {
     private readonly turns = new KeyedQueue();
@@ -222,12 +228,19 @@ class PostgresUpgradeService {
             where: { status: "RUNNING", phase: "CLONING", volume: { serverId } },
             orderBy: { createdAt: "asc" },
             select: {
+                id: true,
+                appId: true,
+                error: true,
                 replacementHandle: true,
                 volume: { select: { size: true, imageSize: true } },
                 snapshot: { select: { name: true, sizeBytes: true } },
             },
         });
-        if (upgrades.length === 0 || (await volumeService.deletionsDue(serverId)).short) return [];
+        const waiting = upgrades.map((upgrade) => ({
+            wait: upgrade.error,
+            keep: (from: string | null, to: string | null) => this.keepWait(upgrade, to, from),
+        }));
+        if (await volumeService.holdsBack(serverId, IMAGE, waiting)) return [];
         return upgrades.flatMap(({ replacementHandle, volume, snapshot }): UpgradeImageWork[] => {
             if (!snapshot) return [];
             const sizeBytes = Math.max(volume.imageSize ?? volume.size, volume.size) * MIB;
@@ -258,7 +271,8 @@ class PostgresUpgradeService {
         if (found?.status !== "RUNNING" || found.phase !== "CLONING") return;
         const upgrade = found as Running;
         if (outcome.state !== "SUCCEEDED") {
-            if (await this.waitForDeletions(serverId, upgrade, outcome.error)) return;
+            const keep = (wait: string) => this.keepWait(upgrade, wait);
+            if (await volumeService.waitForDeletions(serverId, outcome.error, IMAGE, keep)) return;
             await this.fail(
                 upgrade,
                 `The Server couldn't copy the database's Volume: ${outcome.error ?? "no reason given"}.`,
@@ -271,19 +285,26 @@ class PostgresUpgradeService {
         await this.reconcile(upgrade.id);
     }
 
-    /** The card shows why it waits while it runs (postgres-version.tsx). */
-    private waitForDeletions(serverId: string, upgrade: Running, error: string | null) {
-        return volumeService.waitForDeletions(serverId, error, "the database's copy", async (wait) => {
-            await this.moveOn(upgrade.id, "CLONING", { error: wait });
-            liveChanges.publish({ topic: "app", id: upgrade.appId });
+    /** Why it waits for its copy, which its card shows (postgres-version.tsx), unless it no longer says `from`. */
+    private async keepWait(upgrade: { id: string; appId: string }, error: string | null, from?: string | null) {
+        const { count } = await dataAccess.client.postgresUpgrade.updateMany({
+            where: { id: upgrade.id, status: "RUNNING", phase: "CLONING", error: from },
+            data: { error },
         });
+        if (count > 0) liveChanges.publish({ topic: "app", id: upgrade.appId });
     }
 
     async reconcileOpen(): Promise<void> {
-        const upgrades = await dataAccess.client.postgresUpgrade.findMany({
-            where: { status: "RUNNING" },
-            select: { id: true },
-        });
+        await this.reconcileAll({ status: "RUNNING" });
+    }
+
+    /** An Agent reported containers of these Apps stopped. */
+    async appsStopped(appIds: string[]): Promise<void> {
+        await this.reconcileAll({ status: "RUNNING", phase: "STOPPING", appId: { in: appIds } });
+    }
+
+    private async reconcileAll(where: Prisma.PostgresUpgradeWhereInput): Promise<void> {
+        const upgrades = await dataAccess.client.postgresUpgrade.findMany({ where, select: { id: true } });
         await mapConcurrent(upgrades, CONCURRENCY, ({ id }) =>
             this.reconcile(id).catch((error) =>
                 console.error("[PostgresUpgrade] Reconciling an upgrade failed; it retries.", { upgradeId: id, error }),
@@ -292,7 +313,9 @@ class PostgresUpgradeService {
     }
 
     reconcile(upgradeId: string): Promise<void> {
-        return this.turns.run(upgradeId, () => this.reconcileNow(upgradeId));
+        return this.turns.run(upgradeId, () =>
+            withSessionLock(`fastploy:postgres-upgrade:${upgradeId}`, () => this.reconcileNow(upgradeId)),
+        );
     }
 
     private async reconcileNow(upgradeId: string): Promise<void> {
@@ -316,13 +339,18 @@ class PostgresUpgradeService {
             return;
         }
         try {
-            await dataAccess.client.$transaction(async (tx) => {
-                const snapshot = await volumeSnapshotService.take(tx, upgrade.volumeId, "PRE_UPGRADE");
-                await tx.postgresUpgrade.updateMany({
+            const serverId = await dataAccess.client.$transaction(async (tx) => {
+                const claimed = await tx.postgresUpgrade.updateMany({
                     where: { id: upgrade.id, status: "RUNNING", phase: "STOPPING" },
-                    data: { phase: "SAVING", snapshotId: snapshot.id },
+                    data: { phase: "SAVING" },
                 });
+                if (claimed.count !== 1) return undefined;
+                const snapshot = await volumeSnapshotService.take(tx, upgrade.volumeId, "PRE_UPGRADE");
+                await tx.postgresUpgrade.update({ where: { id: upgrade.id }, data: { snapshotId: snapshot.id } });
+                return snapshot.serverId;
             });
+            if (!serverId) return;
+            signalNodeWork(serverId);
             liveChanges.publish({ topic: "app", id: upgrade.appId });
         } catch (error) {
             await this.fail(upgrade, error instanceof ServiceException ? error.message : "Saving the Volume failed.");

@@ -3,6 +3,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 export const DEFAULT_PGDATA = "/var/lib/fp-postgres/data";
 
 export const upgradeTaskSource = (upgradeId: string) => `postgres-upgrade-${upgradeId}`;
+export const isUpgradeTask = (source: string) => source.startsWith("postgres-upgrade-");
 
 type VolumeChoice = { id: string; containerMountPath: string; sharedVolumeId?: string | null };
 

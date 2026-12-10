@@ -6,6 +6,7 @@ import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
 import backupStorageService from "@/server/backups/backup-storage.service";
+import volumeRestoreService from "@/server/backups/volume-restore.service";
 import volumeVerificationService from "@/server/backups/volume-verification.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
@@ -14,6 +15,7 @@ import taskService from "@/server/runtime/task.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
 import volumeMoveService from "@/server/runtime/volume-move.service";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
+import { liveChanges } from "@/server/utils/live-changes.utils";
 import type { AgentWorkItem } from "@/shared/agent-protocol/v1";
 import { volumesCopyZodModel } from "@/shared/agent-protocol/v1/work";
 
@@ -23,21 +25,27 @@ const NO_ROOM = "a Volume of 3 GB does not fit: the Volumes on this Server alrea
 const SENT = "a".repeat(64);
 const RUNNER_IMAGE = `ghcr.io/fastploy/backup-runner@sha256:${"a".repeat(64)}`;
 
-/** A storage report of an empty volume filesystem of 100 GiB. */
-function report(): StorageReport {
+/** A storage report of a volume filesystem of 100 GiB, holding nothing, or of `sizeBytes`, holding the queued image. */
+function report(sizeBytes = 100 * GIB, images: string[] = []): StorageReport {
     return {
         collectedAt: new Date().toISOString(),
         filesystem: {
             kind: "loop",
             device: "/dev/loop0",
-            sizeBytes: 100 * GIB,
+            sizeBytes,
             usedBytes: 0,
-            freeBytes: 100 * GIB,
+            freeBytes: sizeBytes,
             reflink: true,
             directIo: true,
         },
         error: null,
-        volumes: [],
+        volumes: images.map((id) => ({
+            id,
+            sizeBytes: 3 * GIB,
+            allocatedBytes: GIB,
+            snapshots: 0,
+            mounted: false,
+        })),
         orphans: [],
         returned: [],
     };
@@ -157,8 +165,37 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
         expect(await db().volumeDeletion.count()).toBe(0);
     }
 
-    it("makes a Test restore's image again once its Server deleted the images queued there", async () => {
-        const { organizationId, computeId, source, app, volume } = await setup(1);
+    /**
+     * The Server reports too little room for `kind`'s image beside the queued one: the control plane sends only the
+     * deletion, which stays open until `deleted` answers it.
+     */
+    async function holdsTheImageBack(server: FakeServer, sizeBytes: number) {
+        const answer = server.answer;
+        server.answer = (item) => (item.kind === "volume.delete" ? { state: "RUNNING" } : answer(item));
+        await serverStorageService.recordReport(server.id, report(sizeBytes, [KEPT]));
+        const seen = new Set<string>();
+        return {
+            seen,
+            deleted: async () => {
+                const deletion = await next(server, "volume.delete", seen);
+                server.answer = (item) => ({ state: item.kind === "volumes.copy" ? "RUNNING" : "SUCCEEDED" });
+                await server.sendResult({
+                    workId: deletion.id,
+                    attempt: 1,
+                    state: "SUCCEEDED",
+                    output: null,
+                    error: null,
+                    data: null,
+                });
+            },
+        };
+    }
+
+    const waitsFor = (server: string, image: string) =>
+        `Server ${server} is still deleting Volumes to make room for ${image}.`;
+
+    /** A Backup of the Volume, whose Test restore starts a task only counted here. */
+    async function testable({ organizationId, computeId, source, app, volume }: Awaited<ReturnType<typeof setup>>) {
         const storage = await db().objectStorageConnection.create({
             data: {
                 organizationId,
@@ -213,6 +250,13 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
                 },
             }),
         );
+        return { artifact, run };
+    }
+
+    it("makes a Test restore's image again once its Server deleted the images queued there", async () => {
+        const made = await setup(1);
+        const { source, volume } = made;
+        const { artifact } = await testable(made);
         const verification = await volumeVerificationService.start(artifact.id, volume.id, {});
         const seen = new Set<string>();
 
@@ -234,9 +278,58 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
         });
     });
 
-    it("makes a PostgreSQL upgrade's clone again once its Server deleted the images queued there", async () => {
-        const { source, app, volume } = await setup(1, "POSTGRES");
-        // The spec takes the upgrade only as far as its clone.
+    it("says why a Test restore waits while its image is held back for room, and no longer once it goes out", async () => {
+        const made = await setup(1);
+        const { organizationId, source, app, volume } = made;
+        const { artifact, run } = await testable(made);
+        const { seen, deleted } = await holdsTheImageBack(source, 5 * GIB);
+        const published = vi.spyOn(liveChanges, "publish");
+        const { id } = await volumeVerificationService.start(artifact.id, volume.id, {});
+        const message = async () => (await db().backupVerification.findUniqueOrThrow({ where: { id } })).errorMessage;
+
+        await agentWorkService.deliver(source.id);
+
+        expect(await message()).toBe(waitsFor("fake-server-1", "the Volume its Test restore writes"));
+        expect(unseen(source, "volume.create", seen)).toEqual([]);
+        // The Backups page shows it on the Backup without a reload.
+        await vi.waitFor(() =>
+            expect(published).toHaveBeenCalledWith({ topic: "backup", id: run.id, organizationId, appId: app.id }),
+        );
+        await deleted();
+        expect(await next(source, "volume.create", seen)).toBeDefined();
+        expect(await message()).toBeNull();
+    });
+
+    it("says why a restore waits while its image is held back for room, and no longer once it goes out", async () => {
+        const { organizationId, source, volume } = await setup(1);
+        // The spec takes the restore only as far as its image.
+        vi.spyOn(volumeRestoreService, "reconcile").mockResolvedValue(undefined);
+        const point = await db().volumeSnapshot.create({
+            data: {
+                name: "point",
+                volumeId: volume.id,
+                handle: volume.handle,
+                serverId: source.id,
+                kind: "RESTORE_POINT",
+                state: "READY",
+                sizeBytes: BigInt(GIB),
+            },
+        });
+        const { seen, deleted } = await holdsTheImageBack(source, 5 * GIB);
+        const { id } = await volumeRestoreService.restoreSnapshot(organizationId, point.id);
+        const message = async () => (await db().restoreRun.findUniqueOrThrow({ where: { id } })).errorMessage;
+
+        await agentWorkService.deliver(source.id);
+
+        expect(await message()).toBe(waitsFor("fake-server-1", "the restored Volume"));
+        expect(unseen(source, "volume.clone", seen)).toEqual([]);
+        await deleted();
+        expect(await next(source, "volume.clone", seen)).toBeDefined();
+        expect(await message()).toBeNull();
+    });
+
+    /** An upgrade that copies its database's Volume, taken only as far as its clone. */
+    async function upgrading({ source, app, volume }: Awaited<ReturnType<typeof setup>>) {
         vi.spyOn(postgresUpgradeService, "reconcile").mockResolvedValue(undefined);
         const snapshot = await db().volumeSnapshot.create({
             data: {
@@ -249,7 +342,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
                 sizeBytes: BigInt(GIB),
             },
         });
-        const upgrade = await db().postgresUpgrade.create({
+        return db().postgresUpgrade.create({
             data: {
                 appId: app.id,
                 activeAppId: app.id,
@@ -262,6 +355,28 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
                 replacementHandle: "upgraded",
             },
         });
+    }
+
+    it("says why an upgrade waits while its copy is held back for room, and no longer once it goes out", async () => {
+        const made = await setup(1, "POSTGRES");
+        const { source, app } = made;
+        await upgrading(made);
+        const { seen, deleted } = await holdsTheImageBack(source, 5 * GIB);
+        const message = async () => (await postgresUpgradeService.status(app.id))?.latest?.error;
+
+        await agentWorkService.deliver(source.id);
+
+        expect(await message()).toBe(waitsFor("fake-server-1", "the database's copy"));
+        expect(unseen(source, "volume.clone", seen)).toEqual([]);
+        await deleted();
+        expect(await next(source, "volume.clone", seen)).toBeDefined();
+        expect(await message()).toBeNull();
+    });
+
+    it("makes a PostgreSQL upgrade's clone again once its Server deleted the images queued there", async () => {
+        const made = await setup(1, "POSTGRES");
+        const { source, app } = made;
+        const upgrade = await upgrading(made);
         const seen = new Set<string>();
 
         const refused = await next(source, "volume.clone", seen);
@@ -335,6 +450,8 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
 
         await deletesTheQueuedImageFirst(target, "volumes.copy", seen);
         const receive = await copy(target, "receive");
+        // The copy runs, however long it takes, so nothing waits for room any more.
+        expect((await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).stateError).toBeNull();
         const sendAgain = await copy(source, "send");
         await ended(target, receive, SENT);
         await ended(source, sendAgain, SENT);

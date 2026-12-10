@@ -110,6 +110,14 @@ starts the Apps again, on each tick until the Volume's Server accepted their dep
 restore swaps the saved snapshot back, with every write the Apps made before they stopped. The image the restore replaced is deleted from the
 Server, never quarantined.
 
+A Volume restore takes each step on the Agent's report that allows it: the image made, the Apps'
+containers stopped, the snapshot taken, the runner's task ended, the Server connected again. The
+report's signal reaches the worker at once, and the minute tick takes the steps whose signal was
+lost. Both go through one lock per restore, so no step is taken twice. A Volume move and a
+PostgreSQL upgrade work the same way. While a Server still deletes Volumes to make room for an
+image, the restore, Test restore, upgrade or move that waits for it says so, whether the control
+plane holds the image back or the Agent refused it.
+
 Database verification (the restore test) restores the full artifact into a disposable
 copy of the database: its current Deployment's spec with no Volume, no checks, and a
 database, user and password of its own, with the PostgreSQL extensions the Backup's
