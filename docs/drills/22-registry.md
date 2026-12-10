@@ -24,11 +24,15 @@ Status: written, not yet run. Record a run in `results/YYYY-MM-DD-22.md` from [t
    cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go test -c -tags integration -o /tmp/registry.test ./internal/registry/
    ```
 2. Fetch containerd, its shim and runc with `node tools/server-bundle.mjs runtime`, as the release does, and copy them
-   with the binary to `test-bed-1`.
-3. Run it as a transient unit under the Agent unit's sandbox:
+   with the binary to `/var/lib/dr-registry/` on `test-bed-1` (not under `/root`: `ProtectHome=true` hides it from the
+   unit, which then fails with "Unable to locate executable").
+3. Run it as a transient unit under the Agent unit's sandbox, pointed at those runtime binaries. Skip
+   `TestPasswordsMatchTheControlPlanes`: it reads the protocol's test vectors from the checkout, so it only runs there.
 
    ```sh
-   systemd-run --unit dr-registry -p PrivateTmp=true -p NoNewPrivileges=true -p ProtectHome=true --wait /root/registry.test -test.v
+   systemd-run --unit dr-registry -p PrivateTmp=true -p NoNewPrivileges=true -p ProtectHome=true \
+     -p WorkingDirectory=/var/lib/dr-registry -E FASTPLOY_RUNTIME_BINARIES=/var/lib/dr-registry --wait \
+     /var/lib/dr-registry/registry.test -test.v -test.skip TestPasswordsMatchTheControlPlanes
    ```
 
 Passes when:
@@ -59,5 +63,5 @@ Passes when:
 
 ## Cleanup
 
-Delete the throwaway bucket's objects and key, the drill Compute's Apps, and `/root/registry.test` and
+Delete the throwaway bucket's objects and key, the drill Compute's Apps, and `/var/lib/dr-registry` and
 `/run/fastploy/registry` on the test-bed Servers; `systemctl reset-failed 'dr-registry*'`.

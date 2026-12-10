@@ -49,7 +49,7 @@ Passes when:
 | The plain MySQL login of step 3 is refused with error 3159 and the sentence "This database accepts TLS connections only." | the client's output |
 | After step 4, a new connection from the operator machine reaches nothing and the open session ends; from the second machine (step 5) it connects | the clients' output, with times |
 | After step 6, MySQL presents the renewed certificate (a new serial) and its container did not restart | `openssl s_client`, the task's start time before and after |
-| After step 7, every port refuses the connection (`Connection refused`) within five seconds, and `nft list ruleset` on each Server no longer admits the database's port for the proxy | the clients' output, the ruleset |
+| After step 7, every port stops answering within five seconds (the firewall drops the packets, so clients time out rather than see `Connection refused`), and `nft list ruleset` on each Server no longer admits the database's port for the proxy | the clients' output, the ruleset |
 
 ## Cleanup
 
