@@ -125,6 +125,12 @@ describe("stuckOnLostServerDetail", () => {
         expect(stuckOnLostServerDetail({ ...lost, why: "DATA", note })).toContain(`UTC. ${note} It runs again`);
     });
 
+    it("says where a restore elsewhere starts the App, and not that it runs again with its Server", () => {
+        expect(stuckOnLostServerDetail({ ...lost, why: "RESTORING", target: "web-3" })).toBe(
+            "db ran on web-2, which Fastploy lost at 7 Dec 2026, 10:00 UTC. Fastploy is restoring it on web-3, where it starts next.",
+        );
+    });
+
     it("names the Server that could not confirm the loss of a Cron job's or a database's Server", () => {
         expect(stuckOnLostServerDetail({ ...lost, why: "MEMBER_CONTACTED", workload: "cron job", peer: "web-1" })).toBe(
             "db's cron job stays on web-2, which Fastploy lost at 7 Dec 2026, 10:00 UTC: Fastploy moves it only once every other Server confirms the lost one is gone, and web-1 heard from it more than a minute after it last reported to Fastploy, so it may still be running. It runs again when web-2 is back.",

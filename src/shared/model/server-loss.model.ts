@@ -11,6 +11,8 @@ const serverLossRecoveryZodModel = z.object({
     /** RESTORING the Volumes, DEPLOYING the Apps, restoring a database's Backup (DATABASE), COMPLETED or FAILED. */
     phase: z.enum(["RESTORING", "DEPLOYING", "DATABASE", "COMPLETED", "FAILED"]),
     error: z.string().nullable(),
+    /** Whether the restored Volumes took the place of those on the lost Server, which are the App's until then. */
+    swapped: z.boolean(),
     /** When the Server was lost (its last renewal). */
     lostAt: z.date(),
     lostServerName: z.string(),
@@ -34,8 +36,8 @@ export const volumeTargetZodModel = z.object({
 
 /** What "Restore on another Server" would do for an App, and the restore under way or last ended. */
 export const serverLossZodModel = z.object({
-    /** The App's Server, when it was lost or its copies were set apart by a restore that failed; null otherwise. */
-    lostServer: z.object({ id: z.string(), name: z.string(), lostAt: z.date(), back: z.boolean() }).nullable(),
+    /** The App's Server while it is lost; null otherwise. */
+    lostServer: z.object({ id: z.string(), name: z.string(), lostAt: z.date() }).nullable(),
     /** Why the App cannot be restored on another Server now; null when it can. */
     refusal: z.string().nullable(),
     /** The Apps restored together: every App whose Volumes go with this one's. */

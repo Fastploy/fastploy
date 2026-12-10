@@ -4,6 +4,7 @@ import dataAccess from "../adapters/db.client";
 import { type RolloutFacts, replicaProblems } from "../runtime/rollout-decide.utils";
 import serverLeaseService from "../runtime/server-lease.service";
 import type { FenceableKind, LossEvidence } from "../runtime/server-loss.utils";
+import { OPEN_PHASES } from "../runtime/volume-relocation.utils";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import alertService, { type AlertInput, appSubjectName } from "./alert.service";
 import {
@@ -193,7 +194,10 @@ class RuntimeAlertsService {
         );
     }
 
-    /** A Continuous PostgreSQL that did not relocate by itself says why, its latest try's failure without a word. */
+    /**
+     * A Continuous PostgreSQL that did not relocate by itself says why, its latest try's failure without a word. An App
+     * being restored elsewhere does not run on the lost Server again, even when that one is back.
+     */
     private async stuckData(server: LostServer, waits: ReadonlyMap<string, string>): Promise<AlertInput[]> {
         const apps = await dataAccess.client.app.findMany({
             where: {
@@ -214,18 +218,31 @@ class RuntimeAlertsService {
         });
         const notes = new Map(failed.map(({ appId, error }) => [appId, error ?? undefined]));
         for (const [appId, why] of waits) notes.set(appId, why);
-        return apps.map((app) =>
-            appAlert(
-                app,
-                "STUCK_ON_LOST_SERVER",
-                stuckOnLostServerDetail({
-                    app: app.name,
-                    server: server.name,
-                    lostAt: server.lostAt,
-                    why: "DATA",
-                    note: notes.get(app.id),
-                }),
-                "overview",
+        const targets = await this.restoringFrom(server.id);
+        return apps.map((app) => {
+            const target = targets.get(app.id);
+            const lost = { app: app.name, server: server.name, lostAt: server.lostAt };
+            const detail = stuckOnLostServerDetail(
+                target ? { ...lost, why: "RESTORING", target } : { ...lost, why: "DATA", note: notes.get(app.id) },
+            );
+            return appAlert(app, "STUCK_ON_LOST_SERVER", detail, "overview");
+        });
+    }
+
+    /** By App, the name of the Server each open restore elsewhere puts it on. */
+    private async restoringFrom(lostServerId: string): Promise<Map<string, string>> {
+        const open = await dataAccess.client.serverLossRecovery.findMany({
+            where: { lostServerId, phase: { in: OPEN_PHASES } },
+            select: { appIds: true, targetServerId: true },
+        });
+        const servers = await dataAccess.client.computeNode.findMany({
+            where: { id: { in: open.map(({ targetServerId }) => targetServerId) } },
+            select: { id: true, name: true },
+        });
+        const names = new Map(servers.map(({ id, name }) => [id, name]));
+        return new Map(
+            open.flatMap(({ appIds, targetServerId }) =>
+                appIds.map((appId) => [appId, names.get(targetServerId) ?? "another Server"] as const),
             ),
         );
     }

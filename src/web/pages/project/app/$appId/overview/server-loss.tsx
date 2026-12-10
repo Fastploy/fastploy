@@ -27,7 +27,7 @@ export function ServerLoss({ appId, appName, readonly }: { appId: string; appNam
     return (
         <section aria-label="Server lost" className="space-y-3">
             {loss.lostServer && !open && <LostServer loss={loss} appId={appId} appName={appName} readonly={readonly} />}
-            {recovery && <RecoveryState recovery={recovery} />}
+            {recovery && <RecoveryState recovery={recovery} away={!!loss.lostServer} />}
         </section>
     );
 }
@@ -58,12 +58,8 @@ function LostServer({
     const { formatDateTime } = useDateFormat();
     const server = loss.lostServer;
     if (!server) return null;
-    const title = server.back
-        ? `${appName}'s copy on ${server.name} is kept apart`
-        : `${server.name} was lost at ${formatDateTime(server.lostAt, true)}`;
-    const detail = server.back
-        ? "A restore on another Server did not finish, so this App's data on that Server stays apart and the App does not start there. Restore it on another Server again."
-        : lostDetail(loss, appName, server.name);
+    const title = `${server.name} was lost at ${formatDateTime(server.lostAt, true)}`;
+    const detail = lostDetail(loss, appName, server.name);
     return (
         <Alert variant="warning">
             <AlertTitle>{title}</AlertTitle>
@@ -82,9 +78,11 @@ function LostServer({
     );
 }
 
-function RecoveryState({ recovery }: { recovery: Recovery }) {
+/** `away` while the App's Server is lost. */
+function RecoveryState({ recovery, away }: { recovery: Recovery; away: boolean }) {
     const format = useDateFormat();
     const { formatDateTime } = format;
+    const unchanged = recovery.phase === "FAILED" && !recovery.swapped;
     const how = recovery.kind === "AUTOMATIC" ? "Automatic restore on another Server" : "Restore on another Server";
     const where = recovery.targetServerName ? ` on ${recovery.targetServerName}` : "";
     return (
@@ -97,10 +95,18 @@ function RecoveryState({ recovery }: { recovery: Recovery }) {
             <AlertDescription className="space-y-1">
                 <p>
                     {recovery.lostServerName} was lost at {formatDateTime(recovery.lostAt, true)}.
-                    {recovery.dataUpTo && ` The restored data reaches ${formatDateTime(recovery.dataUpTo, true)}.`}
+                    {recovery.dataUpTo &&
+                        !unchanged &&
+                        ` The restored data reaches ${formatDateTime(recovery.dataUpTo, true)}.`}
                 </p>
                 {recovery.lastCommitAt && <p>{dataUpToWords(format, recovery.lastCommitAt)}</p>}
                 {recovery.error && <p>{recovery.error}</p>}
+                {unchanged && (
+                    <p>
+                        Its data stayed on {recovery.lostServerName}, where it runs again
+                        {away && ` once ${recovery.lostServerName} is back`}.
+                    </p>
+                )}
             </AlertDescription>
         </Alert>
     );

@@ -5,6 +5,7 @@
 - a Continuous PostgreSQL whose archive ends more than 5 minutes before T0 staying, with the Alert saying why;
 - a MySQL database and a volume App never relocating by themselves, "Restore on another Server" offered only after the three-signal declaration, showing the exact window;
 - a Server back before anyone restored serving its own data;
+- a Server back after a restore elsewhere that failed before its swap serving its own data again, with nobody acting;
 - the old copy kept apart: fenced on its Server, moved to `returned/` once the Server is back, never mounted or started, and its download's checksum matching;
 - the fence: PostgreSQL stopped with a fast shutdown, then G, then `SIGKILL`.
 
@@ -28,7 +29,8 @@ Throughout, T0 is the lost Server's last lease renewal (`SELECT "renewedAt" FROM
 8. **The download's checksum.** On `files`' Volumes tab, the copy is "On its Server" with its SHA-256 and a deletion date 7 days out. Download it. Pass: `gunzip -c volume-copy.img.gz | sha256sum` equals the SHA-256 shown, and equals `sha256sum /var/lib/fastploy/volumes/returned/<handle>.img` on `A`; mounting the decompressed image read-only on a Linux machine (`mount -o ro,loop,nouuid`) shows `after-backup.txt`.
 9. **Archive lagging.** Recreate `ledger` as `ledger2` on `B`, then stop its WAL stream for 6 minutes while it is written to (`nft` drop of `B`'s traffic to R2 only), then power `B` off in Proxmox. Pass: after T0 + 10 minutes `ledger2` is not relocated; its Overview and its Alert say "Fastploy did not restore it on another Server by itself: its archive ends at <time>, more than 5 minutes before B was lost…"; **Restore on another Server** is offered. Power `B` on. Pass: `ledger2` serves its own data on `B`, all rows present, and the Alert resolves.
 10. **Back before anyone restored.** Pin a new volume App `files2` to `C`, write a file, power `C` off for 15 minutes, and do nothing. Power it on. Pass: `files2` serves the file it had on `C`; no copy is kept apart; its Alert resolved.
-11. **Deletion after 7 days.** Set the `files` copy's `expiresAt` to the past on the drill control plane's database (the only write this drill makes there). Pass: within a minute `returned/<handle>.img` is gone from `A` and the Volumes tab lists no copy.
+11. **Back after a failed restore.** Recreate `ledger` as `ledger3` on `C` and power `C` off. As soon as its `RESTORE_ELSEWHERE` event shows (after T0 + 10 minutes), power off the Server it is being restored on, so the restore fails before its swap. Pass: the Alert and the Overview say that the restore failed, when Fastploy tries again, and that `ledger3` runs again when `C` is back. Power `C` on before that time. Pass: within a minute of `C` being back `ledger3` runs there with every committed row, with nobody acting; the Volumes tab lists no copy kept apart; no later try starts, also once its time came. Repeat it with `files`' App and **Restore on another Server**. Power the other Server on again.
+12. **Deletion after 7 days.** Set the `files` copy's `expiresAt` to the past on the drill control plane's database (the only write this drill makes there). Pass: within a minute `returned/<handle>.img` is gone from `A` and the Volumes tab lists no copy.
 
 ## Evidence
 
@@ -36,4 +38,4 @@ The release and Agent version; T0 and the declaration time for each loss; the Ag
 
 ## Cleanup
 
-Delete `ledger`, `ledger2`, `orders`, `files` and `files2` with their schedules and Volumes, the drill bucket's `organizations/<drill organization>/` folder, and the throwaway nftables tables on `A` and `B`.
+Delete `ledger`, `ledger2`, `ledger3`, `orders`, `files` and `files2` with their schedules and Volumes, the drill bucket's `organizations/<drill organization>/` folder, and the throwaway nftables tables on `A` and `B`.

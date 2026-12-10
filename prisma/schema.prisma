@@ -2080,9 +2080,10 @@ model ServerLossRecovery {
   @@index([lostServerId])
 }
 
-/// A Volume's copy left on a lost Server when it was restored elsewhere: quarantined from the moment a
-/// restore is confirmed (the lost Server's peers answer it "moved", so it never starts there), moved to returned/ by
-/// volume.return once the Server is back, offered for download for 7 days with its image's SHA-256, then deleted.
+/// A Volume's copy left on a lost Server while it is restored elsewhere: quarantined from the moment a
+/// restore is confirmed (the lost Server's peers answer it "moved", so it does not start there). A restore that ended
+/// before its swap gives it back, and its row goes. Once a restore swapped, the copy is moved to returned/ by
+/// volume.return when the Server is back, offered for download for 7 days with its image's SHA-256, then deleted.
 model ReturnedVolume {
   /// The copy's image on the lost Server.
   handle     String              @id
@@ -2095,6 +2096,8 @@ model ReturnedVolume {
   volumeId   String?
   mountPath  String
   sizeBytes  BigInt
+  /// What the peers answer "moved" at: above any epoch at which the lost Server was given the Volume.
+  epoch      Int                 @default(1)
   createdAt  DateTime            @default(now())
   /// When the Agent moved it to returned/, with its image's SHA-256; null while the Server is away.
   returnedAt DateTime?
@@ -3370,7 +3373,8 @@ model ControlPlaneDatabase {
 
 /// Who owns a fenceable workload (ADR 0034, "Server leases"): a Cron job, a Continuous PostgreSQL database
 /// or a volume, named "cron:<id>", "postgres:<id>" or "volume:<id>". The epoch rises on every move; a Server never
-/// starts a workload at an epoch below one it has seen.
+/// starts a workload at an epoch below one it has seen. A volume has a row only once it was given back to its lost
+/// Server after a restore elsewhere ended before its swap: the Server's Agent lifts its fence on nothing less.
 model WorkloadOwnership {
   workload  String      @id
   serverId  String

@@ -416,7 +416,8 @@ owner chose. The first four are the owner's own answers.
    its last commit stated. MySQL, MariaDB, MongoDB, Redis, ClickHouse, volume Apps and a lagging PostgreSQL never
    move by themselves: an Alert opens once the Server is declared lost, with a one-click "Restore on another Server"
    that shows the exact backup time and data-loss window and quarantines the old copy; if the Server comes back
-   first, nothing is lost. *Why:* Replicated volumes lost nothing on a Server loss; an automatic restore of a stale
+   first, nothing is lost. A restore elsewhere that ends before its swap gives the old copy back, so a Server that comes
+   back after it runs it again. *Why:* Replicated volumes lost nothing on a Server loss; an automatic restore of a stale
    backup, or a second writer beside a partitioned one, would.
 10. **Autoscaling is part of parity.** *Why:* today's product has it.
 11. **No Control Servers, and no "Standard" or "Highly available" choice when adding a Server.** High availability

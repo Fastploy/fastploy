@@ -145,10 +145,11 @@ class NetConfigService {
                 where: { server: { computeId }, movedFrom: { not: null } },
                 select: { workload: true, movedFrom: true, epoch: true },
             }),
-            // Its old copy is answered "moved" until that Server moved it to returned/.
+            // Its copy is answered "moved" until a restore that did not swap gives it back, or its Server moved it to
+            // returned/.
             dataAccess.client.returnedVolume.findMany({
                 where: { server: { computeId }, returnedAt: null },
-                select: { handle: true, serverId: true },
+                select: { handle: true, serverId: true, epoch: true },
                 orderBy: { handle: "asc" },
             }),
         ]);
@@ -159,10 +160,10 @@ class NetConfigService {
             servers,
             moved: [
                 ...moved.flatMap(({ movedFrom, ...row }) => (movedFrom ? [{ ...row, movedFrom }] : [])),
-                ...returned.map(({ handle, serverId }) => ({
+                ...returned.map(({ handle, serverId, epoch }) => ({
                     workload: volumeWorkload(handle),
                     movedFrom: serverId,
-                    epoch: 1,
+                    epoch,
                 })),
             ],
         };

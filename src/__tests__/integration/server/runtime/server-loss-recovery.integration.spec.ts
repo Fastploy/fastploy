@@ -4,6 +4,8 @@ vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLa
 
 import { performance } from "node:perf_hooks";
 import type { Task } from "@prisma/client";
+import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
+import { createTestApp } from "@/__tests__/app-test.utils";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import runtimeAlertsService from "@/server/alerts/runtime-alerts.service";
@@ -15,6 +17,8 @@ import volumeRestoreService from "@/server/backups/volume-restore.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import netConfigService from "@/server/runtime/net-config.service";
+import { appRuntimeSpec } from "@/server/runtime/runtime-spec.utils";
+import sealedArtifactService from "@/server/runtime/sealed-artifact.service";
 import { MOVE_WAIT_MS } from "@/server/runtime/server-loss.utils";
 import taskService from "@/server/runtime/task.service";
 import volumeService from "@/server/runtime/volume.service";
@@ -25,6 +29,7 @@ import workloadDesiredService from "@/server/runtime/workload-desired.service";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import type { AgentWorkItem } from "@/shared/agent-protocol/v1";
+import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
 
 const GIB = 1024 * 1024 * 1024;
 const SHA = "c".repeat(64);
@@ -56,7 +61,8 @@ function report(sizeBytes: number, images: string[] = []): StorageReport {
  * Continuous PostgreSQL relocates by itself, and only under the lease rule and with a recent archive; "Restore on
  * another Server" is offered once the three signals declared the loss, restores every Volume of the group into new
  * images on the target and swaps them in one transaction; the old copies stay apart, answered "moved", and go to
- * returned/ once their Server is back, never mounted, then away after 7 days.
+ * returned/ once their Server is back, never mounted, then away after 7 days. A restore that fails before its swap gives
+ * them back.
  */
 describe("A Server loss", () => {
     const ctx = createPrismaTestContext("server-loss-recovery");
@@ -207,7 +213,17 @@ describe("A Server loss", () => {
             where: { id: server.id },
             data: { lostAt: new Date(t0.getTime() + 45_000), lossConfirmedAt: confirmed ? new Date() : null },
         });
+        await db().agentSession.updateMany({ where: { serverId: server.id }, data: { closedAt: new Date() } });
         return t0;
+    }
+
+    const connectAgain = (server: FakeServer) =>
+        db().agentSession.updateMany({ where: { serverId: server.id }, data: { closedAt: null } });
+
+    /** The Server is connected again and applied its workloads document. */
+    async function comeBack(server: FakeServer) {
+        await connectAgain(server);
+        await db().computeNode.update({ where: { id: server.id }, data: { lostAt: null, lossConfirmedAt: null } });
     }
 
     /** The next operation of `kind` the Server takes that it did not take before. */
@@ -294,7 +310,7 @@ describe("A Server loss", () => {
         expect(await db().serverLossRecovery.count()).toBe(0);
         const options = await volumeRelocationService.optionsFor(organizationId, app.id);
         expect(options).toMatchObject({
-            lostServer: { id: source.id, lostAt: t0, back: false },
+            lostServer: { id: source.id, lostAt: t0 },
             refusal: null,
             volumes: [{ containerMountPath: "/data", source: "VOLUME_BACKUP", backupAt }],
             dataUpTo: backupAt,
@@ -373,7 +389,7 @@ describe("A Server loss", () => {
         // Nothing is returned while the Server is away.
         expect(await volumeRelocationService.workFor(source.id)).toEqual([]);
 
-        await db().computeNode.update({ where: { id: source.id }, data: { lostAt: null, lossConfirmedAt: null } });
+        await comeBack(source);
         const returning = await next(source, "volume.return", seen);
         expect(returning.payload).toEqual({ volume: volume.handle });
         await succeed(source, returning, { found: true, sizeBytes: GIB, sha256: SHA });
@@ -396,9 +412,9 @@ describe("A Server loss", () => {
         expect(await db().returnedVolume.count()).toBe(0);
     });
 
-    it("ends a restore whose Volume failed before its swap, keeps the copies apart and offers it again", async () => {
+    it("ends a restore whose Volume failed before its swap, gives the App its data back and offers it again", async () => {
         const setupState = await setup();
-        const { organizationId, app, volume, source, target } = setupState;
+        const { organizationId, app, volume, source, target, computeId } = setupState;
         await backup(setupState, "VOLUME", new Date(Date.now() - 3_600_000));
         await lose(source, true);
         const seen = new Set<string>();
@@ -424,19 +440,26 @@ describe("A Server loss", () => {
             status: "FAILED",
             activeTargetKey: null,
         });
-        // The Volume is as it was, its new image goes, and its copy on the lost Server stays apart.
+        // The Volume is as it was, its new image goes, and nothing is kept apart.
         expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
             handle: volume.handle,
             serverId: source.id,
         });
         expect(await db().volumeDeletion.count({ where: { handle: restore.replacementHandle ?? "" } })).toBe(1);
-        expect(await db().returnedVolume.count({ where: { handle: volume.handle, returnedAt: null } })).toBe(1);
-        // Even with its Server back, the copy is not returned (no recovery swapped it) and the restore is offered again.
-        await db().computeNode.update({ where: { id: source.id }, data: { lostAt: null, lossConfirmedAt: null } });
+        expect(await db().returnedVolume.count()).toBe(0);
+        expect(await moved(computeId)).toEqual([]);
+        expect(await volumeRelocationService.optionsFor(organizationId, app.id)).toMatchObject({
+            lostServer: { id: source.id },
+            refusal: null,
+            targets: [{ id: target.id }],
+        });
+        // Back on its Server it runs from that data, and nothing offers to restore it elsewhere.
+        await comeBack(source);
         expect(await volumeRelocationService.workFor(source.id)).toEqual([]);
-        const again = await volumeRelocationService.optionsFor(organizationId, app.id);
-        expect(again).toMatchObject({ lostServer: { id: source.id, back: true }, refusal: null });
-        expect(again.targets.map(({ id }) => id).sort()).toEqual([source.id, target.id].sort());
+        const { ownership } = (await workloadDesiredService.desiredFor(source.id)).document;
+        expect(ownership).toEqual([{ workload: `volume:${volume.handle}`, epoch: 2 }]);
+        expect((await volumeRelocationService.optionsFor(organizationId, app.id)).lostServer).toBeNull();
+        await expect(volumeRelocationService.restore(organizationId, app.id, {})).rejects.toThrow("is connected");
     });
 
     it("loses nothing when the Server returns before anyone restored", async () => {
@@ -444,7 +467,7 @@ describe("A Server loss", () => {
         const { organizationId, app, volume, source, computeId } = setupState;
         await backup(setupState, "VOLUME", new Date(Date.now() - 3_600_000));
         await lose(source, true);
-        await db().computeNode.update({ where: { id: source.id }, data: { lostAt: null, lossConfirmedAt: null } });
+        await comeBack(source);
 
         expect(await volumeRelocationService.optionsFor(organizationId, app.id)).toMatchObject({ lostServer: null });
         expect(await db().returnedVolume.count()).toBe(0);
@@ -671,7 +694,7 @@ describe("A Server loss", () => {
             expect(await streamsOf(policy.id)).toEqual([{ serverId: source.id, desiredState: "DRAIN", id: old?.id }]);
 
             // The lost Server comes back before the database runs on its new one: nothing streams there.
-            await db().computeNode.update({ where: { id: source.id }, data: { lostAt: null, lossConfirmedAt: null } });
+            await comeBack(source);
             await volumeRelocationService.reconcileOwnership();
             await postgresWalStreamService.tidy();
             expect((await streamsOf(policy.id)).filter(({ desiredState }) => desiredState === "RUN")).toEqual([]);
@@ -786,11 +809,35 @@ describe("A Server loss", () => {
                         state: "READY",
                     },
                 });
+                const deploymentId = `ledger-deployment-${index + 1}`;
+                await db().appDeployment.create({
+                    data: {
+                        id: deploymentId,
+                        appId: app.id,
+                        encryptedApp: "unused",
+                        forceBuild: false,
+                        trigger: "deploy",
+                    },
+                });
+                await sealedArtifactService.sealDeployment(
+                    deploymentId,
+                    computeId,
+                    protocolV1Fixture<SealedBundle>("sealed-bundle.json"),
+                );
+                await workloadDesiredService.saveSpec(
+                    deploymentId,
+                    appRuntimeSpec(
+                        createTestApp({ appType: "POSTGRES", appPorts: [{ port: 5432 }] } as never),
+                        `postgres:18@sha256:${"e".repeat(64)}`,
+                        [{ volume: volume.handle, path: "/var/lib/fp-postgres", readOnly: false, snapshot: null }],
+                    ),
+                );
                 await db().replica.create({
                     data: {
                         id: `r-ledger-${index + 1}`,
                         appId: app.id,
                         environmentId: environment.id,
+                        deploymentId,
                         serverId: source.id,
                         ready: true,
                     },
@@ -977,6 +1024,291 @@ describe("A Server loss", () => {
             expect(
                 await db().returnedVolume.findUniqueOrThrow({ where: { handle: ledger?.volume.handle ?? "" } }),
             ).toMatchObject({ serverId: lost.id, recoveryId: second.id, returnedAt: null });
+        });
+
+        describe("whose Server comes back", () => {
+            /** One database, its automatic restore begun on `c`. */
+            async function relocating() {
+                const state = await lostDatabases([TEN_GB], { b: 12 * GIB, c: 16 * GIB });
+                const [database] = state.databases;
+                if (!database) throw new Error("one database");
+                await volumeRelocationService.relocateLost([state.lost]);
+                const recovery = await db().serverLossRecovery.findFirstOrThrow({ include: { restores: true } });
+                return { ...state, ...database, recovery, restoreId: recovery.restores[0]?.id ?? "" };
+            }
+
+            type Relocating = Awaited<ReturnType<typeof relocating>>;
+
+            /**
+             * What the Agent on the lost Server goes by: it runs the database only when its document holds the Replica,
+             * no peer answers that the Volume moved and, having once heard that it did, the document gives it the Volume
+             * at an epoch above that answer's (agent/internal/runtime/lease.go).
+             */
+            async function heldBy({ source, computeId, volume }: Pick<Relocating, "source" | "computeId" | "volume">) {
+                const workload = `volume:${volume.handle}`;
+                const { document } = await workloadDesiredService.desiredFor(source.id);
+                return {
+                    replicas: document.replicas.map(({ id, state }) => `${id} ${state}`),
+                    movedAt: (await moved(computeId)).find((entry) => entry.workload === workload)?.epoch,
+                    ownedAt: document.ownership.find((entry) => entry.workload === workload)?.epoch,
+                };
+            }
+
+            /** The target refuses the restored Volume's image for good. */
+            async function failBeforeSwap({ c }: Relocating) {
+                const created = await next(c, "volume.create", new Set());
+                await c.sendResult({
+                    workId: created.id,
+                    attempt: 1,
+                    state: "FAILED",
+                    output: null,
+                    error: "no space left",
+                    data: null,
+                });
+                await volumeRelocationService.reconcileOpen();
+            }
+
+            async function restoreAndSwap({ c, restoreId }: Relocating) {
+                await succeed(c, await next(c, "volume.create", new Set()), { sizeBytes: 10 * GIB });
+                await volumeRestoreService.reconcile(restoreId);
+                await runnerEnded(restoreId, { action: "PHYSICAL_RESTORE", recoveredLsn: "0/3000060" });
+                await volumeRelocationService.reconcileOpen();
+            }
+
+            const retryDue = (recoveryId: string) =>
+                db().serverLossRecovery.update({
+                    where: { id: recoveryId },
+                    data: { finishedAt: new Date(Date.now() - 5 * 60_000) },
+                });
+
+            it("starts again on its Server once the restore elsewhere failed before its swap", async () => {
+                const state = await relocating();
+                const { app, source, recovery } = state;
+                const fenced = await heldBy(state);
+                expect(fenced.movedAt).toBeGreaterThan(0);
+
+                await failBeforeSwap(state);
+                expect(await db().serverLossRecovery.findUniqueOrThrow({ where: { id: recovery.id } })).toMatchObject({
+                    phase: "FAILED",
+                });
+                await comeBack(source);
+                await source.report(source.journal.heartbeat());
+
+                const back = await heldBy(state);
+                expect(back).toMatchObject({ replicas: ["r-ledger-1 RUN"], movedAt: undefined });
+                expect(back.ownedAt).toBeGreaterThan(fenced.movedAt ?? 0);
+                expect(await volumeRelocationService.returnedOf(app.id)).toEqual([]);
+                expect(await volumeRelocationService.workFor(source.id)).toEqual([]);
+                expect(
+                    await db().appEvent.findFirstOrThrow({
+                        where: { appId: app.id, reason: "RESTORE_ELSEWHERE_FAILED" },
+                    }),
+                ).toMatchObject({
+                    message: expect.stringContaining("it runs there again once fake-server-1 is back."),
+                });
+                expect(await volumeRelocationService.optionsFor(recovery.organizationId, app.id)).toMatchObject({
+                    lostServer: null,
+                    recovery: { phase: "FAILED", swapped: false },
+                });
+            });
+
+            it("starts again when the control plane stopped between recording the failure and giving it back", async () => {
+                const state = await relocating();
+                await db().serverLossRecovery.update({
+                    where: { id: state.recovery.id },
+                    data: { phase: "FAILED", error: "no space left", finishedAt: new Date() },
+                });
+                await comeBack(state.source);
+
+                await volumeRelocationService.reconcileOpen();
+
+                expect(await heldBy(state)).toMatchObject({
+                    replicas: ["r-ledger-1 RUN"],
+                    movedAt: undefined,
+                    ownedAt: expect.any(Number),
+                });
+                expect(await db().restoreRun.findUniqueOrThrow({ where: { id: state.restoreId } })).toMatchObject({
+                    status: "FAILED",
+                    activeTargetKey: null,
+                });
+            });
+
+            it("stays apart while its Compute is held after a restore of the control plane", async () => {
+                const state = await relocating();
+                await db().serverLossRecovery.update({ where: { id: state.recovery.id }, data: { phase: "FAILED" } });
+                await db().compute.update({ where: { id: state.computeId }, data: { restoreHeldSince: new Date() } });
+                await volumeRelocationService.reconcileOpen();
+                expect((await heldBy(state)).movedAt).toBeGreaterThan(0);
+            });
+
+            it("never starts there while a restore elsewhere is open, a later try included", async () => {
+                const state = await relocating();
+                const { source, volume, recovery, lost } = state;
+                await volumeRelocationService.reconcileOpen();
+                expect(await heldBy(state)).toEqual({
+                    replicas: [],
+                    movedAt: expect.any(Number),
+                    ownedAt: undefined,
+                });
+
+                await failBeforeSwap(state);
+                const between = await heldBy(state);
+                expect(between.movedAt).toBeUndefined();
+                await retryDue(recovery.id);
+                await volumeRelocationService.relocateLost([lost]);
+                expect(await db().serverLossRecovery.count({ where: { phase: "RESTORING" } })).toBe(1);
+
+                await comeBack(source);
+                // Its Agent still reports the epoch at which it held the Volume before the later try.
+                await source.report(
+                    source.journal.heartbeat({
+                        ...source.journal.lease,
+                        epochs: [{ workload: `volume:${volume.handle}`, epoch: between.ownedAt ?? 0, held: true }],
+                    }),
+                );
+                await volumeRelocationService.reconcileOwnership();
+                await volumeRelocationService.reconcileOpen();
+
+                const open = await heldBy(state);
+                expect(open).toMatchObject({ replicas: [], ownedAt: undefined });
+                expect(open.movedAt).toBeGreaterThan(between.ownedAt ?? 0);
+            });
+
+            it("never starts there after the swap, even when the restore fails later", async () => {
+                const state = await relocating();
+                const { c, app, source, volume, recovery } = state;
+                await restoreAndSwap(state);
+                expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+                    serverId: c.id,
+                });
+                await db().serverLossRecovery.update({
+                    where: { id: recovery.id },
+                    data: { phase: "FAILED", error: "its Backup did not restore", finishedAt: new Date() },
+                });
+                await comeBack(source);
+
+                await volumeRelocationService.reconcileOpen();
+                await volumeRelocationService.reconcileOwnership();
+
+                expect(await heldBy(state)).toEqual({
+                    replicas: [],
+                    movedAt: expect.any(Number),
+                    ownedAt: undefined,
+                });
+                expect(await volumeRelocationService.workFor(source.id)).toEqual([
+                    { kind: "volume.return", source: `return:${volume.handle}`, payload: { volume: volume.handle } },
+                ]);
+                expect(
+                    (await volumeRelocationService.optionsFor(recovery.organizationId, app.id)).recovery,
+                ).toMatchObject({ phase: "FAILED", swapped: true });
+            });
+
+            it.each([
+                {
+                    how: "renewed its lease",
+                    back: async (source: FakeServer) => {
+                        expect((await source.report(source.journal.heartbeat())).status).toBe(200);
+                        await db().agentSession.updateMany({
+                            where: { serverId: source.id },
+                            data: { closedAt: new Date() },
+                        });
+                    },
+                },
+                { how: "connected", back: async () => undefined },
+            ])("begins no later try once its Server $how after the verdict", async ({ back }) => {
+                const state = await relocating();
+                const { source, recovery, lost } = state;
+                await failBeforeSwap(state);
+                await retryDue(recovery.id);
+                // The archive is read after the lease rule's verdict and before the restore begins.
+                vi.mocked(backupStorageService.archiveEnd).mockImplementationOnce(async () => {
+                    await connectAgain(source);
+                    await back(source);
+                    return new Date();
+                });
+                const told = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+                await volumeRelocationService.relocateLost([lost]);
+
+                expect(told).toHaveBeenCalledWith(
+                    expect.stringContaining("were not relocated"),
+                    expect.objectContaining({ message: expect.stringContaining("is connected again") }),
+                );
+                expect(await db().serverLossRecovery.count()).toBe(1);
+                expect(await heldBy(state)).toMatchObject({
+                    replicas: ["r-ledger-1 RUN"],
+                    movedAt: undefined,
+                    ownedAt: expect.any(Number),
+                });
+            });
+
+            it("waits for a renewal under way before it begins a later try, then begins none", async () => {
+                const state = await relocating();
+                const { source, recovery, lost } = state;
+                await failBeforeSwap(state);
+                await retryDue(recovery.id);
+                vi.spyOn(console, "error").mockImplementation(() => undefined);
+                const commit = Promise.withResolvers<void>();
+                const renewing = Promise.withResolvers<void>();
+                const renewal = db().$transaction(async (tx) => {
+                    await tx.serverLease.update({ where: { serverId: source.id }, data: { renewedAt: new Date() } });
+                    renewing.resolve();
+                    await commit.promise;
+                });
+                await renewing.promise;
+                // The verdict reads the last committed renewal, so only the restore's own transaction meets this one.
+                const trying = volumeRelocationService.relocateLost([lost]);
+                await vi.waitFor(async () => {
+                    const [waiting] = await db().$queryRaw<{ count: number }[]>`
+                        SELECT count(*)::int AS "count" FROM pg_stat_activity
+                        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+                    expect(waiting?.count).toBeGreaterThan(0);
+                }, 15_000);
+                commit.resolve();
+                await Promise.all([renewal, trying]);
+
+                expect(await db().serverLossRecovery.count()).toBe(1);
+                expect((await heldBy(state)).movedAt).toBeUndefined();
+            });
+
+            it("ignores what the target still does with work it took before the failure", async () => {
+                const state = await relocating();
+                const { c, source, volume, recovery, restoreId } = state;
+                const created = await next(c, "volume.create", new Set());
+                await db().computeNode.update({ where: { id: c.id }, data: { lostAt: new Date() } });
+                await volumeRelocationService.reconcileOpen();
+                await comeBack(source);
+
+                await succeed(c, created, { sizeBytes: 10 * GIB });
+                await volumeRestoreService.reconcile(restoreId);
+                await volumeRelocationService.reconcileOpen();
+
+                expect(await db().serverLossRecovery.findUniqueOrThrow({ where: { id: recovery.id } })).toMatchObject({
+                    phase: "FAILED",
+                });
+                expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+                    handle: volume.handle,
+                    serverId: source.id,
+                });
+                expect(await heldBy(state)).toMatchObject({ replicas: ["r-ledger-1 RUN"], movedAt: undefined });
+            });
+
+            it("forgets that its Server was given the Volume back once the Volume has another image", async () => {
+                const state = await relocating();
+                await failBeforeSwap(state);
+                expect((await heldBy(state)).ownedAt).toBeGreaterThan(0);
+                await db().appVolume.update({ where: { id: state.volume.id }, data: { handle: "another-image" } });
+                await volumeRelocationService.reconcileOwnership();
+                expect((await heldBy(state)).ownedAt).toBeUndefined();
+            });
+
+            it("says in its Alert that it is being restored elsewhere", async () => {
+                const { app, computeId, lost } = await relocating();
+                await runtimeAlertsService.checkLostServers([lost], new Set([computeId]), new Map());
+                const { detail } = await stuckAlert(app.id);
+                expect(detail).toContain("Fastploy is restoring it on fake-server-3, where it starts next.");
+                expect(detail).not.toContain("It runs again when");
+            });
         });
     });
 });
