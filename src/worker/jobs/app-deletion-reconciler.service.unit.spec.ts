@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     reconcileApp: vi.fn(),
     appLogs: vi.fn(),
     deploymentLogs: vi.fn(),
+    expiredLogs: vi.fn(),
     scheduleJob: vi.fn(),
     continueProjects: vi.fn(),
     continueEnvironments: vi.fn(),
@@ -17,7 +18,7 @@ vi.mock("@/server/apps/app-deletion.service", () => ({
     MAX_DELETION_ATTEMPTS: 5,
 }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
-    default: { deleteLogsForMissingApps: mocks.deploymentLogs },
+    default: { deleteLogsForMissingApps: mocks.deploymentLogs, deleteLogsPastRetention: mocks.expiredLogs },
 }));
 vi.mock("@/server/apps/app-logs.service", () => ({ default: { deleteLogsForMissingApps: mocks.appLogs } }));
 vi.mock("./schedule.service", () => ({ default: { scheduleJob: mocks.scheduleJob } }));
@@ -35,6 +36,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.findMany.mockResolvedValue([]);
+    mocks.expiredLogs.mockResolvedValue(undefined);
 });
 
 it("deletes every waiting App and keeps going when one fails, saying why in one line", async () => {
@@ -48,6 +50,8 @@ it("deletes every waiting App and keeps going when one fails, saying why in one 
     await appDeletionReconcilerService.reconcile();
 
     expect(mocks.appLogs).toHaveBeenCalledWith(new Set(["app-live"]));
+    expect(mocks.deploymentLogs).toHaveBeenCalledWith(new Set(["app-live"]));
+    expect(mocks.expiredLogs).toHaveBeenCalledOnce();
     expect(mocks.findMany.mock.calls[1]?.[0]).toEqual({
         where: { deletionStatus: { in: ["PENDING", "FAILED"] }, deletionAttempts: { lt: 5 } },
         select: {
@@ -126,4 +130,15 @@ it("logs a failed reconciliation instead of rejecting the cron callback", async 
     expect(mocks.reconcilePreviews).toHaveBeenCalledOnce();
     expect(console.error).toHaveBeenCalledWith("App cleanup reconciliation failed:", expect.any(Error));
     expect(mocks.reconcileApp).not.toHaveBeenCalled();
+});
+
+it("deletes waiting Apps when deleting expired Deployment logs fails", async () => {
+    const failure = new Error("db busy");
+    mocks.expiredLogs.mockRejectedValue(failure);
+    mocks.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "a", projectId: "shop", appVolumes: [] }]);
+
+    await appDeletionReconcilerService.reconcile();
+
+    expect(mocks.reconcileApp).toHaveBeenCalledWith("a");
+    expect(console.error).toHaveBeenCalledWith("Expired Deployment logs were not deleted:", failure);
 });
