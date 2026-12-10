@@ -310,8 +310,16 @@ describe("CI test selection", () => {
         const moved = { ...green, "compare/main...head": "older" };
         expect(decided({ ...moved, "compare/older...main": "false" })).toBe("action=update");
         expect(decided({ ...moved, "compare/older...main": "true" })).toBe("action=merge");
+        // Three tries of exactly this command: it merges only the head CI checked.
         expect(mergeStep("Merge the green pull request").run).toBe(
-            `gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE (#$PR)" --body ''`,
+            [
+                "for attempt in 1 2 3; do",
+                `  gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE (#$PR)" --body '' && exit 0`,
+                '  [ "$attempt" = 3 ] || sleep 20',
+                "done",
+                "exit 1",
+                "",
+            ].join("\n"),
         );
         // The App may write workflows only when the pull request changes them.
         expect(decide.run).toContain("workflows=write");
