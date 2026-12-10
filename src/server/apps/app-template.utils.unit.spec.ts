@@ -1,4 +1,4 @@
-import { AppTemplateUtils, throwawayDatabaseVariables } from "@/server/apps/app-template.utils";
+import { AppTemplateUtils, databaseAccounts, throwawayDatabaseVariables } from "@/server/apps/app-template.utils";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import type { AppTemplateContentModel, AppTemplateInputSettingsModel } from "@/shared/model/app-template.model";
@@ -536,5 +536,30 @@ describe("a throwaway copy of a database, as a Test restore runs it", () => {
         expect(() => throwawayDatabaseVariables("APP", {}, credentials)).toThrow(
             "This App doesn't support database Backups.",
         );
+    });
+});
+
+describe("the accounts a database's image makes from its variables", () => {
+    const accounts = (appType: string, variables: Record<string, string>) => databaseAccounts({ appType, variables });
+
+    it("is PostgreSQL's user, postgres unless one is named", () => {
+        expect(accounts("POSTGRES", { POSTGRES_PASSWORD: "pw" })).toEqual([
+            { role: "user", username: "postgres", password: "pw" },
+        ]);
+    });
+
+    it("is MySQL's user when it has a password, and root", () => {
+        expect(accounts("MYSQL", { MYSQL_USER: "shop", MYSQL_PASSWORD: "pw", MYSQL_ROOT_PASSWORD: "rpw" })).toEqual([
+            { role: "user", username: "shop", password: "pw" },
+            { role: "root", username: "root", password: "rpw" },
+        ]);
+        expect(accounts("MARIADB", { MARIADB_USER: "shop", MARIADB_ROOT_PASSWORD: "rpw" })).toEqual([
+            { role: "root", username: "root", password: "rpw" },
+        ]);
+    });
+
+    it("is none for Redis or an App", () => {
+        expect(accounts("REDIS", { REDIS_PASSWORD: "pw" })).toEqual([]);
+        expect(accounts("APP", {})).toEqual([]);
     });
 });

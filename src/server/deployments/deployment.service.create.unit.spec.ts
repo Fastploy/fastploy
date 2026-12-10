@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(async () => undefined) }));
 vi.mock("@/server/apps/connection-pooler.service", () => ({ default: { reconcile: mocks.reconcilePooler } }));
 vi.mock("./pre-deploy.service", () => ({ default: { run: mocks.preDeploy } }));
-vi.mock("@/server/apps/postgres-password.service", () => ({ default: { follow: mocks.followPassword } }));
+vi.mock("@/server/apps/database-password.service", () => ({ default: { follow: mocks.followPassword } }));
 vi.mock("@/server/builds/registry.service", () => ({
     default: {
         createImmutableContainerRegistryUrlForAppId: mocks.registryUrl,
