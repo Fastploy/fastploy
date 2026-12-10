@@ -106,10 +106,21 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           echo '::notice title=Branch updated::main moved on; CI runs again on the updated branch.'
-          gh pr update-branch "$PR"
+          # GitHub's API fails now and then, and nothing runs this job again, so a green pull request would wait.
+          for attempt in 1 2 3; do
+            gh pr update-branch "$PR" && exit 0
+            [ "$attempt" = 3 ] || sleep 20
+          done
+          exit 1
       - name: Merge the green pull request
         if: steps.decide.outputs.action == 'merge'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           TITLE: ${{ steps.decide.outputs.title }}
-        run: gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE (#$PR)" --body ''
+        # GitHub's API fails now and then, and nothing runs this job again, so a green pull request would wait.
+        run: |
+          for attempt in 1 2 3; do
+            gh pr merge "$PR" --squash --match-head-commit "$SHA" --subject "$TITLE (#$PR)" --body '' && exit 0
+            [ "$attempt" = 3 ] || sleep 20
+          done
+          exit 1
