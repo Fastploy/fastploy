@@ -1442,7 +1442,9 @@ mounted as it must be; before install step 6, or when boot could not mount it, e
   thaws the filesystem is started, and a transient timer (`fastploy-thaw-<volume>`, `--on-active=15s`) that stops it
   if the Agent dies; the service also stops first thing when the Server shuts down (`Conflicts=` and
   `Before=shutdown.target`, `RequiresMountsFor=` the volume), so a shutdown within those 15 seconds does not hang on
-  writers blocked by the freeze. Then the filesystem is frozen (`FIFREEZE`), the copy made, and thawed (`FITHAW`), with an
+  writers blocked by the freeze. Units of that name an earlier attempt left (an Agent killed between starting and
+  stopping them) are stopped first, and the Agent stops every Volume's when it starts; stopping the service unfreezes
+  the filesystem, which is harmless when it is not frozen. Then the filesystem is frozen (`FIFREEZE`), the copy made, and thawed (`FITHAW`), with an
   in-process watchdog thawing after 10 seconds and discarding the copy. The copy is fsynced and renamed into place
   after the thaw. Its result (`result.volume.snapshot.json`) holds the snapshot's size and the microseconds the
   volume's writes were blocked. A volume keeps at most 10, and none is taken while less than 20% of the volume

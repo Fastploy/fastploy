@@ -46,7 +46,9 @@ type Store struct {
 	config Config
 	files  layout
 	log    *slog.Logger
-	mu     sync.Mutex
+	// systemd runs systemd-run and systemctl for the thaw units.
+	systemd Command
+	mu      sync.Mutex
 }
 
 var (
@@ -84,7 +86,7 @@ func Open(config Config) (*Store, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("volume filesystem %s is not a directory", config.Root)
 	}
-	store := &Store{config: config, files: layout{root: config.Root}, log: config.Logger}
+	store := &Store{config: config, files: layout{root: config.Root}, log: config.Logger, systemd: run}
 	if store.log == nil {
 		store.log = slog.Default()
 	}
@@ -448,15 +450,20 @@ func (s *Store) Available() (int64, error) {
 	return availableBytes(total, allocated), nil
 }
 
-// ThawMounted thaws every mounted volume, in case an earlier Agent died while one was frozen. It runs when the Agent
-// starts.
+// ThawMounted thaws every mounted volume and stops the thaw units an earlier Agent left, in case it died while one was
+// frozen or armed. It runs when the Agent starts.
 func (s *Store) ThawMounted(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	volumes, err := readRecords[Volume](s.files.volumeRecordDirectory())
 	if err != nil {
 		s.log.Warn("cannot list volumes to thaw", "error", err)
 		return
 	}
 	for _, volume := range volumes {
+		if s.config.ThawTimer {
+			s.clearThaws(ctx, volume.Name)
+		}
 		state, err := imageAttachment(ctx, s.files.volumeImage(volume.Name))
 		if err != nil {
 			s.log.Warn("cannot read a volume's mounts to thaw it", "volume", volume.Name, "error", err)
