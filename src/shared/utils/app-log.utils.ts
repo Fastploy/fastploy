@@ -72,6 +72,37 @@ function structuredLevel(message: string): AppLogLevel | undefined {
     }
 }
 
+const SUCCESS_WORDS = new RegExp(
+    [
+        String.raw`(?<![^\s[(:])(?:success|ok|done)(?![^\s\]):])`,
+        String.raw`\b(?:successfully|completed|ready|healthy)\b`,
+        String.raw`\b(?:listening|running)\s+(?:on|at)`,
+        String.raw`\b(?:re)?(?:connected|established)\s+(?:to|on|with)`,
+        "[✓✅]",
+    ].join("|"),
+    "g",
+);
+
+/** "not", "isn't" or "cannot" with up to two words after it, as in "not yet fully ready"; "no" only right before. */
+const NEGATED_BEFORE =
+    /(?:\bno[\s-]+(?:longer\s+)?|(?:\b(?:not|never|cannot)|n['’]t)[\s-]+(?:(?!and\b|but\b)\w+\s+){0,2})$/;
+const NEGATED_AFTER = /^["']?\s*[:=]\s*false\b/;
+/** More than a negation and its two words take, and a bound on what a long line costs. */
+const NEGATION_REACH = 48;
+
+/** A line can hold both, as in "not connected to redis, running on :3000", so each success word answers for itself. */
+function saysSuccess(line: string) {
+    for (const { 0: word, index } of line.matchAll(SUCCESS_WORDS)) {
+        const end = index + word.length;
+        if (
+            !NEGATED_BEFORE.test(line.slice(Math.max(0, index - NEGATION_REACH), index)) &&
+            !NEGATED_AFTER.test(line.slice(end, end + NEGATION_REACH))
+        )
+            return true;
+    }
+    return false;
+}
+
 /** Why a stream ended, such as "not connected to Fastploy", says nothing about the App, so that line is plain info. */
 export function classifyAppLog(message: string): AppLogLevel {
     if (message.startsWith(LOGS_STOPPED)) return "info";
@@ -94,14 +125,7 @@ export function classifyAppLog(message: string): AppLogLevel {
         normalized.includes("⚠")
     )
         return "warning";
-    if (
-        /(?:^|[\s[(:])(?:success|ok|done)(?:[\s\]):]|$)/i.test(normalized) ||
-        /\b(?:successfully|completed|ready|healthy)\b/i.test(normalized) ||
-        /(?:listening|running)\s+(?:on|at)/i.test(normalized) ||
-        /(?:connected|established)\s+(?:to|on|with)/i.test(normalized) ||
-        /[✓✅]/u.test(normalized)
-    )
-        return "success";
+    if (saysSuccess(normalized)) return "success";
     if (
         /(?:^|[\s[(:])(?:debug|trace|verbose)(?:[\s\]):]|$)/i.test(normalized) ||
         /\[(?:debug|trace)\]/i.test(normalized)
