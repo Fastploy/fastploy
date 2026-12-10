@@ -10,17 +10,26 @@ export function partlyReady(live: AppLiveStatusModel | undefined) {
     return ready < live.replicas ? `${ready} of ${live.replicas} Replicas ready` : undefined;
 }
 
-/** "2/2 replicas running", or "Running · 2 of 3 Replicas ready"; undefined until the live status has reported. */
+/**
+ * "2/2 replicas running", or "Running · 2 of 3 Replicas ready"; undefined until the live status has reported. An
+ * App whose Servers don't answer reads Unknown, as its Replicas may still run there.
+ */
 export function replicaSummary(live: AppLiveStatusModel | undefined, everDeployed: boolean) {
     if (!live) return everDeployed ? undefined : "Not deployed yet";
     if (!live.hasDeployment) return "Not deployed yet";
     if (live.replicas === undefined) return undefined;
     if (live.replicas === 0) return "Stopped";
+    if (live.deploymentStatus === "UNKNOWN") return "Unknown";
     const partly = partlyReady(live);
     return partly ? `Running · ${partly}` : `${live.readyReplicas ?? 0}/${live.replicas} replicas running`;
 }
 
-/** What a partly ready App means for whoever reads it, in plain words; undefined while every Replica is ready. */
+/**
+ * What a partly ready or Unknown App means for whoever reads it, in plain words, naming the Server that was lost or
+ * can't be reached; undefined while every Replica is ready.
+ */
 export function notReadyNote(live: AppLiveStatusModel | undefined) {
-    return partlyReady(live) ? "The App runs on the ready ones. Logs below say why." : undefined;
+    if (live?.deploymentStatus === "UNKNOWN") return live.serverReason ?? undefined;
+    if (!partlyReady(live)) return undefined;
+    return `The App runs on the ready ones. ${live?.serverReason ?? "Logs below say why."}`;
 }

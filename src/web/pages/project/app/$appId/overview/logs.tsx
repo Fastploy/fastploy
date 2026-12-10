@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
-import { type ReplicaInfoModel, replicaPhaseLabel } from "@/shared/model/replica-info.model";
+import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LogsDialog } from "@/web/components/custom/logs-overlay";
@@ -100,7 +100,7 @@ function ReplicaActions({
                     <SelectContent>
                         {replicas.map((replica, index) => (
                             <SelectItem key={replica.replicaId} value={replica.replicaId}>
-                                Replica {index + 1} · {replicaPhaseLabel(replica.phase)}
+                                Replica {index + 1} · {replicaLabel(replica)}
                             </SelectItem>
                         ))}
                     </SelectContent>
