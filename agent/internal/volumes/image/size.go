@@ -3,6 +3,8 @@ package image
 import (
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 )
 
 const (
@@ -79,3 +81,20 @@ func snapshotRoom(totalBytes, freeBytes int64) bool {
 
 // maxSnapshotsPerVolume is the most snapshots one volume keeps.
 const maxSnapshotsPerVolume = 10
+
+// noRoom is a volume of size the filesystem of total bytes has no room for, as the sizes read in the control plane.
+func noRoom(size, allocated, total int64) error {
+	return fmt.Errorf("a Volume of %s %w: the Volumes on this Server already take %s of its %s", readableBytes(size),
+		ErrNoRoom, readableBytes(allocated), readableBytes(total))
+}
+
+// readableBytes is a size as the dashboard writes one: in units of 1024, with at most two decimals, "10.94 GB".
+func readableBytes(bytes int64) string {
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	value, unit := float64(bytes), 0
+	for value >= 1024 && unit < len(units)-1 {
+		value /= 1024
+		unit++
+	}
+	return strconv.FormatFloat(math.Round(value*100)/100, 'f', -1, 64) + " " + units[unit]
+}

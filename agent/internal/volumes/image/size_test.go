@@ -58,3 +58,20 @@ func TestSpaceRules(t *testing.T) {
 		t.Error("snapshotRoom must ask for at least 20% physically free")
 	}
 }
+
+func TestNoRoomSaysTheSizesAsPeopleReadThem(t *testing.T) {
+	err := noRoom(gib, 34*gib, 37513854976)
+	want := "a Volume of 1 GB does not fit: the Volumes on this Server already take 34 GB of its 34.94 GB"
+	if !errors.Is(err, ErrNoRoom) || err.Error() != want {
+		t.Fatalf("noRoom = %v; want %q", err, want)
+	}
+}
+
+func TestReadableBytes(t *testing.T) {
+	for bytes, want := range map[int64]string{0: "0 B", 512: "512 B", mib: "1 MB", 1536 * mib: "1.5 GB",
+		10*gib + gib/3: "10.33 GB"} {
+		if got := readableBytes(bytes); got != want {
+			t.Errorf("readableBytes(%d) = %q; want %q", bytes, got, want)
+		}
+	}
+}
