@@ -174,6 +174,8 @@ export class FakeServer {
             : { state: "RUNNING" };
     /** False: its gateway answers 503, as for a Server whose session dropped. */
     reachable = true;
+    /** Runs before the gateway hands a pushed item to the Agent, which waits for it, as a slow Agent would. */
+    beforeTake?: (item: AgentWorkItem) => Promise<void>;
     streams: Partial<FakeStreams> = {};
     /** The Compute's registry this Server runs, if it runs it; without one, the Agent answers 404. */
     registry?: FakeRegistry;
@@ -374,11 +376,11 @@ async function serveHttp(
     }
     const stats = STATS_PATH.exec(path);
     if (stats) serveStats(servers, request, response, stats[1] ?? "", stats[2] === "proxy" ? "proxyStats" : "stats");
-    else serveServer(servers, request, response, body);
+    else await serveServer(servers, request, response, body);
 }
 
 /** A request to one Server: its work, or a Replica's logs or files. */
-function serveServer(
+async function serveServer(
     servers: Map<string, FakeServer>,
     request: http.IncomingMessage,
     response: http.ServerResponse,
@@ -394,7 +396,9 @@ function serveServer(
         serveStream(server, replica, stream, query, response);
         return;
     }
-    const answer = server.take(agentWorkZodModel.parse(JSON.parse(body.toString("utf8"))));
+    const item = agentWorkZodModel.parse(JSON.parse(body.toString("utf8")));
+    await server.beforeTake?.(item);
+    const answer = server.take(item);
     if (typeof answer === "number") response.writeHead(answer).end('{"error":"refused"}');
     else response.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify(answer));
 }

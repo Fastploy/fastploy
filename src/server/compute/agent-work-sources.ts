@@ -142,9 +142,14 @@ const securityDesired: WorkSource = {
     },
     async record(server, item, outcome) {
         if (!isFinal(outcome) || !item.revision) return;
-        // A result for a revision the state has moved on from would mark the newer one applied.
         const desired = await securityPolicyService.desiredStateFor(server.id);
-        if (desired?.revision !== item.revision) return;
+        if (desired?.revision !== item.revision) {
+            // The state moved on: the Server holds this revision, not the current one, so the current one goes out
+            // again, even when the state went back to a revision the Server had before.
+            if (outcome.state === "SUCCEEDED")
+                await securityPolicyService.recordAppliedFor(server.id, { revision: item.revision });
+            return;
+        }
         const data = outcome.data as { sshPasswordKept?: boolean } | null;
         await securityPolicyService.recordAppliedFor(server.id, {
             revision: item.revision,

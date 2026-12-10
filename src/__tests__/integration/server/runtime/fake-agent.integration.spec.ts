@@ -2,6 +2,8 @@ import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
 import { startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
+import ipCountryService from "@/server/compute/ip-country.service";
+import trafficBlockingService from "@/server/compute/traffic-blocking.service";
 import runtimeClient from "@/server/runtime/runtime-client";
 import type { AgentContainerStatus, AgentRuntimeReport } from "@/shared/agent-protocol/v1/runtime";
 
@@ -53,6 +55,36 @@ describe("FakeAgent", () => {
         await agentWorkService.deliver(pulled.id);
         expect(await db().agentWork.findUniqueOrThrow({ where: { id: item?.id } })).toMatchObject({
             state: "SUCCEEDED",
+        });
+    });
+
+    it("never sends a Server a document after the newer one that retired it", async () => {
+        vi.spyOn(ipCountryService, "currentSha256").mockResolvedValue("dataset-1");
+        fake = await startFakeAgent({ servers: 1 });
+        const [server] = fake.servers as [(typeof fake.servers)[0]];
+        await agentWorkService.deliver(server.id);
+        const computeId = fake.computeId;
+
+        // A block is added, and removed while its document is on its way: the delivery that the removal asks for
+        // retires the document with the block and makes one without it.
+        await trafficBlockingService.addAddress(computeId, { address: "192.0.2.7", expiry: "HOUR" });
+        let removed = false;
+        server.beforeTake = async (item) => {
+            if (removed || item.kind !== "security.desired") return;
+            removed = true;
+            const block = await db().computeBlockedAddress.findFirstOrThrow({ where: { computeId } });
+            await trafficBlockingService.removeAddress(computeId, block.id);
+            await agentWorkService.deliver(server.id);
+        };
+        await agentWorkService.deliver(server.id);
+
+        const documents = server.documents("security.desired");
+        const latest = documents.at(-1);
+        expect(removed).toBe(true);
+        expect(documents.some((document) => JSON.stringify(document.payload).includes("192.0.2.7"))).toBe(true);
+        expect(JSON.stringify(latest?.payload)).not.toContain("192.0.2.7");
+        expect(await db().computeNode.findUniqueOrThrow({ where: { id: server.id } })).toMatchObject({
+            securityAppliedRevision: latest?.revision,
         });
     });
 
