@@ -16,6 +16,7 @@ import (
 
 	"github.com/fastploy/fastploy/backup-runner/internal/blob"
 	"github.com/fastploy/fastploy/backup-runner/internal/cryptostream"
+	"github.com/fastploy/fastploy/backup-runner/internal/diskfull"
 )
 
 const maxCapturedStderr = 64 * 1024
@@ -167,7 +168,8 @@ func Backup(ctx context.Context, input BackupInput) (BackupResult, error) {
 		if message == "" {
 			operationErr = errors.Join(operationErr, fmt.Errorf("%w: %v", commandFailure, waitErr))
 		} else {
-			operationErr = errors.Join(operationErr, fmt.Errorf("%w: %v: %s", commandFailure, waitErr, message))
+			failure := fmt.Errorf("%w: %v: %s", commandFailure, waitErr, message)
+			operationErr = errors.Join(operationErr, diskfull.Explain(failure, message))
 		}
 	}
 	if operationErr != nil {

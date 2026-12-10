@@ -17,10 +17,12 @@ const RECOVERY_CONCURRENCY = 4;
 const QUIET_MS = 5 * 60_000;
 const RESTORE_FAILED =
     "The restore failed on your Compute, so the data may be incomplete. Undo the restore to bring back the saved copy.";
-const restoreFailure = (errorCode: string) =>
-    errorCode === "STORAGE_FAILED"
-        ? `${BACKUP_UNREADABLE} Undo the restore to bring back the saved copy.`
-        : RESTORE_FAILED;
+/** A restore that fails with any other code fails with RESTORE_FAILED's words. */
+const FAILURE_MESSAGES: Record<string, string> = {
+    STORAGE_FAILED: `${BACKUP_UNREADABLE} Undo the restore to bring back the saved copy.`,
+    DISK_FULL:
+        "The database ran out of disk space during the restore, so its data may be incomplete. Undo the restore to bring back the saved copy, then make the database's Volume larger before you restore again.",
+};
 const RESTORE_INCOMPLETE =
     "The restore stopped before it finished, so the data may be incomplete. Undo the restore to bring back the saved copy.";
 
@@ -115,7 +117,9 @@ class RestoreRunReconcilerService {
         await failRestoreRun(
             restore.id,
             outcome.errorCode,
-            unstartable ? `${unstartable} Nothing was changed.` : restoreFailure(outcome.errorCode),
+            unstartable
+                ? `${unstartable} Nothing was changed.`
+                : (FAILURE_MESSAGES[outcome.errorCode] ?? RESTORE_FAILED),
         );
     }
 

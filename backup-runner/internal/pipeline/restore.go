@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 
 	"github.com/google/uuid"
 
 	"github.com/fastploy/fastploy/backup-runner/internal/blob"
 	"github.com/fastploy/fastploy/backup-runner/internal/cryptostream"
+	"github.com/fastploy/fastploy/backup-runner/internal/diskfull"
 )
 
 type RestoreInput struct {
@@ -77,21 +79,27 @@ func Restore(ctx context.Context, input RestoreInput) error {
 	_, copyErr := io.Copy(stdin, decoded)
 	closeErr := stdin.Close()
 	waitErr := command.Wait()
-	if copyErr != nil {
+	// A command that gives up closes its input, so the write that fails then only follows its failure.
+	if copyErr != nil && (waitErr == nil || !errors.Is(copyErr, syscall.EPIPE)) {
 		return fmt.Errorf("stream backup into restore command: %w", copyErr)
+	}
+	if waitErr != nil {
+		return commandError(waitErr, stderr.String())
 	}
 	if closeErr != nil {
 		return fmt.Errorf("close restore command stdin: %w", closeErr)
-	}
-	if waitErr != nil {
-		message := strings.TrimSpace(stderr.String())
-		if message == "" {
-			return fmt.Errorf("%w: %v", ErrCommandFailed, waitErr)
-		}
-		return fmt.Errorf("%w: %v: %s", ErrCommandFailed, waitErr, message)
 	}
 	if _, err := io.Copy(io.Discard, decrypted); err != nil {
 		return fmt.Errorf("authenticate backup completion: %w", err)
 	}
 	return nil
+}
+
+// commandError is a database tool's failure with what it wrote to stderr, which tells when its database's disk was full.
+func commandError(err error, stderr string) error {
+	message := strings.TrimSpace(stderr)
+	if message == "" {
+		return fmt.Errorf("%w: %v", ErrCommandFailed, err)
+	}
+	return diskfull.Explain(fmt.Errorf("%w: %v: %s", ErrCommandFailed, err, message), message)
 }

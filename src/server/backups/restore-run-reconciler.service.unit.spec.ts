@@ -172,6 +172,23 @@ describe("RestoreRunReconcilerService", () => {
             );
         });
 
+        it("says the database ran out of disk space, not that the Backup is damaged", async () => {
+            running();
+            mocks.findTask.mockResolvedValue(
+                ended({
+                    state: "FAILED",
+                    output: JSON.stringify({ version: 1, status: "FAILED", errorCode: "DISK_FULL" }),
+                }),
+            );
+
+            await restoreRunReconcilerService.reconcile("restore-1");
+
+            failedWith(
+                "DISK_FULL",
+                "The database ran out of disk space during the restore, so its data may be incomplete. Undo the restore to bring back the saved copy, then make the database's Volume larger before you restore again.",
+            );
+        });
+
         it("says nothing changed when the runner image could not be pulled", async () => {
             running();
             mocks.findTask.mockResolvedValue(

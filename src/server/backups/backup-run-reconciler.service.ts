@@ -35,6 +35,7 @@ const FINAL_FAILURES = new Set([
     "CANCELLED_BY_USER",
     "RUNNER_DEADLINE_EXCEEDED",
     "VOLUME_FILE_UNSUPPORTED",
+    "DISK_FULL",
 ]);
 const UNCONFIRMED = "Fastploy couldn't confirm the Backup finished. Run it again.";
 const CLOSE_MESSAGES: Record<string, string> = {
@@ -42,6 +43,8 @@ const CLOSE_MESSAGES: Record<string, string> = {
     RUNNER_DEADLINE_EXCEEDED: "The Backup ran past its 24-hour limit and was stopped. Run it again.",
     RUNNER_RESULT_UNREADABLE: UNCONFIRMED,
     RUNNER_RESULT_MISMATCH: UNCONFIRMED,
+    DISK_FULL:
+        "The disk filled up during the Backup, so nothing was kept. Make the database's Volume larger or free up disk space on its Server, then back it up again.",
 };
 
 export function failureMessage(errorCode: string, log: string) {

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fastploy/fastploy/backup-runner/internal/diskfull"
 	"github.com/fastploy/fastploy/backup-runner/internal/pipeline"
 )
 
@@ -29,7 +30,8 @@ func EmptyDatabase(ctx context.Context, command pipeline.Command) error {
 	process.Env = append(os.Environ(), command.Env...)
 	process.Dir = command.Dir
 	if output, err := process.CombinedOutput(); err != nil {
-		return fmt.Errorf("emptying the database before the restore failed: %w: %s", err, strings.TrimSpace(string(output)))
+		failure := fmt.Errorf("emptying the database before the restore failed: %w: %s", err, strings.TrimSpace(string(output)))
+		return diskfull.Explain(failure, string(output))
 	}
 	return nil
 }

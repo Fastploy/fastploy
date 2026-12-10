@@ -384,18 +384,21 @@ describe("A Volume restore", () => {
         expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeRestore", expect.any(Date));
     });
 
-    it("changes nothing and starts the database again when its last WAL never reached the archive", async () => {
+    it.each([
+        ["its last WAL never reached the archive", "WAL_NOT_ARCHIVED", "didn't reach its Backups"],
+        ["the restored data doesn't fit in its Volume", "DISK_FULL", "didn't fit in its Volume. Nothing was changed."],
+    ])("changes nothing and starts the database again when %s", async (_, errorCode, message) => {
         const restored = await restoringToLatest();
         const { app, volume, restore } = restored;
         const { task } = await savedAndRestoring(restored);
 
-        await runnerEnded(task.id, "FAILED", { status: "FAILED", errorCode: "WAL_NOT_ARCHIVED" });
+        await runnerEnded(task.id, "FAILED", { status: "FAILED", errorCode });
         await volumeRestoreService.reconcile(restore.id);
 
         expect(await restoreRun(restore.id)).toMatchObject({
             status: "FAILED",
-            errorCode: "WAL_NOT_ARCHIVED",
-            errorMessage: expect.stringContaining("didn't reach its Backups"),
+            errorCode,
+            errorMessage: expect.stringContaining(message),
             appsStartedAt: expect.any(Date),
         });
         expect((await volumeOf(volume.id)).handle).toBe(volume.handle);

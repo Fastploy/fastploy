@@ -307,6 +307,23 @@ describe("BackupVerificationReconcilerService", () => {
         );
     });
 
+    it("says the Server ran out of disk space, not that the Backup is damaged", async () => {
+        mocks.findVerificationUnique.mockResolvedValue(verification());
+        mocks.findTask.mockResolvedValue(
+            ended({
+                state: "FAILED",
+                output: JSON.stringify({ version: 1, status: "FAILED", errorCode: "DISK_FULL" }),
+            }),
+        );
+
+        await backupVerificationReconcilerService.reconcile("verification-1");
+
+        failedWith(
+            "DISK_FULL",
+            "The Server ran out of disk space during the test restore, so this Backup wasn't tested. Fastploy found nothing wrong with the Backup. Free up disk space on the Server, then test it again.",
+        );
+    });
+
     it("leaves a cancelled Test restore as its cancellation recorded it", async () => {
         mocks.findVerificationUnique.mockResolvedValue(verification());
         mocks.findTask.mockResolvedValue(ended({ state: "FAILED", cancelled: true, output: "" }));

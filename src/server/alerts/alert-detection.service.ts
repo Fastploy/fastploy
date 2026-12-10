@@ -325,7 +325,7 @@ class AlertDetectionService {
                                 where: finished,
                                 orderBy: { createdAt: "desc" },
                                 take: 1,
-                                select: { status: true, errorMessage: true },
+                                select: { status: true, errorCode: true, errorMessage: true },
                             },
                         },
                     },
@@ -350,9 +350,7 @@ class AlertDetectionService {
         ]);
         const untested = tested.flatMap(({ policy, artifact }) => {
             const verification = artifact?.verifications[0];
-            return verification?.status === "FAILED"
-                ? [{ schedule: policy, errorMessage: verification.errorMessage }]
-                : [];
+            return verification?.status === "FAILED" ? [{ schedule: policy, ...verification }] : [];
         });
         await alertService.reconcile("BACKUP_FAILED", [
             ...failed.map(({ errorMessage, policy }) =>
@@ -360,13 +358,13 @@ class AlertDetectionService {
             ),
             ...untested
                 .filter(({ schedule }) => !failed.some(({ policy }) => policy.id === schedule.id))
-                .map(({ schedule, errorMessage }) =>
-                    backupAlert(
-                        schedule,
-                        "BACKUP_FAILED",
-                        `The latest Backup failed its Test restore. ${errorMessage ?? ""}`,
-                    ),
-                ),
+                .map(({ schedule, errorCode, errorMessage }) => {
+                    const ended =
+                        errorCode === "DISK_FULL"
+                            ? "The latest Backup could not be tested."
+                            : "The latest Backup failed its Test restore.";
+                    return backupAlert(schedule, "BACKUP_FAILED", `${ended} ${errorMessage ?? ""}`);
+                }),
         ]);
         // A failing schedule's Backup failed Alert says why; one still running is judged by the stuck check.
         const failing = new Set(failed.map(({ policy }) => policy.id));

@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/fastploy/fastploy/backup-runner/internal/blob"
+	"github.com/fastploy/fastploy/backup-runner/internal/diskfull"
 	"github.com/fastploy/fastploy/backup-runner/internal/pipeline"
 	"github.com/fastploy/fastploy/backup-runner/internal/run"
 	"github.com/fastploy/fastploy/backup-runner/internal/volumearchive"
@@ -53,9 +54,11 @@ func (e Executor) volume(ctx context.Context, spec run.Spec, store *blob.Store, 
 	return result, nil
 }
 
-// volumeError names what failed: the storage, the Volume's files, or an archive not as its manifest lists.
+// volumeError names what failed: a disk without room, the storage, the Volume's files, or an archive not as its manifest lists.
 func volumeError(err error) error {
 	switch {
+	case diskfull.Is(err):
+		return &ExecutionError{Code: ErrorDiskFull, cause: err}
 	case errors.Is(err, volumearchive.ErrUnsupported):
 		return &ExecutionError{Code: ErrorVolumeUnsupported, cause: err}
 	case errors.Is(err, volumearchive.ErrMismatch):
