@@ -53,7 +53,8 @@ class PostgresPhysicalRestoreService {
         };
     }
 
-    async taskSpec(restore: RestoreRun, volumePath: string, appId: string) {
+    /** With `savedVolumePath`, the runner replays the WAL to where the database stopped, read from the copy there. */
+    async taskSpec(restore: RestoreRun, volumePath: string, appId: string, savedVolumePath?: string) {
         const chain = await postgresPhysicalChainService.resolve(restore.organizationId, restore.artifactId ?? "");
         const tip = chain.at(-1);
         const policy = await dataAccess.client.backupPolicy.findFirst({
@@ -89,6 +90,7 @@ class PostgresPhysicalRestoreService {
                         : undefined,
                 recoveryTargetTime:
                     restore.recoveryMode === "POINT_IN_TIME" ? restore.recoveryTargetTime?.toISOString() : undefined,
+                savedVolumePath,
                 ownerUid: POSTGRES_USER.uid,
                 ownerGid: POSTGRES_USER.gid,
             },

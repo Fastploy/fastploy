@@ -227,6 +227,43 @@ func TestPhysicalRestoreRequiresAuthenticatedWALSettings(t *testing.T) {
 	}
 }
 
+func TestOnlyARestoreToTheLatestDataReadsTheSavedVolume(t *testing.T) {
+	t.Parallel()
+	spec := validSpec()
+	spec.Action = run.ActionPhysicalRestore
+	spec.RunID = "restore-a"
+	spec.PhysicalRestore = &run.PhysicalRestore{Artifacts: []run.PhysicalRestoreArtifact{{
+		Type: "FULL", ArtifactID: spec.ArtifactID, ObjectKey: spec.ObjectKey,
+		ManifestObjectKey: spec.ObjectKey + ".pg-manifest", Codec: "ZSTD",
+		TimelineID: "1", WALEnd: "0/3000020", CompletedAt: time.Now().UTC().Format(time.RFC3339),
+	}}, IncludeWAL: true, WALObjectPrefix: "organizations/org-a/backup-policies/policy-a/runs/wal/2",
+		SavedVolumePath: "/saved", OwnerUID: 70, OwnerGID: 70}
+	spec.Volume = &run.Volume{Path: "/restore"}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("a restore to the latest data was refused: %v", err)
+	}
+	for name, change := range map[string]func(*run.Spec){
+		"a recovery target": func(spec *run.Spec) {
+			spec.PhysicalRestore.RecoveryTargetTime = time.Now().UTC().Format(time.RFC3339)
+		},
+		"no WAL": func(spec *run.Spec) {
+			spec.PhysicalRestore.IncludeWAL, spec.PhysicalRestore.WALObjectPrefix = false, ""
+		},
+		"a Test restore":      func(spec *run.Spec) { spec.Volume, spec.PhysicalRestore.Verify = nil, true },
+		"the restored Volume": func(spec *run.Spec) { spec.PhysicalRestore.SavedVolumePath = "/restore" },
+		"a relative path":     func(spec *run.Spec) { spec.PhysicalRestore.SavedVolumePath = "saved" },
+		"an unclean path":     func(spec *run.Spec) { spec.PhysicalRestore.SavedVolumePath = "/saved/../etc" },
+	} {
+		changed := spec
+		restore := *spec.PhysicalRestore
+		changed.PhysicalRestore = &restore
+		change(&changed)
+		if err := changed.Validate(); err == nil {
+			t.Fatalf("a saved Volume with %s was accepted", name)
+		}
+	}
+}
+
 func TestAWALStreamReadsItsCredentialFromAFile(t *testing.T) {
 	t.Parallel()
 	stream := validSpec()
