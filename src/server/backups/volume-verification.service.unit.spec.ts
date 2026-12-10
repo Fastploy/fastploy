@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
     cancelTask: vi.fn(),
     runCredentials: vi.fn(),
     decrypt: vi.fn(),
-    deletionsDue: vi.fn(),
+    holdsBack: vi.fn(),
     waitForDeletions: vi.fn(),
 }));
 
@@ -31,7 +31,7 @@ vi.mock("../adapters/db.client", () => ({
 }));
 vi.mock("../runtime/task.service", () => ({ default: { startOwn: mocks.startOwn, cancel: mocks.cancelTask } }));
 vi.mock("../runtime/volume.service", () => ({
-    default: { deletionsDue: mocks.deletionsDue, waitForDeletions: mocks.waitForDeletions },
+    default: { holdsBack: mocks.holdsBack, waitForDeletions: mocks.waitForDeletions },
 }));
 vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
 vi.mock("./backup-verification-lifecycle.service", async (importOriginal) => ({
@@ -99,7 +99,7 @@ describe("Test restores of Volume Backups", () => {
         mocks.startOwn.mockResolvedValue({ id: "task-1" });
         mocks.startVerification.mockResolvedValue({ count: 1 });
         mocks.findVerificationOrThrow.mockResolvedValue(madeVerification());
-        mocks.deletionsDue.mockResolvedValue({ deletions: [], short: false, report: null });
+        mocks.holdsBack.mockResolvedValue(false);
         mocks.waitForDeletions.mockResolvedValue(false);
     });
     afterEach(() => vi.unstubAllEnvs());
@@ -181,12 +181,19 @@ describe("Test restores of Volume Backups", () => {
 
     it("asks for none while the Server deletes the images whose room they need", async () => {
         mocks.findVerifications.mockResolvedValue([
-            { volumeHandle: "throwaway-1", artifact: { run: { policy: { volume: { size: 2048, imageSize: 4096 } } } } },
+            {
+                id: "verification-1",
+                errorMessage: null,
+                volumeHandle: "throwaway-1",
+                artifact: { run: { policy: { volume: { size: 2048, imageSize: 4096 } } } },
+            },
         ]);
-        mocks.deletionsDue.mockResolvedValue({ deletions: [], short: true, report: null });
+        mocks.holdsBack.mockResolvedValue(true);
 
         expect(await volumeVerificationService.workFor("server-1")).toEqual([]);
-        expect(mocks.deletionsDue).toHaveBeenCalledWith("server-1");
+        expect(mocks.holdsBack).toHaveBeenCalledExactlyOnceWith("server-1", "the Volume its Test restore writes", [
+            { wait: null, keep: expect.any(Function) },
+        ]);
     });
 
     it("knows its throwaway Volumes from every other image", async () => {

@@ -5,6 +5,7 @@ import { type AgentNetConfig, netConfigZodModel } from "@/shared/agent-protocol/
 import { storageCredentialsZodModel } from "@/shared/agent-protocol/v1/storage";
 import type { cleanupZodModel, securityDesiredZodModel, updateZodModel } from "@/shared/agent-protocol/v1/work";
 import dataAccess from "../adapters/db.client";
+import { isUpgradeTask } from "../apps/postgres-upgrade.utils";
 import { isBackupTask } from "../backups/backup-task.utils";
 import volumeWorkService from "../backups/volume-work.service";
 import buildQueueService from "../builds/build-queue.service";
@@ -629,7 +630,8 @@ const taskRun: WorkSource = {
         const task = await taskService.recordEnd(baseOf(item.source), outcome);
         if (!task) return;
         await appJobRunService.recordEnd(task, outcome.output);
-        if (isBackupTask(task.source)) await backupTaskSignal.publish({ taskId: task.id });
+        if (isBackupTask(task.source) || isUpgradeTask(task.source))
+            await backupTaskSignal.publish({ taskId: task.id });
     },
 };
 

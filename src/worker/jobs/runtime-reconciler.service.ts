@@ -4,6 +4,7 @@ import appEventService from "@/server/apps/app-event.service";
 import connectionPoolerService from "@/server/apps/connection-pooler.service";
 import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
 import postgresWalStreamService from "@/server/backups/postgres-wal-stream.service";
+import volumeRestoreService from "@/server/backups/volume-restore.service";
 import computeStatusService from "@/server/compute/compute-status.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
@@ -64,8 +65,29 @@ class RuntimeReconcilerService {
 
     /** Undefined `replicaIds` means any of its Replicas. */
     async replicasChanged(serverId: string, replicaIds?: string[]) {
-        const apps = await rolloutService.openAppsOf(serverId, replicaIds);
-        await Promise.all(apps.map((appId) => this.follow(appId)));
+        const [apps, stopped] = await Promise.all([
+            rolloutService.openAppsOf(serverId, replicaIds),
+            rolloutService.stoppedAppsOf(serverId, replicaIds),
+        ]);
+        await Promise.all([...apps.map((appId) => this.follow(appId)), this.appsStopped(stopped)]);
+    }
+
+    /** What changes a Volume waits for its Apps' containers to stop, while they are down. */
+    private async appsStopped(appIds: string[]) {
+        if (appIds.length === 0) return;
+        await Promise.all([
+            volumeRestoreService.appsStopped(appIds),
+            volumeMoveService.appsStopped(appIds),
+            postgresUpgradeService.appsStopped(appIds),
+        ]);
+    }
+
+    /** The Apps a restore or a move stopped wait for their Server's Agent; undefined `serverId` means any Server. */
+    async serverConnected(serverId?: string) {
+        await Promise.all([
+            volumeRestoreService.serverConnected(serverId),
+            volumeMoveService.serverConnected(serverId),
+        ]);
     }
 
     async tick() {

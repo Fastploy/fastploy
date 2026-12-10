@@ -59,6 +59,7 @@ vi.mock("../apps/postgres-upgrade.service", () => ({
     },
 }));
 
+import { nodeWorkSignal } from "../signals/node-work.signal";
 import volumeWorkService from "./volume-work.service";
 
 const succeeded = { state: "SUCCEEDED", error: null };
@@ -118,6 +119,21 @@ describe("a Server's volume work", () => {
             "delete:h0",
             "quarantine:h9",
         ]);
+    });
+
+    it("sends a Server what its storage report lets go, whichever flow waited for it", async () => {
+        mocks.volumeWorkFor.mockResolvedValue([]);
+        mocks.restoreWorkFor.mockResolvedValue([]);
+        mocks.snapshotWorkFor.mockResolvedValue([]);
+
+        await volumeWorkService.reconcile("server-1");
+        expect(nodeWorkSignal.publish).not.toHaveBeenCalled();
+
+        mocks.testRestoreWorkFor.mockResolvedValue([
+            { kind: "volume.create", source: "create:h5", payload: { volume: "h5", sizeBytes: 1 } },
+        ]);
+        await volumeWorkService.reconcile("server-1");
+        expect(nodeWorkSignal.publish).toHaveBeenCalledExactlyOnceWith({ nodeId: "server-1" });
     });
 
     it("tells the move a copy's end", async () => {
