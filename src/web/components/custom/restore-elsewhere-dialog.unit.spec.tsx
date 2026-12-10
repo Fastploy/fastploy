@@ -29,6 +29,7 @@ vi.mock("@/web/components/custom/choice-select", () => ({
 
 import { appContracts } from "@/shared/contracts/app";
 import type { ServerLossModel } from "@/shared/model/server-loss.model";
+import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
 import { RestoreElsewhereDialog } from "./restore-elsewhere-dialog";
 
 const GIB = 1024 ** 3;
@@ -58,11 +59,13 @@ const loss = (patch: Partial<ServerLossModel> = {}): ServerLossModel => ({
 
 let api = createTestApi();
 
-function open() {
+function open(timeZone = "UTC") {
     render(
-        <RestoreElsewhereDialog appId="app-1" appName="shop">
-            <button type="button">Restore</button>
-        </RestoreElsewhereDialog>,
+        <TimeZoneContext value={{ choice: "local", localZone: timeZone, timeZone, choose: vi.fn() }}>
+            <RestoreElsewhereDialog appId="app-1" appName="shop">
+                <button type="button">Restore</button>
+            </RestoreElsewhereDialog>
+        </TimeZoneContext>,
         { wrapper: api.wrapper },
     );
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
@@ -96,6 +99,15 @@ it("shows each Backup's time and the writes it cannot bring back, then restores 
         expect.objectContaining({ params: { appId: "app-1" }, body: { serverId: "server-b" } }),
     );
     await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Restoring on another Server", expect.anything()));
+});
+
+it("shows every time in the person's zone", async () => {
+    api.answer(appContracts.getServerLoss, () => loss());
+    open("Asia/Kolkata");
+
+    expect(await screen.findByText(/from its latest Volume Backup \(7 Dec 2026, 09:00:00 GMT\+5:30\)/)).toBeTruthy();
+    expect(screen.getByText(/Writes made after 7 Dec 2026, 09:00:00 GMT\+5:30 are not in them/)).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).not.toContain("UTC");
 });
 
 it("names the Apps restored together and a Volume that starts empty", async () => {

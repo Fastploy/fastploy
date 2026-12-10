@@ -4,6 +4,7 @@ import runtimeClient, { formatLogEntry, type ReplicaTarget } from "@/server/runt
 import { ensureReadApp } from "@/server/utils/shared-authorization.utils";
 import { recheckStreamAccess } from "@/server/utils/stream-access.utils";
 import { streamContracts } from "@/shared/contracts/raw/streams";
+import { LOGS_STOPPED } from "@/shared/utils/app-log.utils";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import { SSE_HEADERS } from "./sse";
 
@@ -44,9 +45,7 @@ export const replicaLogsRoute = bind(streamContracts.streamReplicaLogs, async ({
                 if (closed) return;
                 if (error && !lifecycle.signal.aborted) {
                     console.error(`Unable to stream the logs of Replica ${replicaId}:`, error);
-                    send(
-                        `[Fastploy] The logs stopped: ${error instanceof Error ? error.message : "the Server went away"}\n`,
-                    );
+                    send(`${LOGS_STOPPED}${error instanceof Error ? error.message : "the Server went away"}\n`);
                 }
                 controller.close();
                 stop();

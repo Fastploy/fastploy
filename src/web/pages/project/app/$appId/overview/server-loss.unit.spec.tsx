@@ -51,6 +51,36 @@ it("offers Restore on another Server once the loss is confirmed", async () => {
     expect(screen.getByRole("button", { name: "Restore on another Server" })).toBeTruthy();
 });
 
+it("says a Continuous PostgreSQL database may be restored elsewhere by itself, above why it was not", async () => {
+    show({
+        ...none,
+        lostServer: { id: "server-a", name: "server-a", lostAt },
+        refusal: null,
+        volumes: [
+            {
+                id: "volume-1",
+                appName: "shop",
+                containerMountPath: "/var/lib/postgresql",
+                source: "CONTINUOUS",
+                backupAt: lostAt,
+            },
+        ],
+        recovery: recovery({
+            phase: "FAILED",
+            swapped: false,
+            error: "The copy failed.",
+            lastCommit: null,
+            lastCommitAt: null,
+        }),
+    });
+    expect(
+        await screen.findByText(
+            /Fastploy restores it on another Server by itself only once the other Servers confirm server-a is gone/,
+        ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/never moves/)).toBeNull();
+});
+
 it("says why it cannot be restored yet, and offers nothing to a reader", async () => {
     const lostServer = { id: "server-a", name: "server-a", lostAt };
     show({ ...none, lostServer, refusal: "Fastploy has not confirmed it is gone yet." });

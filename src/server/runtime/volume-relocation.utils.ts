@@ -1,7 +1,9 @@
 import { dateFormat } from "@/shared/format/date";
+import { lossWindowWords } from "@/shared/utils/server-loss.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
-const { formatDateTime } = dateFormat("UTC");
+const utc = dateFormat("UTC");
+const { formatDateTime } = utc;
 
 /** Otherwise the WAL stream had fallen behind, and writes the archive never got would be lost silently. */
 const ARCHIVE_LAG_MS = 5 * 60_000;
@@ -49,10 +51,7 @@ export function lastCommitWords(at: Date | null): string {
 }
 
 export function lostWindowWords(server: string, t0: Date, dataUpTo: Date | null, empty: boolean): string {
-    const from = empty
-        ? "Every write to a Volume without a Backup is lost: it starts empty."
-        : `Writes made after ${dataUpTo ? formatDateTime(dataUpTo, true) : "its Backups"} are not in them.`;
-    return `${from} ${server} was lost at ${formatDateTime(t0, true)}; if it is only unreachable, it may still be taking writes, which are kept apart on it and never merged.`;
+    return lossWindowWords(utc, { server, lostAt: t0, dataUpTo, empty });
 }
 
 export function oldestDataTime(times: (Date | null)[]): Date | null {
