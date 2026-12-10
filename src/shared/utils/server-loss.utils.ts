@@ -1,6 +1,10 @@
+// The dashboard writes these times in the reader's zone; what the server stores or answers is in UTC.
 import type { DateFormat } from "@/shared/format/date";
 
-/** The dashboard writes its times in the reader's zone, the REST API in UTC. */
+export function dataUpToWords({ formatDateTime }: DateFormat, at: Date): string {
+    return `Data up to ${formatDateTime(at, true)}; writes after it never reached the archive.`;
+}
+
 export function lossWindowWords(
     { formatDateTime }: DateFormat,
     loss: { server: string; lostAt: Date; dataUpTo: Date | null; empty: boolean },

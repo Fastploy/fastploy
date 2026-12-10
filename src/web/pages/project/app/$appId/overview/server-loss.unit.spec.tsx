@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { appContracts } from "@/shared/contracts/app";
 import type { ServerLossModel } from "@/shared/model/server-loss.model";
+import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
 import { ServerLoss } from "./server-loss";
 
 const lostAt = new Date("2026-12-07T14:05:00Z");
@@ -33,9 +34,14 @@ const recovery = (patch: Partial<NonNullable<ServerLossModel["recovery"]>> = {})
 
 let api = createTestApi();
 
-function show(loss: ServerLossModel, readonly = false) {
+function show(loss: ServerLossModel, readonly = false, timeZone = "UTC") {
     api.answer(appContracts.getServerLoss, () => loss);
-    return render(<ServerLoss appId="app-1" appName="shop" readonly={readonly} />, { wrapper: api.wrapper });
+    return render(
+        <TimeZoneContext value={{ choice: "local", localZone: timeZone, timeZone, choose: vi.fn() }}>
+            <ServerLoss appId="app-1" appName="shop" readonly={readonly} />
+        </TimeZoneContext>,
+        { wrapper: api.wrapper },
+    );
 }
 
 beforeEach(() => {
@@ -91,6 +97,14 @@ it("states a relocated database's last replayed commit", async () => {
     expect(
         screen.getByText(/Data up to 7 Dec 2026, 14:02:11 UTC; writes after it never reached the archive/),
     ).toBeTruthy();
+});
+
+it("shows every time of a restore in the person's zone", async () => {
+    const { container } = show({ ...none, recovery: recovery() }, false, "Asia/Kolkata");
+    expect(
+        await screen.findByText("Data up to 7 Dec 2026, 19:32:11 GMT+5:30; writes after it never reached the archive."),
+    ).toBeTruthy();
+    expect(container.textContent).not.toContain("UTC");
 });
 
 it("says why a database was not relocated, and offers the restore", async () => {

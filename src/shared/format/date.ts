@@ -70,8 +70,25 @@ export function isTimeZone(value: string) {
 
 export function zoneOffsetMs(at: number, timeZone: string) {
     const clock = wallClock(at, timeZone);
-    const wall = Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute, clock.second);
-    return wall - Math.floor(at / 1000) * 1000;
+    const wall = new Date(Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute, clock.second));
+    // Date.UTC reads the years 0 to 99, which a date input holds while one is typed, as 1900 to 1999.
+    return wall.setUTCFullYear(clock.year) - Math.floor(at / 1000) * 1000;
+}
+
+/**
+ * The moments a zone's clock reads `wall`, a date input's "2026-10-25T02:30": usually one, none in the hour the clocks
+ * skip, and two, the earlier first, in the hour they repeat.
+ */
+export function wallClockInstants(wall: string, timeZone: string): Date[] {
+    const clock = Date.parse(`${wall}Z`);
+    if (Number.isNaN(clock)) return [];
+    // A day either side lies beyond any offset, so these are the offsets before and after a change near it.
+    const offsets = new Set([zoneOffsetMs(clock - DAY, timeZone), zoneOffsetMs(clock + DAY, timeZone)]);
+    return [...offsets]
+        .map((offset) => clock - offset)
+        .filter((at) => at + zoneOffsetMs(at, timeZone) === clock)
+        .sort((a, b) => a - b)
+        .map((at) => new Date(at));
 }
 
 /**
