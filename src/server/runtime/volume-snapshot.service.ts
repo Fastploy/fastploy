@@ -24,6 +24,11 @@ const OPEN_RESTORES = ["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELL
 const RECLAIMABLE: SnapshotKind[] = ["RESTORE_POINT", "PRE_RESTORE"];
 
 const MADE = ["READY", "RESIZING"];
+/**
+ * The snapshots a Server keeps or is taking. Whatever a failed one left is deleted on its Server at once, and a
+ * deletion is asked for before any snapshot taken after it.
+ */
+const KEPT = ["PENDING", "READY"];
 
 const TOO_MANY = "This Volume already keeps 10 snapshots, the most it can. Delete a restore point, then try again.";
 
@@ -50,7 +55,7 @@ class VolumeSnapshotService {
         if (!volume.serverId || !MADE.includes(volume.state))
             throw new ServiceException("This Volume has not been made on a Server yet, so there is nothing to save.");
         const kept = await client.volumeSnapshot.findMany({
-            where: { volumeId, state: { not: "DELETING" } },
+            where: { volumeId, state: { in: KEPT } },
             orderBy: { createdAt: "asc" },
             select: { id: true, kind: true, state: true },
         });
@@ -90,11 +95,20 @@ class VolumeSnapshotService {
     async remove(organizationId: string, snapshotId: string) {
         const snapshot = await dataAccess.client.volumeSnapshot.findFirst({
             where: { id: snapshotId, kind: { in: RECLAIMABLE }, volume: { app: { project: { organizationId } } } },
-            select: { id: true, serverId: true, restoresFrom: { where: { status: { in: OPEN_RESTORES } } } },
+            select: {
+                id: true,
+                serverId: true,
+                clearedAt: true,
+                restoresFrom: { where: { status: { in: OPEN_RESTORES } } },
+            },
         });
         if (!snapshot) throw new ServiceException("Restore point not found.");
         if (snapshot.restoresFrom.length > 0)
             throw new ServiceException("A restore is reading this restore point. Try again once it ended.");
+        if (snapshot.clearedAt) {
+            await dataAccess.client.volumeSnapshot.delete({ where: { id: snapshot.id } });
+            return;
+        }
         await dataAccess.client.volumeSnapshot.update({ where: { id: snapshot.id }, data: { state: "DELETING" } });
         signalNodeWork(snapshot.serverId);
     }
@@ -109,6 +123,7 @@ class VolumeSnapshotService {
                 kind: true,
                 state: true,
                 volumeId: true,
+                clearedAt: true,
                 createdAt: true,
                 backupRun: { select: { status: true } },
                 restoresFrom: { where: { status: { in: OPEN_RESTORES } }, select: { id: true } },
@@ -140,6 +155,7 @@ class VolumeSnapshotService {
             kind: string;
             state: string;
             volumeId: string | null;
+            clearedAt: Date | null;
             createdAt: Date;
             backupRun: { status: string } | null;
             restoresFrom: { id: string }[];
@@ -149,9 +165,10 @@ class VolumeSnapshotService {
     ) {
         if (snapshot.restoresFrom.length > 0 || snapshot.postgresUpgrades.length > 0) return false;
         if (snapshot.state === "DELETING" || snapshot.volumeId === null) return true;
+        // An Agent that stopped while it took one may have made it all the same.
+        if (snapshot.state === "FAILED") return snapshot.clearedAt === null;
         if (snapshot.kind === "BACKUP_SOURCE") return !snapshot.backupRun || FINAL_RUNS.has(snapshot.backupRun.status);
-        if (SAVED_BEFORE.has(snapshot.kind)) return snapshot.createdAt.getTime() < now.getTime() - SAVED_BEFORE_KEPT_MS;
-        return snapshot.state === "FAILED" && snapshot.kind !== "RESTORE_POINT";
+        return SAVED_BEFORE.has(snapshot.kind) && snapshot.createdAt.getTime() < now.getTime() - SAVED_BEFORE_KEPT_MS;
     }
 
     async recordResult(
@@ -162,7 +179,7 @@ class VolumeSnapshotService {
         const { snapshot: name } = work.payload as { snapshot: string };
         const succeeded = outcome.state === "SUCCEEDED";
         if (work.kind === "volume.snapshotDelete") {
-            if (succeeded) await dataAccess.client.volumeSnapshot.deleteMany({ where: { name, serverId } });
+            if (succeeded) await this.deleted(serverId, name);
             else console.warn(`[Volumes] Deleting snapshot ${name} on Server ${serverId} failed: ${outcome.error}`);
             return null;
         }
@@ -183,6 +200,7 @@ class VolumeSnapshotService {
         });
         if (count === 0) return null;
         if (!succeeded) console.warn(`[Volumes] Snapshot ${name} on Server ${serverId} failed: ${outcome.error}`);
+        await this.forgetEarlierFailures(name);
         const snapshot = await dataAccess.client.volumeSnapshot.findUnique({
             where: { name },
             select: {
@@ -196,6 +214,35 @@ class VolumeSnapshotService {
             restoreIds: snapshot?.savedBefore.map(({ id }) => id) ?? [],
             upgradeIds: snapshot?.postgresUpgrades.map(({ id }) => id) ?? [],
         };
+    }
+
+    /** A failed restore point stays to show why it failed; every other snapshot's row goes with its image. */
+    private async deleted(serverId: string, name: string) {
+        const { count } = await dataAccess.client.volumeSnapshot.updateMany({
+            where: { name, serverId, kind: "RESTORE_POINT", state: "FAILED", volumeId: { not: null } },
+            data: { clearedAt: new Date() },
+        });
+        if (count === 0) await dataAccess.client.volumeSnapshot.deleteMany({ where: { name, serverId } });
+        else await this.forgetEarlierFailures(name);
+    }
+
+    /** A Volume lists only its latest failed restore point, until a later one is saved. */
+    private async forgetEarlierFailures(name: string) {
+        const snapshot = await dataAccess.client.volumeSnapshot.findUnique({
+            where: { name },
+            select: { volumeId: true, kind: true },
+        });
+        if (!snapshot?.volumeId || snapshot.kind !== "RESTORE_POINT") return;
+        const where = { volumeId: snapshot.volumeId, kind: "RESTORE_POINT" };
+        const latest = await dataAccess.client.volumeSnapshot.findFirst({
+            where: { ...where, state: { in: ["READY", "FAILED"] } },
+            orderBy: { createdAt: "desc" },
+            select: { createdAt: true },
+        });
+        if (!latest) return;
+        await dataAccess.client.volumeSnapshot.deleteMany({
+            where: { ...where, state: "FAILED", clearedAt: { not: null }, createdAt: { lt: latest.createdAt } },
+        });
     }
 
     /** One per report. */
