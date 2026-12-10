@@ -136,6 +136,87 @@ describe("Volume snapshots", () => {
         expect(work.some(({ payload }) => "volume" in payload && payload.snapshot === backup.name)).toBe(true);
     });
 
+    /** The Agent stopped while it took the snapshot, so whether its image exists on the Server is not known. */
+    async function interrupted(serverId: string, snapshot: string, volume: string) {
+        await volumeWorkService.recordResult(
+            serverId,
+            { kind: "volume.snapshot", payload: { volume, snapshot } },
+            { state: "FAILED", error: "The Agent stopped while it ran this item, so it did not run it again." },
+        );
+    }
+
+    /** The Agent answers each deletion of a snapshot it was asked for. */
+    async function deletedOnServer(serverId: string) {
+        const deletions = (await volumeSnapshotService.workFor(serverId)).filter(
+            ({ kind }) => kind === "volume.snapshotDelete",
+        );
+        for (const deletion of deletions)
+            await volumeWorkService.recordResult(serverId, deletion, { state: "SUCCEEDED", error: null });
+        return deletions.map(({ payload }) => payload.snapshot);
+    }
+
+    it("never counts a failed restore point against the 10, and deletes whatever it left on the Server", async () => {
+        const { organizationId, serverId, volume: made } = await volume();
+        const kept = await volumeSnapshotService.take(db(), made.id, "RESTORE_POINT");
+        await taken(serverId, kept.name, made.handle);
+        const failures = [];
+        for (let index = 0; index < 9; index++) {
+            const point = await volumeSnapshotService.take(db(), made.id, "RESTORE_POINT");
+            await interrupted(serverId, point.name, made.handle);
+            failures.push(point);
+        }
+
+        const next = await volumeSnapshotService.take(db(), made.id, "RESTORE_POINT");
+
+        expect((await deletedOnServer(serverId)).sort()).toEqual(failures.map(({ name }) => name).sort());
+        expect(await deletedOnServer(serverId)).toEqual([]);
+        // The latest failure stays listed with its reason; the Server holds nothing of it.
+        expect(
+            (await volumeSnapshotService.listForVolume(organizationId, made.id)).map(({ id, state }) => ({
+                id,
+                state,
+            })),
+        ).toEqual([
+            { id: next.id, state: "PENDING" },
+            { id: failures[8]?.id, state: "FAILED" },
+            { id: kept.id, state: "READY" },
+        ]);
+    });
+
+    it("lists a failed restore point until a later one is saved or someone deletes it", async () => {
+        const { organizationId, serverId, volume: made } = await volume();
+        const failed = await volumeSnapshotService.take(db(), made.id, "RESTORE_POINT");
+        await interrupted(serverId, failed.name, made.handle);
+        await deletedOnServer(serverId);
+        const later = await volumeSnapshotService.take(db(), made.id, "RESTORE_POINT");
+        await taken(serverId, later.name, made.handle);
+
+        expect((await volumeSnapshotService.listForVolume(organizationId, made.id)).map(({ id }) => id)).toEqual([
+            later.id,
+        ]);
+
+        const again = await volumeSnapshotService.take(db(), made.id, "RESTORE_POINT");
+        await interrupted(serverId, again.name, made.handle);
+        await deletedOnServer(serverId);
+        await volumeSnapshotService.remove(organizationId, again.id);
+
+        // The Server already deleted what it left, so it goes without asking the Server again.
+        expect(await volumeSnapshotService.workFor(serverId)).toEqual([]);
+        expect((await volumeSnapshotService.listForVolume(organizationId, made.id)).map(({ id }) => id)).toEqual([
+            later.id,
+        ]);
+    });
+
+    it("deletes a failed snapshot a restore saved first, on the Server and in the list", async () => {
+        const { organizationId, serverId, volume: made } = await volume();
+        const saved = await volumeSnapshotService.take(db(), made.id, "PRE_RESTORE");
+        await interrupted(serverId, saved.name, made.handle);
+
+        expect(await deletedOnServer(serverId)).toEqual([saved.name]);
+        expect(await volumeSnapshotService.listForVolume(organizationId, made.id)).toEqual([]);
+        expect(await db().volumeSnapshot.count()).toBe(0);
+    });
+
     it("refuses a snapshot of a Volume not made on a Server yet", async () => {
         const { volume: made } = await volume();
         await db().appVolume.update({ where: { id: made.id }, data: { state: "CREATING" } });
