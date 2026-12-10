@@ -403,6 +403,7 @@ describe("running the App", () => {
                 phase: "RUNNING",
                 ready: true,
                 restarts: 1,
+                serverReach: "LOST",
             },
         ]);
         mocks.events.mockResolvedValue([
@@ -428,7 +429,7 @@ describe("running the App", () => {
         ]);
         expect(mocks.history).toHaveBeenCalledWith(APP);
         expect((await call("GET", `/apps/${APP}/replicas`)).body).toEqual([
-            { replicaId: "r-web1", phase: "RUNNING", ready: true, restarts: 1 },
+            { replicaId: "r-web1", phase: "RUNNING", ready: true, restarts: 1, serverReach: "LOST" },
         ]);
         expect(mocks.replicas).toHaveBeenCalledWith(APP);
         expect((await call("GET", `/apps/${APP}/events`)).body).toEqual([

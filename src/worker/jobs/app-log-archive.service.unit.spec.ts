@@ -37,6 +37,7 @@ describe("app-log-archive.service", () => {
             phase: "RUNNING",
             ready: true,
             restarts: 0,
+            serverReach: "CONNECTED" as const,
         });
         const day = () => new Date("2026-09-15T15:30:00");
 

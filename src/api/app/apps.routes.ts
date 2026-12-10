@@ -154,11 +154,12 @@ export const appsRoutes = [
         return { changes, runningCommit: running?.gitCommitHash ?? undefined, branchHead };
     }),
     bind(appsContracts.listAppReplicas, async ({ resolved: { app } }) =>
-        (await runtimeClient.liveReplicas(app.id)).map(({ id, phase, ready, restarts }) => ({
+        (await runtimeClient.liveReplicas(app.id)).map(({ id, phase, ready, restarts, serverReach }) => ({
             replicaId: id,
             phase,
             ready,
             restarts,
+            serverReach,
         })),
     ),
     bind(appsContracts.listAppEvents, ({ resolved: { app } }) => appEventService.listForApp(app.id)),

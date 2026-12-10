@@ -1,4 +1,4 @@
-import { type AppLiveFacts, appLiveStatus, type LiveReplica } from "./app-live-status.utils";
+import { type AppLiveFacts, appLiveStatus, type LiveReplica, type ReplicaServer } from "./app-live-status.utils";
 
 const app = {
     appId: "app-1",
@@ -7,6 +7,7 @@ const app = {
     projectName: "Shop",
     environmentId: "env-1",
     desiredState: "RUNNING",
+    keepsData: false,
 };
 const deployedAt = new Date("2026-12-01T10:00:00Z");
 const rollout = {
@@ -16,9 +17,11 @@ const rollout = {
     endedAt: new Date("2026-12-01T10:02:00Z"),
     deployment: { createdAt: deployedAt },
 };
-const ready: LiveReplica = { desiredState: "RUN", phase: "RUNNING", ready: true, message: null };
+const connected: ReplicaServer = { name: "node-1", reach: "CONNECTED", lossConfirmed: false };
+const ready: LiveReplica = { desiredState: "RUN", phase: "RUNNING", ready: true, message: null, server: connected };
+const on = (server: Partial<ReplicaServer>): LiveReplica => ({ ...ready, server: { ...connected, ...server } });
 const crashing: LiveReplica = {
-    desiredState: "RUN",
+    ...ready,
     phase: "BACKOFF",
     ready: false,
     message: "The container exited with code 1; it starts again in 40s.",
@@ -51,6 +54,7 @@ describe("appLiveStatus", () => {
             replicas: 2,
             readyReplicas: 2,
             notReadyReason: null,
+            serverReason: null,
             errorMessage: null,
             hasDeployment: true,
             deploymentId: "dep-1",
@@ -152,5 +156,49 @@ describe("appLiveStatus", () => {
             readyReplicas: 2,
         });
         expect(appLiveStatus(facts({ latest: { ...latest, status: "APPLIED" } })).deploymentStatus).toBe("DEPLOYED");
+    });
+
+    it("counts no Replica on a Server that was lost or can't be reached as ready, and says which Server", () => {
+        const lost = appLiveStatus(facts({ replicas: [ready, on({ name: "node-2", reach: "LOST" })] }));
+        expect(lost).toMatchObject({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 1 });
+        expect(lost.serverReason).toBe(
+            "node-2 was lost, so the Replica there serves nothing. Fastploy starts it on another Server once one has room, or it runs again once node-2 is back.",
+        );
+        const away = appLiveStatus(facts({ replicas: [ready, on({ name: "node-2", reach: "UNREACHABLE" })] }));
+        expect(away).toMatchObject({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 1 });
+        expect(away.serverReason).toBe(
+            "node-2 can't be reached, so Fastploy can't tell whether the Replica there runs.",
+        );
+    });
+
+    it("reads an App whose only Replica is on a lost Server as Unknown, never Failed", () => {
+        const one = { ...rollout, replicas: 1 };
+        const database = { ...app, keepsData: true };
+        const confirmed = appLiveStatus(
+            facts({ app: database, rollout: one, replicas: [on({ reach: "LOST", lossConfirmed: true })] }),
+        );
+        expect(confirmed).toMatchObject({ deploymentStatus: "UNKNOWN", replicas: 1, readyReplicas: 0 });
+        expect(confirmed.serverReason).toBe(
+            "node-1 was lost, so the Replica there serves nothing. Restore on another Server starts the App elsewhere from its latest Backups, or it runs again once node-1 is back.",
+        );
+        const waiting = appLiveStatus(facts({ app: database, rollout: one, replicas: [on({ reach: "LOST" })] }));
+        expect(waiting.deploymentStatus).toBe("UNKNOWN");
+        expect(waiting.serverReason).toBe(
+            "node-1 was lost, so the Replica there serves nothing. It runs again once node-1 is back; Restore on another Server is offered once Fastploy confirms node-1 is gone.",
+        );
+    });
+
+    it("reads an App whose ready Replicas are all on Servers that can't be reached as Unknown, never Failed", () => {
+        const away = on({ reach: "UNREACHABLE" });
+        expect(appLiveStatus(facts({ replicas: [away, away] }))).toMatchObject({
+            deploymentStatus: "UNKNOWN",
+            readyReplicas: 0,
+            serverReason: "node-1 can't be reached, so Fastploy can't tell whether the Replica there runs.",
+        });
+        // A Replica that crashes on a connected Server still fails the App once none is ready.
+        expect(appLiveStatus(facts({ replicas: [crashing, crashing] }))).toMatchObject({
+            deploymentStatus: "ERROR",
+            serverReason: null,
+        });
     });
 });

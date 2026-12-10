@@ -14,6 +14,11 @@ export interface AppLiveStatusModel {
      * Raw text: the UI shows it only as technical detail.
      */
     notReadyReason?: string | null;
+    /**
+     * Why a Replica on a Server that was lost or can't be reached doesn't count as ready, and what brings it back, in
+     * plain words; null clears an earlier one.
+     */
+    serverReason?: string | null;
     deploymentStatus: DeploymentStatus;
     /** Why the latest Deployment failed, while it is the one that counts; null clears an earlier reason. */
     errorMessage?: string | null;

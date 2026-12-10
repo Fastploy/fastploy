@@ -57,19 +57,24 @@ function readStatus(
     const partly = partlyReady(status);
     if (partly) {
         // The runtime's own words only after the plain first line.
-        const tooltip = [`${partly}. The App runs on the ready ones.`, status.notReadyReason]
+        const tooltip = [`${partly}. The App runs on the ready ones.`, status.serverReason, status.notReadyReason]
             .filter(Boolean)
             .join("\n");
         return { label: `Running · ${partly}`, tooltip, dotClass: statusDotClass("PARTIAL") };
     }
-    const { deploymentStatus, readyReplicas = 0, replicas = 0 } = status;
+    const { deploymentStatus } = status;
     const label = describeStatus("app", deploymentStatus).label;
-    const running = deploymentStatus === "DEPLOYED" || deploymentStatus === "DEPLOYING";
-    return {
-        label,
-        tooltip: running ? `${readyReplicas} of ${replicas} Replicas running` : label,
-        dotClass: statusDotClass(deploymentStatus),
-    };
+    return { label, tooltip: settledTooltip(status, label), dotClass: statusDotClass(deploymentStatus) };
+}
+
+/** How many Replicas run, or for an Unknown App which Server doesn't answer. */
+function settledTooltip(
+    { deploymentStatus, readyReplicas = 0, replicas = 0, serverReason }: AppLiveStatusModel,
+    label: string,
+) {
+    if (deploymentStatus === "DEPLOYED" || deploymentStatus === "DEPLOYING")
+        return `${readyReplicas} of ${replicas} Replicas running`;
+    return (deploymentStatus === "UNKNOWN" && serverReason) || label;
 }
 
 /** A stopped App keeps its Deployment at zero Replicas; one with none was never deployed. */

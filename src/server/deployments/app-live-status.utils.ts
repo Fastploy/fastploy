@@ -1,4 +1,5 @@
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
+import type { ServerReach } from "@/shared/model/replica-info.model";
 
 type AppIdentity = Pick<AppLiveStatusModel, "appId" | "appName" | "projectId" | "projectName" | "environmentId">;
 
@@ -18,12 +19,21 @@ type LatestRollout = {
     deployment: { createdAt: Date };
 };
 
-/** As its Server last reported it. */
-export type LiveReplica = { desiredState: string; phase: string; ready: boolean; message: string | null };
+export type ReplicaServer = { name: string; reach: ServerReach; lossConfirmed: boolean };
+
+/** As its Server last reported it; a Server that doesn't answer leaves that report standing. */
+export type LiveReplica = {
+    desiredState: string;
+    phase: string;
+    ready: boolean;
+    message: string | null;
+    server: ReplicaServer;
+};
 
 /** All of it in PostgreSQL. */
 export type AppLiveFacts = {
-    app: AppIdentity & { desiredState: string };
+    /** `keepsData`: it has Volumes, which live on its Server and never move by themselves. */
+    app: AppIdentity & { desiredState: string; keepsData: boolean };
     /** Follows its Servers' sessions and heartbeats. */
     computeStatus: string;
     latest?: LatestDeployment;
@@ -36,7 +46,9 @@ const GONE = new Set(["STOPPED", "LOST"]);
 
 /**
  * An App on a Compute that can't be reached reads Unknown, never Failed; one with fewer Replicas ready than it runs
- * stays Running, and the dashboard says "Running · n of m Replicas ready".
+ * stays Running, and the dashboard says "Running · n of m Replicas ready". A Replica on a Server that was lost or
+ * can't be reached is never ready: the proxy serves none on a lost Server (`proxy-config.service.ts`), and Fastploy
+ * can't tell whether one on an unreachable Server runs.
  */
 export function appLiveStatus(facts: AppLiveFacts): AppLiveStatusModel {
     const running = runningStatus(facts);
@@ -45,18 +57,22 @@ export function appLiveStatus(facts: AppLiveFacts): AppLiveStatusModel {
 }
 
 function runningStatus({ app, rollout, replicas }: AppLiveFacts): AppLiveStatusModel {
-    const { desiredState, ...identity } = app;
+    const { desiredState, keepsData, ...identity } = app;
     if (!rollout) return { ...identity, deploymentStatus: "SHUTDOWN", hasDeployment: false, notReadyReason: null };
     const wanted = desiredState === "STOPPED" ? 0 : rollout.replicas;
     const live = replicas.filter(({ desiredState: desired, phase }) => desired !== "STOP" && !GONE.has(phase));
-    const ready = Math.min(wanted, live.filter((replica) => replica.ready && replica.desiredState === "RUN").length);
-    const notReady = ready < wanted ? live.find((replica) => !replica.ready && replica.message) : undefined;
+    const answering = live.filter(({ server }) => server.reach === "CONNECTED");
+    const away = live.find(({ server }) => server.reach !== "CONNECTED");
+    const serving = answering.filter((replica) => replica.ready && replica.desiredState === "RUN");
+    const ready = Math.min(wanted, serving.length);
+    const notReady = ready < wanted ? answering.find((replica) => !replica.ready && replica.message) : undefined;
     return {
         ...identity,
-        deploymentStatus: runningWord(rollout, wanted, ready, live.length),
+        deploymentStatus: runningWord(rollout, wanted, ready, live.length, !!away),
         replicas: wanted,
         readyReplicas: ready,
         notReadyReason: notReady?.message ?? null,
+        serverReason: away && ready < wanted ? awayWords(away.server, keepsData) : null,
         errorMessage: null,
         hasDeployment: true,
         deploymentId: rollout.deploymentId,
@@ -66,12 +82,30 @@ function runningStatus({ app, rollout, replicas }: AppLiveFacts): AppLiveStatusM
 
 /**
  * A stopped App is shutting down while a Replica still runs; a rollout under way is deploying; an App with a ready
- * Replica runs; one whose accepted version has none left has failed.
+ * Replica runs; one whose accepted version has none left has failed, unless one may still run on a Server that
+ * doesn't answer.
  */
-function runningWord(rollout: LatestRollout, wanted: number, ready: number, live: number) {
+function runningWord(rollout: LatestRollout, wanted: number, ready: number, live: number, away: boolean) {
     if (wanted === 0) return live > 0 ? "SHUTTING_DOWN" : "SHUTDOWN";
     if (!rollout.acceptedAt && !rollout.endedAt) return "DEPLOYING";
-    return ready > 0 ? "DEPLOYED" : "ERROR";
+    if (ready > 0) return "DEPLOYED";
+    return away ? "UNKNOWN" : "ERROR";
+}
+
+/**
+ * What brings a Replica on a lost Server back: an App without Volumes starts elsewhere by itself, one with Volumes
+ * waits for Restore on another Server, offered once the loss is confirmed (invariant 41), or for its Server.
+ */
+function awayWords(server: ReplicaServer, keepsData: boolean) {
+    const { name } = server;
+    if (server.reach === "UNREACHABLE")
+        return `${name} can't be reached, so Fastploy can't tell whether the Replica there runs.`;
+    const lost = `${name} was lost, so the Replica there serves nothing.`;
+    if (!keepsData)
+        return `${lost} Fastploy starts it on another Server once one has room, or it runs again once ${name} is back.`;
+    if (server.lossConfirmed)
+        return `${lost} Restore on another Server starts the App elsewhere from its latest Backups, or it runs again once ${name} is back.`;
+    return `${lost} It runs again once ${name} is back; Restore on another Server is offered once Fastploy confirms ${name} is gone.`;
 }
 
 /**

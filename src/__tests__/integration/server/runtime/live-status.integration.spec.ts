@@ -202,6 +202,42 @@ describe("live status, App events and Alerts on the runtime", () => {
         expect(await resolvedAlerts("SERVER_OFFLINE")).toBe(1);
     });
 
+    it("counts no Replica on a lost Server as ready, lists its Server as lost, and reads the App Unknown once none is left", async () => {
+        const { servers, app, status } = await runningApp();
+        const [first, second] = servers;
+        const lose = (id: string) => db().computeNode.update({ where: { id }, data: { lostAt: new Date() } });
+
+        // The rows stay as the lost Server last reported them: a returning copy is never started or served.
+        await lose(second.id);
+        const partly = await status();
+        expect(partly).toMatchObject({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 1 });
+        expect(partly?.serverReason).toMatch(/was lost, so the Replica there serves nothing\./);
+        const listed = await runtimeClient.liveReplicas(app.id);
+        expect(listed.map(({ id, phase, serverReach }) => [id, phase, serverReach])).toEqual([
+            ["r-a", "RUNNING", "CONNECTED"],
+            ["r-b", "RUNNING", "LOST"],
+        ]);
+
+        await lose(first.id);
+        expect(await status()).toMatchObject({ deploymentStatus: "UNKNOWN", readyReplicas: 0, errorMessage: null });
+    });
+
+    it("counts no Replica on a Server that can't be reached as ready, before it is declared lost", async () => {
+        const { servers, app } = await runningApp();
+        const [session] = await db().agentSession.findMany({ where: { serverId: servers[1].id, closedAt: null } });
+        await agentSessionService.report(session?.gatewayInstance ?? "", [], [session?.id ?? ""]);
+
+        // Three heartbeats missed; the first Server's session is still open.
+        const later = new Date(Date.now() + MINUTE);
+        const [partly] = await deploymentLiveStatusService.statusOf([app.id], later);
+        expect(partly).toMatchObject({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 1 });
+        expect(partly?.serverReason).toMatch(
+            /can't be reached, so Fastploy can't tell whether the Replica there runs\./,
+        );
+        const listed = await runtimeClient.liveReplicas(app.id, later);
+        expect(listed.map(({ serverReach }) => serverReach)).toEqual(["CONNECTED", "UNREACHABLE"]);
+    });
+
     it("opens Server unhealthy from the heartbeat's pressure and resolves it once the pressure is gone", async () => {
         const { servers } = await runningApp();
         const [first] = servers;
