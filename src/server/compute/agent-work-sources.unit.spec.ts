@@ -966,6 +966,13 @@ describe("the sources of protocol 1's work", () => {
             expect(mocks.leaseTaskFor).not.toHaveBeenCalled();
         });
 
+        it("makes no item for a draining Server, whatever its Agent can run", async () => {
+            mocks.taskFor.mockResolvedValue({ ...task, mode: "DRAIN" });
+            expect(await source?.pending(server, { ...context, capable: () => false })).toEqual([]);
+            expect(await source?.pending(server, context)).toEqual([]);
+            expect(mocks.leaseTaskFor).not.toHaveBeenCalled();
+        });
+
         it("moves the task on: uninstalled, finalized, failed, or refused", async () => {
             const made = (mode: string) => ({
                 kind: "cleanup",
