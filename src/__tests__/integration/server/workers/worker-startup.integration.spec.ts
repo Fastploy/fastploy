@@ -23,6 +23,7 @@ const SCHEDULES = [
     "app-domain-reconcile",
     "app-events-prune",
     "autoscaler",
+    "backup-defaults",
     "backup-reconcile",
     "backup-schedules",
     "builds",

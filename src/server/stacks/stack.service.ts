@@ -13,6 +13,7 @@ import type {
 import { commandLine } from "@/shared/utils/command-words.utils";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
+import backupPolicyService from "../backups/backup-policy.service";
 import githubAppService from "../connections/github-app.service";
 import appDeploymentService, { RESERVATION_TRANSACTION } from "../deployments/app-deployment.service";
 import deploymentService from "../deployments/deployment.service";
@@ -68,6 +69,12 @@ class StackService {
     }
 
     async importCompose(organizationId: string, input: SaveStackDraftInput, importId: string) {
+        const imported = await this.createImportedApps(organizationId, input, importId);
+        await backupPolicyService.backUpNewApps(organizationId, imported.appIds);
+        return imported;
+    }
+
+    private async createImportedApps(organizationId: string, input: SaveStackDraftInput, importId: string) {
         if (Buffer.byteLength(input.source.sourceYaml) > 256_000 || Buffer.byteLength(input.envFile) > 256_000)
             throw new ServiceException("Keep the Compose file and its variables under 256 KB each.");
         await this.assertEnvironmentInProject(organizationId, input);

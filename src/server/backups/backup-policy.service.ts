@@ -55,20 +55,43 @@ class BackupPolicyService {
         });
     }
 
+    /**
+     * For Apps just created or given a Volume, so their schedules are there at once. A failure is logged, and the
+     * worker's check every few minutes retries it.
+     */
+    async backUpNewApps(organizationId: string, appIds: string[]): Promise<void> {
+        for (const appId of appIds)
+            await this.backUpByDefault(organizationId, appId).catch((error: unknown) =>
+                console.warn(`[Backups] No default backups yet for App ${appId}:`, error),
+            );
+    }
+
     /** Its database Backups first, so a database they cover gets no Volume Backup. */
     async backUpByDefault(organizationId: string, appId: string): Promise<void> {
         await this.backUpDatabaseByDefault(organizationId, appId);
+        await this.backUpVolumesByDefault(organizationId, appId);
+    }
+
+    private async backUpVolumesByDefault(organizationId: string, appId: string): Promise<void> {
         const volumes = await dataAccess.client.appVolume.findMany({
-            where: { appId, sharedVolumeId: null, app: { project: { organizationId } } },
+            where: { appId, sharedVolumeId: null, backupPolicies: { none: {} }, app: { project: { organizationId } } },
             select: { id: true },
         });
         for (const { id } of volumes) await this.backUpVolumeByDefault(organizationId, id);
     }
 
-    /** A PostgreSQL database also gets Continuous Backups, unless it ever had them. */
+    /**
+     * A PostgreSQL database also gets Continuous Backups, unless it ever had them. A fastploy.yaml sets its databases'
+     * Backups itself.
+     */
     private async backUpDatabaseByDefault(organizationId: string, appId: string): Promise<void> {
         const app = await dataAccess.client.app.findFirst({
-            where: { id: appId, project: { organizationId }, environment: { type: "PRODUCTION" } },
+            where: {
+                id: appId,
+                project: { organizationId },
+                environment: { type: "PRODUCTION" },
+                stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
+            },
             select: {
                 name: true,
                 appType: true,

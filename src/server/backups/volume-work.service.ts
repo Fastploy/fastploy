@@ -69,8 +69,8 @@ class VolumeWorkService {
     }
 
     /**
-     * Whichever way it was created. One whose schedule a person deleted keeps what it has; the daily check retries a
-     * failure.
+     * Whichever way it was created. One whose schedule a person deleted keeps what it has; the worker's check every 5
+     * minutes retries a failure.
      */
     private async backUpByDefault(serverId: string, handle: string) {
         const volume = await dataAccess.client.appVolume.findFirst({

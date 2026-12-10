@@ -50,9 +50,7 @@ async function createDatabase(
     if (body.name && first) first.appModel.name = body.name;
     const [appId] = await appTemplateService.createAppFromTemplate(environment.projectId, environment.id, submitted);
     if (!appId) throw new ServiceException(`Fastploy could not create the ${body.engine} database.`);
-    await backupPolicyService.backUpByDefault(identity.session.organizationId, appId).catch((error: unknown) => {
-        console.warn(`[Backups] No default backups for new App ${appId}:`, error);
-    });
+    await backupPolicyService.backUpNewApps(identity.session.organizationId, [appId]);
     const app = await dataAccess.client.app.findUniqueOrThrow({
         where: { id: appId },
         select: { id: true, name: true, postgresMajor: true },

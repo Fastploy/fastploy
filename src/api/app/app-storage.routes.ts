@@ -65,17 +65,14 @@ export const appStorageRoutes = [
         // The edit model already limits the size to a whole number of MB between 1 MB and 1 PB.
         if (sharedVolumeId) await saveSharedVolume(app.id, app.environmentId, body, sharedVolumeId);
         else {
-            const saved = await appService.saveVolume({
+            await appService.saveVolume({
                 ...body,
                 appId: app.id,
                 id: body.id ?? undefined,
                 shareWithOtherApps: body.shareWithOtherApps ?? false,
                 sharedVolumeId: null,
             });
-            // Every new Volume is backed up daily by default; the daily check retries a failure.
-            await backupPolicyService
-                .backUpVolumeByDefault(session.organizationId, saved.id)
-                .catch((error: unknown) => console.warn("[Backups] No default Volume Backups yet.", saved.id, error));
+            await backupPolicyService.backUpNewApps(session.organizationId, [app.id]);
         }
         return undefined;
     }),
