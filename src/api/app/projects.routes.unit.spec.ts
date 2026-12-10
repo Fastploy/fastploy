@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
     inspect: vi.fn(),
     hostname: vi.fn(),
     fromTemplate: vi.fn(),
-    backUpByDefault: vi.fn(),
+    backUpNewApps: vi.fn(),
     deploy: vi.fn(),
     pending: vi.fn(),
     listStaged: vi.fn(),
@@ -46,7 +46,7 @@ vi.mock("@/server/projects/project.service", () => ({
 }));
 vi.mock("@/server/apps/app-deletion.service", () => ({ default: {} }));
 vi.mock("@/server/apps/app-template.service", () => ({ default: { createAppFromTemplate: mocks.fromTemplate } }));
-vi.mock("@/server/backups/backup-policy.service", () => ({ default: { backUpByDefault: mocks.backUpByDefault } }));
+vi.mock("@/server/backups/backup-policy.service", () => ({ default: { backUpNewApps: mocks.backUpNewApps } }));
 vi.mock("@/shared/templates/all.templates", () => ({
     allTemplates: [{ name: "Blog", templates: [{ appModel: { name: "Postgres" } }, { appModel: { name: "Ghost" } }] }],
     templateOptions: [],
@@ -249,19 +249,17 @@ describe("adding Apps", () => {
         expect(mocks.savePort).toHaveBeenLastCalledWith({ appId: "app-1", port: 80 });
     });
 
-    it("adds a template's Apps, backs each up, gives the last an address, and survives both failing", async () => {
+    it("adds a template's Apps, backs them up, gives the last an address, and survives that failing", async () => {
         mocks.fromTemplate.mockResolvedValue(["db-1", "web-1"]);
-        mocks.backUpByDefault.mockResolvedValue(undefined);
+        mocks.backUpNewApps.mockResolvedValue(undefined);
         const add = () =>
             call("POST", `/projects/${PROJECT}/apps/from-template`, { environmentId: "env-1", templateName: "Blog" });
         expect((await add()).body).toEqual({ appIds: ["db-1", "web-1"], message: "Postgres and Ghost added" });
-        expect(mocks.backUpByDefault).toHaveBeenCalledWith("org-1", "db-1");
+        expect(mocks.backUpNewApps).toHaveBeenCalledWith("org-1", ["db-1", "web-1"]);
         expect(mocks.hostname).toHaveBeenCalledWith("org-1", "web-1");
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-        mocks.backUpByDefault.mockRejectedValue(new Error("no bucket"));
         mocks.hostname.mockRejectedValue(new Error("no domain"));
         expect((await add()).status).toBe(200);
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining("No default backups"), expect.any(Error));
         expect(warn).toHaveBeenCalledWith(expect.stringContaining("No public address"), expect.any(Error));
     });
 });
