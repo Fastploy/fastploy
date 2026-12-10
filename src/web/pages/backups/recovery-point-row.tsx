@@ -28,6 +28,7 @@ import {
     latestTest,
     recoveryPointActions,
     recoveryPointFacts,
+    recoveryPointWait,
 } from "./backup-view.utils";
 import type { BackupActions } from "./use-backup-actions";
 
@@ -73,6 +74,7 @@ export function RecoveryPointRow({
                         .filter(Boolean)
                         .join(" · ")}
                 </p>
+                <Waiting>{recoveryPointWait(run)}</Waiting>
                 <Problem>{run.status === "FAILED" ? run.errorMessage : undefined}</Problem>
                 <Problem>{latestRestore?.status === "FAILED" ? latestRestore.errorMessage : undefined}</Problem>
                 <Problem>{test?.status === "FAILED" ? test.errorMessage : undefined}</Problem>
@@ -105,6 +107,11 @@ function restoreSummary(
         restore.recoveredLsn && `WAL ${restore.recoveredLsn}`,
     ].filter(Boolean);
     return [summary, ...point].join(", ");
+}
+
+function Waiting({ children }: { children?: string }) {
+    if (!children) return null;
+    return <p className="wrap-anywhere text-copy-13 text-muted-foreground">{children}</p>;
 }
 
 /** A failure in full, wrapping inside the row instead of widening it. */

@@ -156,7 +156,9 @@ function VersionRow({ app, status, readonly }: { app: AppExtendedModel; status: 
 function detail(status: Status, running: Latest | undefined, formatDateTime: (date: Date) => string) {
     if (running) {
         const what = running.kind === "UNDO" ? "Undoing the upgrade" : `Upgrading to PostgreSQL ${running.toMajor}`;
-        return `${what}: ${PHASE_WORDS[running.phase]}…`;
+        // While a step waits, its first line says why; the Agent's own words follow on the next.
+        const waiting = running.error?.split("\n")[0];
+        return waiting ? `${what}: ${waiting}` : `${what}: ${PHASE_WORDS[running.phase]}…`;
     }
     if (status.undo) return `Undo upgrade is possible until ${formatDateTime(status.undo.until)}.`;
     if (!status.next) return "The newest PostgreSQL version Fastploy runs.";

@@ -242,7 +242,7 @@ describe("a Server's volume work", () => {
             failed,
         );
 
-        expect(mocks.recordTestRestoreImage).toHaveBeenCalledExactlyOnceWith("h5", failed);
+        expect(mocks.recordTestRestoreImage).toHaveBeenCalledExactlyOnceWith("server-1", "h5", failed);
         expect(mocks.recordImage).not.toHaveBeenCalled();
         expect(mocks.recordVolume).not.toHaveBeenCalled();
     });
@@ -257,7 +257,7 @@ describe("a Server's volume work", () => {
             failed,
         );
 
-        expect(mocks.recordUpgradeClone).toHaveBeenCalledExactlyOnceWith("h4", failed);
+        expect(mocks.recordUpgradeClone).toHaveBeenCalledExactlyOnceWith("server-1", "h4", failed);
         expect(mocks.recordImage).not.toHaveBeenCalled();
     });
 });

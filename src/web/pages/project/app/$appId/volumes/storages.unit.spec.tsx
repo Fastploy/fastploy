@@ -227,3 +227,20 @@ it("marks a Volume moving to another Server, and offers no second move", () => {
     expect(within(staying).queryByText("Moving")).toBeNull();
     expect((within(staying).getByRole("button", { name: "Move /b" }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+it("says why a moving Volume waits, without the Agent's own words", async () => {
+    renderVolumes([
+        volume({
+            id: "a",
+            containerMountPath: "/a",
+            state: "READY",
+            movingSince: new Date("2026-12-08T10:00:00Z"),
+            stateError:
+                "Server web-2 is still deleting Volumes to make room for the Volume's copy.\na Volume does not fit",
+        }),
+    ]);
+    fireEvent.focus(screen.getByText("Moving"));
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+        "Server web-2 is still deleting Volumes to make room for the Volume's copy.",
+    );
+});
