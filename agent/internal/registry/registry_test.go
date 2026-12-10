@@ -20,6 +20,7 @@ import (
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	fpruntime "github.com/fastploy/fastploy/agent/internal/runtime"
+	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
 const (
@@ -457,8 +458,19 @@ func TestARegistryWhoseStorageCredentialExpiredSaysSoToEveryRequest(t *testing.T
 
 func TestCollectsUnusedLayersInTheRunningRegistry(t *testing.T) {
 	test := newTestRegistry(t)
+	finished := make(chan work.Outcome, 1)
+	test.Finish = func(id string, outcome work.Outcome) error {
+		if id != "w1" {
+			t.Errorf("finished %q", id)
+		}
+		finished <- outcome
+		return nil
+	}
 	collect := func(timeout int) (string, string, string) {
-		outcome := test.Collect(context.Background(), v1.Work{}, &v1.RegistryGC{TimeoutSeconds: timeout})
+		outcome := test.Collect(context.Background(), v1.Work{ID: "w1"}, &v1.RegistryGC{TimeoutSeconds: timeout})
+		if outcome.State == v1.ResultRunning {
+			outcome = <-finished
+		}
 		return outcome.State, outcome.Output, outcome.Error
 	}
 	if state, _, message := collect(480); state != v1.ResultFailed || !strings.Contains(message, "does not run") {
@@ -495,5 +507,55 @@ func TestCollectsUnusedLayersInTheRunningRegistry(t *testing.T) {
 	}
 	if state, _, _ := collect(0); state != v1.ResultFailed {
 		t.Fatal("a collection without a limit ran")
+	}
+}
+
+// A collection takes minutes on a full registry; the Agent runs one work item at a time, so a collection that held
+// the call would hold a proxy's new password and a deployment's containers until it ended.
+func TestACollectionDoesNotHoldTheServersOtherWork(t *testing.T) {
+	test := newTestRegistry(t)
+	test.keep(t, "sha256:1", document{registry: true})
+	test.sync(t)
+	release := make(chan struct{})
+	test.containers.exec = func(ctx context.Context, _ fpruntime.ExecProcess) (int, error) {
+		select {
+		case <-release:
+			return 0, nil
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	finished := make(chan work.Outcome, 1)
+	test.Finish = func(_ string, outcome work.Outcome) error {
+		finished <- outcome
+		return nil
+	}
+	if outcome := test.Collect(context.Background(), v1.Work{ID: "w1"}, &v1.RegistryGC{TimeoutSeconds: 480}); outcome.State != v1.ResultRunning {
+		t.Fatalf("the collection was not handed over: %+v", outcome)
+	}
+	select {
+	case outcome := <-finished:
+		t.Fatalf("finished before the collection ended: %+v", outcome)
+	default:
+	}
+	close(release)
+	if outcome := <-finished; outcome.State != v1.ResultSucceeded {
+		t.Fatalf("the collection's outcome: %+v", outcome)
+	}
+
+	// The Agent stops: the collection is killed and its item left to the next Agent, which answers it interrupted.
+	ctx, stop := context.WithCancel(context.Background())
+	test.containers.exec = func(ctx context.Context, _ fpruntime.ExecProcess) (int, error) {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
+	if outcome := test.Collect(ctx, v1.Work{ID: "w2"}, &v1.RegistryGC{TimeoutSeconds: 480}); outcome.State != v1.ResultRunning {
+		t.Fatalf("the second collection was not handed over: %+v", outcome)
+	}
+	stop()
+	select {
+	case outcome := <-finished:
+		t.Fatalf("a collection the Agent's stop interrupted was finished: %+v", outcome)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

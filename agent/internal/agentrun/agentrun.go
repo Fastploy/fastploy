@@ -332,6 +332,9 @@ func Run(ctx context.Context, config Config) error {
 	rebooter.Restarting, rebooter.Acknowledged = runner.Restarting, runner.Acknowledged
 	tasks.Finish, tasks.Progress = runner.Finish, runner.Progress
 	copies.Finish = runner.Finish
+	if computeRegistry != nil {
+		computeRegistry.Finish = runner.Finish
+	}
 	builds.Finish, builds.Progress = runner.Finish, runner.Progress
 	// An update a previous Agent left is settled first: rolled back, failed, or waiting for this Agent to confirm.
 	pending, err := updater.Resume(ctx, runner.Finish)
