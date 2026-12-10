@@ -92,7 +92,10 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
 - One WAL stream per Continuous PostgreSQL policy, a Replica of role `BACKUP` on the
   database's Server, owns its persistent replication slot, its spool on that Server, the
   upload of finished segments and of the one in progress every 5 seconds, and its health
-  ([Agent protocol](../agent-protocol.md), "WAL streams").
+  ([Agent protocol](../agent-protocol.md), "WAL streams"). Only that one streams: once the
+  database's data is swapped, as on another Server after a Server loss, a stream of the
+  generation before only uploads its spool, also on a Server that comes back, and stops after
+  its handover.
 - Fastploy's scheduler owns Volume backup schedules as database ones, and the worker their retention.
 - Fastploy reconcilers own desired configuration, metadata, health, and cleanup.
 
