@@ -305,10 +305,11 @@ describe("runtime client", () => {
                 phase: "RUNNING",
                 ready: true,
                 restarts: 0,
+                server: { lostAt: null, agentSessions: [{ id: "session-1" }], eventCursor: null },
             },
         ]);
         await expect(runtimeClient.liveReplicas("app-1")).resolves.toEqual([
-            expect.objectContaining({ id: "r-a", replicaId: "r-a" }),
+            expect.objectContaining({ id: "r-a", replicaId: "r-a", serverReach: "CONNECTED" }),
         ]);
         expect(db.replicas).toHaveBeenCalledWith(
             expect.objectContaining({

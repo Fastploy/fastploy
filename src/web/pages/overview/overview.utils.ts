@@ -22,8 +22,8 @@ export type OverviewAppUsage = z.output<typeof overviewAppUsageSchema>;
 export type OverviewData = z.output<typeof overviewDataSchema>;
 
 /**
- * How the Overview groups an App's live state. "checking" has not loaded yet; "unknown" loaded and its
- * Compute could not be reached.
+ * How the Overview groups an App's live state. "checking" has not loaded yet; "unknown" loaded and its Servers
+ * could not be reached or were lost.
  */
 export type AppState = "running" | "busy" | "failed" | "stopped" | "unknown" | "checking";
 

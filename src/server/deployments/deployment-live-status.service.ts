@@ -3,6 +3,7 @@ import dataAccess from "@/server/adapters/db.client";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
+import { SERVER_REACH, serverReach } from "../compute/server-connection.utils";
 import { appLiveStatus } from "./app-live-status.utils";
 
 export interface AppLookupInfo {
@@ -21,9 +22,16 @@ const LIVE_APP = {
     desiredState: true,
     project: { select: { name: true } },
     environment: { select: { compute: { select: { status: true } } } },
+    _count: { select: { appVolumes: true } },
     replicaRows: {
         where: { role: "APP" },
-        select: { desiredState: true, phase: true, ready: true, message: true },
+        select: {
+            desiredState: true,
+            phase: true,
+            ready: true,
+            message: true,
+            server: { select: { name: true, lossConfirmedAt: true, ...SERVER_REACH } },
+        },
         orderBy: { id: "asc" },
     },
     rollouts: {
@@ -73,7 +81,7 @@ class DeploymentLiveStatusService {
         return appLookup;
     }
 
-    async statusOf(appIds: string[]): Promise<AppLiveStatusModel[]> {
+    async statusOf(appIds: string[], now = new Date()): Promise<AppLiveStatusModel[]> {
         if (appIds.length === 0) return [];
         const apps = await dataAccess.client.app.findMany({ where: { id: { in: appIds } }, select: LIVE_APP });
         return apps.map((app) =>
@@ -85,11 +93,19 @@ class DeploymentLiveStatusService {
                     projectName: app.project.name,
                     environmentId: app.environmentId,
                     desiredState: app.desiredState,
+                    keepsData: app._count.appVolumes > 0,
                 },
                 computeStatus: app.environment.compute.status,
                 latest: app.deployments[0],
                 rollout: app.rollouts[0],
-                replicas: app.replicaRows,
+                replicas: app.replicaRows.map(({ server, ...replica }) => ({
+                    ...replica,
+                    server: {
+                        name: server.name,
+                        reach: serverReach(server, now),
+                        lossConfirmed: !!server.lossConfirmedAt,
+                    },
+                })),
             }),
         );
     }

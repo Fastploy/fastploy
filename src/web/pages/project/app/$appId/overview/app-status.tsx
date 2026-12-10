@@ -21,7 +21,7 @@ import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { notReadyNote, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
+import { notReadyNote, partlyReady, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deploymentEventKey } from "./deployments.utils";
@@ -129,7 +129,7 @@ function ReplicaCount({ live, everDeployed }: { live?: AppLiveStatusModel; everD
         <>
             <span className={cn("tabular-nums", note && "text-warning")}>{summary}</span>
             {note && <p className="mt-1 text-muted-foreground">{note}</p>}
-            {note && live?.notReadyReason && (
+            {partlyReady(live) && live?.notReadyReason && (
                 <details className="mt-1">
                     <summary className="w-fit cursor-pointer text-tertiary hover:text-foreground">
                         Technical details

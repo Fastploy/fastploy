@@ -1,14 +1,33 @@
 import * as z from "zod";
 
+/**
+ * Whether a Replica's Server answers: LOST once the failure detector declared it lost, until it is back; UNREACHABLE
+ * while it has no session and missed three heartbeats.
+ */
+const serverReachZodModel = z.enum(["CONNECTED", "UNREACHABLE", "LOST"]);
+
+export type ServerReach = z.infer<typeof serverReachZodModel>;
+
 /** One of an App's live Replicas as the logs and terminal pick it: its ID and what its Server last reported. */
 export const replicaInfoZodModel = z.object({
     replicaId: z.string(),
     phase: z.string(),
     ready: z.boolean(),
     restarts: z.number().int(),
+    /** A Server that doesn't answer leaves its Replica's last report standing, so its phase says nothing. */
+    serverReach: serverReachZodModel,
 });
 
 export type ReplicaInfoModel = z.infer<typeof replicaInfoZodModel>;
 
 /** A Replica's phase in words: "RUNNING" reads "Running". */
-export const replicaPhaseLabel = (phase: string) => phase.charAt(0) + phase.slice(1).toLowerCase();
+const replicaPhaseLabel = (phase: string) => phase.charAt(0) + phase.slice(1).toLowerCase();
+
+const AWAY_LABELS: Record<Exclude<ServerReach, "CONNECTED">, string> = {
+    UNREACHABLE: "Server offline",
+    LOST: "Server lost",
+};
+
+/** "Running", or what its Server's state says instead: "Server offline", "Server lost". */
+export const replicaLabel = ({ phase, serverReach }: Pick<ReplicaInfoModel, "phase" | "serverReach">) =>
+    serverReach === "CONNECTED" ? replicaPhaseLabel(phase) : AWAY_LABELS[serverReach];

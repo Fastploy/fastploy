@@ -192,7 +192,7 @@ catches up.
 | Built images on a Compute | Image storage | Registry storage location |
 | Language detection | Automatic build | Railpack |
 | Machines' software | Fastploy OS, "the Server" | Agent, lifecycle Agent, Runtime |
-| App on an unreachable Compute | Unknown; Overview title "Can't reach N Apps" | Checking (that word is only for a status still loading) |
+| App on an unreachable Compute, or whose only Replicas are on Servers that can't be reached or were lost | Unknown; Overview title "Can't reach N Apps"; the Server named in plain words; a Replica there is "Server offline" or "Server lost" | Checking (that word is only for a status still loading); Failed or Running for such a Replica |
 | Partly ready App | "Running · 2 of 3 Replicas ready", the reason under "Technical details" | Failed (only when no Replica is ready) |
 | Stopped App | Stopped: stays stopped through deploys, cron jobs paused | Paused, suspended |
 | Health Alerts | Server unhealthy, Volume at risk, Server low on Volume space, Backup or restore stuck | Node condition, degraded, orphaned run |

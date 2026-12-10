@@ -61,6 +61,35 @@ it("says Not deployed for an App never deployed, and Stopped only for one that r
     expect(screen.getByText("Stopped")).toBeTruthy();
 });
 
+it("says Unknown for an App whose Server was lost, with what to do in the tooltip, never Failed", async () => {
+    useAppStatus.getState().setAppStatus([
+        live({
+            deploymentStatus: "UNKNOWN",
+            replicas: 1,
+            readyReplicas: 0,
+            serverReason: "node-1 was lost, so the Replica there serves nothing.",
+        }),
+    ]);
+    show();
+    const label = screen.getByText("Unknown");
+    fireEvent.focus(label.parentElement as HTMLElement);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+        "node-1 was lost, so the Replica there serves nothing.",
+    );
+});
+
+it("names the Server a partly ready App's missing Replica is on", async () => {
+    useAppStatus
+        .getState()
+        .setAppStatus([live({ replicas: 2, readyReplicas: 1, serverReason: "node-2 can't be reached." })]);
+    show();
+    const label = screen.getByText("Running · 1 of 2 Replicas ready");
+    fireEvent.focus(label.parentElement as HTMLElement);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+        "1 of 2 Replicas ready. The App runs on the ready ones.\nnode-2 can't be reached.",
+    );
+});
+
 it("does not call a deploy in progress partly ready", () => {
     useAppStatus.getState().setAppStatus([live({ deploymentStatus: "DEPLOYING", replicas: 3, readyReplicas: 1 })]);
     show();
