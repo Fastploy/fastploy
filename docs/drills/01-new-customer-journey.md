@@ -21,7 +21,7 @@
 
 ### Dashboard, as a person would
 9. In the drill Project, add an App from a public image (`nginxdemos/hello`), give it port 80. Pass: it gets a generated domain and answers on it within two minutes.
-10. Add a PostgreSQL database from its template and connect the App with `${{db.DATABASE_URL}}`. Deploy. Pass: the App's Variables tab resolves the reference; Pending changes clears after the deploy.
+10. Add a PostgreSQL database from its template and connect the App with `${{postgresql.DATABASE_URL}}` (the template names its App PostgreSQL, so the reference uses `postgresql`). Deploy. Pass: the App's Variables tab resolves the reference; Pending changes clears after the deploy.
 11. Change the database's password variable. Pass: the App shows a pending **Variables** change until it is deployed again.
 12. Delete the whoami App. Pass: it is gone from the canvas, its generated domain answers 404, and on each Server `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls 'labels."fastploy.com/app"==APP_ID'` lists nothing.
 
