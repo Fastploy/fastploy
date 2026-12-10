@@ -6,6 +6,7 @@ import {
     formatTimeSince,
     isTimeZone,
     wallClock,
+    wallClockInstants,
     zoneOffsetMs,
 } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
@@ -125,6 +126,30 @@ describe("dates in fixed zones and across daylight saving time", () => {
             timeZoneName: "PDT",
         });
         expect(() => wallClock(Number.NaN, "UTC")).toThrow();
+    });
+
+    it.each([
+        ["2026-07-01T12:00", "Europe/Berlin", ["2026-07-01T10:00:00.000Z"]],
+        ["2026-12-01T12:00:07", "Europe/Berlin", ["2026-12-01T11:00:07.000Z"]],
+        ["2026-12-01T12:00:07", "UTC", ["2026-12-01T12:00:07.000Z"]],
+        ["2026-12-01T00:15", "Asia/Kolkata", ["2026-11-30T18:45:00.000Z"]],
+        ["2026-03-29T01:59:59", "Europe/Berlin", ["2026-03-29T00:59:59.000Z"]],
+        ["2026-03-29T02:30", "Europe/Berlin", []],
+        ["2026-03-29T03:00", "Europe/Berlin", ["2026-03-29T01:00:00.000Z"]],
+        ["2026-10-25T01:59:59", "Europe/Berlin", ["2026-10-24T23:59:59.000Z"]],
+        ["2026-10-25T02:30", "Europe/Berlin", ["2026-10-25T00:30:00.000Z", "2026-10-25T01:30:00.000Z"]],
+        ["2026-10-25T03:00", "Europe/Berlin", ["2026-10-25T02:00:00.000Z"]],
+        ["2026-03-08T02:30", "America/Los_Angeles", []],
+        ["2026-11-01T01:30", "America/Los_Angeles", ["2026-11-01T08:30:00.000Z", "2026-11-01T09:30:00.000Z"]],
+        ["", "UTC", []],
+    ])("finds the moments the clock reads %s in %s", (wall, zone, moments) => {
+        expect(wallClockInstants(wall, zone).map((at) => at.toISOString())).toEqual(moments);
+    });
+
+    it("finds the moment of a year still being typed", () => {
+        expect(wallClockInstants("0002-02-01T12:00", "UTC").map((at) => at.toISOString())).toEqual([
+            "0002-02-01T12:00:00.000Z",
+        ]);
     });
 
     it("tells a known time zone from an unknown one", () => {

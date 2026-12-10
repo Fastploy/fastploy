@@ -1,5 +1,6 @@
 import { appContracts } from "@/shared/contracts/app";
 import type { ServerLossModel } from "@/shared/model/server-loss.model";
+import { dataUpToWords } from "@/shared/utils/server-loss.utils";
 import { RestoreElsewhereDialog } from "@/web/components/custom/restore-elsewhere-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
@@ -82,7 +83,8 @@ function LostServer({
 }
 
 function RecoveryState({ recovery }: { recovery: Recovery }) {
-    const { formatDateTime } = useDateFormat();
+    const format = useDateFormat();
+    const { formatDateTime } = format;
     const how = recovery.kind === "AUTOMATIC" ? "Automatic restore on another Server" : "Restore on another Server";
     const where = recovery.targetServerName ? ` on ${recovery.targetServerName}` : "";
     return (
@@ -97,7 +99,7 @@ function RecoveryState({ recovery }: { recovery: Recovery }) {
                     {recovery.lostServerName} was lost at {formatDateTime(recovery.lostAt, true)}.
                     {recovery.dataUpTo && ` The restored data reaches ${formatDateTime(recovery.dataUpTo, true)}.`}
                 </p>
-                {recovery.lastCommit && <p>{recovery.lastCommit}</p>}
+                {recovery.lastCommitAt && <p>{dataUpToWords(format, recovery.lastCommitAt)}</p>}
                 {recovery.error && <p>{recovery.error}</p>}
             </AlertDescription>
         </Alert>
