@@ -13,6 +13,7 @@ import {
 import { handleAgentV1Request } from "@/api/agent/v1";
 import { gatewayKey } from "@/server/compute/gateway-key.utils";
 import { AGENT_CAPABILITIES, type AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
+import type { AgentProgress } from "@/shared/agent-protocol/v1/enroll";
 import {
     AGENT_WORK_KINDS,
     type AgentWorkItem,
@@ -280,6 +281,16 @@ export class FakeServer {
     /** `POST /v1/reports/storage`, signed: the volume filesystem and its images. */
     storageReport(report: object) {
         return this.post("/v1/reports/storage", report);
+    }
+
+    /** `POST /v1/reports/security`, signed: how the Server is protected. */
+    securityReport(report: object) {
+        return this.post("/v1/reports/security", report);
+    }
+
+    /** `POST /v1/progress`, signed: a step of its installation. */
+    progress(progress: AgentProgress) {
+        return this.post("/v1/progress", progress);
     }
 
     /** Records a delivered item and answers it from the journal, or with `answer` the first time. */

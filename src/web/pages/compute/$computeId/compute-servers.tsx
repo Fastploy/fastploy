@@ -375,14 +375,17 @@ function ServerMetricCharts({ resources }: { resources?: ServerResourceModel }) 
 }
 
 /** Memory, disk and process pressure, and containers that stopped answering, as one word: OK, or what is wrong. */
-function healthLabel(server: Pick<ComputeServerModel, "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy">) {
-    const low = [
+function healthLabel(
+    server: Pick<ComputeServerModel, "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy" | "firewallOk">,
+) {
+    const problems = [
+        !server.firewallOk && "Firewall not working",
         !server.memoryOk && "Low memory",
         !server.diskOk && "Low disk",
         !server.pidOk && "Too many processes",
         server.runtimeHealthy === false && "Containers not answering",
     ].filter(Boolean);
-    return low.length ? low.join(", ") : "OK";
+    return problems.length ? problems.join(", ") : "OK";
 }
 
 /** Where its containers stand: the version of containerd that runs them, or that they are not set up yet. */

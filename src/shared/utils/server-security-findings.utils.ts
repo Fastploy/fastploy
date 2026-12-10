@@ -31,6 +31,8 @@ export type ServerSecurityFacts = {
     /** TCP port ranges open to anyone on purpose: App public ports, and firewall rules under a lockdown. */
     intendedTcpPorts: [number, number][];
     lockdown: Lockdown;
+    /** Whether the firewall protects the Server, null while nothing says. */
+    firewallWorks: boolean | null;
     /** What failed when the Server last applied the lockdown, if anything. */
     applyError: string | null;
     /** The lockdown kept SSH passwords on because no account has a key. */
@@ -417,54 +419,48 @@ export function hasFirewall(report: ServerSecurityReport) {
  * Whether the lockdown's chain is loaded: the Agent says so, in generation 2's one table `inet fastploy` or generation
  * 1's `inet fastploy_access`. A report stored before Agents said it names generation 1's table.
  */
-function lockdownLoaded(report: ServerSecurityReport) {
-    return report.firewall.filtering ?? report.firewall.nftablesTables.includes("inet fastploy_access");
+function lockdownLoaded({ firewall }: Pick<ServerSecurityReport, "firewall">) {
+    return firewall.filtering ?? firewall.nftablesTables.includes("inet fastploy_access");
 }
 
-function firewallFindings(report: ServerSecurityReport): SecurityFinding[] {
-    if (report.firewall.nftablesTables.includes("inet fastploy")) return [];
+/** Whether a report shows Fastploy's table, and in it the lockdown's rules while a lockdown is on. */
+export function reportsFirewall(report: Pick<ServerSecurityReport, "firewall">, lockdown: Lockdown) {
+    return report.firewall.nftablesTables.includes("inet fastploy") && (lockdown === "OFF" || lockdownLoaded(report));
+}
+
+function firewallFindings(facts: ServerSecurityFacts): SecurityFinding[] {
+    if (facts.firewallWorks === false) {
+        return [
+            {
+                id: "firewall-not-loaded",
+                severity: "critical",
+                title: "The firewall isn't protecting this Server",
+                detail: `Fastploy's rules are not loaded, so every listening program is reachable.${facts.applyError ? ` The last try failed: ${facts.applyError}` : ""}`,
+                remedy: "Fastploy tries again by itself. If this stays, run `fastploy-agent repair` on the Server.",
+            },
+        ];
+    }
+    if (!facts.applyError) return [];
     return [
         {
-            id: "cluster-firewall-missing",
+            id: "lockdown-failed",
             severity: "high",
-            title: "Fastploy's firewall isn't running",
-            detail: "The rules that keep Fastploy's private ports off the internet are missing.",
-            remedy: "Run the Server installer again with `--on-existing repair`.",
+            title: "The lockdown could not be applied",
+            detail: facts.applyError,
+            remedy: "Fix the cause on the Server. Fastploy tries again within an hour, or at once when you choose Re-apply on the Security tab.",
         },
     ];
 }
 
-function lockdownFindings(report: ServerSecurityReport, facts: ServerSecurityFacts): SecurityFinding[] {
-    if (facts.applyError) {
-        return [
-            {
-                id: "lockdown-failed",
-                severity: "high",
-                title: "The lockdown could not be applied",
-                detail: facts.applyError,
-                remedy: "Fix the cause on the Server, then choose Re-apply on the Security tab.",
-            },
-        ];
-    }
-    if (facts.lockdown === "OFF") {
-        return [
-            {
-                id: "lockdown-off",
-                severity: "medium",
-                title: "The lockdown is off",
-                detail: "No Fastploy firewall filters incoming traffic, and SSH and kernel settings are as the Server came.",
-                remedy: "Choose Standard lockdown on the Security tab.",
-            },
-        ];
-    }
-    if (lockdownLoaded(report)) return [];
+function lockdownOffFindings(_report: ServerSecurityReport, facts: ServerSecurityFacts): SecurityFinding[] {
+    if (facts.lockdown !== "OFF") return [];
     return [
         {
-            id: "firewall-not-loaded",
-            severity: "high",
-            title: "The firewall rules are not loaded",
-            detail: "The lockdown is on, but its firewall table is missing, so every listening program is reachable.",
-            remedy: "Choose Re-apply on the Security tab.",
+            id: "lockdown-off",
+            severity: "medium",
+            title: "The lockdown is off",
+            detail: "No Fastploy firewall filters incoming traffic, and SSH and kernel settings are as the Server came.",
+            remedy: "Choose Standard lockdown on the Security tab.",
         },
     ];
 }
@@ -556,20 +552,18 @@ const rules: Rule[] = [
     fileModeFindings,
     exposedPortFindings,
     blockedPortFindings,
-    firewallFindings,
-    lockdownFindings,
+    lockdownOffFindings,
     systemFindings,
     kernelSettingFindings,
     reportFindings,
 ];
 
-/** Every finding for one Server, most severe first. A Server that has not reported yet has none. */
+/** Every finding for one Server, most severe first. Before its first report, only its firewall's are known. */
 export function findSecurityIssues(facts: ServerSecurityFacts): SecurityFinding[] {
     const { report } = facts;
-    if (!report) return [];
-    return rules
-        .flatMap((rule) => rule(report, facts))
-        .sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity));
+    return [...firewallFindings(facts), ...(report ? rules.flatMap((rule) => rule(report, facts)) : [])].sort(
+        (a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity),
+    );
 }
 
 /** 100 with nothing to fix; each finding takes points by severity, down to 0. */

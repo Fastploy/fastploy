@@ -59,6 +59,11 @@ const row = (name: string, patch: Record<string, unknown> = {}) => ({
         diskPressure: false,
         pidPressure: false,
     },
+    securityAppliedAt: NOW,
+    securityFailedAt: null,
+    securityApplyError: null,
+    securityReport: null,
+    compute: { securityPolicy: null },
     ...patch,
 });
 
@@ -93,7 +98,13 @@ describe("compute-server.service", () => {
                     pidPressure: true,
                 },
             }),
-            row("c", { agentSessions: [], eventCursor: null, roles: ["something-else"] }),
+            row("c", {
+                agentSessions: [],
+                eventCursor: null,
+                roles: ["something-else"],
+                securityFailedAt: NOW,
+                securityApplyError: "firewall: refused",
+            }),
         ]);
 
         const servers = await computeServerService.getServerInfo("compute-1", NOW);
@@ -120,6 +131,7 @@ describe("compute-server.service", () => {
                 memoryOk: true,
                 diskOk: true,
                 pidOk: true,
+                firewallOk: true,
                 schedulable: true,
                 roles: ["general", "ingress"],
             },
@@ -137,7 +149,13 @@ describe("compute-server.service", () => {
                 schedulable: false,
                 roles: ["build", "ingress"],
             }),
-            expect.objectContaining({ name: "c", connected: false, runtimeHealthy: null, roles: [] }),
+            expect.objectContaining({
+                name: "c",
+                connected: false,
+                runtimeHealthy: null,
+                firewallOk: false,
+                roles: [],
+            }),
         ]);
     });
 

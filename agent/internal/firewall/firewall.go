@@ -26,6 +26,8 @@ const (
 	nft       = "/usr/sbin/nft"
 	tableFile = "/etc/fastploy/firewall.nft"
 	stateFile = "/etc/fastploy/firewall.json"
+	// liveFile is the table as nft lists it right after a load: what the live one is compared with.
+	liveFile = "/etc/fastploy/firewall.live"
 )
 
 var (
@@ -169,7 +171,8 @@ func locked(fn func() error) error {
 }
 
 // commit keeps state, then loads its table. Kept first, a crash between the two boots the new state, so a fence is
-// never lost; a table nft refuses or does not load puts the previous state back.
+// never lost; a table nft refuses or does not load puts the previous state back. liveFile goes before either, so
+// rules that do not match the state never count as checked.
 func commit(ctx context.Context, host hostpolicy.Host, state State) error {
 	previous, err := host.ReadFile(stateFile)
 	existed := err == nil
@@ -178,6 +181,9 @@ func commit(ctx context.Context, host hostpolicy.Host, state State) error {
 	}
 	encoded, err := json.Marshal(state)
 	if err != nil {
+		return err
+	}
+	if err := host.Remove(liveFile); err != nil {
 		return err
 	}
 	if err := host.WriteFile(stateFile, encoded, 0o600); err != nil {
@@ -196,6 +202,7 @@ func commit(ctx context.Context, host hostpolicy.Host, state State) error {
 
 // loadTable renders state, has nft check it and loads it in one transaction, and only then keeps the rendering: a
 // table nft refuses changes nothing, and a reload of nftables.service (which includes tableFile) loads what is live.
+// It ends by listing the live table, which proves the rules are there and is what intact compares with.
 func loadTable(ctx context.Context, host hostpolicy.Host, state State) error {
 	rendered := []byte(Render(state))
 	if err := host.WriteFile(candidateFile, rendered, 0o600); err != nil {
@@ -208,7 +215,14 @@ func loadTable(ctx context.Context, host hostpolicy.Host, state State) error {
 	if _, err := host.Run(ctx, nft, "-f", candidateFile); err != nil {
 		return fmt.Errorf("the firewall table was not loaded: %w", err)
 	}
-	return host.WriteFile(tableFile, rendered, 0o600)
+	if err := host.WriteFile(tableFile, rendered, 0o600); err != nil {
+		return err
+	}
+	live, err := list(ctx, host)
+	if err != nil {
+		return err
+	}
+	return host.WriteFile(liveFile, live, 0o600)
 }
 
 func readState(host hostpolicy.Host) (State, bool, error) {

@@ -75,6 +75,10 @@ A Server's score starts at 100 and loses 30 per critical, 12 per high, 5 per med
 Any critical finding makes the Server **At risk**; a high or medium one **Needs attention**; otherwise it is
 **Protected**. The Compute shows its weakest Server's score.
 
+"The firewall isn't protecting this Server" is critical: the lockdown's rules are not loaded, by the Server's report or
+because its first lockdown failed, with the error the Server gave. It shows before a Server's first report too, and
+replaces the high finding of a lockdown that failed while the firewall works, such as a change to SSH.
+
 Five kinds of finding open an [Alert](alerts.md): security updates waiting for a week, a port the outside
 scan reached, a port Fastploy opens that the outside scan found blocked in front of the Server (resolved once
 a scan reaches it again), an operating system that loses security fixes within 90 days, and any other
@@ -113,8 +117,10 @@ apply and a revision that changes with any part of it: the lockdown, the rules, 
 Exposures and public database ports, and **Re-apply**, which only moves the revision. The Agent receives each revision as a `security.desired` work item
 over its session ([Agent protocol](agent-protocol.md#work-and-results)), applies it in a transient systemd unit
 (its own binary with `--apply-security`), and reports the revision and any error as the item's result. A change
-reaches every connected Server within seconds. A failed revision is not retried on its own: the error shows
-on the Security tab until someone changes the state or chooses **Re-apply**.
+reaches every connected Server within seconds. A failed revision never counts as applied: the error shows on the
+Security tab, and the control plane sends the revision again until it succeeds, within about 5 minutes of the failure at
+first and an hour apart in the end ([Agent protocol](agent-protocol.md#work-and-results)), and at once when the Agent
+reconnects. **Re-apply** sends it at once too.
 
 ## Firewall
 
@@ -130,6 +136,15 @@ tab shows Fastploy's own openings as locked rows. A change writes the whole tabl
 checks it with `nft -c -f` and loads it with one `nft -f`; `fastploy-agent boot firewall` loads it again at boot. The
 security report's `firewall.filtering` says whether the lockdown's chain is loaded; the drop counters are read from
 that table.
+
+The Agent checks every 10 seconds that its rules are live and puts them back ([Compute
+firewall](compute-firewall.md#keeping-the-rules-live)). When it cannot, its security report says so, and the control
+plane forgets the revision the Server applied and sends it again. A Server whose firewall does not work:
+
+- takes no App while it is being set up: it becomes active only once its firewall is known to work ([Agent
+  protocol](agent-protocol.md#messages));
+- stays active and keeps serving when it was active before, since stopping its Apps protects nothing;
+- shows "Firewall not working" in the Compute's Servers, a critical finding on the Security tab, and an Alert.
 
 A rule opens a TCP or UDP port or range, to anyone or to one IPv4 or IPv6 address or range, on every Server
 or on one. No rule exists until someone adds one, so SSH (22) is closed to the internet on a new Compute;

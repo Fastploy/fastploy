@@ -40,8 +40,8 @@ type Progress struct {
 const (
 	StepPreflight = "preflight"
 	StepEnroll    = "enroll"
-	StepSession   = "session"
 	StepPackages  = "packages"
+	StepSession   = "session"
 	StepFirewall  = "firewall"
 	StepVolumes   = "volumes"
 	StepMesh      = "mesh"

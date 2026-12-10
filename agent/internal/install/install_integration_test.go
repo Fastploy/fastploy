@@ -37,13 +37,18 @@ import (
 )
 
 // TestMain lets this test binary stand in for /usr/local/bin/fastploy-agent: a copy of it is what install puts there,
-// so the units start a binary whose /proc/<pid>/exe is the installed one, as the real Agent's is. `run` records a
-// session in its runtime directory as the real Agent does at its welcome, and waits; `boot firewall` and `boot
-// volumes` run the Agent's own boot code.
+// so the units start a binary whose /proc/<pid>/exe is the installed one, as the real Agent's is. `run` applies the
+// Compute's lockdown and records a session in its runtime directory, as the real Agent does at its welcome, and waits;
+// `boot firewall` and `boot volumes` run the Agent's own boot code.
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 	switch strings.Join(os.Args[1:], " ") {
 	case "run":
+		if err := firewall.ApplySecurity(ctx, hostpolicy.SystemHost(), hostpolicy.Desired{Revision: "r1",
+			Lockdown: hostpolicy.LockdownStandard}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		if err := os.WriteFile(SessionFile, []byte("stand-in\n"), 0o600); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -129,7 +134,8 @@ func snapshot(t *testing.T, paths Paths) string {
 			update.BootUnitName+" | tr '\\n' ' '"),
 		sh(t, "findmnt --noheadings --output MAJ:MIN,FSTYPE,OPTIONS /var/lib/fastploy/volumes"),
 		sh(t, "sysctl -n fs.inotify.max_user_instances fs.inotify.max_user_watches net.ipv4.ip_forward | tr '\\n' ' '"),
-		sh(t, "nft list table inet fastploy | sha256sum"))
+		// -s leaves the counters' values out: a dropped packet is no change.
+		sh(t, "nft -s list table inet fastploy | sha256sum"))
 	return strings.Join(lines, "\n")
 }
 
@@ -148,7 +154,7 @@ func TestStepsOnARealServer(t *testing.T) {
 	bed := newTestBed(t)
 	config := bed.config
 	config.Host, config.Paths, config.Executable = hostpolicy.SystemHost(), paths, standIn(t)
-	config.Firewall = Firewall{Installed: firewall.Installed, Install: firewall.Install, Uninstall: firewall.Uninstall}
+	config.Firewall = SystemFirewall()
 	system := volumes.System()
 	config.Volumes = Volumes{Installed: system.Installed, Install: system.Install, Uninstall: system.Uninstall,
 		Check: volumes.SystemImages(nil).Check}
@@ -184,7 +190,7 @@ func TestStepsOnARealServer(t *testing.T) {
 	if got := sh(t, "sysctl -n net.ipv4.ip_forward fs.inotify.max_user_watches | tr '\\n' ' '"); got != "1 524288" {
 		t.Fatalf("sysctls %q", got)
 	}
-	sh(t, "nft list chain inet fastploy protect_host")
+	sh(t, "nft list chain inet fastploy inbound")
 	sh(t, "systemctl is-active fastploy-volumes.service fastploy-mesh.service && ip link show dev wg0")
 	if got := sh(t, "ip -4 -o addr show dev fp0 | awk '{print $4}' | tr '\\n' ' '"); got != "10.42.4.1/32 10.42.4.2/32" {
 		t.Fatalf("fp0 holds %q", got)
@@ -228,7 +234,7 @@ func TestStepsOnARealServer(t *testing.T) {
 	if err := RunRepair(ctx, config); err != nil {
 		t.Fatalf("%v\n%s", err, bed.out)
 	}
-	sh(t, "systemctl is-active fastploy-agent.service && nft list chain inet fastploy protect_host >/dev/null && "+
+	sh(t, "systemctl is-active fastploy-agent.service && nft list chain inet fastploy inbound >/dev/null && "+
 		"test \"$(sysctl -n net.ipv4.ip_forward)\" = 1 && test -f "+paths.Sysctl)
 	// Repair mounted the filesystem again and never formatted it, though install.json still says it may wipe.
 	if got := sh(t, "cat /var/lib/fastploy/volumes/marker"); got != "kept" {

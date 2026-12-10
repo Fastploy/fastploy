@@ -134,7 +134,7 @@ up)
     apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs curl nftables >/dev/null 2>&1
   }
   install -m 0755 fastploy-agent /usr/local/bin/fastploy-agent
-  # Install step 4 turns forwarding on; the drill skips the steps before the firewall, so it does the same.
+  # Install step 3 turns forwarding on; the drill skips the steps before the firewall, so it does the same.
   sysctl -n net.ipv4.ip_forward >ip_forward.before
   sysctl -qw net.ipv4.ip_forward=1
   fastploy-agent firewall install

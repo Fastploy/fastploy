@@ -188,7 +188,6 @@ class WorkloadDesiredService {
         });
     }
 
-    /** The next change makes a new revision either way. */
     async recordApplied(serverId: string, revision: string): Promise<void> {
         await dataAccess.client.computeNode.update({
             where: { id: serverId },

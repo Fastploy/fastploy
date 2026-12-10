@@ -122,18 +122,23 @@ class ExposureScanService {
     }
 }
 
-/** Null while its Agent has a change still to apply. */
+/** Null while its Agent has a change still to try; after one that failed, a scan shows what the Server leaves open. */
 async function settledFirewall(nodeId: string): Promise<{ revision: string; online: boolean } | null> {
     const [node, desired] = await Promise.all([
         dataAccess.client.computeNode.findUnique({
             where: { id: nodeId },
-            select: { agentVersion: true, securityAppliedRevision: true, lastSeenAt: true },
+            select: {
+                agentVersion: true,
+                securityAppliedRevision: true,
+                securityFailedRevision: true,
+                lastSeenAt: true,
+            },
         }),
         securityPolicyService.desiredStateFor(nodeId),
     ]);
     const online = !isAgentSilent(node?.lastSeenAt ?? null);
     if (!agentSupportsSecurity(node?.agentVersion ?? null)) return { revision: "", online };
-    return desired && node?.securityAppliedRevision === desired.revision
+    return desired && [node?.securityAppliedRevision, node?.securityFailedRevision].includes(desired.revision)
         ? { revision: desired.revision, online }
         : null;
 }

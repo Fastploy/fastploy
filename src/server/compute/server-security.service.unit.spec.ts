@@ -50,6 +50,13 @@ import serverSecurityService from "./server-security.service";
 const now = new Date("2026-09-25T12:00:00Z");
 const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
 
+const reported = (facts = cleanSecurityReport(now), at = now) => ({
+    facts,
+    collectedAt: at,
+    receivedAt: at,
+    securityUpdatesSince: null,
+});
+
 function row(overrides: Record<string, unknown> = {}) {
     return {
         id: "node-1",
@@ -58,9 +65,12 @@ function row(overrides: Record<string, unknown> = {}) {
         computeId: "compute-1",
         agentVersion: "0.3.0",
         securityCheckRequestedAt: null,
+        securityAppliedAt: null,
+        securityFailedAt: null,
         securityApplyError: null,
         sshPasswordKept: false,
-        securityReport: { facts: cleanSecurityReport(now), receivedAt: now, securityUpdatesSince: null },
+        securityReport: reported(),
+        compute: { securityPolicy: null },
         exposureScan: { openTcpPorts: [80, 443], scannedAt: now },
         ...overrides,
     };
@@ -171,7 +181,7 @@ describe("ServerSecurityService", () => {
             mocks.nodeFindMany.mockResolvedValue([
                 row({
                     id: "node-1",
-                    securityReport: { facts: exposed, receivedAt: now, securityUpdatesSince: null },
+                    securityReport: reported(exposed),
                     exposureScan: { openTcpPorts: [443, 111, 80, 30432], scannedAt: now },
                 }),
                 row({ id: "node-2", name: "test-bed-2" }),
@@ -229,7 +239,7 @@ describe("ServerSecurityService", () => {
         it("asks for no restart toward a kernel that did not boot on the Server", async () => {
             const report = cleanSecurityReport(now);
             report.kernel.newestInstalled = "7.0.0-35-generic";
-            const facts = { facts: report, receivedAt: now, securityUpdatesSince: null };
+            const facts = reported(report);
             mocks.nodeFindMany.mockResolvedValue([
                 row({ id: "node-1", securityReport: facts, unbootableKernel: "7.0.0-35-generic" }),
                 row({ id: "node-2", name: "test-bed-2", securityReport: facts, unbootableKernel: null }),
@@ -254,11 +264,8 @@ describe("ServerSecurityService", () => {
                 row({
                     id: "report-missing",
                     securityCheckRequestedAt: minutesAgo(1),
-                    securityReport: {
-                        facts: cleanSecurityReport(now),
-                        receivedAt: minutesAgo(2),
-                        securityUpdatesSince: null,
-                    },
+                    // Collected before the request, it arrived after it.
+                    securityReport: { ...reported(), collectedAt: minutesAgo(2) },
                 }),
                 row({ id: "never-reported", securityCheckRequestedAt: minutesAgo(1), securityReport: null }),
                 row({ id: "never-scanned", securityCheckRequestedAt: minutesAgo(1), exposureScan: null }),
@@ -337,7 +344,7 @@ describe("ServerSecurityService", () => {
             const ssh = (change: Partial<ReturnType<typeof cleanSecurityReport>["ssh"]>) => {
                 const report = cleanSecurityReport(now);
                 Object.assign(report.ssh, change);
-                return { facts: report, receivedAt: now, securityUpdatesSince: null };
+                return reported(report);
             };
             mocks.nodeFindMany.mockResolvedValue([
                 row({ id: "off", securityReport: ssh({ active: false }) }),
@@ -347,11 +354,7 @@ describe("ServerSecurityService", () => {
                 row({ id: "kept", sshPasswordKept: true, securityReport: ssh({ passwordAuthentication: "yes" }) }),
                 row({
                     id: "outdated",
-                    securityReport: {
-                        facts: cleanSecurityReport(now),
-                        receivedAt: minutesAgo(25 * 60),
-                        securityUpdatesSince: null,
-                    },
+                    securityReport: reported(undefined, minutesAgo(25 * 60)),
                 }),
                 row({ id: "waiting", securityReport: null, exposureScan: null }),
             ]);
@@ -460,6 +463,14 @@ describe("ServerSecurityService", () => {
             expect(view.servers[0].findings.map(({ id }) => id)).toEqual(["lockdown-failed"]);
         });
 
+        it("counts a Server whose firewall failed before its first report", async () => {
+            const failed = { securityFailedAt: now, securityApplyError: "firewall: refused" };
+            mocks.nodeFindMany.mockResolvedValue([row({ ...failed, securityReport: null, exposureScan: null })]);
+            const view = await serverSecurityService.getComputeSecurity("compute-1", now);
+            expect(view).toMatchObject({ score: 70, state: "AT_RISK", counts: { critical: 1 } });
+            expect(view.servers[0].findings.map(({ id }) => id)).toEqual(["firewall-not-loaded"]);
+        });
+
         it("has no score or state before any Server reports", async () => {
             mocks.nodeFindMany.mockResolvedValue([row({ securityReport: null, exposureScan: null })]);
             const view = await serverSecurityService.getComputeSecurity("compute-1");
@@ -474,9 +485,9 @@ describe("ServerSecurityService", () => {
         mocks.nodeFindMany.mockResolvedValue([
             {
                 ...row({ exposureScan: { openTcpPorts: [80, 30432], scannedAt: now } }),
-                securityReport: { facts: report, receivedAt: now, securityUpdatesSince: null },
+                securityReport: reported(report),
                 computeId: "compute-1",
-                compute: { name: "Production", organizationId: "org-1" },
+                compute: { name: "Production", organizationId: "org-1", securityPolicy: null },
             },
         ]);
         mocks.exposureFindMany.mockResolvedValue([
@@ -490,7 +501,7 @@ describe("ServerSecurityService", () => {
             expect.objectContaining({
                 where: {
                     status: "ACTIVE",
-                    securityReport: { isNot: null },
+                    OR: [{ securityReport: { isNot: null } }, { securityApplyError: { not: null } }],
                     compute: { status: { not: "DECOMMISSIONING" } },
                 },
             }),

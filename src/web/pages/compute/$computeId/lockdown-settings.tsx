@@ -161,9 +161,9 @@ function ServerStatusRow({ server }: { server: ServerLockdownStatus }) {
                     </p>
                 )}
             </div>
-            {server.appliedAt && server.status !== "APPLYING" && (
-                <span className="text-copy-13 text-muted-foreground" title={formatDateTime(server.appliedAt)}>
-                    {formatRelativeTime(server.appliedAt)}
+            {server.at && server.status !== "APPLYING" && (
+                <span className="text-copy-13 text-muted-foreground" title={formatDateTime(server.at)}>
+                    {formatRelativeTime(server.at)}
                 </span>
             )}
             <StatusBadge tone={badge.tone} busy={server.status === "APPLYING"}>

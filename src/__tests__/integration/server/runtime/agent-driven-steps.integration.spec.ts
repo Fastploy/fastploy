@@ -276,6 +276,9 @@ describe("A step that waits for the Agent", () => {
 
     it("saves and copies a database being upgraded once the Agent reports it stopped", async () => {
         const made = await setup({ appType: "POSTGRES" });
+        const { answer } = made.server;
+        // The copy does not end: the upgrade would go on, fail for want of a database port, and delete what it saved.
+        made.server.answer = (item) => (item.kind === "volume.clone" ? { state: "RUNNING" } : answer(item));
         const upgrade = await upgrading(made);
 
         await stops(made);

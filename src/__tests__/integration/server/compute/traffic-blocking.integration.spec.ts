@@ -150,7 +150,7 @@ describe("Traffic blocking with PostgreSQL", () => {
     it("waits for the Server Agent update before it counts a block as applied", async () => {
         const { compute, nodeId, credential } = await enrolledServer("0.5.0");
         const before = await desired(nodeId);
-        await securityPolicyService.recordAppliedFor(credential.id, {
+        await securityPolicyService.recordResultFor(credential.id, {
             revision: before.revision,
             sshPasswordKept: false,
         });
@@ -158,7 +158,7 @@ describe("Traffic blocking with PostgreSQL", () => {
 
         await trafficBlockingService.addAddress(compute.id, { address: "198.51.100.7", expiry: "NEVER" });
         const after = await desired(nodeId);
-        await securityPolicyService.recordAppliedFor(credential.id, {
+        await securityPolicyService.recordResultFor(credential.id, {
             revision: after.revision,
             sshPasswordKept: false,
         });
@@ -231,7 +231,7 @@ describe("Traffic blocking with PostgreSQL", () => {
         expect(intended).not.toContainEqual([80, 80]);
 
         // A scan from outside Cloudflare that finds 80 and 443 silent raises no "blocked" finding.
-        await securityPolicyService.recordAppliedFor(credential.id, {
+        await securityPolicyService.recordResultFor(credential.id, {
             revision: state.revision,
             sshPasswordKept: false,
         });

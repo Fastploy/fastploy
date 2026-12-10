@@ -151,6 +151,8 @@ protected_fenced() { closed_from public 192.0.2.1 80; open_from mesh 10.192.37.1
 protected_fenced
 no_restarts
 grep -q '"fenced":true' /etc/fastploy/firewall.json
+# The listing the running Agent compares the live table with.
+nft -s -t list table inet fastploy | sed 's/[[:space:]]*# count [0-9]*$//' | cmp - /etc/fastploy/firewall.live
 
 # nftables.service's start, reload and restart run the Agent's check and load the system's rules with the table.
 for operation in start reload restart reload; do
@@ -206,7 +208,7 @@ cmp /tmp/operator-config /etc/nftables.conf
 unrelated
 if nft list table inet fastploy >/dev/null 2>&1; then echo 'The table stayed' >&2; exit 1; fi
 for file in /etc/systemd/system/nftables.service.d/10-fastploy-firewall.conf /etc/systemd/system/fastploy-firewall.service \
-    /etc/fastploy/firewall.nft /etc/fastploy/firewall.json \
+    /etc/fastploy/firewall.nft /etc/fastploy/firewall.json /etc/fastploy/firewall.live \
     /etc/fastploy/nftables-system.nft /etc/fastploy/nftables.conf.before-fastploy; do
   [ ! -e "$file" ] || { echo "Uninstall left $file" >&2; exit 1; }
 done

@@ -26,7 +26,7 @@ const vip = "10.43.0.10"
 // privateOn is Server s's private addresses, loaded in its namespace.
 func (n *network) privateOn(s *server) *Private {
 	return &Private{Directory: n.t.TempDir(), Subnet: s.stack.Subnet, Load: LoadRuleset(n.path(s.name)),
-		Forget: ForgetUDP(n.path(s.name))}
+		List: ListTables(n.path(s.name)), Forget: ForgetUDP(n.path(s.name))}
 }
 
 // applyEverywhere applies the document with the private address's endpoints on every Server, every container of the
@@ -216,6 +216,47 @@ func TestIntegrationRemovingAnEndpointKeepsTCPAndLeavesNoUDPBlackHole(t *testing
 	}
 	if answer := exchange(); answer != "c" {
 		t.Fatalf("the same UDP port reached %q after a left, want c", answer)
+	}
+}
+
+// `nft flush ruleset` cuts the private addresses: the Agent loads its tables again, and only then.
+func TestIntegrationFlushedTablesAreLoadedAgain(t *testing.T) {
+	n := newNetwork(t)
+	s := n.servers["a"]
+	nsWeb, web := n.container(s, "web", netip.Addr{})
+	serveNamed(t, nsWeb, web.String()+":8080", "web")
+	nsClient, _ := n.container(s, "client", netip.Addr{})
+	private := n.privateOn(s)
+	loads, load := 0, private.Load
+	private.Load = func(ctx context.Context, ruleset string) error {
+		loads++
+		return load(ctx, ruleset)
+	}
+	applyEverywhere(t, n, "r1", []*Private{private}, web)
+	reaches := func() bool {
+		reached := false
+		inside(t, nsClient, func() {
+			if connection, err := net.DialTimeout("tcp4", vip+":8080", time.Second); err == nil {
+				reached = true
+				_ = connection.Close()
+			}
+		})
+		return reached
+	}
+	if !reaches() {
+		t.Fatal("the private address does not answer")
+	}
+	if err := private.keep(t.Context()); err != nil || loads != 1 {
+		t.Fatalf("tables that are live were loaded %d times: %v", loads, err)
+	}
+	if _, err := nft(t.Context(), n.path(s.name), "", "flush", "ruleset"); err != nil {
+		t.Fatal(err)
+	}
+	if reaches() {
+		t.Fatal("the private address answers without its table, so this proves nothing")
+	}
+	if err := private.keep(t.Context()); err != nil || !reaches() {
+		t.Fatalf("the private address does not answer after the repair: %v", err)
 	}
 }
 

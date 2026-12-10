@@ -55,7 +55,7 @@ const lockdownView = z.object({
             nodeId: z.string(),
             name: z.string(),
             status: z.enum(["APPLIED", "APPLYING", "FAILED", "UPDATE_AGENT"]),
-            appliedAt: isoDate,
+            at: isoDate,
             error: z.string().nullable(),
             sshPasswordKept: z.boolean(),
         }),

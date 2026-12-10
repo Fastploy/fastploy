@@ -32,6 +32,7 @@ function server(name: string, connected = true, diskUsed = 40) {
         memoryOk: true,
         diskOk: true,
         pidOk: true,
+        firewallOk: true,
         schedulable: true,
         roles: ["general" as const, "ingress" as const],
         resources: {

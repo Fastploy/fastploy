@@ -40,8 +40,10 @@ type Private struct {
 	Directory string
 	// Subnet is the Server's container subnet: the endpoints in it are this Server's containers.
 	Subnet func() (netip.Prefix, error)
-	// Load loads a ruleset with nft -f; Forget deletes the UDP flows translated to endpoints the document dropped.
+	// Load loads a ruleset with nft -f, and List reads its tables back; Forget deletes the UDP flows translated to
+	// endpoints the document dropped.
 	Load   func(ctx context.Context, ruleset string) error
+	List   func(ctx context.Context) (string, error)
 	Forget func(gone []netip.Addr) error
 
 	mu      sync.Mutex
@@ -49,15 +51,16 @@ type Private struct {
 	names   map[string]map[string]netip.Addr
 	// local are the containers this Server started, by address, whose identities the document may not hold yet.
 	local map[netip.Addr]v1.Member
-	// loaded is the ruleset last loaded, so the table is loaded again only when it changes.
-	loaded string
+	// loaded is the ruleset last loaded, so the tables are loaded again only when it changes, and listed is what nft
+	// listed right after, which shows when the live tables are gone or changed (keep).
+	loaded, listed string
 }
 
 // SystemPrivate is the running Server's: the document in /var/lib/fastploy/net, nft and conntrack in the Agent's own
 // network namespace.
 func SystemPrivate(stack *Stack) *Private {
 	return &Private{Directory: "/var/lib/fastploy/net", Subnet: stack.Subnet, Load: LoadRuleset(""),
-		Forget: ForgetUDP("")}
+		List: ListTables(""), Forget: ForgetUDP("")}
 }
 
 func (p *Private) path() string { return filepath.Join(p.Directory, "config.json") }
@@ -339,8 +342,28 @@ func (p *Private) sync(ctx context.Context) error {
 	if err := p.Load(ctx, ruleset); err != nil {
 		return fmt.Errorf("the private addresses', Traffic rules' and public ports' tables: %w", err)
 	}
-	p.loaded = ruleset
+	listed, err := p.List(ctx)
+	if err != nil {
+		return fmt.Errorf("the private addresses', Traffic rules' and public ports' tables are not live: %w", err)
+	}
+	p.loaded, p.listed = ruleset, listed
 	return nil
+}
+
+// keep loads the tables again when the Server's subnet changes them, and when the live ones are gone or someone changed
+// them, as `nft flush ruleset` does: without them an App's private address answers nothing and its Traffic rules hold
+// nothing.
+func (p *Private) keep(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loaded != "" {
+		if live, err := p.List(ctx); err != nil || live != p.listed {
+			slog.Warn("the private addresses', Traffic rules' and public ports' tables are loaded again: they were "+
+				"gone or changed", "error", err)
+			p.loaded = ""
+		}
+	}
+	return p.sync(ctx)
 }
 
 // localMembers are the admitted containers the document does not hold with the same identity. One the document holds
@@ -392,8 +415,8 @@ func (p *Private) LoadKept(ctx context.Context) error {
 	return nil
 }
 
-// Run applies the document on disk (LoadKept), then loads the table again whenever the Server's subnet changes it, until
-// ctx ends. The table stays when it returns.
+// Run applies the document on disk (LoadKept), then keeps its tables loaded (keep) until ctx ends. The tables stay when
+// it returns.
 func (p *Private) Run(ctx context.Context, every time.Duration) error {
 	if err := p.LoadKept(ctx); err != nil {
 		return err
@@ -405,10 +428,7 @@ func (p *Private) Run(ctx context.Context, every time.Duration) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			p.mu.Lock()
-			err := p.sync(ctx)
-			p.mu.Unlock()
-			if err != nil {
+			if err := p.keep(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("the private addresses' table", "error", err)
 			}
 		}

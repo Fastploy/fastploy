@@ -209,6 +209,7 @@ const fullServer = (overrides: Record<string, unknown> = {}) => ({
     memoryOk: true,
     diskOk: true,
     pidOk: true,
+    firewallOk: true,
     schedulable: true,
     roles: ["general", "ingress"],
     ...overrides,
@@ -263,6 +264,7 @@ it("names the roles, one health line and the containers in the Server details", 
                         roles: ["build", "ingress"],
                         memoryOk: false,
                         diskOk: false,
+                        firewallOk: false,
                         runtimeHealthy: false,
                     }),
                     fullServer({ name: "new-1", containerdVersion: null, cpuMillis: null, memoryBytes: null }),
@@ -274,7 +276,9 @@ it("names the roles, one health line and the containers in the Server details", 
     fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByText("Builds · Web traffic")).toBeTruthy();
-    expect(within(sheet).getByText("Low memory, Low disk, Containers not answering")).toBeTruthy();
+    expect(
+        within(sheet).getByText("Firewall not working, Low memory, Low disk, Containers not answering"),
+    ).toBeTruthy();
     expect(within(sheet).getByText("containerd v2.4.3")).toBeTruthy();
     expect(within(sheet).getByText("Connected")).toBeTruthy();
     expect(within(sheet).getByText("2 cores")).toBeTruthy();

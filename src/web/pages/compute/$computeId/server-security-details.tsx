@@ -52,7 +52,12 @@ export default function ServerSecurityDetails({ server }: { server: ServerSecuri
         );
     }
     if (server.status === "WAITING" || !server.summary) {
-        return <p className="text-copy-13 text-muted-foreground">Waiting for the first report</p>;
+        return (
+            <div className="space-y-3">
+                <p className="text-copy-13 text-muted-foreground">Waiting for the first report</p>
+                {server.findings.length > 0 && <Findings findings={server.findings} />}
+            </div>
+        );
     }
     return (
         <div className="space-y-3">

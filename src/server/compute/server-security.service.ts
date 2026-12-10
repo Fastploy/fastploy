@@ -24,6 +24,8 @@ import { privateNetworkPort } from "./private-network.utils";
 import { agentSupportsSecurity } from "./security-agent.utils";
 import { openAt } from "./security-policy.service";
 import serverAccessService from "./server-access.service";
+import serverActivationService from "./server-activation.service";
+import { FIREWALL_EVIDENCE, firewallGone, firewallWorks } from "./server-firewall.utils";
 import trafficBlockingService from "./traffic-blocking.service";
 
 /** An offline Server must not keep the page refreshing. */
@@ -36,10 +38,10 @@ const serverSelect = {
     publicIpv4: true,
     agentVersion: true,
     securityCheckRequestedAt: true,
-    securityApplyError: true,
+    ...FIREWALL_EVIDENCE,
     sshPasswordKept: true,
     unbootableKernel: true,
-    securityReport: { select: { facts: true, receivedAt: true, securityUpdatesSince: true } },
+    securityReport: { select: { facts: true, collectedAt: true, receivedAt: true, securityUpdatesSince: true } },
     exposureScan: {
         select: { openTcpPorts: true, intendedOpenTcpPorts: true, blockedTcpPorts: true, scannedAt: true },
     },
@@ -97,7 +99,23 @@ class ServerSecurityService {
         const before = previous ? serverSecurityReportZodModel.safeParse(previous.facts) : undefined;
         await serverAccessService.recordSignIns(node, before?.success ? before.data : null, report);
         await trafficBlockingService.recordDrops(node.computeId, report.firewall.blockedDrops, now);
+        await this.actOnFirewall(node.id, now);
         liveChanges.publish({ topic: "compute", id: node.computeId });
+    }
+
+    /** A new Server may take Apps, and one whose applied firewall is gone gets it again. */
+    private async actOnFirewall(nodeId: string, now: Date) {
+        await serverActivationService.activate(nodeId);
+        const server = await dataAccess.client.computeNode.findUnique({
+            where: { id: nodeId },
+            select: FIREWALL_EVIDENCE,
+        });
+        if (!server || !firewallGone(server, now)) return;
+        await dataAccess.client.computeNode.update({
+            where: { id: nodeId },
+            data: { securityAppliedRevision: null },
+        });
+        signalNodeWork(nodeId);
     }
 
     async requestCheck(computeId: string) {
@@ -116,10 +134,13 @@ class ServerSecurityService {
         const rows = await dataAccess.client.computeNode.findMany({
             where: {
                 status: "ACTIVE",
-                securityReport: { isNot: null },
+                OR: [{ securityReport: { isNot: null } }, { securityApplyError: { not: null } }],
                 compute: { status: { not: "DECOMMISSIONING" } },
             },
-            select: { ...serverSelect, compute: { select: { name: true, organizationId: true } } },
+            select: {
+                ...serverSelect,
+                compute: { select: { name: true, organizationId: true, ...FIREWALL_EVIDENCE.compute.select } },
+            },
         });
         const contexts = await securityContexts(rows.map((row) => row.computeId));
         return rows.map((row) => ({
@@ -142,12 +163,12 @@ class ServerSecurityService {
             securityContexts([computeId]),
         ]);
         const servers = rows.map((row) => serverView(row, contexts(computeId), now));
-        const reported = servers.filter((server) => server.status === "REPORTED");
-        const findings = reported.flatMap((server) => server.findings);
+        const known = servers.filter((server) => server.status === "REPORTED" || server.findings.length > 0);
+        const findings = known.flatMap((server) => server.findings);
         return {
             servers,
-            score: reported.length > 0 ? Math.min(...reported.map((server) => server.score)) : null,
-            state: reported.length > 0 ? securityState(findings) : null,
+            score: known.length > 0 ? Math.min(...known.map((server) => server.score)) : null,
+            state: known.length > 0 ? securityState(findings) : null,
             counts: countBySeverity(findings),
         };
     }
@@ -261,6 +282,7 @@ function serverView(row: SecurityServerRow, context: SecurityContext, now: Date)
             ? new Map([...context.failedKernels, [row.unbootableKernel, UNBOOTABLE_REASON]])
             : context.failedKernels,
         privateNetworkUdpPort: context.privateNetworkUdpPort,
+        firewallWorks: firewallWorks(row),
         applyError: row.securityApplyError,
         sshPasswordKept: row.sshPasswordKept,
         now,
@@ -287,7 +309,7 @@ function checkPending(row: SecurityServerRow, now: Date) {
     if (!requested || now.getTime() - requested.getTime() >= CHECK_TIMEOUT_MS) return false;
     return (
         !row.securityReport ||
-        row.securityReport.receivedAt < requested ||
+        row.securityReport.collectedAt < requested ||
         !row.exposureScan ||
         row.exposureScan.scannedAt < requested
     );

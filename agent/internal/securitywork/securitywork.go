@@ -106,9 +106,8 @@ func ProtocolReport(collected []byte) ([]byte, error) {
 	return encoded, nil
 }
 
-// desired applies the lockdown and firewall. A revision that failed on the Server is still answered, FAILED with the
-// reason and whether password sign-in was kept: applying it again would fail again, and the error stays on the
-// Security tab until the state changes or someone chooses Re-apply.
+// desired applies the lockdown and firewall. A revision that failed on the Server is answered FAILED with the reason,
+// which the Security tab shows, and the control plane sends it again until it succeeds.
 func (e *Executors) desired(ctx context.Context, item v1.Work, payload any) work.Outcome {
 	document := payload.(*v1.SecurityDesired)
 	desired := hostpolicy.Desired{

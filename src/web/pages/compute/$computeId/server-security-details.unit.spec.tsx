@@ -52,12 +52,13 @@ const server = (overrides: Partial<ServerSecurityView> = {}): ServerSecurityView
 
 afterEach(cleanup);
 
-it("waits for a Fastploy OS update, or for the first report", () => {
+it("waits for a Fastploy OS update, or for the first report, with what is wrong already", () => {
     render(<ServerSecurityDetails server={server({ status: "UPDATE_AGENT", summary: null })} />);
     expect(screen.getByText("Waiting for Fastploy OS update")).toBeTruthy();
     cleanup();
     render(<ServerSecurityDetails server={server({ status: "WAITING", summary: null })} />);
     expect(screen.getByText("Waiting for the first report")).toBeTruthy();
+    expect(screen.getByText("Port 111 is open to the internet")).toBeTruthy();
 });
 
 it("lists each finding with its severity, explanation and fix, then the system details", () => {
@@ -142,7 +143,7 @@ it("groups findings by Server under its state, score and last report", () => {
         <ServerFindings
             servers={[
                 server(),
-                server({ nodeId: "node-2", name: "test-bed-2", status: "WAITING", summary: null }),
+                server({ nodeId: "node-2", name: "test-bed-2", status: "WAITING", summary: null, findings: [] }),
                 server({ nodeId: "node-3", name: "test-bed-3", receivedAt: null, scannedAt: null }),
             ]}
         />,

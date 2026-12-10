@@ -235,9 +235,7 @@ const isTest = (file) => /\.spec\.tsx?$/.test(file) || file.startsWith("src/__te
 const NO_RUNTIME_INPUTS = {
     "src/__tests__/integration/server/signals/worker-signals.integration.spec.ts": { why: "starts Node with a script" },
     "src/__tests__/integration/server/signals/cache-tags.integration.spec.ts": { why: "starts Node with a script" },
-    "src/__tests__/integration/server/auth/member-role.integration.spec.ts": {
-        reads: "prisma/migrations/20261124120000_member_role/migration.sql",
-    },
+    "src/__tests__/migration-test.utils.ts": { reads: "prisma/migrations/20261124120000_member_role/migration.sql" },
     "src/__tests__/postgres-global-setup.ts": { reads: "prisma/migrations/20261124120000_member_role/migration.sql" },
     "src/server/utils/path.utils.unit.spec.ts": { why: "expects paths under the working directory and reads none" },
     "src/main.ts": { why: "starts the Agent gateway binary from the working directory" },

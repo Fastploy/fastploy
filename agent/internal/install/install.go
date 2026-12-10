@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,9 +63,9 @@ type Config struct {
 	Paths     Paths
 	// Erase is what --erase-data removes after every step was undone.
 	Erase Erase
-	// Executable is the running binary, which step 3 installs.
+	// Executable is the running binary, which the session step installs.
 	Executable string
-	// SessionTimeout is how long step 3 waits for the session to open, checking every SessionPoll.
+	// SessionTimeout is how long the session step waits for the session to open, checking every SessionPoll.
 	SessionTimeout time.Duration
 	SessionPoll    time.Duration
 	// RetryDelay is the wait between attempts of a progress report.
@@ -100,11 +101,20 @@ func wait(ctx context.Context, clock Clock, d time.Duration) error {
 	}
 }
 
-// Firewall is install step 5: the Agent's nftables table.
+// Firewall is the install's firewall step: the Agent's nftables table.
 type Firewall struct {
 	Installed func(context.Context, hostpolicy.Host) (bool, error)
 	Install   func(context.Context, hostpolicy.Host) error
+	// Check reads the live rules, and fails unless they are the ones the Agent loaded. It returns the lockdown they
+	// hold, empty before the running Agent applied the control plane's first.
+	Check     func(context.Context, hostpolicy.Host) (string, error)
 	Uninstall func(context.Context, hostpolicy.Host) error
+}
+
+// SystemFirewall is the running Server's table (package firewall).
+func SystemFirewall() Firewall {
+	return Firewall{Installed: firewall.Installed, Install: firewall.Install, Check: firewall.Check,
+		Uninstall: firewall.Uninstall}
 }
 
 // Proxy is install step 10: fastploy-proxy's unit (package proxy). The Agent installs its binary from the Server
@@ -195,7 +205,7 @@ func SystemConfig(config Config) (Config, error) {
 	config.Host = hostpolicy.SystemHost()
 	config.Preflight = preflight.SystemHost()
 	config.Facts = facts.SystemHost()
-	config.Firewall = Firewall{Installed: firewall.Installed, Install: firewall.Install, Uninstall: firewall.Uninstall}
+	config.Firewall = SystemFirewall()
 	system := volumes.System()
 	config.Volumes = Volumes{Installed: system.Installed, Install: system.Install, Uninstall: system.Uninstall,
 		Check: volumes.SystemImages(nil).Check}
@@ -338,7 +348,7 @@ func RunUninstall(ctx context.Context, config Config) error {
 	steps := run.steps()
 	if config.KeepAgent {
 		// The running Agent stopped applying documents before it started this (agentrun's retirement).
-		steps = steps[agentSteps:]
+		steps = slices.DeleteFunc(steps, func(step Step) bool { return step.Agent })
 	} else {
 		// The Agent stops first: a document it applied while the steps were undone would put back what they removed.
 		_, _ = config.Host.Run(ctx, "systemctl", "disable", "--now", agentUnit)

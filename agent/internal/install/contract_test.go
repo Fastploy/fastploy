@@ -74,7 +74,7 @@ func TestContractProgressBeforeAndAfterEnrollment(t *testing.T) {
 		t.Fatalf("a report was refused:\n%s", bed.out)
 	}
 	// After enrollment the code is spent: a report with it is refused, a signed one is taken.
-	reporter.Report(ctx, Step{Number: 3, Name: v1.StepSession}, v1.Progress{Step: v1.StepSession, State: v1.ProgressRunning})
+	reporter.Report(ctx, Step{Number: 4, Name: v1.StepSession}, v1.Progress{Step: v1.StepSession, State: v1.ProgressRunning})
 	var refused *identity.RefusedError
 	err = (&progressReporter{client: client, code: compute.SetupCode}).send(ctx,
 		v1.Progress{Step: v1.StepPreflight, State: v1.ProgressRunning})

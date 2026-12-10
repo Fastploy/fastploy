@@ -342,9 +342,15 @@ func run(ctx context.Context, executor Executor, item v1.Work, payload any) (out
 	return executor(ctx, item, payload)
 }
 
+// mustFinish ends an item that ran here. Its failure is logged too: the installer shows the Agent's last messages when
+// a step waits in vain for a document the Agent could not apply.
 func (r *Runner) mustFinish(id string, outcome Outcome) {
-	if _, err := r.finish(id, outcome); err != nil {
+	entry, err := r.finish(id, outcome)
+	if err != nil {
 		slog.Error("work outcome not journalled", "workId", id, "error", err)
+	}
+	if outcome.State == v1.ResultFailed {
+		slog.Warn("work failed", "workId", id, "kind", entry.Work.Kind, "error", head(outcome.Error, maxErrorBytes))
 	}
 	kick(r.send)
 }
