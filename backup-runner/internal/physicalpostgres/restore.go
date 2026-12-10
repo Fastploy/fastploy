@@ -26,12 +26,14 @@ import (
 )
 
 // RestoreResult is what a physical restore recovered: the size of its files, where its replay ended, the timeline it
-// then continues on, and the time of the last transaction it replayed (zero when it replayed none).
+// then continues on, the time of the last transaction it replayed (zero when it replayed none), and, for a restore
+// to the latest data, where the database stopped (empty when it replayed to the newest WAL in the archive).
 type RestoreResult struct {
 	RestoredSize      int64
 	RecoveredLSN      string
 	RecoveredTimeline string
 	RecoveredAt       time.Time
+	StoppedLSN        string
 }
 
 // Inspect looks at the recovered database while it runs, reachable at database (a Test restore's report).
@@ -67,18 +69,29 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 	}
 	archive := filepath.Join(root, walArchiveFolder)
 	defer os.RemoveAll(archive)
+	binDir := filepath.Join(toolRoot, "postgresql", fmt.Sprintf("postgresql-%d", major), "bin")
 	var target *time.Time
+	var stop *stopPoint
 	if spec.PhysicalRestore.IncludeWAL {
+		if stop, err = stoppedAt(ctx, spec, store, binDir, workDir); err != nil {
+			return RestoreResult{}, err
+		}
 		if target, err = restoreWAL(ctx, spec, store, output, archive); err != nil {
 			return RestoreResult{}, err
 		}
 	}
-	binDir := filepath.Join(toolRoot, "postgresql", fmt.Sprintf("postgresql-%d", major), "bin")
 	recovery := newRecovery(binDir, output, workDir, spec)
 	recovered, err := recovery.run(ctx, target, inspect)
 	if err != nil {
 		return RestoreResult{}, err
 	}
+	if stop != nil {
+		if err := reachedStop(recovered, stop); err != nil {
+			return RestoreResult{}, err
+		}
+		recovered.StoppedLSN = stop.text
+	}
+	logRecovered(spec, recovered, target)
 	if recovered.RecoveredTimeline == "" {
 		recovered.RecoveredTimeline = spec.PhysicalRestore.Artifacts[len(spec.PhysicalRestore.Artifacts)-1].TimelineID
 	}
@@ -86,6 +99,25 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 		return RestoreResult{}, err
 	}
 	return recovered, nil
+}
+
+// logRecovered says in the restore's log which point a restore that replayed WAL reached.
+func logRecovered(spec run.Spec, recovered RestoreResult, target *time.Time) {
+	if !spec.PhysicalRestore.IncludeWAL {
+		return
+	}
+	point := "the newest WAL in the archive"
+	switch {
+	case recovered.StoppedLSN != "":
+		point = "where the database stopped"
+	case target != nil:
+		point = target.UTC().Format(time.RFC3339Nano)
+	}
+	last := "no transaction replayed"
+	if !recovered.RecoveredAt.IsZero() {
+		last = "its last transaction at " + recovered.RecoveredAt.UTC().Format(time.RFC3339Nano)
+	}
+	fmt.Fprintf(os.Stderr, "restored to %s: WAL %s, %s\n", point, recovered.RecoveredLSN, last)
 }
 
 // walArchiveFolder is where a restore puts the WAL it replays: beside the database's files, on its Volume, and gone

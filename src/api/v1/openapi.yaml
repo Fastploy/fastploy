@@ -20479,6 +20479,17 @@ paths:
                       - type: string
                         format: date-time
                       - type: "null"
+                  recoveredLsn:
+                    type:
+                      - string
+                      - "null"
+                  recoveredTo:
+                    anyOf:
+                      - type: string
+                        enum:
+                          - STOP
+                          - ARCHIVE
+                      - type: "null"
                   error:
                     type:
                       - string
@@ -20491,6 +20502,8 @@ paths:
                   - createdAt
                   - finishedAt
                   - recoveredAt
+                  - recoveredLsn
+                  - recoveredTo
                   - error
                 additionalProperties: false
         "400":

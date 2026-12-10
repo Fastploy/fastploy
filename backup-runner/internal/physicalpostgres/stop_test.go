@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package physicalpostgres
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fastploy/fastploy/backup-runner/internal/blob"
+	"github.com/fastploy/fastploy/backup-runner/internal/run"
+)
+
+const controlReport = `pg_control version number:            1800
+Database cluster state:               %s
+pg_control last modified:             Wed Dec  9 16:49:59 2026
+Latest checkpoint location:           0/4000028
+Latest checkpoint's REDO location:    0/4000028
+Latest checkpoint's TimeLineID:       1
+`
+
+func TestADatabaseThatShutDownCleanlyStoppedAtItsLatestCheckpoint(t *testing.T) {
+	t.Parallel()
+	stop, err := parseStopPoint(strings.Replace(controlReport, "%s", "shut down", 1))
+	if err != nil || stop == nil || stop.text != "0/4000028" || stop.lsn != 0x4000028 || stop.timeline != 1 {
+		t.Fatalf("parseStopPoint = %#v, %v", stop, err)
+	}
+	for _, state := range []string{"in production", "in crash recovery", "shut down in recovery"} {
+		if stop, err := parseStopPoint(strings.Replace(controlReport, "%s", state, 1)); err != nil || stop != nil {
+			t.Fatalf("a database %s has a stop point: %#v, %v", state, stop, err)
+		}
+	}
+	unreadable := strings.Replace(strings.Replace(controlReport, "%s", "shut down", 1), "0/4000028\n", "none\n", 1)
+	if _, err := parseStopPoint(unreadable); err == nil {
+		t.Fatal("an unreadable checkpoint location was accepted")
+	}
+}
+
+func TestTheStopPointIsReadFromTheSavedVolumesControlFile(t *testing.T) {
+	t.Parallel()
+	bin, data := t.TempDir(), t.TempDir()
+	writeExecutable(t, filepath.Join(bin, "pg_controldata"), "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/args\"\ncat <<'EOF'\n"+
+		strings.Replace(controlReport, "%s", "shut down", 1)+"EOF\n")
+
+	// A Volume with no database has nothing to stop at.
+	if stop, err := readStopPoint(context.Background(), bin, data); err != nil || stop != nil {
+		t.Fatalf("a Volume without a database: %#v, %v", stop, err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(data, "global"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "global", "pg_control"), []byte("control"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop, err := readStopPoint(context.Background(), bin, data)
+	if err != nil || stop == nil || stop.text != "0/4000028" {
+		t.Fatalf("readStopPoint = %#v, %v", stop, err)
+	}
+	if args, _ := os.ReadFile(filepath.Join(bin, "args")); strings.TrimSpace(string(args)) != "-D "+data {
+		t.Fatalf("pg_controldata ran with %q", args)
+	}
+}
+
+func TestTheArchiveHoldsTheStopOnceItsSegmentHoldsTheShutdownCheckpoint(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock("2026-12-09T16:49:43Z")
+	stream := newTestStream(t, clock, 1)
+	stream.writeCredential(t, "key-1", clock.now().Add(time.Hour))
+	bin := t.TempDir()
+	writeExecutable(t, filepath.Join(bin, "pg_waldump"), `#!/bin/sh
+for arg; do case "$arg" in --path=*) dir="${arg#--path=}" ;; esac; done
+echo "$@" > "$(dirname "$0")/args"
+ls "$dir" > "$(dirname "$0")/files"
+if grep -q stopped "$dir"/*; then
+  echo "rmgr: XLOG len (rec/tot): 114/114, tx: 0, lsn: 0/04000028, prev 0/04000000, desc: CHECKPOINT_SHUTDOWN redo 0/4000028"
+  exit 0
+fi
+echo "pg_waldump: error: could not find a valid record after 0/4000028" >&2
+exit 1
+`)
+	spec := physicalTestSpec()
+	spec.PhysicalRestore = &run.PhysicalRestore{WALObjectPrefix: spec.WAL.ObjectPrefix + "/1"}
+	store, err := blob.NewStore(stream.backend, blob.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
+	holds := func() bool {
+		t.Helper()
+		held, err := archiveHoldsStop(context.Background(), spec, store, bin, t.TempDir(), stop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return held
+	}
+
+	// Nothing of the stop's segment is uploaded yet.
+	stream.writeSegment(t, 1, "000000010000000000000003", []byte("earlier"))
+	if err := stream.uploader.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if holds() {
+		t.Fatal("the archive holds a stop whose segment it does not have")
+	}
+
+	// The segment in progress, as uploaded while the database still wrote, ends before the stop.
+	stream.writeSegment(t, 1, "000000010000000000000004.partial", []byte("running"))
+	if err := stream.uploader.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if holds() {
+		t.Fatal("the archive holds a stop its segment in progress does not reach")
+	}
+
+	// The stream's next upload of it, after the database stopped, holds the shutdown checkpoint.
+	stream.writeSegment(t, 1, "000000010000000000000004.partial", []byte("running, stopped"))
+	clock.advance(walPartialInterval)
+	if err := stream.uploader.pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !holds() {
+		t.Fatal("the archive does not hold the stop its segment in progress reaches")
+	}
+	args, _ := os.ReadFile(filepath.Join(bin, "args"))
+	if !strings.Contains(string(args), "--timeline=1 --start=0/4000028 --limit=1") {
+		t.Fatalf("pg_waldump ran with %q", args)
+	}
+	if files, _ := os.ReadFile(filepath.Join(bin, "files")); strings.TrimSpace(string(files)) != "000000010000000000000004" {
+		t.Fatalf("pg_waldump read %q, want only the stop's segment, named as PostgreSQL names it", files)
+	}
+}
+
+func TestARestoreToTheLatestDataWaitsForTheStopAndGivesUpAfterItsLimit(t *testing.T) {
+	t.Parallel()
+	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
+	asked := 0
+	held := func(context.Context) (bool, error) { asked++; return asked == 3, nil }
+	if err := awaitArchivedStop(context.Background(), stop, held, time.Millisecond, time.Minute); err != nil || asked != 3 {
+		t.Fatalf("awaitArchivedStop = %v after %d checks, want the third", err, asked)
+	}
+
+	never := func(context.Context) (bool, error) { return false, nil }
+	if err := awaitArchivedStop(context.Background(), stop, never, time.Millisecond, 10*time.Millisecond); !errors.Is(err, ErrStopNotArchived) {
+		t.Fatalf("awaitArchivedStop = %v, want the stop not archived", err)
+	}
+
+	unreadable := errors.New("the archive cannot be listed")
+	failing := func(context.Context) (bool, error) { return false, unreadable }
+	if err := awaitArchivedStop(context.Background(), stop, failing, time.Millisecond, time.Minute); !errors.Is(err, unreadable) {
+		t.Fatalf("awaitArchivedStop = %v, want the archive's error", err)
+	}
+}
+
+func TestARestoreToTheLatestDataReplaysUpToWhereTheDatabaseStopped(t *testing.T) {
+	t.Parallel()
+	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
+	for _, lsn := range []string{"0/4000028", "0/04000028", "0/40000A0"} {
+		if err := reachedStop(RestoreResult{RecoveredLSN: lsn}, stop); err != nil {
+			t.Fatalf("a replay to %s: %v", lsn, err)
+		}
+	}
+	for _, lsn := range []string{"0/3FFFFF8", ""} {
+		if err := reachedStop(RestoreResult{RecoveredLSN: lsn}, stop); err == nil {
+			t.Fatalf("a replay to %q was taken for one to the stop", lsn)
+		}
+	}
+}

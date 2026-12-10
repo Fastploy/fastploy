@@ -2720,6 +2720,9 @@ model RestoreRun {
   /// replayed.
   recoveredLsn          String?
   recoveredAt           DateTime?
+  /// A restore to the latest data: where the database stopped, which it replayed to. Null when it replayed to the
+  /// newest WAL in the archive, as when the database did not shut down cleanly or its Server is lost.
+  stoppedLsn            String?
   errorCode             String?
   errorMessage          String?
   durationMs            Int?

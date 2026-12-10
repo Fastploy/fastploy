@@ -1,16 +1,20 @@
-const mocks = vi.hoisted(() => ({ redeploy: vi.fn(), stopAll: vi.fn() }));
+const mocks = vi.hoisted(() => ({ redeploy: vi.fn(), stopAll: vi.fn(), plan: vi.fn(), taskSpec: vi.fn() }));
 // Starting the Apps again deploys them, which these specs only count.
 vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLastRan: mocks.redeploy }));
 
 import { startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
-import volumeRestoreService from "@/server/backups/volume-restore.service";
+import postgresPhysicalRestoreService from "@/server/backups/postgres-physical-restore.service";
+import { VOLUME_TASK_PATH } from "@/server/backups/volume-backup.service";
+import volumeRestoreService, { SAVED_VOLUME_TASK_PATH } from "@/server/backups/volume-restore.service";
 import volumeWorkService from "@/server/backups/volume-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import volumeService from "@/server/runtime/volume.service";
 import { imageBytes, type StorageReport } from "@/server/runtime/volume.utils";
 import volumeSnapshotService from "@/server/runtime/volume-snapshot.service";
+import { CryptoUtils } from "@/server/utils/crypto.utils";
+import { type AgentTaskRun, taskRunZodModel } from "@/shared/agent-protocol/v1/runtime";
 
 const GIB = 1024 * 1024 * 1024;
 
@@ -47,6 +51,7 @@ describe("A Volume restore", () => {
         vi.stubEnv("BETTER_AUTH_SECRET", "volume-restore-integration-secret");
         vi.stubEnv("FP_PLATFORM_DOMAIN", "fastploy.test");
         vi.stubEnv("FP_AGENT_GATEWAY_KEY", "volume-restore-integration-gateway-key-01");
+        vi.stubEnv("FP_BACKUP_RUNNER_IMAGE", `ghcr.io/fastploy/backup-runner@sha256:${"a".repeat(64)}`);
         mocks.redeploy.mockResolvedValue(true);
         vi.spyOn(rolloutService, "stopAll").mockImplementation(mocks.stopAll);
     });
@@ -56,6 +61,8 @@ describe("A Volume restore", () => {
         vi.restoreAllMocks();
         mocks.redeploy.mockReset();
         mocks.stopAll.mockReset();
+        mocks.plan.mockReset();
+        mocks.taskSpec.mockReset();
     });
 
     /** A running App whose 1 GiB Volume is made on a connected Server, restored to a restore point it took. */
@@ -203,5 +210,195 @@ describe("A Volume restore", () => {
         });
 
         expect(await deletes()).toContain("kept-copy");
+    });
+
+    /**
+     * A running PostgreSQL database with a Continuous Backup, restored to its latest data. Its chain and its runner's
+     * spec are the restore service's own (postgres-physical-restore.service.unit.spec.ts); only the order counts here.
+     */
+    async function restoringToLatest() {
+        fake = await startFakeAgent({ servers: 1 });
+        const [server] = fake.servers;
+        if (!server) throw new Error("a Server");
+        await serverStorageService.recordReport(server.id, report());
+        const { organizationId } = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
+        const { project, environment } = await createTestProjectAndEnvironment(
+            "postgres-latest-restore",
+            organizationId,
+            fake.computeId,
+        );
+        const app = await db().app.create({
+            data: { name: "ledger", appType: "POSTGRES", projectId: project.id, environmentId: environment.id },
+        });
+        const volume = await db().appVolume.create({
+            data: {
+                appId: app.id,
+                containerMountPath: "/var/lib/fp-postgres",
+                size: 1024,
+                serverId: server.id,
+                state: "READY",
+            },
+        });
+        await db().replica.create({
+            data: {
+                id: "ledger-1",
+                appId: app.id,
+                environmentId: environment.id,
+                serverId: server.id,
+                phase: "RUNNING",
+            },
+        });
+        const storage = await db().objectStorageConnection.create({
+            data: {
+                organizationId,
+                name: "Bucket",
+                bucketName: "backups",
+                endpoint: "https://storage.test",
+                region: "auto",
+                encryptedAccessKeyId: CryptoUtils.encrypt("access"),
+                encryptedSecretKey: CryptoUtils.encrypt("secret"),
+            },
+        });
+        const policy = await db().backupPolicy.create({
+            data: {
+                organizationId,
+                computeId: fake.computeId,
+                environmentId: environment.id,
+                appId: app.id,
+                storageConnectionId: storage.id,
+                name: "ledger continuous backups",
+                kind: "POSTGRES_PHYSICAL",
+                schedule: "0 3 * * *",
+                encryptedRecoveryKey: CryptoUtils.encrypt("recovery-key"),
+            },
+        });
+        const { artifact } = await db().backupRun.create({
+            data: {
+                organizationId,
+                computeId: fake.computeId,
+                policyId: policy.id,
+                status: "COMPLETED",
+                artifact: {
+                    create: {
+                        kind: "POSTGRES_PHYSICAL_FULL",
+                        objectKey: `organizations/${organizationId}/backup-policies/${policy.id}/runs/full/artifact.data`,
+                        completedAt: new Date(),
+                        walGeneration: 1,
+                    },
+                },
+            },
+            include: { artifact: true },
+        });
+        if (!artifact) throw new Error("a Backup");
+        mocks.plan.mockResolvedValue({ volumeId: volume.id, environmentId: environment.id, recoveryMode: "LATEST" });
+        mocks.taskSpec.mockResolvedValue({ action: "PHYSICAL_RESTORE" });
+        vi.spyOn(postgresPhysicalRestoreService, "plan").mockImplementation(mocks.plan);
+        vi.spyOn(postgresPhysicalRestoreService, "taskSpec").mockImplementation(mocks.taskSpec);
+        const restore = await volumeRestoreService.startPostgres(organizationId, artifact.id, app.id, {
+            mode: "LATEST",
+        });
+        await volumeRestoreService.recordImage(restore.replacementHandle as string, "volume.create", {
+            state: "SUCCEEDED",
+            error: null,
+        });
+        return { serverId: server.id, app, volume, artifactId: artifact.id, restore };
+    }
+
+    const volumeOf = (id: string) => db().appVolume.findUniqueOrThrow({ where: { id } });
+
+    /** The database stopped and was saved: the restore's task runs, and answers its payload. */
+    async function savedAndRestoring({ serverId, volume, restore }: Awaited<ReturnType<typeof restoringToLatest>>) {
+        await db().replica.updateMany({ data: { phase: "STOPPED", desiredState: "STOP" } });
+        await volumeRestoreService.reconcile(restore.id);
+        const saving = await restoreRun(restore.id);
+        expect(saving).toMatchObject({ volumePhase: "SAVING", taskId: null });
+        expect(await db().task.count()).toBe(0);
+        const saved = await db().volumeSnapshot.findUniqueOrThrow({ where: { id: saving.preRestoreSnapshotId ?? "" } });
+        await taken(serverId, saved.name, volume.handle);
+        await volumeRestoreService.reconcile(restore.id);
+        const restoring = await restoreRun(restore.id);
+        expect(restoring).toMatchObject({ volumePhase: "RESTORING", taskId: expect.any(String) });
+        const task = await db().task.findUniqueOrThrow({ where: { id: restoring.taskId ?? "" } });
+        return { saved, task, payload: taskRunZodModel.parse(task.payload) as AgentTaskRun };
+    }
+
+    /** The runner's last line, as its task ends. */
+    const runnerEnded = (taskId: string, state: "SUCCEEDED" | "FAILED", line: object) =>
+        db().task.update({
+            where: { id: taskId },
+            data: { state, finishedAt: new Date(), output: `replaying\n${JSON.stringify({ version: 1, ...line })}` },
+        });
+
+    it("restores a database to its latest data only once it stopped and was saved, reading where it stopped from that copy", async () => {
+        const restored = await restoringToLatest();
+        const { app, volume, artifactId, restore } = restored;
+
+        // The database stops before anything reads its WAL archive, so the archive gets every commit until the stop.
+        expect(await restoreRun(restore.id)).toMatchObject({
+            volumePhase: "STOPPING",
+            appIds: [app.id],
+            taskId: null,
+            preRestoreSnapshotId: null,
+        });
+        expect(mocks.stopAll).toHaveBeenCalledWith(app.id);
+        await volumeRestoreService.reconcile(restore.id);
+        expect(await db().task.count()).toBe(0);
+
+        const { saved, task, payload } = await savedAndRestoring(restored);
+        expect(payload.spec.volumes).toEqual([
+            { volume: restore.replacementHandle, path: VOLUME_TASK_PATH, readOnly: false, snapshot: null },
+            { volume: volume.handle, path: SAVED_VOLUME_TASK_PATH, readOnly: true, snapshot: saved.name },
+        ]);
+        expect(mocks.taskSpec).toHaveBeenCalledWith(
+            expect.objectContaining({ id: restore.id }),
+            VOLUME_TASK_PATH,
+            app.id,
+            SAVED_VOLUME_TASK_PATH,
+        );
+
+        // The recovered Volume swaps in without stopping the database again, with where it stopped.
+        const stops = mocks.stopAll.mock.calls.length;
+        const recoveredAt = "2026-12-09T16:49:59.120000Z";
+        await runnerEnded(task.id, "SUCCEEDED", {
+            action: "PHYSICAL_RESTORE",
+            status: "COMPLETED",
+            runId: restore.id,
+            artifactId,
+            durationMs: 4_000,
+            recoveredLsn: "0/3000028",
+            stoppedLsn: "0/3000028",
+            recoveredAt,
+            completedAt: new Date().toISOString(),
+        });
+        await volumeRestoreService.reconcile(restore.id);
+        expect(await restoreRun(restore.id)).toMatchObject({
+            status: "COMPLETED",
+            volumePhase: "SWAPPED",
+            recoveredLsn: "0/3000028",
+            stoppedLsn: "0/3000028",
+            recoveredAt: new Date(recoveredAt),
+            durationMs: 4_000,
+        });
+        expect((await volumeOf(volume.id)).handle).toBe(restore.replacementHandle);
+        expect(mocks.stopAll).toHaveBeenCalledTimes(stops);
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeRestore", expect.any(Date));
+    });
+
+    it("changes nothing and starts the database again when its last WAL never reached the archive", async () => {
+        const restored = await restoringToLatest();
+        const { app, volume, restore } = restored;
+        const { task } = await savedAndRestoring(restored);
+
+        await runnerEnded(task.id, "FAILED", { status: "FAILED", errorCode: "WAL_NOT_ARCHIVED" });
+        await volumeRestoreService.reconcile(restore.id);
+
+        expect(await restoreRun(restore.id)).toMatchObject({
+            status: "FAILED",
+            errorCode: "WAL_NOT_ARCHIVED",
+            errorMessage: expect.stringContaining("didn't reach its Backups"),
+            appsStartedAt: expect.any(Date),
+        });
+        expect((await volumeOf(volume.id)).handle).toBe(volume.handle);
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeRestore", expect.any(Date));
     });
 });

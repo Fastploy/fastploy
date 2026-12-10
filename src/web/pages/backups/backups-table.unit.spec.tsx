@@ -358,6 +358,18 @@ describe("Backup recovery actions", () => {
         expect(screen.getByText(/data as of/)).toBeTruthy();
     });
 
+    it.each([
+        ["STOP", "when the restore stopped the database"],
+        ["ARCHIVE", "the newest backed-up data"],
+    ] as const)("says where a restore to the latest data replayed to (%s), with its WAL position", (to, words) => {
+        const [restore] = completedRun.artifact?.restores ?? [];
+        const latest = { ...restore, recoveredLsn: "0/3000028", recoveredTo: to } as typeof restore;
+        render(
+            <BackupsTable databases={databases} data={[withRun({}, { artifact: artifact({ restores: [latest] }) })]} />,
+        );
+        expect(screen.getByText(new RegExp(`data as of .+, ${words}, WAL 0/3000028`))).toBeTruthy();
+    });
+
     it("rolls back a completed restore after confirmation", async () => {
         mocks.confirm.mockResolvedValue(true);
         render(<BackupsTable databases={databases} data={[withRun({}, {})]} />);

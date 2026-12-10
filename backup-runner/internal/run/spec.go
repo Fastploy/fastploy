@@ -86,6 +86,9 @@ type PhysicalRestore struct {
 	// WALObjectPrefix is the WAL of the chain's generation: "<policy>/runs/wal/<generation>".
 	WALObjectPrefix    string `json:"walObjectPrefix,omitempty"`
 	RecoveryTargetTime string `json:"recoveryTargetTime,omitempty"`
+	// SavedVolumePath is, for a restore to the latest data, the database's Volume as it was saved once the restore
+	// stopped the database, bound read-only: the restore replays the WAL up to where the database stopped.
+	SavedVolumePath string `json:"savedVolumePath,omitempty"`
 	// Verify restores into a directory of its own and reports on the database it recovers, as a Test restore does,
 	// instead of writing the database's new Volume, which the spec's Volume names otherwise.
 	Verify bool `json:"verify,omitempty"`
@@ -411,6 +414,21 @@ func (s Spec) validatePhysicalRestore() error {
 	}
 	if !s.PhysicalRestore.IncludeWAL && (s.PhysicalRestore.WALObjectPrefix != "" || s.PhysicalRestore.RecoveryTargetTime != "") {
 		return errors.New("physical restore WAL settings require WAL replay")
+	}
+	return s.validateSavedVolume()
+}
+
+// validateSavedVolume allows the saved Volume only to a restore into a Volume that replays the WAL to its end.
+func (s Spec) validateSavedVolume() error {
+	saved := s.PhysicalRestore.SavedVolumePath
+	if saved == "" {
+		return nil
+	}
+	if !s.PhysicalRestore.IncludeWAL || s.PhysicalRestore.RecoveryTargetTime != "" || s.Volume == nil {
+		return errors.New("only a restore to the latest data reads the saved Volume")
+	}
+	if !validVolumePath(saved) || saved == s.Volume.Path {
+		return errors.New("the saved Volume needs an absolute path of its own")
 	}
 	return nil
 }
