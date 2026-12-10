@@ -1,5 +1,5 @@
 import { dateFormat } from "@/shared/format/date";
-import { lossWindowWords } from "@/shared/utils/server-loss.utils";
+import { dataUpToWords, lossWindowWords } from "@/shared/utils/server-loss.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
 const utc = dateFormat("UTC");
@@ -46,8 +46,7 @@ export function archiveLaggedWords(server: string, t0: Date, end: Date | undefin
 }
 
 export function lastCommitWords(at: Date | null): string {
-    if (!at) return "Its last replayed commit is not known.";
-    return `Data up to ${formatDateTime(at, true)}; writes after it never reached the archive.`;
+    return at ? dataUpToWords(utc, at) : "Its last replayed commit is not known.";
 }
 
 export function lostWindowWords(server: string, t0: Date, dataUpTo: Date | null, empty: boolean): string {

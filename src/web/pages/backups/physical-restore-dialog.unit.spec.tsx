@@ -1,0 +1,76 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
+import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
+import { PhysicalRestoreDialog } from "./physical-restore-dialog";
+
+const target = { policy: { id: "policy-1", appId: "app-1" } as BackupPolicyRow, artifactId: "artifact-1" };
+
+/** The dialog in `timeZone`, set to restore to `time` as its input holds it. */
+async function pick(timeZone: string, time: string) {
+    const onRestore = vi.fn();
+    render(
+        <TimeZoneContext value={{ choice: "local", localZone: timeZone, timeZone, choose: vi.fn() }}>
+            <PhysicalRestoreDialog target={target} busy={false} onClose={vi.fn()} onRestore={onRestore} />
+        </TimeZoneContext>,
+    );
+    await restoreTo("A specific time");
+    expect(screen.getByText(`Times are in ${timeZone}.`)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: time } });
+    return onRestore;
+}
+
+async function restoreTo(option: string) {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Restore to" }), { key: "ArrowDown" });
+    fireEvent.keyDown(await screen.findByRole("option", { name: option }), { key: "Enter" });
+}
+
+const restoreButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Restore database" });
+
+beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+});
+afterEach(cleanup);
+
+it.each([
+    ["UTC", "2026-12-07T14:05:09", "7 Dec 2026, 14:05:09 UTC", "2026-12-07T14:05:09.000Z"],
+    ["Asia/Kolkata", "2026-12-07T14:05:09", "7 Dec 2026, 14:05:09 GMT+5:30", "2026-12-07T08:35:09.000Z"],
+    ["Europe/Berlin", "2026-03-29T01:59", "29 Mar 2026, 01:59:00 GMT+1", "2026-03-29T00:59:00.000Z"],
+    ["Europe/Berlin", "2026-03-29T03:00", "29 Mar 2026, 03:00:00 GMT+2", "2026-03-29T01:00:00.000Z"],
+])("restores to the moment the clock in %s reads %s", async (timeZone, time, shown, instant) => {
+    const onRestore = await pick(timeZone, time);
+    expect(screen.getByText(`Restores to ${shown}.`)).toBeTruthy();
+    fireEvent.click(restoreButton());
+    expect(onRestore).toHaveBeenCalledWith(target, "POINT_IN_TIME", instant);
+});
+
+it("asks which of the two moments is meant when the clocks went back", async () => {
+    const onRestore = await pick("Europe/Berlin", "2026-10-25T02:30");
+    expect(restoreButton().disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("radio", { name: "02:30 GMT+2" }));
+    fireEvent.click(restoreButton());
+    expect(onRestore).toHaveBeenLastCalledWith(target, "POINT_IN_TIME", "2026-10-25T00:30:00.000Z");
+
+    fireEvent.click(screen.getByRole("radio", { name: "02:30 GMT+1" }));
+    expect(screen.getByText("Restores to 25 Oct 2026, 02:30:00 GMT+1.")).toBeTruthy();
+    fireEvent.click(restoreButton());
+    expect(onRestore).toHaveBeenLastCalledWith(target, "POINT_IN_TIME", "2026-10-25T01:30:00.000Z");
+
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "2026-10-25T02:45" } });
+    expect(restoreButton().disabled).toBe(true);
+});
+
+it("refuses a time the clocks skipped", async () => {
+    const onRestore = await pick("Europe/Berlin", "2026-03-29T02:30");
+    expect(screen.getByRole("alert").textContent).toBe("The clocks skipped this time. Choose another.");
+    expect(restoreButton().disabled).toBe(true);
+    fireEvent.click(restoreButton());
+    expect(onRestore).not.toHaveBeenCalled();
+});
+
+it("sends no time when the person goes back to the latest data", async () => {
+    const onRestore = await pick("UTC", "2026-12-07T14:05");
+    await restoreTo("Latest backed-up data");
+    fireEvent.click(restoreButton());
+    expect(onRestore).toHaveBeenCalledWith(target, "LATEST", undefined);
+});

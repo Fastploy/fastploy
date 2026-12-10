@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { appContracts } from "@/shared/contracts/app";
 import type { ServerLossModel } from "@/shared/model/server-loss.model";
+import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
 import { ServerLoss } from "./server-loss";
 
 const lostAt = new Date("2026-12-07T14:05:00Z");
@@ -34,15 +35,23 @@ const recovery = (patch: Partial<NonNullable<ServerLossModel["recovery"]>> = {})
 
 let api = createTestApi();
 
-function show(loss: ServerLossModel, readonly = false) {
+function show(loss: ServerLossModel, readonly = false, timeZone = "UTC") {
     api.answer(appContracts.getServerLoss, () => loss);
-    return render(<ServerLoss appId="app-1" appName="shop" readonly={readonly} />, { wrapper: api.wrapper });
+    return render(
+        <TimeZoneContext value={{ choice: "local", localZone: timeZone, timeZone, choose: vi.fn() }}>
+            <ServerLoss appId="app-1" appName="shop" readonly={readonly} />
+        </TimeZoneContext>,
+        { wrapper: api.wrapper },
+    );
 }
 
 beforeEach(() => {
     api = createTestApi();
 });
 afterEach(cleanup);
+
+/** A restore that failed before its swap replayed no commit anyone uses. */
+const beforeSwap = { phase: "FAILED", swapped: false, lastCommit: null, lastCommitAt: null } as const;
 
 it("offers Restore on another Server once the loss is confirmed", async () => {
     show({ ...none, lostServer: { id: "server-a", name: "server-a", lostAt }, refusal: null });
@@ -65,13 +74,7 @@ it("says a Continuous PostgreSQL database may be restored elsewhere by itself, a
                 backupAt: lostAt,
             },
         ],
-        recovery: recovery({
-            phase: "FAILED",
-            swapped: false,
-            error: "The copy failed.",
-            lastCommit: null,
-            lastCommitAt: null,
-        }),
+        recovery: recovery({ ...beforeSwap, error: "The copy failed." }),
     });
     expect(
         await screen.findByText(
@@ -100,13 +103,21 @@ it("states a relocated database's last replayed commit", async () => {
     ).toBeTruthy();
 });
 
+it("shows every time of a restore in the person's zone", async () => {
+    const { container } = show({ ...none, recovery: recovery() }, false, "Asia/Kolkata");
+    expect(
+        await screen.findByText("Data up to 7 Dec 2026, 19:32:11 GMT+5:30; writes after it never reached the archive."),
+    ).toBeTruthy();
+    expect(container.textContent).not.toContain("UTC");
+});
+
 it("says why a database was not relocated, and offers the restore", async () => {
     const error = "Fastploy did not restore it on another Server by itself: its archive lagged.";
     show({
         ...none,
         lostServer: { id: "server-a", name: "server-a", lostAt },
         refusal: null,
-        recovery: recovery({ phase: "FAILED", swapped: false, error, targetServerName: null, lastCommit: null }),
+        recovery: recovery({ ...beforeSwap, error, targetServerName: null }),
     });
     expect(await screen.findByText(error)).toBeTruthy();
     expect(screen.queryByText(/The restored data reaches/)).toBeNull();
@@ -115,7 +126,7 @@ it("says why a database was not relocated, and offers the restore", async () => 
 });
 
 it("says a failed restore left the App on its Server, which is back, and offers no other", async () => {
-    show({ ...none, recovery: recovery({ phase: "FAILED", swapped: false, error: "The restore failed." }) });
+    show({ ...none, recovery: recovery({ ...beforeSwap, error: "The restore failed." }) });
     expect(await screen.findByText("Its data stayed on server-a, where it runs again.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
 });
