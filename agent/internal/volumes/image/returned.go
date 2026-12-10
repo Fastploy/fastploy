@@ -81,7 +81,7 @@ func (s *Store) moveToReturned(ctx context.Context, volume string) (time.Time, b
 		return time.Time{}, false, fmt.Errorf("volume %s %w: it is mounted at %v", volume, ErrInUse, state.mounts)
 	}
 	if state.attached {
-		if _, err := run(ctx, "losetup", "--detach", state.loop.Name); err != nil {
+		if err := detachLoop(ctx, state.loop); err != nil {
 			return time.Time{}, false, err
 		}
 	}
