@@ -280,20 +280,37 @@ function databasePort(app: DatabaseApp, defaultPort: number): number {
     );
 }
 
-function databaseFromEnvironment(app: DatabaseApp, template: DatabaseTemplate, hostname: string, port: number) {
-    const { variables } = app;
-    const read = (names: string[]) => {
-        for (const name of names) {
-            if (variables[`${name}_FILE`]) {
-                throw new ServiceException(
-                    `Fastploy cannot read ${name}_FILE for database connections. Configure ${name} with the existing database value in App environment settings.`,
-                );
-            }
-            const value = Object.hasOwn(variables, name) ? variables[name] : undefined;
-            if (value) return value;
+function readVariable(variables: Record<string, string>, names: string[]) {
+    for (const name of names) {
+        if (variables[`${name}_FILE`]) {
+            throw new ServiceException(
+                `Fastploy cannot read ${name}_FILE for database connections. Configure ${name} with the existing database value in App environment settings.`,
+            );
         }
-        return undefined;
-    };
+        const value = Object.hasOwn(variables, name) ? variables[name] : undefined;
+        if (value) return value;
+    }
+    return undefined;
+}
+
+export type DatabaseAccount = { role: "user" | "root"; username: string; password: string };
+
+/** The accounts a database's image makes from its variables when it starts with an empty data directory. */
+export function databaseAccounts(app: Pick<DatabaseApp, "appType" | "variables">): DatabaseAccount[] {
+    const template = databaseTemplates.get(app.appType);
+    if (!template) return [];
+    const read = (names: string[]) => readVariable(app.variables, names);
+    const username = read(template.username) ?? (app.appType === "POSTGRES" ? "postgres" : undefined);
+    const password = read(template.password);
+    const rootPassword = template.rootPassword && read(template.rootPassword);
+    const accounts: DatabaseAccount[] = [];
+    if (username && password) accounts.push({ role: "user", username, password });
+    if (rootPassword) accounts.push({ role: "root", username: "root", password: rootPassword });
+    return accounts;
+}
+
+function databaseFromEnvironment(app: DatabaseApp, template: DatabaseTemplate, hostname: string, port: number) {
+    const read = (names: string[]) => readVariable(app.variables, names);
     const requireValue = (value: string | undefined, names: string[]) => {
         if (!value)
             throw new ServiceException(
