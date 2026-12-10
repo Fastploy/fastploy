@@ -11,11 +11,13 @@ const mocks = vi.hoisted(() => ({
     seal: vi.fn(),
     specVolumes: vi.fn(),
     prepareVolumes: vi.fn(),
+    followPassword: vi.fn(),
 }));
 
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn(async () => undefined) }));
 vi.mock("@/server/apps/connection-pooler.service", () => ({ default: { reconcile: mocks.reconcilePooler } }));
 vi.mock("./pre-deploy.service", () => ({ default: { run: mocks.preDeploy } }));
+vi.mock("@/server/apps/postgres-password.service", () => ({ default: { follow: mocks.followPassword } }));
 vi.mock("@/server/builds/registry.service", () => ({
     default: {
         createImmutableContainerRegistryUrlForAppId: mocks.registryUrl,
@@ -109,6 +111,20 @@ describe("DeploymentService.createDeployment", () => {
         expect(mocks.saveSpec).toHaveBeenCalledWith("deployment-1", expect.objectContaining({ volumes }));
         expect(mocks.prepareVolumes).toHaveBeenCalledWith(app.id);
         expect(mocks.prepareVolumes).toHaveBeenCalledBefore(mocks.openRollout);
+    });
+
+    it("sets a database's changed password before its rollout replaces it", async () => {
+        const app = createTestApp({ containerImageSource: NGINX });
+        await deploymentService.createDeployment("deployment-1", app);
+        expect(mocks.followPassword).toHaveBeenCalledExactlyOnceWith("deployment-1", app);
+        expect(mocks.followPassword).toHaveBeenCalledBefore(mocks.openRollout);
+
+        vi.clearAllMocks();
+        mocks.followPassword.mockRejectedValueOnce(
+            new DeploymentFailedException("PostgreSQL refused db's new password."),
+        );
+        await expect(deploymentService.createDeployment("deployment-2", app)).rejects.toThrow("refused");
+        expect(mocks.openRollout).not.toHaveBeenCalled();
     });
 
     it("publishes the Compute's private addresses and names once the App is deployed", async () => {
