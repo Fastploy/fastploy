@@ -1,5 +1,6 @@
 import dataAccess from "../adapters/db.client";
 import postgresUpgradeService, { type UpgradeImageWork } from "../apps/postgres-upgrade.service";
+import { signalNodeWork } from "../compute/node-work-signal.utils";
 import volumeService, { type VolumeWork } from "../runtime/volume.service";
 import volumeMoveService, { type CopyWork } from "../runtime/volume-move.service";
 import volumeRelocationService, { type ReturnWork } from "../runtime/volume-relocation.service";
@@ -46,6 +47,14 @@ class VolumeWorkService {
             ...returned,
             ...volumes.filter(removing),
         ];
+    }
+
+    /**
+     * What a storage report lets go goes out now: a deletion whose image a stopped Replica unmounted, an image that
+     * waited for the room a deleted one took, whichever flow makes it, and an unknown image to quarantine.
+     */
+    async reconcile(serverId: string) {
+        if ((await this.workFor(serverId)).length > 0) signalNodeWork(serverId);
     }
 
     async recordResult(serverId: string, work: { kind: string; payload: unknown }, outcome: Outcome) {

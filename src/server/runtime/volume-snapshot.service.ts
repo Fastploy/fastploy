@@ -39,7 +39,8 @@ const TOO_MANY = "This Volume already keeps 10 snapshots, the most it can. Delet
 class VolumeSnapshotService {
     /**
      * A Volume at its 10 snapshots refuses a restore point; a Backup or a restore makes room by deleting the oldest
-     * restore point.
+     * restore point. The caller signals the snapshot's Server once it committed: until then that Server's work holds no
+     * snapshot to take.
      */
     async take(
         client: Client,
@@ -65,7 +66,7 @@ class VolumeSnapshotService {
             if (!oldest) throw new ServiceException(TOO_MANY);
             await client.volumeSnapshot.update({ where: { id: oldest.id }, data: { state: "DELETING" } });
         }
-        const snapshot = await client.volumeSnapshot.create({
+        return client.volumeSnapshot.create({
             data: {
                 name: `${volume.handle}.s-${randomBytes(6).toString("hex")}`,
                 volumeId,
@@ -76,8 +77,6 @@ class VolumeSnapshotService {
                 backupRunId: details.backupRunId,
             },
         });
-        signalNodeWork(volume.serverId);
-        return snapshot;
     }
 
     async listForVolume(organizationId: string, volumeId: string) {

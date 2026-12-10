@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import type * as z from "zod";
 import type { agentStorageReportZodModel } from "@/shared/agent-protocol/v1/reports";
 import dataAccess from "../adapters/db.client";
-import volumeService from "../runtime/volume.service";
+import volumeWorkService from "../backups/volume-work.service";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { databaseNow } from "../utils/database-now.utils";
 
@@ -15,7 +15,7 @@ class ServerStorageService {
             data: { storageReport: report as Prisma.InputJsonValue, storageReportedAt: await databaseNow() },
             select: { id: true },
         });
-        await volumeService.reconcile(serverId);
+        await volumeWorkService.reconcile(serverId);
         await volumeSnapshotService.reclaim(serverId, report);
     }
 }

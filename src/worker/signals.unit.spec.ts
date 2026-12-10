@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     reconcileLifecycle: vi.fn(),
     followRollout: vi.fn(),
     replicasChanged: vi.fn(),
+    serverConnected: vi.fn(),
     tickRollouts: vi.fn(),
     reconcileBackups: vi.fn(),
     reconcileDeletions: vi.fn(),
@@ -18,7 +19,12 @@ vi.mock("@/server/stacks/stack-lifecycle.service", () => ({
     default: { run: mocks.runLifecycle, reconcile: mocks.reconcileLifecycle },
 }));
 vi.mock("./jobs/runtime-reconciler.service", () => ({
-    default: { follow: mocks.followRollout, replicasChanged: mocks.replicasChanged, tick: mocks.tickRollouts },
+    default: {
+        follow: mocks.followRollout,
+        replicasChanged: mocks.replicasChanged,
+        serverConnected: mocks.serverConnected,
+        tick: mocks.tickRollouts,
+    },
 }));
 vi.mock("./jobs/backup-scheduler.service", () => ({ default: { reconcile: mocks.reconcileBackups } }));
 vi.mock("./jobs/app-deletion-reconciler.service", () => ({ default: { reconcile: mocks.reconcileDeletions } }));
@@ -31,6 +37,7 @@ import { backupSchedulesSignal } from "@/server/signals/backup-schedules.signal"
 import { nodeWorkSignal } from "@/server/signals/node-work.signal";
 import { replicaSignal } from "@/server/signals/replica.signal";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
+import { serverConnectedSignal } from "@/server/signals/server-connected.signal";
 import { stackDeploymentSignal } from "@/server/signals/stack-deployment.signal";
 import { stackLifecycleSignal } from "@/server/signals/stack-lifecycle.signal";
 import { listenForSignals } from "./signals";
@@ -75,6 +82,10 @@ describe("the worker's signals", () => {
             ["server-2", undefined],
         ]);
         expect(mocks.tickRollouts).toHaveBeenCalledTimes(2);
+
+        handlers(serverConnectedSignal).handle({ serverId: "server-1" });
+        handlers(serverConnectedSignal).reconnected();
+        expect(mocks.serverConnected.mock.calls).toEqual([["server-1"], []]);
 
         handlers(backupSchedulesSignal).handle({});
         handlers(backupSchedulesSignal).reconnected();

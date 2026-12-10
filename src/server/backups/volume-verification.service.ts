@@ -6,6 +6,7 @@ import { signalNodeWork } from "../compute/node-work-signal.utils";
 import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
 import { CryptoUtils } from "../utils/crypto.utils";
+import { verificationChanged } from "./backup-live.utils";
 import backupStorageService from "./backup-storage.service";
 import { RUNNER_TIMEOUT_SECONDS, runnerContainer, runnerImage, verificationTaskSource } from "./backup-task.utils";
 import backupVerificationLifecycleService, { testRestoreImageBytes } from "./backup-verification-lifecycle.service";
@@ -20,6 +21,8 @@ export type TestRestoreImageWork = {
 type VerificationOptions = { trigger?: "MANUAL" | "AFTER_BACKUP" | "SCHEDULED"; scheduleSlot?: Date };
 
 const MADE = ["READY", "RESIZING"];
+/** What a Test restore that waits for room waits to make. */
+const IMAGE = "the Volume its Test restore writes";
 const NOT_STARTED = "Couldn't start the test restore on your Compute. Try again.";
 
 /** Nothing about the Volume or its App changes. */
@@ -49,6 +52,8 @@ class VolumeVerificationService {
             where: { serverId, status: "PENDING", taskId: null, volumeHandle: { not: null } },
             orderBy: { createdAt: "asc" },
             select: {
+                id: true,
+                errorMessage: true,
                 volumeHandle: true,
                 artifact: {
                     select: {
@@ -59,7 +64,11 @@ class VolumeVerificationService {
                 },
             },
         });
-        if (verifications.length === 0 || (await volumeService.deletionsDue(serverId)).short) return [];
+        const waiting = verifications.map(({ id, errorMessage }) => ({
+            wait: errorMessage,
+            keep: (from: string | null, to: string | null) => this.keepWait(id, to, from),
+        }));
+        if (await volumeService.holdsBack(serverId, IMAGE, waiting)) return [];
         return verifications.map(({ volumeHandle, artifact }) => ({
             kind: "volume.create",
             source: `create:${volumeHandle}`,
@@ -68,6 +77,15 @@ class VolumeVerificationService {
                 sizeBytes: testRestoreImageBytes(artifact.run.policy.volume),
             },
         }));
+    }
+
+    /** Why it waits for its image, unless it no longer says `from`. */
+    private async keepWait(id: string, errorMessage: string | null, from?: string | null) {
+        const { count } = await dataAccess.client.backupVerification.updateMany({
+            where: { id, status: "PENDING", taskId: null, errorMessage: from },
+            data: { errorMessage },
+        });
+        if (count > 0) verificationChanged(id);
     }
 
     async isImage(handle: string): Promise<boolean> {
@@ -89,17 +107,8 @@ class VolumeVerificationService {
         });
         if (verification?.status !== "PENDING" || verification.taskId) return;
         if (outcome.state !== "SUCCEEDED") {
-            const waits = await volumeService.waitForDeletions(
-                serverId,
-                outcome.error,
-                "the Volume its Test restore writes",
-                (errorMessage) =>
-                    dataAccess.client.backupVerification.updateMany({
-                        where: { id: verification.id, status: "PENDING", taskId: null },
-                        data: { errorMessage },
-                    }),
-            );
-            if (waits) return;
+            const keep = (wait: string) => this.keepWait(verification.id, wait);
+            if (await volumeService.waitForDeletions(serverId, outcome.error, IMAGE, keep)) return;
             await backupVerificationLifecycleService.fail(
                 verification.id,
                 "VOLUME_IMAGE_FAILED",
