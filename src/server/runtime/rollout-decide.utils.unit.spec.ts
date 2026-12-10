@@ -248,6 +248,29 @@ describe("decide", () => {
         }
     });
 
+    it("says what the Replicas wait for at the deadline, and fails at once on a wait that never ends by itself", () => {
+        const unplaced = facts([], { progressDeadlineSeconds: 60 });
+        const room = "No Server can take a new Replica of this App: Server b lacks free memory.";
+        expect(decide({ ...unplaced, waiting: { detail: room, terminal: false } })).toEqual({
+            failed: true,
+            detail: `${room} The new Replicas did not become ready within 1 minutes.`,
+            image: false,
+            stopped: false,
+        });
+        const early = facts([replica({ phase: "PENDING", ready: false })]);
+        expect(decide({ ...early, waiting: { detail: room, terminal: false } })).toBeUndefined();
+        const refused = "Server b has no room for the App's Volume at /data.";
+        expect(decide({ ...early, waiting: { detail: refused, terminal: true } })).toEqual({
+            failed: true,
+            detail: refused,
+            image: false,
+            stopped: false,
+        });
+        expect(decide({ ...facts([replica()]), waiting: { detail: refused, terminal: true } })).toEqual({
+            failed: false,
+        });
+    });
+
     it("fails at the progress deadline with what kept the Replicas, or with no cause", () => {
         const deadline = { progressDeadlineSeconds: 60 };
         expect(decide(facts([replica({ phase: "PULLING", ready: false })], deadline))).toEqual({

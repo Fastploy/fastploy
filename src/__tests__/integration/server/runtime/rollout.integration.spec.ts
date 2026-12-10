@@ -572,6 +572,30 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(running).toHaveLength(2);
         expect(running.every(({ serverId }) => serverId !== closed.id)).toBe(true);
     });
+    it("fails a rollout whose Replica fits on no Server with which Server lacks what, not a readiness timeout", async () => {
+        const { appId, servers } = await seed(1);
+        const id = await appService.buildAndDeploy(appId);
+        // The Servers fill after the deploy checked its room: its Replica waits for room until the deadline.
+        await db().computeNode.updateMany({
+            where: { computeId: fake?.computeId },
+            data: { memoryBytes: BigInt(32 * 1024 ** 2) },
+        });
+        await rolloutService.follow(appId);
+        expect(await db().replica.count({ where: { appId } })).toBe(0);
+        await db().rollout.updateMany({ where: { appId }, data: { startedAt: new Date(Date.now() - 3_600_000) } });
+
+        await settle(appId, () => healthy);
+
+        const names = (await db().computeNode.findMany({ where: { id: { in: servers.map(({ id }) => id) } } }))
+            .map(({ name }) => name)
+            .toSorted();
+        expect(await deployment(id)).toMatchObject({
+            status: "ERROR",
+            failedStage: "ROLLOUT",
+            errorMessage: `No Server can take a new Replica of this App: Servers ${names[0]} and ${names[1]} lack free memory (the App asks for 64 MB). Lower the App's memory or Replicas, or add a Server. The new Replicas did not become ready within 5 minutes.`,
+        });
+    });
+
     it("decides nothing until the deploy's request is DEPLOYING", async () => {
         const { appId } = await seed(1);
         const id = await appService.buildAndDeploy(appId);
