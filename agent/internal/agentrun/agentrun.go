@@ -54,6 +54,8 @@ const (
 	// dockerEvery is how often the Agent checks its accepts in Docker's firewall, which Docker rewrites when it
 	// restarts.
 	dockerEvery = 10 * time.Second
+	// firewallEvery is how often the Agent checks that its firewall's rules are live.
+	firewallEvery = 10 * time.Second
 	// networkEvery is how often the resolver and the private addresses' table check the Server's container subnet.
 	networkEvery = 10 * time.Second
 	// capabilitiesEvery is how often the Agent checks whether an install step added a capability its hello lacks.
@@ -121,7 +123,8 @@ type Config struct {
 	WALSpool string
 	// Cleanup runs the cleanup work; install.SystemCleanup().Executor() by default.
 	Cleanup work.Executor
-	// SessionFile, when set, records the session's ID each time the control plane welcomes it (install step 3).
+	// SessionFile, when set, records the session's ID each time the control plane welcomes it, which the
+	// installer waits for.
 	SessionFile string
 }
 
@@ -251,6 +254,8 @@ func Run(ctx context.Context, config Config) error {
 	}
 	// The Compute's registry, on the Server the storage credentials document names.
 	var computeRegistry *registry.Registry
+	// reportSoon asks for a security report before the next one is due.
+	reportSoon := make(chan struct{}, 1)
 	// What resolves an image's digest for a control plane that cannot reach its registry: this Server's containerd.
 	var imageResolver fpruntime.ImageResolver
 	stats := fpruntime.SystemStatsPaths()
@@ -270,6 +275,8 @@ func Run(ctx context.Context, config Config) error {
 		reconciler.Views = system
 		retired.start(fpruntime.Housekeeping{Store: system, Logs: reconciler.Logs, Desired: reconciler.Desired,
 			Root: volumes.System().RootSpace, Now: time.Now}.Run)
+		keeper := &firewall.Keeper{Host: hostpolicy.SystemHost(), Report: func() { kick(reportSoon) }}
+		retired.start(func(ctx context.Context) { keeper.Run(ctx, firewallEvery) })
 		// Docker's firewall, where the Server runs Docker, lets the containers' traffic through.
 		retired.start(func(ctx context.Context) { netstack.Docker{Run: hostpolicy.SystemHost().Run}.Keep(ctx, dockerEvery) })
 		// The private addresses and the containers' resolver, from the network document on disk at first.
@@ -434,7 +441,7 @@ func Run(ctx context.Context, config Config) error {
 			Handler: handler, OnWelcome: onWelcome, OnRefusal: fenceOnRefusal(ctx, retired.unless(fence)), OnClosed: record.ended,
 			Stale: stale, StaleEvery: capabilitiesEvery})
 	}()
-	go sendReports(ctx, welcomed, security)
+	go sendReports(ctx, welcomed, reportSoon, security)
 	retired.start(func(ctx context.Context) { meshService.Run(ctx, welcomed) })
 	go reporter.Run(ctx, welcomed)
 	retired.start(lease.Run)
@@ -473,10 +480,10 @@ func upgradeRuntime(check fpruntime.RuntimeCheck) func(context.Context, string) 
 	}
 }
 
-// sessionRecord is the file install step 3 waits for: the open session's ID, there only while a session is open.
+// sessionRecord is the file the installer waits for: the open session's ID, there only while a session is open.
 type sessionRecord string
 
-// welcomed records the session the control plane just welcomed. A failure only delays install step 3.
+// welcomed records the session the control plane just welcomed. A failure only delays the installer.
 func (path sessionRecord) welcomed(sessionID string) {
 	if path == "" {
 		return
@@ -724,8 +731,15 @@ func readProbes(ctx context.Context, read func(context.Context, func(v1.ProbeRec
 	}
 }
 
-// sendReports sends a security report once the first session opened, and every 6 hours.
-func sendReports(ctx context.Context, welcomed <-chan struct{}, security *securitywork.Executors) {
+func kick(channel chan<- struct{}) {
+	select {
+	case channel <- struct{}{}:
+	default:
+	}
+}
+
+// sendReports sends a security report once the first session opened, every 6 hours, and whenever soon asks for one.
+func sendReports(ctx context.Context, welcomed, soon <-chan struct{}, security *securitywork.Executors) {
 	select {
 	case <-ctx.Done():
 		return
@@ -741,6 +755,7 @@ func sendReports(ctx context.Context, welcomed <-chan struct{}, security *securi
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-soon:
 		}
 	}
 }

@@ -132,7 +132,8 @@ export type ServerLockdownStatus = {
     nodeId: string;
     name: string;
     status: "APPLIED" | "APPLYING" | "FAILED" | "UPDATE_AGENT";
-    appliedAt: string | null;
+    /** When it applied the lockdown, or when its last try failed. */
+    at: string | null;
     error: string | null;
     sshPasswordKept: boolean;
 };

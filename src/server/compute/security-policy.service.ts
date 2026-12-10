@@ -19,6 +19,7 @@ import { ownAddresses, withOwnAddresses } from "./own-addresses.utils";
 import { privateNetworkPort } from "./private-network.utils";
 import securityActivityService from "./security-activity.service";
 import { agentSupportsBlocking, agentSupportsSecurity } from "./security-agent.utils";
+import serverActivationService from "./server-activation.service";
 import trafficBlockingService, { type DesiredBlocking } from "./traffic-blocking.service";
 
 type DesiredRule = { protocol: "tcp" | "udp"; portStart: number; portEnd: number; source: string };
@@ -43,6 +44,8 @@ const nodeSelect = {
     agentVersion: true,
     securityAppliedRevision: true,
     securityAppliedAt: true,
+    securityFailedRevision: true,
+    securityFailedAt: true,
     securityApplyError: true,
     sshPasswordKept: true,
     compute: { select: { generation: true } },
@@ -214,22 +217,30 @@ class SecurityPolicyService {
     }
 
     /**
-     * A revision that failed still counts as applied; its error stays until the state changes or someone chooses
-     * Re-apply.
+     * A revision that failed is kept apart from the applied one, which the Server may still hold, so it goes out again
+     * until it is applied.
      */
-    async recordAppliedFor(nodeId: string, result: { revision: string; error?: string; sshPasswordKept?: boolean }) {
+    async recordResultFor(nodeId: string, result: { revision: string; error?: string; sshPasswordKept?: boolean }) {
         const now = new Date();
+        const outcome = result.error
+            ? { securityFailedRevision: result.revision, securityFailedAt: now, securityApplyError: result.error }
+            : {
+                  securityAppliedRevision: result.revision,
+                  securityAppliedAt: now,
+                  securityFailedRevision: null,
+                  securityFailedAt: null,
+                  securityApplyError: null,
+              };
         await dataAccess.client.computeNode.update({
             where: { id: nodeId },
             data: {
-                securityAppliedRevision: result.revision,
-                securityAppliedAt: now,
-                securityApplyError: result.error || null,
+                ...outcome,
                 ...(result.sshPasswordKept === undefined ? {} : { sshPasswordKept: result.sshPasswordKept }),
                 // The firewall just changed, so the last report and outside scan no longer hold: check again.
                 securityCheckRequestedAt: now,
             },
         });
+        await serverActivationService.activate(nodeId);
     }
 
     async getView(computeId: string): Promise<ComputeLockdownView> {
@@ -358,21 +369,23 @@ function uniqueRules(rules: DesiredRule[]): DesiredRule[] {
 
 function serverStatus(node: PolicyNode, desired: DesiredSecurityState): ServerLockdownStatus {
     const applied = node.securityAppliedRevision === desired.revision;
+    const failed = !applied && node.securityFailedRevision === desired.revision;
+    const at = failed ? node.securityFailedAt : node.securityAppliedAt;
     const blocks = desired.blocking.addresses.length > 0 || desired.blocking.countries.length > 0;
     const status =
         !agentSupportsSecurity(node.agentVersion) || (blocks && !agentSupportsBlocking(node.agentVersion))
             ? "UPDATE_AGENT"
-            : !applied
-              ? "APPLYING"
-              : node.securityApplyError
+            : applied
+              ? "APPLIED"
+              : failed
                 ? "FAILED"
-                : "APPLIED";
+                : "APPLYING";
     return {
         nodeId: node.id,
         name: node.name,
         status,
-        appliedAt: node.securityAppliedAt?.toISOString() ?? null,
-        error: applied ? node.securityApplyError : null,
+        at: at?.toISOString() ?? null,
+        error: failed ? node.securityApplyError : null,
         sshPasswordKept: node.sshPasswordKept,
     };
 }

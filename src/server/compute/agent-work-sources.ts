@@ -64,7 +64,7 @@ export type WorkServer = {
     entranceAddress: string | null;
     entranceLeftAt: Date | null;
     securityCheckRequestedAt: Date | null;
-    securityReport: { receivedAt: Date } | null;
+    securityReport: { collectedAt: Date } | null;
     bundleVersion: string | null;
     bundleSha256: string | null;
 };
@@ -148,11 +148,11 @@ const securityDesired: WorkSource = {
             // The state moved on: the Server holds this revision, not the current one, so the current one goes out
             // again, even when the state went back to a revision the Server had before.
             if (outcome.state === "SUCCEEDED")
-                await securityPolicyService.recordAppliedFor(server.id, { revision: item.revision });
+                await securityPolicyService.recordResultFor(server.id, { revision: item.revision });
             return;
         }
         const data = outcome.data as { sshPasswordKept?: boolean } | null;
-        await securityPolicyService.recordAppliedFor(server.id, {
+        await securityPolicyService.recordResultFor(server.id, {
             revision: item.revision,
             error: outcome.state === "SUCCEEDED" ? undefined : failure(outcome, "The lockdown could not be applied."),
             sshPasswordKept: data?.sshPasswordKept,
@@ -164,7 +164,8 @@ const securityReport: WorkSource = {
     kinds: ["security.report"],
     async pending(server) {
         const requested = server.securityCheckRequestedAt;
-        if (!requested || (server.securityReport && server.securityReport.receivedAt >= requested)) return [];
+        // A report collected before the request may arrive after it, and says nothing of what changed in between.
+        if (!requested || (server.securityReport && server.securityReport.collectedAt >= requested)) return [];
         return [
             {
                 kind: "security.report",
@@ -510,10 +511,7 @@ const proxyConfig: WorkSource = {
     },
 };
 
-/**
- * A refused revision counts as applied: sending it again would only be refused again. None while the Compute is held
- * after a restore of the control plane.
- */
+/** None while the Compute is held after a restore of the control plane. */
 const workloadsDesired: WorkSource = {
     kinds: ["workloads.desired"],
     async pending(server, { now, capable }) {
@@ -524,10 +522,8 @@ const workloadsDesired: WorkSource = {
         return [documentWork("workloads.desired", desired.revision, desired.document, now)];
     },
     async record(server, item, outcome) {
-        if (!isFinal(outcome) || !item.revision) return;
-        if (outcome.state !== "SUCCEEDED")
-            console.warn(`[Agent work] Server ${server.name} refused its workloads: ${failure(outcome, "unknown")}`);
-        await workloadDesiredService.recordApplied(server.id, item.revision);
+        const revision = appliedRevision(server, item, outcome, "did not apply its workloads");
+        if (revision) await workloadDesiredService.recordApplied(server.id, revision);
     },
 };
 
@@ -535,10 +531,7 @@ const workloadsDesired: WorkSource = {
 const netConfigMatters = ({ addresses, servers, moved }: AgentNetConfig) =>
     addresses.length > 0 || servers.length > 1 || moved.length > 0;
 
-/**
- * A refused revision counts as applied. None while the Compute is held after a restore: its moved workloads are not
- * known yet.
- */
+/** None while the Compute is held after a restore: its moved workloads are not known yet. */
 const netConfig: WorkSource = {
     kinds: ["net.config"],
     async pending(server, { now, capable }) {
@@ -549,11 +542,9 @@ const netConfig: WorkSource = {
         return [documentWork("net.config", desired.revision, desired.document, now)];
     },
     async record(server, item, outcome) {
-        if (!isFinal(outcome) || !item.revision) return;
-        if (outcome.state !== "SUCCEEDED")
-            console.warn(`[Agent work] Server ${server.name} refused its network: ${failure(outcome, "unknown")}`);
-        const applied = outcome.state === "SUCCEEDED" ? netConfigZodModel.safeParse(item.payload) : undefined;
-        await netConfigService.recordApplied(server.id, item.revision, applied?.data);
+        const revision = appliedRevision(server, item, outcome, "did not apply its network");
+        if (revision)
+            await netConfigService.recordApplied(server.id, revision, netConfigZodModel.safeParse(item.payload).data);
     },
 };
 

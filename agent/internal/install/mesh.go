@@ -127,9 +127,8 @@ func (r *installation) waitForMesh(ctx context.Context) (*mesh.State, error) {
 			return state, err
 		}
 		if r.Clock.Now().After(deadline) {
-			journal, _ := r.Host.Run(ctx, "journalctl", "--unit", agentUnit, "--lines", "5", "--no-pager", "--output", "cat")
 			return nil, fmt.Errorf("the Agent applied no mesh document within %s; its last messages:\n%s",
-				timeout, strings.TrimSpace(string(journal)))
+				timeout, r.agentMessages(ctx))
 		}
 		if err := wait(ctx, r.Clock, r.SessionPoll); err != nil {
 			return nil, err

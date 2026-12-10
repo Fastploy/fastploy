@@ -169,7 +169,7 @@ class NetConfigService {
         };
     }
 
-    /** The next change makes a new revision either way. A refused document leaves the probed takeover set as it was. */
+    /** Without the document, the probed takeover set stays as it was. */
     async recordApplied(serverId: string, revision: string, applied?: AgentNetConfig): Promise<void> {
         const takeover = applied?.servers.map(({ server }) => server).filter((id) => id !== serverId);
         await dataAccess.client.computeNode.update({

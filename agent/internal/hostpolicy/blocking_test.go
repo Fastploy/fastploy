@@ -71,7 +71,7 @@ table inet fastploy_access {
 		fib daddr type != local accept
 		iifname { "lo", "cni0", "flannel.1", "tailscale0", "wg0" } accept
 		ct state established,related accept
-		meta l4proto { icmp, ipv6-icmp } accept
+		meta l4proto { icmp, icmpv6 } accept
 		udp dport { 68, 546 } accept
 		jump blocks
 		tcp dport 80 accept

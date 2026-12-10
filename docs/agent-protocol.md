@@ -142,15 +142,19 @@ hello was frozen; adding one is not a version bump ("What is frozen").
 `security.desired`, `{removed}` for `security.keyRemoval`, `{reverted}` for `mesh.config`, `{kernel}` for `reboot`
 (the kernel the Server booted, sent by the Agent after the boot), and `null` for every other kind.
 
-**Progress** names a step of `fastploy-agent install` (`preflight`, `enroll`, `session`, `packages`, `firewall`,
+**Progress** names a step of `fastploy-agent install` (`preflight`, `enroll`, `packages`, `session`, `firewall`,
 `volumes`, `mesh`, `runtime`, `network`, `proxy`, `checks`, `installed`) and its state (`RUNNING`, `SUCCEEDED`,
 `FAILED`, `SKIPPED`), with a detail a person reads: the preflight's lists every refusal and its fsync measurement. The
 control plane keeps each step's latest state, the last report winning, on the installation the setup code started
 (`ServerInstallation`), since the preflight reports before the Server exists; the Server it enrolls is linked to it by
 its setup code. The dialogs that add a Server (the first one when a Compute is created, and every one after) issue
 a `SERVER` setup code, show the `install.sh` command that holds it, and follow that code's steps as they arrive, with
-the reason a step failed, and the Server it enrolled; a signed `installed` `SUCCEEDED` makes a Compute still
-connecting ready (ADR 0034 decision 33).
+the reason a step failed, and the Server it enrolled. A signed `installed` `SUCCEEDED` makes the Server active and a
+Compute still connecting ready (ADR 0034 decision 33), but only once the control plane knows the Server's firewall
+works: the Agent applied a `security.desired`, or its security report shows the lockdown's chain. Until then the step
+shows as running with the firewall's error, the Server takes no App, and the result or report that shows the firewall
+working makes it active. A Server that is already active stays active, and keeps serving, whatever its firewall does;
+a firewall that stops working is a critical finding ([Server security](server-security.md#findings-score-and-alerts)).
 
 To change a message: change the Go struct, the Zod schema, the fixture and this section in one pull request.
 
@@ -234,19 +238,20 @@ reported `FAILED` with its reason. Each state is printed and sent to `POST /v1/p
 Server is enrolled and as a signed request from then on, three tries each; a report that does not arrive never stops
 the install. Step 11, `checks`, runs at every install and repair: a volume is made, mounted, written, read and
 deleted on the volume filesystem ("Volumes"), so a Server whose kernel or tools cannot mount volumes is never reported
-installed.
+installed. `packages` comes before `session` because the control plane sends the firewall as soon as the session opens,
+and the Agent needs `nft` to apply it.
 
 | # | Step | Check | Apply and repair | Uninstall |
 | --- | --- | --- | --- | --- |
 | 1 | `preflight` | none: it always runs | `agent/internal/preflight` (below); refuses with every failed rule at once; keeps the install's choices in `/var/lib/fastploy/agent/install.json` for repair | |
 | 2 | `enroll` | the identity and `server.json` exist | generates the keys, or takes those a lost answer left, enrolls with the setup code, keeps the answer; repair keeps the keys | the identity directory removed |
-| 3 | `session` | the binary, `fastploy-agent.service` and the update's units (`fastploy-agent-update@.service`, `fastploy-agent-update-boot.service`) as written, the Agent's unit and the boot unit enabled, and a session file, which `run` writes at each welcome and removes when the session ends or an attempt fails | installs the running binary as `/usr/local/bin/fastploy-agent`, the unit (`run`, sandboxed as today's Server Agent) and the update's units, enables the boot unit, starts the Agent, restarting it when the binary or a unit changed, and waits up to 2 minutes for the session file; a timeout reports the Agent's last log lines | the units stopped, disabled and removed, the binary, `/var/lib/fastploy/agent` and FINALIZE's units removed |
-| 4 | `packages` | `xfsprogs`, `nftables`, `ca-certificates`, `unattended-upgrades` and `apparmor` (whose `apparmor_parser` loads a build's profile) installed, `/etc/sysctl.d/90-fastploy.conf` as written and its values live, the security updates file present | finishes an interrupted dpkg (`dpkg --configure -a`, tried again while another process holds dpkg's lock, for up to 10 minutes) and installs what is missing, each run of dpkg or apt-get allowed 30 minutes, writes and loads the sysctls (`fs.inotify.max_user_instances = 8192`, `fs.inotify.max_user_watches = 524288`, `net.ipv4.ip_forward = 1`), and turns security updates on only where the Security tab never chose (ADR 0013) | the sysctl and updates files removed; the packages stay |
-| 5 | `firewall` | `firewall.Installed`: the unit and nftables' drop-in as written, the unit enabled, the table loaded | `firewall.Install` ([Compute firewall](compute-firewall.md)) | `firewall.Uninstall` |
+| 3 | `packages` | `xfsprogs`, `nftables`, `ca-certificates`, `unattended-upgrades` and `apparmor` (whose `apparmor_parser` loads a build's profile) installed, `/etc/sysctl.d/90-fastploy.conf` as written and its values live, the security updates file present | finishes an interrupted dpkg (`dpkg --configure -a`, tried again while another process holds dpkg's lock, for up to 10 minutes) and installs what is missing, each run of dpkg or apt-get allowed 30 minutes, writes and loads the sysctls (`fs.inotify.max_user_instances = 8192`, `fs.inotify.max_user_watches = 524288`, `net.ipv4.ip_forward = 1`), and turns security updates on only where the Security tab never chose (ADR 0013) | the sysctl and updates files removed; the packages stay |
+| 4 | `session` | the binary, `fastploy-agent.service` and the update's units (`fastploy-agent-update@.service`, `fastploy-agent-update-boot.service`) as written, the Agent's unit and the boot unit enabled, and a session file, which `run` writes at each welcome and removes when the session ends or an attempt fails | installs the running binary as `/usr/local/bin/fastploy-agent`, the unit (`run`, sandboxed as today's Server Agent) and the update's units, enables the boot unit, starts the Agent, restarting it when the binary or a unit changed, and waits up to 2 minutes for the session file; a timeout reports the Agent's last log lines | the units stopped, disabled and removed, the binary, `/var/lib/fastploy/agent` and FINALIZE's units removed |
+| 5 | `firewall` | `firewall.Installed`: the unit and nftables' drop-in as written, the unit enabled, and the live rules the ones the Agent loaded, with the lockdown the control plane sent | `firewall.Install` ([Compute firewall](compute-firewall.md)), then waits as long as step 7 does until `firewall.Check` reads the control plane's lockdown in the live rules; without it the step fails with the reason and the Agent's last log lines, and with the lockdown off it says that the ports stay open | `firewall.Uninstall` |
 | 6 | `volumes` | `volumes.Installed` with the install's choice (device, wipe, Builds role) | `volumes.Install` ("The volume filesystem", below): made once, then kept with its data by repair and a second install | `volumes.Uninstall`, which erases it only with `--erase-data` and says what it erased |
 | 7 | `mesh` | `wg.key` exists, `fastploy-mesh.service` as written, enabled and active, `wg0` present, and a mesh document applied (`/var/lib/fastploy/mesh/state.json`) | makes `wg0`'s key (never replacing one), writes and starts `fastploy-mesh.service` (`boot mesh`, after the firewall, before `fastploy-containerd.service` and the Agent), sends the key in a signed facts report (`POST /v1/reports/facts`) so the control plane plans the mesh ("The mesh"), and waits as long as step 8 waits for the bundle (the Agent runs its work one item at a time, so the bundle's download, sent first, can hold the document back) for the Agent to apply the first `mesh.config`, which the control plane sends at once when a facts report brings a Server's first key | the unit disabled and removed, `wg0` deleted, `/var/lib/fastploy/mesh` removed |
 | 8 | `runtime` | the Server bundle the Agent keeps holds the runtime's programs for the Server's architecture, each matching its pin, and `runtime.Installed` with them: the programs, the configuration and the unit as written, the unit active | waits as long as 10 minutes for the Server bundle with the runtime's programs, which the control plane sends as `bundle.apply` once the session opens ("Updates and the Server bundle"); refuses it when it expired or the clock is not synchronized (`bundle.Usable`), then `runtime.Install` from it ("The runtime") | `runtime.Uninstall`, then the kept Server bundle removed |
-| 9 | `network` | fp0 holds the first two addresses of the container subnet of the applied mesh document | waits as long as step 3 does for a mesh document that carries the Server's container subnet, and gives the dummy link `fp0` its first two addresses ("The container network"); no CNI binary is installed | Fastploy's accepts removed from Docker's firewall, `fp0` and every container's veth deleted |
+| 9 | `network` | fp0 holds the first two addresses of the container subnet of the applied mesh document | waits as long as step 4 does for a mesh document that carries the Server's container subnet, and gives the dummy link `fp0` its first two addresses ("The container network"); no CNI binary is installed | Fastploy's accepts removed from Docker's firewall, `fp0` and every container's veth deleted |
 | 10 | `proxy` | `fastploy-proxy.service` as written | writes and enables the unit on every Server (every Server is an entrance), and starts it when the binary is already in place; otherwise the Agent starts it once the Server bundle brings the binary ("The proxy") | the unit stopped, disabled and removed, the binary, the kept document, the proxy's state and its runtime directory removed |
 | 12 | `installed` | none | the last report | |
 
@@ -257,7 +262,7 @@ refuses that identity (the Server was revoked or removed), install stops before 
 in `FASTPLOY_SETUP_CODE`, which the Agent reads and removes from its environment; it takes no `--code`. Given a
 setup code other than the one that enrolled it (`server.json` keeps that code's SHA-256 and the Server's name), an
 enrolled Server says "This Server is already enrolled as <name>; this setup code was not used", goes on as itself,
-and leaves the new code unspent. Step 3 restarts the Agent when its running process started from another binary than
+and leaves the new code unspent. Step 4 restarts the Agent when its running process started from another binary than
 the installed one (`/proc/<MainPID>/exe`), as after install.sh renamed a newer one into place. `fastploy-agent repair` runs each step's repair with the choices install kept. `fastploy-agent uninstall
 [--erase-data] [--keep-agent | --finalize <work ID>]` stops the Agent first (unless `--keep-agent`), so no document
 it receives meanwhile puts back what the steps remove, then undoes the steps in reverse, going on past a step that fails
@@ -315,7 +320,7 @@ measurement never refuses: 2,300-byte writes into a preallocated file, each foll
 write-ahead log's pattern), on `/var/lib` and inside a 1 GiB volume image through both loop layers (an XFS
 filesystem with reflink on a direct-I/O loop over a file, and the image on a second loop inside it, taken apart
 after), whose p99 the preflight step's detail names; the volume half needs `mkfs.xfs`, which a minimal image lacks
-until step 4, and repair measures it then, and 4 GiB free, without which it is skipped with the reason. The measurements' directories,
+until step 3, and repair measures it then, and 4 GiB free, without which it is skipped with the reason. The measurements' directories,
 `/var/lib/.fastploy-preflight-[volume-]<pid>-…`, name their process: each preflight first takes apart what a killed
 one left, its mounts, then its loop devices, inner layer first, then the directory. The control plane's outside
 probe classifies reachability; the preflight does not.
@@ -428,7 +433,7 @@ state it wants on the Server, found again by its kind and `source`, so an item i
 
 | Source | Kind | Item while | Its result goes to |
 | --- | --- | --- | --- |
-| The Compute's lockdown and firewall | `security.desired`, one per revision; deadline 7 days | the Server has not applied the revision | the Server's applied revision, error and kept password sign-in, as `/security/applied` does today (a failed revision counts as applied) |
+| The Compute's lockdown and firewall | `security.desired`, one per revision; deadline 7 days | the Server has not applied the revision | the Server's applied revision and kept password sign-in; a failure is kept apart, as the failed revision, its time and its error, and never counts as applied |
 | A security check someone asked for | `security.report`; deadline a day after the request | the last report is older than the request | nothing: the report arrives on its own |
 | The Server's system update step | `security.operation` (updates, the boot kernel), `reboot` (a restart); one per phase, deadline 6 hours | the step's phase waits for the Server, and for `reboot` also while the Server is away restarting, so the Agent that comes back reports the restart | the step ("Restarts") |
 | An SSH key removal | `security.keyRemoval`; deadline its 15 minutes | the removal waits | the removal and its Security activity |
@@ -439,13 +444,19 @@ state it wants on the Server, found again by its kind and `source`, so an item i
 | The proxy's step of a Fastploy OS update | `proxy.upgrade`, one per phase of the step; deadline 6 hours | the Server's step updates its proxy | nothing: the step reads the item's state |
 | The runtime check after a System update restart | `runtime.check`, one per check of the step; deadline 10 minutes | the restart step checks the Server and its Agent has `runtime.check` | the step's `runtimeCheckedAt` and `runtimeCheckError` |
 | The Compute's mesh plan ("The mesh") | `mesh.config`, one per revision of the Server's document; deadline 7 days | the Server has a WireGuard key and has not applied the revision | the Server's applied revision, and the plan, which reads the trials the Agent reverted from the result's data |
-| The Server's Replicas ("The runtime") | `workloads.desired`, one per revision of the Server's document; deadline 7 days | the Server has not applied the revision, and holds a Replica or applied a document before | the Server's applied revision (`workloadsAppliedRevision`), also of a document it refused, which a later change replaces |
+| The Server's Replicas ("The runtime") | `workloads.desired`, one per revision of the Server's document; deadline 7 days | the Server has not applied the revision, and holds a Replica or applied a document before | the Server's applied revision (`workloadsAppliedRevision`), only of a document it applied |
 | The Compute's storage credentials ("Storage credentials") | `storage.credentials`, one per revision of the Server's document; deadline 7 days | the Server has not applied the revision, and holds a credential or applied a document before | the Server's applied revision (`storageAppliedRevision`) and, for each credential, the expiry of the one it now holds (`heldExpiresAt`) |
 | A task: an App's pre-deploy step or a command someone runs ("Tasks") | `task.run`, one per task (its ID); deadline 15 minutes after it was made | the task (`Task`) has not ended | its `RUNNING` result's address, then its end: the task's state, exit code and flags, and the command's run (`AppJobRun`) with its output |
 | A task someone cancelled, or whose App was deleted | `task.cancel`, one per task; deadline an hour | the task has not ended | nothing: the task's own result says it was cancelled |
 | A build: one Deployment's image ("Builds") | `build.run`, one per attempt of the build on this Server (`<deployment>:<attempt>`); deadline 15 minutes after the build was handed to the Server | the build queue gave the build to this Server and it has not ended | its `RUNNING` result once the clone started, then its end: the build's state, the image's digest, or why it failed; a build whose Agent stopped or never took it goes back to the queue |
 | A build someone cancelled, or whose App was deleted | `build.cancel`, one per attempt; deadline an hour | the build has not ended | nothing: the build's own result says it was cancelled |
 | The Compute's registry collection ("The registry") | `registry.gc`, one per request; deadline 30 minutes, the collection 8 minutes at most | a collection was asked for, the Server runs the registry and no build runs | clearing the request, whatever the outcome |
+
+**A document that failed** is not applied, so its source still wants it and it is made again: no sooner than a minute
+after the failure, then 2, 4 and 8 minutes and so on, at most an hour, the next time the Server's work is made (every 5
+minutes, and whenever something wakes it), and at once when the Agent's session opened after the failure. One refused for a capability the Agent lacks is made again once a hello names it. This holds for every
+document the Server's revision is kept of: `security.desired`, `mesh.config`, `net.config`, `workloads.desired`,
+`proxy.config` and `storage.credentials`.
 
 A desired state the Compute
 returns to (a revision applied before, a step's phase entered again) is a new item, `<source>#<n>`; an item its source
@@ -464,8 +475,7 @@ restart ("Restarts"). The Agent names `proxy` once install step 10 put
 step 8 put `fastploy-containerd.service` in place; it checks every 5 seconds whether its capabilities still match its
 session's hello, and when an install step added one, closes the session so the next hello names it. A hello that
 names other capabilities than the Server's last one (an update, an install step) forgets every document's applied
-revision, so each document is sent again: one refused for a capability the Agent lacked counts as applied, and a newer
-Agent may not read what an older one kept on disk.
+revision, so each document is sent again: a newer Agent may not read what an older one kept on disk.
 
 **Delivery.**
 
@@ -581,7 +591,7 @@ or `FASTPLOY_IDENTITY_DIR`), holds the session, runs the security work (`securit
 `security.keyRemoval`, `security.operation`, each step outside the Agent's sandbox), its own
 `update` and `bundle.apply` (below), the mesh ("The mesh") and the proxy ("The proxy"), and sends a security report
 after its first welcome and every 6 hours. It writes each welcomed session's ID to `/run/fastploy-agent/session` (its
-runtime directory), which install step 3 waits for. Its hello names `bundle`, `cleanup`, `kernel.choice`, `mesh`,
+runtime directory), which the install's `session` step waits for. Its hello names `bundle`, `cleanup`, `kernel.choice`, `mesh`,
 `mesh.probe`, `runtime.streams`, `security.blocking`, `security.countryRanges`, `security.keyRemoval`,
 `security.report`, `update`, `volume.images`, `volumes` and `workloads`, `proxy` once install step 10 wrote `fastploy-proxy.service`,
 `mesh.hub` on a Server whose firewall holds the hub's forwarding, and the bundle it installed; `terminal` joins
@@ -1157,7 +1167,7 @@ are the addresses of its Replicas that are ready and meant to run (`RUN`; a drai
 new Replica state from `report.runtime`, a deploy and a Stack change publish it; `fastploy_node_work` wakes only the
 Servers whose applied revision differs. The Agent refuses a document with an address outside `10.43.0.0/16` or given
 twice, an endpoint outside `10.42.0.0/16`, a name that is not a DNS label, or a name given twice in one Environment
-(`FAILED`, counted as applied as the workloads document's is); it keeps the one it accepts in
+(`FAILED`, and the control plane sends it again, as any document that failed); it keeps the one it accepts in
 `/var/lib/fastploy/net/config.json` (0600, written to a temporary file, synced and renamed) and applies it again at
 every start, so a reboot without the control plane keeps both the names and the addresses.
 
@@ -1172,7 +1182,9 @@ dropped (`ti-mo/conntrack`), so a client that keeps its port reaches a live endp
 may reach itself is marked `0x4000` when the endpoint is the sender (only this Server's endpoints can be), so the
 firewall's `container_nat` gives the packet fp0's address and the reply comes back through the host. A private address
 without endpoints, and any other address of the range, is refused at once (a TCP reset, otherwise ICMP) rather than
-routed to the internet. The table is loaded again when the Server's subnet changes it, and uninstall deletes it.
+routed to the internet. The table is loaded again when the Server's subnet changes it, and uninstall deletes it. Every
+10 seconds the Agent compares this table, `ip fastploy_policy` and `ip fastploy_ports` with what `nft` listed after it
+loaded them, and loads them again when one is gone or changed, as after `nft flush ruleset`.
 
 **The resolver** (`miekg/dns`) listens on the gateway, `.1:53`, over UDP and TCP, from the moment the mesh document
 gives the Server a subnet (bound with `IP_FREEBIND`, so before fp0 holds the address). Each container's
@@ -1708,7 +1720,7 @@ before it verifies. The control plane never holds the key.
    when the new Agent cannot start at all. The running Agent fails, every minute, an update still staged 5 minutes
    after staging, and a starting Agent forgets an update whose item its journal no longer holds.
 
-The Agent names `update` only once `/etc/systemd/system/fastploy-agent-update@.service` exists. Install step 3 writes
+The Agent names `update` only once `/etc/systemd/system/fastploy-agent-update@.service` exists. Install step 4 writes
 both units (`update.Unit`, `update.BootUnit`) and enables the boot unit, so every Server installed with `install.sh`
 takes updates.
 

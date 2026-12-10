@@ -3,6 +3,7 @@ import { AGENT_INSTALL_STEPS, type AgentProgress } from "@/shared/agent-protocol
 import dataAccess from "../adapters/db.client";
 import { liveChanges } from "../utils/live-changes.utils";
 import { ComputeRegistrationTokenUtils } from "./compute-registration-token.utils";
+import serverActivationService from "./server-activation.service";
 import { EnrollmentRefusedError, refuseEnrollmentToken, SETUP_CODE_REFUSED } from "./server-enrollment.utils";
 
 const SETUP_CODE_STEPS: readonly string[] = ["preflight", "enroll"] satisfies AgentProgress["step"][];
@@ -15,6 +16,13 @@ type ServerInstall = { steps: ReportedStep[]; serverName: string | null };
 
 const isReported = (row: StepRow): row is ReportedStep =>
     (AGENT_INSTALL_STEPS as readonly string[]).includes(row.step) && STATES.includes(row.state);
+
+/** Its installer is done, but the Server joins its Compute only once its firewall is confirmed. */
+function untilActive(step: ReportedStep, error: string | null): ReportedStep {
+    if (step.step !== "installed" || step.state !== "SUCCEEDED") return step;
+    const detail = ["The Server takes Apps once its firewall is on.", error].filter(Boolean).join(" ");
+    return { ...step, state: "RUNNING", detail };
+}
 
 /** Malformed is refused as unknown is. */
 function findSetupCode(setupCode: string) {
@@ -78,17 +86,8 @@ class ServerInstallProgressService {
             select: { computeId: true, enrollmentTokenId: true },
         });
         if (!server?.enrollmentTokenId) throw new EnrollmentRefusedError("This Server has no installation.");
-        if (progress.step === "installed" && progress.state === "SUCCEEDED") {
-            await dataAccess.client.computeNode.updateMany({
-                where: { id: serverId, status: "ENROLLING" },
-                data: { status: "ACTIVE" },
-            });
-            await dataAccess.client.compute.updateMany({
-                where: { id: server.computeId, status: "CONNECTING" },
-                data: { status: "READY" },
-            });
-        }
         await this.record({ setupCodeId: server.enrollmentTokenId, computeId: server.computeId }, progress, now);
+        if (progress.step === "installed") await serverActivationService.activate(serverId);
     }
 
     async installOf(computeId: string, setupCode: string): Promise<ServerInstall> {
@@ -101,12 +100,13 @@ class ServerInstallProgressService {
             }),
             dataAccess.client.computeNode.findUnique({
                 where: { enrollmentTokenId: token.id },
-                select: { name: true },
+                select: { name: true, status: true, securityApplyError: true },
             }),
         ]);
         return {
             steps: steps
                 .filter(isReported)
+                .map((step) => (server?.status === "ENROLLING" ? untilActive(step, server.securityApplyError) : step))
                 .sort((a, b) => AGENT_INSTALL_STEPS.indexOf(a.step) - AGENT_INSTALL_STEPS.indexOf(b.step)),
             serverName: server?.name ?? null,
         };

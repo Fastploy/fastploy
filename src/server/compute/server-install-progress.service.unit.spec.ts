@@ -2,8 +2,7 @@ import { Prisma } from "@prisma/client";
 
 const mocks = vi.hoisted(() => ({
     findNode: vi.fn(),
-    updateNodes: vi.fn(),
-    updateComputes: vi.fn(),
+    activate: vi.fn(),
     transaction: vi.fn(),
     upsertInstallation: vi.fn(),
     upsertStep: vi.fn(),
@@ -12,13 +11,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/server/adapters/db.client", () => ({
     default: {
         client: {
-            computeNode: { findUnique: mocks.findNode, updateMany: mocks.updateNodes },
-            compute: { updateMany: mocks.updateComputes },
+            computeNode: { findUnique: mocks.findNode },
             $transaction: mocks.transaction,
         },
     },
 }));
 vi.mock("../utils/live-changes.utils", () => ({ liveChanges: { publish: mocks.publish } }));
+vi.mock("./server-activation.service", () => ({ default: { activate: mocks.activate } }));
 
 import serverInstallProgressService from "./server-install-progress.service";
 
@@ -51,23 +50,14 @@ describe("server install progress", () => {
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "compute", id: "compute-1" });
     });
 
-    it("makes an installed Server take work, and its Compute ready, only once its install succeeded", async () => {
-        await serverInstallProgressService.recordForServer("server-1", { ...progress, step: "installed" });
-        expect(mocks.updateNodes).not.toHaveBeenCalled();
+    it("activates the Server from its last step, once that is stored", async () => {
+        await serverInstallProgressService.recordForServer("server-1", progress);
+        expect(mocks.activate).not.toHaveBeenCalled();
 
-        await serverInstallProgressService.recordForServer("server-1", {
-            step: "installed",
-            state: "SUCCEEDED",
-            detail: null,
-        });
-        expect(mocks.updateNodes).toHaveBeenCalledWith({
-            where: { id: "server-1", status: "ENROLLING" },
-            data: { status: "ACTIVE" },
-        });
-        expect(mocks.updateComputes).toHaveBeenCalledWith({
-            where: { id: "compute-1", status: "CONNECTING" },
-            data: { status: "READY" },
-        });
+        mocks.activate.mockImplementation(() => expect(mocks.upsertStep).toHaveBeenCalledTimes(2));
+        const installed = { step: "installed", state: "SUCCEEDED", detail: null } as const;
+        await serverInstallProgressService.recordForServer("server-1", installed);
+        expect(mocks.activate).toHaveBeenCalledExactlyOnceWith("server-1");
     });
 
     it("tries once more only, and never after another error", async () => {

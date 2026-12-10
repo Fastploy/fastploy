@@ -19,17 +19,40 @@ import (
 // LoadRuleset loads a ruleset with `nft -f -` in the network namespace at namespace, the Agent's own when empty.
 func LoadRuleset(namespace string) func(context.Context, string) error {
 	return func(ctx context.Context, ruleset string) error {
-		name, args := "nft", []string{"-f", "-"}
-		if namespace != "" {
-			name, args = "nsenter", append([]string{"--net=" + namespace, "nft"}, args...)
-		}
-		command := exec.CommandContext(ctx, name, args...)
-		command.Stdin = strings.NewReader(ruleset)
-		if output, err := command.CombinedOutput(); err != nil {
-			return fmt.Errorf("nft: %w: %s", err, strings.TrimSpace(string(output)))
-		}
-		return nil
+		_, err := nft(ctx, namespace, ruleset, "-f", "-")
+		return err
 	}
+}
+
+// ListTables lists Private's tables in the network namespace at namespace, the Agent's own when empty, without what
+// changes on its own (counters) and the sets' and maps' elements. It fails when one of them is gone.
+func ListTables(namespace string) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		var tables strings.Builder
+		// One nft each: nft lists only the last table it is asked for in one run, and calls the others missing.
+		for _, table := range []string{vipTable, policyTable, portsTable} {
+			listed, err := nft(ctx, namespace, "", "-s", "-t", "list table "+table)
+			if err != nil {
+				return "", err
+			}
+			tables.WriteString(listed)
+		}
+		return tables.String(), nil
+	}
+}
+
+func nft(ctx context.Context, namespace, input string, args ...string) (string, error) {
+	name := "nft"
+	if namespace != "" {
+		name, args = "nsenter", append([]string{"--net=" + namespace, "nft"}, args...)
+	}
+	command := exec.CommandContext(ctx, name, args...)
+	command.Stdin = strings.NewReader(input)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("nft: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return string(output), nil
 }
 
 // ForgetUDP deletes, in the network namespace at namespace (the Agent's own when empty), the UDP flows connection

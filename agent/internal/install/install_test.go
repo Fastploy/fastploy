@@ -55,6 +55,12 @@ type fakeServer struct {
 	noSession bool
 	paths     Paths
 	firewall  bool
+	// lockdown is the one the live rules hold. The Agent applies the control plane's as its session opens, which fails
+	// without nftables, as on a Server whose image leaves it out; noLockdown says it never does.
+	lockdown   string
+	noLockdown bool
+	// flushed says the rules are gone, and firewall.Install does not bring them back.
+	flushed bool
 	// mainPID is the running Agent's process, whose /proc/<pid>/exe is the binary it started from; 0 when stopped.
 	mainPID int
 	// wg0 exists once fastploy-mesh.service ran `boot mesh`.
@@ -68,7 +74,7 @@ func newFakeServer(paths Paths) *fakeServer {
 			"/proc/sys/fs/inotify/max_user_watches":   "65536\n",
 			"/proc/sys/net/ipv4/ip_forward":           "0\n",
 		},
-		installed: map[string]bool{"ca-certificates": true, "nftables": true},
+		installed: map[string]bool{"ca-certificates": true},
 		enabled:   map[string]bool{},
 		failing:   map[string]bool{},
 		failOnce:  map[string]string{},
@@ -188,6 +194,9 @@ func (h *fakeServer) Run(_ context.Context, name string, args ...string) ([]byte
 		delete(h.files, h.paths.SessionFile)
 		if !h.noSession {
 			h.files[h.paths.SessionFile] = "session\n"
+			if h.installed["nftables"] && !h.noLockdown && h.lockdown == "" {
+				h.lockdown = hostpolicy.LockdownStandard
+			}
 		}
 	case command == "systemctl disable --now "+agentUnit:
 		delete(h.enabled, agentUnit)
@@ -241,16 +250,38 @@ func (h *fakeServer) mutations() []string {
 	return slices.Clone(h.ran)
 }
 
-// fakeFirewall is step 5, the Agent's nftables table, which its own tests prove.
+// applyLockdown is the running Agent applying the control plane's lockdown.
+func (h *fakeServer) applyLockdown(lockdown string) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	h.lockdown = lockdown
+}
+
+// checkFirewall is package firewall's Check on the fake Server.
+func (h *fakeServer) checkFirewall(context.Context, hostpolicy.Host) (string, error) {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+	if !h.firewall || h.flushed {
+		return "", errors.New("the firewall's rules are not loaded")
+	}
+	return h.lockdown, nil
+}
+
+// fakeFirewall is the firewall step, the Agent's nftables table, which its own tests prove.
 func (h *fakeServer) fakeFirewall() Firewall {
 	return Firewall{
-		Installed: func(context.Context, hostpolicy.Host) (bool, error) { return h.firewall, nil },
+		Installed: func(ctx context.Context, host hostpolicy.Host) (bool, error) {
+			lockdown, err := h.checkFirewall(ctx, host)
+			return err == nil && lockdown != "", nil
+		},
 		Install: func(context.Context, hostpolicy.Host) error {
 			h.firewall = true
 			return h.WriteFile("/etc/fastploy/firewall.nft", []byte("table inet fastploy {}\n"), 0o600)
 		},
+		Check: h.checkFirewall,
 		Uninstall: func(context.Context, hostpolicy.Host) error {
 			h.firewall = false
+			h.applyLockdown("")
 			return h.Remove("/etc/fastploy/firewall.nft")
 		},
 	}
@@ -648,7 +679,7 @@ func TestInstallRunsEveryStepAndReportsWithTheCodeUntilEnrolled(t *testing.T) {
 		t.Fatalf("%v\n%s", err, bed.out)
 	}
 	want := []string{"preflight RUNNING (code)", "preflight SUCCEEDED (code)", "enroll RUNNING (code)",
-		"enroll SUCCEEDED", "session RUNNING", "session SUCCEEDED", "packages RUNNING", "packages SUCCEEDED",
+		"enroll SUCCEEDED", "packages RUNNING", "packages SUCCEEDED", "session RUNNING", "session SUCCEEDED",
 		"firewall RUNNING", "firewall SUCCEEDED", "volumes RUNNING", "volumes SUCCEEDED", "mesh RUNNING",
 		"mesh SUCCEEDED", "runtime RUNNING", "runtime SUCCEEDED", "network RUNNING", "network SUCCEEDED", "proxy RUNNING",
 		"proxy SUCCEEDED", "checks RUNNING", "checks SUCCEEDED", "installed RUNNING",
@@ -711,8 +742,8 @@ func TestInstallTwiceChangesNothingTheSecondTime(t *testing.T) {
 	if bed.plane.enrollments != 1 {
 		t.Fatalf("enrolled %d times", bed.plane.enrollments)
 	}
-	want := []string{"preflight RUNNING", "preflight SUCCEEDED", "enroll SKIPPED", "session SKIPPED",
-		"packages SKIPPED", "firewall SKIPPED", "volumes SKIPPED", "mesh SKIPPED", "runtime SKIPPED", "network SKIPPED",
+	want := []string{"preflight RUNNING", "preflight SUCCEEDED", "enroll SKIPPED", "packages SKIPPED",
+		"session SKIPPED", "firewall SKIPPED", "volumes SKIPPED", "mesh SKIPPED", "runtime SKIPPED", "network SKIPPED",
 		"proxy SKIPPED", "checks RUNNING", "checks SUCCEEDED",
 		"installed RUNNING",
 		"installed SUCCEEDED"}
@@ -786,7 +817,7 @@ func TestTheSessionStepWaitsForTheWelcomeAndShowsTheAgentsLastMessages(t *testin
 	bed := newTestBed(t)
 	bed.server.noSession = true
 	err := RunInstall(ctx, bed.config)
-	if err == nil || !strings.Contains(err.Error(), "step 3, session") {
+	if err == nil || !strings.Contains(err.Error(), "step 4, session") {
 		t.Fatalf("error %v", err)
 	}
 	reports := bed.plane.taken()
@@ -1247,8 +1278,87 @@ func TestADpkgThatCannotBeConfiguredFailsThePackagesStep(t *testing.T) {
 	bed := newTestBed(t)
 	bed.server.failing["dpkg --configure -a"] = true
 	err := RunInstall(ctx, bed.config)
-	if err == nil || !strings.Contains(err.Error(), "step 4, packages") {
+	if err == nil || !strings.Contains(err.Error(), "step 3, packages") {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// The session brings the Agent its firewall work at once, so nft is there before the session opens.
+func TestTheAgentsSessionOpensOnlyOnceItsToolsAreInstalled(t *testing.T) {
+	bed := newTestBed(t)
+	if err := RunInstall(ctx, bed.config); err != nil {
+		t.Fatalf("%v\n%s", err, bed.out)
+	}
+	mutations := bed.server.mutations()
+	nftables := slices.IndexFunc(mutations, func(command string) bool {
+		return strings.Contains(command, " install ") && strings.Contains(command, "nftables")
+	})
+	started := slices.Index(mutations, "systemctl restart "+agentUnit)
+	if nftables < 0 || started < 0 || nftables > started || bed.server.lockdown != hostpolicy.LockdownStandard {
+		t.Fatalf("the Agent started before its tools were there (lockdown %q): %v", bed.server.lockdown, mutations)
+	}
+}
+
+// The firewall step ends only once the control plane's lockdown is live, which may wait behind the Server bundle's
+// download.
+func TestTheFirewallStepWaitsForTheLockdownsRules(t *testing.T) {
+	for lockdown, detail := range map[string]string{
+		hostpolicy.LockdownStrict: "The firewall protects the Server's private ports.",
+		hostpolicy.LockdownOff:    "The firewall is loaded. The Compute's lockdown is off, so it leaves the Server's ports open.",
+	} {
+		t.Run(lockdown, func(t *testing.T) {
+			bed := newTestBed(t)
+			bed.server.noLockdown = true
+			bed.config.Runtime.BundleTimeout = time.Second
+			waits := 0
+			bed.config.Clock.(*fakeClock).onWait = func(int) {
+				if waits++; waits == 50 {
+					bed.server.applyLockdown(lockdown)
+				}
+			}
+			if err := RunInstall(ctx, bed.config); err != nil {
+				t.Fatalf("%v\n%s", err, bed.out)
+			}
+			reports := bed.plane.taken()
+			done := slices.IndexFunc(reports, func(r report) bool {
+				return r.Step == v1.StepFirewall && r.State == v1.ProgressSucceeded
+			})
+			if done < 0 || *reports[done].Detail != detail || waits < 50 {
+				t.Fatalf("reports %v after %d waits\n%s", states(reports), waits, bed.out)
+			}
+		})
+	}
+}
+
+// An install never claims a protection that is not there: not without the lockdown's rules, nor when the table is gone
+// right after it was loaded. Repair claims no more than install.
+func TestAFirewallWithoutItsRulesFailsTheStepWithTheAgentsMessages(t *testing.T) {
+	for reason, broken := range map[string]func(*fakeServer){
+		"the Agent has not applied the Compute's lockdown": func(h *fakeServer) { h.lockdown, h.noLockdown = "", true },
+		"the firewall's rules are not loaded":              func(h *fakeServer) { h.flushed = true },
+	} {
+		for name, run := range map[string]func(context.Context, Config) error{"install": RunInstall, "repair": RunRepair} {
+			t.Run(name+", "+reason, func(t *testing.T) {
+				bed := newTestBed(t)
+				if name == "repair" {
+					if err := RunInstall(ctx, bed.config); err != nil {
+						t.Fatal(err)
+					}
+				}
+				broken(bed.server)
+				err := run(ctx, bed.config)
+				if !errors.Is(err, ErrStepFailed) || !strings.Contains(err.Error(), "step 5, firewall") {
+					t.Fatalf("error %v", err)
+				}
+				reports := bed.plane.taken()
+				last := reports[len(reports)-1]
+				if last.Step != v1.StepFirewall || last.State != v1.ProgressFailed ||
+					!strings.Contains(*last.Detail, "the firewall does not protect this Server: "+reason) ||
+					!strings.Contains(*last.Detail, "the session was refused") {
+					t.Fatalf("last report %+v", last)
+				}
+			})
+		}
 	}
 }
 

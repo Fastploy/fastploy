@@ -7,6 +7,7 @@ import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
 import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
 import { handleAgentV1Request } from "@/api/agent/v1";
 import { ComputeRegistrationTokenUtils } from "@/server/compute/compute-registration-token.utils";
+import securityPolicyService from "@/server/compute/security-policy.service";
 import serverEnrollmentService from "@/server/compute/server-enrollment.service";
 import { SETUP_CODE_REFUSED } from "@/server/compute/server-enrollment.utils";
 import serverInstallProgressService from "@/server/compute/server-install-progress.service";
@@ -238,6 +239,7 @@ describe("install progress and downloads", () => {
 
         expect(await reportSigned(identity, serverId, step("checks", "SUCCEEDED"))).toEqual(recorded);
         expect(await reportSigned(identity, serverId, step("installed", "RUNNING"))).toEqual(recorded);
+        await securityPolicyService.recordResultFor(serverId, { revision: "sha256:lockdown" });
         expect(await status()).toBe("CONNECTING");
         expect(await reportSigned(identity, serverId, step("installed", "SUCCEEDED"))).toEqual(recorded);
         expect(await status()).toBe("READY");

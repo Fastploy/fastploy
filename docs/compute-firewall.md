@@ -74,14 +74,24 @@ the security work's and the fencing's transient units never undo each other's ch
 flushed to the disk with its directory, before its table loads, and put back if nft refuses or fails to load it: a
 crash between the two boots the new state, so a fence is never lost.
 
+## Keeping the rules live
+
+After each load the Agent lists the table (`nft -s -t list table inet fastploy`, without counters and set elements) and
+keeps the listing as `/etc/fastploy/firewall.live`. Every 10 seconds the running Agent lists the live table again and,
+when it is gone or differs, loads it from the state: after `nft flush ruleset`, a rule changed by hand, or a boot whose
+load failed. Elements added to or removed from a set by hand are not noticed. When the table cannot be loaded, and when
+it works again after that, the Agent sends a security report at once, so the control plane shows it
+([Server security](server-security.md#firewall)). A Server without `/etc/fastploy/firewall.json` is left alone.
+
 ## Units
 
 - `fastploy-firewall.service`, a oneshot ordered `Before=network-pre.target fastploy-containerd.service`, runs
   `fastploy-agent boot firewall`, which loads the table from the state with the control plane unreachable. Fastploy's
   containerd never starts before the port protection, and its own unit `Requires=` the firewall's, so a table
   that does not load leaves containerd stopped. The install writes no drop-in into any other unit.
-- `fastploy-agent firewall install` is install step 5 and its repair: it is safe to run again, and a second run
-  changes nothing. `fastploy-agent firewall uninstall` reverses it; stop Fastploy's containerd first.
+- `fastploy-agent firewall install` is what install step 5 and its repair run first: it is safe to run again, and a
+  second run changes nothing. Its table has no lockdown until the Agent applies the control plane's, so the step ends only once
+  the live rules hold it. `fastploy-agent firewall uninstall` reverses it; stop Fastploy's containerd first.
 - The security work's `--apply-security` and the fencing's `--fence` run as transient units outside the Agent's
   sandbox.
 
@@ -104,7 +114,9 @@ coexist with those independent rule owners:
   atomic nft transaction (`/etc/fastploy/nftables-system.nft`). Clear the vendor service's destructive stop command.
 
 The check refuses global flushes added to custom includes after installation, before submitting any live rule change.
-Do not run `nft flush ruleset` manually on a working Compute. Root-level commands can deliberately remove any firewall.
+Do not run `nft flush ruleset` manually on a working Compute: its Servers' private ports are open until the Agent puts
+the rules back, within about 10 seconds, and other owners' rules do not come back. Root-level commands can deliberately
+remove any firewall.
 Scope operator changes to operator-owned tables. The service override does not rewrite policy files after
 installation.
 
@@ -120,8 +132,8 @@ intact.
   check, load and keep order, idempotent install, uninstall and the include check.
 - **T1** (`go test -tags integration`, the go-integration job): the rendered table loaded into network namespaces
   with real traffic: a container subnet address
-  from the internet not trusted, the lockdown and App public ports, the fenced profile, the probe's datagram, and a
-  load into an empty kernel.
+  from the internet not trusted, the lockdown and App public ports, the fenced profile, the probe's datagram, a
+  load into an empty kernel, and rules flushed or changed by hand that the Agent puts back.
 - **The container proof**: `bash tools/verify/verify-compute-firewall-persistence.sh` with Docker and Go. It builds the
   Agent for Linux and drives its subcommands in one disposable container from the official Ubuntu 26.04 image, pinned
   by digest: install and repair, the lockdown through `--apply-security`, the fenced profile, no unit restarted by a

@@ -46,7 +46,7 @@ func (r *installation) networkUp(context.Context) (bool, error) {
 }
 
 // bringUpNetwork waits until the Agent applied a mesh document with the Server's container subnet, for as long as
-// step 3 waits for the session, and gives fp0 its addresses. The mesh's routes into wg0 and the firewall's chains came
+// the session step waits for the session, and gives fp0 its addresses. The mesh's routes into wg0 and the firewall's chains came
 // with that document.
 func (r *installation) bringUpNetwork(ctx context.Context) (Result, error) {
 	deadline := r.Clock.Now().Add(r.SessionTimeout)

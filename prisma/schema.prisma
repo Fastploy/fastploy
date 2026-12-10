@@ -451,9 +451,12 @@ model ComputeNode {
   exposureScan             ServerExposureScan?
   /// Someone asked for a fresh security report and outside scan. Each is due while it is older than this.
   securityCheckRequestedAt DateTime?
-  /// The revision of the lockdown and firewall the Server Agent last applied, and what failed, if anything.
+  /// The revision of the lockdown and firewall the Server Agent last applied (a SUCCEEDED security.desired result).
   securityAppliedRevision  String?
   securityAppliedAt        DateTime?
+  /// The revision its last try failed for, when and why; it goes out again until it is applied, which clears them.
+  securityFailedRevision   String?
+  securityFailedAt         DateTime?
   securityApplyError       String?
   /// No account had an SSH key, so the lockdown kept password sign-in on.
   sshPasswordKept          Boolean                 @default(false)
@@ -556,7 +559,7 @@ model ComputeNode {
   /// that content's revision without the generation: the Agent refuses a document of a lower generation than it applied.
   workloadsGeneration      Int                       @default(0)
   workloadsContent         String?
-  /// The network document revision the Agent last applied, or refused (a final net.config result).
+  /// The network document revision the Agent last applied (a SUCCEEDED net.config result).
   netAppliedRevision       String?
   /// The takeover set of the network document it last applied: the other Servers with the Apps role it probes.
   netTakeover              String[]                  @default([])

@@ -1,7 +1,6 @@
 // Package install is `fastploy-agent install`, `repair` and `uninstall`: ordered, idempotent
 // steps, each able to check whether it is done, apply itself, repair itself and undo itself, each reporting its
-// progress to the control plane. It has steps 1 to 6 and 12; the items that own steps 7 to 11 add theirs in their
-// place.
+// progress to the control plane.
 package install
 
 import (
@@ -25,6 +24,9 @@ type Step struct {
 	// Number is the step's place, 1 to 12, which install prints.
 	Number int
 	Name   string
+	// Agent marks the Agent's own steps: the preflight, its identity and its session. The cleanup work's UNINSTALL
+	// keeps them, so the Agent can report and be finalized.
+	Agent bool
 	// Check says whether the step is already done as Apply leaves it, so a second install changes nothing.
 	Check     func(ctx context.Context) (bool, error)
 	Apply     func(ctx context.Context) (Result, error)

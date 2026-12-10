@@ -47,6 +47,8 @@ type fakeHost struct {
 	onRun map[string]func() error
 }
 
+const listTable = nft + " -s -t list table inet fastploy"
+
 // packagedConfig is Ubuntu 26.04's /etc/nftables.conf as the nftables package installs it.
 const packagedConfig = `#!/usr/sbin/nft -f
 
@@ -143,8 +145,13 @@ func (h *fakeHost) Run(_ context.Context, name string, args ...string) ([]byte, 
 		h.mutex.Lock()
 		return nil, err
 	}
-	if name == nft && len(args) == 2 && args[0] == "-f" {
+	switch {
+	case name == nft && len(args) == 2 && args[0] == "-f":
 		h.live, h.stateAtLoad = h.files[args[1]], h.files[stateFile]
+	case command == listTable && h.live == "":
+		return nil, errors.New("exit status 1")
+	case command == listTable:
+		return []byte(h.live), nil
 	}
 	return []byte(h.outputs[command]), nil
 }
@@ -198,8 +205,8 @@ func TestEveryChangeChecksThenLoadsTheWholeTableAndRestartsNoUnit(t *testing.T) 
 		t.Fatal(err)
 	}
 	want := []string{
-		"/usr/sbin/nft -c -f " + candidateFile, "/usr/sbin/nft -f " + candidateFile,
-		"/usr/sbin/nft -c -f " + candidateFile, "/usr/sbin/nft -f " + candidateFile,
+		"/usr/sbin/nft -c -f " + candidateFile, "/usr/sbin/nft -f " + candidateFile, listTable,
+		"/usr/sbin/nft -c -f " + candidateFile, "/usr/sbin/nft -f " + candidateFile, listTable,
 	}
 	if !slices.Equal(host.ran, want) {
 		t.Fatalf("ran %q", host.ran)
@@ -528,17 +535,22 @@ func TestInstalledIsTrueOnlyAsInstallLeavesTheServer(t *testing.T) {
 	}
 	host = installed(t)
 	host.outputs["systemctl is-enabled "+unitName] = "enabled\n"
+	if done, err := Installed(ctx, host); err != nil || done {
+		t.Fatalf("a firewall without the lockdown's rules is installed: %v %v", done, err)
+	}
+	host = protected(t)
+	host.outputs["systemctl is-enabled "+unitName] = "enabled\n"
 	if done, err := Installed(ctx, host); err != nil || !done {
 		t.Fatalf("an installed Server is not: %v %v", done, err)
 	}
 	for name, change := range map[string]func(*fakeHost){
 		"the drop-in edited": func(h *fakeHost) { h.files[nftablesDropIn] += "# edited\n" },
 		"the unit disabled":  func(h *fakeHost) { h.outputs["systemctl is-enabled "+unitName] = "disabled\n" },
-		"the table gone":     func(h *fakeHost) { h.failing[nft+" list table inet fastploy"] = true },
+		"the table gone":     func(h *fakeHost) { h.live = "" },
 		"no table file":      func(h *fakeHost) { delete(h.files, tableFile) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			host := installed(t)
+			host := protected(t)
 			host.outputs["systemctl is-enabled "+unitName] = "enabled\n"
 			change(host)
 			if done, err := Installed(ctx, host); err != nil || done {

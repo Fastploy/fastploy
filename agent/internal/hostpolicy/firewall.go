@@ -60,12 +60,13 @@ func AccessChains(table string, trusted, trustedRules []string, desired Desired)
 	for _, rule := range desired.Rules {
 		rules.WriteString("\t\t" + renderRule(rule) + "\n")
 	}
+	// nft knows icmpv6 itself; it reads ipv6-icmp from /etc/protocols, which a minimal image leaves out.
 	chains += fmt.Sprintf(`	chain inbound {
 		type filter hook prerouting priority -150; policy accept;
 		fib daddr type != local accept
 		iifname { %s } accept
 %s		ct state established,related accept
-		meta l4proto { icmp, ipv6-icmp } accept
+		meta l4proto { icmp, icmpv6 } accept
 		udp dport { 68, 546 } accept
 %s		counter drop
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/fastploy/fastploy/agent/internal/mesh"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	fpruntime "github.com/fastploy/fastploy/agent/internal/runtime"
+	"github.com/fastploy/fastploy/agent/internal/securitywork"
 	"github.com/fastploy/fastploy/agent/internal/update"
 )
 
@@ -249,7 +250,47 @@ func noProbes(ctx context.Context, _ func(v1.ProbeReceipt)) error {
 	return nil
 }
 
-// Install step 3 trusts the session file: one left by a session that ended, or by an earlier run, must not stand
+// reportPlane counts the security reports it takes.
+type reportPlane struct{ reports chan struct{} }
+
+func (p reportPlane) SendSecurityReport(context.Context, []byte) error {
+	p.reports <- struct{}{}
+	return nil
+}
+
+func (reportPlane) CountryRanges(context.Context, string) (v1.CountryRanges, error) {
+	return v1.CountryRanges{}, errors.ErrUnsupported
+}
+
+// A firewall that broke, or works again, is reported at once rather than hours later, however often it asks.
+func TestASecurityReportIsSentAtTheWelcomeAndWhenAskedFor(t *testing.T) {
+	report, err := os.ReadFile("../securitywork/testdata/collected-report.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	plane := reportPlane{reports: make(chan struct{})}
+	security := &securitywork.Executors{ControlPlane: plane, Host: securitywork.Host{
+		CollectReport: func(context.Context) ([]byte, error) { return report, nil }}}
+	welcomed, soon := make(chan struct{}), make(chan struct{}, 1)
+	go sendReports(ctx, welcomed, soon, security)
+	close(welcomed)
+	next := func(what string) {
+		t.Helper()
+		select {
+		case <-plane.reports:
+		case <-ctx.Done():
+			t.Fatalf("no report %s", what)
+		}
+	}
+	next("at the welcome")
+	kick(soon)
+	kick(soon)
+	next("when the firewall asked")
+}
+
+// The installer trusts the session file: one left by a session that ended, or by an earlier run, must not stand
 // for an open session.
 func TestTheSessionFileIsOnlyThereWhileASessionIsOpen(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "identity")

@@ -99,6 +99,7 @@ const server = (name: string) => ({
     memoryOk: true,
     diskOk: true,
     pidOk: true,
+    firewallOk: true,
     schedulable: true,
     roles: ["general", "ingress"],
 });

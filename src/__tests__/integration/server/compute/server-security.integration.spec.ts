@@ -172,7 +172,7 @@ describe("Server security with PostgreSQL", () => {
 
     /** Records an applied revision, then the report the Server sends after it. */
     async function apply(node: { id: string; name: string; computeId: string }, revision: string) {
-        await securityPolicyService.recordAppliedFor(node.id, { revision, sshPasswordKept: false });
+        await securityPolicyService.recordResultFor(node.id, { revision, sshPasswordKept: false });
         await serverSecurityService.storeReport(node, cleanSecurityReport(new Date()));
     }
 
@@ -199,7 +199,7 @@ describe("Server security with PostgreSQL", () => {
         expect((await securityPolicyService.getView(compute.id)).servers).toEqual([
             expect.objectContaining({ nodeId, status: "APPLYING" }),
         ]);
-        await securityPolicyService.recordAppliedFor(nodeId, {
+        await securityPolicyService.recordResultFor(nodeId, {
             revision: changed.revision,
             error: "firewall: refused",
             sshPasswordKept: true,
