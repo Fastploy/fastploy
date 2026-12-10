@@ -1978,6 +1978,9 @@ model VolumeDeletion {
   requestedAt DateTime    @default(now())
   /// Kept until then, as a moved Volume's old image is for 24 hours (VolumeMove); null to delete it now.
   notBefore   DateTime?
+  /// When the Agent last refused to delete the image because something mounted it: it is sent again once a storage
+  /// report recorded since then shows the image unmounted.
+  inUseAt     DateTime?
 
   @@index([serverId])
 }

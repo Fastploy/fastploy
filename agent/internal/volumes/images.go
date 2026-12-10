@@ -428,7 +428,8 @@ func writeSynced(path string, data []byte) error {
 	return file.Close()
 }
 
-// Stage mounts a volume for the containers that bind it (runtime.Volumes): an empty new root becomes owner's.
+// Stage mounts a volume for the containers that bind it (runtime.Volumes): an empty new root becomes owner's. A
+// storage report follows soon, since the control plane sends no delete of an image the report lists mounted.
 func (i *Images) Stage(ctx context.Context, volume string, owner *v1.ContainerUser) (string, error) {
 	store, err := i.Store(ctx)
 	if err != nil {
@@ -438,7 +439,11 @@ func (i *Images) Stage(ctx context.Context, volume string, owner *v1.ContainerUs
 	if owner != nil {
 		imageOwner = &image.Owner{UID: owner.UID, GID: owner.GID}
 	}
-	return store.Stage(ctx, volume, imageOwner)
+	path, err := store.Stage(ctx, volume, imageOwner)
+	if err == nil {
+		i.Changed()
+	}
+	return path, err
 }
 
 // StageSnapshot mounts a snapshot read-only for the task that reads it (runtime.Volumes).
@@ -450,13 +455,18 @@ func (i *Images) StageSnapshot(ctx context.Context, snapshot string) (string, er
 	return store.StageSnapshot(ctx, snapshot)
 }
 
-// Unstage unmounts a volume no container binds any more.
+// Unstage unmounts a volume no container binds any more. A storage report follows soon, so the control plane deletes
+// a deleted App's image as soon as its stopped container let go of it.
 func (i *Images) Unstage(ctx context.Context, volume string) error {
 	store, err := i.Store(ctx)
 	if err != nil {
 		return err
 	}
-	return store.Unstage(ctx, volume)
+	if err := store.Unstage(ctx, volume); err != nil {
+		return err
+	}
+	i.Changed()
+	return nil
 }
 
 // Staged lists the staged volumes; none while the volume filesystem is not mounted, since none could be.

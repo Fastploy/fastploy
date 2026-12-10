@@ -15,6 +15,23 @@ export const NO_ROOM = "does not fit";
 
 export const refusedForRoom = (error: string | null) => error?.includes(NO_ROOM) ?? false;
 
+/** What the Agent says when it refuses an image something mounts (`ErrInUse`, agent/internal/volumes/image/store.go). */
+export const refusedInUse = (error: string | null) => error?.includes("is in use") ?? false;
+
+/**
+ * The Agent refuses to delete an image something mounts, such as the Replica of a deleted App that is still stopping,
+ * so a deletion waits while its Server's last storage report lists the image mounted, and one refused as in use waits
+ * for a report recorded since.
+ */
+export function deletionFree(
+    deletion: { handle: string; inUseAt: Date | null },
+    report: StorageReport | null,
+    reportedAt: Date | null,
+) {
+    if (report?.volumes.some(({ id, mounted }) => id === deletion.handle && mounted)) return false;
+    return !deletion.inUseAt || (reportedAt !== null && reportedAt >= deletion.inUseAt);
+}
+
 export type HeldImages = { handle: string; bytes: number }[];
 
 /**
