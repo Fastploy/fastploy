@@ -32,6 +32,9 @@ export type VolumeWork =
     | { kind: "volume.delete"; source: string; payload: { volume: string } }
     | { kind: "volume.quarantine"; source: string; payload: { volume: string } };
 
+/** An image that may wait for room: what its flow says of it, and how it says it, while it still says `from`. */
+type WaitingImage = { wait: string | null; keep: (from: string | null, to: string | null) => Promise<unknown> };
+
 type VolumePlacement = {
     /** `NO_VOLUME_SERVER` when that Server is gone, null when none has one yet. */
     serverId: string | null;
@@ -299,14 +302,38 @@ class VolumeService {
         keep: (wait: string) => Promise<unknown>,
     ): Promise<boolean> {
         if (!error || !(await this.waitsForDeletions(serverId, error))) return false;
+        await keep(`${await this.waitWords(serverId, image)}\n${error}`);
+        // The deletions it waits for go out now, even those kept until later.
+        signalNodeWork(serverId);
+        return true;
+    }
+
+    private async waitWords(serverId: string, image: string) {
         const server = await dataAccess.client.computeNode.findUnique({
             where: { id: serverId },
             select: { name: true },
         });
-        await keep(`${deletionWaitWords(server?.name ?? "", image)}\n${error}`);
-        // The deletions it waits for go out now, even those kept until later.
-        signalNodeWork(serverId);
-        return true;
+        return deletionWaitWords(server?.name ?? "", image);
+    }
+
+    /**
+     * Whether a Server makes none of these images until its deletions are done (`deletionsDue`). Each says why it
+     * waits meanwhile, and no longer once it goes out. One the Agent refused keeps its refusal until then.
+     */
+    async holdsBack(serverId: string, image: string, waiting: WaitingImage[]): Promise<boolean> {
+        if (waiting.length === 0) return false;
+        const { short } = await this.deletionsDue(serverId);
+        const changed = waiting.filter(({ wait }) => (wait === null) === short);
+        if (changed.length === 0) return short;
+        const wait = short ? await this.waitWords(serverId, image) : null;
+        for (const { wait: from, keep } of changed) await keep(from, wait);
+        if (!short) return false;
+        // A deletion that ended before this was written saw nothing waiting for it, so it is read again.
+        return this.holdsBack(
+            serverId,
+            image,
+            waiting.map((held) => ({ ...held, wait: held.wait ?? wait })),
+        );
     }
 
     /** Refused for room while its Server deletes images, it stays CREATING with the refusal. */
@@ -325,7 +352,8 @@ class VolumeService {
      * An image a move left is kept on its Server for a day first (volume-move.service.ts), unless the room it takes is
      * needed: the room counts no queued image, so what it promised fits only once they are all gone. Any image the
      * Agent refused for room says so too, whatever the room reads. Only an image nothing mounts goes (deletionFree).
-     * `short` holds back every image the Server makes until then.
+     * `short` holds back every image the Server makes until then. Without a deletion to wait for, the image goes out:
+     * the room read from a report older than the last deletion is too small, and the Agent knows what fits.
      */
     async deletionsDue(serverId: string) {
         const [deletions, room, refused, server] = await Promise.all([
@@ -344,7 +372,7 @@ class VolumeService {
         const report = (server?.storageReport ?? null) as StorageReport | null;
         const free = deletions.filter((deletion) => deletionFree(deletion, report, server?.storageReportedAt ?? null));
         const queued = deletions.reduce((sum, { sizeBytes }) => sum + Number(sizeBytes), 0);
-        if ((room !== null && room < queued) || (refused > 0 && deletions.length > 0))
+        if (deletions.length > 0 && ((room !== null && room < queued) || refused > 0))
             return { deletions: free, short: true, report };
         const now = Date.now();
         return {
@@ -417,14 +445,6 @@ class VolumeService {
         if (server.lostAt || server.agentSessions.length === 0) return volumeWaitWords("UNREACHABLE", volume);
         const deleting = (await this.deletionsDue(first.serverId)).short;
         return volumeWaitWords(deleting ? "DELETING" : "MAKING", volume);
-    }
-
-    /**
-     * What the report lets go goes out now: a deletion whose image a stopped Replica unmounted, an image that waited
-     * for the room a deleted one took, and an unknown image to quarantine.
-     */
-    async reconcile(serverId: string) {
-        if ((await this.workFor(serverId)).length > 0) signalNodeWork(serverId);
     }
 
     /** They take room, and a storage report lists them while no Volume names them. */

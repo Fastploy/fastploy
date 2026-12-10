@@ -3,6 +3,7 @@ import type { Task } from "@prisma/client";
 import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
+import { signalNodeWork } from "../compute/node-work-signal.utils";
 import runtimeClient from "../runtime/runtime-client";
 import taskService from "../runtime/task.service";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
@@ -65,7 +66,7 @@ class VolumeBackupService {
         await this.saveRedis(policy.volume.appId, policy.volume.app.appType);
         const runId = randomUUID();
         const objectKey = backupPolicyUtils.objectKey(organizationId, policy.id, runId);
-        const run = await dataAccess.client
+        const { run, serverId } = await dataAccess.client
             .$transaction(async (tx) => {
                 const created = await tx.backupRun.create({
                     data: {
@@ -88,13 +89,16 @@ class VolumeBackupService {
                         },
                     },
                 });
-                await volumeSnapshotService.take(tx, policy.volume.id, "BACKUP_SOURCE", { backupRunId: runId });
-                return created;
+                const snapshot = await volumeSnapshotService.take(tx, policy.volume.id, "BACKUP_SOURCE", {
+                    backupRunId: runId,
+                });
+                return { run: created, serverId: snapshot.serverId };
             })
             .catch((error: unknown) => {
                 if ((error as { code?: string }).code !== "P2002" || trigger === "SCHEDULED") throw error;
                 throw new ServiceException("A Backup is already running for this schedule.");
             });
+        signalNodeWork(serverId);
         backupRunChanged(run.id);
         return run;
     }

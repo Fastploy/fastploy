@@ -2,10 +2,12 @@ const mocks = vi.hoisted(() => ({
     findRun: vi.fn(),
     findVerification: vi.fn(),
     findRestore: vi.fn(),
+    findUpgrade: vi.fn(),
     run: { reconcile: vi.fn(), reconcileOpen: vi.fn() },
     verification: { reconcile: vi.fn(), reconcileOpen: vi.fn() },
     restore: { reconcile: vi.fn(), reconcileOpen: vi.fn() },
     volumeRestore: { reconcile: vi.fn(), reconcileOpen: vi.fn() },
+    upgrade: { reconcile: vi.fn() },
 }));
 
 vi.mock("@/server/adapters/db.client", () => ({
@@ -14,9 +16,11 @@ vi.mock("@/server/adapters/db.client", () => ({
             backupRun: { findFirst: mocks.findRun },
             backupVerification: { findFirst: mocks.findVerification },
             restoreRun: { findFirst: mocks.findRestore },
+            postgresUpgrade: { findFirst: mocks.findUpgrade },
         },
     },
 }));
+vi.mock("@/server/apps/postgres-upgrade.service", () => ({ default: mocks.upgrade }));
 vi.mock("@/server/backups/backup-run-reconciler.service", () => ({ default: mocks.run }));
 vi.mock("@/server/backups/backup-verification-reconciler.service", () => ({ default: mocks.verification }));
 vi.mock("@/server/backups/restore-run-reconciler.service", () => ({ default: mocks.restore }));
@@ -29,6 +33,7 @@ beforeEach(() => {
     mocks.findRun.mockResolvedValue(null);
     mocks.findVerification.mockResolvedValue(null);
     mocks.findRestore.mockResolvedValue(null);
+    mocks.findUpgrade.mockResolvedValue(null);
 });
 
 it("records a task that ended on the Backup, Test restore or restore it ran", async () => {
@@ -58,10 +63,19 @@ it("records a Volume restore's task on the Volume restore, a database's on its r
     expect(mocks.restore.reconcile).toHaveBeenCalledWith("database-restore");
 });
 
-it("ignores a task no Backup, Test restore or restore ran, as after it was pruned", async () => {
+it("records a PostgreSQL upgrade's task on the upgrade", async () => {
+    mocks.findUpgrade.mockResolvedValue({ id: "upgrade-1" });
+
+    await backupTasksService.recordEnded("task-1");
+
+    expect(mocks.upgrade.reconcile).toHaveBeenCalledExactlyOnceWith("upgrade-1");
+});
+
+it("ignores a task no Backup, Test restore, restore or upgrade ran, as after it was pruned", async () => {
     await backupTasksService.recordEnded("task-gone");
 
-    expect(mocks.run.reconcile).not.toHaveBeenCalled();
+    for (const reconciler of [mocks.run, mocks.verification, mocks.restore, mocks.volumeRestore, mocks.upgrade])
+        expect(reconciler.reconcile).not.toHaveBeenCalled();
 });
 
 it("reconciles every open Backup, Test restore and restore on the minute tick", async () => {

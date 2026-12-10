@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { RestoreRun, Task } from "@prisma/client";
+import type { Prisma, RestoreRun, Task } from "@prisma/client";
 import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
@@ -25,6 +25,7 @@ import {
     unstartableRunnerReason,
 } from "./backup-task.utils";
 import postgresPhysicalRestoreService, { type RecoveryMode } from "./postgres-physical-restore.service";
+import { withRestoreLock } from "./restore-execution.utils";
 import { VOLUME_TASK_PATH } from "./volume-backup.service";
 import { startWalGeneration } from "./wal-generation.utils";
 
@@ -37,6 +38,8 @@ const STOP_TIMEOUT_MS = 10 * 60_000;
 const CONCURRENCY = 4;
 const MADE = ["READY", "RESIZING"];
 const NOTHING_CHANGED = "Nothing was changed.";
+/** What a restore that waits for room waits to make. */
+const IMAGE = "the restored Volume";
 /** The runner's failures a restore explains; any other asks to try again. */
 const RUNNER_FAILURES: Record<string, string> = {
     VOLUME_MANIFEST_MISMATCH: `The Backup's files don't match its manifest, so it was not restored. ${NOTHING_CHANGED}`,
@@ -68,6 +71,9 @@ type RestoreSource =
  * Until the swap transaction nothing about the Volume changed, and a failure deletes the new image. Once the new image
  * is written, the Volume's Apps stop before the snapshot Undo restore brings back is taken, so every write they made
  * is in that snapshot; they start again once the restore ended, swapped or not.
+ *
+ * Each step follows the Agent's report that allows it, and the worker's minute job takes the steps whose signal was
+ * lost. One step of a restore runs at a time, across the API and the worker, so none is taken twice.
  */
 class VolumeRestoreService {
     private readonly turns = new KeyedQueue();
@@ -191,13 +197,19 @@ class VolumeRestoreService {
             },
             orderBy: { createdAt: "asc" },
             select: {
+                id: true,
+                errorMessage: true,
                 replacementHandle: true,
                 volumePhase: true,
                 targetVolume: { select: { size: true, imageSize: true } },
                 sourceSnapshot: { select: { name: true, sizeBytes: true } },
             },
         });
-        if (restores.length === 0 || (await volumeService.deletionsDue(serverId)).short) return [];
+        const waiting = restores.map(({ id, errorMessage }) => ({
+            wait: errorMessage,
+            keep: (from: string | null, to: string | null) => this.keepWait(id, to, from),
+        }));
+        if (await volumeService.holdsBack(serverId, IMAGE, waiting)) return [];
         return restores.flatMap(
             ({ replacementHandle, volumePhase, targetVolume, sourceSnapshot }): RestoreImageWork[] => {
                 if (!replacementHandle || !targetVolume) return [];
@@ -246,7 +258,8 @@ class VolumeRestoreService {
         const phase = kind === "volume.create" ? "CREATING" : "CLONING";
         if (restore?.status !== "RUNNING" || restore.volumePhase !== phase) return;
         if (outcome.state !== "SUCCEEDED") {
-            if (await this.waitForDeletions(serverId, restore.id, phase, outcome.error)) return;
+            const keep = (wait: string) => this.keepWait(restore.id, wait);
+            if (await volumeService.waitForDeletions(serverId, outcome.error, IMAGE, keep)) return;
             await this.fail(
                 restore.id,
                 "VOLUME_IMAGE_FAILED",
@@ -268,24 +281,45 @@ class VolumeRestoreService {
         await this.reconcile(restore.id);
     }
 
-    private waitForDeletions(serverId: string, restoreId: string, phase: Phase, error: string | null) {
-        return volumeService.waitForDeletions(serverId, error, "the restored Volume", async (errorMessage) => {
-            await dataAccess.client.restoreRun.updateMany({
-                where: { id: restoreId, status: "RUNNING", volumePhase: phase },
-                data: { errorMessage },
-            });
-            restoreRunChanged(restoreId);
+    /** Why it waits for its image, unless it no longer says `from`. */
+    private async keepWait(restoreId: string, errorMessage: string | null, from?: string | null) {
+        const { count } = await dataAccess.client.restoreRun.updateMany({
+            where: {
+                id: restoreId,
+                status: "RUNNING",
+                volumePhase: { in: ["CREATING", "CLONING"] },
+                errorMessage: from,
+            },
+            data: { errorMessage },
         });
+        if (count > 0) restoreRunChanged(restoreId);
     }
 
     async reconcileOpen(): Promise<void> {
-        const restores = await dataAccess.client.restoreRun.findMany({
-            where: {
-                volumePhase: { not: null },
-                OR: [{ status: "RUNNING" }, { appIds: { isEmpty: false }, appsStartedAt: null }],
-            },
-            select: { id: true },
+        await this.reconcileAll({
+            volumePhase: { not: null },
+            OR: [{ status: "RUNNING" }, { appIds: { isEmpty: false }, appsStartedAt: null }],
         });
+    }
+
+    /** An Agent reported containers of these Apps stopped. */
+    async appsStopped(appIds: string[]): Promise<void> {
+        await this.reconcileAll({ status: "RUNNING", volumePhase: "STOPPING", appIds: { hasSome: appIds } });
+    }
+
+    /** An ended restore's Apps start once their Server's Agent is back; without a `serverId`, any Server's. */
+    async serverConnected(serverId?: string): Promise<void> {
+        await this.reconcileAll({
+            status: { not: "RUNNING" },
+            volumePhase: { not: null },
+            appIds: { isEmpty: false },
+            appsStartedAt: null,
+            targetVolume: { serverId },
+        });
+    }
+
+    private async reconcileAll(where: Prisma.RestoreRunWhereInput): Promise<void> {
+        const restores = await dataAccess.client.restoreRun.findMany({ where, select: { id: true } });
         await mapConcurrent(restores, CONCURRENCY, ({ id }) =>
             this.reconcile(id).catch((error) =>
                 console.error("[VolumeRestore] Reconciling a restore failed; it retries.", { restoreId: id, error }),
@@ -294,7 +328,12 @@ class VolumeRestoreService {
     }
 
     reconcile(restoreId: string): Promise<void> {
-        return this.turns.run(restoreId, () => this.reconcileNow(restoreId));
+        return this.turn(restoreId, () => this.reconcileNow(restoreId));
+    }
+
+    /** The queue keeps this process to one lock connection per restore. */
+    private turn(restoreId: string, step: () => Promise<void>): Promise<void> {
+        return this.turns.run(restoreId, () => withRestoreLock(restoreId, step));
     }
 
     private async reconcileNow(restoreId: string): Promise<void> {
@@ -512,18 +551,18 @@ class VolumeRestoreService {
     }
 
     private async save(restore: VolumeRestore) {
-        await dataAccess.client.$transaction(async (tx) => {
-            const current = await tx.restoreRun.findUnique({
-                where: { id: restore.id },
-                select: { status: true, volumePhase: true },
+        const serverId = await dataAccess.client.$transaction(async (tx) => {
+            const claimed = await tx.restoreRun.updateMany({
+                where: { id: restore.id, status: "RUNNING", volumePhase: "STOPPING" },
+                data: { volumePhase: "SAVING" },
             });
-            if (current?.status !== "RUNNING" || current.volumePhase !== "STOPPING") return;
+            if (claimed.count !== 1) return undefined;
             const snapshot = await volumeSnapshotService.take(tx, restore.targetVolumeId, "PRE_RESTORE");
-            await tx.restoreRun.update({
-                where: { id: restore.id },
-                data: { volumePhase: "SAVING", preRestoreSnapshotId: snapshot.id },
-            });
+            await tx.restoreRun.update({ where: { id: restore.id }, data: { preRestoreSnapshotId: snapshot.id } });
+            return snapshot.serverId;
         });
+        if (!serverId) return;
+        signalNodeWork(serverId);
         restoreRunChanged(restore.id);
     }
 
@@ -617,7 +656,7 @@ class VolumeRestoreService {
             select: { taskId: true },
         });
         if (!restore) throw new ServiceException("This restore already ended.");
-        await this.turns.run(restoreId, () =>
+        await this.turn(restoreId, () =>
             this.fail(restoreId, "CANCELLED_BY_USER", `The restore was stopped. ${NOTHING_CHANGED}`, "CANCELLED"),
         );
         if (restore.taskId) await taskService.cancel(restore.taskId);
@@ -628,7 +667,7 @@ class VolumeRestoreService {
             where: { id: restoreId },
             select: { taskId: true },
         });
-        await this.turns.run(restoreId, () => this.fail(restoreId, "RECOVERY_FAILED", errorMessage));
+        await this.turn(restoreId, () => this.fail(restoreId, "RECOVERY_FAILED", errorMessage));
         if (restore?.taskId) await taskService.cancel(restore.taskId);
     }
 

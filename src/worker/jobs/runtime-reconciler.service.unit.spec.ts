@@ -3,6 +3,7 @@ const mocks = vi.hoisted(() => ({
     follow: vi.fn<(appId: string) => Promise<string[]>>(),
     openApps: vi.fn<() => Promise<string[]>>(),
     openAppsOf: vi.fn<(serverId: string, replicaIds?: string[]) => Promise<string[]>>(),
+    stoppedAppsOf: vi.fn<(serverId: string, replicaIds?: string[]) => Promise<string[]>>(),
     tidy: vi.fn(),
     rollBackStopped: vi.fn(),
     computes: vi.fn(),
@@ -12,13 +13,26 @@ const mocks = vi.hoisted(() => ({
     relocateAll: vi.fn(),
     placeCronJobs: vi.fn(),
     reconcileMoves: vi.fn(),
+    moves: { appsStopped: vi.fn(), serverConnected: vi.fn() },
+    restores: { appsStopped: vi.fn(), serverConnected: vi.fn() },
+    upgrades: { appsStopped: vi.fn() },
 }));
-vi.mock("@/server/runtime/volume-move.service", () => ({ default: { reconcileOpen: mocks.reconcileMoves } }));
+vi.mock("@/server/runtime/volume-move.service", () => ({
+    default: { reconcileOpen: mocks.reconcileMoves, ...mocks.moves },
+}));
+vi.mock("@/server/backups/volume-restore.service", () => ({ default: mocks.restores }));
+vi.mock("@/server/apps/postgres-upgrade.service", () => ({ default: mocks.upgrades }));
 vi.mock("@/server/runtime/drain.service", () => ({ default: { relocateAll: mocks.relocateAll } }));
 vi.mock("@/server/runtime/cron-job-placement.service", () => ({ default: { reconcileAll: mocks.placeCronJobs } }));
 vi.mock("./schedule.service", () => ({ default: { scheduleJob: mocks.scheduleJob } }));
 vi.mock("@/server/runtime/rollout.service", () => ({
-    default: { follow: mocks.follow, openApps: mocks.openApps, openAppsOf: mocks.openAppsOf, tidy: mocks.tidy },
+    default: {
+        follow: mocks.follow,
+        openApps: mocks.openApps,
+        openAppsOf: mocks.openAppsOf,
+        stoppedAppsOf: mocks.stoppedAppsOf,
+        tidy: mocks.tidy,
+    },
 }));
 vi.mock("@/server/deployments/deployment-cancel.service", () => ({
     default: { rollBackStopped: mocks.rollBackStopped },
@@ -42,6 +56,7 @@ beforeEach(() => {
     mocks.follow.mockResolvedValue([]);
     mocks.openApps.mockResolvedValue([]);
     mocks.openAppsOf.mockResolvedValue([]);
+    mocks.stoppedAppsOf.mockResolvedValue([]);
     mocks.computes.mockResolvedValue([]);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -122,6 +137,28 @@ describe("the runtime reconciler", () => {
             ["server-2", undefined],
         ]);
         expect(followed()).toEqual(["app-a", "app-b"]);
+    });
+
+    it("takes the restores, moves and upgrades on that wait for the Apps whose containers stopped", async () => {
+        const waiting = [mocks.restores, mocks.moves, mocks.upgrades];
+        mocks.openAppsOf.mockResolvedValue(["app-a"]);
+
+        await runtimeReconcilerService.replicasChanged("server-1", ["replica-1"]);
+        for (const { appsStopped } of waiting) expect(appsStopped).not.toHaveBeenCalled();
+
+        mocks.stoppedAppsOf.mockResolvedValue(["app-b"]);
+        await runtimeReconcilerService.replicasChanged("server-1", ["replica-2"]);
+
+        expect(mocks.stoppedAppsOf).toHaveBeenLastCalledWith("server-1", ["replica-2"]);
+        for (const { appsStopped } of waiting) expect(appsStopped).toHaveBeenCalledExactlyOnceWith(["app-b"]);
+        expect(followed()).toEqual(["app-a", "app-a"]);
+    });
+
+    it("starts the Apps an ended restore or move stopped once their Server's Agent is back", async () => {
+        await runtimeReconcilerService.serverConnected("server-1");
+
+        for (const { serverConnected } of [mocks.restores, mocks.moves])
+            expect(serverConnected).toHaveBeenCalledExactlyOnceWith("server-1");
     });
 
     it("follows every open rollout on a tick, moves Replicas off Servers they must leave, then tidies", async () => {

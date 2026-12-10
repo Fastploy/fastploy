@@ -4,6 +4,7 @@ import { type AgentHello, agentHelloZodModel } from "@/shared/agent-protocol/v1/
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
+import { serverConnectedSignal } from "../signals/server-connected.signal";
 import { databaseNow } from "../utils/database-now.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { assertKeyRateLimit } from "../utils/registration-rate-limit.utils";
@@ -123,6 +124,7 @@ class AgentSessionService {
         }
         liveChanges.publish({ topic: "compute", id: computeId });
         await computeStatusService.refresh(computeId, now);
+        await serverConnectedSignal.publish({ serverId: request.serverId });
         try {
             await serverMeshService.recordFacts(request.serverId, hello.facts);
         } catch (error) {

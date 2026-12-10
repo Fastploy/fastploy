@@ -7,6 +7,7 @@ import { imageCopySignal } from "@/server/signals/image-copy.signal";
 import { nodeWorkSignal } from "@/server/signals/node-work.signal";
 import { replicaSignal } from "@/server/signals/replica.signal";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
+import { serverConnectedSignal } from "@/server/signals/server-connected.signal";
 import { stackDeploymentSignal } from "@/server/signals/stack-deployment.signal";
 import { stackLifecycleSignal } from "@/server/signals/stack-lifecycle.signal";
 import stackLifecycleService from "@/server/stacks/stack-lifecycle.service";
@@ -40,6 +41,10 @@ export async function listenForSignals(): Promise<() => Promise<void>> {
             ({ serverId, replicaIds, complete }) =>
                 runtimeReconcilerService.replicasChanged(serverId, complete ? replicaIds : undefined),
             () => runtimeReconcilerService.tick(),
+        ),
+        serverConnectedSignal.listen(
+            ({ serverId }) => runtimeReconcilerService.serverConnected(serverId),
+            () => runtimeReconcilerService.serverConnected(),
         ),
         buildSignal.listen(
             ({ deploymentId }) => buildRunnerService.changed(deploymentId),
