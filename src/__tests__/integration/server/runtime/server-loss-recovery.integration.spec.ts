@@ -9,6 +9,7 @@ import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__te
 import backupStorageService from "@/server/backups/backup-storage.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
 import postgresPhysicalRestoreService from "@/server/backups/postgres-physical-restore.service";
+import postgresWalStreamService, { WAL_STREAM_HANDOVER_MS } from "@/server/backups/postgres-wal-stream.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
@@ -19,7 +20,9 @@ import volumeService from "@/server/runtime/volume.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
 import volumeRelocationService from "@/server/runtime/volume-relocation.service";
 import { RETURNED_KEPT_MS } from "@/server/runtime/volume-relocation.utils";
+import workloadDesiredService from "@/server/runtime/workload-desired.service";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
+import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import type { AgentWorkItem } from "@/shared/agent-protocol/v1";
 
 const GIB = 1024 * 1024 * 1024;
@@ -591,6 +594,104 @@ describe("A Server loss", () => {
             });
             expect(event.message).toContain("Data up to");
             expect(event.message).toContain("writes after it never reached the archive");
+        });
+
+        async function streamsOf(policyId: string) {
+            return db().replica.findMany({
+                where: { backupPolicyId: policyId },
+                select: { id: true, serverId: true, desiredState: true },
+                orderBy: { createdAt: "asc" },
+            });
+        }
+
+        /** The WAL streams the Server's workloads document holds, by their state. */
+        async function streamStates(serverId: string) {
+            const plan = await workloadDesiredService.desiredFor(serverId);
+            return plan.document.replicas.filter(({ walStream }) => walStream).map(({ state }) => state);
+        }
+
+        it("keeps one WAL stream, beside the database on its new Server, once the lost Server is back", async () => {
+            const { app, volume, source, target, policy, lost } = await lostDatabase(-30_000);
+            await db().app.update({
+                where: { id: app.id },
+                data: {
+                    containerImageSource: "postgres:18",
+                    encryptedVariables: EnvVarUtils.encrypt({
+                        POSTGRES_DB: "app",
+                        POSTGRES_USER: "app",
+                        POSTGRES_PASSWORD: "app-password",
+                    }),
+                    appPorts: { create: [{ port: 5432 }] },
+                },
+            });
+            await db().backupPolicy.update({
+                where: { id: policy.id },
+                data: { environmentId: app.environmentId, databaseEngine: "POSTGRESQL", databaseVersion: "18" },
+            });
+            // Before the loss the database and its stream ran on the lost Server.
+            await db().replica.create({
+                data: {
+                    id: "r-db-old",
+                    appId: app.id,
+                    environmentId: app.environmentId,
+                    serverId: source.id,
+                    ready: true,
+                    createdAt: new Date(Date.now() - 3_600_000),
+                },
+            });
+            await postgresWalStreamService.reconcile(policy.id);
+            const [old] = await db().replica.findMany({ where: { backupPolicyId: policy.id } });
+            expect(old).toMatchObject({ serverId: source.id, desiredState: "RUN" });
+
+            const seen = new Set<string>();
+            const monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
+            await volumeRelocationService.relocateLost([lost]);
+            monotonic.mockReturnValue(MOVE_WAIT_MS.postgres);
+            await volumeRelocationService.relocateLost([lost]);
+            const recovery = await db().serverLossRecovery.findFirstOrThrow({ include: { restores: true } });
+            const [restore] = recovery.restores;
+            await succeed(target, await next(target, "volume.create", seen), { sizeBytes: GIB });
+            await volumeRestoreService.reconcile(restore?.id ?? "");
+            await runnerEnded(restore?.id ?? "", { action: "PHYSICAL_RESTORE", recoveredLsn: "0/3000060" });
+            await volumeRelocationService.reconcileOpen();
+            expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+                serverId: target.id,
+            });
+
+            // Its old stream streams no more as soon as the data is swapped, though the database has not started
+            // on its new Server yet: it only uploads what it holds.
+            await postgresWalStreamService.tidy();
+            expect(await streamsOf(policy.id)).toEqual([{ serverId: source.id, desiredState: "DRAIN", id: old?.id }]);
+
+            // The lost Server comes back before the database runs on its new one: nothing streams there.
+            await db().computeNode.update({ where: { id: source.id }, data: { lostAt: null, lossConfirmedAt: null } });
+            await volumeRelocationService.reconcileOwnership();
+            await postgresWalStreamService.tidy();
+            expect((await streamsOf(policy.id)).filter(({ desiredState }) => desiredState === "RUN")).toEqual([]);
+            expect(await streamStates(source.id)).toEqual(["DRAIN"]);
+
+            // The database runs on its new Server: one stream of the new generation starts beside it.
+            await db().replica.create({
+                data: {
+                    id: "r-db-new",
+                    appId: app.id,
+                    environmentId: app.environmentId,
+                    serverId: target.id,
+                    ready: true,
+                },
+            });
+            await postgresWalStreamService.tidy();
+            await postgresWalStreamService.tidy();
+            const running = (await streamsOf(policy.id)).filter(({ desiredState }) => desiredState === "RUN");
+            expect(running).toEqual([{ serverId: target.id, desiredState: "RUN", id: expect.any(String) }]);
+            expect(running[0]?.id).not.toBe(old?.id);
+            expect((await db().backupPolicy.findUniqueOrThrow({ where: { id: policy.id } })).walGeneration).toBe(2);
+            expect(await streamStates(target.id)).toEqual(["RUN"]);
+
+            // Once its handover passed, the old one is gone from the returned Server.
+            await postgresWalStreamService.tidy(new Date(Date.now() + WAL_STREAM_HANDOVER_MS));
+            expect(await streamsOf(policy.id)).toEqual(running);
+            expect(await streamStates(source.id)).toEqual([]);
         });
 
         it("does not relocate when its archive ends more than 5 minutes before T0, and says why", async () => {

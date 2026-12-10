@@ -87,7 +87,7 @@ class PostgresWalStreamService {
         const appId = policy.appId;
         const touched = await turns.run(policyId, async () => {
             const serverId = await databaseServer(appId, policy.walGenerationAt);
-            return serverId ? this.place(policy, appId, serverId) : [];
+            return serverId ? this.place(policy, appId, serverId) : this.stopStale(policy, appId);
         });
         await this.publish(touched, policy.environmentId);
         // Until then its WAL waits in its spool, and the stream it replaced cannot upload what it holds.
@@ -233,8 +233,8 @@ class PostgresWalStreamService {
     }
 
     /**
-     * An older stream on the same Server stops at once; one on another Server uploads what it holds until its handover
-     * passed.
+     * One stream, beside the database: an older stream on the same Server stops at once; one on another Server uploads
+     * what it holds until its handover passed.
      */
     private async place(policy: StreamPolicy, appId: string, serverId: string): Promise<string[]> {
         const spec = await this.runnerSpec(policy, appId);
@@ -244,7 +244,7 @@ class PostgresWalStreamService {
             where: { backupPolicyId: policy.id, ...BACKUP, serverId, configHash, desiredState: "RUN" },
             select: { id: true },
         });
-        if (running) return [];
+        if (running) return this.retireOthers(policy.id, running.id, serverId);
         const id = newReplicaId();
         await dataAccess.client.replica.create({
             data: {
@@ -265,21 +265,47 @@ class PostgresWalStreamService {
             await dataAccess.client.replica.deleteMany({ where: { id } });
             throw error;
         }
-        const older = await dataAccess.client.replica.findMany({
-            where: { backupPolicyId: policy.id, ...BACKUP, id: { not: id } },
+        return [serverId, ...(await this.retireOthers(policy.id, id, serverId))];
+    }
+
+    /**
+     * Two streams of one database would compete for its slot, and one of an older generation would archive WAL of data
+     * that was replaced.
+     */
+    private async retireOthers(policyId: string, keptId: string, serverId: string): Promise<string[]> {
+        const others = await dataAccess.client.replica.findMany({
+            where: { backupPolicyId: policyId, ...BACKUP, id: { not: keptId } },
             select: { id: true, serverId: true, desiredState: true },
         });
-        await dataAccess.client.replica.deleteMany({
-            where: { id: { in: older.filter((row) => row.serverId === serverId).map((row) => row.id) } },
+        const beside = others.filter((row) => row.serverId === serverId);
+        const streaming = others.filter((row) => row.serverId !== serverId && row.desiredState === "RUN");
+        await dataAccess.client.replica.deleteMany({ where: { id: { in: beside.map(({ id }) => id) } } });
+        await this.drain(streaming.map(({ id }) => id));
+        return [...beside, ...streaming].map((row) => row.serverId);
+    }
+
+    /**
+     * Until the database runs again after its data was swapped, as on another Server after a Server loss, no stream of
+     * the generation before streams, even on a Server that comes back meanwhile: it uploads what it holds, then stops.
+     */
+    private async stopStale(policy: StreamPolicy, appId: string): Promise<string[]> {
+        const streaming = await dataAccess.client.replica.findMany({
+            where: { backupPolicyId: policy.id, ...BACKUP, desiredState: "RUN" },
+            select: { id: true, serverId: true, configHash: true },
         });
+        if (streaming.length === 0) return [];
+        const configHash = walStreamConfigHash(walStreamSpec(), await this.runnerSpec(policy, appId));
+        const stale = streaming.filter((row) => row.configHash !== configHash);
+        await this.drain(stale.map(({ id }) => id));
+        return stale.map(({ serverId }) => serverId);
+    }
+
+    private async drain(ids: string[]) {
+        if (ids.length === 0) return;
         await dataAccess.client.replica.updateMany({
-            where: {
-                id: { in: older.filter((row) => row.serverId !== serverId).map((row) => row.id) },
-                desiredState: "RUN",
-            },
+            where: { id: { in: ids }, desiredState: "RUN" },
             data: { desiredState: "DRAIN", drainingAt: new Date() },
         });
-        return [serverId, ...older.map((row) => row.serverId)];
     }
 
     /** No storage credential: the Agent writes it beside the spec. */
