@@ -9,7 +9,7 @@ import endpointsPort from "./endpoints.port";
 import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
 import { isWait, type MachineFacts, type MachineReplica, type Step, step } from "./rollout.machine";
-import { type RolloutServer, reportIsFresh } from "./rollout-decide.utils";
+import { type RolloutServer, reportIsFresh, type Waiting } from "./rollout-decide.utils";
 import type { RuntimeSpec } from "./runtime-spec.utils";
 import volumeService from "./volume.service";
 import workloadDesiredService from "./workload-desired.service";
@@ -326,13 +326,39 @@ class RolloutService {
             workloadDesiredService.specOf(rollout.deploymentId),
             this.servers([...new Set(rows.map(({ serverId }) => serverId))]),
         ]);
+        const now = new Date();
         return {
-            now: new Date(),
+            now,
             open: rollout.deployment.status === "DEPLOYING",
             rollout: machineRollout(rollout, spec),
             replicas,
             servers: servers.map(({ server }) => server),
             pendingServerIds: servers.filter(({ pending }) => pending).map(({ server }) => server.id),
+            waiting: await this.waitingOf(rollout, replicas, servers, now),
+        };
+    }
+
+    /** Its Volumes first: a Replica whose Volume is not made never joins its Server's document. */
+    private async waitingOf(
+        rollout: OpenRollout,
+        replicas: MachineReplica[],
+        servers: { server: RolloutServer }[],
+        now: Date,
+    ): Promise<Waiting | undefined> {
+        const volumes = await volumeService.waitOf(rollout.appId);
+        if (volumes) return volumes;
+        const current = replicas.filter(
+            ({ rolloutId, desiredState }) => rolloutId === rollout.id && desiredState !== "STOP",
+        );
+        const refused = toldRefusals.get(rollout.deploymentId);
+        if (refused && current.length < rollout.replicas) return { detail: refused, terminal: false };
+        const quiet = servers.find(
+            ({ server }) => current.some(({ serverId }) => serverId === server.id) && !reportIsFresh(server, now),
+        );
+        if (!quiet) return undefined;
+        return {
+            detail: `Server ${quiet.server.name} can't be reached, so the Replica on it can't start. Check the Server.`,
+            terminal: false,
         };
     }
 

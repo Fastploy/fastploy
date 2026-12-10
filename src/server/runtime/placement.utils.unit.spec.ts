@@ -86,7 +86,7 @@ describe("place", () => {
         expect(placement).toEqual({
             refused: {
                 reasons: { BUILD_SERVER: 1, NO_APPS_ROLE: 1, UNREACHABLE: 2, CLOSED: 1, NOT_READY: 2 },
-                detail: "No Server can take a new Replica of this App: 1 Server is a Build Server, which runs only builds; 1 is closed to Apps (cordoned); 2 are not ready; 2 can't be reached; 1 is a Build or Web traffic Server, which runs no Apps. A cordoned Server takes Replicas again once its update or restart is done. Check the Compute's Servers. Give a Server the Apps role, or add one.",
+                detail: "No Server can take a new Replica of this App: Server build is a Build Server, which runs only builds; Server closed is closed to Apps (cordoned); Servers no-facts and old-agent are not ready; Servers leaving and offline can't be reached; Server ingress is a Build or Web traffic Server, which runs no Apps. A cordoned Server takes Replicas again once its update or restart is done. Check the Compute's Servers. Give a Server the Apps role, or add one.",
                 waits: true,
             },
         });
@@ -98,7 +98,7 @@ describe("place", () => {
         expect(place(request({ claim: { cpuMillis: 500, memoryBytes: 2 * GB } }), full, [])).toMatchObject({
             refused: {
                 reasons: { MEMORY: 1, CPU: 1 },
-                detail: "No Server can take a new Replica of this App: 1 Server lacks free memory (the App asks for 2000 MB); 1 lacks free CPU (the App asks for 0.5 CPU). Lower the App's memory or Replicas, or add a Server. Lower the App's CPU or Replicas, or add a Server.",
+                detail: "No Server can take a new Replica of this App: Server a lacks free memory (the App asks for 2000 MB); Server b lacks free CPU (the App asks for 0.5 CPU). Lower the App's memory or Replicas, or add a Server. Lower the App's CPU or Replicas, or add a Server.",
                 waits: false,
             },
         });
@@ -129,7 +129,7 @@ describe("place", () => {
         expect(place(request({ entrance: true }), [server("apps-only")], [])).toEqual({
             refused: {
                 reasons: { NOT_ENTRANCE: 1 },
-                detail: "No Server can take a new Replica of this App: 1 Server takes no web traffic, so it can't answer on a port that keeps the client's address. Give an Apps Server the Web traffic role, or stop keeping the client's address on the App's public port.",
+                detail: "No Server can take a new Replica of this App: Server apps-only takes no web traffic, so it can't answer on a port that keeps the client's address. Give an Apps Server the Web traffic role, or stop keeping the client's address on the App's public port.",
                 waits: false,
             },
         });
@@ -158,8 +158,18 @@ describe("place", () => {
         expect(place(request({ newVolumeBytes: 6 * GB }), servers, [])).toEqual({
             refused: {
                 reasons: { VOLUME_ROOM: 3 },
-                detail: "No Server can take a new Replica of this App: 3 Servers lack room for the App's new Volumes. Choose smaller Volumes, delete unused ones, or add a Server.",
+                detail: "No Server can take a new Replica of this App: Servers a, b, and c lack room for the App's new Volumes (they take 6000 MB). Choose smaller Volumes, delete unused ones, or add a Server.",
                 waits: false,
+            },
+        });
+    });
+
+    it("names three Servers at most for one reason, and counts the rest", () => {
+        const servers = ["e", "d", "c", "b", "a"].map((name) => server(name, { connected: false }));
+        expect(place(request(), servers, [])).toMatchObject({
+            refused: {
+                reasons: { UNREACHABLE: 5 },
+                detail: "No Server can take a new Replica of this App: Servers a, b, c, and 2 more can't be reached. Check the Compute's Servers.",
             },
         });
     });
