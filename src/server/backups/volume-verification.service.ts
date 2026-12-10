@@ -4,6 +4,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import taskService from "../runtime/task.service";
+import volumeService from "../runtime/volume.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import backupStorageService from "./backup-storage.service";
 import { RUNNER_TIMEOUT_SECONDS, runnerContainer, runnerImage, verificationTaskSource } from "./backup-task.utils";
@@ -42,6 +43,7 @@ class VolumeVerificationService {
         return verification;
     }
 
+    /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
     async workFor(serverId: string): Promise<TestRestoreImageWork[]> {
         const verifications = await dataAccess.client.backupVerification.findMany({
             where: { serverId, status: "PENDING", taskId: null, volumeHandle: { not: null } },
@@ -57,6 +59,7 @@ class VolumeVerificationService {
                 },
             },
         });
+        if (verifications.length === 0 || (await volumeService.deletionsDue(serverId)).short) return [];
         return verifications.map(({ volumeHandle, artifact }) => ({
             kind: "volume.create",
             source: `create:${volumeHandle}`,
@@ -75,13 +78,28 @@ class VolumeVerificationService {
         return verification !== null;
     }
 
-    async recordImage(handle: string, outcome: { state: string; error: string | null }): Promise<void> {
+    async recordImage(
+        serverId: string,
+        handle: string,
+        outcome: { state: string; error: string | null },
+    ): Promise<void> {
         const verification = await dataAccess.client.backupVerification.findUnique({
             where: { volumeHandle: handle },
             select: { id: true, status: true, taskId: true },
         });
         if (verification?.status !== "PENDING" || verification.taskId) return;
         if (outcome.state !== "SUCCEEDED") {
+            const waits = await volumeService.waitForDeletions(
+                serverId,
+                outcome.error,
+                "the Volume its Test restore writes",
+                (errorMessage) =>
+                    dataAccess.client.backupVerification.updateMany({
+                        where: { id: verification.id, status: "PENDING", taskId: null },
+                        data: { errorMessage },
+                    }),
+            );
+            if (waits) return;
             await backupVerificationLifecycleService.fail(
                 verification.id,
                 "VOLUME_IMAGE_FAILED",
@@ -136,7 +154,7 @@ class VolumeVerificationService {
         });
         const started = await dataAccess.client.backupVerification.updateMany({
             where: { id: verification.id, status: "PENDING", taskId: null },
-            data: { status: "RUNNING", startedAt: new Date(), taskId: task.id },
+            data: { status: "RUNNING", startedAt: new Date(), taskId: task.id, errorMessage: null },
         });
         // Stopped while its image was being made.
         if (started.count !== 1) await taskService.cancel(task.id);

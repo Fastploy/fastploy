@@ -208,7 +208,10 @@ function VolumeUsage({ volume }: { volume: AppVolumeWithCapacity }) {
     );
 }
 
-/** A Volume whose image is being made or grown on its Server, or could not be: an attached one shows none. */
+/**
+ * A Volume whose image is being made or grown on its Server, or could not be: an attached one shows none. A move that
+ * waits says why on the first line of `stateError`, the Agent's own words on the next.
+ */
 function VolumeState({ volume }: { volume: AppVolumeWithCapacity }) {
     if (volume.sharedVolumeId) return null;
     if (volume.movingSince)
@@ -221,7 +224,8 @@ function VolumeState({ volume }: { volume: AppVolumeWithCapacity }) {
                 </TooltipTrigger>
                 <TooltipContent>
                     <p className="max-w-[350px]">
-                        Its files are being copied to another Server. Its Apps start there once the copy matched.
+                        {volume.stateError?.split("\n")[0] ??
+                            "Its files are being copied to another Server. Its Apps start there once the copy matched."}
                     </p>
                 </TooltipContent>
             </Tooltip>

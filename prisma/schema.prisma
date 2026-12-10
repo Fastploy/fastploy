@@ -1859,6 +1859,7 @@ model AppVolume {
   server             ComputeNode?      @relation(fields: [serverId], references: [id], onDelete: SetNull)
   /// PENDING (no Server yet) | CREATING | READY | RESIZING | FAILED (stateError says why)
   state              String            @default("PENDING")
+  /// Why it failed or was not grown; while it moves, why the move waits.
   stateError         String?
   /// The size in MB the image was made or last grown to; the App's next deploy grows it to `size`.
   imageSize          Int?

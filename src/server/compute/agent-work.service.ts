@@ -53,8 +53,12 @@ const RECURRING: readonly string[] = [
     "storage.credentials",
     "security.operation",
     "reboot",
+    // An image refused for room is made again once its Server's deletions are done (volume.service.ts
+    // `waitForDeletions`), a copy's sender with its receiver.
     "volume.create",
     "volume.resize",
+    "volume.clone",
+    "volumes.copy",
 ];
 /**
  * A bundle the Server could not install, or reported lost, is sent again after two of the worker's 5-minute passes
