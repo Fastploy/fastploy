@@ -33,12 +33,6 @@ import { UserGroupUtils } from "@/shared/utils/role.utils";
 
 const listFormat = new Intl.ListFormat("en");
 
-async function backUpByDefault(organizationId: string, appId: string) {
-    await backupPolicyService.backUpByDefault(organizationId, appId).catch((error: unknown) => {
-        console.warn(`[Backups] No default backups for new App ${appId}:`, error);
-    });
-}
-
 /** The App exists either way; a hostname that cannot be added is logged. */
 async function givePublicAddress(organizationId: string, appId: string) {
     await appDomainService.assignGeneratedDomain(organizationId, appId).catch((error: unknown) => {
@@ -221,7 +215,7 @@ export const projectsRoutes = [
             body.environmentId,
             withPostgresMajor(structuredClone(template), body.postgresMajor),
         );
-        await Promise.all(appIds.map((appId) => backUpByDefault(session.organizationId, appId)));
+        await backupPolicyService.backUpNewApps(session.organizationId, appIds);
         // Only the last App, the one people open, gets a public address: the ones before it are what it needs.
         const last = appIds.at(-1);
         if (last) await givePublicAddress(session.organizationId, last);

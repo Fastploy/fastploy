@@ -60,6 +60,12 @@ class FileApplyService {
             await this.update(stack, service, appId, existing);
             await this.remember(stack, service, appId, index);
         }
+        // Once each is a member of the Stack, so a database's default Backups follow the file.
+        const touched = ordered.filter(({ name }) => !current.has(name) || changed.has(name));
+        await backupPolicyService.backUpNewApps(
+            stack.organizationId,
+            touched.flatMap(({ name }) => appIds.get(name) ?? []),
+        );
         await this.releaseOrphans(stack, desired, deleteOrphans);
         // Preview services deploy with Preview variables, so new ones get theirs before deploying.
         if (stack.previewSourceStackId) await this.copyPreviewVariables(stack.previewSourceStackId, stack.id);

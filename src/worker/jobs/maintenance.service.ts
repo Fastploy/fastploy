@@ -33,10 +33,8 @@ class MaintenanceService {
         void this.pruneStoredReleases().catch((error) =>
             console.error("[Maintenance] Removing stored platform releases failed.", error),
         );
-        // Production databases from before Fastploy Backups, or whose default failed, get it now and daily.
-        void backupPolicyService
-            .backUpMissingDefaults()
-            .catch((error) => console.error("[Maintenance] Default Backups could not be checked.", error));
+        // What has no default Backups yet, such as one whose default failed, gets them now and every 5 minutes.
+        void this.backUpMissingDefaults();
         scheduleService.scheduleJob(
             "daily-maintenance",
             "0 6 * * *",
@@ -45,7 +43,6 @@ class MaintenanceService {
                     // Only what no operation still uses: none runs for a day.
                     () => maintenanceTasksService.deleteTempFiles(DAY_MS),
                     () => this.pruneStoredReleases(),
-                    () => backupPolicyService.backUpMissingDefaults(),
                     () => this.forgetOldDeploymentSnapshots(),
                     () => securityActivityService.prune(),
                 ];
@@ -166,6 +163,13 @@ class MaintenanceService {
                 (error: unknown) => console.error("[Maintenance] Old Activity could not be deleted.", error),
             ),
         );
+        scheduleService.scheduleJob("backup-defaults", "*/5 * * * *", () => this.backUpMissingDefaults(), 30 * 60_000);
+    }
+
+    private async backUpMissingDefaults() {
+        await backupPolicyService
+            .backUpMissingDefaults()
+            .catch((error) => console.error("[Maintenance] Default Backups could not be checked.", error));
     }
 
     async forgetOldDeploymentSnapshots() {
