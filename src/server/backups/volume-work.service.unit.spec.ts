@@ -196,8 +196,8 @@ describe("a Server's volume work", () => {
         await volumeWorkService.recordResult("server-1", own, succeeded);
 
         expect(mocks.recordImage.mock.calls).toEqual([
-            ["h2", "volume.create", succeeded],
-            ["h3", "volume.clone", succeeded],
+            ["server-1", "h2", "volume.create", succeeded],
+            ["server-1", "h3", "volume.clone", succeeded],
         ]);
         expect(mocks.recordVolume).toHaveBeenCalledExactlyOnceWith("server-1", own, succeeded);
     });

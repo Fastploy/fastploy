@@ -88,7 +88,7 @@ describe("A Volume restore", () => {
         const point = await volumeSnapshotService.take(db(), volume.id, "RESTORE_POINT");
         await taken(server.id, point.name, volume.handle);
         const restore = await volumeRestoreService.restoreSnapshot(organizationId, point.id);
-        await volumeRestoreService.recordImage(restore.replacementHandle as string, "volume.clone", {
+        await volumeRestoreService.recordImage(server.id, restore.replacementHandle as string, "volume.clone", {
             state: "SUCCEEDED",
             error: null,
         });

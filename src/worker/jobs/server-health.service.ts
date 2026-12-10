@@ -138,22 +138,28 @@ export class ServerHealthService {
         });
         const lost: LostServer[] = [];
         const judged = new Set<string>();
+        const waits = new Map<string, string>();
         for (const compute of computes) {
             try {
-                lost.push(...(await this.judge(compute.id, compute.nodes, now, gatewayStartedAt)));
+                lost.push(...(await this.judge(compute.id, compute.nodes, { now, gatewayStartedAt, waits })));
                 judged.add(compute.id);
             } catch (error) {
                 console.error(`[Server health] The Servers of Compute ${compute.id} were not judged.`, error);
             }
         }
-        await runtimeAlertsService.checkLostServers(lost, judged);
+        await runtimeAlertsService.checkLostServers(lost, judged, waits);
     }
 
     /**
      * Answers its lost Servers all three signals declare gone; a hold stops new losses and moves, not the Alerts of
-     * earlier ones.
+     * earlier ones. `waits` gains why each database that did not move waits.
      */
-    private async judge(computeId: string, rows: ServerRow[], now: Date, gatewayStartedAt: Date | undefined) {
+    private async judge(
+        computeId: string,
+        rows: ServerRow[],
+        pass: { now: Date; gatewayStartedAt: Date | undefined; waits: Map<string, string> },
+    ) {
+        const { now, gatewayStartedAt } = pass;
         const observingSince = this.observingSince ?? now;
         const contacts = latestContacts(rows.flatMap((row) => (row.lease ? [{ serverId: row.id, ...row.lease }] : [])));
         const massSeenAt = this.massSeenAt.get(computeId);
@@ -179,13 +185,16 @@ export class ServerHealthService {
         else if (changed) await this.endpointsMoved(computeId);
         const disturbed = [gatewayStartedAt, massSeenAt].filter((at): at is Date => !!at);
         const confirmed = await this.declaredLost(gone, rows, now, disturbed);
-        if (!health.hold) await this.takeOver(confirmed);
+        if (!health.hold) await this.takeOver(confirmed, pass.waits);
         return confirmed;
     }
 
-    /** The lease rule: the three signals, no disturbance, the wait, every other Server's word. */
-    private async takeOver(servers: LostServer[]) {
-        await volumeRelocationService.relocateLost(servers);
+    /**
+     * The lease rule: the three signals, no disturbance, the wait, every other Server's word. `waits` gains why each
+     * database that did not move waits.
+     */
+    private async takeOver(servers: LostServer[], waits: Map<string, string>) {
+        for (const [appId, why] of await volumeRelocationService.relocateLost(servers)) waits.set(appId, why);
         const owned = (serverId: string) =>
             dataAccess.client.workloadOwnership.count({ where: { serverId, workload: { startsWith: "cron:" } } });
         for (const server of servers) {
