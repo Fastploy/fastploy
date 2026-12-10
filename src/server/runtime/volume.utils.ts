@@ -10,6 +10,11 @@ const MIN_IMAGE_BYTES = 300 * MIB;
 
 export const imageBytes = (sizeMegabytes: number) => Math.max(sizeMegabytes * MIB, MIN_IMAGE_BYTES);
 
+/** What the Agent says when it refuses an image for room (`ErrNoRoom`, agent/internal/volumes/image/store.go). */
+export const NO_ROOM = "does not fit";
+
+export const refusedForRoom = (error: string | null) => error?.includes(NO_ROOM) ?? false;
+
 export type HeldImages = { handle: string; bytes: number }[];
 
 /**
@@ -65,7 +70,7 @@ export function volumeWaitWords(wait: VolumeWait, volume: { path: string; server
         };
         return { detail: words[wait], terminal: false };
     }
-    const plain = /does not fit/.test(error ?? "")
+    const plain = refusedForRoom(error)
         ? `Server ${server} has no room for the App's Volume at ${path}. Delete Volumes on ${server} or choose a smaller size, then deploy again.`
         : `Server ${server} could not make the App's Volume at ${path}. Deploy again to try once more.`;
     return { detail: error ? `${plain}\n${error}` : plain, terminal: true };
