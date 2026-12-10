@@ -1,21 +1,7 @@
 import { IconCheck, IconX } from "@tabler/icons-react";
 import { Spinner } from "@/web/components/ui/spinner";
+import { installStepLabels } from "./server-install-steps";
 import type { InstallStep } from "./use-server-setup";
-
-const stepLabels: Record<InstallStep["step"], string> = {
-    preflight: "Check the Server",
-    enroll: "Join the Compute",
-    session: "Connect to Fastploy",
-    packages: "Install system packages",
-    firewall: "Turn on the firewall",
-    volumes: "Prepare storage for volumes",
-    mesh: "Join the private network",
-    runtime: "Start the container runtime",
-    network: "Set up the container network",
-    proxy: "Start the proxy",
-    checks: "Run the final checks",
-    installed: "Installed",
-};
 
 function StepIcon({ state }: { state: InstallStep["state"] }) {
     if (state === "RUNNING") return <Spinner className="text-muted-foreground" aria-label="In progress" />;
@@ -37,7 +23,9 @@ export function InstallProgress({ steps }: { steps: InstallStep[] }) {
                         <StepIcon state={state} />
                     </span>
                     <div className="min-w-0 flex-1">
-                        <p className={state === "FAILED" ? "text-danger" : "text-foreground"}>{stepLabels[step]}</p>
+                        <p className={state === "FAILED" ? "text-danger" : "text-foreground"}>
+                            {installStepLabels[step]}
+                        </p>
                         {state === "FAILED" && detail && (
                             <p className="whitespace-pre-line break-words text-copy-13 text-muted-foreground">
                                 {detail}

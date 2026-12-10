@@ -16,6 +16,7 @@ const reported = {
     name: "test-bed-1",
     publicIpv4: null,
     status: "REPORTED" as const,
+    install: null,
     receivedAt: null,
     scannedAt: null,
     openTcpPorts: null,

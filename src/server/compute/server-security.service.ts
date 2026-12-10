@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import { type Lockdown, lockdownZodModel } from "@/shared/model/compute-lockdown.model";
 import { type PublicDatabasePort, publicDatabasePorts } from "@/shared/model/public-database.model";
 import type {
@@ -26,6 +27,7 @@ import { openAt } from "./security-policy.service";
 import serverAccessService from "./server-access.service";
 import serverActivationService from "./server-activation.service";
 import { FIREWALL_EVIDENCE, firewallGone, firewallWorks } from "./server-firewall.utils";
+import serverInstallProgressService from "./server-install-progress.service";
 import trafficBlockingService from "./traffic-blocking.service";
 
 /** An offline Server must not keep the page refreshing. */
@@ -34,6 +36,8 @@ const CHECK_TIMEOUT_MS = 3 * 60_000;
 const serverSelect = {
     id: true,
     name: true,
+    status: true,
+    enrollmentTokenId: true,
     computeId: true,
     publicIpv4: true,
     agentVersion: true,
@@ -156,13 +160,17 @@ class ServerSecurityService {
     async getComputeSecurity(computeId: string, now = new Date()): Promise<ComputeSecurityView> {
         const [rows, contexts] = await Promise.all([
             dataAccess.client.computeNode.findMany({
-                where: { computeId, status: { in: ["ACTIVE", "OFFLINE"] } },
+                where: { computeId, status: { in: ["ENROLLING", "ACTIVE", "OFFLINE"] } },
                 select: serverSelect,
                 orderBy: { name: "asc" },
             }),
             securityContexts([computeId]),
         ]);
-        const servers = rows.map((row) => serverView(row, contexts(computeId), now));
+        const installs = await serverInstallProgressService.unfinishedInstalls(rows, now);
+        const servers = rows.map((row) => ({
+            ...serverView(row, contexts(computeId), now),
+            ...notInstalled(installs.get(row.id)),
+        }));
         const known = servers.filter((server) => server.status === "REPORTED" || server.findings.length > 0);
         const findings = known.flatMap((server) => server.findings);
         return {
@@ -292,6 +300,7 @@ function serverView(row: SecurityServerRow, context: SecurityContext, now: Date)
         name: row.name,
         publicIpv4: row.publicIpv4,
         status: report ? "REPORTED" : agentSupportsSecurity(row.agentVersion) ? "WAITING" : "UPDATE_AGENT",
+        install: null,
         receivedAt: row.securityReport?.receivedAt.toISOString() ?? null,
         scannedAt: row.exposureScan?.scannedAt.toISOString() ?? null,
         openTcpPorts: row.exposureScan ? [...row.exposureScan.openTcpPorts].sort((a, b) => a - b) : null,
@@ -303,6 +312,10 @@ function serverView(row: SecurityServerRow, context: SecurityContext, now: Date)
         summary: report ? summarize(report, row.exposureScan?.openTcpPorts ?? [], purposes) : null,
     };
 }
+
+/** Its install is what holds the Server up, whatever it reported so far. */
+const notInstalled = (install: ServerInstallState | undefined) =>
+    install ? { status: "NOT_INSTALLED" as const, install } : {};
 
 function checkPending(row: SecurityServerRow, now: Date) {
     const requested = row.securityCheckRequestedAt;

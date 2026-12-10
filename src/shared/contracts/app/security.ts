@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { serverInstallStateZodModel } from "@/shared/agent-protocol/v1/enroll";
 import { type ActivitySpec, defineContract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
 import { firewallRuleFormZodModel, lockdownZodModel } from "@/shared/model/compute-lockdown.model";
@@ -17,7 +18,8 @@ const serverSecurityView = z.object({
     nodeId: z.string(),
     name: z.string(),
     publicIpv4: z.string().nullable(),
-    status: z.enum(["WAITING", "UPDATE_AGENT", "REPORTED"]),
+    status: z.enum(["NOT_INSTALLED", "WAITING", "UPDATE_AGENT", "REPORTED"]),
+    install: serverInstallStateZodModel.nullable(),
     receivedAt: isoDate,
     scannedAt: isoDate,
     openTcpPorts: z.array(z.number()).nullable(),

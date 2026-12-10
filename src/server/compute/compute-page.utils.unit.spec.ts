@@ -49,6 +49,7 @@ describe("Compute project and server helpers", () => {
                 status: "REMOVING",
                 lastError: "node error",
                 drainWaitingFor: null,
+                install: null,
                 cleanupTask: { mode: "FINALIZE", attempts: 2, lastError: "cleanup error" },
             }),
         ).toEqual({
@@ -58,6 +59,7 @@ describe("Compute project and server helpers", () => {
             attempts: 2,
             lastError: "cleanup error",
             waitingFor: null,
+            install: null,
         });
         expect(
             toLifecycleNode({
@@ -65,6 +67,7 @@ describe("Compute project and server helpers", () => {
                 status: "DECOMMISSIONING",
                 lastError: null,
                 drainWaitingFor: "Starting web on other Servers before it stops here.",
+                install: null,
                 cleanupTask: { mode: "DRAIN", attempts: 0, lastError: null },
             }),
         ).toMatchObject({ phase: "DRAIN", waitingFor: "Starting web on other Servers before it stops here." });
@@ -74,6 +77,7 @@ describe("Compute project and server helpers", () => {
                 status: "ERROR",
                 lastError: "boom",
                 drainWaitingFor: null,
+                install: null,
                 cleanupTask: null,
             }),
         ).toEqual({
@@ -83,6 +87,7 @@ describe("Compute project and server helpers", () => {
             attempts: 0,
             lastError: "boom",
             waitingFor: null,
+            install: null,
         });
     });
 });

@@ -30,6 +30,7 @@ const server = (overrides: Partial<ServerSecurityView> = {}): ServerSecurityView
     name: "test-bed-1",
     publicIpv4: "203.0.113.10",
     status: "REPORTED",
+    install: null,
     receivedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
     scannedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
     openTcpPorts: [80, 111, 443],
@@ -51,6 +52,20 @@ const server = (overrides: Partial<ServerSecurityView> = {}): ServerSecurityView
 });
 
 afterEach(cleanup);
+
+it("says that a Server's install failed instead of what its security is", () => {
+    const install = {
+        state: "FAILED",
+        step: "firewall",
+        detail: "nft: no nf_tables.",
+        reportedAt: new Date().toISOString(),
+    } as const;
+    render(<ServerFindings servers={[server({ status: "NOT_INSTALLED", install, summary: null, findings: [] })]} />);
+    expect(screen.getByText("Install failed")).toBeTruthy();
+    expect(screen.getByText("Turn on the firewall")).toBeTruthy();
+    expect(screen.getByText("nft: no nf_tables.")).toBeTruthy();
+    expect(screen.queryByText("Nothing to fix")).toBeNull();
+});
 
 it("waits for a Fastploy OS update, or for the first report, with what is wrong already", () => {
     render(<ServerSecurityDetails server={server({ status: "UPDATE_AGENT", summary: null })} />);
