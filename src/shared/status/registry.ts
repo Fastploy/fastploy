@@ -48,7 +48,7 @@ const app = {
     SHUTDOWN: entry("Stopped", "neutral", "No Replica runs.", undefined),
     ERROR: entry("Failed", "destructive", "Its last deploy failed or its Replicas crash.", undefined),
     CANCELLED: entry("Cancelled", "neutral", "Its last deploy was cancelled.", undefined),
-    UNKNOWN: entry("Unknown", "neutral", "Fastploy can't reach its Compute to tell.", undefined),
+    UNKNOWN: entry("Unknown", "neutral", "Fastploy can't reach its Servers to tell, or they were lost.", undefined),
 } satisfies Entries<AppStatus>;
 
 /** A Build: build-job's status. */

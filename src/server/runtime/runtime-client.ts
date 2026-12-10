@@ -17,6 +17,7 @@ import { ApiNotFoundException, ServerOfflineException, ServiceException } from "
 import dataAccess from "../adapters/db.client";
 import { gatewayKey } from "../compute/gateway-key.utils";
 import { privateGatewayUrl } from "../compute/gateway-url.utils";
+import { SERVER_REACH, serverReach } from "../compute/server-connection.utils";
 
 const CHANNEL = { stdin: 0, stdout: 1, stderr: 2, exit: 3, resize: 4, closeStdin: 5 } as const;
 
@@ -95,7 +96,8 @@ class RuntimeClient {
         };
     }
 
-    async liveReplicas(appId: string) {
+    /** Each with whether its Server answers, as its phase is only what that Server last reported. */
+    async liveReplicas(appId: string, now = new Date()) {
         const replicas = await dataAccess.client.replica.findMany({
             where: { appId, ...LIVE },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -107,9 +109,14 @@ class RuntimeClient {
                 phase: true,
                 ready: true,
                 restarts: true,
+                server: { select: SERVER_REACH },
             },
         });
-        return replicas.map((replica) => ({ ...replica, replicaId: replica.id }));
+        return replicas.map(({ server, ...replica }) => ({
+            ...replica,
+            replicaId: replica.id,
+            serverReach: serverReach(server, now),
+        }));
     }
 
     /**
