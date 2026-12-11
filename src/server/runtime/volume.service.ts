@@ -29,6 +29,8 @@ type Client = Prisma.TransactionClient | typeof dataAccess.client;
 
 const MIB = 1024 * 1024;
 const MADE = ["READY", "RESIZING"];
+/** A restore into a running database that waits for its Volume to be this large. */
+const GROWING = { status: "RUNNING", volumePhase: null, taskId: null, imageSize: { not: null } } as const;
 
 export type VolumeWork =
     | { kind: "volume.create"; source: string; payload: { volume: string; sizeBytes: number } }
@@ -80,7 +82,7 @@ class VolumeService {
     }
 
     async roomsOn(client: Client, serverIds: string[]): Promise<Map<string, number | null>> {
-        const [servers, volumes, deletions, replacements, returned] = await Promise.all([
+        const [servers, volumes, deletions, replacements, returned, growths] = await Promise.all([
             client.computeNode.findMany({
                 where: { id: { in: serverIds } },
                 select: { id: true, storageReport: true },
@@ -99,8 +101,15 @@ class VolumeService {
                 where: { serverId: { in: serverIds } },
                 select: { serverId: true, handle: true, sizeBytes: true },
             }),
+            this.growthsOn(client, serverIds),
         ]);
         const held = (serverId: string): HeldImages => [
+            ...growths
+                .filter(({ volume }) => volume.serverId === serverId)
+                .map(({ volume, imageSize }) => ({
+                    handle: volume.handle,
+                    bytes: imageBytes(imageSize) - heldBytes(volume),
+                })),
             ...replacements.filter((replacement) => replacement.serverId === serverId),
             ...volumes
                 .filter((volume) => volume.serverId === serverId)
@@ -279,10 +288,13 @@ class VolumeService {
         const volume = await dataAccess.client.appVolume.findFirst({
             where: { appId, sharedVolumeId: null },
             orderBy: [{ size: "desc" }, { createdAt: "asc" }],
-            select: { ...imageSelect, containerMountPath: true, size: true, imageSize: true },
+            select: { ...imageSelect, id: true, serverId: true, containerMountPath: true, size: true, imageSize: true },
         });
         if (!volume) return null;
         return {
+            id: volume.id,
+            handle: volume.handle,
+            serverId: volume.serverId,
             mountPath: volume.containerMountPath,
             imageBytes: heldBytes(volume),
             allocatedBytes: imageUsage(volume)?.usedBytes ?? null,
@@ -389,12 +401,32 @@ class VolumeService {
         return mountable.difference(new Set(apart.map(({ handle }) => handle)));
     }
 
-    async workFor(serverId: string): Promise<VolumeWork[]> {
-        const volumes = await dataAccess.client.appVolume.findMany({
-            where: { serverId, state: { in: ["CREATING", "RESIZING"] } },
-            select: { handle: true, state: true, size: true, imageSize: true },
-            orderBy: { handle: "asc" },
+    /** The Volumes of running databases whose restore waits for them to grow (database-restore-run.service.ts). */
+    private async growthsOn(client: Client, serverIds: string[]) {
+        const restores = await client.restoreRun.findMany({
+            where: { ...GROWING, targetVolume: { serverId: { in: serverIds } } },
+            select: {
+                id: true,
+                attempt: true,
+                imageSize: true,
+                targetVolume: { select: { handle: true, serverId: true, size: true, imageSize: true } },
+            },
+            orderBy: { createdAt: "asc" },
         });
+        return restores.flatMap(({ id, attempt, imageSize, targetVolume: volume }) =>
+            volume && imageSize && imageSize > (volume.imageSize ?? 0) ? [{ id, attempt, imageSize, volume }] : [],
+        );
+    }
+
+    async workFor(serverId: string): Promise<VolumeWork[]> {
+        const [volumes, growths] = await Promise.all([
+            dataAccess.client.appVolume.findMany({
+                where: { serverId, state: { in: ["CREATING", "RESIZING"] } },
+                select: { handle: true, state: true, size: true, imageSize: true },
+                orderBy: { handle: "asc" },
+            }),
+            this.growthsOn(dataAccess.client, [serverId]),
+        ]);
         // Read after them, the room counts a Volume assigned meanwhile too, so it never goes out with the deletions it
         // needs as though it fitted beside their images.
         const { deletions, short, report } = await this.deletionsDue(serverId);
@@ -412,6 +444,12 @@ class VolumeService {
                       payload: { volume: handle, sizeBytes: size * MIB },
                   },
         );
+        // Each attempt is an item of its own: one the Agent refused for room goes out again once its deletions are done.
+        const grown: VolumeWork[] = (short ? [] : growths).map(({ id, attempt, imageSize, volume }) => ({
+            kind: "volume.resize",
+            source: `grow:${id}:${attempt}`,
+            payload: { volume: volume.handle, sizeBytes: imageSize * MIB },
+        }));
         const deleted: VolumeWork[] = deletions.map(({ handle, inUseAt }) => ({
             kind: "volume.delete",
             source: deletionSource(handle, inUseAt),
@@ -422,7 +460,7 @@ class VolumeService {
             source: `quarantine:${handle}`,
             payload: { volume: handle },
         }));
-        return [...made, ...deleted, ...quarantined];
+        return [...made, ...grown, ...deleted, ...quarantined];
     }
 
     async recordResult(
@@ -574,6 +612,9 @@ class VolumeService {
                     errorMessage: refusal,
                     OR: [{ targetServerId: serverId }, { targetServerId: null, targetVolume: { serverId } }],
                 },
+            }),
+            dataAccess.client.restoreRun.count({
+                where: { ...GROWING, errorMessage: refusal, targetVolume: { serverId } },
             }),
             dataAccess.client.backupVerification.count({
                 where: { serverId, status: "PENDING", taskId: null, errorMessage: refusal },

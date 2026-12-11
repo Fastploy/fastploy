@@ -69,6 +69,8 @@ func (f *fakeServer) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasPrefix(statement, "SELECT name FROM system.tables WHERE database = {database:String} AND name IN"):
 		fmt.Fprint(w, `{"name":".inner_id.9999"}`+"\n")
+	case strings.HasPrefix(statement, "SELECT toUInt64(ifNull(sum(total_bytes), 0)), 0 FROM system.tables"):
+		fmt.Fprint(w, "4096\t0\n")
 	case strings.HasPrefix(statement, "INSERT INTO"):
 		if f.inserted == nil {
 			f.inserted = map[string]string{}
@@ -98,6 +100,10 @@ func TestDumpAndRestoreFollowDependencyOrder(t *testing.T) {
 
 	var ran []string
 	for _, statement := range target.statements {
+		// ClickHouse keeps what it drops for minutes otherwise, and the rows need the room.
+		if strings.HasPrefix(statement, "DROP") && !strings.HasSuffix(statement, " SYNC") {
+			t.Errorf("%s leaves the files", statement)
+		}
 		if !strings.HasPrefix(statement, "SELECT") {
 			ran = append(ran, strings.Join(strings.Fields(statement)[:3], " "))
 		}
@@ -134,6 +140,16 @@ func TestDumpAndRestoreFollowDependencyOrder(t *testing.T) {
 		if strings.Contains(statement, "`remote`") || strings.Contains(statement, "`recent`") || strings.Contains(statement, "daily_mv") {
 			t.Fatalf("read rows of a table that keeps none: %s", statement)
 		}
+	}
+}
+
+func TestSizePrintsTheServersBytesAndNoLog(t *testing.T) {
+	var output bytes.Buffer
+	if err := Size(context.Background(), startFake(t, &fakeServer{}), &output); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(output.String()); len(got) != 2 || got[0] != "4096" || got[1] != "0" {
+		t.Fatalf("size = %q", output.String())
 	}
 }
 

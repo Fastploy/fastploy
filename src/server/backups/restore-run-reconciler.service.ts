@@ -3,26 +3,13 @@ import dataAccess from "../adapters/db.client";
 import taskService from "../runtime/task.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { restoreRunChanged } from "./backup-live.utils";
-import {
-    BACKUP_UNREADABLE,
-    RUNNER_DEADLINE_GRACE_MS,
-    RUNNER_TIMEOUT_SECONDS,
-    runnerOutcome,
-    unstartableRunnerReason,
-} from "./backup-task.utils";
+import { RUNNER_DEADLINE_GRACE_MS, RUNNER_TIMEOUT_SECONDS } from "./backup-task.utils";
+import databaseRestoreRunService from "./database-restore-run.service";
 import { failRestoreRun, withRestoreLock } from "./restore-execution.utils";
 
 const RECOVERY_CONCURRENCY = 4;
 /** Its safety Backup or its task may have ended unseen. */
 const QUIET_MS = 5 * 60_000;
-const RESTORE_FAILED =
-    "The restore failed on your Compute, so the data may be incomplete. Undo the restore to bring back the saved copy.";
-/** A restore that fails with any other code fails with RESTORE_FAILED's words. */
-const FAILURE_MESSAGES: Record<string, string> = {
-    STORAGE_FAILED: `${BACKUP_UNREADABLE} Undo the restore to bring back the saved copy.`,
-    DISK_FULL:
-        "The database ran out of disk space during the restore, so its data may be incomplete. Undo the restore to bring back the saved copy, then make the database's Volume larger before you restore again.",
-};
 const RESTORE_INCOMPLETE =
     "The restore stopped before it finished, so the data may be incomplete. Undo the restore to bring back the saved copy.";
 
@@ -66,61 +53,26 @@ class RestoreRunReconcilerService {
             return;
         }
         if (restore.status !== "RUNNING") return;
-        const task = restore.taskId ? await dataAccess.client.task.findUnique({ where: { id: restore.taskId } }) : null;
+        if (!restore.taskId) return databaseRestoreRunService.proceed(restore.id);
+        const task = await dataAccess.client.task.findUnique({ where: { id: restore.taskId } });
         if (!task) {
             if (restore.updatedAt.getTime() < Date.now() - QUIET_MS)
-                await failRestoreRun(restore.id, "RESTORE_RUNNER_MISSING", RESTORE_INCOMPLETE);
+                await failRestoreRun(restore.id, "RESTORE_RUNNER_MISSING", RESTORE_INCOMPLETE, {
+                    databaseEmptied: true,
+                });
             return;
         }
         if (!task.finishedAt) {
             if (task.createdAt.getTime() < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) {
-                await failRestoreRun(restore.id, "RUNNER_DEADLINE_EXCEEDED", RESTORE_INCOMPLETE);
+                await failRestoreRun(restore.id, "RUNNER_DEADLINE_EXCEEDED", RESTORE_INCOMPLETE, {
+                    databaseEmptied: true,
+                });
                 await taskService.cancel(task.id);
             }
             return;
         }
-        await this.recordEnd(restore.id, task);
-    }
-
-    private async recordEnd(restoreId: string, task: Parameters<typeof runnerOutcome>[0]): Promise<void> {
-        const restore = await dataAccess.client.restoreRun.findUniqueOrThrow({ where: { id: restoreId } });
-        const outcome = runnerOutcome(task);
-        if (outcome.completed) {
-            const { result } = outcome;
-            if (
-                result.action !== "RESTORE" ||
-                result.runId !== restore.id ||
-                result.artifactId !== restore.artifactId
-            ) {
-                await failRestoreRun(
-                    restore.id,
-                    "RUNNER_RESULT_MISMATCH",
-                    "Fastploy couldn't confirm the restore finished.",
-                );
-                return;
-            }
-            await dataAccess.client.restoreRun.updateMany({
-                where: { id: restore.id, status: "RUNNING" },
-                data: {
-                    activeTargetKey: null,
-                    errorCode: null,
-                    errorMessage: null,
-                    durationMs: result.durationMs,
-                    finishedAt: result.completedAt,
-                    status: "COMPLETED",
-                },
-            });
-            restoreRunChanged(restore.id);
-            return;
-        }
-        const unstartable = unstartableRunnerReason(outcome);
-        await failRestoreRun(
-            restore.id,
-            outcome.errorCode,
-            unstartable
-                ? `${unstartable} Nothing was changed.`
-                : (FAILURE_MESSAGES[outcome.errorCode] ?? RESTORE_FAILED),
-        );
+        await databaseRestoreRunService.recordEnd(restore.id, task);
+        await databaseRestoreRunService.proceed(restore.id);
     }
 
     private async recoverPreparing(restoreId: string): Promise<void> {

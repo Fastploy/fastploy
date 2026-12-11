@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command fastploy-clickhouse is the backup runner's ClickHouse client: dump writes a server's databases to
-// standard output, restore reads a dump from standard input, and report prints what a server holds.
+// standard output, restore reads a dump from standard input, and report and size print what a server holds.
 package main
 
 import (
@@ -17,7 +17,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: fastploy-clickhouse dump|restore|report -config FILE")
+		fmt.Fprintln(os.Stderr, "usage: fastploy-clickhouse dump|restore|report|size -config FILE")
 		os.Exit(2)
 	}
 	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
@@ -43,6 +43,8 @@ func execute(action, config string) error {
 		return clickhouse.Restore(ctx, client, os.Stdin)
 	case "report":
 		return clickhouse.Report(ctx, client, os.Stdout)
+	case "size":
+		return clickhouse.Size(ctx, client, os.Stdout)
 	}
 	return fmt.Errorf("unknown action %q", action)
 }

@@ -67,7 +67,8 @@ export function failureMessage(errorCode: string, log: string) {
 function restoredFiles(kind: string, result: RunnerResult) {
     const fileBytes = BigInt(result.restoredSizeBytes ?? 0);
     if (kind.startsWith("POSTGRES_PHYSICAL_")) return { fileBytes };
-    if (kind !== "VOLUME") return {};
+    // A database that did not answer its size has none recorded.
+    if (kind !== "VOLUME") return { fileBytes: result.restoredSizeBytes === undefined ? null : fileBytes };
     return { fileCount: result.fileCount ?? 0, fileBytes, excessBytes: BigInt(result.excessBytes ?? 0) };
 }
 

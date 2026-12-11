@@ -24,7 +24,8 @@ type RunnerSpec = z.output<typeof backupRunSpecModel>;
 
 export const backupTaskSource = (runId: string, attempt: number) => `backup-${runId}-${attempt}`;
 export const verificationTaskSource = (verificationId: string) => `verify-${verificationId}`;
-export const restoreTaskSource = (restoreId: string) => `restore-${restoreId}`;
+export const restoreTaskSource = (restoreId: string, attempt = 1) =>
+    attempt === 1 ? `restore-${restoreId}` : `restore-${restoreId}-${attempt}`;
 export const isBackupTask = (source: string) => /^(backup|verify|restore)-/.test(source);
 /**
  * The backup runner reaches its storage on the internet and its database; any other task reaches what its App reaches.
@@ -68,7 +69,13 @@ export function runnerContainer(spec: RunnerSpec, volumes: AgentTaskRun["spec"][
 
 export type RunnerOutcome =
     | { completed: true; result: RunnerResult }
-    | { completed: false; errorCode: string; detail: string };
+    | {
+          completed: false;
+          errorCode: string;
+          detail: string;
+          /** How much larger the database's Volume has to be for its restore to run again. */
+          shortBytes?: number;
+      };
 
 const json = (line: string): unknown => {
     try {
@@ -91,11 +98,18 @@ export function runnerOutcome(
     if (task.cancelled) return { completed: false, errorCode: "CANCELLED_BY_USER", detail: "" };
     if (task.timedOut) return { completed: false, errorCode: "RUNNER_DEADLINE_EXCEEDED", detail: "" };
     const failure = lastLineOf(output, backupRunFailureModel);
-    if (failure) return { completed: false, errorCode: failure.errorCode, detail: output };
+    if (failure)
+        return { completed: false, errorCode: failure.errorCode, detail: output, shortBytes: failure.shortBytes };
     const error = task.error ?? "";
     if (/^The image .+ could not be pulled/.test(error))
         return { completed: false, errorCode: "RUNNER_IMAGE_UNAVAILABLE", detail: error };
     return { completed: false, errorCode: "RUNNER_FAILED", detail: `${error}\n${output}` };
+}
+
+/** Whether a restore's task that ended without a restored database emptied it, or may have: a killed runner says nothing. */
+export function databaseEmptiedBy(task: Pick<Task, "output" | "startedAt">): boolean {
+    const failure = lastLineOf(task.output ?? "", backupRunFailureModel);
+    return failure ? failure.databaseEmptied : Boolean(task.startedAt);
 }
 
 function lastLineOf<T>(output: string, model: z.ZodType<T>): T | undefined {

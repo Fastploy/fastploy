@@ -108,6 +108,9 @@ describe("BackupRetentionService", () => {
         async (status) => {
             const artifacts = await mocks.artifactFindMany();
             artifacts[2].safetyForRestores = [{ id: "restore-1", status }];
+            const active = ["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING"];
+            const emptied = { databaseEmptied: true, targetAppId: { not: null } };
+            const inNeed = { where: { OR: [{ status: { in: active } }, emptied] }, select: { id: true } };
             artifacts[2].parentArtifactId = "a7fb0012-702b-4239-888c-3dc2dd25f36e";
             artifacts.push({
                 id: "a7fb0012-702b-4239-888c-3dc2dd25f36e",
@@ -123,10 +126,8 @@ describe("BackupRetentionService", () => {
             expect(mocks.artifactFindMany).toHaveBeenCalledWith(
                 expect.objectContaining({
                     include: expect.objectContaining({
-                        safetyForRestores: {
-                            where: { status: { in: ["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING"] } },
-                            select: { id: true },
-                        },
+                        restoreRuns: inNeed,
+                        safetyForRestores: inNeed,
                     }),
                 }),
             );

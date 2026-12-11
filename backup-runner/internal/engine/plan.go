@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,8 @@ import (
 type Plan struct {
 	Command       pipeline.Command
 	ReportCommand pipeline.Command
+	// SizeCommand answers the database's Size.
+	SizeCommand pipeline.Command
 	// ExtensionsCommand lists the database's extensions (PostgreSQL only): a backup records the source's, and a
 	// verification reports the restored database's, so the control plane can tell one that lost an extension.
 	ExtensionsCommand pipeline.Command
@@ -141,6 +144,15 @@ func postgreSQLPlan(credentialDir, toolRoot string, action run.Action, database 
 		},
 		Env: command.Env,
 	}
+	sizeCommand := pipeline.Command{
+		Binary: reportCommand.Binary,
+		Args: []string{
+			"--no-password", "-h", database.Host, "-p", strconv.Itoa(database.Port), "-U", database.Username,
+			"-d", database.Name, "-At", "-F", "\t", "-c",
+			"SELECT pg_database_size(current_database()), pg_size_bytes(current_setting('max_wal_size'));",
+		},
+		Env: command.Env,
+	}
 	extensionsCommand := pipeline.Command{
 		Binary: reportCommand.Binary,
 		Args: []string{
@@ -165,7 +177,10 @@ func postgreSQLPlan(credentialDir, toolRoot string, action run.Action, database 
 		command.Args = append([]string{"-Fc"}, common...)
 		command.Args = append(command.Args, "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error")
 	}
-	plan := Plan{Command: command, ReportCommand: reportCommand, ExtensionsCommand: extensionsCommand, Codec: pipeline.CodecNone}
+	plan := Plan{
+		Command: command, ReportCommand: reportCommand, SizeCommand: sizeCommand, ExtensionsCommand: extensionsCommand,
+		Codec: pipeline.CodecNone,
+	}
 	if action == run.ActionRestore {
 		plan.EmptyCommand = pipeline.Command{
 			Binary: reportCommand.Binary,
@@ -233,6 +248,8 @@ func mysqlPlan(credentialDir, toolRoot string, action run.Action, database run.D
 	}
 	return Plan{
 		Command: command, ReportCommand: reportCommand, Codec: pipeline.CodecZstd,
+		// MySQL 8 keeps its tables' statistics for a day unless asked for newer ones.
+		SizeCommand:  mySQLSize(reportCommand, "/*!80000 SET SESSION information_schema_stats_expiry = 0 */; "),
 		EmptyCommand: emptyMySQLDatabase(action, reportCommand.Binary, defaultsPath, database.Name, command.Env),
 	}, nil
 }
@@ -281,9 +298,17 @@ func mariaDBPlan(credentialDir, toolRoot string, action run.Action, database run
 		Env: command.Env,
 	}
 	return Plan{
-		Command: command, ReportCommand: reportCommand, Codec: pipeline.CodecZstd,
+		Command: command, ReportCommand: reportCommand, Codec: pipeline.CodecZstd, SizeCommand: mySQLSize(reportCommand, ""),
 		EmptyCommand: emptyMySQLDatabase(action, reportCommand.Binary, defaultsPath, database.Name, command.Env),
 	}, nil
+}
+
+// mySQLSize answers the Size of the database report reads, once before has run.
+func mySQLSize(report pipeline.Command, before string) pipeline.Command {
+	query := before + "SELECT COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH + DATA_FREE), 0), @@log_bin FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE();"
+	return pipeline.Command{
+		Binary: report.Binary, Args: append(slices.Clone(report.Args[:len(report.Args)-1]), query), Env: report.Env,
+	}
 }
 
 // emptyMySQLDatabase drops the database and makes it again, empty, before a restore: the dump drops and makes only
@@ -387,6 +412,7 @@ func clickHousePlan(credentialDir, toolRoot string, action run.Action, database 
 	return Plan{
 		Command:       pipeline.Command{Binary: binary, Args: []string{verb, "-config", configPath}},
 		ReportCommand: pipeline.Command{Binary: binary, Args: []string{"report", "-config", configPath}},
+		SizeCommand:   pipeline.Command{Binary: binary, Args: []string{"size", "-config", configPath}},
 		Codec:         pipeline.CodecZstd,
 	}, nil
 }

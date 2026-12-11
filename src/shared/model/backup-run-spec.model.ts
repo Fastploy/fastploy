@@ -45,8 +45,8 @@ const backupRunSpecBaseModel = z.object({
         .optional(),
     /**
      * A Volume Backup's files: the snapshot a Backup reads, or the new Volume a restore writes; also the new Volume a
-     * Continuous PostgreSQL restore writes its data directory into. A database dump's Test restore names the Volume its
-     * throwaway database fills, which the runner only watches.
+     * Continuous PostgreSQL restore writes its data directory into. A database dump's restore and Test restore name the
+     * Volume their database fills, which the runner only watches.
      */
     volume: z
         .object({
@@ -54,6 +54,18 @@ const backupRunSpecBaseModel = z.object({
                 .string()
                 .regex(/^\/[^\0]+$/)
                 .refine((path) => !path.split("/").some((part) => part === "." || part === ".."), "A clean path."),
+        })
+        .optional(),
+    /** What a restore into a running database loads, so the runner checks its Volume's room before it empties it. */
+    dump: z
+        .object({
+            /** What the database took when it was backed up; 0 when that was not recorded. */
+            dataBytes: z.number().int().nonnegative(),
+            dumpBytes: z.number().int().positive(),
+            /** The copy saved first, which has to fit too; a restore that puts it back has none. */
+            savedDumpBytes: z.number().int().positive().optional(),
+            /** It loads however little room there is: the database is empty, and its Volume cannot grow. */
+            anyRoom: z.boolean().optional(),
         })
         .optional(),
     /** A WAL stream carries none: it reads its credential from the file its Agent keeps fresh. */
@@ -132,7 +144,12 @@ const refinements: SpecRefinement[] = [
     },
     (spec, context) => {
         if (spec.engine !== "VOLUME") {
-            if (Boolean(spec.volume) !== ["PHYSICAL_RESTORE", "VERIFY"].includes(spec.action))
+            if (Boolean(spec.dump) !== (spec.action === "RESTORE" && Boolean(spec.volume)))
+                issue(context, "dump", "A restore into a running database's Volume names the dump it loads.");
+            if (
+                spec.action !== "RESTORE" &&
+                Boolean(spec.volume) !== ["PHYSICAL_RESTORE", "VERIFY"].includes(spec.action)
+            )
                 issue(context, "volume", "A physical restore and a Test restore name the Volume they fill.");
             return;
         }

@@ -1,37 +1,60 @@
 import { randomUUID } from "node:crypto";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
-import { AppTemplateUtils } from "../apps/app-template.utils";
-import postgresExtensionService from "../apps/postgres-extension.service";
 import appDeploymentService from "../deployments/app-deployment.service";
-import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
-import { CryptoUtils } from "../utils/crypto.utils";
+import { RESTORE_RESERVE } from "../runtime/volume.utils";
 import { lockArtifactForUse, lockSourceAppForRestore } from "./backup-artifact-fence.utils";
 import backupExecutionService from "./backup-execution.service";
 import { restoreRunChanged } from "./backup-live.utils";
 import backupPolicyUtils, { restorableSchedules } from "./backup-policy.utils";
-import { backupRunnerDatabase } from "./backup-runner-input.utils";
-import backupStorageService from "./backup-storage.service";
-import { RUNNER_TIMEOUT_SECONDS, restoreTaskSource, runnerContainer } from "./backup-task.utils";
+import databaseRestoreRunService from "./database-restore-run.service";
 import { failRestoreRun, withFreeRestoreLock, withRestoreLock } from "./restore-execution.utils";
 import { tooLargeForVolumeWords } from "./restore-room.utils";
-import restoreRunContextService from "./restore-run-context.service";
 import volumeRestoreService from "./volume-restore.service";
 
 class DatabaseRestoreService {
     async rollback(organizationId: string, restoreId: string) {
         const restore = await dataAccess.client.restoreRun.findFirst({
-            where: { id: restoreId, organizationId, status: "COMPLETED" },
-            select: { preRestoreArtifactId: true, targetAppId: true },
+            where: {
+                id: restoreId,
+                organizationId,
+                OR: [{ status: "COMPLETED" }, { status: { in: ["FAILED", "CANCELLED"] }, databaseEmptied: true }],
+            },
+            select: { preRestoreArtifactId: true, targetAppId: true, databaseEmptied: true },
         });
         if (!restore?.preRestoreArtifactId || !restore.targetAppId) {
             throw new ServiceException("The data saved before this restore is no longer available.");
         }
-        return this.start(organizationId, restore.preRestoreArtifactId, restore.targetAppId);
+        return restore.databaseEmptied
+            ? this.putBack(organizationId, restore.preRestoreArtifactId, restore.targetAppId)
+            : this.start(organizationId, restore.preRestoreArtifactId, restore.targetAppId);
+    }
+
+    /** The restore left the database empty or half filled, so nothing in it is worth saving first. */
+    private async putBack(organizationId: string, savedArtifactId: string, targetAppId: string) {
+        const targetApp = await appService.getExtendedForExecution(targetAppId);
+        if (targetApp.project.organizationId !== organizationId) throw new ServiceException("Database not found.");
+        const restore = await this.createRestore(organizationId, savedArtifactId, targetApp, {
+            status: "RUNNING",
+            puttingBack: true,
+            preRestoreArtifactId: savedArtifactId,
+        });
+        try {
+            await databaseRestoreRunService.proceed(restore.id);
+        } catch (error) {
+            await failRestoreRun(
+                restore.id,
+                "SCHEDULE_FAILED",
+                error instanceof ServiceException
+                    ? `Couldn't start putting back the saved data: ${error.message}`
+                    : "Couldn't start putting back the saved data on your Compute. Try again.",
+            );
+            throw error;
+        }
+        return restore;
     }
 
     async start(
@@ -65,7 +88,7 @@ class DatabaseRestoreService {
         );
         // A restore into another database reads the schedule's storage from that database's Environment.
         backupPolicyUtils.assertMayHoldStorageKey(artifact.run.policy.storageConnection, targetApp);
-        await this.assertFits(artifact.id, targetApp.id);
+        await this.assertFits(artifact, targetApp.id);
         const safetyPolicy = await dataAccess.client.backupPolicy.findFirst({
             where: {
                 appId: targetApp.id,
@@ -105,22 +128,39 @@ class DatabaseRestoreService {
         }
     }
 
-    /** The restore empties the database first, so one measured larger than its Volume would leave it half restored. */
-    private async assertFits(artifactId: string, targetAppId: string) {
+    /**
+     * Refuses what can't fit before the database is saved. The runner finds out the exact room before it empties the
+     * database (database-restore-run.service.ts).
+     */
+    private async assertFits(artifact: { id: string; fileBytes: bigint | null }, targetAppId: string) {
         const [measured, volume] = await Promise.all([
             dataAccess.client.backupVerification.findFirst({
-                where: { artifactId, restoreVerified: true, restoredSizeBytes: { not: null } },
+                where: { artifactId: artifact.id, restoreVerified: true, restoredSizeBytes: { not: null } },
                 orderBy: { finishedAt: "desc" },
                 select: { restoredSizeBytes: true },
             }),
             volumeService.dataVolumeOf(targetAppId),
         ]);
-        const size = Number(measured?.restoredSizeBytes ?? 0);
-        if (volume && size > volume.imageBytes)
-            throw new ServiceException(tooLargeForVolumeWords(size, volume.imageBytes));
+        const size = Number(artifact.fileBytes ?? measured?.restoredSizeBytes ?? 0);
+        if (!volume?.serverId || size <= volume.imageBytes) return;
+        const growth = size - volume.imageBytes;
+        const short = await volumeService.restoreShortage(dataAccess.client, volume.serverId, {
+            imageBytes: growth,
+            writtenBytes: growth,
+            reserve: RESTORE_RESERVE,
+        });
+        if (short)
+            throw new ServiceException(
+                `${tooLargeForVolumeWords(size, volume.imageBytes, short)} Nothing was changed.`,
+            );
     }
 
-    private async createRestore(organizationId: string, artifactId: string, targetApp: AppExtendedModel) {
+    private async createRestore(
+        organizationId: string,
+        artifactId: string,
+        targetApp: AppExtendedModel,
+        begins: { status: string; puttingBack?: true; preRestoreArtifactId?: string } = { status: "PREPARING" },
+    ) {
         const restoreId = randomUUID();
         try {
             return await appDeploymentService.withAppLock(targetApp.id, () =>
@@ -153,7 +193,7 @@ class DatabaseRestoreService {
                             artifactId,
                             targetEnvironmentId: targetApp.environmentId,
                             targetAppId: targetApp.id,
-                            status: "PREPARING",
+                            ...begins,
                         },
                     });
                 }),
@@ -202,29 +242,11 @@ class DatabaseRestoreService {
         return withRestoreLock(restoreId, () => this.scheduleLocked(organizationId, restoreId));
     }
 
-    /**
-     * The Backup's catalog extensions are mounted into the target first, so its data's extensions come back; the
-     * runner's credential only reads the schedule's Backups.
-     */
     private async scheduleLocked(organizationId: string, restoreId: string): Promise<void> {
         try {
-            const { restore, targetApp, spec } = await this.prepareRestore(organizationId, restoreId);
-            await postgresExtensionService.mountForRestore(targetApp.id, restore.artifact.postgresExtensions);
-            const task = await taskService.startOwn({
-                appId: targetApp.id,
-                source: restoreTaskSource(restore.id),
-                timeoutSeconds: RUNNER_TIMEOUT_SECONDS,
-                placement: "APP",
-                needs: [],
-                main: runnerContainer(spec),
-                sidecars: [],
-            });
-            const started = await dataAccess.client.restoreRun.updateMany({
-                where: { id: restore.id, status: "PREPARING" },
-                data: { status: "RUNNING", startedAt: new Date(), taskId: task.id },
-            });
-            restoreRunChanged(restore.id);
-            if (started.count !== 1) await taskService.cancel(task.id);
+            const restore = await databaseRestoreRunService.find(organizationId, restoreId, "PREPARING");
+            if (!restore) throw new ServiceException("Restore is not ready.");
+            await databaseRestoreRunService.start(restore);
         } catch (error) {
             await failRestoreRun(
                 restoreId,
@@ -235,40 +257,6 @@ class DatabaseRestoreService {
             );
             throw error;
         }
-    }
-
-    private async prepareRestore(organizationId: string, restoreId: string) {
-        const restore = await restoreRunContextService.getPreparing(organizationId, restoreId);
-        if (!restore?.targetAppId || !restore.artifact.objectKey || !restore.artifact.run.policy.databaseEngine) {
-            throw new ServiceException("Restore is not ready.");
-        }
-        const targetApp = await appService.getExtendedForExecution(restore.targetAppId);
-        if (targetApp.project.organizationId !== organizationId) throw new ServiceException("Database not found.");
-        const targetSource = backupPolicyUtils.databaseSource(targetApp.appType, targetApp.containerImageSource);
-        if (targetSource.engine !== restore.artifact.run.policy.databaseEngine) {
-            throw new ServiceException("Choose a database of the same type.");
-        }
-        const targetDatabase = AppTemplateUtils.getDatabaseModelFromApp(targetApp);
-        const { policy } = restore.artifact.run;
-        const spec = backupRunSpecModel.parse({
-            version: 1,
-            action: "RESTORE",
-            engine: targetSource.engine,
-            organizationId,
-            computeId: targetApp.environment.computeId,
-            environmentId: targetApp.environmentId,
-            policyId: policy.id,
-            runId: restore.id,
-            artifactId: restore.artifact.id,
-            objectKey: restore.artifact.objectKey,
-            recoveryKey: CryptoUtils.decrypt(policy.encryptedRecoveryKey),
-            database: {
-                ...backupRunnerDatabase(targetDatabase, targetSource.version, targetSource.engine),
-                sourceName: restore.artifact.sourceDatabaseName ?? undefined,
-            },
-            storage: await backupStorageService.runCredentials(policy, "RESTORE", restore.id, targetApp.id),
-        });
-        return { restore, targetApp, spec };
     }
 
     private async getSourceArtifact(organizationId: string, artifactId: string) {

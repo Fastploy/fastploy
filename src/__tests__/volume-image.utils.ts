@@ -8,19 +8,18 @@ export const POSTGRES_IMAGE =
     "postgres:18.7-trixie@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20";
 
 const APT = "apt-get -o Acquire::Retries=5";
+/** Adds the programs that format and grow a Volume to a Debian or Ubuntu image. */
+export const APT_XFS = `${APT} update -qq && ${APT} install -y -qq --no-install-recommends xfsprogs`;
 
 /**
- * A container that may mount Volumes (`mountVolume`): PostgreSQL's image with the program that formats one, which a
- * Server has and no container of Fastploy's needs.
+ * A container that may mount Volumes (`mountVolume`): a database's image, PostgreSQL's unless named, with the program
+ * that formats one, which a Server has and no container of Fastploy's needs.
  */
-export async function containerWithVolumes(): Promise<GenericContainer> {
+export async function containerWithVolumes(from = POSTGRES_IMAGE, install = APT_XFS): Promise<GenericContainer> {
     const context = await mkdtemp(path.join(os.tmpdir(), "fastploy-volume-image-"));
     try {
-        await writeFile(
-            path.join(context, "Dockerfile"),
-            `FROM ${POSTGRES_IMAGE}\nRUN ${APT} update -qq && ${APT} install -y -qq --no-install-recommends xfsprogs\n`,
-        );
-        const name = "fastploy-test/postgres-volumes:18";
+        await writeFile(path.join(context, "Dockerfile"), `FROM ${from}\nUSER root\nRUN ${install}\n`);
+        const name = `fastploy-test/${from.split(":")[0]?.split("/").at(-1)}-volumes:latest`;
         const image = await GenericContainer.fromDockerfile(context).build(name, { deleteOnExit: false });
         return image.withPrivilegedMode();
     } finally {

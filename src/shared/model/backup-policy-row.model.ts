@@ -7,7 +7,7 @@ const restoreRowZodModel = z.object({
     errorMessage: z.string().nullish(),
     createdAt: z.string(),
     preRestoreArtifactId: z.string().optional(),
-    /** Undo restore applies: the safety Backup or the Volume's copy saved before the restore is still there. */
+    /** Undo restore applies: the restore changed the data, and the copy saved before it is still there. */
     undoable: z.boolean(),
     targetAppId: z.string().optional(),
     /** A Continuous PostgreSQL restore: the time of the last transaction the restored database holds. */
