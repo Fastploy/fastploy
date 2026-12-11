@@ -640,10 +640,15 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         artifactId: string,
     ) {
         const { id } = await backupVerificationService.start(organizationId, artifactId);
-        const { taskId } = await db().backupVerification.findUniqueOrThrow({ where: { id } });
-        const { serverId } = await db().task.findUniqueOrThrow({ where: { id: taskId ?? "" } });
+        const { serverId } = await db().backupVerification.findUniqueOrThrow({ where: { id } });
         const server = required(required(fake).servers.find((candidate) => candidate.id === serverId));
-        const { output } = await runTask(server, await next(server, "task.run", seen), runner);
+        await succeed(server, await next(server, "volume.create", seen), null);
+        const { output } = await runTask(
+            server,
+            await next(server, "task.run", seen),
+            runner,
+            `rm -rf ${VOLUME_TASK_PATH} && mkdir -p ${VOLUME_TASK_PATH}`,
+        );
         return { output, test: await db().backupVerification.findUniqueOrThrow({ where: { id } }) };
     }
 

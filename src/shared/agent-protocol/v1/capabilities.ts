@@ -26,6 +26,7 @@ export const AGENT_CAPABILITIES = [
     "security.signinWatch",
     "storage.credentials",
     "tasks",
+    "tasks.sidecarVolumes",
     "tasks.sidecars",
     "terminal",
     "update",

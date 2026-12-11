@@ -116,7 +116,7 @@ func TestExecuteBackupCommitsSanitizedMetadataAndRestoreStreamsItBack(t *testing
 		t.Fatalf("restored payload = %q", restored)
 	}
 
-	spec.Action = run.ActionVerify
+	spec.Action, spec.Volume = run.ActionVerify, &run.Volume{Path: t.TempDir()}
 	verification, err := executor.Execute(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)
@@ -274,10 +274,11 @@ func TestRestoreEmptiesThePostgreSQLDatabaseBeforeWritingTheBackup(t *testing.T)
 	}
 	for _, step := range []struct {
 		action run.Action
+		volume *run.Volume
 		want   string
-	}{{run.ActionRestore, "empty\npg_restore\n"}, {run.ActionVerify, "pg_restore\n"}} {
+	}{{run.ActionRestore, nil, "empty\npg_restore\n"}, {run.ActionVerify, &run.Volume{Path: t.TempDir()}, "pg_restore\n"}} {
 		_ = os.Remove(calls)
-		spec.Action = step.action
+		spec.Action, spec.Volume = step.action, step.volume
 		if _, err := executor.Execute(context.Background(), spec); err != nil {
 			t.Fatal(err)
 		}

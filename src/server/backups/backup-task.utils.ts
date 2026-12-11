@@ -41,14 +41,14 @@ export function runnerImage(): string {
 /** It reads and writes every file of the Volume as its owner left it. */
 const ROOT_USER = { uid: 0, gid: 0 };
 
-/** A Volume task runs as root to keep every file's owner. */
+/** Root to keep every file's owner, where it reads a snapshot or writes a Volume; not to watch one fill up. */
 export function runnerContainer(spec: RunnerSpec, volumes: AgentTaskRun["spec"]["volumes"] = []) {
     const runtime: Omit<AgentTaskRun["spec"], "sealed"> = {
         image: runnerImage(),
         command: null,
         args: ["--spec", RUNNER_SPEC_PATH],
         workingDir: null,
-        user: volumes.length > 0 ? ROOT_USER : RUNNER_USER,
+        user: volumes.some(({ readOnly, snapshot }) => !readOnly || snapshot) ? ROOT_USER : RUNNER_USER,
         resources: { cpuLimitMillis: 2000, cpuReservationMillis: 100, memoryLimitBytes: 2 * GIB, pidsLimit: null },
         stopSignal: null,
         gracePeriodSeconds: 30,

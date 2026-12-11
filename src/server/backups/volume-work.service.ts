@@ -6,9 +6,9 @@ import volumeMoveService, { type CopyWork } from "../runtime/volume-move.service
 import volumeRelocationService, { type ReturnWork } from "../runtime/volume-relocation.service";
 import volumeSnapshotService, { type SnapshotWork } from "../runtime/volume-snapshot.service";
 import backupPolicyService from "./backup-policy.service";
+import backupVerificationService, { type TestRestoreImageWork } from "./backup-verification.service";
 import volumeBackupService from "./volume-backup.service";
 import volumeRestoreService, { type RestoreImageWork } from "./volume-restore.service";
-import volumeVerificationService, { type TestRestoreImageWork } from "./volume-verification.service";
 
 type Outcome = { state: string; error: string | null; data?: unknown };
 
@@ -29,7 +29,7 @@ class VolumeWorkService {
         const [volumes, restores, testRestores, upgrades, snapshots, copies, returned] = await Promise.all([
             volumeService.workFor(serverId),
             volumeRestoreService.workFor(serverId),
-            volumeVerificationService.workFor(serverId),
+            backupVerificationService.workFor(serverId),
             postgresUpgradeService.workFor(serverId),
             volumeSnapshotService.workFor(serverId),
             volumeMoveService.workFor(serverId),
@@ -64,8 +64,8 @@ class VolumeWorkService {
         if (work.kind === "volume.snapshot" || work.kind === "volume.snapshotDelete")
             return this.recordSnapshot(serverId, work, outcome);
         const { volume: handle } = work.payload as { volume: string };
-        if (work.kind === "volume.create" && (await volumeVerificationService.isImage(handle)))
-            return volumeVerificationService.recordImage(serverId, handle, outcome);
+        if (work.kind === "volume.create" && (await backupVerificationService.isImage(handle)))
+            return backupVerificationService.recordImage(serverId, handle, outcome);
         if (work.kind === "volume.clone" && (await postgresUpgradeService.isClone(handle)))
             return postgresUpgradeService.recordClone(serverId, handle, outcome);
         if (work.kind === "volume.clone" || (work.kind === "volume.create" && (await this.isReplacement(handle))))

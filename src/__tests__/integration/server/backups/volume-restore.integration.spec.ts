@@ -10,6 +10,7 @@ vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLa
 
 import { startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import backupStorageService from "@/server/backups/backup-storage.service";
 import postgresPhysicalRestoreService from "@/server/backups/postgres-physical-restore.service";
 import { VOLUME_TASK_PATH } from "@/server/backups/volume-backup.service";
 import volumeRestoreService, { SAVED_VOLUME_TASK_PATH } from "@/server/backups/volume-restore.service";
@@ -292,6 +293,10 @@ describe("A Volume restore", () => {
                         objectKey: `organizations/${organizationId}/backup-policies/${policy.id}/runs/full/artifact.data`,
                         completedAt: new Date(),
                         walGeneration: 1,
+                        timelineId: "1",
+                        walEnd: "0/3000000",
+                        codec: "ZSTD",
+                        rawSizeBytes: BigInt(64 * 1024 ** 2),
                     },
                 },
             },
@@ -300,6 +305,7 @@ describe("A Volume restore", () => {
         if (!artifact) throw new Error("a Backup");
         mocks.plan.mockResolvedValue({ volumeId: volume.id, environmentId: environment.id, recoveryMode: "LATEST" });
         mocks.taskSpec.mockResolvedValue({ action: "PHYSICAL_RESTORE" });
+        vi.spyOn(backupStorageService, "walBytesAfter").mockResolvedValue(32 * 1024 ** 2);
         vi.spyOn(postgresPhysicalRestoreService, "plan").mockImplementation(mocks.plan);
         vi.spyOn(postgresPhysicalRestoreService, "taskSpec").mockImplementation(mocks.taskSpec);
         vi.spyOn(postgresPhysicalRestoreService, "assertArchiveReaches").mockImplementation(mocks.reaches);

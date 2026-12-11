@@ -12,7 +12,7 @@ Interface accepts metadata only.
 
 Go Module executed inside a Compute as an Agent task (`task.run`): a Backup's on
 the database's Server when it can, a restore's on the target's, a restore test's on any Apps
-Server with a throwaway copy of the database as the task's sidecar, reached on 127.0.0.1. Its
+Server with room, with a throwaway copy of the database as the task's sidecar, reached on 127.0.0.1. Its
 narrow Interface accepts one immutable run specification, a file of the task's sealed bundle at
 `/run/fastploy/spec.json` in tmpfs, and prints one completion record as the last line of its
 output, which the task's result carries. Implementations provide database
@@ -81,7 +81,10 @@ Six at once gains nothing more. Four take about 220 MiB, as each streams its seg
 spool in 8 MiB parts with a 1 MiB compression window.
 
 Restores resolve the exact Full-plus-incremental ancestry, verify each native manifest,
-combine the chain with `pg_combinebackup`, then optionally replay the archive's usable WAL.
+combine the chain with `pg_combinebackup`, then optionally replay the archive's usable WAL. All
+of it happens inside the new Volume: the runner unpacks one incremental Backup at a time beside the
+database, combines the two by sharing their blocks (`--copy-file-range` on XFS), and deletes it
+before it unpacks the next, so a long chain takes no more room than its largest incremental.
 Recovery modes are selected recovery point, latest protected data, or explicit UTC time.
 The source Database is not required to be reachable during physical restore.
 
@@ -145,6 +148,45 @@ starts the Apps again, on each tick until the Volume's Server accepted their dep
 restore swaps the saved snapshot back, with every write the Apps made before they stopped. The image the restore replaced is deleted from the
 Server, never quarantined.
 
+### Room
+
+A container's own files are on its Server's root disk, which every App there needs, so no
+restore writes its data there. A restore fills its new Volume, and every Test restore fills a
+throwaway Volume: an image in the Server's volume filesystem, which holds no more than its size
+and which the Agent refuses when the images already there leave too little. The sizes come from
+`restore-room.utils.ts`:
+
+| Restored | Room |
+| --- | --- |
+| Volume Backup | its files' bytes and 5% more, 8 KiB for each file and 512 MiB, at most the Volume's size |
+| Continuous PostgreSQL | the chain's uncompressed bytes, at most the Volume's size, with the largest incremental Backup or twice the WAL it replays, whichever is larger, then 5% and 1 GiB more |
+| Database dump | what the database's Volume takes and 10% more, at most the Volume's size, with 2 GiB more for its WAL or journal and the indexes it sorts |
+
+A 10 GiB database's Full Backup takes 11.5 GiB, for example.
+
+A restore is checked before it is created, so before any App stops: its image has to fit beside
+the Volume it replaces, and what it writes has to leave a tenth of the volume filesystem free.
+A Backup that can't fit its Volume at all is refused with both sizes. A dump restores into the
+database's own Volume, so a Backup whose Test restore measured more than that Volume holds is
+refused before the database is saved or emptied.
+
+A Test restore leaves a fifth free, since below that its Server can take no snapshot. It runs on
+the first Server with room, the Volume's or the database's own first. While only other Test
+restores take the room it waits for them, a day at most; with room nowhere it fails with
+`NO_ROOM_TO_TEST`, the size it needs and what each Server has.
+
+While it runs, three guards stop it with its Server healthy. The runner watches the Volume its
+throwaway database fills and ends with `DISK_FULL` before that database hangs on a full disk.
+The control plane stops a Test restore below a tenth free and a restore below a twentieth
+(`SERVER_LOW_ON_SPACE`), by the Server's storage report. And its image holds no more than its
+size. However it ends, also when its Server restarted or its task is gone, the image is queued for
+deletion. None of the codes of this section says that the Backup is damaged.
+
+A Backup needs no such check: it streams from the database or the snapshot to the storage, and
+a continuous schedule's WAL waits in a spool of at most 1 GiB.
+
+### Steps
+
 A Volume restore takes each step on the Agent's report that allows it: the image made, the Apps'
 containers stopped, the snapshot taken, the runner's task ended, the Server connected again. The
 report's signal reaches the worker at once, and the minute tick takes the steps whose signal was
@@ -154,15 +196,16 @@ image, the restore, Test restore, upgrade or move that waits for it says so, whe
 plane holds the image back or the Agent refused it.
 
 Database verification (the restore test) restores the full artifact into a disposable
-copy of the database: its current Deployment's spec with no Volume, no checks, and a
-database, user and password of its own, with the PostgreSQL extensions the Backup's
+copy of the database: its current Deployment's spec with no checks, the throwaway Volume where
+its data goes (the Agent's `tasks.sidecarVolumes`, so on Servers with an older Fastploy OS the
+test asks for its update), and a database, user and password of its own, with the PostgreSQL extensions the Backup's
 Deployment had mounted. The runner reports its size, tables, schemas and extensions; the
 test fails when the restored database lacks an extension the backed-up one had
 (`EXTENSIONS_MISSING`), or shrank against the test before it. By default it runs after every
 Backup.
 
 A Volume Backup's Test restore is a restore that replaces nothing (`volume-verification.service.ts`):
-the Volume's Server makes a throwaway image as large as the Volume, the runner's task writes
+a Server makes a throwaway image with room for the Backup's files, the runner's task writes
 the Backup into it as root with a credential that only reads the schedule's Backups, checking
 every file's SHA-256 against the archive's manifest (`VOLUME_MANIFEST_MISMATCH` otherwise),
 and the control plane then compares the files and bytes it wrote with those the Backup
@@ -181,7 +224,7 @@ rather than that it failed its test.
 A restore first takes the Backup "Saved before restore" of the target, then mounts the
 catalog extensions the Backup's Deployment had into the target, then restores; Undo restore
 restores the saved Backup the same way. Physical PostgreSQL verification runs the runner on any
-Server of the Compute: it reconstructs the chain into its own scratch space, starts
+Server of the Compute with room: it rebuilds the chain in the throwaway Volume, starts
 a real PostgreSQL server from the runner's PostgreSQL tools, waits for readiness, and runs
 `SELECT 1`, then reports its tables and extensions; as for a logical Backup, the test fails with
 `EXTENSIONS_MISSING` when it lacks an extension the Backup recorded, which every base backup does.

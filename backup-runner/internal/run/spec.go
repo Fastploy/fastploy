@@ -89,8 +89,7 @@ type PhysicalRestore struct {
 	// SavedVolumePath is, for a restore to the latest data, the database's Volume as it was saved once the restore
 	// stopped the database, bound read-only: the restore replays the WAL up to where the database stopped.
 	SavedVolumePath string `json:"savedVolumePath,omitempty"`
-	// Verify restores into a directory of its own and reports on the database it recovers, as a Test restore does,
-	// instead of writing the database's new Volume, which the spec's Volume names otherwise.
+	// Verify reports on the database it recovers, as a Test restore does, whose Volume is thrown away afterwards.
 	Verify bool `json:"verify,omitempty"`
 	// OwnerUID and OwnerGID are the database's user, who owns its files and as whom the runner recovers it.
 	OwnerUID int `json:"ownerUid"`
@@ -118,8 +117,9 @@ type PhysicalRestoreArtifact struct {
 	CompletedAt       string `json:"completedAt"`
 }
 
-// Volume is where a Volume Backup's task has the Volume's files: its snapshot, read-only, for a Backup and a Test
-// restore, and the new Volume a restore writes.
+// Volume is where a run's task has a Volume: for a Volume Backup its snapshot, read-only; for a restore of a Volume
+// or of a PostgreSQL base backup the new Volume it writes, which a Test restore's is too; and for the Test restore of
+// a database dump the Volume its throwaway database writes, read-only, so the runner sees it fill up.
 type Volume struct {
 	Path string `json:"path"`
 }
@@ -279,8 +279,9 @@ func (s Spec) validateSource() error {
 		}
 		return nil
 	}
-	if s.Volume != nil && (s.Action != ActionPhysicalRestore || !validVolumePath(s.Volume.Path)) {
-		return errors.New("a database has a Volume path only to restore its files into")
+	writesVolume := s.Action == ActionPhysicalRestore || s.Action == ActionVerify
+	if writesVolume != (s.Volume != nil) || (s.Volume != nil && !validVolumePath(s.Volume.Path)) {
+		return errors.New("a physical restore and a Test restore name the Volume they fill, and no other run of a database does")
 	}
 	if s.Database.Host == "" || s.Database.Port < 1 || s.Database.Port > 65535 || s.Database.Name == "" || s.Database.Username == "" || s.Database.Password == "" || s.Database.Version == "" {
 		return errors.New("complete database connection is required")
@@ -362,9 +363,6 @@ func (s Spec) validatePhysicalRestore() error {
 	if s.Engine != EnginePostgreSQL || s.PhysicalRestore == nil || len(s.PhysicalRestore.Artifacts) == 0 {
 		return errors.New("physical restore requires a PostgreSQL artifact chain")
 	}
-	if s.PhysicalRestore.Verify != (s.Volume == nil) {
-		return errors.New("a physical restore writes a new Volume, and a Test restore none")
-	}
 	if s.PhysicalRestore.OwnerUID < 1 || s.PhysicalRestore.OwnerGID < 0 {
 		return errors.New("a physical restore needs the database's user, which is not root")
 	}
@@ -424,7 +422,7 @@ func (s Spec) validateSavedVolume() error {
 	if saved == "" {
 		return nil
 	}
-	if !s.PhysicalRestore.IncludeWAL || s.PhysicalRestore.RecoveryTargetTime != "" || s.Volume == nil {
+	if !s.PhysicalRestore.IncludeWAL || s.PhysicalRestore.RecoveryTargetTime != "" || s.PhysicalRestore.Verify {
 		return errors.New("only a restore to the latest data reads the saved Volume")
 	}
 	if !validVolumePath(saved) || saved == s.Volume.Path {

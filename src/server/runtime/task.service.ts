@@ -10,7 +10,7 @@ import { taskRole } from "../backups/backup-task.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import netConfigService from "./net-config.service";
 import placementService from "./placement.service";
-import { environmentPriority, taskServer } from "./placement.utils";
+import { environmentPriority, taskServers } from "./placement.utils";
 import runtimeClient from "./runtime-client";
 import sealedArtifactService from "./sealed-artifact.service";
 import workloadDesiredService from "./workload-desired.service";
@@ -106,7 +106,7 @@ class TaskService {
         const server = await placementService.withPlacement(app.environment.computeId, async (_tx, state) => {
             const owner = input.cronJob?.serverId;
             const servers = owner ? state.servers.filter(({ id }) => id === owner) : state.servers;
-            return taskServer(input.appId, servers, state.replicas, sealedOn);
+            return taskServers(input.appId, servers, state.replicas, sealedOn)[0];
         });
         if (!server) throw new ServiceException(input.cronJob ? JOB_SERVER_CLOSED : NO_SERVER);
         const id = newTaskId();
@@ -162,7 +162,7 @@ class TaskService {
                     (!pinned || id === pinned) && input.needs.every((need) => capabilities.includes(need)),
             );
             const near = input.placement === "APP" ? input.appId : "";
-            return taskServer(near, able, state.replicas, new Set(keyed.map(({ id }) => id)));
+            return taskServers(near, able, state.replicas, new Set(keyed.map(({ id }) => id)))[0];
         });
         if (!server) throw new ServiceException(pinned ? NO_VOLUME_SERVER_FOR_OWN : NO_SERVER_FOR_OWN);
         const containers = [input.main, ...input.sidecars];

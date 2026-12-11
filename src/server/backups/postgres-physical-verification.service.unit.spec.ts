@@ -4,10 +4,8 @@ const mocks = vi.hoisted(() => ({
     chain: vi.fn(),
     app: vi.fn(),
     credentials: vi.fn(),
-    create: vi.fn(),
-    markRunning: vi.fn(),
-    markScheduleFailed: vi.fn(),
-    startOwn: vi.fn(),
+    walBytesAfter: vi.fn(),
+    dataVolume: vi.fn(),
 }));
 vi.mock("../adapters/db.client", () => ({
     default: { client: { backupPolicy: { findFirst: mocks.policy }, backupArtifact: { findFirst: mocks.newest } } },
@@ -18,18 +16,19 @@ vi.mock("./postgres-physical-chain.service", async (importOriginal) => {
     return actual;
 });
 vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.app } }));
-vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.credentials } }));
-vi.mock("../runtime/task.service", () => ({ default: { startOwn: mocks.startOwn } }));
-vi.mock("../utils/crypto.utils", () => ({ CryptoUtils: { decrypt: (value: string) => value } }));
-vi.mock("./backup-verification-lifecycle.service", () => ({
-    default: { create: mocks.create, markRunning: mocks.markRunning, markScheduleFailed: mocks.markScheduleFailed },
+vi.mock("./backup-storage.service", () => ({
+    default: { runCredentials: mocks.credentials, walBytesAfter: mocks.walBytesAfter },
 }));
+vi.mock("../runtime/volume.service", () => ({ default: { dataVolumeOf: mocks.dataVolume } }));
+vi.mock("../utils/crypto.utils", () => ({ CryptoUtils: { decrypt: (value: string) => value } }));
 
 import service from "./postgres-physical-verification.service";
+import type { TestRestore } from "./test-restore.utils";
 
-const runnerSpec = () => {
-    const [{ content }] = mocks.startOwn.mock.calls[0][0].main.bundle.files;
-    return JSON.parse(Buffer.from(content, "base64").toString());
+const GIB = 1024 ** 3;
+const runnerOf = async (test: TestRestore) => {
+    const { main, sidecars } = await service.containers(test, "throwaway-1");
+    return { main, sidecars, spec: JSON.parse(Buffer.from(main.bundle.files[0].content, "base64").toString()) };
 };
 
 describe("Continuous PostgreSQL Test restores", () => {
@@ -43,8 +42,14 @@ describe("Continuous PostgreSQL Test restores", () => {
         walEnd: "0/100",
         walGeneration: 3,
         completedAt: new Date("2026-01-01"),
+        rawSizeBytes: BigInt(10 * GIB),
         run: { policyId: "policy" },
     };
+    const test = {
+        id: "verification-1",
+        artifactId,
+        artifact: { run: { organizationId: "organization" } },
+    } as unknown as TestRestore;
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubEnv("FP_BACKUP_RUNNER_IMAGE", `runner@sha256:${"a".repeat(64)}`);
@@ -73,45 +78,54 @@ describe("Continuous PostgreSQL Test restores", () => {
             usePathStyle: true,
             skipTlsVerify: false,
         });
-        mocks.create.mockImplementation(async (id) => ({ id }));
-        mocks.startOwn.mockResolvedValue({ id: "task-1" });
+        mocks.walBytesAfter.mockResolvedValue(GIB);
+        mocks.dataVolume.mockResolvedValue({ imageBytes: 50 * GIB });
     });
     afterEach(() => vi.unstubAllEnvs());
 
-    it.each<{ trigger: "MANUAL" | "AFTER_BACKUP" | "SCHEDULED"; includeWal: boolean }>([
-        { trigger: "MANUAL", includeWal: true },
-        { trigger: "AFTER_BACKUP", includeWal: true },
-        { trigger: "SCHEDULED", includeWal: true },
-    ])("runs a $trigger Test restore as a runner task on any Server", async ({ trigger, includeWal }) => {
-        const verification = await service.start("organization", artifactId, { trigger });
-        expect(mocks.create).toHaveBeenCalledBefore(mocks.startOwn);
-        expect(mocks.markRunning).toHaveBeenCalledWith(verification.id, "task-1");
-        const task = mocks.startOwn.mock.calls[0][0];
-        expect(task).toMatchObject({ appId: "app", placement: "ANY", needs: [], sidecars: [] });
-        const spec = runnerSpec();
+    it("needs room for the chain and the WAL it replays", async () => {
+        const { neededBytes, needs } = await service.plan(test);
+        expect(neededBytes).toBeCloseTo(12 * 1.05 * GIB + GIB, -7);
+        expect(needs).toEqual([]);
+        expect(mocks.walBytesAfter).toHaveBeenCalledWith(expect.objectContaining({ id: "policy" }), full);
+
+        mocks.newest.mockResolvedValue({ id: "22222222-2222-4222-8222-222222222222" });
+        expect((await service.plan(test)).neededBytes).toBe(11.5 * GIB);
+        expect(mocks.walBytesAfter).toHaveBeenCalledOnce();
+    });
+
+    it("recovers the database in the throwaway Volume, as a restore recovers one in its new Volume", async () => {
+        const { main, sidecars, spec } = await runnerOf(test);
+
+        expect(sidecars).toEqual([]);
+        expect(main.spec.volumes).toEqual([
+            { volume: "throwaway-1", path: "/fastploy/volume", readOnly: false, snapshot: null },
+        ]);
         expect(spec).toMatchObject({
             action: "PHYSICAL_RESTORE",
-            runId: verification.id,
+            runId: "verification-1",
             artifactId,
             database: { name: "application", version: "18" },
-            physicalRestore: { includeWal, verify: true, ownerUid: 65_532, ownerGid: 65_532 },
+            volume: { path: "/fastploy/volume" },
+            physicalRestore: {
+                includeWal: true,
+                walObjectPrefix: "organizations/organization/backup-policies/policy/runs/wal/3",
+                verify: true,
+                ownerUid: 65_532,
+                ownerGid: 65_532,
+            },
         });
-        expect(spec.volume).toBeUndefined();
         expect(mocks.credentials).toHaveBeenCalledWith(
             expect.objectContaining({ id: "policy" }),
             "RESTORE",
-            verification.id,
+            "verification-1",
             "app",
-        );
-        expect(spec.physicalRestore.walObjectPrefix).toBe(
-            includeWal ? "organizations/organization/backup-policies/policy/runs/wal/3" : undefined,
         );
     });
 
     it("replays the WAL only from the schedule's newest Backup, which it reaches the end of", async () => {
         mocks.newest.mockResolvedValue({ id: "22222222-2222-4222-8222-222222222222" });
-        await service.start("organization", artifactId, { trigger: "MANUAL" });
-        expect(runnerSpec().physicalRestore.includeWal).toBe(false);
+        expect((await runnerOf(test)).spec.physicalRestore.includeWal).toBe(false);
         expect(mocks.newest).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: {
@@ -126,18 +140,11 @@ describe("Continuous PostgreSQL Test restores", () => {
 
     it("tests a Backup taken before WAL generations without its WAL", async () => {
         mocks.chain.mockResolvedValue([{ ...full, walGeneration: null }]);
-        await service.start("organization", artifactId, { trigger: "SCHEDULED" });
-        const spec = runnerSpec();
-        expect(spec.physicalRestore.includeWal).toBe(false);
+        expect((await runnerOf(test)).spec.physicalRestore.includeWal).toBe(false);
     });
 
-    it("records why a Test restore couldn't start", async () => {
+    it("refuses a Backup whose schedule is gone", async () => {
         mocks.policy.mockResolvedValue(null);
-        await expect(service.start("organization", artifactId)).rejects.toThrow("This Backup is no longer available.");
-        expect(mocks.markScheduleFailed).toHaveBeenCalledWith(
-            expect.any(String),
-            "This Backup is no longer available.",
-        );
-        expect(mocks.startOwn).not.toHaveBeenCalled();
+        await expect(service.plan(test)).rejects.toThrow("This Backup is no longer available.");
     });
 });

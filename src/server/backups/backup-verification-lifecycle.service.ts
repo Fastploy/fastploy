@@ -1,8 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
-import { imageBytes } from "../runtime/volume.utils";
 import { lockArtifactForUse } from "./backup-artifact-fence.utils";
 
 type VerificationOptions = {
@@ -10,12 +10,10 @@ type VerificationOptions = {
     scheduleSlot?: Date;
 };
 
-type TestRestoreVolume = { volumeHandle: string; serverId: string };
-
 const OPEN = ["PENDING", "RUNNING"];
 
 class BackupVerificationLifecycleService {
-    async create(id: string, artifactId: string, options: VerificationOptions, volume?: TestRestoreVolume) {
+    async create(id: string, artifactId: string, options: VerificationOptions) {
         try {
             return await dataAccess.client.$transaction(async (tx) => {
                 await lockArtifactForUse(tx, artifactId);
@@ -27,7 +25,7 @@ class BackupVerificationLifecycleService {
                         status: "PENDING",
                         trigger: options.trigger ?? "MANUAL",
                         scheduleSlot: options.scheduleSlot,
-                        ...volume,
+                        volumeHandle: randomUUID(),
                     },
                 });
             });
@@ -37,17 +35,6 @@ class BackupVerificationLifecycleService {
             }
             throw error;
         }
-    }
-
-    async markRunning(id: string, taskId: string): Promise<void> {
-        await dataAccess.client.backupVerification.update({
-            where: { id },
-            data: { status: "RUNNING", startedAt: new Date(), taskId },
-        });
-    }
-
-    async markScheduleFailed(id: string, errorMessage: string): Promise<void> {
-        await this.fail(id, "SCHEDULE_FAILED", errorMessage);
     }
 
     async fail(id: string, errorCode: string, errorMessage: string): Promise<void> {
@@ -62,26 +49,18 @@ class BackupVerificationLifecycleService {
     async release(id: string): Promise<void> {
         const verification = await dataAccess.client.backupVerification.findUnique({
             where: { id },
-            select: {
-                status: true,
-                volumeHandle: true,
-                serverId: true,
-                artifact: { select: { run: { select: { policy: { select: { volume: sizeSelect } } } } } },
-            },
+            select: { status: true, volumeHandle: true, volumeBytes: true, serverId: true },
         });
         const handle = verification?.volumeHandle;
         if (!handle || OPEN.includes(verification.status)) return;
-        const { serverId } = verification;
+        const { serverId, volumeBytes } = verification;
         const released = await dataAccess.client.$transaction(async (tx) => {
             const claimed = await tx.backupVerification.updateMany({
                 where: { id, volumeHandle: handle, status: { notIn: OPEN } },
                 data: { volumeHandle: null },
             });
             if (claimed.count !== 1 || !serverId) return false;
-            const volume = verification.artifact.run.policy.volume;
-            await tx.volumeDeletion.create({
-                data: { handle, serverId, sizeBytes: BigInt(testRestoreImageBytes(volume)) },
-            });
+            await tx.volumeDeletion.create({ data: { handle, serverId, sizeBytes: volumeBytes ?? BigInt(0) } });
             return true;
         });
         if (released && serverId) signalNodeWork(serverId);
@@ -94,13 +73,6 @@ class BackupVerificationLifecycleService {
         });
         await mapConcurrent(ended, 4, ({ id }) => this.release(id));
     }
-}
-
-const sizeSelect = { select: { size: true, imageSize: true } } as const;
-
-/** As large as the Volume, as a restore's new image is. */
-export function testRestoreImageBytes(volume: { size: number; imageSize: number | null } | null) {
-    return imageBytes(Math.max(volume?.size ?? 0, volume?.imageSize ?? 0));
 }
 
 const backupVerificationLifecycleService = new BackupVerificationLifecycleService();

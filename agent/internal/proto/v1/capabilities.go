@@ -28,6 +28,7 @@ const (
 	CapabilitySecuritySigninWatch   Capability = "security.signinWatch"
 	CapabilityStorageCredentials    Capability = "storage.credentials"
 	CapabilityTasks                 Capability = "tasks"
+	CapabilityTasksSidecarVolumes   Capability = "tasks.sidecarVolumes"
 	CapabilityTasksSidecars         Capability = "tasks.sidecars"
 	CapabilityTerminal              Capability = "terminal"
 	CapabilityUpdate                Capability = "update"
@@ -61,6 +62,7 @@ var Capabilities = []Capability{
 	CapabilitySecuritySigninWatch,
 	CapabilityStorageCredentials,
 	CapabilityTasks,
+	CapabilityTasksSidecarVolumes,
 	CapabilityTasksSidecars,
 	CapabilityTerminal,
 	CapabilityUpdate,

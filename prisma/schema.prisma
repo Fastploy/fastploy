@@ -2661,9 +2661,10 @@ model BackupVerification {
   /// the last transaction it replayed, so its schedule is restorable up to then.
   recoveredLsn      String?
   recoveredAt       DateTime?
-  /// The throwaway image a Volume Backup's Test restore writes on the Volume's Server, until the Test restore ended and
-  /// the image was queued for deletion (null again then).
+  /// The throwaway image a Test restore fills, until it ended and the image was queued for deletion (null again then).
+  /// It has its size and its Server once a Server has the room; until then the Test restore waits without either.
   volumeHandle      String?        @unique
+  volumeBytes       BigInt?
   serverId          String?
   server            ComputeNode?   @relation(fields: [serverId], references: [id], onDelete: SetNull)
   startedAt         DateTime?

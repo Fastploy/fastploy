@@ -4,6 +4,7 @@ import {
     noRoomWords,
     quarantineWords,
     type StorageReport,
+    spareRoom,
     unknownImages,
     volumeRoom,
     volumeWaitWords,
@@ -74,6 +75,32 @@ describe("volumeRoom", () => {
             [{ id: "old", sizeBytes: 3 * GIB }],
         );
         expect(volumeRoom(listed, held)).toBe(4 * GIB);
+    });
+});
+
+describe("spareRoom", () => {
+    const nothing = { leaving: new Set<string>(), filling: [] };
+
+    it("is unknown before the Server reports a volume filesystem", () => {
+        expect(spareRoom(null, { reserve: 0.2, ...nothing })).toBeNull();
+        expect(spareRoom(report([], [], null), { reserve: 0.2, ...nothing })).toBeNull();
+    });
+
+    it("keeps the reserve free, however little that leaves", () => {
+        expect(spareRoom(report(), { reserve: 0.2, ...nothing })).toBe(8 * GIB);
+        const full = report();
+        if (full.filesystem) full.filesystem.freeBytes = GIB;
+        expect(spareRoom(full, { reserve: 0.2, ...nothing })).toBe(0);
+    });
+
+    it("gives back what is being deleted, and leaves the images being filled the rest of their size", () => {
+        const listed = report([
+            { id: "leaving", sizeBytes: 4 * GIB },
+            { id: "filling", sizeBytes: 4 * GIB },
+        ]);
+        for (const volume of listed.volumes) volume.allocatedBytes = GIB;
+        const filling = [{ handle: "filling", bytes: 4 * GIB }];
+        expect(spareRoom(listed, { reserve: 0, leaving: new Set(["leaving"]), filling })).toBe(8 * GIB);
     });
 });
 

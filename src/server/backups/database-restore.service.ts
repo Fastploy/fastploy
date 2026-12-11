@@ -8,6 +8,7 @@ import { AppTemplateUtils } from "../apps/app-template.utils";
 import postgresExtensionService from "../apps/postgres-extension.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import taskService from "../runtime/task.service";
+import volumeService from "../runtime/volume.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { lockArtifactForUse, lockSourceAppForRestore } from "./backup-artifact-fence.utils";
 import backupExecutionService from "./backup-execution.service";
@@ -17,6 +18,7 @@ import { backupRunnerDatabase } from "./backup-runner-input.utils";
 import backupStorageService from "./backup-storage.service";
 import { RUNNER_TIMEOUT_SECONDS, restoreTaskSource, runnerContainer } from "./backup-task.utils";
 import { failRestoreRun, withFreeRestoreLock, withRestoreLock } from "./restore-execution.utils";
+import { tooLargeForVolumeWords } from "./restore-room.utils";
 import restoreRunContextService from "./restore-run-context.service";
 import volumeRestoreService from "./volume-restore.service";
 
@@ -63,6 +65,7 @@ class DatabaseRestoreService {
         );
         // A restore into another database reads the schedule's storage from that database's Environment.
         backupPolicyUtils.assertMayHoldStorageKey(artifact.run.policy.storageConnection, targetApp);
+        await this.assertFits(artifact.id, targetApp.id);
         const safetyPolicy = await dataAccess.client.backupPolicy.findFirst({
             where: {
                 appId: targetApp.id,
@@ -100,6 +103,21 @@ class DatabaseRestoreService {
             );
             throw error;
         }
+    }
+
+    /** The restore empties the database first, so one measured larger than its Volume would leave it half restored. */
+    private async assertFits(artifactId: string, targetAppId: string) {
+        const [measured, volume] = await Promise.all([
+            dataAccess.client.backupVerification.findFirst({
+                where: { artifactId, restoreVerified: true, restoredSizeBytes: { not: null } },
+                orderBy: { finishedAt: "desc" },
+                select: { restoredSizeBytes: true },
+            }),
+            volumeService.dataVolumeOf(targetAppId),
+        ]);
+        const size = Number(measured?.restoredSizeBytes ?? 0);
+        if (volume && size > volume.imageBytes)
+            throw new ServiceException(tooLargeForVolumeWords(size, volume.imageBytes));
     }
 
     private async createRestore(organizationId: string, artifactId: string, targetApp: AppExtendedModel) {

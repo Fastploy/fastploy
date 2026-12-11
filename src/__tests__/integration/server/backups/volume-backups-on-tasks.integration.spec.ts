@@ -39,6 +39,32 @@ const VOLUME_PATH = "/fastploy/volume";
 
 type Work = { id: string; kind: string; payload: unknown };
 
+/** A storage report of the Server's volume filesystem listing these images, as its Agent sends it. */
+function storageReport(handles: string[]): StorageReport {
+    return {
+        collectedAt: new Date().toISOString(),
+        filesystem: {
+            kind: "loop",
+            device: "/dev/loop0",
+            sizeBytes: 100 * 1024 ** 3,
+            usedBytes: 0,
+            freeBytes: 100 * 1024 ** 3,
+            reflink: true,
+            directIo: true,
+        },
+        error: null,
+        volumes: handles.map((id) => ({
+            id,
+            sizeBytes: 1024 ** 3,
+            allocatedBytes: 1024 ** 3,
+            snapshots: 0,
+            mounted: false,
+        })),
+        orphans: [],
+        returned: [],
+    } as StorageReport;
+}
+
 /**
  * Volume Backups and Volume restores on tasks of the real backup runner: the control plane snapshots the
  * Volume through the FakeAgent, starts the runner's task with the snapshot bound, and reads the Backup back from MinIO
@@ -107,6 +133,7 @@ describe("Volume Backups on tasks of the backup runner", () => {
         fake = await startFakeAgent({ servers });
         const server = fake.servers.at(-1);
         assert.isDefined(server);
+        for (const { id } of fake.servers) await serverStorageService.recordReport(id, storageReport([]));
         const compute = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
         const { project, environment } = await createTestProjectAndEnvironment(
             "Volumes",
@@ -496,31 +523,6 @@ describe("Volume Backups on tasks of the backup runner", () => {
         await agentWorkService.deliver(server.id);
         expect(server.operations("task.run")).toEqual([]);
     }, 600_000);
-    /** A storage report of the Server's volume filesystem listing these images, as its Agent sends it. */
-    function storageReport(handles: string[]): StorageReport {
-        return {
-            collectedAt: new Date().toISOString(),
-            filesystem: {
-                kind: "loop",
-                device: "/dev/loop0",
-                sizeBytes: 100 * 1024 ** 3,
-                usedBytes: 0,
-                freeBytes: 100 * 1024 ** 3,
-                reflink: true,
-                directIo: true,
-            },
-            error: null,
-            volumes: handles.map((id) => ({
-                id,
-                sizeBytes: 1024 ** 3,
-                allocatedBytes: 1024 ** 3,
-                snapshots: 0,
-                mounted: false,
-            })),
-            orphans: [],
-            returned: [],
-        } as StorageReport;
-    }
 
     it("tests the latest Volume Backup on its schedule in a throwaway Volume of its Server, checks every file, then deletes that Volume", async () => {
         const { organizationId, server, volume, policy, app } = await seed();
@@ -542,10 +544,12 @@ describe("Volume Backups on tasks of the backup runner", () => {
             scheduleSlot: slot,
         });
 
-        // A throwaway image as large as the Volume, on its Server, which a storage report never quarantines.
+        // A throwaway image with room for the Backup's files, on its Server, which a storage report never quarantines.
         const created = await next(server, "volume.create", seen);
         const throwaway = (created.payload as { volume: string }).volume;
-        expect(created.payload).toMatchObject({ volume: throwaway, sizeBytes: 1024 * 1024 * 1024 });
+        const { sizeBytes } = created.payload as { sizeBytes: number };
+        expect(sizeBytes).toBeGreaterThan(512 * 1024 ** 2 + Number(run.artifact?.fileBytes));
+        expect(sizeBytes).toBeLessThan(1024 ** 3);
         expect(throwaway).not.toBe(volume.handle);
         await serverStorageService.recordReport(server.id, storageReport([volume.handle, throwaway]));
         expect((await volumeService.workFor(server.id)).filter(({ kind }) => kind === "volume.quarantine")).toEqual([]);

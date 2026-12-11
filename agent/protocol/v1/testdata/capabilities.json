@@ -21,6 +21,7 @@
         "security.signinWatch",
         "storage.credentials",
         "tasks",
+        "tasks.sidecarVolumes",
         "tasks.sidecars",
         "terminal",
         "update",

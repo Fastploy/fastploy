@@ -6,8 +6,8 @@ import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
 import backupStorageService from "@/server/backups/backup-storage.service";
+import backupVerificationService from "@/server/backups/backup-verification.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
-import volumeVerificationService from "@/server/backups/volume-verification.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import rolloutService from "@/server/runtime/rollout.service";
@@ -255,9 +255,9 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
 
     it("makes a Test restore's image again once its Server deleted the images queued there", async () => {
         const made = await setup(1);
-        const { source, volume } = made;
+        const { source } = made;
         const { artifact } = await testable(made);
-        const verification = await volumeVerificationService.start(artifact.id, volume.id, {});
+        const verification = await backupVerificationService.start(made.organizationId, artifact.id);
         const seen = new Set<string>();
 
         const refused = await next(source, "volume.create", seen);
@@ -280,11 +280,11 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
 
     it("says why a Test restore waits while its image is held back for room, and no longer once it goes out", async () => {
         const made = await setup(1);
-        const { organizationId, source, app, volume } = made;
+        const { organizationId, source, app } = made;
         const { artifact, run } = await testable(made);
-        const { seen, deleted } = await holdsTheImageBack(source, 5 * GIB);
+        const { seen, deleted } = await holdsTheImageBack(source, 8 * GIB);
         const published = vi.spyOn(liveChanges, "publish");
-        const { id } = await volumeVerificationService.start(artifact.id, volume.id, {});
+        const { id } = await backupVerificationService.start(made.organizationId, artifact.id);
         const message = async () => (await db().backupVerification.findUniqueOrThrow({ where: { id } })).errorMessage;
 
         await agentWorkService.deliver(source.id);
@@ -315,7 +315,7 @@ describe("An image a Server refused for room while it deletes Volumes", () => {
                 sizeBytes: BigInt(GIB),
             },
         });
-        const { seen, deleted } = await holdsTheImageBack(source, 5 * GIB);
+        const { seen, deleted } = await holdsTheImageBack(source, 8 * GIB);
         const { id } = await volumeRestoreService.restoreSnapshot(organizationId, point.id);
         const message = async () => (await db().restoreRun.findUniqueOrThrow({ where: { id } })).errorMessage;
 

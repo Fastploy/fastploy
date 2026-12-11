@@ -123,7 +123,7 @@ func (t *Tasks) now() time.Time {
 
 // ValidateTask refuses a task the Agent cannot run as written: what a Replica's spec refuses, a priority other than
 // PRODUCTION or PREVIEW, a role other than TASK or BACKUP, a check, or a timeout outside 1 second to a day. A task may
-// bind volumes, or snapshots of them read-only, as a Volume Backup and a Volume restore do; its sidecars bind none.
+// bind volumes, or snapshots of them read-only, as a Volume Backup and a Volume restore do; its sidecars only volumes.
 func ValidateTask(run v1.TaskRun) error {
 	if !replicaID.MatchString(run.ID) {
 		return fmt.Errorf("the task ID %q cannot name a container", run.ID)
@@ -151,7 +151,7 @@ func ValidateTask(run v1.TaskRun) error {
 var sidecarName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // validateSidecars refuses more than maxSidecars, a name that cannot name a container or that two share, and a
-// sidecar spec with a check, a volume or a stop command.
+// sidecar spec with a check, a snapshot or a stop command.
 func validateSidecars(run v1.TaskRun) error {
 	if len(run.Sidecars) > maxSidecars {
 		return fmt.Errorf("a task runs at most %d sidecars", maxSidecars)
@@ -164,8 +164,9 @@ func validateSidecars(run v1.TaskRun) error {
 		}
 		seen[sidecar.Name] = true
 		spec := sidecar.Spec
-		if spec.Startup != nil || spec.Readiness != nil || len(spec.Volumes) > 0 || spec.PreStop != nil {
-			return fmt.Errorf("the sidecar %s has a check, a volume or a stop command, which a sidecar has none of",
+		snapshots := slices.ContainsFunc(spec.Volumes, func(mount v1.VolumeMount) bool { return mount.Snapshot != nil })
+		if spec.Startup != nil || spec.Readiness != nil || snapshots || spec.PreStop != nil {
+			return fmt.Errorf("the sidecar %s has a check, a snapshot or a stop command, which a sidecar has none of",
 				sidecar.Name)
 		}
 		if err := validateReplica(v1.Replica{ID: sidecarID(run.ID, sidecar.Name), App: run.App,

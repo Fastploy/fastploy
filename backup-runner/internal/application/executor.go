@@ -228,9 +228,11 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 		return result, nil
 	}
 	if spec.Action == run.ActionVerify {
-		if err := pipeline.Restore(ctx, pipeline.RestoreInput{
-			ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
-			ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store,
+		if err := whileRoom(ctx, spec.Volume.Path, func(ctx context.Context) error {
+			return pipeline.Restore(ctx, pipeline.RestoreInput{
+				ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
+				ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store,
+			})
 		}); err != nil {
 			return Result{}, executionError(err)
 		}
@@ -282,8 +284,8 @@ func (e Executor) postgresExtensions(ctx context.Context, database run.Database)
 	return engine.CollectExtensions(ctx, plan.ExtensionsCommand)
 }
 
-// physicalRestore recovers a physical chain into the database's new Volume, or, for a Test restore, into a directory
-// of its own, reporting on the recovered database as a logical Test restore does.
+// physicalRestore recovers a physical chain into the database's new Volume, or, for a Test restore, into a throwaway
+// one, reporting on the recovered database as a logical Test restore does.
 func (e Executor) physicalRestore(ctx context.Context, spec run.Spec, store *blob.Store, result Result) (Result, error) {
 	var inspect physicalpostgres.Inspect
 	if spec.PhysicalRestore.Verify {

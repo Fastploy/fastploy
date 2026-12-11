@@ -13,9 +13,12 @@ import {
     imageBytes,
     NO_ROOM,
     noRoomWords,
+    RESTORE_RESERVE,
     refusedForRoom,
     refusedInUse,
     type StorageReport,
+    spareRoom,
+    TEST_RESTORE_RESERVE,
     unknownImages,
     volumeRoom,
     volumeWaitWords,
@@ -112,6 +115,114 @@ class VolumeService {
         return new Map(
             servers.map(({ id, storageReport }) => [id, volumeRoom(storageReport as StorageReport | null, held(id))]),
         );
+    }
+
+    /** The room of each Server for a Test restore's image, and what the Test restores there give back once they end. */
+    async testRoomsOn(client: Client, serverIds: string[]) {
+        const [rooms, servers, tests, deletions] = await Promise.all([
+            this.roomsOn(client, serverIds),
+            client.computeNode.findMany({
+                where: { id: { in: serverIds } },
+                select: { id: true, name: true, storageReport: true },
+            }),
+            this.testImagesOn(client, serverIds),
+            this.leavingOn(client, serverIds),
+        ]);
+        return new Map(
+            servers.map(({ id, name, storageReport }) => {
+                const filling = tests.filter(({ serverId }) => serverId === id);
+                const spare = spareRoom(storageReport as StorageReport | null, {
+                    reserve: TEST_RESTORE_RESERVE,
+                    leaving: new Set(deletions.filter(({ serverId }) => serverId === id).map(({ handle }) => handle)),
+                    filling,
+                });
+                return [
+                    id,
+                    {
+                        id,
+                        name,
+                        roomBytes: Math.max(Math.min(rooms.get(id) ?? 0, spare ?? 0), 0),
+                        testingBytes: filling.reduce((sum, { bytes }) => sum + bytes, 0),
+                    },
+                ];
+            }),
+        );
+    }
+
+    /**
+     * What keeps a restore's new image, or what it writes, from fitting beside the Volume it replaces. Nothing while
+     * the Server has not reported its room: its Agent refuses an image that does not fit.
+     */
+    async restoreShortage(client: Client, serverId: string, needed: { imageBytes: number; writtenBytes: number }) {
+        const [room, server, tests, deletions] = await Promise.all([
+            this.roomOn(client, serverId),
+            client.computeNode.findUniqueOrThrow({
+                where: { id: serverId },
+                select: { name: true, storageReport: true },
+            }),
+            this.testImagesOn(client, [serverId]),
+            this.leavingOn(client, [serverId]),
+        ]);
+        const spare = spareRoom(server.storageReport as StorageReport | null, {
+            reserve: RESTORE_RESERVE,
+            leaving: new Set(deletions.map(({ handle }) => handle)),
+            filling: tests,
+        });
+        if (room === null || spare === null) return undefined;
+        if (room < needed.imageBytes)
+            return { server: server.name, roomBytes: Math.max(room, 0), neededBytes: needed.imageBytes };
+        if (spare < needed.writtenBytes)
+            return { server: server.name, roomBytes: spare, neededBytes: needed.writtenBytes };
+        return undefined;
+    }
+
+    /** By its last storage report, whether a Server has less than `share` of its volume filesystem free. */
+    async isBelowFree(serverId: string, share: number): Promise<boolean> {
+        const server = await dataAccess.client.computeNode.findUnique({
+            where: { id: serverId },
+            select: { storageReport: true },
+        });
+        const filesystem = (server?.storageReport as StorageReport | null | undefined)?.filesystem;
+        return !!filesystem && filesystem.freeBytes < filesystem.sizeBytes * share;
+    }
+
+    private async testImagesOn(client: Client, serverIds: string[]) {
+        const tests = await client.backupVerification.findMany({
+            where: { volumeHandle: { not: null }, serverId: { in: serverIds } },
+            select: { volumeHandle: true, serverId: true, volumeBytes: true },
+        });
+        return tests.map(({ volumeHandle, serverId, volumeBytes }) => ({
+            serverId: serverId ?? undefined,
+            handle: volumeHandle as string,
+            bytes: Number(volumeBytes ?? 0),
+        }));
+    }
+
+    /** The images whose deletion waits for nothing but the Agent. */
+    private async leavingOn(client: Client, serverIds: string[]) {
+        return client.volumeDeletion.findMany({
+            where: {
+                serverId: { in: serverIds },
+                inUseAt: null,
+                OR: [{ notBefore: null }, { notBefore: { lte: new Date() } }],
+            },
+            select: { serverId: true, handle: true },
+        });
+    }
+
+    /** The Volume an App's data is on, its largest, with what its image takes on its Server once it reported that. */
+    async dataVolumeOf(appId: string) {
+        const volume = await dataAccess.client.appVolume.findFirst({
+            where: { appId, sharedVolumeId: null },
+            orderBy: [{ size: "desc" }, { createdAt: "asc" }],
+            select: { ...imageSelect, containerMountPath: true, size: true, imageSize: true },
+        });
+        if (!volume) return null;
+        return {
+            mountPath: volume.containerMountPath,
+            imageBytes: heldBytes(volume),
+            allocatedBytes: imageUsage(volume)?.usedBytes ?? null,
+        };
     }
 
     /** The Agent never overcommits. A Volume whose App has no Server yet is checked by placement. */
@@ -482,20 +593,7 @@ class VolumeService {
                     volume: { select: { serverId: true, size: true, imageSize: true } },
                 },
             }),
-            client.backupVerification.findMany({
-                where: { volumeHandle: { not: null }, serverId: { in: serverIds } },
-                select: {
-                    volumeHandle: true,
-                    serverId: true,
-                    artifact: {
-                        select: {
-                            run: {
-                                select: { policy: { select: { volume: { select: { size: true, imageSize: true } } } } },
-                            },
-                        },
-                    },
-                },
-            }),
+            this.testImagesOn(client, serverIds),
         ]);
         return [
             ...restores.map(({ replacementHandle, targetServerId, targetVolume }) => ({
@@ -513,11 +611,7 @@ class VolumeService {
                 handle: replacementHandle,
                 bytes: heldBytes(volume),
             })),
-            ...testRestores.map(({ volumeHandle, serverId, artifact }) => ({
-                serverId: serverId ?? undefined,
-                handle: volumeHandle as string,
-                bytes: heldBytes(artifact.run.policy.volume ?? { size: 0, imageSize: null }),
-            })),
+            ...testRestores,
         ];
     }
 
