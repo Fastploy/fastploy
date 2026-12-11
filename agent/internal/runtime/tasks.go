@@ -77,13 +77,14 @@ type Tasks struct {
 // without them, and the Agent started next adopts it.
 func (t *Tasks) Wait() { t.goroutines.Wait() }
 
-// halt is why a task is being stopped before its exit.
+// halt is why a task was stopped before its exit; haltNone when it exited on its own.
 type halt int
 
 const (
 	haltNone halt = iota
 	haltCancelled
 	haltFenced
+	haltTimedOut
 )
 
 // task is one task this Agent runs or ran.
@@ -403,7 +404,7 @@ func (t *Tasks) start(current *task, deadline time.Time) {
 	if err := t.create(current, deadline); err != nil {
 		switch {
 		case t.haltOf(current) != haltNone:
-			t.end(current, nil, false)
+			t.end(current, nil, t.haltOf(current))
 		case current.agent.Err() != nil:
 			// The Agent stops: the next one runs the task from its start.
 		default:
@@ -586,7 +587,7 @@ func (t *Tasks) watch(current *task, deadline time.Time) {
 	exits, err := r.Runtime.Wait(current.agent, current.run.ID)
 	if err != nil {
 		if exit := t.exitOf(context.WithoutCancel(current.agent), current.run.ID); exit != nil {
-			t.end(current, exit, false)
+			t.end(current, exit, haltNone)
 			return
 		}
 		if current.agent.Err() != nil {
@@ -600,15 +601,23 @@ func (t *Tasks) watch(current *task, deadline time.Time) {
 	grace := seconds(current.run.Spec.GracePeriodSeconds)
 	select {
 	case exit := <-exits:
-		t.end(current, &exit, false)
+		t.end(current, &exit, haltNone)
 	case <-timer.C:
-		t.end(current, t.stopTask(current, exits, grace), true)
+		t.end(current, t.stopTask(current, exits, grace), haltTimedOut)
 	case <-current.halt:
-		if t.haltOf(current) == haltFenced {
+		select {
+		case exit := <-exits:
+			// It exited before anything stopped it, so the end is its own.
+			t.end(current, &exit, haltNone)
+			return
+		default:
+		}
+		why := t.haltOf(current)
+		if why == haltFenced {
 			// A fenced Run ends within G: its own grace when shorter.
 			grace = min(grace, durationOr(t.FenceGrace, FenceGrace))
 		}
-		t.end(current, t.stopTask(current, exits, grace), false)
+		t.end(current, t.stopTask(current, exits, grace), why)
 	case <-current.agent.Done():
 		// The Agent stops; the next one adopts the running container.
 	}
@@ -663,16 +672,14 @@ func (t *Tasks) fail(current *task, err error) {
 		Data: v1.TaskResult{Address: t.addressOf(current)}})
 }
 
-// end finishes a task whose container ended (exit nil when its exit is unknown), saying why.
-func (t *Tasks) end(current *task, exit *Exit, timedOut bool) {
+// end finishes a task whose container ended (exit nil when its exit is unknown), saying what stopped it, if anything
+// did.
+func (t *Tasks) end(current *task, exit *Exit, stopped halt) {
 	t.mu.Lock()
-	halted, reason := current.halted, current.haltReason
+	reason := current.haltReason
 	t.mu.Unlock()
-	if timedOut {
-		halted = haltNone
-	}
-	result := v1.TaskResult{Address: t.addressOf(current), TimedOut: timedOut, Cancelled: halted == haltCancelled,
-		Fenced: halted == haltFenced}
+	result := v1.TaskResult{Address: t.addressOf(current), TimedOut: stopped == haltTimedOut,
+		Cancelled: stopped == haltCancelled, Fenced: stopped == haltFenced}
 	if exit != nil {
 		code := exit.Code
 		result.ExitCode, result.OOMKilled = &code, exit.OOMKilled
@@ -684,7 +691,7 @@ func (t *Tasks) end(current *task, exit *Exit, timedOut bool) {
 		outcome.Error = fmt.Sprintf("This Server stopped it: %s.", reason)
 	case result.Cancelled:
 		outcome.Error = "The task was cancelled."
-	case timedOut:
+	case result.TimedOut:
 		outcome.Error = fmt.Sprintf("The task ran past its %s and was stopped.", duration(current.run.TimeoutSeconds))
 	case exit == nil:
 		outcome.Error = "The task's container ended without an exit code."
@@ -811,7 +818,7 @@ func (t *Tasks) adopt(current *task, found *Container, containers []Container) {
 	current.address = found.Labels[LabelAddress]
 	t.mu.Unlock()
 	if found.Task == TaskStopped {
-		t.goroutines.Go(func() { t.end(current, found.Exit, false) })
+		t.goroutines.Go(func() { t.end(current, found.Exit, haltNone) })
 		return
 	}
 	slog.Info("adopted a running task", "task", run.ID, "pid", found.PID)

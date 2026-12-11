@@ -74,11 +74,11 @@ describe("a pooler's PgBouncer", () => {
         vi.unstubAllEnvs();
     });
 
-    async function startPooler() {
+    async function startPooler(on = network) {
         const { files } = poolerBundle(pgbouncerFiles(APP_ID, database, { connectionPoolSize: 5 }));
         const owner = `${spec.user?.uid}:${spec.user?.gid}`;
         return await new GenericContainer(spec.image)
-            .withNetwork(network)
+            .withNetwork(on)
             .withUser("0")
             .withCopyContentToContainer(
                 files.map(({ path, mode, content }) => ({
@@ -128,7 +128,7 @@ describe("a pooler's PgBouncer", () => {
     });
 
     /** The pooled database as the control plane knows it, running, its SQL run in the container as its Agent would. */
-    async function pooledApp() {
+    async function pooledApp(container = postgres) {
         const db = ctx.getDataAccess().client;
         const { organization, compute } = await createGenerationTwoCompute("pooled");
         const { project, environment } = await createTestProjectAndEnvironment("Pooled", organization.id, compute.id);
@@ -163,19 +163,24 @@ describe("a pooler's PgBouncer", () => {
             },
         });
         vi.spyOn(postgresExecService, "run").mockImplementation((_app, sql) =>
-            inPostgres('psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$0"', sql),
+            inPostgres('psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$0"', sql, container),
         );
-        return { organizationId: organization.id, computeId: compute.id };
+        return {
+            organizationId: organization.id,
+            computeId: compute.id,
+            environmentId: environment.id,
+            serverId: server.id,
+        };
     }
 
-    async function inPostgres(script: string, argument = "") {
-        const { output, exitCode } = await postgres.exec(["sh", "-ec", script, argument]);
+    async function inPostgres(script: string, argument = "", container = postgres) {
+        const { output, exitCode } = await container.exec(["sh", "-ec", script, argument]);
         if (exitCode !== 0) throw new Error(output);
         return output.trim();
     }
 
-    async function answersThrough(port: number) {
-        const client = connect(pooler.getMappedPort(port), database.password, pooler);
+    async function answersThrough(port: number, through = pooler) {
+        const client = connect(through.getMappedPort(port), database.password, through);
         client.on("error", () => undefined);
         try {
             await client.connect();
@@ -213,6 +218,77 @@ describe("a pooler's PgBouncer", () => {
         for (const port of Object.values(POOLER_PORTS))
             await expect.poll(() => answersThrough(port), { timeout: 15_000 }).toBe(database.username);
     });
+
+    it("lets clients in again by itself after a point-in-time restore and its Undo, to data older than the pooling", async () => {
+        const swapping = await new Network().start();
+        onTestFinished(() => swapping.stop().then(() => undefined));
+        const live = await new GenericContainer(POSTGRES_IMAGE)
+            .withNetwork(swapping)
+            .withNetworkAliases(database.hostname)
+            .withUser("postgres")
+            .withEnvironment({
+                POSTGRES_USER: database.username,
+                POSTGRES_DB: database.databaseName,
+                PGPASSWORD: database.password,
+            })
+            .withEntrypoint(["sleep", "infinity"])
+            .withLabels(testContainerOwnerLabels())
+            .start();
+        onTestFinished(() => live.stop().then(() => undefined));
+        const inLive = (script: string, argument?: string) => inPostgres(script, argument, live);
+        const sql = (query: string) => inLive('psql -X -v ON_ERROR_STOP=1 -U shop -d shop -Atc "$0"', query);
+        const start = "pg_ctl -D /tmp/live -l /tmp/log -w start > /dev/null";
+        await inLive(
+            `echo "$PGPASSWORD" > /tmp/password && mkdir /tmp/archive
+            initdb -D /tmp/live -U shop --pwfile=/tmp/password --auth=scram-sha-256 > /dev/null
+            echo 'host all all all scram-sha-256' >> /tmp/live/pg_hba.conf
+            printf "%s\\n" "listen_addresses = '*'" 'archive_mode = on' "archive_command = 'cp %p /tmp/archive/%f'" >> /tmp/live/postgresql.conf
+            ${start}
+            createdb -U shop shop
+            pg_basebackup -U shop -D /tmp/base --checkpoint=fast`,
+        );
+        const restoredTo = await sql("SELECT now()");
+        await sql("CREATE TABLE written_later (id int)");
+        await sql("SELECT pg_switch_wal()");
+
+        const { organizationId, computeId, environmentId, serverId } = await pooledApp(live);
+        const through = await startPooler(swapping);
+        onTestFinished(() => through.stop().then(() => undefined));
+        const client = ctx.getDataAccess().client;
+        let restores = 0;
+        /** As a restore swaps the database's Volume while its Replica is stopped, then starts a new one. */
+        const swap = async (data: string) => {
+            await inLive(`pg_ctl -D /tmp/live -m fast -w stop > /dev/null && mv /tmp/live /tmp/saved-${++restores}
+                ${data}
+                ${start}
+                until [ "$(psql -U shop -d shop -Atc 'SELECT pg_is_in_recovery()')" = f ]; do sleep 0.2; done`);
+            await client.restoreRun.create({
+                data: { organizationId, computeId, targetAppId: APP_ID, status: "COMPLETED", finishedAt: new Date() },
+            });
+            await client.replica.deleteMany({ where: { appId: APP_ID } });
+            await client.replica.create({
+                data: { id: `r-restored-${restores}`, appId: APP_ID, environmentId, serverId, ready: true },
+            });
+        };
+        const pointInTime = `cp -a /tmp/base /tmp/live
+            printf "%s\\n" "restore_command = 'cp /tmp/archive/%f %p'" "recovery_target_time = '${restoredTo}'" "recovery_target_action = 'promote'" >> /tmp/live/postgresql.auto.conf
+            touch /tmp/live/recovery.signal`;
+        const undo = "mv /tmp/saved-1 /tmp/live";
+        const answers = () => answersThrough(POOLER_PORTS.transaction, through);
+        const repaired = async () => {
+            expect(await answers()).not.toBe(database.username);
+            await pooledDatabasesService.prepareChanged();
+            await expect.poll(answers, { timeout: 30_000 }).toBe(database.username);
+        };
+
+        await swap(pointInTime);
+        expect(await sql("SELECT to_regclass('written_later') IS NULL")).toBe("t");
+        await repaired();
+        // What was saved before that restore has no pooling either.
+        await swap(undo);
+        expect(await sql("SELECT to_regclass('written_later') IS NULL")).toBe("f");
+        await repaired();
+    }, 180_000);
 
     it("refuses a wrong password", async () => {
         const client = connect(pooler.getMappedPort(POOLER_PORTS.transaction), "not-the-password", pooler);

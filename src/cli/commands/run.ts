@@ -179,8 +179,7 @@ export const runOnce: Command = {
             const params = { appId: service.appId, runId: id };
             const followed = new FollowedRun(context, client, params, stop);
             const ended = await follow(context, client, params, minutes, followed);
-            assertNotCancelled(service.name, ended, stop.heard.signal);
-            return runResult(context, service.name, ended, minutes);
+            return runResult(context, service.name, ended, minutes, stop.heard.signal);
         } finally {
             stop.close();
         }
@@ -194,18 +193,20 @@ function resultData(service: string, { run, output }: Followed) {
     return { service, run: id, job, status, exitCode, output, startedAt, finishedAt, failureReason, failure };
 }
 
-/** A run that succeeded before the signal reached it is a success. */
+/** Cancelled by the signal, or by someone else meanwhile. A run that ended on its own before that keeps its result. */
 function assertNotCancelled(service: string, ended: Followed, signal?: StopSignal) {
     const { id, status } = ended.run;
-    if (!signal || status === "SUCCEEDED") return;
+    if (status !== "CANCELLED" && !(signal && status === "RUNNING")) return;
     const message =
         status === "RUNNING"
             ? `Run ${id} is cancelled but has not ended yet. Its Server kills it once the service's grace period is over.`
             : `Run ${id} was cancelled.`;
-    throw new CliError(message, "cancelled", SIGNAL_EXIT[signal], resultData(service, ended));
+    const exitCode = signal ? SIGNAL_EXIT[signal] : ExitCode.failure;
+    throw new CliError(message, "cancelled", exitCode, resultData(service, ended));
 }
 
-export function runResult(context: CliContext, service: string, ended: Followed, minutes: number) {
+export function runResult(context: CliContext, service: string, ended: Followed, minutes: number, signal?: StopSignal) {
+    assertNotCancelled(service, ended, signal);
     const { id, exitCode, status, failure } = ended.run;
     const name = `Run ${id}`;
     const data = resultData(service, ended);

@@ -17703,6 +17703,7 @@ paths:
                         - RUNNING
                         - SUCCEEDED
                         - FAILED
+                        - CANCELLED
                         - SKIPPED
                     exitCode:
                       anyOf:
@@ -17718,6 +17719,10 @@ paths:
                       type: string
                       format: date-time
                     finishedAt:
+                      type: string
+                      format: date-time
+                    cancelRequestedAt:
+                      description: When someone asked to cancel it; it stays RUNNING until its Server says how it ended
                       type: string
                       format: date-time
                     failureReason:
@@ -18339,7 +18344,7 @@ paths:
                 additionalProperties: false
   /api/v1/apps/{appId}/runs/{runId}/cancel:
     post:
-      summary: "Cancel a run of a command or of a cron job someone ran now: its Server sends the stop signal, then kills what is left after the app's grace period. The run ends FAILED; one that ended already stays as it ended"
+      summary: "Cancel a run of a command or cron job, however it started: its Server sends the stop signal, then kills what is left after the app's grace period. The run then ends CANCELLED; one that ended already stays as it ended"
       security:
         - bearerAuth: []
       parameters:
@@ -18585,6 +18590,7 @@ paths:
                       - RUNNING
                       - SUCCEEDED
                       - FAILED
+                      - CANCELLED
                       - SKIPPED
                   exitCode:
                     anyOf:
@@ -18600,6 +18606,10 @@ paths:
                     type: string
                     format: date-time
                   finishedAt:
+                    type: string
+                    format: date-time
+                  cancelRequestedAt:
+                    description: When someone asked to cancel it; it stays RUNNING until its Server says how it ended
                     type: string
                     format: date-time
                   failureReason:
@@ -19065,6 +19075,7 @@ paths:
                                 - RUNNING
                                 - SUCCEEDED
                                 - FAILED
+                                - CANCELLED
                                 - SKIPPED
                             exitCode:
                               anyOf:

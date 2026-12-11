@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => {
             deleteMany: vi.fn(),
             count: vi.fn(),
             findMany: vi.fn(),
-            findFirstOrThrow: vi.fn(),
         },
         appCronJob: {
             findMany: vi.fn(),
@@ -28,7 +27,7 @@ const mocks = vi.hoisted(() => {
         assertNotHeld: vi.fn(),
         storedRuns: vi.fn(),
         storedRun: vi.fn(),
-        stopRun: vi.fn(),
+        cancelRun: vi.fn(),
         startTask: vi.fn(),
         cancelTask: vi.fn(),
         logText: vi.fn(),
@@ -48,7 +47,7 @@ vi.mock("./app-job-run.service", () => ({
     default: {
         list: mocks.storedRuns,
         find: mocks.storedRun,
-        stop: mocks.stopRun,
+        cancel: mocks.cancelRun,
         taskSource: (id: string) => `run-${id}`,
     },
 }));
@@ -119,10 +118,10 @@ describe("Cron jobs", () => {
             where: { id: "job-1", appId: "web" },
             data: { enabled: false },
         });
-        mocks.db.appJobRun.findMany.mockResolvedValue([{ taskId: "t1" }]);
+        mocks.db.appJobRun.findMany.mockResolvedValue([{ id: "r1" }, { id: "r2" }]);
         await appJobService.delete("web", "job-1");
         expect(mocks.db.appCronJob.delete).toHaveBeenCalledWith({ where: { id: "job-1", appId: "web" } });
-        expect(mocks.cancelTask).toHaveBeenCalledWith("t1");
+        expect(mocks.cancelRun.mock.calls).toEqual([["r1"], ["r2"]]);
         expect(mocks.withMutableApp).toHaveBeenCalledTimes(3);
         expect(mocks.reconcileForApp).toHaveBeenCalledTimes(2);
         expect(mocks.publishWorkloads).toHaveBeenCalledWith(["s1"]);
@@ -177,21 +176,16 @@ describe("runs", () => {
         expect(mocks.db.appJobRun.create.mock.calls.map(([{ data }]) => data.followedUntil)).toEqual([leaseEnd, null]);
     });
 
-    it("cancels a run that goes on, and says which it cannot", async () => {
-        const stored = mocks.db.appJobRun.findFirstOrThrow;
-        stored.mockResolvedValue({ status: "SUCCEEDED", trigger: "PERSON" });
-        await appJobService.cancelRun("web", "r1");
-        expect(mocks.stopRun).not.toHaveBeenCalled();
+    it("cancels the task of a run someone cancelled before it had one", async () => {
+        mocks.db.appJobRun.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+        await appJobService.runCommand("web", "ls");
+        expect(mocks.cancelTask).not.toHaveBeenCalled();
 
-        stored.mockResolvedValue({ status: "RUNNING", trigger: "PERSON" });
-        mocks.stopRun.mockResolvedValue(true);
-        await appJobService.cancelRun("web", "r1");
-        expect(mocks.stopRun).toHaveBeenCalledWith("r1");
-        mocks.stopRun.mockResolvedValue(false);
-        await expect(appJobService.cancelRun("web", "r1")).rejects.toThrow("still starting");
-
-        stored.mockResolvedValue({ status: "RUNNING", trigger: "SCHEDULE" });
-        await expect(appJobService.cancelRun("web", "r1")).rejects.toThrow("The schedule started this run");
+        const runId = await appJobService.runCommand("web", "ls");
+        expect(mocks.db.appJobRun.count).toHaveBeenLastCalledWith({
+            where: { id: runId, cancelRequestedAt: { not: null } },
+        });
+        expect(mocks.cancelTask).toHaveBeenCalledWith("t0123456789ab");
     });
 
     it("keeps no run whose task cannot start, and refuses one before the first deploy", async () => {

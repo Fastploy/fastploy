@@ -1,5 +1,5 @@
-import type { AppJobRun } from "@/shared/model/app-job.model";
-import { lastRuns, needsRefresh, RUN_STATUS, runDuration, runSource } from "./jobs-view.utils";
+import { APP_JOB_RUN_STATUSES, type AppJobRun } from "@/shared/model/app-job.model";
+import { canCancel, lastRuns, needsRefresh, runDuration, runSource, runStatus } from "./jobs-view.utils";
 
 const run = (overrides: Partial<AppJobRun>): AppJobRun => ({
     id: "run-1",
@@ -36,6 +36,23 @@ it("keeps asking while a run goes on or a started run has not shown up yet", () 
     expect(needsRefresh([run({})], "run-1")).toBe(false);
 });
 
-it("names run states with the run words: Running, Done, Failed", () => {
-    expect(Object.values(RUN_STATUS).map(({ label }) => label)).toEqual(["Running", "Done", "Failed", "Skipped"]);
+it("names run states with the run words, Cancelling until its Server says how it ended", () => {
+    const cancelRequestedAt = new Date("2026-09-24T03:01:00Z");
+    expect(APP_JOB_RUN_STATUSES.map((status) => runStatus(run({ status })).label)).toEqual([
+        "Running",
+        "Done",
+        "Failed",
+        "Cancelled",
+        "Skipped",
+    ]);
+    expect(runStatus(run({ status: "RUNNING", cancelRequestedAt }))).toMatchObject({ label: "Cancelling", busy: true });
+    // It ended on its own before the cancellation reached it.
+    expect(runStatus(run({ cancelRequestedAt })).label).toBe("Done");
+    expect(runStatus(run({ status: "CANCELLED", cancelRequestedAt }))).toEqual({ label: "Cancelled", tone: "neutral" });
+});
+
+it("offers to cancel only a run that goes on and is not being cancelled", () => {
+    expect(canCancel(run({ status: "RUNNING" }))).toBe(true);
+    expect(canCancel(run({ status: "RUNNING", cancelRequestedAt: new Date() }))).toBe(false);
+    expect(canCancel(run({}))).toBe(false);
 });

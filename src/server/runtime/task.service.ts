@@ -19,12 +19,20 @@ import { taskSpec } from "./workload-plan.utils";
 
 /** A Server away longer fails it. */
 const START_WITHIN_MS = 15 * 60_000;
-const CANCEL_WITHIN_MS = 60 * 60_000;
+/** A task's longest timeout, so a Server that was away meanwhile still stops it. */
+const CANCEL_WITHIN_MS = 24 * 60 * 60_000;
 export const TASK_OUTPUT_BYTES = 512 * 1024;
 const OUTPUT_LINES = 20_000;
 /** Past this, its result's own tail stands in. */
 const OUTPUT_READ_MS = 20_000;
 const POLL_MS = 2_000;
+
+/** What a Server's Agent gets to stop the task `id`, or the scheduled run whose ID names its task there. */
+export const cancelWork = (id: string, requestedAt: Date) => ({
+    source: id,
+    payload: { id },
+    deadline: new Date(requestedAt.getTime() + CANCEL_WITHIN_MS),
+});
 
 const newTaskId = () => `t${randomBytes(6).toString("hex")}`;
 
@@ -270,18 +278,15 @@ class TaskService {
             select: { id: true, appId: true, payload: true, createdAt: true, cancelRequestedAt: true },
         });
         return {
-            runs: tasks.map(({ id, payload, createdAt }) => ({
+            runs: tasks.map(({ id, payload, createdAt, cancelRequestedAt }) => ({
                 source: id,
                 payload: payload as AgentTaskRun,
+                cancelled: cancelRequestedAt !== null,
                 deadline: new Date(createdAt.getTime() + START_WITHIN_MS),
             })),
             cancels: tasks
                 .filter(({ appId, cancelRequestedAt }) => cancelRequestedAt || !appId)
-                .map(({ id, cancelRequestedAt }) => ({
-                    source: id,
-                    payload: { id },
-                    deadline: new Date((cancelRequestedAt ?? now).getTime() + CANCEL_WITHIN_MS),
-                })),
+                .map(({ id, cancelRequestedAt }) => cancelWork(id, cancelRequestedAt ?? now)),
         };
     }
 

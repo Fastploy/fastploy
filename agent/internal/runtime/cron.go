@@ -382,8 +382,8 @@ func (c *Cron) ended(id string) func(work.Outcome) {
 			run.Error = new(outcome.Error)
 		}
 		if result, ok := outcome.Data.(v1.TaskResult); ok {
-			run.ExitCode, run.OOMKilled, run.TimedOut, run.Fenced = result.ExitCode, result.OOMKilled, result.TimedOut,
-				result.Fenced
+			run.ExitCode, run.OOMKilled, run.TimedOut = result.ExitCode, result.OOMKilled, result.TimedOut
+			run.Cancelled, run.Fenced = result.Cancelled, result.Fenced
 		}
 		c.put(run)
 		c.save()

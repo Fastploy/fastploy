@@ -7,6 +7,7 @@ import appService from "../apps/app.service";
 import { AppTemplateUtils } from "../apps/app-template.utils";
 import postgresExecService from "../apps/postgres-exec.service";
 import computeCredentialsService from "../compute/compute-credentials.service";
+import appDeploymentService from "../deployments/app-deployment.service";
 import netConfigService from "../runtime/net-config.service";
 import sealedArtifactService from "../runtime/sealed-artifact.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
@@ -363,9 +364,10 @@ class PostgresWalStreamService {
     }
 
     /**
-     * The slots of the schedules turned off or deleted, which keep WAL until the Volume is full. The worker asks again
-     * every few minutes: a database that did not answer still has its slot, and a stream or base Backup that was still
-     * running when its schedule went makes the slot again.
+     * The slots that no schedule needs, which keep WAL the database can't delete. The worker asks again every few
+     * minutes: a database that did not answer still has its slot, and a stream or base Backup that was still running
+     * when its schedule went makes the slot again. It asks every database, as a Volume Backup restored onto another
+     * App brings the slots of the database it was taken from.
      */
     async dropLeftSlots(): Promise<void> {
         const apps = await dataAccess.client.app.findMany({
@@ -373,9 +375,6 @@ class PostgresWalStreamService {
                 appType: "POSTGRES",
                 deletionStatus: null,
                 replicaRows: { some: { role: "APP", desiredState: "RUN", ready: true } },
-                backupPolicies: {
-                    some: { kind: "POSTGRES_PHYSICAL", OR: [{ enabled: false }, { deletedAt: { not: null } }] },
-                },
             },
             select: { id: true },
         });
@@ -394,22 +393,37 @@ class PostgresWalStreamService {
         const slots = await postgresExecService.run(app, "SELECT slot_name FROM pg_replication_slots");
         for (const slot of slots.split("\n")) {
             const [, kind, ...id] = OWN_SLOT.exec(slot) ?? [];
-            if (!kind || (await this.needsSlot(appId, id.join("-"), kind))) continue;
-            const named = `FROM pg_replication_slots WHERE slot_name = '${slot}'`;
-            await postgresExecService.run(
-                app,
-                `SELECT pg_terminate_backend(active_pid, ${SLOT_RELEASE_MS}) ${named} AND active_pid IS NOT NULL; SELECT pg_drop_replication_slot(slot_name) ${named} AND NOT active`,
+            const policyId = id.join("-");
+            if (!kind || (await this.slotUse(appId, policyId, kind)) === "NEEDED") continue;
+            // Decided again while the App, which a schedule's changes hold, and the stream's turn are held: a schedule
+            // turned on meanwhile keeps its slot.
+            await appDeploymentService.withAppLock(appId, () =>
+                turns.run(policyId, async () => {
+                    const use = await this.slotUse(appId, policyId, kind);
+                    if (use === "NEEDED") return;
+                    const named = `FROM pg_replication_slots WHERE slot_name = '${slot}'`;
+                    const release = `SELECT pg_terminate_backend(active_pid, ${SLOT_RELEASE_MS}) ${named} AND active_pid IS NOT NULL; `;
+                    await postgresExecService.run(
+                        app,
+                        `${use === "LEFT" ? release : ""}SELECT pg_drop_replication_slot(slot_name) ${named} AND NOT active`,
+                    );
+                }),
             );
         }
     }
 
-    /** A schedule that is on needs it, as does a base Backup still running. One none of the App's schedules had stays. */
-    private async needsSlot(appId: string, policyId: string, kind: string) {
+    /**
+     * NEEDED by a schedule that is on or a base Backup still running; LEFT by a schedule of the App that is off or
+     * deleted, so whatever still reads it stops; FOREIGN when the App never had its schedule, so a reader is not ours
+     * to stop.
+     */
+    private async slotUse(appId: string, policyId: string, kind: string): Promise<"NEEDED" | "LEFT" | "FOREIGN"> {
         const policy = await dataAccess.client.backupPolicy.findFirst({
             where: { id: policyId, appId },
             select: { ...POLICY_SELECT, runs: { where: { activeKey: { not: null } }, take: 1, select: { id: true } } },
         });
-        return !policy || streams(policy) || (kind === "base" && policy.runs.length > 0);
+        if (!policy) return "FOREIGN";
+        return streams(policy) || (kind === "base" && policy.runs.length > 0) ? "NEEDED" : "LEFT";
     }
 
     private async publish(serverIds: string[], environmentId: string) {

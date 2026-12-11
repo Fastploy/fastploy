@@ -308,8 +308,8 @@ export type AgentLeaseReport = z.infer<typeof leaseReportZodModel>;
 
 /**
  * Carried by heartbeats until one is answered; recorded by ID, so a Run sent twice is one. A SKIPPED one stands for
- * `skipped` due times from `dueAt` on; `fenced` says the lease stopped it, `lost` that a restarted Agent found no
- * container of it.
+ * `skipped` due times from `dueAt` on; `cancelled` says a `task.cancel` that named it stopped it, `fenced` that the
+ * lease did, `lost` that a restarted Agent found no container of it.
  */
 const cronRunZodModel = z.strictObject({
     id: z.uuid(),
@@ -326,6 +326,8 @@ const cronRunZodModel = z.strictObject({
     exitCode: z.number().int().nullable(),
     oomKilled: z.boolean(),
     timedOut: z.boolean(),
+    /** Missing from an Agent that waits for its update, whose heartbeat must still renew its lease. */
+    cancelled: z.boolean().optional(),
     fenced: z.boolean(),
     lost: z.boolean(),
     error: z.string().max(4000).nullable(),
