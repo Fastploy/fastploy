@@ -48,7 +48,6 @@ export const hostRoutes: HostRoute[] = [
     ...prefix(["POST"], "/internal/agent/v1", handleGatewayRequest),
     route(["GET", "POST"], "/api/auth/*", handleAuthRequest),
     route(["GET"], "/api/health", health),
-    route(["GET"], "/api/backup-status", handleRawRequest),
     route(["POST"], "/api/build-logs", handleRawRequest),
     route(["GET"], "/api/deployment-status", handleRawRequest),
     route(["POST"], "/api/replica-logs", handleRawRequest),

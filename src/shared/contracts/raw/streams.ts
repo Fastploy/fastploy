@@ -25,15 +25,6 @@ export const streamContracts = {
         response: rawResponse,
         access: { kind: "signedIn" },
     }),
-    streamBackupStatus: defineContract({
-        surface: "raw",
-        kind: "stream",
-        method: "GET",
-        path: "/api/backup-status",
-        summary: "Stream the Organization's Backups as they change",
-        response: rawResponse,
-        access: { kind: "backups" },
-    }),
     streamReplicaLogs: defineContract({
         surface: "raw",
         kind: "stream",
