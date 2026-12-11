@@ -11,7 +11,7 @@ vi.mock("@/server/builds/build-queue.service", () => ({
 }));
 vi.mock("@/server/utils/live-changes.utils", () => ({ liveChanges: { publish: vi.fn() } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
-    default: { getLogsById: vi.fn().mockResolvedValue("") },
+    default: { getLogsById: vi.fn().mockResolvedValue(""), sizeOf: vi.fn().mockResolvedValue(0) },
     dlog: vi.fn(),
 }));
 vi.mock("@/server/runtime/runtime-client", () => ({ default: { logs: vi.fn() } }));
@@ -56,6 +56,8 @@ async function* entries(...lines: [string, string][]) {
     for (const [time, log] of lines) yield { time, stream: "stdout", log } as never;
 }
 
+const ID = "deployment-1";
+
 /** Lets the log copies the runner started in the background finish. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -68,6 +70,15 @@ describe("buildLogReason", () => {
 
     it("blames a full disk on the Server that ran the build", () => {
         expect(buildLogReason("write /var/lib: no space left on device")).toMatch(/^The Server that ran the build/);
+    });
+
+    it("says which link a build refused to follow, and which Dockerfile syntax it doesn't run", () => {
+        const refusal =
+            "ctx is a link that leads out of the repository. A build reads only the repository's own files: point the link at one of them, or replace it with the file.";
+        expect(buildLogReason(`Dockerfile path: ./Dockerfile\nerror: ${refusal}\n`)).toBe(refusal);
+        expect(
+            buildLogReason("error: failed to solve: 'docker.io/acme/syntax:1' is not an allowed gateway source"),
+        ).toMatch(/^The Dockerfile's "# syntax=" line names docker\.io\/acme\/syntax:1\./);
     });
 
     it("gives BuildKit's last error, shortened", () => {
@@ -83,6 +94,60 @@ describe("BuildRunnerService", () => {
         vi.mocked(buildQueueService.logged).mockResolvedValue([]);
         vi.mocked(buildQueueService.unhandled).mockResolvedValue([]);
         vi.mocked(deploymentLogService.getLogsById).mockResolvedValue("");
+        vi.mocked(deploymentLogService.sizeOf).mockResolvedValue(0);
+    });
+
+    /** 16 KiB, as long as the Agent writes a line. */
+    const line = (name: string) => `${name} `.padEnd(16 * 1024 - 1, "x");
+    const MIB = 1024 * 1024;
+    async function* printed(lines: number) {
+        for (let index = 1; index <= lines; index++)
+            yield { time: `t${index}`, stream: "stdout", log: line(`line ${index}`) } as never;
+    }
+    const stored = () => vi.mocked(dlog).mock.calls.map(([, text]) => text);
+
+    it("keeps the start and the end of a build that prints without end, says what it left out, and reads on", async () => {
+        vi.mocked(buildQueueService.logged).mockResolvedValue([running()]);
+        // 100 MiB.
+        vi.mocked(runtimeClient.logs).mockReturnValue(printed(6_400));
+
+        await buildRunnerService.follow();
+        await vi.waitFor(() => expect(buildQueueService.recordLogged).toHaveBeenLastCalledWith(ID, "t512", true));
+
+        const log = stored();
+        expect(Buffer.byteLength(log.join("\n"))).toBeLessThan(11 * MIB);
+        expect(log[1]).toContain("line 1 ");
+        expect(log.at(-3)).toContain("printed more than 8 MiB");
+        expect(log.at(-2)).toMatch(/^\[Fastploy\] 90.* of the build's output are left out here\.$/);
+        const end = log.at(-1)?.trimEnd().split("\n") ?? [];
+        expect([end[0]?.trimEnd().slice(0, 10), end.at(-1)?.slice(0, 9)]).toEqual(["line 6273 ", "line 6400"]);
+        expect(end).toHaveLength(128);
+    });
+
+    it("leaves out nothing of a build that prints a little more than its log keeps at once", async () => {
+        vi.mocked(buildQueueService.logged).mockResolvedValue([running()]);
+        vi.mocked(runtimeClient.logs).mockReturnValue(printed(514));
+
+        await buildRunnerService.follow();
+        await vi.waitFor(() => expect(buildQueueService.recordLogged).toHaveBeenLastCalledWith(ID, "t512", true));
+
+        expect(stored().at(-1)).toBe(`${line("line 513")}\n${line("line 514")}\n`);
+        expect(stored().join()).not.toContain("left out here");
+    });
+
+    it("counts what an earlier copy of the log stored", async () => {
+        vi.mocked(buildQueueService.logged).mockResolvedValue([running({ buildLogAt: "t1" })]);
+        vi.mocked(deploymentLogService.sizeOf).mockResolvedValue(8 * MIB);
+        vi.mocked(runtimeClient.logs).mockReturnValue(
+            entries(["t2", "using sk_live_secret_value"], ["t3", "the error"]),
+        );
+
+        await buildRunnerService.follow();
+        await settle();
+
+        expect(stored()).toEqual(["using ***\nthe error\n"]);
+        // A copy that stops meanwhile starts again where the stored start ends.
+        expect(vi.mocked(buildQueueService.recordLogged).mock.calls).toEqual([[ID, "t1", true]]);
     });
 
     it("copies a running build's log into its Deployment's log with the build variables' values hidden", async () => {

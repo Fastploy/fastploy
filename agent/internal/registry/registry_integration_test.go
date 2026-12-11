@@ -359,16 +359,20 @@ func TestContainerdPullsFromTheComputesRegistryAcrossANetworkNamespace(t *testin
 	if err := integration.runtime.Pull(ctx, busybox, nil); err != nil {
 		t.Fatal(err)
 	}
-	expiry := strconv.FormatInt(now.Add(time.Hour).Unix(), 10)
-	digest, err := push(t, client, address, "app-a", "build-1", "build/app-a/"+expiry)
+	build := buildUsername("app-a", now.Add(time.Hour))
+	digest, err := push(t, client, address, "app-a", buildName, build)
 	if err != nil {
 		t.Fatalf("a build's push to its own App: %v", err)
 	}
-	if _, err := push(t, client, address, "app-b", "build-1", "build/app-a/"+expiry); err == nil ||
+	if _, err := push(t, client, address, "app-b", buildName, build); err == nil ||
 		!strings.Contains(err.Error(), "403") {
 		t.Fatalf("a build's push to another App: %v", err)
 	}
-	if _, err := push(t, client, address, "app-b", "build-1", "build/app-b/"+expiry); err != nil {
+	if _, err := push(t, client, address, "app-a", "bba9876543210", build); err == nil ||
+		!strings.Contains(err.Error(), "403") {
+		t.Fatalf("a build's push to another build's tag: %v", err)
+	}
+	if _, err := push(t, client, address, "app-b", buildName, buildUsername("app-b", now.Add(time.Hour))); err != nil {
 		t.Fatalf("app-b's build: %v", err)
 	}
 
@@ -390,7 +394,7 @@ func TestContainerdPullsFromTheComputesRegistryAcrossANetworkNamespace(t *testin
 	}
 	// The layers are in the Compute's folder of the bucket, which only this Server's registry reaches.
 	if err := statusOf("HEAD", "/"+bucket+"/organizations/org-1/computes/compute-1/registry/docker/registry/v2/"+
-		"repositories/app-a/_manifests/tags/build-1/current/link", http.StatusOK); err != nil {
+		"repositories/app-a/_manifests/tags/"+buildName+"/current/link", http.StatusOK); err != nil {
 		t.Fatalf("the image in the bucket: %v", err)
 	}
 

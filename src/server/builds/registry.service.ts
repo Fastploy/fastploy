@@ -33,6 +33,8 @@ const turns = new KeyedQueue("fastploy:registry");
 const REPOSITORY_CONCURRENCY = 2;
 /** Computes whose registries are cleaned up at once; each cleanup talks to its own registry. */
 const COMPUTE_CONCURRENCY = 4;
+/** An image a build made, which its Deployments run, copy and roll back to by its digest: a tag alone proves nothing. */
+export type BuiltImage = { tag: string; digest: string };
 
 /**
  * Its open deployments and KEPT_IMAGES newest live ones, which a later deployment of the same commit and fingerprint
@@ -208,19 +210,29 @@ class RegistryService {
         });
     }
 
-    async doesImageExist(computeId: string, image: string, tag: string) {
-        return (await this.requireRegistry(computeId).then((registry) => registry.listTagsForImage(image))).includes(
-            tag,
-        );
+    /** Whether its tag still names that very image: garbage collection deletes an image no tag names. */
+    async holdsBuild(computeId: string, appId: string, { tag, digest }: BuiltImage) {
+        const registry = await this.requireRegistry(computeId);
+        return (await registry.digestOf(appId, tag)) === digest;
+    }
+
+    /** A build that starts again makes its tag again, which the registry takes once. */
+    async forgetAttempt(computeId: string, appId: string, tag: string) {
+        const registry = await this.requireRegistry(computeId);
+        await registry.removeTag(appId, tag);
     }
 
     /**
      * So registry cleanup, deleting either App and roll backs treat it as this App's own image. Call it in the
      * Compute's turn: a collection would delete layers mounted before the manifest that names them.
      */
-    async copyImage(computeId: string, source: { appId: string; tag: string }, target: { appId: string; tag: string }) {
+    async copyImage(
+        computeId: string,
+        source: { appId: string; digest: string },
+        target: { appId: string; tag: string },
+    ) {
         const registry = await this.requireRegistry(computeId);
-        await registry.copyImage(source.appId, source.tag, target.appId, target.tag);
+        await registry.copyImage(source.appId, source.digest, target.appId, target.tag);
     }
 
     /**
@@ -262,11 +274,7 @@ class RegistryService {
     }
 
     /** Named on the registry's name every Server maps to its address. */
-    async createImmutableContainerRegistryUrlForAppId(computeId: string, appId: string, tag: string) {
-        const [digest] = await (await this.requireRegistry(computeId)).getManifestWithDigest(appId, tag);
-        if (!/^sha256:[a-f0-9]{64}$/.test(digest)) {
-            throw new ServiceException("The image store returned an invalid image. Build again.");
-        }
+    imageOf(appId: string, digest: string) {
         return `${COMPUTE_REGISTRY}/${appId}@${digest}`;
     }
 

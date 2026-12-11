@@ -449,6 +449,7 @@ describe("Zeeli Vault versions", () => {
             // A push to the branch always builds.
             forceBuild: true,
             buildJobName: "build-old",
+            buildDigest: "sha256:old",
             encryptedApp: '{"id":"app-a","sourceType":"GITHUB"}',
             gitCommitHash: "abc",
         };
@@ -468,19 +469,26 @@ describe("Zeeli Vault versions", () => {
 
         await service.reserveRetryInTransaction(tx as never, "app-a", "old", "back", ROLLBACK);
         expect(tx.appDeployment.create.mock.lastCall?.[0].data).toMatchObject({ id: "back", forceBuild: false });
-        expect(tx.appDeployment.update.mock.lastCall?.[0].data).toMatchObject({ buildJobName: "build-old" });
+        expect(tx.appDeployment.update.mock.lastCall?.[0].data).toMatchObject({
+            buildJobName: "build-old",
+            buildDigest: "sha256:old",
+        });
         // A cancel that puts the previous version back runs its image the same way.
         await service.reserveRetryInTransaction(tx as never, "app-a", "old", "put-back", {
             ...ROLLBACK,
             trigger: "cancel",
         });
         expect(tx.appDeployment.create.mock.lastCall?.[0].data).toMatchObject({ id: "put-back", forceBuild: false });
-        expect(tx.appDeployment.update.mock.lastCall?.[0].data).toMatchObject({ buildJobName: "build-old" });
+        expect(tx.appDeployment.update.mock.lastCall?.[0].data).toMatchObject({
+            buildJobName: "build-old",
+            buildDigest: "sha256:old",
+        });
 
         // A retry is the same request again: forced as it was, and it builds its own image.
         await service.reserveRetryInTransaction(tx as never, "app-a", "old", "retry", { ...ROLLBACK, trigger: "file" });
         expect(tx.appDeployment.create.mock.lastCall?.[0].data).toMatchObject({ id: "retry", forceBuild: true });
-        expect(tx.appDeployment.update.mock.lastCall?.[0].data.buildJobName).toBeUndefined();
+        const retried = tx.appDeployment.update.mock.lastCall?.[0].data;
+        expect([retried.buildJobName, retried.buildDigest]).toEqual([undefined, undefined]);
     });
 
     it("lists how listed Deployments ended, their image and what they read from Vault, by Deployment", async () => {

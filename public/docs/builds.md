@@ -17,6 +17,10 @@ What else to know:
 - **Only what changed builds.** A commit builds a service only when it changed a file in the folder the service builds from. See [Applying](fastploy-yaml.md#applying).
 - **A new push replaces an older build.** When a service's build is still waiting or running and a newer commit arrives, the older build stops and the newer one builds.
 - **Rolling back is instant** while the earlier image is still in the registry: the roll back runs that image and nothing builds again. The registry keeps the images of each service's last 5 live deployments, so rolling back further builds that commit again, and the deployment's log says so.
+- **A build reads only your repository's own files.** Links between files of the repository work. A link that leads out of it, such as `../../secrets` or an absolute path, fails an automatic build, and fails a Dockerfile build when the build context or the Dockerfile's path goes through it. Submodules are not cloned.
+- **A Dockerfile may name Docker's own syntax only:** a `# syntax=` line works with a version of `docker/dockerfile`.
+- **The repository may be 1 GB at the commit that builds**, its history not counted.
+- **A very long build log keeps its start and its end:** the first 8 MB and the last 2 MB, with a line between them that says how much is left out. The build itself goes on.
 - **A build may take 120 minutes**, its wait for older builds included. `fastploy logs SERVICE --deployment` prints the build's log; a failed build exits with code `4`.
 
 ## Variables the build reads

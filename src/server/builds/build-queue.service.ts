@@ -19,9 +19,10 @@ import { ParamService } from "../platform/param.service";
 import { buildSignal } from "../signals/build.signal";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { eachApart } from "../utils/pass.utils";
-import { buildCredentials } from "../utils/registry-credentials.utils";
-import { type BuildQueueServer, buildResources, buildServerFor } from "./build-queue.utils";
+import { basicToken, buildCredentials } from "../utils/registry-credentials.utils";
+import { BUILD_CAPABILITY, type BuildQueueServer, buildResources, buildServerFor } from "./build-queue.utils";
 import { BUILD_GIT_IMAGE, BUILD_TIMEOUT_MINUTES, BUILDKIT_IMAGE } from "./build-workspace.constants";
+import registryService from "./registry.service";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -45,13 +46,16 @@ const ON_A_SERVER = ["ASSIGNED", "RUNNING"];
 const ENDED = ["SUCCEEDED", "FAILED", "CANCELLED"];
 
 /** Kept encrypted on its Deployment. */
-type BuildPlan = {
+type QueuedPlan = {
     organizationId: string;
     git: { url: string; branch: string | null; commit: string };
     source: GitSource;
+    prepare: string | null;
     script: string;
     variables: Record<string, string>;
 };
+/** `credentials` are what its latest attempt was handed, which its log must never show. */
+type BuildPlan = QueuedPlan & { credentials?: string[] };
 
 const readPlan = (encrypted: string) => JSON.parse(CryptoUtils.decrypt(encrypted)) as BuildPlan;
 
@@ -61,6 +65,7 @@ const queuedRow = {
     id: true,
     appId: true,
     buildJobName: true,
+    buildFingerprint: true,
     buildPlan: true,
     buildQueuedAt: true,
     buildAttempts: true,
@@ -76,7 +81,7 @@ class BuildQueueService {
     async enqueue(
         deploymentId: string,
         computeId: string,
-        build: { name: string; method: string; fingerprint: string; plan: BuildPlan },
+        build: { name: string; method: string; fingerprint: string; plan: QueuedPlan },
     ) {
         const now = new Date();
         await dataAccess.client.appDeployment.update({
@@ -108,6 +113,7 @@ class BuildQueueService {
     }
 
     async assign(computeId: string) {
+        if (!(await this.forgetLostAttempts(computeId))) return;
         for (;;) {
             const serverId = await this.assignNext(computeId);
             if (serverId === undefined) return;
@@ -246,7 +252,7 @@ class BuildQueueService {
                 buildState: "FAILED",
                 buildFinishedAt: now,
                 buildPlan: null,
-                buildError: `The build waited ${BUILD_TIMEOUT_MINUTES} minutes for a Server and never started. Check that a Server of the Compute that builds is connected (the Compute's Settings tab, Build capacity), then deploy again.`,
+                buildError: `The build waited ${BUILD_TIMEOUT_MINUTES} minutes for a Server and never started. Check that a Server of the Compute that builds and the one that stores its images are connected and up to date (the Compute's Settings tab, Build capacity), then deploy again.`,
             },
             select: { id: true },
         });
@@ -289,7 +295,8 @@ class BuildQueueService {
         return rows.flatMap(({ buildPlan, ...row }) => {
             try {
                 const plan = readPlan(buildPlan ?? "");
-                return [{ ...row, values: [...Object.values(plan.variables), plan.source.gitToken ?? ""] }];
+                const secrets = [plan.source.gitToken ?? "", ...(plan.credentials ?? [])];
+                return [{ ...row, values: [...Object.values(plan.variables), ...secrets] }];
             } catch (error) {
                 console.error(
                     `[Builds] The log of build ${row.buildJobName} can't be masked, so it isn't copied.`,
@@ -340,6 +347,25 @@ class BuildQueueService {
         return count > 0;
     }
 
+    /**
+     * An attempt that was lost may have pushed its image, and the registry takes a build's tag once. False while the
+     * registry can't be reached, when no build could push either: the next sweep tries again.
+     */
+    private async forgetLostAttempts(computeId: string) {
+        const lost = await dataAccess.client.appDeployment.findMany({
+            where: { buildState: "QUEUED", buildAttempts: { gt: 0 }, app: { environment: { computeId } } },
+            select: { appId: true, buildJobName: true },
+        });
+        try {
+            for (const { appId, buildJobName } of lost)
+                if (buildJobName) await registryService.forgetAttempt(computeId, appId, buildJobName);
+            return true;
+        } catch (error) {
+            console.warn(`[Builds] The builds of Compute ${computeId} wait for its image storage.`, error);
+            return false;
+        }
+    }
+
     private async requeue({ id, buildAttempts }: { id: string; buildAttempts: number }) {
         await dataAccess.client.appDeployment.updateMany({
             where: { id, buildAttempts, buildState: { in: ON_A_SERVER } },
@@ -370,6 +396,7 @@ class BuildQueueService {
         const budget = buildSettingsZodModel.parse({ memoryLimit, memoryReservation, cpuLimit, cpuReservation });
         // Before the turn: the first build of a Compute makes its registry key, which writes the row the turn locks.
         const registryKey = await computeRegistryService.key(computeId);
+        const registryServer = await computeRegistryService.server(computeId);
         return dataAccess.client.$transaction(
             async (tx) => {
                 const [compute] = await tx.$queryRaw<
@@ -390,17 +417,20 @@ class BuildQueueService {
                     where: { buildState: { in: ON_A_SERVER }, app: { environment: { computeId } } },
                     select: { buildServerId: true },
                 });
+                const servers = await serversOf(tx, computeId);
+                const storesImages = servers.find(({ id }) => id === registryServer?.id);
+                if (!storesImages?.capabilities.includes(BUILD_CAPABILITY)) return undefined;
                 const server = buildServerFor(
-                    await serversOf(tx, computeId),
+                    servers,
                     busy.flatMap(({ buildServerId }) => (buildServerId ? [buildServerId] : [])),
                     setting || null,
                 );
                 if (!server) return undefined;
                 const row = await tx.appDeployment.findUniqueOrThrow({ where: { id: next.id }, select: queuedRow });
-                const payload = await payloadFor(row, server, { host: registryHost, key: registryKey }, budget).catch(
+                const handed = await handOut(row, server, { host: registryHost, key: registryKey }, budget).catch(
                     (error: unknown) => error as Error,
                 );
-                if (payload instanceof Error) {
+                if (handed instanceof Error) {
                     // A build that cannot be handed out, such as one whose GitHub access is gone, ends here.
                     await tx.appDeployment.update({
                         where: { id: row.id },
@@ -409,9 +439,9 @@ class BuildQueueService {
                             buildFinishedAt: new Date(),
                             buildPlan: null,
                             buildError:
-                                payload instanceof ServiceException
-                                    ? payload.message
-                                    : `The build could not start: ${payload.message}`,
+                                handed instanceof ServiceException
+                                    ? handed.message
+                                    : `The build could not start: ${handed.message}`,
                         },
                     });
                     await buildSignal.publish({ deploymentId: row.id });
@@ -424,7 +454,8 @@ class BuildQueueService {
                         buildServerId: server.id,
                         buildAssignedAt: new Date(),
                         buildAttempts: { increment: 1 },
-                        buildPayload: payload,
+                        buildPayload: handed.payload,
+                        buildPlan: CryptoUtils.encrypt(JSON.stringify(handed.plan)),
                     },
                 });
                 return server.id;
@@ -493,43 +524,53 @@ async function serversOf(tx: Transaction, computeId: string): Promise<BuildQueue
 
 /**
  * The registry credential ends shortly after the build must have; secrets are sealed to the Server's key. The timeout
- * is what the build limit leaves after the wait in the queue.
+ * is what the build limit leaves after the wait in the queue. The plan comes back with the credentials it handed out.
  */
-async function payloadFor(
+async function handOut(
     row: QueuedRow,
     server: BuildQueueServer,
     registry: { host: string; key: string },
     budget: { memoryLimit: number; cpuLimit: number; cpuReservation: number },
-): Promise<AgentBuildRun> {
-    if (!row.buildPlan || !row.buildJobName) throw new ServiceException("The queued build lost its plan.");
+): Promise<{ payload: AgentBuildRun; plan: BuildPlan }> {
+    if (!row.buildPlan || !row.buildJobName || !row.buildFingerprint)
+        throw new ServiceException("The queued build lost its plan.");
     const plan = readPlan(row.buildPlan);
     const waited = Date.now() - (row.buildQueuedAt ?? new Date()).getTime();
     const timeoutSeconds = Math.max(MIN_RUN_SECONDS, Math.floor((TIMEOUT_MS - waited) / 1000));
     const expiresAt = new Date(Date.now() + timeoutSeconds * 1000 + CREDENTIAL_MARGIN_MS);
     const source = await withGitSourceCredentials(plan.organizationId, plan.source);
+    const login = buildCredentials(
+        registry.key,
+        { appId: row.app.id, buildName: row.buildJobName, fingerprint: row.buildFingerprint },
+        expiresAt,
+    );
+    const git = await gitCredential(row.app.id, source);
     const secrets: AgentBuildSecrets = {
         variables: Object.entries(plan.variables).map(([name, value]) => ({ name, value })),
-        git: await gitCredential(row.app.id, source),
-        registry: { host: registry.host, ...buildCredentials(registry.key, row.app.id, expiresAt) },
+        git,
+        registry: { host: registry.host, ...login },
     };
     const sealed = AgeSealUtils.seal(
         server.sealingPublicKey ?? "",
         Buffer.from(JSON.stringify(buildSecretsZodModel.parse(secrets))),
     );
     // Checked here, so a payload the Agent would refuse fails its build instead of holding the Server's slot.
-    return buildRunZodModel.parse({
+    const payload = buildRunZodModel.parse({
         id: row.buildJobName,
         app: row.app.id,
         environment: row.app.environmentId,
         git: { ...plan.git, url: source.gitUrl ?? plan.git.url },
         image: BUILDKIT_IMAGE,
         gitImage: BUILD_GIT_IMAGE,
+        prepare: plan.prepare,
         script: plan.script,
         registry: registry.host,
         resources: buildResources(budget, server.roles.includes("build")),
         timeoutSeconds,
         sealed: sealed.toString("base64"),
     });
+    const credentials = [login.password, basicToken(login), git?.password ?? "", git?.privateKey ?? ""];
+    return { payload, plan: { ...plan, credentials } };
 }
 
 async function gitCredential(appId: string, source: GitSource): Promise<AgentBuildSecrets["git"]> {

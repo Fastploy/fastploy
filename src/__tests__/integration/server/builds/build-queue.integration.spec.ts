@@ -5,13 +5,16 @@ import agentWorkService from "@/server/compute/agent-work.service";
 import computeSettingService from "@/server/compute/compute-setting.service";
 import { ParamService } from "@/server/platform/param.service";
 import { closeListenConnection } from "@/server/signals/notify";
+import { CryptoUtils } from "@/server/utils/crypto.utils";
 import type { AgentWorkItem } from "@/shared/agent-protocol/v1";
 import { type AgentBuildRun, buildSecretsZodModel } from "@/shared/agent-protocol/v1/builds";
+import { AGENT_CAPABILITIES, type AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { required } from "@/shared/utils/required.utils";
 
 const REGISTRY = "10.192.0.1:5000";
 const COMMIT = "e68016c9c677afe5e50f079d284f98b70465104f";
 const DIGEST = `sha256:${"a".repeat(64)}`;
+const FINGERPRINT = "c".repeat(64);
 const INTERRUPTED = "The Agent stopped while it ran this item, so it did not run it again.";
 const GB = 1024 ** 3;
 
@@ -26,12 +29,15 @@ describe("the build queue on the runtime", () => {
     const ctx = createPrismaTestContext("build-queue");
     const db = () => ctx.getDataAccess().client;
     let fake: Awaited<ReturnType<typeof startFakeAgent>> | undefined;
+    /** The tags the registry Server's Agent was asked to take off their images. */
+    const untagged: string[] = [];
     let sequence = 0;
 
     afterAll(async () => {
         await closeListenConnection();
     });
     beforeEach(() => {
+        untagged.length = 0;
         vi.stubEnv("BETTER_AUTH_SECRET", "build-queue-integration-secret");
         vi.stubEnv("FP_PLATFORM_DOMAIN", "fastploy.test");
         vi.stubEnv("FP_AGENT_GATEWAY_KEY", "build-queue-integration-gateway-key-1");
@@ -42,14 +48,35 @@ describe("the build queue on the runtime", () => {
     });
 
     /** Two Servers open to Apps, the first with more free memory, and an App that builds from a private repository. */
-    async function seed(roles: string[][] = [["general"], ["general"]]) {
-        fake = await startFakeAgent({ servers: roles.length });
+    async function seed(
+        roles: string[][] = [["general"], ["general"]],
+        capabilities: readonly AgentCapability[] = AGENT_CAPABILITIES,
+    ) {
+        fake = await startFakeAgent({ servers: roles.length, capabilities });
         const { computeId, servers } = fake;
         for (const [index, server] of servers.entries())
             await db().computeNode.update({
                 where: { id: server.id },
                 data: { memoryBytes: BigInt((8 - index) * GB), roles: roles[index] },
             });
+        const [storesImages] = servers as [FakeServer];
+        await db().computeCredential.create({
+            data: {
+                computeId,
+                consumer: "REGISTRY",
+                subject: "registry",
+                serverId: storesImages.id,
+                prefix: "registry/",
+                scoping: "KEY",
+                storageRevision: "test",
+                encryptedCredential: CryptoUtils.encrypt("{}"),
+            },
+        });
+        storesImages.registry = async ({ method, path }) => {
+            if (method !== "DELETE") return new Response(null, { status: 405 });
+            untagged.push(path);
+            return new Response(null, { status: 202 });
+        };
         const compute = await db().compute.update({ where: { id: computeId }, data: { registryHost: REGISTRY } });
         const project = await db().project.create({ data: { name: "shop", organizationId: compute.organizationId } });
         const environment = await db().environment.create({
@@ -89,11 +116,12 @@ describe("the build queue on the runtime", () => {
         await buildQueueService.enqueue(deployment.id, seeded.computeId, {
             name,
             method: "DOCKERFILE",
-            fingerprint: "fingerprint-1",
+            fingerprint: FINGERPRINT,
             plan: {
                 organizationId: seeded.organizationId,
                 git: { url: "https://github.com/acme/web.git", branch: "main", commit: COMMIT },
                 source: { sourceType: "GIT", gitUsername: "acme", gitToken: "ghp_secret_token" },
+                prepare: null,
                 script: "set -eu\nexec buildctl-daemonless.sh build",
                 variables: { NPM_TOKEN: "npm_secret_value" },
             },
@@ -167,7 +195,12 @@ describe("the build queue on the runtime", () => {
         expect(secrets).toMatchObject({
             variables: [{ name: "NPM_TOKEN", value: "npm_secret_value" }],
             git: { username: "acme", password: "ghp_secret_token", privateKey: null },
-            registry: { host: REGISTRY },
+            registry: {
+                host: REGISTRY,
+                username: expect.stringMatching(
+                    new RegExp(`^build/${seeded.app.id}/b000000000001/${FINGERPRINT}/\\d+$`),
+                ),
+            },
         });
         expect(JSON.stringify(item)).not.toMatch(/npm_secret_value|ghp_secret_token/);
         expect(await row(one)).toMatchObject({ buildState: "ASSIGNED" });
@@ -226,6 +259,39 @@ describe("the build queue on the runtime", () => {
         }
 
         expect(await row(one)).toMatchObject({ buildState: "FAILED", buildError: INTERRUPTED, buildAttempts: 3 });
+        // The registry takes a build's tag once, and a lost attempt may have made it.
+        const tag = `v2/${seeded.app.id}/manifests/b000000000031`;
+        expect(untagged).toEqual([tag, tag]);
+    });
+
+    it("keeps a lost build queued until the registry forgot its image", async () => {
+        const seeded = await seed([["general"]]);
+        const [server] = seeded.servers as [FakeServer];
+        const one = await queue(seeded, "b000000000032");
+        await agentWorkService.deliver(server.id);
+        const registry = server.registry;
+        server.registry = async () => new Response(null, { status: 503 });
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+        await end(server, required(runs(server)[0]), { state: "FAILED", error: INTERRUPTED });
+
+        expect(await row(one)).toMatchObject({ buildState: "QUEUED" });
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+        server.registry = registry;
+        await buildQueueService.sweep();
+        expect(await row(one)).toMatchObject({ buildState: "ASSIGNED", buildAttempts: 2 });
+    });
+
+    it("hands no build out while an Agent can't confine it to its own image", async () => {
+        const seeded = await seed(
+            [["general"]],
+            AGENT_CAPABILITIES.filter((capability) => capability !== "builds.scoped"),
+        );
+
+        const one = await queue(seeded, "b000000000033");
+
+        expect(await row(one)).toMatchObject({ buildState: "QUEUED" });
     });
 
     it("cancels a queued build at once, and asks the Server to stop a running one", async () => {
@@ -308,9 +374,19 @@ describe("the build queue on the runtime", () => {
         expect(await buildQueueService.logged()).toEqual([]);
         await started(server, runs(server)[0]);
 
-        expect(await buildQueueService.logged()).toEqual([
-            expect.objectContaining({ id: one, values: ["npm_secret_value", "ghp_secret_token"] }),
-        ]);
+        const sealed = Buffer.from(runs(server)[0]?.payload.sealed ?? "", "base64");
+        const { registry } = buildSecretsZodModel.parse(JSON.parse(server.identity.open(sealed).toString()));
+        const [logged] = await buildQueueService.logged();
+        expect(logged?.id).toBe(one);
+        expect(logged?.values).toEqual(
+            expect.arrayContaining([
+                "npm_secret_value",
+                "ghp_secret_token",
+                registry.password,
+                // As the build's Docker configuration holds it.
+                Buffer.from(`${registry.username}:${registry.password}`).toString("base64"),
+            ]),
+        );
         await end(server, required(runs(server)[0]), { state: "SUCCEEDED" });
         expect((await buildQueueService.unhandled()).map(({ id }) => id)).toEqual([one]);
         await buildQueueService.recordLogged(one, "t1", true);
