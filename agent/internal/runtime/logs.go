@@ -35,7 +35,8 @@ const (
 	// writingMark exists while a run's logger writes current.log: the container's exit can come before the logger
 	// read the last lines of its pipes.
 	writingMark = "current.writing"
-	// loggerDrain bounds how long a crash's output waits for the logger to finish.
+	// loggerDrain bounds how long the output of an exited container waits for the logger to finish, which it does once the
+	// container's task is deleted.
 	loggerDrain = 2 * time.Second
 	// replicaMeta is the file beside a Replica's log that names its Environment, so the log is still served after the
 	// Replica left the document; it holds no secret.
@@ -446,9 +447,9 @@ func writeLines(w io.Writer, lines [][]byte) error {
 	return nil
 }
 
-// CrashOutput is the last 4 KiB of a container's current log as text, for its last exit, once the run's logger wrote
-// what the container's pipes still held (up to loggerDrain).
-func (l Logs) CrashOutput(id string) string {
+// Output is the end of an exited container's current log as text, whole lines up to limit bytes, once the run's logger
+// wrote what the container's pipes still held (up to loggerDrain).
+func (l Logs) Output(id string, limit int) string {
 	mark := filepath.Join(l.dir(id), writingMark)
 	deadline := time.Now().Add(loggerDrain)
 	for time.Now().Before(deadline) {
@@ -457,7 +458,7 @@ func (l Logs) CrashOutput(id string) string {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return l.Tail(id, crashOutputBytes)
+	return l.Tail(id, limit)
 }
 
 // Tail is the end of a container's current log as text, whole lines up to limit bytes.

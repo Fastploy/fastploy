@@ -46,6 +46,7 @@ const NOTHING_CHANGED = "Nothing was changed.";
 const IMAGE = "the restored Volume";
 /** The runner's failures a restore explains; any other asks to try again. */
 const RUNNER_FAILURES: Record<string, string> = {
+    RUNNER_INTERRUPTED: `The Server restarted or lost the restore while it ran. ${NOTHING_CHANGED} Check the Server, then restore again.`,
     VOLUME_MANIFEST_MISMATCH: `The Backup's files don't match its manifest, so it was not restored. ${NOTHING_CHANGED}`,
     WAL_NOT_ARCHIVED: `The database's last WAL didn't reach its Backups within 10 minutes of it stopping, so it was not restored to its latest data. ${NOTHING_CHANGED} Check its continuous backups, or restore it to a specific time.`,
     DISK_FULL: `The restored data didn't fit in its Volume. ${NOTHING_CHANGED} Make the Volume larger, then restore again.`,

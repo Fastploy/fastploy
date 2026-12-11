@@ -246,12 +246,12 @@ func TestCrashOutputIsTheLogsLast4KiB(t *testing.T) {
 		lines = append(lines, fmt.Sprintf("line %03d of the crash", i))
 	}
 	writeRun(t, l, "r-a", time.Now(), lines...)
-	output := l.CrashOutput("r-a")
+	output := l.Output("r-a", crashOutputBytes)
 	if len(output) > crashOutputBytes || !strings.HasSuffix(output, "line 399 of the crash\n") ||
 		!strings.HasPrefix(output, "line ") {
 		t.Fatalf("%d bytes: %q…", len(output), output[:40])
 	}
-	if l.CrashOutput("r-none") != "" {
+	if l.Output("r-none", crashOutputBytes) != "" {
 		t.Fatal("a container without logs has output")
 	}
 }
@@ -270,7 +270,7 @@ func TestCrashOutputWaitsForTheLoggerToWriteWhatThePipesHeld(t *testing.T) {
 	_ = stdoutWriter.Close()
 	// The container exited, but its stderr line is still on the way to the logger.
 	output := make(chan string, 1)
-	go func() { output <- l.CrashOutput("r-a") }()
+	go func() { output <- l.Output("r-a", crashOutputBytes) }()
 	if _, err := stderrWriter.Write([]byte("something broke\n")); err != nil {
 		t.Fatal(err)
 	}

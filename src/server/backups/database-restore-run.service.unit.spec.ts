@@ -121,7 +121,19 @@ const task = (failure: object) =>
         state: "FAILED",
         output: JSON.stringify({ version: 1, status: "FAILED", ...failure }),
         startedAt: new Date(),
+        exitCode: 1,
+        lost: false,
     }) as never;
+/** Its Server restarted while it ran, and never told that it had started. */
+const lost = {
+    id: "task-1",
+    state: "FAILED",
+    output: null,
+    startedAt: null,
+    exitCode: null,
+    lost: true,
+    error: "The Server restarted.",
+} as never;
 const completed = (artifactId: string) =>
     ({
         id: "task-1",
@@ -201,6 +213,31 @@ describe("DatabaseRestoreRunService", () => {
             );
 
             expect(change()).toMatchObject({ status: "FAILED", errorCode: "VOLUME_TOO_SMALL" });
+        });
+    });
+
+    describe("a Server that restarted while it ran", () => {
+        it("puts the saved copy back, because the restore may have emptied the database", async () => {
+            mocks.findRestore.mockResolvedValue(running);
+
+            await databaseRestoreRunService.recordEnd("restore-1", lost);
+
+            expect(change()).toMatchObject({
+                puttingBack: true,
+                taskId: null,
+                errorCode: "RUNNER_INTERRUPTED",
+            });
+        });
+
+        it("loads the saved copy again, up to the last attempt", async () => {
+            mocks.findRestore.mockResolvedValue(puttingBack);
+            await databaseRestoreRunService.recordEnd("restore-1", lost);
+            expect(change()).toEqual({ taskId: null, attempt: 4 });
+
+            mocks.updateRestore.mockClear();
+            mocks.findRestore.mockResolvedValue({ ...puttingBack, attempt: LAST - 1 });
+            await databaseRestoreRunService.recordEnd("restore-1", lost);
+            expect(change()).toMatchObject({ status: "FAILED", errorCode: "PUT_BACK_FAILED" });
         });
     });
 

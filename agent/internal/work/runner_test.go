@@ -827,3 +827,72 @@ func TestProgressSendsAHandedOverItemsDataAgainWhileItRuns(t *testing.T) {
 		t.Fatalf("progress of an item the journal does not have: %v", err)
 	}
 }
+
+// What a handed-over item did survives a crash right after it: that it was about to start, and how it ended.
+func TestTheStepsOfAHandedOverItemAreKeptAcrossARestart(t *testing.T) {
+	directory := t.TempDir()
+	var runs atomic.Int32
+	hold := Config{Executors: map[v1.Kind]Executor{v1.KindUpdate: handingOver(&runs), v1.KindSecurityReport: (&counting{}).run},
+		Held: func(entry Entry) bool { return entry.Work.ID == updateID }}
+	first := startWith(t, directory, &fakeControlPlane{}, hold)
+	if _, _, err := first.runner.Accept(updateItem()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the item starts", func() bool { return runs.Load() == 1 })
+	if err := first.runner.Launching(updateID); err != nil {
+		t.Fatal(err)
+	}
+	first.halt()
+
+	second := startWith(t, directory, &fakeControlPlane{}, hold)
+	if entry, _ := second.runner.config.Journal.Get(updateID); !entry.Launched || entry.Ended != nil {
+		t.Fatalf("%+v", entry)
+	}
+	if err := second.runner.Ending(updateID, Outcome{State: v1.ResultFailed, Error: "exit 3", Output: "almost"}); err != nil {
+		t.Fatal(err)
+	}
+	second.halt()
+
+	// How it ended is known, and not told before it is finished.
+	plane := &fakeControlPlane{}
+	third := startWith(t, directory, plane, hold)
+	ranAfter(t, third)
+	entry, _ := third.runner.config.Journal.Get(updateID)
+	if entry.State != v1.ResultRunning || entry.Ended == nil || plane.lastState(updateID) == v1.ResultFailed {
+		t.Fatalf("%+v", entry)
+	}
+	outcome := entry.Ended.Outcome()
+	if outcome.State != v1.ResultFailed || outcome.Error != "exit 3" || outcome.Output != "almost" {
+		t.Fatalf("%+v", outcome)
+	}
+	if err := third.runner.Finish(updateID, outcome); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the end is sent", func() bool { return plane.lastState(updateID) == v1.ResultFailed })
+}
+
+// An operation whose entry cannot be read may have run, so it does not run when it is delivered again. A document does:
+// applying it twice changes nothing.
+func TestAnOperationWhoseEntryIsDamagedIsRefused(t *testing.T) {
+	directory := t.TempDir()
+	for _, id := range []string{updateID, desiredID} {
+		if err := os.WriteFile(filepath.Join(directory, id+".json"), []byte(`{"work":`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var runs atomic.Int32
+	plane, documents := &fakeControlPlane{}, &counting{}
+	h := start(t, directory, plane, map[v1.Kind]Executor{v1.KindUpdate: handingOver(&runs),
+		v1.KindSecurityDesired: documents.run})
+	result, _, err := h.runner.Accept(updateItem())
+	if err != nil || result.State != v1.ResultFailed || result.Error == nil || *result.Error != damagedError {
+		t.Fatalf("%+v %v", result, err)
+	}
+	if _, _, err := h.runner.Accept(desiredItem()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the document is applied", func() bool { return plane.lastState(desiredID) == v1.ResultSucceeded })
+	if runs.Load() != 0 {
+		t.Fatal("the operation ran again")
+	}
+}

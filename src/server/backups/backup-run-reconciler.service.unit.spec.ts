@@ -92,6 +92,7 @@ const ended = (overrides: Record<string, unknown> = {}) => ({
     error: null,
     cancelled: false,
     timedOut: false,
+    lost: false,
     output: `pg_dump: dumping contents of table "public.notes"\n${result()}\n`,
     ...overrides,
 });
@@ -199,6 +200,21 @@ describe("BackupRunReconcilerService", () => {
         expect(mocks.removeRun).toHaveBeenCalledBefore(mocks.startAttempt);
         expect(mocks.startAttempt).toHaveBeenCalledWith("run-1", 2);
         expect(failedWith()).toBeUndefined();
+    });
+
+    it("starts another attempt of a run its Server lost, then says what happened", async () => {
+        const lost = ended({ state: "FAILED", lost: true, error: "The Server restarted.", output: null });
+        mocks.findTask.mockResolvedValue(lost);
+        await backupRunReconcilerService.reconcile("run-1");
+        expect(mocks.startAttempt).toHaveBeenCalledWith("run-1", 2);
+
+        mocks.findRun.mockResolvedValue(run({ attemptCount: 2 }));
+        await backupRunReconcilerService.reconcile("run-1");
+        expect(mocks.startAttempt).toHaveBeenCalledTimes(1);
+        expect(failedWith()).toMatchObject({
+            errorCode: "RUNNER_INTERRUPTED",
+            errorMessage: failureMessage("RUNNER_INTERRUPTED", ""),
+        });
     });
 
     it("fails a run whose database ran out of disk space at once, because another attempt would too", async () => {

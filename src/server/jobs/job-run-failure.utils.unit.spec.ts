@@ -37,7 +37,14 @@ describe("taskFailure", () => {
                     "its Server stopped it so that it never runs on two Servers at once: the lease expired and no member of the takeover set answered within 10s.",
             },
         ],
-        [{ lost: true }, { reason: "UNKNOWN", message: "the Server lost it before Fastploy saw how it ended." }],
+        [
+            { lost: true },
+            {
+                reason: "UNKNOWN",
+                message:
+                    "its Server restarted or lost it before Fastploy saw how it ended. It may have done part of its work, so Fastploy does not run it again by itself.",
+            },
+        ],
         [
             { error: "The image ghcr.io/acme/app@sha256:aa could not be pulled: not found." },
             {

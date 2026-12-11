@@ -1,4 +1,5 @@
 import {
+    databaseEmptiedBy,
     isBackupTask,
     runnerContainer,
     runnerImage,
@@ -22,6 +23,7 @@ const ended = (task: Partial<Parameters<typeof runnerOutcome>[0]>) => ({
     error: null,
     cancelled: false,
     timedOut: false,
+    lost: false,
     ...task,
 });
 
@@ -99,6 +101,32 @@ describe("how a run of the runner ended", () => {
         expect(
             runnerOutcome(ended({ state: "FAILED", error: "The command exited with code 2.", output: "boom" })),
         ).toMatchObject({ errorCode: "RUNNER_FAILED", detail: "The command exited with code 2.\nboom" });
+    });
+
+    it("calls a run its Server lost interrupted, unless the runner said why it failed first", () => {
+        const lost = { state: "FAILED", lost: true, error: "The Server restarted." };
+        expect(runnerOutcome(ended(lost))).toMatchObject({ completed: false, errorCode: "RUNNER_INTERRUPTED" });
+        const output = JSON.stringify({ version: 1, status: "FAILED", errorCode: "STORAGE_FAILED" });
+        expect(runnerOutcome(ended({ ...lost, output }))).toMatchObject({ errorCode: "STORAGE_FAILED" });
+    });
+
+    it.each([
+        ["that never started", {}, false],
+        ["that started", { startedAt: new Date() }, true],
+        ["whose Server only told its exit", { exitCode: 137 }, true],
+        ["that its Server lost, and never told it had started", { lost: true }, true],
+        [
+            "whose runner says it left the database alone",
+            {
+                startedAt: new Date(),
+                lost: true,
+                output: JSON.stringify({ version: 1, status: "FAILED", errorCode: "STORAGE_FAILED" }),
+            },
+            false,
+        ],
+    ])("knows whether a restore %s may have emptied its database", (_what, task, emptied) => {
+        const untouched = { output: null, startedAt: null, exitCode: null, lost: false };
+        expect(databaseEmptiedBy({ ...untouched, ...task })).toBe(emptied);
     });
 
     it("names an image its Server could not pull, and what to check", () => {

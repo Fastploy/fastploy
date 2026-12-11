@@ -60,7 +60,7 @@ func cronTask(job v1.CronJob, id string) v1.TaskRun {
 //   - A Run in progress of a job the lease no longer allows, or that a new document no longer gives this Server, is
 //     stopped: its stop signal, at most G, then SIGKILL (Tasks.Fence).
 //   - Every Run, skipped or started, is kept in Directory/cron.json with the last due time handled, written before a
-//     Run starts, so an Agent restart neither repeats nor loses one; a Run the restarted Agent finds no container of
+//     Run starts, so an Agent restart neither repeats nor loses one; a Run whose process the restarted Agent finds gone
 //     is reported Lost. Each heartbeat carries the Runs the control plane has not taken (Pending, Recorded).
 //
 // The due times are on the Server's wall clock, as cron's are; the lease's times stay on the boot clock (Boot).
@@ -95,6 +95,9 @@ type cronState struct {
 	Runs map[string]cronRecord `json:"runs"`
 	// Tasks are the tasks of the Runs in progress, which a restarted Agent adopts.
 	Tasks map[string]v1.TaskRun `json:"tasks"`
+	// Ended are how the Runs in Tasks ended whose containers are still to be removed; Runs has them in progress until
+	// then, as the job's next Run waits for it too.
+	Ended map[string]v1.CronRun `json:"ended,omitempty"`
 }
 
 // cronRecord is a Run and whether the control plane took it as it stands.
@@ -115,7 +118,8 @@ func (c *Cron) init() {
 		if c.NewID == nil {
 			c.NewID = newRunID
 		}
-		c.state = cronState{Due: map[string]time.Time{}, Runs: map[string]cronRecord{}, Tasks: map[string]v1.TaskRun{}}
+		c.state = cronState{Due: map[string]time.Time{}, Runs: map[string]cronRecord{}, Tasks: map[string]v1.TaskRun{},
+			Ended: map[string]v1.CronRun{}}
 	})
 }
 
@@ -145,36 +149,30 @@ func (c *Cron) Load() error {
 	if kept.Tasks != nil {
 		c.state.Tasks = kept.Tasks
 	}
+	if kept.Ended != nil {
+		c.state.Ended = kept.Ended
+	}
 	return nil
 }
 
-// Resume adopts the Runs a previous Agent left in progress; one without a container ended unseen, and is reported
-// Lost.
+// Resume takes over the Runs a previous Agent left in progress: none starts again, and one whose process went unseen is
+// reported Lost.
 func (c *Cron) Resume(ctx context.Context) {
 	c.init()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.state.Tasks) == 0 {
-		return
-	}
-	containers, err := c.Tasks.Reconciler.Runtime.List(ctx)
-	if err != nil {
-		slog.Error("the Runs of Cron jobs a previous Agent left were not found", "error", err)
-		return
-	}
 	for id, run := range c.state.Tasks {
-		record := c.state.Runs[id]
-		if c.Tasks.Adopt(ctx, run, record.Run.Job, containers, c.ended(id)) {
-			slog.Info("adopted a Run of a Cron job", "run", id, "job", record.Run.Job)
-			continue
+		_, ended := c.state.Ended[id]
+		job := ""
+		if run.CronJob != nil {
+			job = *run.CronJob
 		}
-		delete(c.state.Tasks, id)
-		finished := c.Now().UTC()
-		record.Run.State, record.Run.FinishedAt, record.Run.Lost = v1.CronRunFailed, &finished, true
-		record.Run.Error = new("The Server lost it before Fastploy saw how it ended.")
-		c.put(record.Run)
+		if err := c.Tasks.Adopt(ctx, run, job, ended, c.steps(id)); err != nil {
+			slog.Error("a Run of a Cron job was not taken over", "run", id, "job", job, "error", err)
+			c.end(id, work.Outcome{State: v1.ResultFailed, Error: lostError, Data: v1.TaskResult{Lost: true}})
+		}
 	}
-	c.save()
+	c.keep()
 }
 
 // Run fires and fences every second, and at once after a document changed, until ctx ends.
@@ -229,7 +227,7 @@ func (c *Cron) Tick(ctx context.Context) {
 		}
 	}
 	if changed {
-		c.save()
+		c.keep()
 	}
 }
 
@@ -319,12 +317,23 @@ func (c *Cron) fire(ctx context.Context, job v1.CronJob, epoch int64, due, now t
 	run := c.recordAs(id, job, epoch, due)
 	run.State, run.StartedAt = v1.CronRunRunning, &now
 	task := cronTask(job, id)
-	// The Run and its due time are on disk before it starts: a restart neither repeats nor forgets it.
+	// The Run and its due time are on disk before it starts: a restart neither repeats nor forgets it. While they cannot
+	// be written it does not start, and is tried again until it is too late for it.
+	last, known := c.state.Due[job.ID]
 	c.put(run)
 	c.state.Tasks[id] = task
 	c.state.Due[job.ID] = due
-	c.save()
-	if err := c.Tasks.Start(ctx, task, job.ID, c.ended(id)); err != nil {
+	if err := c.save(); err != nil {
+		slog.Error("a Cron job's Run waits: that it starts could not be kept on disk", "job", job.ID, "error", err)
+		delete(c.state.Tasks, id)
+		delete(c.state.Runs, id)
+		delete(c.state.Due, job.ID)
+		if known {
+			c.state.Due[job.ID] = last
+		}
+		return false
+	}
+	if err := c.Tasks.Start(ctx, task, job.ID, c.steps(id)); err != nil {
 		delete(c.state.Tasks, id)
 		delete(c.state.Runs, id)
 		if errors.Is(err, errCronRunning) {
@@ -363,32 +372,54 @@ func (c *Cron) fenceReason(workload string) string {
 	return "it does not hold the job"
 }
 
-// ended is told how the Run id's task ended.
-func (c *Cron) ended(id string) func(work.Outcome) {
-	return func(outcome work.Outcome) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		delete(c.state.Tasks, id)
-		record, ok := c.state.Runs[id]
-		if !ok {
-			return
-		}
-		run := record.Run
-		finished := c.Now().UTC()
-		run.FinishedAt = &finished
-		run.State = v1.CronRunSucceeded
-		if outcome.State != v1.ResultSucceeded {
-			run.State = v1.CronRunFailed
-			run.Error = new(outcome.Error)
-		}
-		if result, ok := outcome.Data.(v1.TaskResult); ok {
-			run.ExitCode, run.OOMKilled, run.TimedOut = result.ExitCode, result.OOMKilled, result.TimedOut
-			run.Cancelled, run.Fenced = result.Cancelled, result.Fenced
-		}
-		c.put(run)
-		c.save()
-		slog.Info("a Cron job's Run ended", "job", run.Job, "run", id, "state", run.State)
+// steps keep how the Run id's task ended, and once nothing of it is left, tell it.
+func (c *Cron) steps(id string) steps {
+	return steps{
+		ending: func(outcome work.Outcome) error {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.state.Ended[id] = c.endOf(id, outcome)
+			return c.save()
+		},
+		ended: func(outcome work.Outcome) error {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.end(id, outcome)
+			return c.save()
+		},
 	}
+}
+
+// end records that a Run in progress ended, as ending kept it or with outcome.
+func (c *Cron) end(id string, outcome work.Outcome) {
+	if _, running := c.state.Tasks[id]; !running {
+		return
+	}
+	run, kept := c.state.Ended[id]
+	if !kept {
+		run = c.endOf(id, outcome)
+	}
+	delete(c.state.Tasks, id)
+	delete(c.state.Ended, id)
+	c.put(run)
+	slog.Info("a Cron job's Run ended", "job", run.Job, "run", id, "state", run.State)
+}
+
+// endOf is the Run id with its end.
+func (c *Cron) endOf(id string, outcome work.Outcome) v1.CronRun {
+	run := c.state.Runs[id].Run
+	finished := c.Now().UTC()
+	run.FinishedAt = &finished
+	run.State = v1.CronRunSucceeded
+	if outcome.State != v1.ResultSucceeded {
+		run.State = v1.CronRunFailed
+		run.Error = new(outcome.Error)
+	}
+	if result, ok := outcome.Data.(v1.TaskResult); ok {
+		run.ExitCode, run.OOMKilled, run.TimedOut = result.ExitCode, result.OOMKilled, result.TimedOut
+		run.Cancelled, run.Fenced, run.Lost = result.Cancelled, result.Fenced, result.Lost
+	}
+	return run
 }
 
 // fence stops every Run in progress of a job the lease no longer allows.
@@ -474,7 +505,7 @@ func (c *Cron) Recorded(sent []v1.CronRun) {
 			delete(c.state.Runs, run.ID)
 		}
 	}
-	c.save()
+	c.keep()
 }
 
 // put keeps a Run's new state for the control plane, dropping the oldest ended Runs past maxKeptRuns.
@@ -494,8 +525,15 @@ func (c *Cron) put(run v1.CronRun) {
 	slog.Error("Runs of Cron jobs the control plane never took were dropped", "dropped", min(excess, len(ended)))
 }
 
-// save writes cron.json, synced. A failure is logged; the state in memory still holds.
-func (c *Cron) save() {
+// keep saves the state where nothing waits for it: a failure is logged, and the state in memory still holds.
+func (c *Cron) keep() {
+	if err := c.save(); err != nil {
+		slog.Error("the Cron jobs' state was not kept", "error", err)
+	}
+}
+
+// save writes cron.json, synced.
+func (c *Cron) save() error {
 	data, err := v1.Encode(c.state)
 	if err == nil {
 		err = os.MkdirAll(c.Directory, 0o700)
@@ -503,9 +541,7 @@ func (c *Cron) save() {
 	if err == nil {
 		err = statefile.Write(c.path(), data, 0o600)
 	}
-	if err != nil {
-		slog.Error("the Cron jobs' state was not kept", "error", err)
-	}
+	return err
 }
 
 // newRunID is a random UUID, which names a Run in the API and its container on the Server.

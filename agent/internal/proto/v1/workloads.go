@@ -390,7 +390,8 @@ type TaskCancel struct {
 
 // TaskResult is the data of a task.run's results (result.task.run.json): a RUNNING result once its container started,
 // with its address on the container network, and the final one with how it ended. ExitCode is null until it ended, and
-// when it never ran. Fenced says the Server's lease stopped it (a Run now of a fenced Cron job).
+// when it never ran. Fenced says the Server's lease stopped it (a Run now of a fenced Cron job), and Lost that it may have
+// run and how it ended is unknown, as after its Server restarted: the Agent never runs it again.
 type TaskResult struct {
 	Address   *string `json:"address"`
 	ExitCode  *int    `json:"exitCode"`
@@ -398,4 +399,5 @@ type TaskResult struct {
 	TimedOut  bool    `json:"timedOut"`
 	Cancelled bool    `json:"cancelled"`
 	Fenced    bool    `json:"fenced"`
+	Lost      bool    `json:"lost"`
 }

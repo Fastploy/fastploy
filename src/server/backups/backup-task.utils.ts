@@ -87,7 +87,7 @@ const json = (line: string): unknown => {
 
 /** The runner prints its result as its last line, or a failure line with its error code. */
 export function runnerOutcome(
-    task: Pick<Task, "state" | "output" | "error" | "cancelled" | "timedOut">,
+    task: Pick<Task, "state" | "output" | "error" | "cancelled" | "timedOut" | "lost">,
 ): RunnerOutcome {
     const output = task.output ?? "";
     if (task.state === "SUCCEEDED") {
@@ -101,15 +101,19 @@ export function runnerOutcome(
     if (failure)
         return { completed: false, errorCode: failure.errorCode, detail: output, shortBytes: failure.shortBytes };
     const error = task.error ?? "";
+    if (task.lost) return { completed: false, errorCode: "RUNNER_INTERRUPTED", detail: `${error}\n${output}` };
     if (/^The image .+ could not be pulled/.test(error))
         return { completed: false, errorCode: "RUNNER_IMAGE_UNAVAILABLE", detail: error };
     return { completed: false, errorCode: "RUNNER_FAILED", detail: `${error}\n${output}` };
 }
 
-/** Whether a restore's task that ended without a restored database emptied it, or may have: a killed runner says nothing. */
-export function databaseEmptiedBy(task: Pick<Task, "output" | "startedAt">): boolean {
+/**
+ * Whether a restore's task that ended without a restored database emptied it, or may have: a killed runner says nothing,
+ * and its Server may have reported only its end.
+ */
+export function databaseEmptiedBy(task: Pick<Task, "output" | "startedAt" | "exitCode" | "lost">): boolean {
     const failure = lastLineOf(task.output ?? "", backupRunFailureModel);
-    return failure ? failure.databaseEmptied : Boolean(task.startedAt);
+    return failure ? failure.databaseEmptied : Boolean(task.startedAt) || task.exitCode !== null || task.lost;
 }
 
 function lastLineOf<T>(output: string, model: z.ZodType<T>): T | undefined {
