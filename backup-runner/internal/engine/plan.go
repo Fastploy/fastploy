@@ -23,6 +23,8 @@ import (
 type Plan struct {
 	Command       pipeline.Command
 	ReportCommand pipeline.Command
+	// Permissions restore what pg_restore leaves out (PostgreSQL only, and no backup).
+	Permissions *Permissions
 	// SizeCommand answers the database's Size.
 	SizeCommand pipeline.Command
 	// ExtensionsCommand lists the database's extensions (PostgreSQL only): a backup records the source's, and a
@@ -76,10 +78,14 @@ func Build(tempRoot, toolRoot string, action run.Action, engine run.Engine, data
 }
 
 // emptyPostgreSQLDatabase drops every schema of the database, with all it holds, then makes an empty public schema
-// as PostgreSQL makes one. A schema an extension made, such as pg_cron's, stays with its extension.
+// as PostgreSQL makes one. A schema an extension made, such as pg_cron's, stays with its extension. The database's own
+// default privileges go back to PostgreSQL's, or the restored tables would get grants their dump does not have; only a
+// superuser may change every role's.
 const emptyPostgreSQLDatabase = `DO $fastploy$
 DECLARE
     schema_name name;
+    defaults record;
+    item record;
 BEGIN
     FOR schema_name IN
         SELECT n.nspname FROM pg_namespace n
@@ -96,6 +102,24 @@ BEGIN
         GRANT USAGE ON SCHEMA public TO PUBLIC;
     ELSE
         GRANT ALL ON SCHEMA public TO PUBLIC;
+    END IF;
+    IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+        FOR defaults IN
+            SELECT defaclrole::regrole AS role, defaclacl AS granted,
+                acldefault(CASE defaclobjtype WHEN 'S' THEN 's' ELSE defaclobjtype END, defaclrole) AS initial,
+                CASE defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS'
+                    WHEN 'T' THEN 'TYPES' WHEN 'n' THEN 'SCHEMAS' ELSE 'LARGE OBJECTS' END AS objects
+            FROM pg_default_acl WHERE defaclnamespace = 0
+        LOOP
+            FOR item IN SELECT DISTINCT grantee FROM aclexplode(defaults.granted) LOOP
+                EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %s REVOKE ALL ON %s FROM %s', defaults.role,
+                    defaults.objects, CASE item.grantee WHEN 0 THEN 'PUBLIC' ELSE item.grantee::regrole::text END);
+            END LOOP;
+            FOR item IN SELECT grantee, privilege_type FROM aclexplode(defaults.initial) LOOP
+                EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %s GRANT %s ON %s TO %s', defaults.role, item.privilege_type,
+                    defaults.objects, CASE item.grantee WHEN 0 THEN 'PUBLIC' ELSE item.grantee::regrole::text END);
+            END LOOP;
+        END LOOP;
     END IF;
 END
 $fastploy$;`
@@ -180,6 +204,16 @@ func postgreSQLPlan(credentialDir, toolRoot string, action run.Action, database 
 	plan := Plan{
 		Command: command, ReportCommand: reportCommand, SizeCommand: sizeCommand, ExtensionsCommand: extensionsCommand,
 		Codec: pipeline.CodecNone,
+	}
+	if action != run.ActionBackup {
+		plan.Permissions = &Permissions{Command: pipeline.Command{
+			Binary: reportCommand.Binary,
+			Args: []string{
+				"-X", "--no-password", "-h", database.Host, "-p", strconv.Itoa(database.Port), "-U", database.Username,
+				"-d", database.Name, "-v", "VERBOSITY=verbose", "-qAt",
+			},
+			Env: command.Env,
+		}}
 	}
 	if action == run.ActionRestore {
 		plan.EmptyCommand = pipeline.Command{

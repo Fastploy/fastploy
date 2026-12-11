@@ -4,6 +4,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -36,7 +37,7 @@ func databaseSize(ctx context.Context, spec run.Spec, plan engine.Plan) (engine.
 // restoreDatabase replaces a running database with the Backup. Its Volume's room is checked before anything in the
 // database changes, and kept while the Backup loads: a database that fills its Volume may crash and not start again.
 func (e Executor) restoreDatabase(ctx context.Context, spec run.Spec, plan engine.Plan, store *blob.Store) error {
-	emptied := false
+	emptied, loading := false, false
 	var guard *roomGuard
 	prepare := func(ctx context.Context) error {
 		size, err := databaseSize(ctx, spec, plan)
@@ -62,6 +63,7 @@ func (e Executor) restoreDatabase(ctx context.Context, spec run.Spec, plan engin
 		if spec.Dump == nil {
 			return nil
 		}
+		loading = true
 		// ClickHouse's restore empties the database itself, and gets the room back before it loads anything.
 		if spec.Engine != run.EngineClickHouse {
 			if err := e.settleRoom(ctx, spec.Volume.Path, needed); err != nil {
@@ -76,18 +78,24 @@ func (e Executor) restoreDatabase(ctx context.Context, spec run.Spec, plan engin
 		return nil
 	}
 	load := func(ctx context.Context) error {
-		return pipeline.Restore(ctx, pipeline.RestoreInput{
-			ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
-			ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store, Prepare: prepare,
-		})
+		return loadDump(ctx, spec, plan, store, prepare)
 	}
-	var err error
-	if spec.Dump == nil {
-		err = load(ctx)
-	} else {
+	attempt := func() error {
+		if spec.Dump == nil {
+			return load(ctx)
+		}
 		// It stops nothing before the database is empty: until then the Volume may be as full as it was.
 		guard = guardOf(spec.Volume.Path, 0)
-		err = whileRoom(ctx, guard, load)
+		return whileRoom(ctx, guard, load)
+	}
+	err := attempt()
+	// A database that crashes on its full Volume may take a session just before. Its saved copy goes back once it runs
+	// again, or once its Volume is larger, which awaitDatabase asks for.
+	for round := 1; err != nil && !loading && spec.Dump != nil && spec.Dump.PutsBack() && round < restartRounds &&
+		executionError(err).Code == ErrorDatabaseCommand; round++ {
+		if err = e.awaitRestart(ctx, spec); err == nil {
+			err = attempt()
+		}
 	}
 	if err == nil {
 		return nil
@@ -100,6 +108,39 @@ func (e Executor) restoreDatabase(ctx context.Context, spec run.Spec, plan engin
 		}
 	}
 	return failure
+}
+
+// loadDump runs the engine's restore command on the Backup. For PostgreSQL it then gives the roles the database has what
+// the dump says they own and were granted: a database holding a Backup without them locks out every App that signs in
+// as another role, so failing to fails the restore. A Test restore's database has no other role.
+func loadDump(
+	ctx context.Context, spec run.Spec, plan engine.Plan, store *blob.Store, prepare func(context.Context) error,
+) error {
+	input := pipeline.RestoreInput{
+		ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
+		ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store, Prepare: prepare,
+	}
+	permissions := plan.Permissions
+	if permissions == nil {
+		return pipeline.Restore(ctx, input)
+	}
+	input.Inspect = permissions.Read
+	input.Prepare = func(ctx context.Context) error {
+		if prepare != nil {
+			if err := prepare(ctx); err != nil {
+				return err
+			}
+		}
+		return permissions.MakeRoles(ctx)
+	}
+	loadErr := pipeline.Restore(ctx, input)
+	if err := errors.Join(loadErr, permissions.DropRoles(context.WithoutCancel(ctx))); err != nil {
+		return err
+	}
+	if spec.Action != run.ActionRestore {
+		return nil
+	}
+	return permissions.Apply(ctx)
 }
 
 func emptyDatabase(ctx context.Context, spec run.Spec, plan engine.Plan) error {
@@ -159,6 +200,16 @@ func (e Executor) settleRoom(ctx context.Context, path string, needed int64) err
 			return ctx.Err()
 		case <-ticker.C:
 		}
+	}
+}
+
+// awaitRestart waits for a database that just failed: it may still take sessions while it goes down.
+func (e Executor) awaitRestart(ctx context.Context, spec run.Spec) error {
+	select {
+	case <-ctx.Done():
+		return &ExecutionError{Code: ErrorDatabaseCommand, cause: ctx.Err()}
+	case <-time.After(max(e.DatabaseReadinessRetry, defaultDatabaseReadinessRetry)):
+		return e.awaitDatabase(ctx, spec)
 	}
 }
 

@@ -32,11 +32,11 @@ only its latest failed restore point, with its reason, until a later one is save
 
 ### Connection pooling after a restore
 
-A dump is restored without grants, and any restore may bring back data older than the database's
-pooling, so PgBouncer could not sign clients in. The worker gives a pooled database its role,
-function and grants again once a restore into it ended and whenever a new Replica of it is ready,
-as after a deploy (`src/worker/jobs/pooled-databases.service.ts`, every 10 seconds; one that
-fails is tried again after a minute). A rollout never waits for it.
+A restore may bring back data older than the database's pooling, or a dump of a database without
+it, so PgBouncer could not sign clients in. The worker gives a pooled database its role, function
+and grants again once a restore into it ended and whenever a new Replica of it is ready, as after
+a deploy (`src/worker/jobs/pooled-databases.service.ts`, every 10 seconds; one that fails is tried
+again after a minute). A rollout never waits for it.
 
 ### Continuous PostgreSQL
 
@@ -186,6 +186,16 @@ PostgreSQL restore runs single-worker `pg_restore` from the stream and needs no
 materialized archive; parallel restore is not implemented. A logical Backup restores into
 any database of the same engine and the same or a newer version, on any Compute of the
 Organization.
+
+A PostgreSQL dump names roles but holds none, as they belong to the server. `pg_restore` so runs
+without owners and grants, which would fail at the first role the database lacks, and the runner
+then gives them back from the dump's table of contents
+(`backup-runner/internal/engine/postgres_permissions.go`): owners, grants and default privileges
+of every role the database has. What a missing role owned belongs to the App's role, and its
+grants are left out. A row policy or user mapping for a missing role restores with a role made for
+the restore, dropped again at its end. Emptying the database first takes back the default
+privileges the target had, so the restored tables get no grant the dump lacks. Undo restore and the
+saved copy put back after a failed restore go the same way.
 
 Volume restore writes the Backup's files into a new image on the Volume's Server, stops the
 Volume's Apps, saves the current Volume as a snapshot, swaps the new image in one step, and
