@@ -195,7 +195,11 @@ of every role the database has. What a missing role owned belongs to the App's r
 grants are left out. A row policy or user mapping for a missing role restores with a role made for
 the restore, dropped again at its end. Emptying the database first takes back the default
 privileges the target had, so the restored tables get no grant the dump lacks. Undo restore and the
-saved copy put back after a failed restore go the same way.
+saved copy put back after a failed restore go the same way. `psql` runs these statements and could
+run programs in the runner, so it gets only plain SQL: a statement from the dump with a backslash,
+a colon, a string, a comment or a zero byte outside its quoted names is left out, names the runner
+writes itself are quoted identifiers or escape strings, and `\restrict` turns `psql`'s own commands
+off where its version has it.
 
 Volume restore writes the Backup's files into a new image on the Volume's Server, stops the
 Volume's Apps, saves the current Volume as a snapshot, swaps the new image in one step, and
