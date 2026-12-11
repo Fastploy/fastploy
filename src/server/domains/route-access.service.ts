@@ -18,7 +18,11 @@ class RouteAccessService {
         const target = URL.canParse(returnTo) ? new URL(returnTo) : undefined;
         if (target?.protocol !== "https:") throw new ServiceException("This link is not a protected domain.");
         const app = await dataAccess.client.app.findFirst({
-            where: { id: appId, protection: "TEAM", routes: { some: { hostname: target.hostname } } },
+            where: {
+                id: appId,
+                protection: "TEAM",
+                domains: { some: { hostname: target.hostname, unverifiedIn: "" } },
+            },
             select: { id: true, name: true, project: { select: { organizationId: true } } },
         });
         if (!app) throw new ServiceException("This domain does not use team login.");

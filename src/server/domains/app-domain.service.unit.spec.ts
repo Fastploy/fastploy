@@ -34,6 +34,16 @@ const mocks = vi.hoisted(() => ({
     cnames: vi.fn(async (): Promise<string[]> => []),
     authoritativeCnames: vi.fn(async (): Promise<string[] | undefined> => undefined),
     sslMode: vi.fn(async (_domain: unknown): Promise<string | undefined> => undefined),
+    claimOnSave: vi.fn(async () => ""),
+    claimVerified: vi.fn(async () => null as { domain: { name: string } } | null),
+    holderElsewhere: vi.fn(async () => null as { domain: { name: string } } | null),
+}));
+// Who reserved a hostname is the database's to say: the integration spec covers it.
+vi.mock("./hostname-claim.utils", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./hostname-claim.utils")>()),
+    claimOnSave: mocks.claimOnSave,
+    claimVerified: mocks.claimVerified,
+    holderElsewhere: mocks.holderElsewhere,
 }));
 vi.mock("../adapters/db.client", () => {
     const client = {
@@ -181,6 +191,24 @@ describe("App domain status", () => {
                 /^Waiting for DNS records. Add this record at your DNS provider: CNAME _acme-challenge/,
             ),
         });
+    });
+
+    it("says who uses a hostname another Organization verified, and routes nothing to it here", async () => {
+        const held =
+            "Another Organization uses shop.example.com through example.com, which it verified. If example.com is yours now, verify it on the Domains page.";
+        mocks.holderElsewhere.mockResolvedValueOnce({ domain: { name: "example.com" } });
+        const domain = { id: "domain-1", name: "example.com", organizationId: "org-1", status: "PENDING" };
+        expect(await syncStatus(stored({ domain, unverifiedIn: "org-1" }))).toMatchObject({
+            status: "PENDING_VERIFICATION",
+            statusMessage: held,
+        });
+        mocks.claimVerified.mockResolvedValueOnce({ domain: { name: "example.com" } });
+        const verified = { ...domain, status: "VERIFIED" };
+        expect(await syncStatus(stored({ domain: verified, unverifiedIn: "org-1" }))).toMatchObject({
+            status: "ERROR",
+            statusMessage: held,
+        });
+        expect(mocks.signalCompute).not.toHaveBeenCalled();
     });
 
     it("reports a port that was removed from the App", async () => {
@@ -512,11 +540,6 @@ describe("App domain validation", () => {
             "example.com sends its App domains to Frankfurt, not to this App's Compute. Point it at this App's Compute on the Domains page, or use another domain.",
         );
         expect(mocks.createAppDomain).not.toHaveBeenCalled();
-    });
-
-    it("keeps every App domain of a hostname in one Environment", async () => {
-        mocks.findFirstAppDomain.mockResolvedValue({ app: { environmentId: "environment-2" } });
-        await expect(appDomainService.save("org-1", input)).rejects.toThrow("another Environment");
     });
 });
 

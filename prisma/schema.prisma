@@ -1838,6 +1838,9 @@ model AppDomain {
   app                  App       @relation(fields: [appId], references: [id], onDelete: Cascade)
   domainId             String?
   domain               Domain?   @relation(fields: [domainId], references: [id], onDelete: Restrict)
+  /// The Organization while the hostname is not reserved, as its Domain is not verified; empty once it is, and for a
+  /// generated domain, which no other Organization can then have.
+  unverifiedIn         String    @default("")
   // Only on a Domain in a zone of the Organization's Cloudflare connection: the hostname goes through Cloudflare's proxy
   cloudflareProxied    Boolean   @default(false)
   status               String    @default("PENDING_VERIFICATION") // PENDING_VERIFICATION | PENDING_DNS | ISSUING_CERTIFICATE | WAITING_FOR_DEPLOYMENT | ACTIVE | ERROR
@@ -1852,7 +1855,7 @@ model AppDomain {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([hostname, pathPrefix])
+  @@unique([hostname, pathPrefix, unverifiedIn])
   @@index([appId])
   @@index([domainId])
   @@index([status, lastCheckedAt])
