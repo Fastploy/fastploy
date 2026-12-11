@@ -2,8 +2,11 @@ import { posix } from "node:path";
 import { PathUtils } from "@/server/utils/path.utils";
 import { ServiceException } from "@/shared/model/service.exception.model";
 
-/** Render's build limit, including the wait in the Compute's build queue. */
-export const BUILD_TIMEOUT_MINUTES = 120;
+/**
+ * Includes the wait in the Compute's build queue. The longest the Agent takes (agent/internal/runtime/builds.go): an
+ * image of gigabytes needs hours to reach its registry from a Server on a slow link.
+ */
+export const BUILD_TIMEOUT_MINUTES = 240;
 /** A fresh container per build. */
 export const BUILDKIT_IMAGE =
     "docker.io/moby/buildkit:v0.34.1-rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89";

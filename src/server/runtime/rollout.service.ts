@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Prisma } from "@prisma/client";
-import { DeploymentFailedException } from "@/shared/model/service.exception.model";
+import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
@@ -11,7 +11,7 @@ import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
 import { isWait, type MachineFacts, type MachineReplica, type Step, step } from "./rollout.machine";
 import { type RolloutServer, reportIsFresh, type Waiting } from "./rollout-decide.utils";
-import type { RuntimeSpec } from "./runtime-spec.utils";
+import { type RuntimeSpec, startupSeconds } from "./runtime-spec.utils";
 import volumeService from "./volume.service";
 import workloadDesiredService from "./workload-desired.service";
 import { newReplicaId } from "./workload-plan.utils";
@@ -112,7 +112,9 @@ class RolloutService {
             });
             if (rollout.endedAt) return rollout.deployment;
             if (Date.now() >= deadline)
-                throw new Error(`The rollout did not end within ${Math.round(timeoutMs / 1000)} seconds.`);
+                throw new ServiceException(
+                    `The Replicas are still starting after ${Math.round(timeoutMs / 60_000)} minutes. That goes on; the deployment's log says how it ends.`,
+                );
             await delay(pollMs);
         }
     }
@@ -709,6 +711,7 @@ function machineRollout(rollout: OpenRollout, spec: RuntimeSpec | undefined): Ma
         built: !!rollout.deployment.buildJobName,
         memoryLimitBytes: spec?.resources.memoryLimitBytes ?? null,
         startup: spec?.startup ?? null,
+        startupSeconds: startupSeconds(spec?.startup ?? null),
         readiness: spec?.readiness ?? null,
     };
 }

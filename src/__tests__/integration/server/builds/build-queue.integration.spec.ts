@@ -278,7 +278,7 @@ describe("the build queue on the runtime", () => {
 
         expect(await row(one)).toMatchObject({
             buildState: "FAILED",
-            buildError: expect.stringMatching(/^The build waited 120 minutes for a Server and never started\./),
+            buildError: expect.stringMatching(/^The build waited 240 minutes for a Server and never started\./),
         });
     });
 

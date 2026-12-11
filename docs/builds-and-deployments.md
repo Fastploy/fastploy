@@ -224,8 +224,8 @@ Builds run on the Compute's own Servers:
   others' logs every minute (`deploymentLogService.deleteLogsPastRetention`) and keeps the Deployments, whose
   log the dashboard and the CLI then say is no longer kept.
 - **Losing a Server.** A build whose Agent stopped while it ran, or never took it, goes back to the queue,
-  three attempts in all. A build whose Server was removed goes back too. A build that waited two hours in
-  the queue fails, and a running build stops at the two-hour limit less its wait.
+  three attempts in all. A build whose Server was removed goes back too. A build that waited four hours
+  in the queue fails, and a running build stops at the four-hour limit less its wait.
 - **Cancelling.** A queued build ends at once; one on a Server gets a `build.cancel` item, and its own result
   then says it was cancelled. Cancelling or deleting the App cancels its builds.
 
@@ -236,7 +236,7 @@ the Server and the Compute as they need:
 
 - They hold no control-plane credential. The Git credential is in the clone's container only.
 - Its registry login reaches its own App's repository only: a credential that pushes and pulls that
-  repository, caches included, mounts blobs only from it, and expires 15 minutes after the build's two-hour
+  repository, caches included, mounts blobs only from it, and expires 15 minutes after the build's four-hour
   limit. The Agent's auth proxy in front of the registry checks it on every request; another App's images,
   its `buildcache` and the catalog answer 403. Servers pull with a credential that reads every repository and
   writes none, and the control plane works through the registry Server's Agent with its own. See
@@ -447,8 +447,9 @@ back:
 
 The progress deadline is 300 seconds, Railway's health check window, or the startup check's full allowance plus a
 minute when a Health Check gives the App longer to start. An App that stops before its new version starts gets its
-grace period on top, since nothing starts until the old Replica has stopped. An image that takes longer than that to
-download fails at the deadline too.
+grace period on top, since nothing starts until the old Replica has stopped. The time an image takes to
+download does not count: while a Server reports that a Replica still pulls, the deadline waits, for a day at most, and
+the App then gets the whole of it to start. The Agent itself ends a pull whose registry sends nothing for minutes.
 
 A failure is recorded in the request's `errorMessage`, with its stage in `failedStage` (`IMAGE` or `ROLLOUT`), and in
 the deployment log: `[ERROR] Rollout failed: ...`, then the failed Replica's last output. The live status
@@ -464,8 +465,8 @@ A failed rollout stops its new Replicas, and with a rolling update the previous 
 next `fastploy deploy` deploys every service whose latest request is not `APPLIED`, and the Project's Deploy lists an
 App whose latest request failed as "Last deploy failed".
 
-A build that fails ends its request as `ERROR` with the build runner's reason. A build runs at most 120 minutes
-(Render's limit), its wait in the Compute's build queue included; past that it fails as too long instead of building
+A build that fails ends its request as `ERROR` with the build runner's reason. A build runs at most 240 minutes,
+its wait in the Compute's build queue included, so a large image still reaches the registry over a slow link; past that it fails as too long instead of building
 forever. The pre-deploy step runs as a task on one of the Compute's Servers, with the Deployment's image, variables and
 files but no Volumes (`pre-deploy.service.ts`): it fails its request with its command's exit code, and the running
 version keeps serving.

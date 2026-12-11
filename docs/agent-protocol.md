@@ -1114,7 +1114,7 @@ build's containers, its log and its workspace, and is the image's tag), its App 
 full commit to clone, the clone's image (`alpine/git`) and BuildKit's (`moby/buildkit:*-rootless`), both by digest, the
 script BuildKit runs (at most 256 KiB, `src/server/builds/build-script.utils.ts`), the Compute's registry
 (`address:port` on wg0), the build's resources (CPU limit and reservation, memory limit; null for none), its timeout
-(1 second to 4 hours: what the two-hour limit leaves after the build's wait in the queue) and `sealed`: the build's
+(1 second to 4 hours: what the four-hour limit leaves after the build's wait in the queue) and `sealed`: the build's
 secrets sealed to the Server's key (`build-secrets.json`): the build variables, the Git credential (a user and token, or
 a deploy key and the known hosts), and a registry credential for the App's own repository that ends 15 minutes after
 the build must have. The Agent refuses a build it cannot run as written, and one whose ID a running build has. Its

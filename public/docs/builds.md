@@ -17,7 +17,7 @@ What else to know:
 - **Only what changed builds.** A commit builds a service only when it changed a file in the folder the service builds from. See [Applying](fastploy-yaml.md#applying).
 - **A new push replaces an older build.** When a service's build is still waiting or running and a newer commit arrives, the older build stops and the newer one builds.
 - **Rolling back is instant** while the earlier image is still in the registry: the roll back runs that image and nothing builds again. The registry keeps the images of each service's last 5 live deployments, so rolling back further builds that commit again, and the deployment's log says so.
-- **A build may take 120 minutes**, its wait for older builds included. `fastploy logs SERVICE --deployment` prints the build's log; a failed build exits with code `4`.
+- **A build may take 240 minutes**, its wait for older builds included. `fastploy logs SERVICE --deployment` prints the build's log; a failed build exits with code `4`.
 
 ## Variables the build reads
 

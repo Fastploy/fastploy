@@ -13,8 +13,6 @@ import serviceVariablesService from "./service-variables.service";
 const PRE_DEPLOY_TIMEOUT_SECONDS = 30 * 60;
 const POLL_MS = 2_000;
 const PROGRESS_EVERY_MS = 30_000;
-/** As long as `fastploy backups run` waits. */
-const BACKUP_TIMEOUT_MS = 60 * 60_000;
 
 /** One task per deploy, so a retried deploy waits for the step it already started instead of running it twice. */
 const preDeploySource = (deploymentId: string) => `pre-deploy-${deploymentId}`;
@@ -79,14 +77,16 @@ class PreDeployService {
         );
     }
 
-    /** Any outcome but completion fails the deploy. */
+    /**
+     * Any outcome but completion fails the deploy. The Backup ends by its own limit: one of 10 GB takes hours on a slow
+     * link.
+     */
     private async waitForBackup(
         deploymentId: string,
         organizationId: string,
         database: { id: string; name: string },
         backupId: string,
     ) {
-        const deadline = Date.now() + BACKUP_TIMEOUT_MS;
         for (;;) {
             const backup = await appBackupsService.get(organizationId, database.id, backupId);
             if (backup?.status === "COMPLETED")
@@ -94,11 +94,7 @@ class PreDeployService {
             if (backup?.status === "CANCELLED") throw backupFailed(database.name, "the Backup was cancelled.");
             if (!backup || backup.status === "FAILED")
                 throw backupFailed(database.name, backup?.error ?? "the Backup failed.");
-            if (Date.now() > deadline)
-                throw backupFailed(
-                    database.name,
-                    `the Backup did not finish within ${BACKUP_TIMEOUT_MS / 60_000} minutes.`,
-                );
+            if (await this.cancelled(deploymentId)) throw backupFailed(database.name, "the deployment was cancelled.");
             await delay(POLL_MS);
         }
     }
