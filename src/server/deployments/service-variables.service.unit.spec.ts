@@ -172,7 +172,7 @@ describe("serviceVariablesService.forReferences", () => {
         });
 
         await expect(offered({ REDIS_URL: ref("cache.URL"), P: ref("cache.PASSWORD") })).resolves.toEqual({
-            cache: { URL: "redis://:a%25b%2Fc@cache:6379", PASSWORD: "a%b/c" },
+            cache: { URL: "redis://default:a%25b%2Fc@cache:6379", PASSWORD: "a%b/c" },
         });
     });
 
