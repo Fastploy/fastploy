@@ -35,6 +35,7 @@ const (
 const (
 	interruptedError = "The Agent stopped while it ran this item, so it did not run it again."
 	lateError        = "The item's deadline passed before the Agent could start it."
+	damagedError     = "The Agent's record of this item is damaged, so it did not run it again: it may have run."
 )
 
 // ErrUnknownWork is the control plane's answer to a result for an item it does not know: the Agent stops sending it.
@@ -195,7 +196,11 @@ func (r *Runner) Accept(item v1.Work) (v1.Result, bool, error) {
 	}
 	now := r.config.Now().UTC()
 	entry := Entry{Work: item, Attempt: 1, State: v1.ResultRunning, AcceptedAt: now, UpdatedAt: now}
-	if reason := r.refusal(item); reason != "" {
+	reason := r.refusal(item)
+	if reason == "" && !item.Kind.Document() && r.config.Journal.Damaged(item.ID) {
+		reason = damagedError
+	}
+	if reason != "" {
 		entry.State, entry.Error = v1.ResultFailed, &reason
 	}
 	journalled, created, err := r.config.Journal.Create(entry)
@@ -270,6 +275,35 @@ func (r *Runner) execute(ctx context.Context, id string) {
 	delete(r.started, id)
 }
 
+// Launching journals that the program a handed-over item runs is about to start, so no Agent starts it again
+// (Entry.Launched). It must not start when this fails.
+func (r *Runner) Launching(id string) error {
+	return r.mark(id, func(entry *Entry) { entry.Launched = true })
+}
+
+// Ending journals how a handed-over item ended, before anything it left is removed. Finish sends it once that is gone,
+// so the control plane never acts on an item whose containers still hold its volumes.
+func (r *Runner) Ending(id string, outcome Outcome) error {
+	ending := endingOf(outcome)
+	return r.mark(id, func(entry *Entry) { entry.Ended = &ending })
+}
+
+// mark changes the entry of an item that runs.
+func (r *Runner) mark(id string, change func(*Entry)) error {
+	entry, ok := r.config.Journal.Get(id)
+	if !ok {
+		return fmt.Errorf("work item %s is %w", id, ErrNotJournalled)
+	}
+	if entry.State != v1.ResultRunning {
+		return fmt.Errorf("work item %s ended: %s", id, entry.State)
+	}
+	_, err := r.config.Journal.Update(id, func(entry *Entry) {
+		change(entry)
+		entry.UpdatedAt = r.config.Now().UTC()
+	})
+	return err
+}
+
 // Finish ends an item an executor handed over (Outcome) with its outcome, and sends it. An item that is not RUNNING
 // keeps the state it has.
 func (r *Runner) Finish(id string, outcome Outcome) error {
@@ -315,8 +349,12 @@ func (r *Runner) Progress(id string, data any) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := r.config.Journal.Get(id); !ok {
+	entry, ok := r.config.Journal.Get(id)
+	if !ok {
 		return fmt.Errorf("work item %s is %w", id, ErrNotJournalled)
+	}
+	if bytes.Equal(entry.Data, encoded) {
+		return nil
 	}
 	if _, err := r.config.Journal.Update(id, func(entry *Entry) {
 		if entry.State != v1.ResultRunning {
@@ -356,6 +394,16 @@ func (r *Runner) mustFinish(id string, outcome Outcome) {
 }
 
 func (r *Runner) finish(id string, outcome Outcome) (Entry, error) {
+	ending := endingOf(outcome)
+	return r.config.Journal.Update(id, func(entry *Entry) {
+		entry.State, entry.Output, entry.Error, entry.Data = ending.State, ending.Output, ending.Error, ending.Data
+		entry.Ended = nil
+		entry.UpdatedAt = r.config.Now().UTC()
+	})
+}
+
+// endingOf encodes an outcome within a result's limits.
+func endingOf(outcome Outcome) Ending {
 	data := json.RawMessage("null")
 	if outcome.Data != nil {
 		encoded, err := v1.Encode(outcome.Data)
@@ -365,13 +413,8 @@ func (r *Runner) finish(id string, outcome Outcome) (Entry, error) {
 			data = encoded
 		}
 	}
-	return r.config.Journal.Update(id, func(entry *Entry) {
-		entry.State = outcome.State
-		entry.Output = optional(tail(outcome.Output, maxOutputBytes))
-		entry.Error = optional(head(outcome.Error, maxErrorBytes))
-		entry.Data = data
-		entry.UpdatedAt = r.config.Now().UTC()
-	})
+	return Ending{State: outcome.State, Output: optional(tail(outcome.Output, maxOutputBytes)),
+		Error: optional(head(outcome.Error, maxErrorBytes)), Data: data}
 }
 
 // retry is when one result that could not be delivered is sent again, and the wait before the next try after that.

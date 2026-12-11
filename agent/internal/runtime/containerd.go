@@ -611,6 +611,7 @@ func (c *Containerd) Wait(ctx context.Context, id string) (<-chan Exit, error) {
 	}
 	exits := make(chan Exit, 1)
 	go func() {
+		gone := false
 		for {
 			status, ok := <-statuses
 			if ctx.Err() != nil {
@@ -618,12 +619,12 @@ func (c *Containerd) Wait(ctx context.Context, id string) (<-chan Exit, error) {
 			}
 			if ok && status.Error() == nil {
 				code, at, _ := status.Result()
-				exits <- Exit{Code: int(code), At: at, OOMKilled: c.oomKilled(id)}
+				exits <- Exit{Code: int(code), At: at, OOMKilled: c.oomKilled(id), Unknown: gone}
 				return
 			}
 			// containerd went away, as a restart or an upgrade of it does, which the shim and the container outlive:
 			// the task is waited for again once containerd answers, and an exit meanwhile is reported then.
-			if statuses = c.waitAgain(ctx, id); statuses == nil {
+			if statuses, gone = c.waitAgain(ctx, id); statuses == nil {
 				return
 			}
 		}
@@ -635,23 +636,24 @@ func (c *Containerd) Wait(ctx context.Context, id string) (<-chan Exit, error) {
 const reconnectEvery = time.Second
 
 // waitAgain waits for a task again once containerd answers, nil once ctx ends. A task that ended and was deleted while
-// containerd was away, which only a restart of its shim does, reads as an exit with containerd's unknown status.
-func (c *Containerd) waitAgain(ctx context.Context, id string) <-chan containerd.ExitStatus {
+// containerd was away, which only a restart of its shim does, is gone: it reads as an exit with containerd's unknown
+// status.
+func (c *Containerd) waitAgain(ctx context.Context, id string) (statuses <-chan containerd.ExitStatus, gone bool) {
 	for {
 		task, err := c.task(ctx, id)
 		if errors.Is(err, ErrNotFound) {
-			gone := make(chan containerd.ExitStatus, 1)
-			gone <- *containerd.NewExitStatus(containerd.UnknownExitStatus, time.Now(), nil)
-			return gone
+			unknown := make(chan containerd.ExitStatus, 1)
+			unknown <- *containerd.NewExitStatus(containerd.UnknownExitStatus, time.Now(), nil)
+			return unknown, true
 		}
 		if err == nil {
 			if statuses, err := task.Wait(ctx); err == nil {
-				return statuses
+				return statuses, false
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return nil
+			return nil, false
 		case <-time.After(reconnectEvery):
 		}
 	}

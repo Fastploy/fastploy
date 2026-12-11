@@ -18,21 +18,52 @@ import (
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
-// taskRecorder holds what the tasks told the work runner.
+// taskRecorder is the work runner: it holds what the tasks told it.
 type taskRecorder struct {
 	mu       sync.Mutex
 	outcomes map[string]work.Outcome
 	progress map[string]v1.TaskResult
+	// fake records each write beside the runtime's own calls, so a test reads their order.
+	fake *fakeRuntime
+	// refuse is why the journal cannot be written; nil when it can.
+	refuse error
 }
 
-func (r *taskRecorder) finish(id string, outcome work.Outcome) error {
+func newTaskRecorder(fake *fakeRuntime) *taskRecorder {
+	return &taskRecorder{outcomes: map[string]work.Outcome{}, progress: map[string]v1.TaskResult{}, fake: fake}
+}
+
+func (r *taskRecorder) write(step string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refuse != nil {
+		return r.refuse
+	}
+	if r.fake != nil {
+		r.fake.mu.Lock()
+		defer r.fake.mu.Unlock()
+		r.fake.record("%s", step)
+	}
+	return nil
+}
+
+func (r *taskRecorder) Launching(string) error { return r.write("launching") }
+
+func (r *taskRecorder) Ending(_ string, outcome work.Outcome) error {
+	return r.write("ending " + outcome.State)
+}
+
+func (r *taskRecorder) Finish(id string, outcome work.Outcome) error {
+	if err := r.write("finish"); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.outcomes[id] = outcome
 	return nil
 }
 
-func (r *taskRecorder) report(id string, data any) error {
+func (r *taskRecorder) Progress(id string, data any) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.progress[id] = data.(v1.TaskResult)
@@ -57,8 +88,8 @@ func (r *taskRecorder) address(id string) string {
 
 func newTestTasks(t *testing.T, fake *fakeRuntime) (*Tasks, *taskRecorder, context.Context) {
 	t.Helper()
-	recorder := &taskRecorder{outcomes: map[string]work.Outcome{}, progress: map[string]v1.TaskResult{}}
-	tasks := &Tasks{Reconciler: newTestReconciler(t, fake), Finish: recorder.finish, Progress: recorder.report}
+	recorder := newTaskRecorder(fake)
+	tasks := &Tasks{Reconciler: newTestReconciler(t, fake), Items: recorder}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	return tasks, recorder, ctx
@@ -216,7 +247,7 @@ func TestATaskCancelledWhileItsImageIsPulledNeverStarts(t *testing.T) {
 	// The task's context is already over when it pulls, as a cancel during a long pull leaves it.
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	current, err := tasks.add(ctx, taskWork, testTask("t1", 60), "", tasks.itemEnded(taskWork), tasks.itemStarted(taskWork))
+	current, err := tasks.add(ctx, taskWork, testTask("t1", 60), "", tasks.itemSteps(taskWork))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +262,7 @@ func TestATaskCancelledWhileItsImageIsPulledNeverStarts(t *testing.T) {
 func TestATaskThatExitedBeforeItsCancelKeepsItsOwnEnd(t *testing.T) {
 	fake := newFakeRuntime()
 	tasks, recorder, ctx := newTestTasks(t, fake)
-	current, err := tasks.add(ctx, taskWork, testTask("t1", 60), "", tasks.itemEnded(taskWork), tasks.itemStarted(taskWork))
+	current, err := tasks.add(ctx, taskWork, testTask("t1", 60), "", tasks.itemSteps(taskWork))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +442,7 @@ func TestPruningKeepsTheBundlesOfRunningTasks(t *testing.T) {
 	r.Artifacts, r.KeepSealed = artifacts, tasks.Sealed
 	run := testTask("t1", 60)
 	run.Spec.Sealed = new(hash)
-	current, err := tasks.add(ctx, taskWork, run, "", tasks.itemEnded(taskWork), nil)
+	current, err := tasks.add(ctx, taskWork, run, "", tasks.itemSteps(taskWork))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -642,7 +673,7 @@ func TestPruningKeepsTheBundlesOfARunningTasksSidecars(t *testing.T) {
 	run := withDatabase(testTask("t1", 60))
 	run.Spec.Sealed = new(own)
 	run.Sidecars[0].Spec.Sealed = new(sidecars)
-	if _, err := tasks.add(ctx, taskWork, run, "", nil, nil); err != nil {
+	if _, err := tasks.add(ctx, taskWork, run, "", steps{}); err != nil {
 		t.Fatal(err)
 	}
 	if kept := tasks.Sealed(); !slices.Equal(slices.Sorted(slices.Values(kept)), []string{own, sidecars}) {

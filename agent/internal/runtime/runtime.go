@@ -140,11 +140,12 @@ type Network interface {
 }
 
 // Exit is how a task ended: its code (128 and the signal when a signal ended it), when, and whether the kernel killed it
-// for memory (the cgroup's oom_kill count).
+// for memory (the cgroup's oom_kill count). Unknown says the task went while containerd was away, so nobody saw its code.
 type Exit struct {
 	Code      int
 	At        time.Time
 	OOMKilled bool
+	Unknown   bool
 }
 
 // ExecProcess is a process to run in a container. Env are variables set over the container's own environment.

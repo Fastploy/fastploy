@@ -29,9 +29,8 @@ func TestARealTaskRunsOnceWithItsExitCodeOutputAndTimeout(t *testing.T) {
 			"The task ran past its 2 seconds and was stopped."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			recorder := &taskRecorder{outcomes: map[string]work.Outcome{}, progress: map[string]v1.TaskResult{}}
-			tasks := &Tasks{Reconciler: realReconciler(t, Store{Directory: t.TempDir()}), Finish: recorder.finish,
-				Progress: recorder.report}
+			recorder := newTaskRecorder(nil)
+			tasks := &Tasks{Reconciler: realReconciler(t, Store{Directory: t.TempDir()}), Items: recorder}
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
 			run := testTask("t-integration-"+name, tc.timeout)
@@ -75,9 +74,8 @@ func waitOutcomeWithin(t *testing.T, recorder *taskRecorder, workID string) work
 // A task's sidecar on real containerd: it shares the task's network namespace, so the task reaches it on
 // 127.0.0.1 as a Test restore's runner reaches its throwaway database, and goes when the task ends.
 func TestARealTaskReachesItsSidecarOnLoopbackAndTheSidecarGoesWithIt(t *testing.T) {
-	recorder := &taskRecorder{outcomes: map[string]work.Outcome{}, progress: map[string]v1.TaskResult{}}
-	tasks := &Tasks{Reconciler: realReconciler(t, Store{Directory: t.TempDir()}), Finish: recorder.finish,
-		Progress: recorder.report}
+	recorder := newTaskRecorder(nil)
+	tasks := &Tasks{Reconciler: realReconciler(t, Store{Directory: t.TempDir()}), Items: recorder}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	run := testTask("t-integration-sidecar", 120)

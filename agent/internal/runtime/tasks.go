@@ -50,18 +50,35 @@ const (
 	// taskMeta is the file beside a task's log that says whose it is and when it ended; it holds no secret.
 	taskMeta   = "task.json"
 	pruneEvery = 10 * time.Minute
+	// lostError is why a task whose process went unseen failed: whether it finished its work is unknown.
+	lostError = "The Server restarted or lost it before Fastploy saw how it ended. " +
+		"It may have done part of its work, so Fastploy does not run it again by itself."
+	// awayError is why a task that never started fails when its Agent comes back too late for it.
+	awayError = "The Server was away until after the time it had to start by, so it did not run."
 )
+
+// TaskItems is the work runner's side of a task an item carries (work.Runner).
+type TaskItems interface {
+	// Launching journals that the task's container is about to start, after which no Agent starts it again.
+	Launching(workID string) error
+	// Progress sends the task's data while it runs.
+	Progress(workID string, data any) error
+	// Ending journals how the task ended before its container is removed, and Finish ends the item and sends it after.
+	Ending(workID string, outcome work.Outcome) error
+	Finish(workID string, outcome work.Outcome) error
+}
 
 // Tasks runs task.run's one-shot containers with the reconciler's runtime, logs, sealed bundles and tmpfs. Its executor
 // hands each item over to a goroutine of its own, so a long task never holds up the Agent's other work, and finishes it
-// with Finish once the container ended. A task's container outlives the Agent as a Replica's does: Resume adopts it.
+// once the container ended. A task's container outlives the Agent as a Replica's does: Resume adopts it. A task that may
+// have started never starts again: that it is about to start is on disk before it does, how it ended before anything it
+// left is removed, and one whose process went unseen, as when its Server restarted, ends lost.
 // The scheduled Runs of Cron jobs are tasks no item carries (Start, Adopt): Cron hears how they end. At most one task
 // of a Cron job runs at a time, its Runs and a Run now alike.
 type Tasks struct {
 	Reconciler *Reconciler
-	// Finish ends a handed-over item (work.Runner.Finish); Progress sends its data while it runs (work.Runner.Progress).
-	Finish   func(workID string, outcome work.Outcome) error
-	Progress func(workID string, data any) error
+	// Items are the items the tasks run for.
+	Items TaskItems
 	// Admit refuses a Run now of a Cron job the Server may not run (Cron.Admit); nil admits every one.
 	Admit func(job string) error
 	// FenceGrace bounds a fenced task's stop signal before SIGKILL; the lease's G (FenceGrace) when zero.
@@ -87,16 +104,25 @@ const (
 	haltTimedOut
 )
 
+// steps are who follows a task: its item (itemSteps), or Cron for a scheduled Run. Each is nil when nobody asks.
+type steps struct {
+	// launching keeps on disk that the task's container is about to start; it does not start when this fails.
+	launching func() error
+	// started hears the address of its container.
+	started func(address string)
+	// ending keeps on disk how it ended, before its container is removed; ended hears it once that is gone.
+	ending func(work.Outcome) error
+	ended  func(work.Outcome) error
+}
+
 // task is one task this Agent runs or ran.
 type task struct {
 	// workID is the task.run item it runs for, empty for a scheduled Run of a Cron job.
 	workID string
 	run    v1.TaskRun
 	// job is the Cron job it runs, empty for any other task.
-	job string
-	// ended is told how it ended; started its address once its container started.
-	ended   func(work.Outcome)
-	started func(address string)
+	job   string
+	steps steps
 	// agent ends when the Agent stops, which leaves the container running; ctx also ends with a cancel or a fence,
 	// which closes halt first.
 	agent      context.Context
@@ -199,7 +225,7 @@ func (t *Tasks) Run(ctx context.Context, item v1.Work, payload any) work.Outcome
 			}
 		}
 	}
-	current, err := t.add(ctx, item.ID, run, job, t.itemEnded(item.ID), t.itemStarted(item.ID))
+	current, err := t.add(ctx, item.ID, run, job, t.itemSteps(item.ID))
 	if err != nil {
 		return work.Failed(err)
 	}
@@ -207,37 +233,35 @@ func (t *Tasks) Run(ctx context.Context, item v1.Work, payload any) work.Outcome
 	return work.Outcome{State: v1.ResultRunning}
 }
 
-func (t *Tasks) itemEnded(workID string) func(work.Outcome) {
-	return func(outcome work.Outcome) {
-		if t.Finish == nil {
-			return
-		}
-		if err := t.Finish(workID, outcome); err != nil {
-			slog.Error("a task's outcome was not journalled", "work", workID, "error", err)
-		}
+// itemSteps journals a task's steps in its item. Its address goes out with a RUNNING result, so the control plane puts it
+// in the Traffic rules.
+func (t *Tasks) itemSteps(workID string) steps {
+	return steps{
+		launching: func() error { return t.Items.Launching(workID) },
+		started: func(address string) {
+			if err := t.Items.Progress(workID, v1.TaskResult{Address: optionalText(address)}); err != nil {
+				slog.Warn("a task's address was not sent", "work", workID, "error", err)
+			}
+		},
+		ending: func(outcome work.Outcome) error { return t.Items.Ending(workID, outcome) },
+		ended: func(outcome work.Outcome) error {
+			err := t.Items.Finish(workID, outcome)
+			if errors.Is(err, work.ErrNotJournalled) {
+				slog.Error("a task's item is gone from the journal", "work", workID)
+				return nil
+			}
+			return err
+		},
 	}
 }
 
-// itemStarted sends a task's address with a RUNNING result (Progress), so the control plane puts it in the Traffic
-// rules.
-func (t *Tasks) itemStarted(workID string) func(address string) {
-	return func(address string) {
-		if t.Progress == nil {
-			return
-		}
-		if err := t.Progress(workID, v1.TaskResult{Address: optionalText(address)}); err != nil {
-			slog.Warn("a task's address was not sent", "work", workID, "error", err)
-		}
-	}
-}
-
-// Start runs a task no item carries: a scheduled Run of the Cron job job, which ended hears the end of. It refuses
+// Start runs a task no item carries: a scheduled Run of the Cron job job, which follow hears the end of. It refuses
 // while another task of the job runs.
-func (t *Tasks) Start(ctx context.Context, run v1.TaskRun, job string, ended func(work.Outcome)) error {
+func (t *Tasks) Start(ctx context.Context, run v1.TaskRun, job string, follow steps) error {
 	if err := ValidateTask(run); err != nil {
 		return err
 	}
-	current, err := t.add(ctx, "", run, job, ended, nil)
+	current, err := t.add(ctx, "", run, job, follow)
 	if err != nil {
 		return err
 	}
@@ -246,8 +270,8 @@ func (t *Tasks) Start(ctx context.Context, run v1.TaskRun, job string, ended fun
 }
 
 // add registers a task, refusing a task ID another task runs, and a second task of one Cron job.
-func (t *Tasks) add(parent context.Context, workID string, run v1.TaskRun, job string, ended func(work.Outcome),
-	started func(string)) (*task, error) {
+func (t *Tasks) add(parent context.Context, workID string, run v1.TaskRun, job string,
+	follow steps) (*task, error) {
 	// The reconciler's runtime mounts the image mounts and volumes a task's and its sidecars' specs name. Every way
 	// in (add, Resume, Keep) readies it before reading the reconciler, so no read races its setup.
 	t.Reconciler.init()
@@ -263,7 +287,7 @@ func (t *Tasks) add(parent context.Context, workID string, run v1.TaskRun, job s
 		return nil, errCronRunning
 	}
 	ctx, stop := context.WithCancel(parent)
-	current := &task{workID: workID, run: run, job: job, ended: ended, started: started, agent: parent, ctx: ctx, stop: stop,
+	current := &task{workID: workID, run: run, job: job, steps: follow, agent: parent, ctx: ctx, stop: stop,
 		halt: make(chan struct{}), done: make(chan struct{})}
 	t.tasks[run.ID] = current
 	return current, nil
@@ -396,7 +420,6 @@ func (t *Tasks) EnvironmentOf(address string) (string, bool) {
 
 // start runs a task from its start: deadline is its timeout from now when zero.
 func (t *Tasks) start(current *task, deadline time.Time) {
-	r := t.Reconciler
 	run := current.run
 	if deadline.IsZero() {
 		deadline = t.now().Add(seconds(run.TimeoutSeconds))
@@ -406,10 +429,8 @@ func (t *Tasks) start(current *task, deadline time.Time) {
 		case t.haltOf(current) != haltNone:
 			t.end(current, nil, t.haltOf(current))
 		case current.agent.Err() != nil:
-			// The Agent stops: the next one runs the task from its start.
+			// The Agent stops: the next one runs the task if it never launched, and adopts it otherwise.
 		default:
-			_ = r.Runtime.Remove(context.WithoutCancel(current.ctx), run.ID)
-			t.removeSidecars(context.WithoutCancel(current.ctx), run)
 			t.fail(current, err)
 		}
 		return
@@ -462,15 +483,36 @@ func (t *Tasks) create(current *task, deadline time.Time) error {
 	if err := t.writeMeta(run, nil); err != nil {
 		return fmt.Errorf("the task's log: %w", err)
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := t.launch(current); err != nil {
+		return err
 	}
-	started, err := r.Runtime.Start(ctx, run.ID)
+	// An Agent that stops in the middle of the start would leave a task nobody saw start.
+	started, err := r.Runtime.Start(context.WithoutCancel(ctx), run.ID)
 	if err != nil {
 		return fmt.Errorf("the container did not start: %w", err)
 	}
 	t.started(current, started.Address)
 	return t.startSidecars(current, started.PID, nil)
+}
+
+// launch is the last step before the task's container starts. A Run now asks its lease again: an Agent that came back
+// may no longer hold the Cron job.
+func (t *Tasks) launch(current *task) error {
+	if err := current.ctx.Err(); err != nil {
+		return err
+	}
+	if current.job != "" && t.Admit != nil {
+		if err := t.Admit(current.job); err != nil {
+			return err
+		}
+	}
+	if current.steps.launching == nil {
+		return nil
+	}
+	if err := current.steps.launching(); err != nil {
+		return fmt.Errorf("that it starts could not be kept on disk: %w", err)
+	}
+	return nil
 }
 
 // pull pulls a spec's image with its bundle's registry credential, and answers the bundle.
@@ -538,28 +580,27 @@ func (t *Tasks) startSidecars(current *task, pid int, found []Container) error {
 	return nil
 }
 
-// removeLeft removes what a task whose process is gone left: its container, its sidecars and their variables.
-func (t *Tasks) removeLeft(ctx context.Context, run v1.TaskRun) {
-	if err := t.Reconciler.Runtime.Remove(ctx, run.ID); err != nil {
-		slog.Error("a lost task's container was not removed", "task", run.ID, "error", err)
+// remove removes a task's container, its sidecars and their variables.
+func (t *Tasks) remove(ctx context.Context, run v1.TaskRun) error {
+	ids := []string{run.ID}
+	for _, sidecar := range run.Sidecars {
+		ids = append(ids, sidecarID(run.ID, sidecar.Name))
 	}
-	t.removeSidecars(ctx, run)
-	if err := t.Reconciler.Secrets.Remove(run.ID); err != nil {
-		slog.Warn("a lost task's variables were not removed from tmpfs", "task", run.ID, "error", err)
+	var failures []error
+	for _, id := range ids {
+		failures = append(failures, t.removeContainer(ctx, id))
 	}
+	return errors.Join(failures...)
 }
 
-// removeSidecars removes the containers of the task's sidecars and their variables.
-func (t *Tasks) removeSidecars(ctx context.Context, run v1.TaskRun) {
-	for _, sidecar := range run.Sidecars {
-		id := sidecarID(run.ID, sidecar.Name)
-		if err := t.Reconciler.Runtime.Remove(ctx, id); err != nil {
-			slog.Error("a task's sidecar was not removed", "task", run.ID, "sidecar", sidecar.Name, "error", err)
-		}
-		if err := t.Reconciler.Secrets.Remove(id); err != nil {
-			slog.Warn("a sidecar's variables were not removed from tmpfs", "task", run.ID, "error", err)
-		}
+func (t *Tasks) removeContainer(ctx context.Context, id string) error {
+	if err := t.Reconciler.Runtime.Remove(ctx, id); err != nil {
+		return fmt.Errorf("the container %s: %w", id, err)
 	}
+	if err := t.Reconciler.Secrets.Remove(id); err != nil {
+		slog.Warn("a task's variables were not removed from tmpfs", "container", id, "error", err)
+	}
+	return nil
 }
 
 func containerOf(containers []Container, id string) *Container {
@@ -576,24 +617,15 @@ func (t *Tasks) started(current *task, address string) {
 	t.mu.Lock()
 	current.address = address
 	t.mu.Unlock()
-	if current.started != nil {
-		current.started(address)
+	if current.steps.started != nil {
+		current.steps.started(address)
 	}
 }
 
 // watch waits for the task's exit, stopping it at its deadline or when cancelled; the Agent stopping leaves it running.
 func (t *Tasks) watch(current *task, deadline time.Time) {
-	r := t.Reconciler
-	exits, err := r.Runtime.Wait(current.agent, current.run.ID)
-	if err != nil {
-		if exit := t.exitOf(context.WithoutCancel(current.agent), current.run.ID); exit != nil {
-			t.end(current, exit, haltNone)
-			return
-		}
-		if current.agent.Err() != nil {
-			return
-		}
-		t.fail(current, fmt.Errorf("the task's container could not be watched: %w", err))
+	exits, ok := t.exits(current)
+	if !ok {
 		return
 	}
 	timer := time.NewTimer(max(deadline.Sub(t.now()), 0))
@@ -620,6 +652,48 @@ func (t *Tasks) watch(current *task, deadline time.Time) {
 		t.end(current, t.stopTask(current, exits, grace), why)
 	case <-current.agent.Done():
 		// The Agent stops; the next one adopts the running container.
+	}
+}
+
+// exits is where the exit of the task's running container arrives. It answers false once the task ended otherwise, or the
+// Agent stops; while containerd is away the task runs on, so it is waited for.
+func (t *Tasks) exits(current *task) (<-chan Exit, bool) {
+	for {
+		exits, err := t.Reconciler.Runtime.Wait(current.agent, current.run.ID)
+		if err == nil {
+			return exits, true
+		}
+		containers, ok := t.list(current.agent)
+		if !ok {
+			return nil, false
+		}
+		found := taskContainer(containers, current.run.ID, current.workID)
+		if found == nil || found.Task == TaskNone {
+			t.lose(current)
+			return nil, false
+		}
+		if found.Task == TaskStopped {
+			t.end(current, found.Exit, haltNone)
+			return nil, false
+		}
+		slog.Warn("a task's container is not watched yet", "task", current.run.ID, "error", err)
+		if !sleep(current.agent, reconnectEvery) {
+			return nil, false
+		}
+	}
+}
+
+// list answers the runtime's containers once it answers, and false once the Agent stops.
+func (t *Tasks) list(ctx context.Context) ([]Container, bool) {
+	for {
+		containers, err := t.Reconciler.Runtime.List(ctx)
+		if err == nil {
+			return containers, true
+		}
+		slog.Warn("the tasks' containers cannot be read; trying again", "error", err)
+		if !sleep(ctx, reconnectEvery) {
+			return nil, false
+		}
 	}
 }
 
@@ -666,6 +740,13 @@ func (t *Tasks) haltOf(current *task) halt {
 	return current.halted
 }
 
+// lose finishes a task that may have started and whose process is gone without an exit anyone saw.
+func (t *Tasks) lose(current *task) {
+	t.finish(current, work.Outcome{State: v1.ResultFailed, Error: lostError,
+		Output: t.Reconciler.Logs.Tail(current.run.ID, taskOutputBytes),
+		Data:   v1.TaskResult{Address: t.addressOf(current), Lost: true}})
+}
+
 // fail finishes a task that never ran to an exit.
 func (t *Tasks) fail(current *task, err error) {
 	t.finish(current, work.Outcome{State: v1.ResultFailed, Error: capitalized(err.Error()),
@@ -675,6 +756,10 @@ func (t *Tasks) fail(current *task, err error) {
 // end finishes a task whose container ended (exit nil when its exit is unknown), saying what stopped it, if anything
 // did.
 func (t *Tasks) end(current *task, exit *Exit, stopped halt) {
+	if stopped == haltNone && (exit == nil || exit.Unknown) {
+		t.lose(current)
+		return
+	}
 	t.mu.Lock()
 	reason := current.haltReason
 	t.mu.Unlock()
@@ -693,8 +778,6 @@ func (t *Tasks) end(current *task, exit *Exit, stopped halt) {
 		outcome.Error = "The task was cancelled."
 	case result.TimedOut:
 		outcome.Error = fmt.Sprintf("The task ran past its %s and was stopped.", duration(current.run.TimeoutSeconds))
-	case exit == nil:
-		outcome.Error = "The task's container ended without an exit code."
 	case exit.OOMKilled:
 		outcome.Error = fmt.Sprintf("The kernel killed the task for memory (exit code %d).", exit.Code)
 	case exit.Code != 0:
@@ -705,16 +788,22 @@ func (t *Tasks) end(current *task, exit *Exit, stopped halt) {
 	t.finish(current, outcome)
 }
 
-// finish removes the task's container, its sidecars and their variables, keeps its log, and finishes its item.
+// finish keeps how a task ended, then settles it. Without a record on disk, as when the disk is full, its container goes
+// all the same, which may be what fills the disk: an Agent started before the record is written reports it lost.
 func (t *Tasks) finish(current *task, outcome work.Outcome) {
-	r := t.Reconciler
-	ctx := context.WithoutCancel(current.ctx)
-	if err := r.Runtime.Remove(ctx, current.run.ID); err != nil {
-		slog.Error("a task's container was not removed", "task", current.run.ID, "error", err)
+	if current.steps.ending != nil {
+		if err := current.steps.ending(outcome); err != nil {
+			slog.Error("how a task ended was not kept before its container goes", "task", current.run.ID, "error", err)
+		}
 	}
-	t.removeSidecars(ctx, current.run)
-	if err := r.Secrets.Remove(current.run.ID); err != nil {
-		slog.Warn("a task's variables were not removed from tmpfs", "task", current.run.ID, "error", err)
+	t.settle(current, outcome)
+}
+
+// settle removes what an ended task left, keeps its log, and tells how it ended: not before its container is gone, since
+// whoever hears of the end takes the task to run no more and its volumes to be free.
+func (t *Tasks) settle(current *task, outcome work.Outcome) {
+	if !t.clear(current) {
+		return
 	}
 	ended := t.now()
 	if err := t.writeMeta(current.run, &ended); err != nil {
@@ -725,9 +814,74 @@ func (t *Tasks) finish(current *task, outcome work.Outcome) {
 	t.mu.Unlock()
 	current.stop()
 	close(current.done)
-	if current.ended != nil {
-		current.ended(outcome)
+	for current.steps.ended != nil {
+		err := current.steps.ended(outcome)
+		if err == nil {
+			return
+		}
+		slog.Error("a task's outcome was not kept; trying again", "task", current.run.ID, "error", err)
+		if !sleep(current.agent, reconnectEvery) {
+			return
+		}
 	}
+}
+
+// clear removes an ended task's containers, trying again while one may still run. It answers false once the Agent stops
+// first: the next one does it. Containers that stopped and cannot be removed are left to sweep.
+func (t *Tasks) clear(current *task) bool {
+	for {
+		err := t.remove(context.WithoutCancel(current.ctx), current.run)
+		if err == nil {
+			return true
+		}
+		slog.Error("an ended task's containers were not removed", "task", current.run.ID, "error", err)
+		containers, ok := t.list(current.agent)
+		if !ok {
+			return false
+		}
+		if !slices.ContainsFunc(containers, func(c Container) bool {
+			return c.Task == TaskRunning && taskOf(c) == current.run.ID
+		}) {
+			return true
+		}
+		if !sleep(current.agent, reconnectEvery) {
+			return false
+		}
+	}
+}
+
+// taskOf is the task a container belongs to, its own or as a sidecar; empty for any other container.
+func taskOf(c Container) string {
+	if id := c.Labels[LabelTask]; id != "" {
+		return id
+	}
+	return c.Labels[LabelSidecar]
+}
+
+// sweep removes the containers of tasks that ended, which could not be removed when they did, and of tasks no record
+// names: nothing else would ever stop or remove them. Resume and Adopt registered the tasks that go on.
+func (t *Tasks) sweep(ctx context.Context) {
+	containers, err := t.Reconciler.Runtime.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, container := range containers {
+		id := taskOf(container)
+		if id == "" || t.goesOn(id) {
+			continue
+		}
+		slog.Warn("removing the container of a task that ended", "task", id, "container", container.ID)
+		if err := t.removeContainer(ctx, container.ID); err != nil {
+			slog.Error("the container of a task that ended was not removed", "task", id, "error", err)
+		}
+	}
+}
+
+func (t *Tasks) goesOn(id string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	current, ok := t.tasks[id]
+	return ok && current.finished.IsZero()
 }
 
 func (t *Tasks) addressOf(current *task) *string {
@@ -736,68 +890,84 @@ func (t *Tasks) addressOf(current *task) *string {
 	return optionalText(current.address)
 }
 
-// Resume adopts the tasks a previous Agent handed over (work.Config.Held): a running container is watched to its
-// deadline, a stopped one finishes its item with its exit, and one that never started runs from its start, which is
-// still running it once.
+// Resume takes over the tasks a previous Agent handed over (work.Config.Held): each is registered at once, so no other
+// task of its Cron job starts and its bundles stay, and goes on as resume says once containerd answers.
 func (t *Tasks) Resume(ctx context.Context, entries []work.Entry) {
 	t.Reconciler.init()
 	t.prune()
-	var containers []Container
-	listed := false
 	for _, entry := range entries {
 		if entry.Work.Kind != v1.KindTaskRun || entry.State != v1.ResultRunning || !entry.Started {
 			continue
 		}
-		payload, err := entry.Work.DecodePayload()
-		if err != nil {
-			continue
-		}
-		if !listed {
-			containers, err = t.Reconciler.Runtime.List(ctx)
-			if err != nil {
-				slog.Error("the tasks a previous Agent left were not found", "error", err)
-				return
-			}
-			listed = true
-		}
-		run := *payload.(*v1.TaskRun)
+		follow := t.itemSteps(entry.Work.ID)
+		run, whole := heldTask(entry)
 		job := ""
 		if run.CronJob != nil {
 			job = *run.CronJob
 		}
-		current, err := t.add(ctx, entry.Work.ID, run, job, t.itemEnded(entry.Work.ID), t.itemStarted(entry.Work.ID))
+		current, err := t.add(ctx, entry.Work.ID, run, job, follow)
 		if err != nil {
+			if err := follow.ended(work.Failed(err)); err != nil {
+				slog.Error("a task's outcome was not journalled", "work", entry.Work.ID, "error", err)
+			}
 			continue
 		}
-		found := taskContainer(containers, run.ID, entry.Work.ID)
-		if found == nil || found.Task == TaskNone {
-			t.goroutines.Go(func() { t.start(current, time.Time{}) })
+		if entry.Ended != nil {
+			t.goroutines.Go(func() { t.settle(current, entry.Ended.Outcome()) })
 			continue
 		}
-		t.adopt(current, found, containers)
+		t.goroutines.Go(func() { t.resume(current, entry.Launched || !whole, entry.Work.Deadline) })
 	}
 }
 
-// Adopt takes over a scheduled Run of the Cron job job that a previous Agent started, from the containers listed:
-// a running one is watched to its deadline, a stopped one ends with its exit. It answers false when the Run has no
-// container or its container no task, so how it ended is unknown; what such a Run left is removed.
-func (t *Tasks) Adopt(ctx context.Context, run v1.TaskRun, job string, containers []Container,
-	ended func(work.Outcome)) bool {
-	found := taskContainer(containers, run.ID, "")
-	if found == nil {
-		return false
+// heldTask is the task of a journalled item. One another version of the Agent journalled may not read whole: what does
+// read is enough to watch or remove its container, and not to start it.
+func heldTask(entry work.Entry) (run v1.TaskRun, whole bool) {
+	if payload, err := entry.Work.DecodePayload(); err == nil {
+		return *payload.(*v1.TaskRun), true
 	}
-	if found.Task == TaskNone {
-		// Its task is gone, so how it ended is unknown; its container, sidecars and variables would stay forever.
-		t.removeLeft(ctx, run)
-		return false
+	if err := json.Unmarshal(entry.Work.Payload, &run); err != nil {
+		slog.Error("a task's item cannot be read", "work", entry.Work.ID, "error", err)
 	}
-	current, err := t.add(ctx, "", run, job, ended, nil)
+	return run, false
+}
+
+// resume goes on with a task a previous Agent left: a running container is watched to its deadline, and a stopped one
+// ends the task with its exit. A task that launched, or whose container has no process, may have run, so it is lost; one
+// that never launched runs from its start, unless the time it had to start by passed.
+func (t *Tasks) resume(current *task, launched bool, startBy time.Time) {
+	containers, ok := t.list(current.agent)
+	if !ok {
+		return
+	}
+	found := taskContainer(containers, current.run.ID, current.workID)
+	switch {
+	case found != nil && found.Task != TaskNone:
+		t.adopt(current, found, containers)
+	case found != nil || launched:
+		t.lose(current)
+	case !t.now().Before(startBy):
+		t.fail(current, errors.New(awayError))
+	default:
+		t.start(current, time.Time{})
+	}
+}
+
+// Adopt takes over a scheduled Run of the Cron job job a previous Agent started, which never starts again. One that
+// ended already only leaves its container to remove.
+func (t *Tasks) Adopt(ctx context.Context, run v1.TaskRun, job string, ended bool, follow steps) error {
+	current, err := t.add(ctx, "", run, job, follow)
 	if err != nil {
-		return false
+		return err
 	}
-	t.adopt(current, found, containers)
-	return true
+	t.goroutines.Go(func() {
+		if ended {
+			t.settle(current, work.Outcome{})
+			return
+		}
+		t.resume(current, true, time.Time{})
+	})
+	return nil
 }
 
 // taskContainer is the container of the task id that the item workID started, or nil.
@@ -818,34 +988,38 @@ func (t *Tasks) adopt(current *task, found *Container, containers []Container) {
 	current.address = found.Labels[LabelAddress]
 	t.mu.Unlock()
 	if found.Task == TaskStopped {
-		t.goroutines.Go(func() { t.end(current, found.Exit, haltNone) })
+		t.end(current, found.Exit, haltNone)
 		return
 	}
 	slog.Info("adopted a running task", "task", run.ID, "pid", found.PID)
+	// The previous Agent may have stopped before it told the address.
+	t.started(current, found.Labels[LabelAddress])
 	deadline, err := time.Parse(time.RFC3339, found.Labels[LabelDeadline])
 	if err != nil {
 		deadline = t.now().Add(seconds(run.TimeoutSeconds))
 	}
-	t.goroutines.Go(func() {
-		if err := t.startSidecars(current, found.PID, containers); err != nil {
-			if current.agent.Err() != nil {
-				return
-			}
+	if err := t.startSidecars(current, found.PID, containers); err != nil {
+		switch {
+		case t.haltOf(current) != haltNone:
+			t.end(current, nil, t.haltOf(current))
+		case current.agent.Err() != nil:
+		default:
 			// The task cannot do its work without them: it stops, and its result says why.
-			_ = t.Reconciler.Runtime.Remove(context.WithoutCancel(current.ctx), run.ID)
 			t.fail(current, err)
-			return
 		}
-		t.watch(current, deadline)
-	})
+		return
+	}
+	t.watch(current, deadline)
 }
 
-// Keep prunes the logs of tasks that ended more than a day ago, now and every 10 minutes, until ctx ends.
+// Keep removes the containers ended tasks left and the logs of tasks that ended more than a day ago, now and every 10
+// minutes, until ctx ends.
 func (t *Tasks) Keep(ctx context.Context) {
 	t.Reconciler.init()
 	ticker := time.NewTicker(pruneEvery)
 	defer ticker.Stop()
 	for {
+		t.sweep(ctx)
 		t.prune()
 		select {
 		case <-ctx.Done():

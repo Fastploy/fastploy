@@ -10,6 +10,7 @@
         "oomKilled": false,
         "timedOut": false,
         "cancelled": false,
-        "fenced": false
+        "fenced": false,
+        "lost": false
     }
 }

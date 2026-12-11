@@ -466,7 +466,7 @@ func TestARestartedAgentNeitherRepeatsNorLosesARun(t *testing.T) {
 	}
 	c.restart()
 	run := c.ended("run-2")
-	if !run.Lost || run.State != v1.CronRunFailed || *run.Error != "The Server lost it before Fastploy saw how it ended." {
+	if !run.Lost || run.State != v1.CronRunFailed || *run.Error != lostError {
 		t.Fatalf("%+v", run)
 	}
 }
