@@ -17,6 +17,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -661,7 +662,7 @@ func (b *Builds) saveMeta(id string, meta buildMetaFile) error {
 	if err := os.MkdirAll(b.Reconciler.Logs.dir(id), 0o700); err != nil {
 		return err
 	}
-	return writeFileAtomic(b.metaPath(id), data)
+	return statefile.Write(b.metaPath(id), data, 0o600)
 }
 
 func (b *Builds) readMeta(id string) (buildMetaFile, bool) {

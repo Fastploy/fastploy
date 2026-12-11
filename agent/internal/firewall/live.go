@@ -109,9 +109,10 @@ func (k *Keeper) keep(ctx context.Context) {
 }
 
 // putBack loads the table again from the Server's state unless it is intact. A Server without one is left alone: the
-// install has not reached the firewall, or it was uninstalled.
+// install has not reached the firewall, or it was uninstalled. A damaged state is rebuilt, and rules that are still
+// live stay until the control plane sends them again: they are the ones it sent last.
 func putBack(ctx context.Context, host hostpolicy.Host) error {
-	state, installed, err := readState(host)
+	state, installed, err := usableState(ctx, host)
 	if err != nil || !installed {
 		return err
 	}

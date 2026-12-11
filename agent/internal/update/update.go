@@ -11,13 +11,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 // Unit is the systemd template fastploy-agent-update@.service, which install writes beside the Agent's own units.
@@ -99,7 +100,7 @@ func (p Paths) ReadState() (*State, error) {
 	}
 	var state State
 	if err := json.Unmarshal(data, &state); err != nil {
-		return nil, fmt.Errorf("the update's state cannot be read: %w", err)
+		return nil, statefile.Damaged(p.state(), err)
 	}
 	return &state, nil
 }

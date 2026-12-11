@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 var (
@@ -46,11 +46,12 @@ func SystemStore() Store {
 	return Store{Directory: "/var/lib/fastploy/workloads"}
 }
 
-func (s Store) path() string { return filepath.Join(s.Directory, "desired.json") }
+// Path is the document's file.
+func (s Store) Path() string { return filepath.Join(s.Directory, "desired.json") }
 
-// Load reads the applied document, or nil before the first one.
+// Load reads the applied document, or nil before the first one. One it cannot read is statefile.ErrDamaged.
 func (s Store) Load() (*Applied, error) {
-	data, err := os.ReadFile(s.path())
+	data, err := os.ReadFile(s.Path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -59,10 +60,10 @@ func (s Store) Load() (*Applied, error) {
 	}
 	var applied Applied
 	if err := v1.Decode(data, &applied); err != nil {
-		return nil, fmt.Errorf("%s is not valid: %w", s.path(), err)
+		return nil, statefile.Damaged(s.Path(), err)
 	}
 	if err := Validate(applied.Document); err != nil {
-		return nil, fmt.Errorf("%s is not valid: %w", s.path(), err)
+		return nil, statefile.Damaged(s.Path(), err)
 	}
 	return &applied, nil
 }
@@ -83,34 +84,7 @@ func (s Store) Save(applied Applied) error {
 	if err := os.MkdirAll(s.Directory, 0o700); err != nil {
 		return err
 	}
-	return writeFileAtomic(s.path(), data)
-}
-
-// writeFileAtomic replaces path with data, 0600: a temporary file beside it, synced, then renamed into place.
-func writeFileAtomic(path string, data []byte) error {
-	suffix := make([]byte, 6)
-	if _, err := rand.Read(suffix); err != nil {
-		return err
-	}
-	temporary := fmt.Sprintf("%s.%x", path, suffix)
-	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(temporary, path)
-	}
-	if err != nil {
-		_ = os.Remove(temporary)
-	}
-	return err
+	return statefile.Write(s.Path(), data, 0o600)
 }
 
 // Validate refuses a document the Agent cannot run as written: a Replica ID that cannot name a container or appears

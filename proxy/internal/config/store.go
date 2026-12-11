@@ -46,7 +46,10 @@ func syncDir(dir string) error {
 	return errors.Join(handle.Sync(), handle.Close())
 }
 
-// Load reads the saved document, or nil when none was saved yet.
+// ErrDamaged is a saved document that cannot be read as one, such as after a disk error.
+var ErrDamaged = errors.New("the saved document is damaged")
+
+// Load reads the saved document, or nil when none was saved yet. One it cannot read is ErrDamaged.
 func Load(path string) (*Document, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -57,7 +60,7 @@ func Load(path string) (*Document, error) {
 	}
 	doc, err := Parse(data)
 	if err != nil {
-		return nil, fmt.Errorf("saved state %s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w: %w", path, ErrDamaged, err)
 	}
 	return doc, nil
 }

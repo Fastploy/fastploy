@@ -201,6 +201,8 @@ func Run(ctx context.Context, config Config) error {
 		return err
 	})
 	maps.Copy(executors, images.Executors())
+	// A Replica whose volumes cannot be staged yet starts as soon as their filesystem is mounted.
+	retired.start(images.Watch)
 	// Volume moves between Servers: each copy hands its item over and finishes it when it ended.
 	copies := volumes.SystemCopies(images, id.Open)
 	executors[v1.KindVolumesCopy] = copies.Execute
@@ -259,6 +261,8 @@ func Run(ctx context.Context, config Config) error {
 	// What resolves an image's digest for a control plane that cannot reach its registry: this Server's containerd.
 	var imageResolver fpruntime.ImageResolver
 	stats := fpruntime.SystemStatsPaths()
+	// The documents on disk a hello names when they are lost: here those only a whole Server keeps.
+	kept := &documents{}
 	// The runtime the check asks, taken before the reconciler's goroutines wrap it.
 	checked := reconciler.Runtime
 	if reconciler.Runtime == nil {
@@ -291,6 +295,10 @@ func Run(ctx context.Context, config Config) error {
 		computeRegistry = registry.SystemRegistry(system, credentials)
 		executors[v1.KindRegistryGC] = computeRegistry.Collect
 		executors[v1.KindNetConfig] = private.Execute
+		kept.all = append(kept.all,
+			document{v1.KindNetConfig, private.Path(), damaged(private.Kept)},
+			document{v1.KindSecurityDesired, firewall.StatePath,
+				func() bool { return firewall.Lost(hostpolicy.SystemHost()) }})
 		lease.Net = private.Takeover
 		// The lease judges the takeover set from the start: an unreadable document leaves it unknown, which fences.
 		if err := private.LoadKept(ctx); err != nil {
@@ -315,6 +323,13 @@ func Run(ctx context.Context, config Config) error {
 	ingress := &proxy.Proxy{Paths: valueOr(config.Proxy, proxy.SystemPaths), Host: hostpolicy.SystemHost(),
 		Bundle: store.Current, Open: id.Open,
 		Program: func(name string) ([]byte, error) { return store.Program(name, runtime.GOARCH) }}
+	kept.all = append(kept.all,
+		document{v1.KindMeshConfig, wg0.Paths.State,
+			damaged(func() (*mesh.State, error) { return mesh.LoadState(wg0.Paths) })},
+		document{v1.KindWorkloadsDesired, reconciler.Store.Path(), damaged(reconciler.Store.Load)},
+		document{v1.KindStorageCredentials, credentials.Path(), damaged(credentials.Load)},
+		document{v1.KindProxyConfig, ingress.Paths.Desired,
+			damaged(func() (*proxy.Desired, error) { return proxy.LoadDesired(ingress.Paths.Desired) })})
 	executors[v1.KindProxyConfig] = ingress.Execute
 	executors[v1.KindProxyUpgrade] = ingress.Upgrade
 	executors[v1.KindCleanup] = config.Cleanup
@@ -367,22 +382,23 @@ func Run(ctx context.Context, config Config) error {
 		return Capabilities(fileExists(unit), wg0.System.SetNetwork != nil, ingress.Installed(),
 			fileExists(fpruntime.SystemInstallPaths().Unit))
 	}
-	var named sync.Mutex
-	var said []v1.Capability
+	// A retired Server's documents are being removed: none of them is lost.
+	lost := func() []v1.Kind {
+		if retired.retired.Load() {
+			return []v1.Kind{}
+		}
+		return kept.lost()
+	}
+	var last said
 	hello := func() ([]byte, error) {
-		now := capabilities()
-		named.Lock()
-		said = now
-		named.Unlock()
-		return Hello(ctx, factsHost, id, server.ServerID, config.Version, config.Commit, installedBundle(store), now)
+		can, missing := capabilities(), lost()
+		last.say(can, missing)
+		return Hello(ctx, factsHost, id, server.ServerID, config.Version, config.Commit, installedBundle(store), can,
+			missing)
 	}
-	// An install step that adds a capability, such as the runtime or the proxy, makes the session open again with it.
-	stale := func() bool {
-		now := capabilities()
-		named.Lock()
-		defer named.Unlock()
-		return !slices.Equal(now, said)
-	}
+	// An install step that adds a capability, such as the runtime or the proxy, makes the session open again with it,
+	// and so does a document the Server lost.
+	stale := func() bool { return last.stale(capabilities(), lost()) }
 	var registryAdmin http.Handler = http.NotFoundHandler()
 	if computeRegistry != nil {
 		registryAdmin = computeRegistry.Proxy().Admin()
@@ -654,20 +670,21 @@ func valueOr[T any](value *T, fallback func() T) T {
 }
 
 // Hello is the hello of the next session: this build and the Server bundle installed, the Server's keys, what it can
-// do and its facts now.
+// do, its facts now and the documents it lost.
 func Hello(ctx context.Context, host facts.Host, id *identity.Identity, serverID, version, commit string,
-	installed *string, capabilities []v1.Capability) ([]byte, error) {
+	installed *string, capabilities []v1.Capability, lost []v1.Kind) ([]byte, error) {
 	collected, err := facts.Collect(ctx, host)
 	if err != nil {
 		return nil, err
 	}
 	return v1.Encode(v1.Hello{
-		Protocol:     v1.Protocol,
-		MinProtocol:  v1.MinProtocol,
-		Agent:        v1.AgentBuild{Version: version, Commit: commit, Bundle: installed},
-		Server:       v1.ServerKeys{ID: serverID, IdentityKey: id.IdentityKey(), SealingKey: id.SealingKey()},
-		Capabilities: capabilities,
-		Facts:        collected,
+		Protocol:      v1.Protocol,
+		MinProtocol:   v1.MinProtocol,
+		Agent:         v1.AgentBuild{Version: version, Commit: commit, Bundle: installed},
+		Server:        v1.ServerKeys{ID: serverID, IdentityKey: id.IdentityKey(), SealingKey: id.SealingKey()},
+		Capabilities:  capabilities,
+		Facts:         collected,
+		LostDocuments: lost,
 	})
 }
 

@@ -745,3 +745,27 @@ func TestTheBootUnitStartsTheSupervisorOfThePendingUpdate(t *testing.T) {
 		t.Fatalf("units:\n%s\n%s", BootUnit, Unit)
 	}
 }
+
+// An update whose state a power cut damaged is forgotten: the Agent that starts runs on, and takes the next update.
+func TestResumeForgetsAnUpdateWhoseStateIsDamaged(t *testing.T) {
+	for name, damaged := range map[string]string{"empty": "", "truncated": `{"workId":"0a1b`,
+		"garbage": strings.Repeat("\x00", 64)} {
+		t.Run(name, func(t *testing.T) {
+			s := newServer(t)
+			old := s.agent("0.62.0")
+			execute(old, s.update())
+			if err := os.WriteFile(old.state(), []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if pending, err := old.Resume(context.Background(), s.finish); pending != nil || err != nil {
+				t.Fatalf("%+v %v", pending, err)
+			}
+			if state, err := old.ReadState(); state != nil || err != nil {
+				t.Fatalf("the update is still recorded: %+v %v", state, err)
+			}
+			if outcome := execute(old, s.update()); outcome.State == v1.ResultFailed {
+				t.Fatalf("the next update: %+v", outcome)
+			}
+		})
+	}
+}

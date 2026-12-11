@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of the rendered tables")
@@ -320,5 +321,35 @@ func TestTheTakeoverSetIsKnownOnlyFromALoadedDocument(t *testing.T) {
 	}
 	if servers, _, loaded := again.Takeover(); !loaded || len(servers) != len(document.Servers) {
 		t.Fatalf("the kept document's Servers: %v, loaded %v", servers, loaded)
+	}
+}
+
+// A damaged document keeps the tables' loop running: the one the control plane sends next is applied, and kept loaded
+// when someone flushes its table.
+func TestTheTablesAreKeptOnceADamagedDocumentIsReplaced(t *testing.T) {
+	for name, damaged := range map[string]string{"empty": "", "truncated": `{"revision":"r1","docum`,
+		"garbage": strings.Repeat("\x00", 64)} {
+		t.Run(name, func(t *testing.T) {
+			table, subnet := &fakeTable{}, netip.MustParsePrefix("10.42.0.0/23")
+			private := newPrivate(t, table, &subnet)
+			if err := os.WriteFile(private.Path(), []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := private.Kept(); !errors.Is(err, statefile.ErrDamaged) {
+				t.Fatalf("kept: %v", err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if err := private.Run(ctx, 1); err != nil {
+				t.Fatalf("the loop ended: %v", err)
+			}
+			document := compute()
+			if outcome := private.Execute(context.Background(), item("r1"), &document); outcome.State != v1.ResultSucceeded {
+				t.Fatalf("%+v", outcome)
+			}
+			if kept, err := private.Kept(); err != nil || kept.Revision != "r1" || table.live == "" {
+				t.Fatalf("kept %+v, %v, live %q", kept, err, table.live)
+			}
+		})
 	}
 }

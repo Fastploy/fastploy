@@ -108,7 +108,7 @@ func install(ctx context.Context, host hostpolicy.Host) error {
 	if err := checkPolicy(host, systemConfig, 0); err != nil {
 		return err
 	}
-	state, _, err := readState(host)
+	state, _, err := usableState(ctx, host)
 	if err != nil {
 		return err
 	}
@@ -221,7 +221,7 @@ func uninstall(ctx context.Context, host hostpolicy.Host) error {
 		return err
 	}
 	paths := append([]string{unitFile, nftablesDropIn, savedConfig, managedHash, combinedFile, tableFile, liveFile,
-		stateFile, lockFile}, leftovers...)
+		stateFile, damagedFile, lockFile}, leftovers...)
 	for _, path := range paths {
 		if err := host.Remove(path); err != nil {
 			return err

@@ -34,6 +34,10 @@ func collectSSH(ctx context.Context, host Host, report *Report) error {
 	for _, state := range strings.Fields(string(states)) {
 		report.SSH.Active = report.SSH.Active || state == "active"
 	}
+	return readSSHSettings(ctx, host, &report.SSH)
+}
+
+func readSSHSettings(ctx context.Context, host Host, ssh *SSH) error {
 	// sshd -T refuses to print its settings without its runtime directory, which socket activation only
 	// creates for the first connection. The directory is OpenSSH's own and holds nothing.
 	_, _ = host.Run(ctx, "mkdir", "-p", "-m", "0755", "/run/sshd")
@@ -41,8 +45,17 @@ func collectSSH(ctx context.Context, host Host, report *Report) error {
 	if err != nil {
 		return err
 	}
-	applySSHSettings(&report.SSH, output)
+	applySSHSettings(ssh, output)
 	return nil
+}
+
+// SSHPorts are the ports OpenSSH listens on, 22 when its settings cannot be read or name none.
+func SSHPorts(ctx context.Context, host Host) []int {
+	var ssh SSH
+	if err := readSSHSettings(ctx, host, &ssh); err != nil || len(ssh.Ports) == 0 {
+		return []int{22}
+	}
+	return ssh.Ports
 }
 
 // applySSHSettings reads `sshd -T`, which prints the effective value of every setting after all drop-ins.

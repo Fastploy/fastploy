@@ -146,18 +146,20 @@ export async function enrollTestServer(computeId: string, hostname: string) {
 
 /**
  * Opens a session for an enrolled Server on the gateway at `gatewayUrl`, as a gateway does once it checked the
- * challenge: the hello of `hello.json` naming `capabilities`, signed with the Server's key. Needs FP_AGENT_GATEWAY_KEY.
+ * challenge: the hello of `hello.json` naming `capabilities`, with `helloChanges`, signed with the Server's key. Needs
+ * FP_AGENT_GATEWAY_KEY.
  */
 export async function openTestSession(
     serverId: string,
     identity: TestServerIdentity,
     gatewayUrl: string,
     capabilities: readonly string[],
+    helloChanges: object = {},
 ) {
     const key = gatewayKey();
     if (!key) throw new Error("Set FP_AGENT_GATEWAY_KEY to open a session.");
     const challenge = testChallenge(key);
-    const hello = testHello(serverId, identity, { capabilities });
+    const hello = testHello(serverId, identity, { capabilities, ...helloChanges });
     const sessionId = crypto.randomUUID();
     await agentSessionService.open({
         sessionId,

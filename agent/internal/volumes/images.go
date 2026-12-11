@@ -39,6 +39,7 @@ type Images struct {
 	mu     sync.Mutex
 	store  *image.Store
 	report chan struct{}
+	opened chan struct{}
 }
 
 // SystemImages is the running Server's.

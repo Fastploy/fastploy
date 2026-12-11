@@ -146,6 +146,8 @@ plane forgets the revision the Server applied and sends it again. A Server whose
 - stays active and keeps serving when it was active before, since stopping its Apps protects nothing;
 - starts no App after a restart of the Server until the rules are live, and starts them all by itself then ([Compute
   firewall](compute-firewall.md#units));
+- with a damaged rules file, runs a lockdown of its own that opens only SSH until Fastploy sends the rules again, at
+  once when it is connected ([Compute firewall](compute-firewall.md#a-damaged-state));
 - shows "Firewall not working" in the Compute's Servers, a critical finding on the Security tab, and an Alert. While its
   Apps wait for the firewall, the Servers list and the Server unhealthy Alert say that they are down because of it.
 

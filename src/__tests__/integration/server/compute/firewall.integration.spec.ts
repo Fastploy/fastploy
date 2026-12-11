@@ -207,6 +207,48 @@ describe("A Server's firewall", () => {
         expect(sent("security.desired")).toBe(2);
     });
 
+    it("gets each document its Server lost again at once, even an empty one, and no other", async () => {
+        // A Server that applied workloads, network and storage documents earlier; what it should have now is empty.
+        await db().computeNode.update({
+            where: { id: server.id },
+            data: {
+                workloadsAppliedRevision: "earlier",
+                netAppliedRevision: "earlier",
+                storageAppliedRevision: "earlier",
+            },
+        });
+        const kinds = [
+            "security.desired",
+            "mesh.config",
+            "workloads.desired",
+            "net.config",
+            "proxy.config",
+            "storage.credentials",
+        ] as const;
+        const counts = () => kinds.map(sent);
+        await deliver();
+        expect(counts()).toEqual([1, 1, 1, 1, 1, 1]);
+        await reconnect();
+        await server.pull();
+        expect(counts()).toEqual([1, 1, 1, 1, 1, 1]);
+
+        for (const [index, kind] of kinds.entries()) {
+            const before = counts();
+            await openTestSession(server.id, server.identity, fake.gatewayUrl, AGENT_CAPABILITIES, {
+                lostDocuments: [kind],
+            });
+            await server.pull();
+            expect(counts()).toEqual(before.map((count, other) => (other === index ? count + 1 : count)));
+        }
+        await reconnect();
+        await server.pull();
+        expect(counts()).toEqual([2, 2, 2, 2, 2, 2]);
+        expect(await node()).toMatchObject({
+            securityAppliedRevision: server.latest("security.desired")?.revision,
+            workloadsAppliedRevision: server.latest("workloads.desired")?.revision,
+        });
+    });
+
     it("asks for another report while the last one was collected before the firewall was applied", async () => {
         const before = new Date(Date.now() - 1000);
         await deliver();

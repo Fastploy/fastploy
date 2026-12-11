@@ -8,17 +8,18 @@ package mesh
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 const (
@@ -54,7 +55,8 @@ type State struct {
 	Document v1.MeshConfig `json:"document"`
 }
 
-// LoadState reads the applied document, or nil before the first one.
+// LoadState reads the applied document, or nil before the first one. One it cannot read is statefile.ErrDamaged: wg0
+// has no document until the control plane sends it again.
 func LoadState(paths Paths) (*State, error) {
 	data, err := os.ReadFile(paths.State)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -67,7 +69,10 @@ func LoadState(paths Paths) (*State, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&state); err != nil {
-		return nil, fmt.Errorf("%s is not valid: %w", paths.State, err)
+		return nil, statefile.Damaged(paths.State, err)
+	}
+	if _, err := compile(state.Document); err != nil {
+		return nil, statefile.Damaged(paths.State, err)
 	}
 	return &state, nil
 }
@@ -82,27 +87,32 @@ func SaveState(paths Paths, state State) error {
 	if err := os.MkdirAll(paths.Directory, 0o700); err != nil {
 		return err
 	}
-	return writeAtomic(paths.State, encoded)
+	return statefile.Write(paths.State, encoded, 0o600)
 }
 
-// LoadOrCreateKey reads wg0's private key, generating it on first use. The key is never replaced: the control plane
-// knows the Server's mesh by its public half.
+// LoadOrCreateKey reads wg0's private key, generating it on first use. The control plane knows the Server's mesh by
+// its public half, so a key is replaced only when its file is damaged: the next hello names the new one, and the
+// control plane gives it to the Server's peers.
 func LoadOrCreateKey(paths Paths) (wgtypes.Key, error) {
 	key, err := LoadKey(paths)
-	if err == nil || !errors.Is(err, fs.ErrNotExist) {
+	if err == nil || !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, statefile.ErrDamaged) {
 		return key, err
 	}
-	generated, err := wgtypes.GeneratePrivateKey()
-	if err != nil {
-		return wgtypes.Key{}, err
+	generated, generateErr := wgtypes.GeneratePrivateKey()
+	if generateErr != nil {
+		return wgtypes.Key{}, generateErr
+	}
+	if errors.Is(err, statefile.ErrDamaged) {
+		slog.Error("wg0's key is damaged: the Server gets a new one, and its peers learn it from Fastploy", "error", err)
 	}
 	if err := os.MkdirAll(paths.Directory, 0o700); err != nil {
 		return wgtypes.Key{}, err
 	}
-	if err := writeAtomic(paths.Key, []byte(generated.String()+"\n")); err != nil {
-		return wgtypes.Key{}, err
-	}
-	return generated, nil
+	return generated, saveKey(paths, generated)
+}
+
+func saveKey(paths Paths, key wgtypes.Key) error {
+	return statefile.Write(paths.Key, []byte(key.String()+"\n"), 0o600)
 }
 
 // LoadKey reads wg0's private key, refusing one another user could read.
@@ -118,31 +128,9 @@ func LoadKey(paths Paths) (wgtypes.Key, error) {
 	if err != nil {
 		return wgtypes.Key{}, err
 	}
-	return wgtypes.ParseKey(string(bytes.TrimSpace(data)))
-}
-
-func writeAtomic(path string, data []byte) error {
-	suffix := make([]byte, 6)
-	if _, err := rand.Read(suffix); err != nil {
-		return err
-	}
-	temporary := fmt.Sprintf("%s.%x", path, suffix)
-	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	key, err := wgtypes.ParseKey(string(bytes.TrimSpace(data)))
 	if err != nil {
-		return err
+		return wgtypes.Key{}, statefile.Damaged(paths.Key, err)
 	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(temporary, path)
-	}
-	if err != nil {
-		_ = os.Remove(temporary)
-	}
-	return err
+	return key, nil
 }

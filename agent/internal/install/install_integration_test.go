@@ -39,7 +39,8 @@ import (
 
 // TestMain lets this test binary stand in for /usr/local/bin/fastploy-agent: a copy of it is what install puts there,
 // so the units start a binary whose /proc/<pid>/exe is the installed one, as the real Agent's is. `run` applies the
-// Compute's lockdown and records a session in its runtime directory, as the real Agent does at its welcome, and waits;
+// Compute's lockdown and records a session in its runtime directory, as the real Agent does at its welcome, runs the
+// Replica a boot test left (replicaStandIn), and waits;
 // `boot firewall`, `firewall check` and `boot volumes` run the Agent's own code. With containerd's arguments it stands
 // in for containerd.
 func TestMain(m *testing.M) {
@@ -63,6 +64,7 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		go replicaStandIn(ctx)
 		// Waits as the Agent does, until systemd stops it. An empty select would be a deadlock the runtime ends, and
 		// with it the unit's runtime directory, session file included.
 		stop := make(chan os.Signal, 1)
@@ -255,6 +257,8 @@ func TestStepsOnARealServer(t *testing.T) {
 	}
 
 	t.Run("a boot whose units fail recovers", testBootRecovery)
+	t.Run("a boot and a repair with damaged files recover", func(t *testing.T) { testBootWithDamagedFiles(t, config) })
+	t.Run("a Replica with a Volume starts as soon as the volumes are mounted", testBootReplicaWithAVolume)
 
 	if err := RunUninstall(ctx, config); err != nil {
 		t.Fatal(err)

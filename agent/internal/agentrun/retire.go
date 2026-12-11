@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -80,7 +81,7 @@ func (r *retirement) retire() error {
 	r.once.Do(func() {
 		r.retired.Store(true)
 		if err := os.MkdirAll(filepath.Dir(r.mark), 0o700); err == nil || errors.Is(err, fs.ErrExist) {
-			r.err = os.WriteFile(r.mark, nil, 0o600)
+			r.err = statefile.Write(r.mark, nil, 0o600)
 		} else {
 			r.err = err
 		}
