@@ -40,4 +40,11 @@ it("starts windows, sends notices, then advances System updates and Fastploy OS 
     await job[2]();
 
     expect(order).toEqual(["windows", "notices", "advance", "maintenance"]);
+
+    // One that fails stops none after it.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.startDueWindows.mockRejectedValue(new Error("database unavailable"));
+    await job[2]();
+    expect(order.slice(4)).toEqual(["notices", "advance", "maintenance"]);
+    vi.restoreAllMocks();
 });

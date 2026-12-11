@@ -101,10 +101,12 @@ and every unplanned reboot a fleet-wide test of whatever Ubuntu shipped last.
 The Agent now pins the boot default to a kernel that worked and tries a new one for a single boot with
 `grub-reboot`. After a restart, a pod on the Server drops privileges with gosu before it takes Apps again. A
 Server that fails goes back to its earlier kernel; when it passes there, the kernel is recorded as failed for
-every Compute. The first Server to meet a broken kernel is the canary for the fleet, with no approval step and
+its Compute. The first Server to meet a broken kernel is the canary for its Compute, with no approval step and
 no list someone has to keep: a release-gated kernel list would hold back security fixes on every flavour the
-canary does not run. The check covers what broke; a kernel that breaks something else is caught by the
-Alerts that follow, and its record can be added by hand.
+canary does not run. It is not the canary for other Computes: what a customer's Server reports can be wrong, and
+must not keep another customer's Servers off a security fix. Fastploy skips a kernel on every Compute only once a
+migration adds it to `FailedKernel`. The check covers what broke; a kernel that breaks something else is caught by
+the Alerts that follow.
 
 ## Consequences
 

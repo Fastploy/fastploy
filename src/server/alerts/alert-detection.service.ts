@@ -241,7 +241,7 @@ class AlertDetectionService {
         const problems = new Map<AlertKind, AlertInput[]>(SECURITY_ALERTS.map(({ kind }) => [kind, []]));
         for (const server of servers) {
             for (const { kind, matches } of SECURITY_ALERTS) {
-                const findings = server.findings.filter(matches);
+                const findings = server.findings?.filter(matches) ?? [];
                 if (findings.length === 0) continue;
                 problems.get(kind)?.push({
                     organizationId: server.organizationId,
@@ -254,7 +254,9 @@ class AlertDetectionService {
                 });
             }
         }
-        await Promise.all(Array.from(problems, ([kind, list]) => alertService.reconcile(kind, list)));
+        const unread = new Set(servers.flatMap(({ id, findings }) => (findings ? [] : [id])));
+        const covers = ({ subjectId }: { subjectId: string }) => !unread.has(subjectId);
+        await Promise.all(Array.from(problems, ([kind, list]) => alertService.reconcile(kind, list, covers)));
     }
 
     /** The Fastploy Server terminal never shows up as a sign-in, so each of these came in some other way. */

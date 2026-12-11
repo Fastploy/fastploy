@@ -129,6 +129,8 @@ export const proxyConfigZodModel = z.strictObject({
 export type ProxyConfig = z.infer<typeof proxyConfigZodModel>;
 
 const countZodModel = z.number().int().min(0);
+/** Bounded, so no sum over time or over Apps overflows. */
+const measuredSecondsZodModel = z.number().min(0).max(Number.MAX_SAFE_INTEGER);
 
 /**
  * Per App: its last minute (for autoscaling) and totals since start. Each latency bucket has its own count, the
@@ -136,7 +138,7 @@ const countZodModel = z.number().int().min(0);
  */
 export const agentProxyStatsZodModel = z.strictObject({
     startedAt: timestampZodModel,
-    latencyBuckets: z.array(z.number().positive()).max(64),
+    latencyBuckets: z.array(measuredSecondsZodModel.positive()).max(64),
     apps: z.record(
         z.string().max(64),
         z.strictObject({
@@ -155,7 +157,7 @@ export const agentProxyStatsZodModel = z.strictObject({
                     "4xx": countZodModel,
                     "5xx": countZodModel,
                 }),
-                durationSeconds: z.number().min(0),
+                durationSeconds: measuredSecondsZodModel,
                 buckets: z.array(countZodModel).max(65),
                 rateLimited: countZodModel,
                 blocked: countZodModel,

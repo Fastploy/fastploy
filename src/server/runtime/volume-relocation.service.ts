@@ -55,6 +55,11 @@ import { assignOwnership, postgresWorkload, volumeWorkload, withdrawVolume } fro
 
 type Transaction = Prisma.TransactionClient;
 
+type OwnershipChanges = {
+    assigned: { workload: string; serverId: string; from: string | null }[];
+    dropped: { workload: string; serverId: string }[];
+};
+
 const POSTGRES_VOLUME_PATH = "/var/lib/fp-postgres";
 const CONCURRENCY = 4;
 const PHYSICAL_KINDS = ["POSTGRES_PHYSICAL_FULL", "POSTGRES_PHYSICAL_INCREMENTAL"];
@@ -1058,7 +1063,10 @@ class VolumeRelocationService {
         }));
     }
 
-    /** A Compute held after a restore of the control plane waits, and so does a database on a lost Server. */
+    /**
+     * A Compute held after a restore of the control plane waits, and so does a database on a lost Server. Each Compute
+     * is on its own, so one that fails holds up no other organization's.
+     */
     async reconcileOwnership() {
         const [databases, rows] = await Promise.all([
             dataAccess.client.appVolume.findMany({
@@ -1073,36 +1081,63 @@ class VolumeRelocationService {
                         environment: { compute: { restoreHeldSince: null } },
                     },
                 },
-                select: { appId: true, serverId: true, server: { select: { lostAt: true } } },
+                select: {
+                    appId: true,
+                    serverId: true,
+                    server: { select: { lostAt: true } },
+                    app: { select: { environment: { select: { computeId: true } } } },
+                },
             }),
             dataAccess.client.workloadOwnership.findMany({
                 where: { workload: { startsWith: postgresWorkload("") } },
                 select: {
                     workload: true,
                     serverId: true,
-                    server: { select: { compute: { select: { restoreHeldSince: true } } } },
+                    server: { select: { computeId: true, compute: { select: { restoreHeldSince: true } } } },
                 },
             }),
         ]);
         const wanted = new Map(databases.map((row) => [postgresWorkload(row.appId), row]));
         const owned = new Map(rows.map((row) => [row.workload, row]));
-        const touched = new Set<string>();
+        const computes = new Map<string, OwnershipChanges>();
+        const changesOf = (computeId: string) => {
+            const changes = computes.get(computeId) ?? { assigned: [], dropped: [] };
+            computes.set(computeId, changes);
+            return changes;
+        };
+        for (const [workload, { serverId, server, app }] of wanted) {
+            const from = owned.get(workload)?.serverId ?? null;
+            if (!serverId || server?.lostAt || from === serverId) continue;
+            changesOf(app.environment.computeId).assigned.push({ workload, serverId, from });
+        }
+        for (const [workload, { serverId, server }] of owned) {
+            if (wanted.has(workload) || server.compute.restoreHeldSince) continue;
+            changesOf(server.computeId).dropped.push({ workload, serverId });
+        }
+        await mapConcurrent([...computes], CONCURRENCY, ([computeId, changes]) =>
+            this.changeOwnership(changes).catch((error: unknown) =>
+                console.error("[Server loss] A Compute's database owners were not settled; it retries.", {
+                    computeId,
+                    error,
+                }),
+            ),
+        );
+        const forgotten = await this.forgetGivenBack();
+        if (forgotten.length > 0) await workloadDesiredService.publish([...new Set(forgotten)]);
+    }
+
+    private async changeOwnership({ assigned, dropped }: OwnershipChanges) {
         await dataAccess.client.$transaction(async (tx) => {
-            for (const [workload, { serverId, server }] of wanted) {
-                const row = owned.get(workload);
-                if (!serverId || server?.lostAt || row?.serverId === serverId) continue;
-                await assignOwnership(tx, workload, serverId, row?.serverId ?? null, new Date());
-                touched.add(serverId);
-                if (row) touched.add(row.serverId);
-            }
-            for (const [workload, row] of owned) {
-                if (wanted.has(workload) || row.server.compute.restoreHeldSince) continue;
-                await tx.workloadOwnership.delete({ where: { workload } });
-                touched.add(row.serverId);
-            }
+            for (const { workload, serverId, from } of assigned)
+                await assignOwnership(tx, workload, serverId, from, new Date());
+            for (const { workload, serverId } of dropped)
+                await tx.workloadOwnership.deleteMany({ where: { workload, serverId } });
         });
-        for (const serverId of await this.forgetGivenBack()) touched.add(serverId);
-        if (touched.size > 0) await workloadDesiredService.publish([...touched]);
+        const touched = [
+            ...assigned.flatMap(({ serverId, from }) => [serverId, from]),
+            ...dropped.map((d) => d.serverId),
+        ];
+        await workloadDesiredService.publish([...new Set(touched.filter((id) => id !== null))]);
     }
 
     /** A Volume given back stays its Server's until it has another image, moves or is deleted. */

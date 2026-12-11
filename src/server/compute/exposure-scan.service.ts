@@ -2,6 +2,7 @@ import { Socket } from "node:net";
 import { serverSecurityReportZodModel } from "@/shared/model/server-security-report.model";
 import { EXPECTED_PUBLIC_TCP_PORTS } from "@/shared/utils/server-security-findings.utils";
 import dataAccess from "../adapters/db.client";
+import { eachApart } from "../utils/pass.utils";
 import { isPublicIpv4 } from "../utils/public-ipv4.utils";
 import { isAgentSilent } from "./agent-liveness.utils";
 import { agentSupportsSecurity } from "./security-agent.utils";
@@ -40,10 +41,12 @@ class ExposureScanService {
             .filter((node) => isPublicIpv4(node.publicIpv4 ?? "") && scanDue(node, now))
             .sort((a, b) => (a.exposureScan?.scannedAt.getTime() ?? 0) - (b.exposureScan?.scannedAt.getTime() ?? 0))
             .slice(0, SCANS_PER_PASS);
-        await Promise.all(
-            due.map((node) =>
+        await eachApart(
+            due,
+            SCANS_PER_PASS,
+            ({ id }) => `[Security] Server ${id} was not scanned.`,
+            (node) =>
                 this.scanServer({ id: node.id, computeId: node.computeId, publicIpv4: node.publicIpv4 as string }),
-            ),
         );
     }
 

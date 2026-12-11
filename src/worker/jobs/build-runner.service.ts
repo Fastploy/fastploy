@@ -4,6 +4,7 @@ import buildQueueService from "@/server/builds/build-queue.service";
 import deploymentLogService, { dlog } from "@/server/deployments/deployment-logs.service";
 import runtimeClient from "@/server/runtime/runtime-client";
 import { liveChanges } from "@/server/utils/live-changes.utils";
+import { runSteps } from "@/server/utils/pass.utils";
 import scheduleService from "./schedule.service";
 
 const SERVER_DISK_FULL =
@@ -47,9 +48,11 @@ class BuildRunnerService {
     }
 
     async tick() {
-        await buildQueueService.sweep();
-        await this.follow();
-        await this.handleEnded();
+        await runSteps({
+            "[Builds] The queue was not swept.": () => buildQueueService.sweep(),
+            "[Builds] The running builds' logs were not followed.": () => this.follow(),
+            "[Builds] The ended builds were not handled.": () => this.handleEnded(),
+        });
     }
 
     /** Each once in this worker. */

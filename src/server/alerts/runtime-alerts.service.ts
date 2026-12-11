@@ -7,6 +7,7 @@ import serverLeaseService from "../runtime/server-lease.service";
 import type { FenceableKind, LossEvidence } from "../runtime/server-loss.utils";
 import { OPEN_PHASES } from "../runtime/volume-relocation.utils";
 import workloadDesiredService from "../runtime/workload-desired.service";
+import { eachApart } from "../utils/pass.utils";
 import alertService, { type AlertInput, appSubjectName } from "./alert.service";
 import {
     notRunningDetail,
@@ -205,15 +206,27 @@ class RuntimeAlertsService {
         unplaced: readonly UnplacedApp[] = [],
     ): Promise<void> {
         const alerts = await this.unplaced(unplaced);
-        for (const server of lost) {
-            alerts.push(...(await this.stuckData(server, waits)), ...(await this.blockedMoves(server)));
-        }
+        const told = new Set<string>();
+        await eachApart(
+            lost,
+            1,
+            ({ name }) => `[Alerts] The Apps stuck on ${name} were not judged.`,
+            async (server) => {
+                alerts.push(...(await this.stuckData(server, waits)), ...(await this.blockedMoves(server)));
+                told.add(server.id);
+            },
+        );
+        const untold = await dataAccess.client.computeNode.findMany({
+            where: { id: { in: lost.flatMap(({ id }) => (told.has(id) ? [] : [id])) } },
+            select: { computeId: true },
+        });
+        const unknown = new Set(untold.map(({ computeId }) => computeId));
         // An App has one Alert: its Replicas' reason comes before its Cron jobs'.
         const bySubject = new Map(alerts.toReversed().map((alert) => [alert.subjectId, alert]));
         await alertService.reconcile(
             "STUCK_ON_LOST_SERVER",
             [...bySubject.values()],
-            (alert) => !!alert.computeId && judged.has(alert.computeId),
+            ({ computeId }) => !!computeId && judged.has(computeId) && !unknown.has(computeId),
         );
     }
 
@@ -361,9 +374,16 @@ class RuntimeAlertsService {
             }),
         ]);
         const covered = new Set(reachable.map(({ id }) => id));
-        const covers = (alert: { computeId: string | null }) => !alert.computeId || covered.has(alert.computeId);
         const problems = new Map<string, ReplicaProblem[]>();
-        for (const app of apps) problems.set(app.id, await this.problemsOf(app, now));
+        await eachApart(
+            apps,
+            1,
+            ({ id }) => `[Alerts] The Replicas of App ${id} were not judged.`,
+            async (app) => problems.set(app.id, await this.problemsOf(app, now)),
+        );
+        const unjudged = new Set(apps.flatMap(({ id }) => (problems.has(id) ? [] : [id])));
+        const covers = (alert: { subjectId: string; computeId: string | null }) =>
+            !unjudged.has(alert.subjectId) && (!alert.computeId || covered.has(alert.computeId));
         for (const kind of REPLICA_KINDS) {
             const alerts = apps.flatMap((app) => {
                 const detail = replicaAlertKinds(problems.get(app.id) ?? []).get(kind);

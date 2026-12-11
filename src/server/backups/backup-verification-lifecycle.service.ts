@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
+import { eachApart } from "../utils/pass.utils";
 import { lockArtifactForUse } from "./backup-artifact-fence.utils";
 import { backupRunChanged } from "./backup-live.utils";
 
@@ -96,7 +96,12 @@ class BackupVerificationLifecycleService {
             where: { volumeHandle: { not: null }, status: { notIn: OPEN } },
             select: { id: true },
         });
-        await mapConcurrent(ended, 4, ({ id }) => this.release(id));
+        await eachApart(
+            ended,
+            4,
+            ({ id }) => `[BackupVerification] The Volume of Test restore ${id} was not released.`,
+            ({ id }) => this.release(id),
+        );
     }
 }
 
