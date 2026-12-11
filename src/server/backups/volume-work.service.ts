@@ -7,6 +7,7 @@ import volumeRelocationService, { type ReturnWork } from "../runtime/volume-relo
 import volumeSnapshotService, { type SnapshotWork } from "../runtime/volume-snapshot.service";
 import backupPolicyService from "./backup-policy.service";
 import backupVerificationService, { type TestRestoreImageWork } from "./backup-verification.service";
+import databaseRestoreRunService from "./database-restore-run.service";
 import volumeBackupService from "./volume-backup.service";
 import volumeRestoreService, { type RestoreImageWork } from "./volume-restore.service";
 
@@ -70,11 +71,28 @@ class VolumeWorkService {
             return postgresUpgradeService.recordClone(serverId, handle, outcome);
         if (work.kind === "volume.clone" || (work.kind === "volume.create" && (await this.isReplacement(handle))))
             return volumeRestoreService.recordImage(serverId, handle, work.kind, outcome);
-        if (work.kind === "volume.delete" && outcome.state === "SUCCEEDED")
-            await volumeRelocationService.recordDeleted(serverId, handle);
+        if (await this.recordGrowth(serverId, work, outcome)) return;
+        await this.recordOwn(serverId, work, handle, outcome);
+    }
+
+    /** The work of a Volume itself, which nothing else waits for. */
+    private async recordOwn(
+        serverId: string,
+        work: { kind: string; payload: unknown },
+        handle: string,
+        outcome: Outcome,
+    ) {
+        const succeeded = outcome.state === "SUCCEEDED";
+        if (work.kind === "volume.delete" && succeeded) await volumeRelocationService.recordDeleted(serverId, handle);
         await volumeService.recordResult(serverId, work, outcome);
-        if (work.kind === "volume.create" && outcome.state === "SUCCEEDED")
-            await this.backUpByDefault(serverId, handle);
+        if (work.kind === "volume.create" && succeeded) await this.backUpByDefault(serverId, handle);
+    }
+
+    /** False for a Volume that a person made larger, and for any other work. */
+    private async recordGrowth(serverId: string, work: { kind: string; payload: unknown }, outcome: Outcome) {
+        if (work.kind !== "volume.resize") return false;
+        const payload = work.payload as { volume: string; sizeBytes: number };
+        return databaseRestoreRunService.recordGrowth(serverId, payload, outcome);
     }
 
     /**

@@ -139,6 +139,17 @@ describe("Backup catalog restore availability", () => {
                     preRestoreSnapshot: { state: "READY" },
                     targetAppId: "app-1",
                 },
+                ...["FAILED", "CANCELLED"].flatMap((status) =>
+                    [false, true].map((databaseEmptied) => ({
+                        id: `${status}-${databaseEmptied}`,
+                        status,
+                        errorMessage: null,
+                        createdAt: finished,
+                        preRestoreArtifactId: "safety-1",
+                        databaseEmptied,
+                        targetAppId: "app-1",
+                    })),
+                ),
             ],
             verifications: [
                 {
@@ -227,6 +238,11 @@ describe("Backup catalog restore availability", () => {
                         undoable: true,
                         targetAppId: "app-1",
                     },
+                    // A restore that failed changed nothing, unless it left the database empty.
+                    expect.objectContaining({ id: "FAILED-false", undoable: false }),
+                    expect.objectContaining({ id: "FAILED-true", undoable: true }),
+                    expect.objectContaining({ id: "CANCELLED-false", undoable: false }),
+                    expect.objectContaining({ id: "CANCELLED-true", undoable: true }),
                 ],
                 verifications: [
                     {

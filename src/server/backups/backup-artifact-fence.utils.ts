@@ -46,7 +46,10 @@ export async function lockSourceAppForRestore(tx: Prisma.TransactionClient, arti
     }
 }
 
-/** Exclusive, so it waits for any admission still in flight and sees what it recorded. */
+/**
+ * Exclusive, so it waits for any admission still in flight and sees what it recorded. The Backup of a restore that left
+ * its database empty stays, as does the copy saved first: Undo restore, offered on the one, puts the other back.
+ */
 export async function claimArtifactForDeletion(tx: Prisma.TransactionClient, artifactId: string): Promise<boolean> {
     await tx.$queryRaw`SELECT id FROM "BackupArtifact" WHERE id = ${artifactId} FOR UPDATE`;
     const [usage] = await tx.$queryRaw<Array<{ inUse: boolean }>>`
@@ -57,7 +60,7 @@ export async function claimArtifactForDeletion(tx: Prisma.TransactionClient, art
         )
         SELECT EXISTS (
             SELECT 1 FROM "RestoreRun"
-            WHERE status IN (${Prisma.join(ACTIVE_RESTORE_STATUSES)})
+            WHERE (status IN (${Prisma.join(ACTIVE_RESTORE_STATUSES)}) OR "databaseEmptied" AND "targetAppId" IS NOT NULL)
                 AND ("artifactId" IN (SELECT id FROM dependents) OR "preRestoreArtifactId" IN (SELECT id FROM dependents))
         ) OR EXISTS (
             SELECT 1 FROM "BackupVerification"

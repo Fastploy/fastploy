@@ -344,6 +344,28 @@ func TestBuildPostgreSQLRestoreEmptiesTheDatabaseFirstAndOnlyARestoreDoes(t *tes
 	}
 }
 
+func TestBuildAsksEveryEngineForTheDatabasesSize(t *testing.T) {
+	database := testDatabase()
+	for engine, test := range map[run.Engine]struct{ version, binary, query string }{
+		run.EnginePostgreSQL: {"18", "postgresql/postgresql-18/bin/psql", "pg_database_size(current_database())"},
+		run.EngineMySQL:      {"9.7", "mysql/mysql-9/bin/mysql", "information_schema_stats_expiry = 0"},
+		run.EngineMariaDB:    {"12.3", "mariadb/mariadb-12.3/bin/mariadb", "@@log_bin FROM information_schema.TABLES"},
+		run.EngineClickHouse: {"26.8", "clickhouse/bin/fastploy-clickhouse", "size -config"},
+	} {
+		database.Version = test.version
+		plan, err := Build(t.TempDir(), "/tools", run.ActionRestore, engine, database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := strings.Join(plan.SizeCommand.Args, " ")
+		if plan.SizeCommand.Binary != "/tools/"+test.binary || !strings.Contains(args, test.query) {
+			t.Errorf("%s: %s %s", engine, plan.SizeCommand.Binary, args)
+		}
+		assertSecretAbsent(t, database.Password, plan.SizeCommand.Args, plan.SizeCommand.Env)
+		plan.Cleanup()
+	}
+}
+
 func TestBuildMySQLAndMariaDBRestoresDropAndMakeTheDatabaseFirst(t *testing.T) {
 	database := testDatabase()
 	database.Name = "shop`db"

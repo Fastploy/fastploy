@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
     failSafety: vi.fn(),
     updateManyRestore: vi.fn(),
     findRestoreUnique: vi.fn(),
-    findRestoreUniqueOrThrow: vi.fn(),
     findTask: vi.fn(),
     cancelTask: vi.fn(),
     cancelRestore: vi.fn(),
@@ -17,7 +16,6 @@ vi.mock("../adapters/db.client", () => ({
                 findFirst: mocks.findRestore,
                 findMany: mocks.findRestores,
                 findUnique: mocks.findRestoreUnique,
-                findUniqueOrThrow: mocks.findRestoreUniqueOrThrow,
                 updateMany: mocks.updateManyRestore,
             },
             task: { findUnique: mocks.findTask },
@@ -37,6 +35,7 @@ describe("RestoreRunReconcilerService", () => {
     const artifactId = "f7fb0012-702b-4239-888c-3dc2dd25f36e";
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.findRestore.mockReset();
         mocks.findRestores.mockResolvedValue([]);
         mocks.updateManyRestore.mockResolvedValue({ count: 1 });
     });
@@ -112,12 +111,37 @@ describe("RestoreRunReconcilerService", () => {
                 taskId: "task-1",
                 ...restore,
             });
-            mocks.findRestoreUniqueOrThrow.mockResolvedValue({ id: "restore-1", artifactId, status: "RUNNING" });
+            // The worker looks again for a task to start once the last one's end is recorded.
+            mocks.findRestore
+                .mockResolvedValueOnce({
+                    id: "restore-1",
+                    artifactId,
+                    preRestoreArtifactId: "safety-1",
+                    status: "RUNNING",
+                    taskId: "task-1",
+                    attempt: 1,
+                    puttingBack: false,
+                    errorCode: null,
+                })
+                .mockResolvedValue(null);
         };
         const failedWith = (errorCode: string, errorMessage: unknown = expect.any(String)) =>
             expect(mocks.updateManyRestore).toHaveBeenCalledWith({
                 where: { id: "restore-1", status: { in: ["PREPARING", "RUNNING"] } },
                 data: expect.objectContaining({ status: "FAILED", activeTargetKey: null, errorCode, errorMessage }),
+            });
+        const putsBack = (errorCode: string, errorMessage: string) =>
+            expect(mocks.updateManyRestore).toHaveBeenCalledWith({
+                where: { id: "restore-1", status: "RUNNING", taskId: "task-1", attempt: 1 },
+                data: {
+                    status: "RUNNING",
+                    puttingBack: true,
+                    databaseEmptied: true,
+                    taskId: null,
+                    attempt: 2,
+                    errorCode,
+                    errorMessage,
+                },
             });
 
         it("completes the restore from its task's result line", async () => {
@@ -127,7 +151,7 @@ describe("RestoreRunReconcilerService", () => {
             await restoreRunReconcilerService.reconcile("restore-1");
 
             expect(mocks.updateManyRestore).toHaveBeenCalledWith({
-                where: { id: "restore-1", status: "RUNNING" },
+                where: { id: "restore-1", status: "RUNNING", taskId: "task-1", attempt: 1 },
                 data: expect.objectContaining({ status: "COMPLETED", activeTargetKey: null, durationMs: 2_500 }),
             });
         });
@@ -141,7 +165,7 @@ describe("RestoreRunReconcilerService", () => {
             failedWith("RUNNER_RESULT_MISMATCH");
         });
 
-        it("fails with the runner's error code and points to Undo restore", async () => {
+        it("fails with the runner's error code, and says nothing changed when the database kept its data", async () => {
             running();
             mocks.findTask.mockResolvedValue(
                 ended({
@@ -152,7 +176,19 @@ describe("RestoreRunReconcilerService", () => {
 
             await restoreRunReconcilerService.reconcile("restore-1");
 
-            failedWith("RESTORE_FAILED", expect.stringContaining("Undo the restore"));
+            failedWith("RESTORE_FAILED", "The restore failed on your Compute. Nothing was changed.");
+        });
+
+        it("puts the saved copy back after a runner that was killed and said nothing", async () => {
+            running();
+            mocks.findTask.mockResolvedValue(ended({ state: "FAILED", output: "restoring", startedAt: new Date() }));
+
+            await restoreRunReconcilerService.reconcile("restore-1");
+
+            putsBack(
+                "RUNNER_FAILED",
+                "The restore failed on your Compute. Fastploy is putting back the data saved before the restore…",
+            );
         });
 
         it("says the Backup couldn't be read when the runner could not open it from its storage", async () => {
@@ -168,24 +204,30 @@ describe("RestoreRunReconcilerService", () => {
 
             failedWith(
                 "STORAGE_FAILED",
-                "Fastploy couldn't read this Backup: its files in storage are missing or damaged, or its Storage Connection can't reach them. Undo the restore to bring back the saved copy.",
+                "Fastploy couldn't read this Backup: its files in storage are missing or damaged, or its Storage Connection can't reach them. Nothing was changed.",
             );
         });
 
-        it("says the database ran out of disk space, not that the Backup is damaged", async () => {
+        it("puts the saved copy back after the disk filled, and says so, not that the Backup is damaged", async () => {
             running();
             mocks.findTask.mockResolvedValue(
                 ended({
                     state: "FAILED",
-                    output: JSON.stringify({ version: 1, status: "FAILED", errorCode: "DISK_FULL" }),
+                    output: JSON.stringify({
+                        version: 1,
+                        status: "FAILED",
+                        errorCode: "DISK_FULL",
+                        databaseEmptied: true,
+                        shortBytes: 1024,
+                    }),
                 }),
             );
 
             await restoreRunReconcilerService.reconcile("restore-1");
 
-            failedWith(
+            putsBack(
                 "DISK_FULL",
-                "The database ran out of disk space during the restore, so its data may be incomplete. Undo the restore to bring back the saved copy, then make the database's Volume larger before you restore again.",
+                "The database ran out of disk space during the restore. Fastploy is putting back the data saved before the restore…",
             );
         });
 
@@ -235,6 +277,7 @@ describe("RestoreRunReconcilerService", () => {
 
         it("continues a quiet preparation whose safety Backup completed", async () => {
             running({ status: "PREPARING", updatedAt: new Date(Date.now() - 10 * 60_000) });
+            mocks.findRestore.mockReset();
             mocks.findRestore.mockResolvedValue({
                 id: "restore-1",
                 status: "PREPARING",

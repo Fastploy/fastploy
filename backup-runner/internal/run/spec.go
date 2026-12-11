@@ -60,6 +60,7 @@ type Spec struct {
 	RecoveryKey               string           `json:"recoveryKey"`
 	Database                  Database         `json:"database"`
 	Volume                    *Volume          `json:"volume,omitempty"`
+	Dump                      *Dump            `json:"dump,omitempty"`
 	Storage                   Storage          `json:"storage"`
 	Physical                  *Physical        `json:"physical,omitempty"`
 	PhysicalRestore           *PhysicalRestore `json:"physicalRestore,omitempty"`
@@ -118,11 +119,28 @@ type PhysicalRestoreArtifact struct {
 }
 
 // Volume is where a run's task has a Volume: for a Volume Backup its snapshot, read-only; for a restore of a Volume
-// or of a PostgreSQL base backup the new Volume it writes, which a Test restore's is too; and for the Test restore of
-// a database dump the Volume its throwaway database writes, read-only, so the runner sees it fill up.
+// or of a PostgreSQL base backup the new Volume it writes, which a Test restore's is too; and for a restore or the Test
+// restore of a database dump the Volume its database writes, read-only, so the runner sees its room.
 type Volume struct {
 	Path string `json:"path"`
 }
+
+// Dump is what a restore into a running database loads, so the runner finds out whether the database's Volume has the
+// room before it empties the database.
+type Dump struct {
+	// DataBytes is what the database took when the Backup was taken, 0 when that was not recorded.
+	DataBytes int64 `json:"dataBytes,omitempty"`
+	DumpBytes int64 `json:"dumpBytes"`
+	// SavedDumpBytes is the dump of the database as it was saved first, which has to fit too when this one fails. A
+	// restore that puts that copy back has none.
+	SavedDumpBytes int64 `json:"savedDumpBytes,omitempty"`
+	// AnyRoom loads the dump however little room the Volume has: the database is empty already, and its Volume cannot
+	// grow.
+	AnyRoom bool `json:"anyRoom,omitempty"`
+}
+
+// PutsBack says whether the dump is the copy a restore saved first.
+func (d Dump) PutsBack() bool { return d.SavedDumpBytes == 0 }
 
 type Database struct {
 	Host       string `json:"host"`
@@ -274,17 +292,37 @@ func (s Spec) validateSource() error {
 		if s.Volume == nil || !validVolumePath(s.Volume.Path) {
 			return errors.New("a Volume's absolute path is required")
 		}
-		if s.Database != (Database{}) {
-			return errors.New("a Volume has no database connection")
+		if s.Database != (Database{}) || s.Dump != nil {
+			return errors.New("a Volume has no database connection and no dump")
 		}
 		return nil
 	}
-	writesVolume := s.Action == ActionPhysicalRestore || s.Action == ActionVerify
-	if writesVolume != (s.Volume != nil) || (s.Volume != nil && !validVolumePath(s.Volume.Path)) {
-		return errors.New("a physical restore and a Test restore name the Volume they fill, and no other run of a database does")
+	if err := s.validateFilledVolume(); err != nil {
+		return err
 	}
 	if s.Database.Host == "" || s.Database.Port < 1 || s.Database.Port > 65535 || s.Database.Name == "" || s.Database.Username == "" || s.Database.Password == "" || s.Database.Version == "" {
 		return errors.New("complete database connection is required")
+	}
+	return nil
+}
+
+// validateFilledVolume requires the Volume a physical restore and a Test restore fill, and with the Volume of a running
+// database, which may have none, the dump a restore loads there.
+func (s Spec) validateFilledVolume() error {
+	if s.Volume != nil && !validVolumePath(s.Volume.Path) {
+		return errors.New("a Volume's path is absolute")
+	}
+	if (s.Dump != nil) != (s.Action == ActionRestore && s.Volume != nil) {
+		return errors.New("only a restore into a running database's Volume names the dump it loads")
+	}
+	if s.Dump != nil && (s.Dump.DumpBytes < 1 || s.Dump.DataBytes < 0 || s.Dump.SavedDumpBytes < 0) {
+		return errors.New("a restored dump has a size")
+	}
+	if s.Action == ActionRestore {
+		return nil
+	}
+	if fills := s.Action == ActionPhysicalRestore || s.Action == ActionVerify; fills != (s.Volume != nil) {
+		return errors.New("a physical restore and a Test restore name the Volume they fill, and a Backup of a database does not")
 	}
 	return nil
 }

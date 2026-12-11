@@ -12,7 +12,7 @@ export const backupRunResultModel = z.object({
     rawBytes: z.number().int().nonnegative().optional(),
     durationMs: z.number().int().nonnegative(),
     restoreVerified: z.boolean().optional(),
-    /** The size of what was restored, or of what a Volume's or a Continuous PostgreSQL Backup restores to. */
+    /** The size of what was restored, or of what a Backup was taken of. */
     restoredSizeBytes: z.number().int().nonnegative().optional(),
     /** What a Volume Backup's files take beyond the Volume they came from. */
     excessBytes: z.number().int().nonnegative().optional(),
@@ -57,4 +57,8 @@ export const backupRunFailureModel = z.object({
     version: z.literal(1),
     status: z.literal("FAILED"),
     errorCode: z.string().min(1).max(80),
+    /** A restore that failed after it emptied the database it writes. */
+    databaseEmptied: z.boolean().default(false),
+    /** How much larger the database's Volume has to be for the restore to run again. */
+    shortBytes: z.number().int().positive().optional(),
 });
