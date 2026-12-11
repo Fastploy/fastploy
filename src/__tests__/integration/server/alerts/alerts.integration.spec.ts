@@ -179,6 +179,26 @@ describe("Alerts", () => {
         ]);
     });
 
+    it("opens and resolves the other Alerts of a kind past one that can't be written", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        await alertService.open(alert("node-9"));
+        // Deleted since the check read it.
+        const gone = { ...alert("node-0"), computeId: crypto.randomUUID() };
+        const others = Array.from({ length: 12 }, (_, index) => alert(`node-1${index}`));
+
+        await alertService.reconcile("SERVER_OFFLINE", [gone, ...others]);
+
+        const open = await db().alert.findMany({ where: { resolvedAt: null }, select: { subjectId: true } });
+        expect(new Set(open.map(({ subjectId }) => subjectId))).toEqual(
+            new Set(others.map(({ subjectId }) => subjectId)),
+        );
+        expect(logged).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining("The SERVER_OFFLINE Alert of node-0 was not written."),
+            expect.anything(),
+        );
+        logged.mockRestore();
+    });
+
     it("removes Alerts with the App or Compute they are about", async () => {
         const { environment, project } = await createTestProjectAndEnvironment("alerts", organizationId, computeId);
         const app = await db().app.create({

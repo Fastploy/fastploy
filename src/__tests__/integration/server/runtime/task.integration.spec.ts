@@ -203,6 +203,7 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
         expect(item.payload.spec.sealed).toMatch(/^[0-9a-f]{64}$/);
         // Not a Replica of the new version yet, and the step's container reaches what the App reaches.
         expect(await db().rollout.count({ where: { appId, endedAt: null } })).toBe(0);
+        const address = server.addressOf(item.id);
         await server.sendResult({
             workId: item.id,
             attempt: 1,
@@ -210,7 +211,7 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
             output: null,
             error: null,
             data: {
-                address: "10.42.0.9",
+                address,
                 exitCode: null,
                 oomKilled: false,
                 timedOut: false,
@@ -218,7 +219,7 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
                 fenced: false,
             },
         });
-        expect(await taskMembers(servers)).toEqual(["10.42.0.9"]);
+        expect(await taskMembers(servers)).toEqual([address]);
         // Delivered again, as after a lost answer: the Agent's journal answers it, and nothing runs twice.
         await agentWorkService.deliver(server.id);
         server.streams.logs = () => [{ time: new Date().toISOString(), stream: "stdout", log: "migrated 3" }];
@@ -229,7 +230,7 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
             output: null,
             error: null,
             data: {
-                address: "10.42.0.9",
+                address,
                 exitCode: 0,
                 oomKilled: false,
                 timedOut: false,
@@ -261,8 +262,9 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
         });
         const { server, item } = await nextTask(servers);
         expect(item.payload.role).toBe("BACKUP");
-        await server.sendResult(running(item, "10.42.0.9"));
-        expect(await taskMembers(servers, "BACKUP")).toEqual(["10.42.0.9"]);
+        const address = server.addressOf(item.id);
+        await server.sendResult(running(item, address));
+        expect(await taskMembers(servers, "BACKUP")).toEqual([address]);
         expect(await taskMembers(servers)).toEqual([]);
     });
 

@@ -4,6 +4,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import drainService from "../runtime/drain.service";
 import { liveChanges } from "../utils/live-changes.utils";
+import { eachApart } from "../utils/pass.utils";
 import computeServerService from "./compute-server.service";
 import {
     type Canary,
@@ -76,20 +77,23 @@ class MaintenanceService {
             where: { state: "RUNNING", bundleVersion: { not: target.bundleVersion } },
             select: { id: true, computeId: true, steps: { where: { state: { in: [...ACTIVE_STEP_STATES] } } } },
         });
-        for (const run of stale) {
-            if (run.steps.some(({ state }) => state === "UPDATING")) continue;
-            for (const step of run.steps.filter(({ drained }) => drained)) {
-                await drainService.stop(run.computeId, step.nodeId);
-            }
-            await dataAccess.client.maintenanceStep.updateMany({
-                where: { runId: run.id, state: { in: ["PENDING", "DRAINING"] } },
-                data: { state: "SKIPPED", drained: false, finishedAt: now },
-            });
-            await dataAccess.client.maintenanceRun.update({
-                where: { id: run.id },
-                data: { state: "SUPERSEDED", finishedAt: now },
-            });
-        }
+        await eachApart(
+            stale.filter(({ steps }) => !steps.some(({ state }) => state === "UPDATING")),
+            1,
+            ({ id }) => `[Maintenance] Run ${id} was not superseded.`,
+            async (run) => {
+                for (const step of run.steps.filter(({ drained }) => drained))
+                    await drainService.stop(run.computeId, step.nodeId);
+                await dataAccess.client.maintenanceStep.updateMany({
+                    where: { runId: run.id, state: { in: ["PENDING", "DRAINING"] } },
+                    data: { state: "SKIPPED", drained: false, finishedAt: now },
+                });
+                await dataAccess.client.maintenanceRun.update({
+                    where: { id: run.id },
+                    data: { state: "SUPERSEDED", finishedAt: now },
+                });
+            },
+        );
     }
 
     private async startRuns(target: MaintenanceTarget) {
@@ -114,12 +118,17 @@ class MaintenanceService {
             .filter(({ id }) => id === canaryId || fleetMay)
             .sort((a, b) => Number(b.id === canaryId) - Number(a.id === canaryId));
         let slots = MAX_RUNS - running;
-        for (const compute of due) {
-            const behind = compute.nodes.filter((node) => componentsFor(node, target).length > 0);
-            if (slots === 0 || behind.length === 0) continue;
-            await this.createRun(compute.id, target, compute.id === canaryId, behind);
-            slots -= 1;
-        }
+        await eachApart(
+            due,
+            1,
+            ({ id }) => `[Maintenance] The run of Compute ${id} did not start.`,
+            async ({ id, nodes }) => {
+                const behind = nodes.filter((node) => componentsFor(node, target).length > 0);
+                if (slots === 0 || behind.length === 0) return;
+                await this.createRun(id, target, id === canaryId, behind);
+                slots -= 1;
+            },
+        );
     }
 
     private async createRun(computeId: string, target: MaintenanceTarget, canary: boolean, nodes: { id: string }[]) {

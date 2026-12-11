@@ -11,6 +11,7 @@ import {
     testServerIdentity,
 } from "@/__tests__/agent-identity-test.utils";
 import { handleAgentV1Request } from "@/api/agent/v1";
+import dataAccess from "@/server/adapters/db.client";
 import { gatewayKey } from "@/server/compute/gateway-key.utils";
 import { AGENT_CAPABILITIES, type AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import type { AgentProgress } from "@/shared/agent-protocol/v1/enroll";
@@ -183,10 +184,22 @@ export class FakeServer {
     /** The journal: each item's state, answered again when it is delivered again. */
     private readonly results = new Map<string, AgentResult>();
 
+    private readonly addresses = new Map<string, string>();
+
     constructor(
         readonly id: string,
         readonly identity: TestServerIdentity = testServerIdentity(),
+        private readonly containerSubnet = "10.42.0.0/23",
     ) {}
+
+    /** In the Server's container subnet: a Replica keeps the one it first got, and no two share one. */
+    addressOf(replicaId: string) {
+        const known = this.addresses.get(replicaId);
+        if (known) return known;
+        const address = this.containerSubnet.replace(/\d+\/\d+$/, String(this.addresses.size + 2));
+        this.addresses.set(replicaId, address);
+        return address;
+    }
 
     /** Every revision of each document it received, in order, optionally of one kind. */
     documents<K extends AgentWorkItem["kind"]>(kind?: K) {
@@ -236,7 +249,7 @@ export class FakeServer {
             cancelled?: boolean;
             fenced?: boolean;
         } = {},
-        address = "10.42.0.9",
+        address = this.addressOf(item.id),
     ) {
         const flags = {
             oomKilled: end.oomKilled ?? false,
@@ -573,7 +586,11 @@ export async function startFakeAgent(
     const join = async () => {
         const { serverId, identity } = await enrollTestServer(computeId, `fake-server-${servers.length + 1}`);
         await openTestSession(serverId, identity, gateway.url, options.capabilities ?? AGENT_CAPABILITIES);
-        const server = gateway.add(new FakeServer(serverId, identity));
+        const { containerSubnet } = await dataAccess.client.computeNode.findUniqueOrThrow({
+            where: { id: serverId },
+            select: { containerSubnet: true },
+        });
+        const server = gateway.add(new FakeServer(serverId, identity, containerSubnet ?? undefined));
         servers.push(server);
         return server;
     };

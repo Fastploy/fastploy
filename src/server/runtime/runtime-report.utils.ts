@@ -1,4 +1,5 @@
 import type { AgentContainerStatus } from "@/shared/agent-protocol/v1/runtime";
+import { ContainerCidrUtils } from "../compute/container-cidr.utils";
 
 export type ObservedReplica = {
     phase: string;
@@ -21,7 +22,12 @@ export type ReplicaEvent = { reason: string; message: string };
 
 const dateOrNull = (value: string | null) => (value === null ? null : new Date(value));
 
-export function observedColumns(container: AgentContainerStatus | null, previous: ObservedReplica): ObservedReplica {
+/** `subnet` is the reporting Server's container subnet. */
+export function observedColumns(
+    container: AgentContainerStatus | null,
+    previous: ObservedReplica,
+    subnet: string | null,
+): ObservedReplica {
     if (!container) {
         return {
             ...previous,
@@ -48,7 +54,7 @@ export function observedColumns(container: AgentContainerStatus | null, previous
         lastExitOutput: exit?.output ?? null,
         message: container.message,
         ports: container.ports,
-        address: container.address,
+        address: ContainerCidrUtils.ownAddress(subnet, container.address),
     };
 }
 

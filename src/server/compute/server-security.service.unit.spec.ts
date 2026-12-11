@@ -34,6 +34,7 @@ vi.mock("../adapters/db.client", () => ({
             compute: { findMany: mocks.computeFindMany },
             computeTrafficBlocking: { findMany: mocks.trafficBlockingFindMany },
             failedKernel: { findMany: async () => [] },
+            computeFailedKernel: { findMany: async () => [] },
         },
     },
 }));
@@ -477,6 +478,29 @@ describe("ServerSecurityService", () => {
             expect(view).toMatchObject({ score: null, state: null });
             expect(view.servers[0]).toMatchObject({ receivedAt: null, scannedAt: null, checking: false });
         });
+    });
+
+    it("says nothing of a Server whose stored report can't be read, and lists the others' findings", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const of = (id: string, facts: object) => ({
+            ...row({ exposureScan: null }),
+            id,
+            securityReport: { ...reported(cleanSecurityReport(now)), facts },
+            computeId: "compute-1",
+            compute: { name: "Production", organizationId: "org-1", securityPolicy: null },
+        });
+        const guest = cleanSecurityReport(now);
+        guest.accounts.emptyPasswordAccounts = ["guest"];
+        mocks.nodeFindMany.mockResolvedValue([of("node-1", { schemaVersion: 0 }), of("node-2", guest)]);
+
+        const servers = await serverSecurityService.findingsForActiveServers(now);
+
+        expect(servers).toMatchObject([
+            { id: "node-1", findings: null },
+            { id: "node-2", findings: [{ id: "empty-passwords" }] },
+        ]);
+        expect(logged).toHaveBeenCalledOnce();
+        logged.mockRestore();
     });
 
     it("lists findings of every active Server that reported, with its Compute's App public ports", async () => {

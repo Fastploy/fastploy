@@ -25,6 +25,9 @@ const ROLL_UPS: [MetricResolution, MetricResolution][] = [
     ["HOUR", "SIX_HOURS"],
 ];
 
+/** The counts' `integer` columns hold no more: one App's sum past it would fail every organization's roll-up. */
+const MAX_COUNT = 2 ** 31 - 1;
+
 /** Plus two rows so its first point is whole. */
 export function retentionMs(resolution: MetricResolution) {
     const ranges = Object.values(METRIC_RANGES).filter((range) => range.resolution === resolution);
@@ -212,11 +215,11 @@ class MetricsHistoryService {
                 SELECT "appId", ${to}::"MetricResolution",
                     date_bin(${interval}::interval, "at", TIMESTAMP '2000-01-01') AS bucket,
                     avg("cpuCores"), max("cpuCoresMax"), avg("memoryBytes"), max("memoryBytesMax"),
-                    avg("networkInBytesPerSecond"), avg("networkOutBytesPerSecond"), avg("replicas"), sum("restarts"),
-                    max("volumeUsedBytes"), sum("requests"), sum("responses2xx"), sum("responses3xx"),
-                    sum("responses4xx"), sum("responses5xx"), sum("responseSecondsSum"),
+                    avg("networkInBytesPerSecond"), avg("networkOutBytesPerSecond"), avg("replicas"), LEAST(sum("restarts"), ${MAX_COUNT}),
+                    max("volumeUsedBytes"), LEAST(sum("requests"), ${MAX_COUNT}), LEAST(sum("responses2xx"), ${MAX_COUNT}), LEAST(sum("responses3xx"), ${MAX_COUNT}),
+                    LEAST(sum("responses4xx"), ${MAX_COUNT}), LEAST(sum("responses5xx"), ${MAX_COUNT}), sum("responseSecondsSum"),
                     sum("responseP95Seconds" * "requests") / nullif(sum("requests") FILTER (WHERE "responseP95Seconds" IS NOT NULL), 0),
-                    sum("rateLimitedRequests"), sum("blockedRequests")
+                    LEAST(sum("rateLimitedRequests"), ${MAX_COUNT}), LEAST(sum("blockedRequests"), ${MAX_COUNT})
                 FROM "AppMetric"
                 WHERE "resolution" = ${from}::"MetricResolution" AND "at" >= ${since} AND "at" < ${until}
                 GROUP BY "appId", bucket

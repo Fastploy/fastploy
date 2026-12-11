@@ -4,6 +4,7 @@ import backupRunReconcilerService from "@/server/backups/backup-run-reconciler.s
 import backupVerificationReconcilerService from "@/server/backups/backup-verification-reconciler.service";
 import restoreRunReconcilerService from "@/server/backups/restore-run-reconciler.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
+import { runSteps } from "@/server/utils/pass.utils";
 
 /** The minute tick reconciles every open task, so a lost signal or a task that never ended only delays it. */
 class BackupTasksService {
@@ -22,10 +23,13 @@ class BackupTasksService {
     }
 
     async reconcileOpen(): Promise<void> {
-        await backupRunReconcilerService.reconcileOpen();
-        await backupVerificationReconcilerService.reconcileOpen();
-        await restoreRunReconcilerService.reconcileOpen();
-        await volumeRestoreService.reconcileOpen();
+        await runSteps({
+            "[Backups] The open Backups were not reconciled.": () => backupRunReconcilerService.reconcileOpen(),
+            "[Backups] The open Test restores were not reconciled.": () =>
+                backupVerificationReconcilerService.reconcileOpen(),
+            "[Backups] The open restores were not reconciled.": () => restoreRunReconcilerService.reconcileOpen(),
+            "[Backups] The open Volume restores were not reconciled.": () => volumeRestoreService.reconcileOpen(),
+        });
     }
 }
 

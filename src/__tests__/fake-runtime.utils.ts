@@ -4,18 +4,8 @@ import { type AgentContainerStatus, workloadsDesiredZodModel } from "@/shared/ag
 
 type DesiredReplica = ReturnType<typeof workloadsDesiredZodModel.parse>["replicas"][number];
 
-/** No two Replicas share one, as on a Compute. */
-const addresses = new Map<string, string>();
-function addressOf(replicaId: string) {
-    const known = addresses.get(replicaId);
-    if (known) return known;
-    const address = `10.42.${Math.floor(addresses.size / 250)}.${(addresses.size % 250) + 2}`;
-    addresses.set(replicaId, address);
-    return address;
-}
-
 /** A container that started and passed its checks a minute ago, or one that stopped as its document says. */
-function healthyContainer(replica: DesiredReplica): AgentContainerStatus {
+function healthyContainer(server: FakeServer, replica: DesiredReplica): AgentContainerStatus {
     const runs = replica.state !== "STOP";
     const minuteAgo = new Date(Date.now() - 60_000).toISOString();
     return {
@@ -31,7 +21,7 @@ function healthyContainer(replica: DesiredReplica): AgentContainerStatus {
         lastExit: null,
         message: null,
         ports: [3000],
-        address: runs ? addressOf(replica.id) : null,
+        address: runs ? server.addressOf(replica.id) : null,
     };
 }
 
@@ -52,7 +42,10 @@ export async function agentsRunTheirDocuments(servers: readonly FakeServer[]) {
         const gone = [...server.journal.containers.keys()].filter((id) => !named.has(id));
         const sent = await server.report(
             server.journal.events([
-                ...document.replicas.map((replica) => ({ replica: replica.id, container: healthyContainer(replica) })),
+                ...document.replicas.map((replica) => ({
+                    replica: replica.id,
+                    container: healthyContainer(server, replica),
+                })),
                 ...gone.map((replica) => ({ replica, container: null })),
             ]),
         );

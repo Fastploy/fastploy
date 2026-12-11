@@ -7,6 +7,7 @@ import sealedArtifactService from "../runtime/sealed-artifact.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { newReplicaId } from "../runtime/workload-plan.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
+import { eachApart } from "../utils/pass.utils";
 import { AppTemplateUtils } from "./app-template.utils";
 import {
     pgbouncerFiles,
@@ -119,10 +120,15 @@ class ConnectionPoolerService {
                 .filter(({ appId }) => !pooledIds.has(appId))
                 .map(({ appId, environmentId }) => [appId, environmentId]),
         );
-        for (const [appId, environmentId] of abandoned) await this.remove(appId, environmentId);
-        for (const appId of new Set(poolers.map(({ appId }) => appId))) {
-            if (pooledIds.has(appId)) await this.settle(appId, now);
-        }
+        const failure = (appId: string) => `[Pooler] App ${appId}'s poolers were not tidied.`;
+        await eachApart(
+            [...abandoned],
+            1,
+            ([appId]) => failure(appId),
+            ([appId, environmentId]) => this.remove(appId, environmentId),
+        );
+        const kept = new Set(poolers.flatMap(({ appId }) => (pooledIds.has(appId) ? [appId] : [])));
+        await eachApart([...kept], 1, failure, (appId) => this.settle(appId, now));
         return pooled
             .filter(({ id, replicaRows }) => {
                 const [database] = replicaRows;

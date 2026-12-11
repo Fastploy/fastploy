@@ -113,7 +113,7 @@ the Agent protocol, enrollment, the network and the cluster layout can change wi
 ### The Server
 
 - **OS:** Ubuntu 26.04 LTS only.
-  - The kernel canary (`FailedKernel`) stays.
+  - The kernel canary (`ComputeFailedKernel`) stays.
   - Updates are security-only.
   - Reboots are drained and scheduled by the Agent.
   - Livepatch is optional, with the customer's own token.

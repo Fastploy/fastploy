@@ -282,6 +282,24 @@ describe("the build queue on the runtime", () => {
         });
     });
 
+    it("lists the other builds' logs past one whose plan can't be read", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const seeded = await seed([["general", "build"], ["build"]]);
+        const servers = seeded.servers as FakeServer[];
+        const one = await queue(seeded, "b000000000081");
+        const two = await queue(seeded, "b000000000082");
+        for (const server of servers) {
+            await agentWorkService.deliver(server.id);
+            for (const run of runs(server)) await started(server, run);
+        }
+        expect(await buildQueueService.logged()).toHaveLength(2);
+        await db().appDeployment.update({ where: { id: one }, data: { buildPlan: "unreadable" } });
+
+        expect((await buildQueueService.logged()).map(({ id }) => id)).toEqual([two]);
+        expect(logged).toHaveBeenCalledOnce();
+        logged.mockRestore();
+    });
+
     it("lists a build's log with the values it hides until its Deployment heard how it ended", async () => {
         const seeded = await seed([["general"]]);
         const [server] = seeded.servers as [FakeServer];

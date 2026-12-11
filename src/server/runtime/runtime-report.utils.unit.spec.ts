@@ -1,6 +1,8 @@
 import type { AgentContainerStatus } from "@/shared/agent-protocol/v1/runtime";
 import { lostColumns, type ObservedReplica, observedColumns, replicaEvents } from "./runtime-report.utils";
 
+const SUBNET = "10.42.4.0/23";
+
 const pending: ObservedReplica = {
     phase: "PENDING",
     ready: false,
@@ -41,7 +43,7 @@ const reasons = (previous: ObservedReplica, next: ObservedReplica) =>
 describe("observedColumns", () => {
     it("maps a container's state and its last exit onto the Replica's columns", () => {
         const exit = { code: 137, signal: "SIGKILL", oomKilled: true, finishedAt: "2026-12-04T09:59:50Z", output: "x" };
-        expect(observedColumns(container({ lastExit: exit, restarts: 1, crashes: 1 }), pending)).toEqual({
+        expect(observedColumns(container({ lastExit: exit, restarts: 1, crashes: 1 }), pending, SUBNET)).toEqual({
             ...pending,
             phase: "RUNNING",
             restarts: 1,
@@ -57,6 +59,16 @@ describe("observedColumns", () => {
         });
     });
 
+    it("keeps no address outside the Server's own container subnet", () => {
+        expect(observedColumns(container({ address: "10.42.5.200" }), pending, SUBNET).address).toBe("10.42.5.200");
+        for (const address of ["10.42.6.2", "10.43.0.1", "192.0.2.7"])
+            expect(observedColumns(container({ address }), pending, SUBNET)).toMatchObject({
+                phase: "RUNNING",
+                address: null,
+            });
+        expect(observedColumns(container(), pending, null).address).toBeNull();
+    });
+
     it("stops a Replica whose container is gone, keeping its last exit but not its address", () => {
         const running = {
             ...pending,
@@ -66,7 +78,7 @@ describe("observedColumns", () => {
             ports: [80],
             address: "10.42.4.7",
         };
-        expect(observedColumns(null, running)).toEqual({
+        expect(observedColumns(null, running, SUBNET)).toEqual({
             ...running,
             phase: "STOPPED",
             ready: false,
@@ -78,7 +90,7 @@ describe("observedColumns", () => {
 });
 
 describe("replicaEvents", () => {
-    const running = observedColumns(container(), pending);
+    const running = observedColumns(container(), pending, SUBNET);
 
     it("names a start, readiness and a failed readiness check", () => {
         expect(reasons(pending, running)).toEqual(["STARTED"]);

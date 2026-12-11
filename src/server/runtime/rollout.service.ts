@@ -5,6 +5,7 @@ import dataAccess from "../adapters/db.client";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
 import { liveChanges } from "../utils/live-changes.utils";
+import { eachApart, runSteps } from "../utils/pass.utils";
 import endpointsPort from "./endpoints.port";
 import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
@@ -156,9 +157,11 @@ class RolloutService {
     }
 
     async tidy(): Promise<void> {
-        await this.finishMoves();
-        await this.restoreYielded();
-        await this.finishScaleIns();
+        await runSteps({
+            "[Rollout] Moved Replicas were not stopped.": () => this.finishMoves(),
+            "[Rollout] Replicas that gave way were not placed again.": () => this.restoreYielded(),
+            "[Rollout] Surplus Replicas were not stopped.": () => this.finishScaleIns(),
+        });
     }
 
     /**
@@ -542,14 +545,21 @@ class RolloutService {
             if (waiting)
                 unacknowledged.set(waiting.computeId, [...(unacknowledged.get(waiting.computeId) ?? []), waiting.id]);
         }
-        for (const [computeId, ids] of unacknowledged) {
-            const late = await endpointsPort.changed(computeId);
-            if (late.length === 0) await startDrainClock(ids);
-            else
-                console.warn(
-                    `[Rollout] ${late.join(", ")} still route to ${replicaWords(ids)}, which keep serving until they apply.`,
-                );
-        }
+        await eachApart(
+            [...unacknowledged],
+            1,
+            ([computeId]) => `[Rollout] Moves on Compute ${computeId} did not advance.`,
+            ([computeId, ids]) => this.startDrains(computeId, ids),
+        );
+    }
+
+    private async startDrains(computeId: string, ids: string[]) {
+        const late = await endpointsPort.changed(computeId);
+        if (late.length === 0) await startDrainClock(ids);
+        else
+            console.warn(
+                `[Rollout] ${late.join(", ")} still route to ${replicaWords(ids)}, which keep serving until they apply.`,
+            );
     }
 
     private async finishMove(replacement: { id: string; appId: string; replacesId: string | null } & MovingFacts) {
@@ -598,11 +608,15 @@ class RolloutService {
             select: YIELDED,
         });
         const running = await this.runningRollouts([...new Set(yielded.map(({ appId }) => appId))]);
-        for (const replica of yielded) {
-            if (!replica.rolloutId || running.get(replica.appId)?.id !== replica.rolloutId)
-                await dataAccess.client.replica.deleteMany({ where: { id: replica.id } });
-            else await this.restore(replica);
-        }
+        await eachApart(
+            yielded,
+            1,
+            ({ id }) => `[Rollout] Replica ${id}, which gave way, was not placed again.`,
+            (replica) =>
+                !replica.rolloutId || running.get(replica.appId)?.id !== replica.rolloutId
+                    ? dataAccess.client.replica.deleteMany({ where: { id: replica.id } })
+                    : this.restore(replica),
+        );
     }
 
     private async restore(replica: Prisma.ReplicaGetPayload<{ select: typeof YIELDED }>) {

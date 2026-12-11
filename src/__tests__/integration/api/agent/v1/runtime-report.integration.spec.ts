@@ -41,10 +41,10 @@ describe("report.runtime", () => {
             identity.enrollRequest(await issueTestSetupCode(compute.id)),
             { observedAddress: null },
         );
-        // The heartbeat fixture's Agent applied the workloads document of generation 41.
+        // The fixtures' Agent applied the workloads document of generation 41, and its containers are in this subnet.
         await db().computeNode.update({
             where: { id: serverId },
-            data: { protocolVersion: 1, status: "ACTIVE", workloadsGeneration: 41 },
+            data: { protocolVersion: 1, status: "ACTIVE", workloadsGeneration: 41, containerSubnet: "10.42.4.0/23" },
         });
         const { project, environment } = await createTestProjectAndEnvironment(
             "runtime",

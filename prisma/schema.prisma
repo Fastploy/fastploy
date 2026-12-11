@@ -413,6 +413,7 @@ model Compute {
   firewallRules       ComputeFirewallRule[]
   trafficBlocking     ComputeTrafficBlocking?
   blockedAddresses    ComputeBlockedAddress[]
+  failedKernels       ComputeFailedKernel[]
   blockedTraffic      ComputeBlockedTrafficDay[]
   systemUpdateRuns    SystemUpdateRun[]
   maintenanceRuns     MaintenanceRun[]
@@ -991,12 +992,23 @@ enum MaintenanceComponent {
   PROXY
 }
 
-/// A kernel that failed Fastploy's check after a restart on some Server. No Server of any Compute boots it again,
-/// so the first Server to meet a broken kernel protects every other.
+/// A kernel no Server of any Compute boots. Only a migration adds one: what Servers report never does.
 model FailedKernel {
   release  String   @id // Such as 7.0.0-42-generic
   reason   String
   failedAt DateTime @default(now())
+}
+
+/// A kernel that failed Fastploy's check after a restart on one of the Compute's Servers. None of its Servers boots it
+/// again, so the first to meet a broken kernel protects the others.
+model ComputeFailedKernel {
+  computeId String
+  compute   Compute  @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  release   String
+  reason    String
+  failedAt  DateTime @default(now())
+
+  @@id([computeId, release])
 }
 
 /// A browser terminal to a Server's host, opened by an owner or admin after two-factor verification, with its

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     withdrawEndpoints: vi.fn(),
     restoreEndpoints: vi.fn(),
     failedFindMany: vi.fn(),
+    computeFailedFindMany: vi.fn(),
     failedCreateMany: vi.fn(),
     replicaCount: vi.fn(),
     drainStart: vi.fn(),
@@ -57,7 +58,8 @@ vi.mock("../adapters/db.client", () => {
         },
         replica: { count: mocks.replicaCount },
         agentWork: { findFirst: mocks.agentWorkFindFirst },
-        failedKernel: { findMany: mocks.failedFindMany, createMany: mocks.failedCreateMany },
+        failedKernel: { findMany: mocks.failedFindMany },
+        computeFailedKernel: { findMany: mocks.computeFailedFindMany, createMany: mocks.failedCreateMany },
         organization: { findUniqueOrThrow: mocks.organizationFindUniqueOrThrow },
         $executeRaw: mocks.executeRaw,
         $transaction: (work: (tx: unknown) => Promise<unknown>) => work(client),
@@ -154,6 +156,7 @@ beforeEach(() => {
         { name: "test-bed-2", connected: true, roles: ["general"] },
     ]);
     mocks.failedFindMany.mockResolvedValue([{ release: "7.0.0-42-generic" }]);
+    mocks.computeFailedFindMany.mockResolvedValue([]);
     mocks.drainProgress.mockResolvedValue({ done: true });
     mocks.replicaCount.mockResolvedValue(0);
     mocks.desiredFor.mockResolvedValue({ revision: "rev-1" });
@@ -263,7 +266,7 @@ describe("startDueWindows", () => {
         ).toEqual(["RESTART_IF_NEEDED", "RESTART_IF_NEEDED"]);
     });
 
-    it("leaves a window that already has its run, or a Compute that is busy, and rethrows anything else", async () => {
+    it("leaves a window that already has its run or a busy Compute, and goes on past a Compute that fails", async () => {
         mocks.policyFindMany.mockResolvedValue([due()]);
         mocks.runCreate.mockRejectedValueOnce(
             new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "7" }),
@@ -271,8 +274,18 @@ describe("startDueWindows", () => {
         await expect(systemUpdateService.startDueWindows(now)).resolves.toBeUndefined();
         mocks.runCount.mockResolvedValueOnce(1);
         await expect(systemUpdateService.startDueWindows(now)).resolves.toBeUndefined();
-        mocks.runCreate.mockRejectedValueOnce(new Error("connection lost"));
-        await expect(systemUpdateService.startDueWindows(now)).rejects.toThrow("connection lost");
+
+        const failure = new Error("connection lost");
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        mocks.policyFindMany.mockResolvedValue(
+            Array.from({ length: 12 }, (_, index) => ({ ...due(), computeId: `compute-${index}` })),
+        );
+        mocks.runCreate.mockClear();
+        mocks.runCreate.mockRejectedValueOnce(failure);
+        await systemUpdateService.startDueWindows(now);
+        expect(mocks.runCreate).toHaveBeenCalledTimes(12);
+        expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("The window of Compute"), failure);
+        logged.mockRestore();
     });
 });
 
@@ -501,7 +514,7 @@ describe("advancing a run", () => {
         });
     });
 
-    it("makes a kernel that passed the default, and goes back from one that failed, for every Compute", async () => {
+    it("makes a kernel that passed the default, and goes back from one that failed, for its Compute", async () => {
         const kernels = (running: string) => {
             const facts = cleanSecurityReport(now);
             facts.bootId = "boot-2";
@@ -554,7 +567,7 @@ describe("advancing a run", () => {
         mocks.stepFindFirst.mockResolvedValueOnce(step({ ...back, state: "CHECKING" }, kernels("7.0.0-38-generic")));
         await systemUpdateService.advanceRuns(now);
         expect(mocks.failedCreateMany).toHaveBeenCalledWith({
-            data: [{ release: "7.0.0-44-generic", reason: back.rollbackReason }],
+            data: [{ computeId: "compute-1", release: "7.0.0-44-generic", reason: back.rollbackReason }],
             skipDuplicates: true,
         });
         expect(mocks.restoreEndpoints).toHaveBeenCalledWith("compute-1", "test-bed-2");
@@ -565,7 +578,7 @@ describe("advancing a run", () => {
             where: { id: "step-1" },
             data: expect.objectContaining({
                 state: "FAILED",
-                error: `${back.rollbackReason} The Server went back to kernel 7.0.0-38-generic, and no Server will boot 7.0.0-44-generic again.`,
+                error: `${back.rollbackReason} The Server went back to kernel 7.0.0-38-generic, and no Server of this Compute will boot 7.0.0-44-generic again.`,
             }),
         });
     });
