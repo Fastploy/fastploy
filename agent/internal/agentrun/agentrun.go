@@ -357,7 +357,7 @@ func Run(ctx context.Context, config Config) error {
 	runner := work.NewRunner(work.Config{Journal: journal, Executors: executors, ControlPlane: plane, Held: held,
 		Restarted: rebooter.Restarted})
 	rebooter.Restarting, rebooter.Acknowledged = runner.Restarting, runner.Acknowledged
-	tasks.Finish, tasks.Progress = runner.Finish, runner.Progress
+	tasks.Items = runner
 	copies.Finish = runner.Finish
 	if computeRegistry != nil {
 		computeRegistry.Finish = runner.Finish

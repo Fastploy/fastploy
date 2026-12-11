@@ -526,7 +526,7 @@ revision, so each document is sent again: a newer Agent may not read what an old
 synced and renamed before the Agent answers for it or acts on it. An item delivered again, through the session or in
 the work list, is answered from its file and never run twice. When the journal opens, it deletes the temporary files a
 crash left and sets aside, as `<id>.corrupt`, a file it cannot read, so one bad file never keeps the Agent from
-starting. The Agent runs one item at a time, in the order the items arrived (`acceptedAt`), also those a stopped Agent
+starting. An operation whose file was set aside is refused, `FAILED`, when it arrives again: it may have run. The Agent runs one item at a time, in the order the items arrived (`acceptedAt`), also those a stopped Agent
 left queued:
 
 - It refuses, `FAILED` without running, an item of a kind it does not know (`unknown work kind "<kind>"`), one whose
@@ -1044,12 +1044,22 @@ ended or that the Server does not know. The container and its tmpfs go; its log 
 "The task was cancelled.", or why it never ran, such as an image that could not be pulled); `output` is the end of its
 log (16 KiB), and the data its address, exit code (null when it never ran), whether the kernel killed it for memory,
 whether it timed out, whether it was cancelled and whether its Server stopped it because the lease fenced its Cron
-job (`fenced`, "Cron jobs"). The whole log is read through `tasks/{id}/logs` ("Streams").
+job (`fenced`, "Cron jobs"), and whether its Server cannot say how it ended (`lost`, below). The whole log is read through `tasks/{id}/logs` ("Streams").
+
+**Once.** A task that may have started never starts again by itself. The journal records that it starts (`launched`)
+before its process does, and how it ended (`ended`) before its container and files go; the result is sent once they are
+gone. So an Agent that dies at any step, or a Server that restarts, finds either a task that never started, which starts
+then unless its item's deadline passed, or one to finish.
 
 **Across restarts.** A task's container outlives the Agent, as a Replica's does: a running `task.run` is held, not
 failed, when the Agent starts (`work.Config.Held`), and the Agent adopts it by its labels: a running container is
-watched to its deadline, a stopped one finishes the item with its exit, and one that never started runs from its start,
-which still runs the task once. Beside each task's log, `task.json` (its App, Environment and end, no secret) lets an
+watched to its deadline, and a stopped one finishes the item with its exit. A task that was started and has no process
+any more, as after a restart of the Server, fails with `lost`: its exit is unknown, so is how much of its work it did, and
+only the control plane, which knows the task, may start another. A pre-deploy step fails its deploy and the old version
+keeps serving, a command or **Run now** shows as failed, a Backup starts its next attempt while its schedule allows one, a
+Test restore and a Volume restore fail and change nothing, a restore that may have emptied its database puts the saved
+copy back, and a PostgreSQL upgrade fails and keeps the old major. While containerd is away nothing is concluded: the Agent asks again until it answers. Every 10 minutes it
+removes containers of tasks that ended. Beside each task's log, `task.json` (its App, Environment and end, no secret) lets an
 Agent started since serve the log; logs of tasks that ended more than a day ago are deleted every 10 minutes.
 
 **Sidecars.** A task may run up to four `sidecars` beside it (capability `tasks.sidecars`), each a name (lowercase
@@ -1063,7 +1073,7 @@ runner, with a throwaway copy of the database as its sidecar, which writes a thr
 read-only to see it fill up. A task's own files, such as the runner's
 spec at `/run/fastploy/spec.json`, are files of its sealed bundle, opened into tmpfs as a Replica's are.
 
-Proven by `tasks_test.go` (T0: the hand-over, exits, the timeout, cancels, refusals, adoption, pruning, sidecars, a
+Proven by `tasks_once_test.go` (T0: a crash of the Agent or the Server at every step of a task), `tasks_test.go` (T0: the hand-over, exits, the timeout, cancels, refusals, adoption, pruning, sidecars, a
 task's own volume and image mounts, and the log stream) and `tasks_integration_test.go` (T1: a real task's exit code, output and timeout, and a sidecar the
 task reaches on loopback).
 
@@ -1085,7 +1095,8 @@ late (consecutive late due times are one record with `skipped` counting them), o
 When `Lease.Allowed` turns false for a job with a run going on, the Agent stops that run with the stop signal and
 SIGKILL after min(the spec's grace, G); the run ends `FAILED` with `fenced`. The due times, the runs not yet recorded
 and the running tasks are kept in `/var/lib/fastploy/agent/cron/cron.json`, so a restart neither fires a due time again
-nor loses a run: a run whose container is gone after a restart ends `FAILED` with `lost`.
+nor loses a run: a run is saved there before it starts, and does not start when it cannot be; one whose process is gone
+after a restart ends `FAILED` with `lost`, and is never started again.
 
 **Reporting.** A heartbeat carries `cronRuns` (`report.runtime.heartbeat.json`), empty in the other kinds: up to 200
 runs the control plane has not recorded, each its ID, job, App, the epoch it fired under, command, `dueAt`, state

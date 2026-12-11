@@ -319,6 +319,7 @@ class TaskService {
                 timedOut: data.timedOut ?? false,
                 cancelled: data.cancelled ?? false,
                 fenced: data.fenced ?? false,
+                lost: data.lost ?? false,
                 error: ended === "FAILED" ? (end.error ?? "The task failed.") : null,
                 output: end.output === null ? null : keepRecordedEnd(end.output),
                 finishedAt: new Date(),

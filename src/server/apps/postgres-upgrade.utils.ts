@@ -52,7 +52,8 @@ function failureReasons(output: string): string[] {
     return reasons.map((reason) => reason.replace(/^(.*?)\.(\s.*)?$/, "$1"));
 }
 
-export function upgradeFailureReason(task: { error: string | null; output: string | null }): string {
+export function upgradeFailureReason(task: { error: string | null; output: string | null; lost: boolean }): string {
+    if (task.lost) return "The Server restarted or lost the upgrade while it ran.";
     const said = failureReasons(task.output ?? "").slice(-2);
     if (said.length > 0) return said.join(". ");
     return task.error ?? "The upgrade stopped without saying why.";

@@ -415,7 +415,7 @@ func (s *supervisor) failStartup(ctx context.Context, probe v1.Probe, err error)
 // backoff records the exit and waits before the next start, or until its volumes opened; false when ctx ended first.
 func (s *supervisor) backoff(ctx context.Context, exit Exit, crashes int, opened <-chan struct{}) bool {
 	delay := s.r.Backoff(crashes)
-	output := s.r.Logs.CrashOutput(s.id)
+	output := s.r.Logs.Output(s.id, crashOutputBytes)
 	s.mu.Lock()
 	reason := s.startupFailed
 	s.mu.Unlock()

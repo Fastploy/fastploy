@@ -29,10 +29,15 @@ type Entry struct {
 	Attempt int     `json:"attempt"`
 	State   string  `json:"state"`
 	// Started says the attempt began to run. An entry RUNNING and started when the Agent starts was interrupted.
-	Started bool            `json:"started"`
-	Output  *string         `json:"output"`
-	Error   *string         `json:"error"`
-	Data    json.RawMessage `json:"data"`
+	Started bool `json:"started"`
+	// Launched says the program a handed-over item runs may have started (Runner.Launching): it never starts again.
+	Launched bool `json:"launched,omitempty"`
+	// Ended is how a handed-over item ended while what it left is removed (Runner.Ending); the item stays RUNNING
+	// until Runner.Finish.
+	Ended  *Ending         `json:"ended,omitempty"`
+	Output *string         `json:"output"`
+	Error  *string         `json:"error"`
+	Data   json.RawMessage `json:"data"`
 	// Boot is the boot an item was journalled RESTARTING in (Runner.Restarting): an Agent that starts in another one
 	// knows the Server restarted.
 	Boot string `json:"boot,omitempty"`
@@ -41,6 +46,26 @@ type Entry struct {
 	// AcceptedAt is when the item arrived; work a stopped Agent left runs again in this order.
 	AcceptedAt time.Time `json:"acceptedAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// Ending is an Outcome as the journal keeps it.
+type Ending struct {
+	State  string          `json:"state"`
+	Output *string         `json:"output"`
+	Error  *string         `json:"error"`
+	Data   json.RawMessage `json:"data"`
+}
+
+// Outcome is the ending as Runner.Finish takes it.
+func (e Ending) Outcome() Outcome {
+	outcome := Outcome{State: e.State, Data: e.Data}
+	if e.Output != nil {
+		outcome.Output = *e.Output
+	}
+	if e.Error != nil {
+		outcome.Error = *e.Error
+	}
+	return outcome
 }
 
 // arrival is when the entry's item arrived, or its last update for an entry without AcceptedAt.
@@ -80,7 +105,7 @@ type Journal struct {
 
 // OpenJournal reads the journal in directory, creating it (0700) when it is missing. It deletes the temporary files
 // a crash left, and sets aside, as <id>.corrupt, an entry it cannot read: one bad file must not keep the Agent from
-// starting, and the control plane sends that item again if it still wants it.
+// starting. The control plane sends that item again if it still wants it, and only a document runs then (Damaged).
 func OpenJournal(directory string) (*Journal, error) {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return nil, err
@@ -116,6 +141,12 @@ func OpenJournal(directory string) (*Journal, error) {
 		journal.entries[id] = entry
 	}
 	return journal, nil
+}
+
+// Damaged says the item's entry was set aside, so whether it ran is unknown.
+func (j *Journal) Damaged(id string) bool {
+	_, err := os.Lstat(filepath.Join(j.directory, id+".corrupt"))
+	return err == nil
 }
 
 // Get returns the entry of a work ID.

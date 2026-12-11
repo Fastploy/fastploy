@@ -100,6 +100,8 @@ describe("RestoreRunReconcilerService", () => {
             error: null,
             cancelled: false,
             timedOut: false,
+            exitCode: null,
+            lost: false,
             ...task,
         });
         const running = (restore: Record<string, unknown> = {}) => {
