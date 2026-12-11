@@ -326,7 +326,7 @@ describe("doctor's repository check", () => {
         });
     });
 
-    it("fails without a GitHub remote, which link and deploy need", async () => {
+    it("fails without a GitHub remote, which a fastploy.yaml deploys from", async () => {
         const { root, git } = tempRepository();
         git("remote", "remove", "origin");
         expect(await repositoryCheck(root)).toEqual({

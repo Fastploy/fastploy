@@ -41,7 +41,10 @@ function listenForStop(context: CliContext) {
     const listen = (signal: StopSignal) => {
         close();
         heard.signal = signal;
-        context.log(`Cancelling the run. Press Ctrl+C again to leave at once: ${STOPS_ITSELF} then.`);
+        // Its terminal closed: a write there fails, which would end the CLI before it cancelled the run.
+        if (signal === "SIGHUP")
+            for (const stream of [process.stdout, process.stderr]) stream.on("error", () => undefined);
+        context.log(`Cancelling the run. Press Ctrl+C again to leave at once; then ${STOPS_ITSELF}.`);
         resolve();
     };
     for (const signal of SIGNALS) process.on(signal, listen);
