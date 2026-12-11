@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -286,47 +287,49 @@ func armRecovery(output, archive string, target *time.Time) error {
 	if target != nil {
 		configuration += "recovery_target_time = '" + target.UTC().Format("2006-01-02 15:04:05.999999-07") + "'\n"
 	}
-	if err := rewriteAutoConf(output, configuration); err != nil {
+	if err := rewriteAutoConf(output, recoverySettings, configuration); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(output, "recovery.signal"), nil, 0o600); err != nil {
+	if err := changeDataDir(output, func(volume *os.Root, data string) error {
+		return volume.WriteFile(filepath.Join(data, "recovery.signal"), nil, 0o600)
+	}); err != nil {
 		return fmt.Errorf("arm PostgreSQL point-in-time recovery: %w", err)
 	}
 	return nil
 }
 
-// rewriteAutoConf replaces the recovery settings of the data directory's postgresql.auto.conf with addition.
-func rewriteAutoConf(output, addition string) error {
-	path := filepath.Join(output, "postgresql.auto.conf")
-	body, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read PostgreSQL recovery configuration: %w", err)
+// changeDataDir calls change with the Volume that holds the data directory output, and the directory's name in it. The
+// database's user owns that directory and runs the database's own code while it recovers, so a path there may have
+// become a link: the runner, which may be root, reaches no file outside the Volume through one.
+func changeDataDir(output string, change func(volume *os.Root, data string) error) error {
+	volume, err := os.OpenRoot(filepath.Dir(output))
+	if err != nil {
+		return err
 	}
-	kept := make([]string, 0)
-	for _, line := range strings.Split(string(body), "\n") {
-		if line == "" || isRecoverySetting(line) {
-			continue
-		}
-		kept = append(kept, line)
-	}
-	content := strings.Join(kept, "\n")
-	if content != "" {
-		content += "\n"
-	}
-	if err := os.WriteFile(path, []byte(content+addition), 0o600); err != nil {
-		return fmt.Errorf("write PostgreSQL recovery configuration: %w", err)
-	}
-	return nil
+	defer volume.Close()
+	return change(volume, filepath.Base(output))
 }
 
-func isRecoverySetting(line string) bool {
-	name := strings.TrimSpace(strings.SplitN(line, "=", 2)[0])
-	for _, setting := range recoverySettings {
-		if name == setting {
-			return true
+// rewriteAutoConf takes the settings named dropped out of the data directory's postgresql.auto.conf and adds addition.
+func rewriteAutoConf(output string, dropped []string, addition string) error {
+	return changeDataDir(output, func(volume *os.Root, data string) error {
+		path := filepath.Join(data, "postgresql.auto.conf")
+		body, err := volume.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("read PostgreSQL recovery configuration: %w", err)
 		}
-	}
-	return false
+		var kept strings.Builder
+		for _, line := range strings.Split(string(body), "\n") {
+			name := strings.TrimSpace(strings.SplitN(line, "=", 2)[0])
+			if line != "" && !slices.Contains(dropped, name) {
+				kept.WriteString(line + "\n")
+			}
+		}
+		if err := volume.WriteFile(path, []byte(kept.String()+addition), 0o600); err != nil {
+			return fmt.Errorf("write PostgreSQL recovery configuration: %w", err)
+		}
+		return nil
+	})
 }
 
 func restoreWALObject(ctx context.Context, open func(context.Context, string) (io.ReadCloser, error), recoveryKey, key, output string) error {

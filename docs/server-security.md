@@ -128,8 +128,11 @@ The lockdown's chains live in the Agent's one nftables table, `inet fastploy`, b
 loaded only while a lockdown runs ([Compute firewall](compute-firewall.md)). They filter only traffic addressed to the
 Server itself (`fib daddr type local`).
 
-They always accept loopback, the private network (`wg0`), Tailscale (`tailscale0`), the Server's containers on their
-own veths from the container subnet set, replies to connections the Server opened, ICMP, and DHCP replies. They open
+They always accept loopback, the private network (`wg0`), Tailscale (`tailscale0`), the Server's containers to its
+address in the container network, replies to connections the Server opened, ICMP, and DHCP replies. A container that
+connects to the Server's public address meets the same rules as the internet: it reaches public Apps and public
+databases there, and no closed port, SSH included unless a rule opens it. A port limited to some sources admits the
+Compute's own Apps too when the control plane opens it. They open
 web traffic (80, 443), the private network's WireGuard port (UDP 51820), every App public port, the ports public
 databases listen on, and the Organization's rules. Everything else addressed to the Server is dropped. The Security
 tab shows Fastploy's own openings as locked rows. A change writes the whole table to `/etc/fastploy/firewall.nft`,

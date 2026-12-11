@@ -427,6 +427,12 @@ func writeSecret(fileName string, contents []byte) error {
 	return nil
 }
 
+// dumpIsOnlySQL are the options of the mysql and mariadb clients, which read what a database's users wrote: a dump's
+// names, routines and rows. By default some of them also run client commands they find there, or send the server a
+// file it asks for, and the runner holds more than the database's own credentials. binary-mode leaves the SQL and its
+// DELIMITER.
+var dumpIsOnlySQL = []string{"[mysql]", "binary-mode", "local-infile=0"}
+
 func writeMySQLDefaults(credentialDir string, database run.Database, sslLines []string) (string, error) {
 	fileName := filepath.Join(credentialDir, "database.cnf")
 	lines := []string{
@@ -437,6 +443,7 @@ func writeMySQLDefaults(credentialDir string, database run.Database, sslLines []
 		"password=\"" + escapeOptionValue(database.Password) + "\"",
 	}
 	lines = append(lines, sslLines...)
+	lines = append(lines, dumpIsOnlySQL...)
 	if err := writeSecret(fileName, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
 		return "", err
 	}

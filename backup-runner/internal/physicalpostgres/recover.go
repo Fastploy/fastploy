@@ -35,7 +35,7 @@ var (
 
 // recovery runs PostgreSQL on a restored data directory until it is recovered: replayed, promoted and stopped
 // cleanly. It runs as the database's user, which owns the files, and listens only on a socket of its own, trusting
-// local connections, with none of the database's preloaded libraries.
+// local connections, with none of the preloaded libraries or recovery commands the database's own files configure.
 type recovery struct {
 	binDir  string
 	dataDir string
@@ -76,7 +76,7 @@ func (r *recovery) run(ctx context.Context, target *time.Time, inspect Inspect) 
 	}
 	_, err = server.waitUntilReady(ctx)
 	if errors.Is(err, errTargetNotReached) && target != nil {
-		if err = rewriteAutoConf(r.dataDir, strings.Join(removeTarget(r.dataDir), "")); err != nil {
+		if err = rewriteAutoConf(r.dataDir, []string{"recovery_target_time"}, ""); err != nil {
 			return RestoreResult{}, err
 		}
 		if server, err = r.start(ctx, socketDir, hbaFile); err != nil {
@@ -99,23 +99,15 @@ func (r *recovery) run(ctx context.Context, target *time.Time, inspect Inspect) 
 	if err := server.stop(); err != nil {
 		return RestoreResult{}, err
 	}
-	if err := rewriteAutoConf(r.dataDir, ""); err != nil {
+	if err := rewriteAutoConf(r.dataDir, recoverySettings, ""); err != nil {
 		return RestoreResult{}, err
 	}
-	_ = os.Remove(filepath.Join(r.dataDir, "recovery.signal"))
-	return server.output.snapshot().result, nil
-}
-
-// removeTarget is the recovery settings kept when the recovery target goes: everything but the target.
-func removeTarget(dataDir string) []string {
-	body, _ := os.ReadFile(filepath.Join(dataDir, "postgresql.auto.conf"))
-	kept := make([]string, 0)
-	for _, line := range strings.Split(string(body), "\n") {
-		if isRecoverySetting(line) && !strings.HasPrefix(strings.TrimSpace(line), "recovery_target_time") {
-			kept = append(kept, line+"\n")
-		}
+	if err := changeDataDir(r.dataDir, func(volume *os.Root, data string) error {
+		return volume.Remove(filepath.Join(data, "recovery.signal"))
+	}); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return RestoreResult{}, fmt.Errorf("disarm PostgreSQL recovery: %w", err)
 	}
-	return kept
+	return server.output.snapshot().result, nil
 }
 
 func (r *recovery) chownTree(root string) error {
@@ -138,6 +130,10 @@ func (r *recovery) start(ctx context.Context, socketDir, hbaFile string) (*recov
 		"-c", "unix_socket_directories="+socketDir,
 		"-c", "hba_file="+hbaFile,
 		"-c", "shared_preload_libraries=",
+		"-c", "session_preload_libraries=",
+		"-c", "local_preload_libraries=",
+		"-c", "archive_cleanup_command=",
+		"-c", "recovery_end_command=",
 		"-c", "archive_mode=off",
 		"-c", "hot_standby=off",
 		"-c", "summarize_wal=off",
