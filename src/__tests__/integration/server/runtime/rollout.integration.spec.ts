@@ -1130,9 +1130,16 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             data: { phase: "PULLING", ready: false, startedAt: null, message: null, createdAt: ago(90) },
         });
         const heard = (heartbeatAt: Date) =>
-            db().serverEventCursor.update({
+            db().serverEventCursor.upsert({
                 where: { serverId: replacement.serverId },
-                data: { heartbeatAt, runtimeHealthy: true },
+                create: {
+                    serverId: replacement.serverId,
+                    epoch: crypto.randomUUID(),
+                    sequence: BigInt(1),
+                    heartbeatAt,
+                    runtimeHealthy: true,
+                },
+                update: { heartbeatAt, runtimeHealthy: true },
             });
         const node = () => db().computeNode.findUniqueOrThrow({ where: { id: leaving.id } });
 

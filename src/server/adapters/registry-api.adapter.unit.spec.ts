@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import { ReadableStream } from "node:stream/web";
+import { type ReadableStream, TransformStream } from "node:stream/web";
 import { fakeAbortTimeouts } from "@/__tests__/abort-timeout.utils";
 import { RegistryApiAdapter } from "./registry-api.adapter";
 
@@ -228,29 +228,32 @@ describe("RegistryApiAdapter.uploadBlob", () => {
 
     /** A registry that takes an upload's chunks as they come, and answers once it has the last. */
     function takeUploads() {
-        vi.mocked(globalThis.fetch).mockImplementation(async (_input, init) => {
-            if (init?.method === "POST") return new Response(null, { status: 202, headers: LOCATION });
-            if (init?.method === "PUT") return new Response(null, { status: 201 });
+        vi.mocked(globalThis.fetch).mockImplementation(async (_input, init = {}) => {
+            if (init.method === "POST") return new Response(null, { status: 202, headers: LOCATION });
+            if (init.method === "PUT") return new Response(null, { status: 201 });
             const aborted = new Promise<never>((_, reject) =>
-                init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+                init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
             );
-            const reader = (init?.body as unknown as ReadableStream<Uint8Array>).getReader();
+            const reader = (init.body as unknown as ReadableStream<Uint8Array>).getReader();
             while (!(await Promise.race([reader.read(), aborted])).done);
             return new Response(null, { status: 202, headers: LOCATION });
         });
     }
 
-    /** A layer that brings a chunk every minute, for `minutes`, and then nothing or its end. */
-    function layer(minutes: number, ends: boolean) {
-        let sent = 0;
-        return new ReadableStream<Uint8Array>({
-            async pull(controller) {
-                if (sent === minutes) return ends ? controller.close() : new Promise<void>(() => undefined);
-                await new Promise((resolve) => setTimeout(resolve, MINUTE));
-                sent += 1;
-                controller.enqueue(new Uint8Array(1));
-            },
-        });
+    /** Uploads a layer that brings a chunk every minute, for `minutes`, and answers its stream, which has not ended. */
+    async function uploadFor(minutes: number) {
+        const layer = new TransformStream<Uint8Array, Uint8Array>();
+        const source = layer.writable.getWriter();
+        const upload = new RegistryApiAdapter(ENDPOINT).uploadBlob("app", "sha256:layer", layer.readable);
+        const outcome = upload.then(
+            () => "uploaded",
+            (error: Error) => error.message,
+        );
+        for (let minute = 0; minute < minutes; minute++) {
+            void source.write(new Uint8Array(1)).catch(() => undefined);
+            await vi.advanceTimersByTimeAsync(MINUTE);
+        }
+        return { source, outcome };
     }
 
     beforeEach(() => {
@@ -260,17 +263,15 @@ describe("RegistryApiAdapter.uploadBlob", () => {
     afterEach(() => void vi.useRealTimers());
 
     it("uploads a layer however long it takes while its bytes keep moving", async () => {
-        const upload = new RegistryApiAdapter(ENDPOINT).uploadBlob("app", "sha256:layer", layer(180, true));
-        const uploaded = expect(upload).resolves.toBeUndefined();
-        await vi.advanceTimersByTimeAsync(181 * MINUTE);
-        await uploaded;
+        const { source, outcome } = await uploadFor(180);
+        void source.close().catch(() => undefined);
+        expect(await outcome).toBe("uploaded");
     });
 
     it("gives an upload up once no byte moved for five minutes", async () => {
-        const upload = new RegistryApiAdapter(ENDPOINT).uploadBlob("app", "sha256:layer", layer(20, false));
-        const failed = expect(upload).rejects.toThrow("The layer's upload stood still for 5 minutes.");
-        await vi.advanceTimersByTimeAsync(26 * MINUTE);
-        await failed;
+        const { outcome } = await uploadFor(20);
+        await vi.advanceTimersByTimeAsync(5 * MINUTE);
+        expect(await outcome).toBe("The layer's upload stood still for 5 minutes.");
     });
 });
 

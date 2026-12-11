@@ -49,8 +49,7 @@ async function copyManifest(
             await copyManifest(target, repository, source, child.digest, child.digest);
     }
     for (const { digest: blob } of [...(manifest.config ? [manifest.config] : []), ...(manifest.layers ?? [])]) {
-        if (!(await target.has(repository, "blobs", blob)))
-            await copyBlob(target, repository, source, blob);
+        if (!(await target.has(repository, "blobs", blob))) await copyBlob(target, repository, source, blob);
     }
     await target.putManifest(repository, reference, mediaType, bytes);
 }

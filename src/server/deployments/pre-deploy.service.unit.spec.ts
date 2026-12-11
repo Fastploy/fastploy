@@ -195,10 +195,11 @@ describe("PreDeployService", () => {
         it("waits for a Backup that takes hours, until the deployment is cancelled", async () => {
             vi.useFakeTimers({ toFake: ["Date"] });
             onTestFinished(() => void vi.useRealTimers());
-            const started = Date.now();
+            let hours = 0;
             mocks.getBackup.mockImplementation(async () => {
-                vi.advanceTimersByTime(60_000);
-                return backup(Date.now() - started < 6 * 60 * 60_000 ? "RUNNING" : "COMPLETED");
+                vi.advanceTimersByTime(60 * 60_000);
+                hours += 1;
+                return backup(hours >= 12 ? "COMPLETED" : "RUNNING");
             });
             await preDeployService.run("deploy-1", app(undefined, true));
             expect(mocks.tasks.start).toHaveBeenCalledOnce();
