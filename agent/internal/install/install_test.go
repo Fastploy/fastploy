@@ -1167,6 +1167,25 @@ func TestUninstallWithEraseDataLeavesNothingOfFastploy(t *testing.T) {
 	}
 }
 
+// A mount below one the erase unmounted lazily is gone with it by its turn, which is not a failure.
+func TestUninstallWithEraseDataPassesAMountAlreadyGone(t *testing.T) {
+	bed := newTestBed(t)
+	if err := RunInstall(ctx, bed.config); err != nil {
+		t.Fatal(err)
+	}
+	addLeftovers(bed.server)
+	nested := "/run/fastploy/image-mounts/r1/pg_cron"
+	bed.server.mutex.Lock()
+	bed.server.files["/proc/self/mounts"] += "/dev/loop9 " + nested + " ext4 ro 0 0\n"
+	bed.server.failOnce["umount -l "+nested] = "umount: " + nested + ": not mounted."
+	bed.server.mutex.Unlock()
+	erase := bed.config
+	erase.EraseData = true
+	if err := RunUninstall(ctx, erase); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The cleanup work's UNINSTALL with eraseData erases the same, but keeps the Agent's identity and its directory for
 // FINALIZE.
 func TestUninstallKeepingTheAgentErasesEverythingButTheAgent(t *testing.T) {

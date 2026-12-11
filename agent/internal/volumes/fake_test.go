@@ -64,7 +64,9 @@ func (h *fakeServer) WatchMounts(ctx context.Context, look func()) error {
 }
 
 type fakeLoop struct {
-	file    string
+	file string
+	// backing is the device number of the filesystem that holds file, for a volume's image.
+	backing string
 	number  string
 	dio     bool
 	size    int64
@@ -274,6 +276,8 @@ func (h *fakeServer) Run(_ context.Context, name string, args ...string) ([]byte
 		last = args[len(args)-1]
 	}
 	switch {
+	case command == "losetup --list --json --output NAME,BACK-MAJ:MIN":
+		return h.listBackings(), nil
 	case strings.HasPrefix(command, "losetup --list"):
 		return h.listLoops(last), nil
 	case strings.HasPrefix(command, "losetup --find"):
@@ -348,6 +352,19 @@ func (h *fakeServer) listLoops(file string) []byte {
 	}
 	if len(rows) == 0 {
 		return nil
+	}
+	data, _ := json.Marshal(map[string][]row{"loopdevices": rows})
+	return data
+}
+
+func (h *fakeServer) listBackings() []byte {
+	type row struct {
+		Name    string `json:"name"`
+		Backing string `json:"back-maj:min"`
+	}
+	rows := []row{}
+	for _, name := range slices.Sorted(maps.Keys(h.loops)) {
+		rows = append(rows, row{name, h.loops[name].backing})
 	}
 	data, _ := json.Marshal(map[string][]row{"loopdevices": rows})
 	return data
