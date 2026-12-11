@@ -66,6 +66,8 @@ const artifactId = "f7fb0012-702b-4239-888c-3dc2dd25f36e";
 const waiting = (fields: Record<string, unknown> = {}) => ({
     id: "verification-1",
     status: "PENDING",
+    trigger: "MANUAL",
+    updatedAt: new Date(),
     taskId: null,
     errorMessage: null,
     volumeHandle: "throwaway-1",
@@ -187,6 +189,49 @@ describe("BackupVerificationService", () => {
             servers({ "server-a": { room: 3 }, "server-b": { room: 2, capabilities: ["tasks.sidecarVolumes"] } });
             await backupVerificationService.start("organization-1", artifactId);
             expect(mocks.chosen.mock.calls[0][0].data.serverId).toBe("server-b");
+        });
+
+        it.each([
+            [
+                "every Server runs an older Fastploy OS",
+                { "server-a": { room: 100 } },
+                /^Waiting for a Fastploy OS update/,
+            ],
+            [
+                "only a Server without the room was updated",
+                { "server-a": { room: 100 }, "server-b": { room: 0, capabilities: ["tasks.sidecarVolumes"] } },
+                /^Waiting for a Fastploy OS update/,
+            ],
+            ["no Server is open, as during its restart", {}, /^Waiting for a Server to test this Backup on/],
+        ])("leaves one nobody asked for waiting while %s", async (_why, rooms, wait) => {
+            mocks.plan.mockResolvedValue({ neededBytes: GIB, needs: ["tasks.sidecarVolumes"] });
+            servers(rooms);
+            for (const trigger of ["SCHEDULED", "AFTER_BACKUP"]) {
+                mocks.findWaiting.mockResolvedValue(waiting({ trigger, updatedAt: new Date(0) }));
+                await backupVerificationService.start("organization-1", artifactId);
+            }
+            expect(mocks.fail).not.toHaveBeenCalled();
+            expect(mocks.updateVerification).toHaveBeenCalledWith({
+                where: { id: "verification-1", status: "PENDING", taskId: null },
+                data: { errorMessage: expect.stringMatching(wait) },
+            });
+        });
+
+        it("fails once other Test restores took the room for a day", async () => {
+            servers({ "server-a": { room: 3, testing: 20 } });
+            const errorMessage = "Waiting for other test restores on server-a to give their disk space back.";
+            const since = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+
+            mocks.findWaiting.mockResolvedValue(waiting({ errorMessage, updatedAt: since(23) }));
+            await expect(backupVerificationService.place("verification-1")).resolves.toBeUndefined();
+
+            mocks.findWaiting.mockResolvedValue(waiting({ errorMessage, updatedAt: since(25) }));
+            await expect(backupVerificationService.place("verification-1")).resolves.toContain("for a day");
+            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
+                "verification-1",
+                "NO_ROOM_TO_TEST",
+                expect.stringContaining("this Backup wasn't tested"),
+            );
         });
 
         it("says so when no Server is open", async () => {

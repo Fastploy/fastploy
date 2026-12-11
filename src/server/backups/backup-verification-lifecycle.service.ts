@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import { lockArtifactForUse } from "./backup-artifact-fence.utils";
+import { backupRunChanged } from "./backup-live.utils";
 
 type VerificationOptions = {
     trigger?: "MANUAL" | "AFTER_BACKUP" | "SCHEDULED";
@@ -12,12 +14,32 @@ type VerificationOptions = {
 
 const OPEN = ["PENDING", "RUNNING"];
 
+/** No Server was asked for anything yet. Answers the Backups' runs. */
+async function dropWaiting(tx: Prisma.TransactionClient, artifactId: string): Promise<string[]> {
+    const where = {
+        status: "PENDING",
+        serverId: null,
+        trigger: { not: "MANUAL" },
+        artifact: { run: { policy: { runs: { some: { artifact: { id: artifactId } } } } } },
+    } satisfies Prisma.BackupVerificationWhereInput;
+    const waiting = await tx.backupVerification.findMany({ where, select: { artifact: { select: { runId: true } } } });
+    if (waiting.length === 0) return [];
+    await tx.backupVerification.deleteMany({ where });
+    return waiting.map(({ artifact }) => artifact.runId);
+}
+
 class BackupVerificationLifecycleService {
+    /**
+     * One nobody asked for takes the place of the schedule's earlier ones that still wait for a Server, which would
+     * only keep their Backups from retention.
+     */
     async create(id: string, artifactId: string, options: VerificationOptions) {
+        const asked = (options.trigger ?? "MANUAL") === "MANUAL";
         try {
-            return await dataAccess.client.$transaction(async (tx) => {
+            const { created, replaced } = await dataAccess.client.$transaction(async (tx) => {
                 await lockArtifactForUse(tx, artifactId);
-                return tx.backupVerification.create({
+                const replaced = asked ? [] : await dropWaiting(tx, artifactId);
+                const created = await tx.backupVerification.create({
                     data: {
                         id,
                         artifactId,
@@ -28,7 +50,10 @@ class BackupVerificationLifecycleService {
                         volumeHandle: randomUUID(),
                     },
                 });
+                return { created, replaced };
             });
+            for (const runId of replaced) backupRunChanged(runId);
+            return created;
         } catch (error) {
             if ((error as { code?: string }).code === "P2002") {
                 throw new ServiceException("A test restore is already running for this Backup.");

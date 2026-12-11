@@ -476,16 +476,16 @@ describe("BackupVerificationReconcilerService", () => {
         });
     });
 
-    it("looks again each time for a Server with the room a waiting Test restore needs, for a day", async () => {
-        const waiting = (hours: number) =>
+    it("looks again each time for a Server with the room a waiting Test restore needs, however long it waits", async () => {
+        mocks.findVerificationUnique.mockResolvedValue(
             verification({
                 status: "PENDING",
                 taskId: null,
                 serverId: null,
-                createdAt: new Date(Date.now() - hours * 3_600_000),
-                updatedAt: new Date(Date.now() - hours * 3_600_000),
-            });
-        mocks.findVerificationUnique.mockResolvedValue(waiting(23));
+                createdAt: new Date(0),
+                updatedAt: new Date(0),
+            }),
+        );
         await backupVerificationReconcilerService.reconcile("verification-1");
         expect(mocks.place).toHaveBeenCalledExactlyOnceWith("verification-1");
         expect(mocks.verificationUpdateMany).not.toHaveBeenCalled();
@@ -494,11 +494,6 @@ describe("BackupVerificationReconcilerService", () => {
         mocks.place.mockResolvedValueOnce("It fits nowhere.");
         await backupVerificationReconcilerService.reconcile("verification-1");
         expect(mocks.enforceRetention).toHaveBeenCalledWith("policy-1");
-
-        mocks.findVerificationUnique.mockResolvedValue(waiting(25));
-        await backupVerificationReconcilerService.reconcile("verification-1");
-        expect(mocks.place).toHaveBeenCalledTimes(2);
-        failedWith("NO_ROOM_TO_TEST", expect.stringContaining("for a day"));
     });
 
     it("stops a running Test restore once its Server has less than a tenth of its Volume space free", async () => {

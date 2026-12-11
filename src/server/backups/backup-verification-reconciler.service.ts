@@ -40,8 +40,6 @@ function unavailableExtensions(output: string): string[] {
 const MISSING_RUNNER_GRACE_MS = 10 * 60_000;
 /** As a restore does. */
 const IMAGE_TIMEOUT_MS = 60 * 60_000;
-/** The longest another Test restore takes the room it waits for. */
-const ROOM_TIMEOUT_MS = 24 * 60 * 60_000;
 /** Where the Agent deletes restore points to keep its Volumes writable, so a Test restore goes first. */
 const STOPPED_BELOW_FREE = 0.1;
 const FAILURE_MESSAGES: Record<string, string> = {
@@ -163,14 +161,7 @@ class BackupVerificationReconcilerService {
             );
             return true;
         }
-        if (Date.now() - verification.createdAt.getTime() <= ROOM_TIMEOUT_MS)
-            return (await backupVerificationService.place(verification.id)) !== undefined;
-        await this.fail(
-            verification.id,
-            "NO_ROOM_TO_TEST",
-            "Other test restores took the Servers' free Volume space for a day, so this Backup wasn't tested. Delete Volumes or restore points they no longer need, or add a Server, then test it again.",
-        );
-        return true;
+        return (await backupVerificationService.place(verification.id)) !== undefined;
     }
 
     private failMissing(verificationId: string, missing: string[]) {
