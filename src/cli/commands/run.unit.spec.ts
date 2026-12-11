@@ -306,12 +306,12 @@ describe("a run that its client follows", () => {
 
     /** Fails each request from `from` until `until` milliseconds after the first one. */
     function offline(context: CliContext, server: ReturnType<typeof fakeApi>, from: number, until: number): CliContext {
-        const start = context.now();
+        const [lost, back] = [from, until].map((ms) => context.now() + ms);
         return {
             ...context,
             fetch: async (input, init) => {
-                const elapsed = context.now() - start;
-                if (elapsed >= from && elapsed < until) throw new TypeError("fetch failed");
+                const at = context.now();
+                if (lost <= at && at < back) throw new TypeError("fetch failed");
                 return server.fetch(input, init);
             },
         };
