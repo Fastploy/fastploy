@@ -85,7 +85,7 @@ class GitHubAppService {
 
         const userToken = await githubAppAdapter.exchangeUserCode(input.code, input.redirectUri);
         const installation = await githubAppAdapter.getInstallation(input.installationId);
-        if (!(await githubAppAdapter.userOwnsAccount(userToken, installation.account))) {
+        if (!(await githubAppAdapter.userOwnsAccount(userToken, installation))) {
             throw new GitHubConnectError(
                 "not-yours",
                 "The GitHub installation is on an account the authorized GitHub user does not own.",
