@@ -288,6 +288,15 @@ export class AppDeploymentService {
         });
     }
 
+    /** Whether a Deployment on the Compute waits for its images, which the release's copy steps aside for. */
+    async awaitsImageCopy(computeId: string) {
+        const waiting = await dataAccess.client.appDeployment.findFirst({
+            where: { status: "PENDING", imageCopyStartedAt: { not: null }, app: { environment: { computeId } } },
+            select: { id: true },
+        });
+        return waiting !== null;
+    }
+
     private async failUnstarted(
         where: { id: string; appId: string; buildJobName?: string },
         reason: string,

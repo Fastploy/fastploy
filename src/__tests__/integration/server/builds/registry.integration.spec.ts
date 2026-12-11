@@ -407,6 +407,33 @@ describe("the Compute's registry on Distribution and MinIO", () => {
         expect(refused).toEqual([]);
     });
 
+    it("leaves the release's PostgreSQL images for later while a Deployment waits for its own", async () => {
+        const base: FakeImage = { layers: ["waiting base layer"] };
+        setFakeRegistry({ hosts: { "ghcr.io": { repositories: { "fastploy/postgres": { tags: { "18": base } } } } } });
+        vi.stubEnv("FP_POSTGRES_IMAGES", `18=ghcr.io/fastploy/postgres:18@${fakeImageDigest(base)}`);
+        const { app } = await seedApp("database");
+        const waiting = await db().appDeployment.create({
+            data: {
+                id: crypto.randomUUID(),
+                appId: app.id,
+                sequence: 1,
+                forceBuild: false,
+                trigger: "MANUAL",
+                status: "PENDING",
+                imageCopyStartedAt: new Date(),
+            },
+        });
+
+        const copied = copyTag(fakeImageDigest(base));
+        await postgresImageMirrorService.ensureAll();
+        expect(await tags("fastploy/postgres")).not.toContain(copied);
+        expect((await db().compute.findUniqueOrThrow({ where: { id: computeId } })).postgresImagesMirrored).toBeNull();
+
+        await db().appDeployment.update({ where: { id: waiting.id }, data: { status: "DEPLOYING" } });
+        await postgresImageMirrorService.ensureAll();
+        expect(await tags("fastploy/postgres")).toContain(copied);
+    });
+
     it("refuses a request without the admin credential", async () => {
         const answer = await fetch(`${fake.gatewayUrl}/server/${server.id}/agent/v1/system/registry/v2/_catalog`, {
             headers: { authorization: `Bearer ${GATEWAY_KEY}` },
