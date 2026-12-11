@@ -40,7 +40,8 @@ export function BackupScheduleCard({
     defaultOpen,
 }: {
     policy: BackupPolicyRow;
-    actions: BackupActions;
+    /** None for a person who sees these Backups but can't change their App. */
+    actions?: BackupActions;
     defaultOpen: boolean;
 }) {
     const { formatDate, formatDateTime } = useDateFormat();
@@ -88,29 +89,37 @@ export function BackupScheduleCard({
                         )}
                     />
                 </button>
-                {!policy.keptUntil && (
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        className="shrink-0"
-                        disabled={actions.busy}
-                        onClick={Actions.handler(() => actions.backUpNow(policy))}
-                        aria-label="Back up now"
-                    >
-                        <Play /> <span className="hidden md:inline">Back up now</span>
-                    </Button>
-                )}
-                {policy.serverLost && policy.appId && !policy.keptUntil && (
-                    <RestoreElsewhereDialog appId={policy.appId} appName={policy.appName}>
-                        <Button variant="outline" size="sm" className="shrink-0">
-                            Restore on another Server
-                        </Button>
-                    </RestoreElsewhereDialog>
-                )}
-                <ScheduleMenu policy={policy} actions={actions} />
+                {actions && <ScheduleActions policy={policy} actions={actions} />}
             </div>
             {open && <ScheduleDetails policy={policy} actions={actions} />}
         </li>
+    );
+}
+
+function ScheduleActions({ policy, actions }: { policy: BackupPolicyRow; actions: BackupActions }) {
+    return (
+        <>
+            {!policy.keptUntil && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    disabled={actions.busy}
+                    onClick={Actions.handler(() => actions.backUpNow(policy))}
+                    aria-label="Back up now"
+                >
+                    <Play /> <span className="hidden md:inline">Back up now</span>
+                </Button>
+            )}
+            {policy.serverLost && policy.appId && !policy.keptUntil && (
+                <RestoreElsewhereDialog appId={policy.appId} appName={policy.appName}>
+                    <Button variant="outline" size="sm" className="shrink-0">
+                        Restore on another Server
+                    </Button>
+                </RestoreElsewhereDialog>
+            )}
+            <ScheduleMenu policy={policy} actions={actions} />
+        </>
     );
 }
 
@@ -163,7 +172,7 @@ function ScheduleMenu({ policy, actions }: { policy: BackupPolicyRow; actions: B
     );
 }
 
-function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions: BackupActions }) {
+function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions?: BackupActions }) {
     const recoveryPoints = usePagedItems(policy.runs);
     const { timeZone } = useDateFormat();
     return (
@@ -171,6 +180,12 @@ function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions
             <p className="text-copy-13 text-muted-foreground">
                 {formatCron(policy.schedule, timeZone)} · {retentionLabel(policy)} · Stored in {policy.storageName}
             </p>
+            {!actions && (
+                <p className="text-copy-13 text-muted-foreground">
+                    {policy.appId ? `Only people who can change ${policy.appName}` : "Only an admin"} can restore, test
+                    or stop these Backups, or download their recovery package.
+                </p>
+            )}
             {policy.runs.length === 0 ? (
                 <p className="text-copy-13 text-muted-foreground">No Backups yet.</p>
             ) : (

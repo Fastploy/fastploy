@@ -674,7 +674,7 @@ const COLLECTION_DEADLINE_MS = 30 * 60_000;
  */
 const COLLECTION_TIMEOUT_SECONDS = 8 * 60;
 
-/** Made once no build runs on the Compute, since collecting deletes the layers a build pushes while it marks. */
+/** Made once no build or copy runs on the Compute: collecting deletes the layers either uploads while it marks. */
 const registryCollection: WorkSource = {
     kinds: ["registry.gc"],
     async pending(server, { now, capable }) {
@@ -686,6 +686,7 @@ const registryCollection: WorkSource = {
         const requested = compute.registryCollectRequestedAt;
         if (!requested || (await computeRegistryService.server(server.computeId))?.id !== server.id) return [];
         if (await computeRegistryService.building(server.computeId)) return [];
+        if (await computeRegistryService.copying(server.computeId)) return [];
         return [
             {
                 kind: "registry.gc",

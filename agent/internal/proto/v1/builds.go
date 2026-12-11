@@ -1,11 +1,12 @@
 package v1
 
 // BuildRun is a build.run's payload (work.build.run.json): one build of an App's repository into an image on this
-// Server. The Agent clones Git at Commit with GitImage, then runs Script with `sh -c` in a fresh rootless BuildKit
-// container from Image, which pushes to the Compute's registry at Registry (`address:port` on wg0) and writes the
-// image's digest to its metadata file. ID names its containers, its log, its workspace under /var/lib/fastploy/builds
-// and its secrets' tmpfs. Sealed is BuildSecrets sealed to this Server (age, base64). The build is stopped once it ran
-// TimeoutSeconds.
+// Server. The Agent clones Git at Commit with GitImage, runs Prepare, when there is one, with `sh -c` in a container
+// from Image that holds no registry credential, since it reads the repository's files, then Script in a fresh rootless
+// BuildKit container from Image, which pushes to the Compute's registry at Registry (`address:port` on wg0) and writes
+// the image's digest to its metadata file. ID names its containers, its log, its workspace under
+// /var/lib/fastploy/builds and its secrets' tmpfs. Sealed is BuildSecrets sealed to this Server (age, base64). The
+// build is stopped once it ran TimeoutSeconds.
 type BuildRun struct {
 	ID             string         `json:"id"`
 	App            string         `json:"app"`
@@ -13,6 +14,7 @@ type BuildRun struct {
 	Git            BuildGit       `json:"git"`
 	Image          string         `json:"image"`
 	GitImage       string         `json:"gitImage"`
+	Prepare        *string        `json:"prepare"`
 	Script         string         `json:"script"`
 	Registry       string         `json:"registry"`
 	Resources      BuildResources `json:"resources"`
@@ -37,8 +39,8 @@ type BuildResources struct {
 }
 
 // BuildSecrets is what a BuildRun's Sealed holds (build-secrets.json): the build variables, which BuildKit reads as
-// secrets from a read-only tmpfs; the Git credential, which only the clone sees; and the registry credential the build
-// pushes its image and cache with, its own App's repository only.
+// secrets from a read-only tmpfs; the Git credential, which only the clone sees; and the registry credential BuildKit
+// pushes the build's one tag and its App's layer cache with.
 type BuildSecrets struct {
 	Variables []Variable         `json:"variables"`
 	Git       *GitCredential     `json:"git"`

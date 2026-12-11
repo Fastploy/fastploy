@@ -28,11 +28,18 @@ const (
 )
 
 // trusted interfaces never carry the internet: loopback, the mesh and Tailscale. Containers are trusted by
-// containerAccept instead, on their own veths and from the container subnet set only.
+// containerAccept and lockdownContainerAccept instead, on their own veths and from the container subnet set only.
 var trusted = []string{"lo", "wg0", "tailscale0"}
 
 // containerAccept trusts what this Server's containers send: from the container subnet set, on a container's veth.
-const containerAccept = `iifname "` + containerInterfaces + `" ip saddr @container_subnets accept`
+const containerAccept = fromContainers + `accept`
+
+// lockdownContainerAccept trusts them in the lockdown only to the Server's own address in the container network, where
+// its resolver and registry listen. To any other address of the Server they are visitors: an App reaches the ports the
+// lockdown opens, such as a public App's, and no closed one.
+const lockdownContainerAccept = fromContainers + `ip daddr @container_subnets accept`
+
+const fromContainers = `iifname "` + containerInterfaces + `" ip saddr @container_subnets `
 
 // fencedTCP are the public ports a fenced Server closes besides the Apps' TCP and UDP ports (fencedForward): web
 // traffic and the shared public database ports (src/shared/model/public-database.model.ts); UDP 443 is HTTP/3.
@@ -69,7 +76,7 @@ flush table inet fastploy
 	out.WriteString(renderForward(state.Network.Forward))
 	sets, chains := "", ""
 	if security != nil {
-		sets, chains = hostpolicy.AccessChains(table, trusted, []string{containerAccept}, *security)
+		sets, chains = hostpolicy.AccessChains(table, trusted, []string{lockdownContainerAccept}, *security)
 	}
 	out.WriteString(sets)
 	fmt.Fprintf(&out, "table %s {\n%s%s%s%s%s%s}\n", table, protectHost(), protectContainers, protectPorts(state.Fenced),

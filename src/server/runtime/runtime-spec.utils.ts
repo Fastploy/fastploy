@@ -241,16 +241,14 @@ type RolloutTiming = {
 };
 
 /** Plus the old Replica's whole grace period when Recreate waits for it to stop first. */
+/** How long the startup check lets the App start before it stops the container. */
+export const startupSeconds = (startup: RuntimeSpec["startup"]) =>
+    startup ? startup.initialDelaySeconds + startup.periodSeconds * startup.failureThreshold : 0;
+
 export function rolloutTiming(app: RuntimeSpecApp & Pick<AppExtendedModel, "appVolumes">, spec: RuntimeSpec) {
     const rolling = rollsWithoutDowntime(app.appVolumes);
     const stopping = rolling ? 0 : spec.gracePeriodSeconds;
-    const startup = spec.startup;
-    const starting = startup
-        ? Math.max(
-              ROLLOUT_DEADLINE_SECONDS,
-              startup.initialDelaySeconds + startup.periodSeconds * startup.failureThreshold + 60,
-          )
-        : ROLLOUT_DEADLINE_SECONDS;
+    const starting = Math.max(ROLLOUT_DEADLINE_SECONDS, startupSeconds(spec.startup) + 60);
     return {
         strategy: rolling ? "ROLLING" : "RECREATE",
         drainSeconds: rolling ? DRAIN_SECONDS : 0,

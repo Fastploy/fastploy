@@ -67,13 +67,17 @@ Every failed deployment has one reason, which names the cause and then the fix.
 | No Server of this Compute is ready to run Apps. | Every Server is offline or not ready. | Check the Compute's Servers. |
 | Preparing the App's Volumes failed … | The step that prepares a new Volume did not finish. | Deploy again; if it keeps failing, check the Volume in the App's Storage settings. |
 | There is no Dockerfile at PATH … | The path starts at the repository's root, not at the App's root directory. A deploy from the dashboard lists the Dockerfiles the branch has. | Set the Dockerfile path, or `build.dockerfile` in `fastploy.yaml`, to one that exists, or build with Railpack. |
+| … is a link that leads out of the repository. … | A build reads only the repository's own files, and this link points at something else. | Point the link at a file of the repository, or replace it with the file. |
+| … is a link that leaves the repository. Commit the Dockerfile itself. | The Dockerfile path is a link to a file outside the repository. | Commit the Dockerfile, or set the path to one that exists. |
+| The Dockerfile's "# syntax=" line names … | Builds run only Docker's own Dockerfile syntax. | Name a version of `docker/dockerfile`, or remove the line. |
+| Git: the repository is larger than 1024 MiB at its latest commit. … | Fastploy stops downloading a repository at this size. | Keep large files out of the repository. |
 | The Compute refused this Deployment's settings. … | The Compute refused one of the App's settings; the Technical details name it. | Change that setting, then deploy again. |
 | Fastploy could not create a Replica: … | The Compute could not create the Replica, for the reason that follows. | Act on that reason, then deploy again. |
 | No Server can run a Replica: … | No Server meets what the Replica asks for, for the reason that follows. | Check the Compute's Servers and the App's resources, or add a Server. |
 | Fastploy tried again for 10 minutes and gave up: … | A problem that can pass, such as an offline Server, lasted 10 minutes. | Fix what the rest of the reason names, then deploy again. |
-| The deployment did not finish within 130 minutes. | A service of a `fastploy.yaml` deployment was still building or deploying. | Read the service's deployment log, then deploy again. |
+| The deployment did not finish within 48 hours. | A service of a `fastploy.yaml` deployment was still building or deploying. | Read the service's deployment log, then deploy again. |
 | The build failed: … | The build exited with an error; the reason is BuildKit's last error, such as the command that failed. | Read the build log above the reason; fix the build or its settings. |
-| The build failed. … | The build exited with an error, or ran longer than 120 minutes. | Read the build log above the reason; fix the build or its settings. |
+| The build failed. … | The build exited with an error, or ran longer than 240 minutes. | Read the build log above the reason; fix the build or its settings. |
 | The Compute's image registry is full … | The image was built but could not be stored. Fastploy starts removing old images at once. | Deploy again a few minutes later. If it fills up again, keep the registry in an S3 bucket ([The registry](builds.md#the-registry)). |
 | The Server that ran the build ran out of disk space. | The build's own files filled the Server's disk. | Free disk space on that Server, or build on a Build Server with more disk. |
 | Pre-deploy step failed: … | The pre-deploy command, such as migrations, exited with an error. | Read its output in the log and fix the command. |

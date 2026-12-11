@@ -8,6 +8,7 @@ type Capability string
 // One line per capability, alphabetical.
 const (
 	CapabilityBuilds                Capability = "builds"
+	CapabilityBuildsScoped          Capability = "builds.scoped"
 	CapabilityBundle                Capability = "bundle"
 	CapabilityCleanup               Capability = "cleanup"
 	CapabilityKernelChoice          Capability = "kernel.choice"
@@ -42,6 +43,7 @@ const (
 // Capabilities is every capability protocol 1 knows, in the order of the constants above.
 var Capabilities = []Capability{
 	CapabilityBuilds,
+	CapabilityBuildsScoped,
 	CapabilityBundle,
 	CapabilityCleanup,
 	CapabilityKernelChoice,

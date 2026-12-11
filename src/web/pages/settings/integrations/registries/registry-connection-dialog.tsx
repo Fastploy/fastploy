@@ -153,7 +153,13 @@ function RegistryFields({
                 control={form.control}
                 name="password"
                 label="Token or password"
-                description={provider === "GHCR" ? <GhcrTokenHint /> : editing && "Leave empty to keep the saved one."}
+                description={
+                    provider === "GHCR" ? (
+                        <GhcrTokenHint />
+                    ) : (
+                        editing && "Leave empty to keep the saved one. Another registry needs its own."
+                    )
+                }
                 inputProps={{ type: "password" }}
             />
         </>

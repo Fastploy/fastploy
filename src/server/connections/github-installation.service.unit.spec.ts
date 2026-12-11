@@ -34,7 +34,7 @@ const record: GitHubAppInstallation = {
 };
 const remote = {
     id: 123,
-    account: { login: "new-login", type: "User" },
+    account: { id: 7, login: "new-login", type: "User" },
     repository_selection: "selected",
     suspended_at: null,
     permissions: { contents: "read", deployments: "write" },

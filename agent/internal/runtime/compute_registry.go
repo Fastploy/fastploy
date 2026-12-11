@@ -45,7 +45,7 @@ func computeRegistryHosts(defaults docker.RegistryHosts, credential *v1.Registry
 			}))
 		}
 		return []docker.RegistryHost{{
-			Client:       http.DefaultClient,
+			Client:       pullClient,
 			Authorizer:   docker.NewDockerAuthorizer(opts...),
 			Host:         address,
 			Scheme:       "http",

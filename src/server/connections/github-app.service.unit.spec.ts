@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
     listRepositories: vi.fn(),
     createInstallationToken: vi.fn(),
     exchangeUserCode: vi.fn(),
-    userCanAccessInstallation: vi.fn(),
+    userOwnsAccount: vi.fn(),
     getInstallation: vi.fn(),
     findMany: vi.fn(),
     createCheckRun: vi.fn(),
@@ -51,7 +51,7 @@ vi.mock("../adapters/github-app.adapter", async (importOriginal) => ({
         listRepositories: mocks.listRepositories,
         createInstallationToken: mocks.createInstallationToken,
         exchangeUserCode: mocks.exchangeUserCode,
-        userCanAccessInstallation: mocks.userCanAccessInstallation,
+        userOwnsAccount: mocks.userOwnsAccount,
         getInstallation: mocks.getInstallation,
         createCheckRun: mocks.createCheckRun,
         sameFolders: mocks.sameFolders,
@@ -184,7 +184,8 @@ describe("GitHubAppService organization boundary", () => {
         mocks.stateFindFirst.mockResolvedValue({ id: "state-id", organizationId: "org-a" });
         mocks.stateUpdateMany.mockResolvedValue({ count: 1 });
         mocks.exchangeUserCode.mockResolvedValue("ghu_user_token");
-        mocks.userCanAccessInstallation.mockResolvedValue(false);
+        mocks.getInstallation.mockResolvedValue({ id: 145980159, account: { id: 1, login: "a", type: "User" } });
+        mocks.userOwnsAccount.mockResolvedValue(false);
 
         await expect(
             githubAppService.completeInstallation({
@@ -194,8 +195,7 @@ describe("GitHubAppService organization boundary", () => {
                 userId: "user-a",
                 redirectUri: "https://dev.fastploy.com/api/v1/integrations/github/oauth/callback",
             }),
-        ).rejects.toThrow("does not belong to the authorized GitHub user");
-        expect(mocks.getInstallation).not.toHaveBeenCalled();
+        ).rejects.toMatchObject({ outcome: "not-yours" });
         expect(mocks.upsert).not.toHaveBeenCalled();
         expect(mocks.stateUpdateMany).not.toHaveBeenCalled();
     });
@@ -204,10 +204,10 @@ describe("GitHubAppService organization boundary", () => {
         mocks.stateFindFirst.mockResolvedValue({ id: "state-id", organizationId: "org-a" });
         mocks.stateUpdateMany.mockResolvedValue({ count: 1 });
         mocks.exchangeUserCode.mockResolvedValue("ghu_user_token");
-        mocks.userCanAccessInstallation.mockResolvedValue(true);
+        mocks.userOwnsAccount.mockResolvedValue(true);
         mocks.getInstallation.mockResolvedValue({
             id: 145980159,
-            account: { login: "Fastploy", type: "Organization" },
+            account: { id: 900, login: "Fastploy", type: "Organization" },
             repository_selection: "selected",
             permissions: { contents: "read" },
             suspended_at: null,

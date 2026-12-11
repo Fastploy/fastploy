@@ -1,4 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
+import { TransformStream } from "node:stream/web";
+import { fakeAbortTimeouts } from "@/__tests__/abort-timeout.utils";
 import { RegistryApiAdapter } from "./registry-api.adapter";
 
 /** A request as the registry Server's Agent receives it: its path under agent:80/v1/system/registry/. */
@@ -220,6 +222,59 @@ describe("RegistryApiAdapter", () => {
     });
 });
 
+describe("RegistryApiAdapter.uploadBlob", () => {
+    const MINUTE = 60_000;
+    const LOCATION = { location: "/v2/app/blobs/uploads/1?_state=1" };
+
+    /** A registry that takes an upload's chunks as they come, and answers once it has the last. */
+    function takeUploads() {
+        vi.mocked(globalThis.fetch).mockImplementation(async (_input, init = {}) => {
+            if (init.method === "POST") return new Response(null, { status: 202, headers: LOCATION });
+            if (init.method === "PUT") return new Response(null, { status: 201 });
+            const aborted = new Promise<never>((_, reject) =>
+                init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+            );
+            const reader = (init.body as unknown as ReadableStream<Uint8Array>).getReader();
+            while (!(await Promise.race([reader.read(), aborted])).done);
+            return new Response(null, { status: 202, headers: LOCATION });
+        });
+    }
+
+    /** Uploads a layer that brings a chunk every minute, for `minutes`, and answers its stream, which has not ended. */
+    async function uploadFor(minutes: number) {
+        const layer = new TransformStream<Uint8Array, Uint8Array>();
+        const source = layer.writable.getWriter();
+        const upload = new RegistryApiAdapter(ENDPOINT).uploadBlob("app", "sha256:layer", layer.readable);
+        const outcome = upload.then(
+            () => "uploaded",
+            (error: Error) => error.message,
+        );
+        for (let minute = 0; minute < minutes; minute++) {
+            void source.write(new Uint8Array(1)).catch(() => undefined);
+            await vi.advanceTimersByTimeAsync(MINUTE);
+        }
+        return { source, outcome };
+    }
+
+    beforeEach(() => {
+        fakeAbortTimeouts();
+        takeUploads();
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it("uploads a layer however long it takes while its bytes keep moving", async () => {
+        const { source, outcome } = await uploadFor(180);
+        void source.close().catch(() => undefined);
+        expect(await outcome).toBe("uploaded");
+    });
+
+    it("gives an upload up once no byte moved for five minutes", async () => {
+        const { outcome } = await uploadFor(20);
+        await vi.advanceTimersByTimeAsync(5 * MINUTE);
+        expect(await outcome).toBe("The layer's upload stood still for 5 minutes.");
+    });
+});
+
 describe("RegistryApiAdapter.copyImage", () => {
     const OCI_INDEX = "application/vnd.oci.image.index.v1+json";
     const OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json";
@@ -310,7 +365,7 @@ describe("RegistryApiAdapter.copyImage", () => {
     it("copies an index with every manifest it lists, byte for byte, by mounting their blobs", async () => {
         const index = seedStagingImage();
 
-        await new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", "build-staging", "app-prod", "build-prod");
+        await new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", index.digest, "app-prod", "build-prod");
 
         const [production, staging] = [repository("app-prod"), repository("app-staging")];
         expect(production.manifests.get("build-prod")).toEqual(staging.manifests.get("build-staging"));
@@ -326,9 +381,10 @@ describe("RegistryApiAdapter.copyImage", () => {
     });
 
     it("copies a single-platform image", async () => {
-        push("app-staging", OCI_MANIFEST, { config: blob("app-staging", "sha256:config"), layers: [] }, "build-1");
+        const config = blob("app-staging", "sha256:config");
+        const { digest } = push("app-staging", OCI_MANIFEST, { config, layers: [] }, "build-1");
 
-        await new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", "build-1", "app-prod", "build-2");
+        await new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", digest, "app-prod", "build-2");
 
         expect(repository("app-prod").manifests.get("build-2")).toEqual(
             repository("app-staging").manifests.get("build-1"),
@@ -337,21 +393,66 @@ describe("RegistryApiAdapter.copyImage", () => {
     });
 
     it("fails, tagging nothing, when the registry cannot mount a blob", async () => {
-        seedStagingImage();
+        const { digest } = seedStagingImage();
         mountable = false;
 
         await expect(
-            new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", "build-staging", "app-prod", "build-prod"),
+            new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", digest, "app-prod", "build-prod"),
         ).rejects.toThrow("could not mount blob");
         expect(tags("app-prod")).toEqual([]);
     });
 
     it("fails when the registry names no media type for a manifest", async () => {
+        const manifest = JSON.stringify({ schemaVersion: 2 });
         // A body of bytes comes without a Content-Type.
-        send.mockResolvedValue(new Response(new TextEncoder().encode(JSON.stringify({ schemaVersion: 2 }))));
+        send.mockResolvedValue(new Response(new TextEncoder().encode(manifest)));
 
         await expect(
-            new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", "build-1", "app-prod", "build-2"),
+            new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", digestOf(manifest), "app-prod", "build-2"),
         ).rejects.toThrow("no media type");
+    });
+
+    it("copies nothing when the registry answers with another image than the digest names", async () => {
+        const { digest } = push("app-staging", OCI_MANIFEST, { layers: [] });
+        repository("app-staging").manifests.set(digest, { bytes: '{"layers":[]}', mediaType: OCI_MANIFEST });
+
+        await expect(
+            new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", digest, "app-prod", "build-2"),
+        ).rejects.toThrow(`another image than ${digest}`);
+        expect(tags("app-prod")).toEqual([]);
+    });
+
+    it("copies what an index lists twice once, and refuses an index that lists another", async () => {
+        const config = blob("app-staging", "sha256:config");
+        const image = push("app-staging", OCI_MANIFEST, { config, layers: [config, config] });
+        const index = push("app-staging", OCI_INDEX, { manifests: [image, image, image] });
+        const nested = push("app-staging", OCI_INDEX, { manifests: [index] });
+        const registry = new RegistryApiAdapter(ENDPOINT);
+
+        await registry.copyImage("app-staging", index.digest, "app-prod", "build-2");
+        const writes = send.mock.calls.map(([{ method }]) => method).filter((method) => method && method !== "GET");
+        expect(writes.sort()).toEqual(["POST", "PUT", "PUT"]);
+
+        await expect(registry.copyImage("app-staging", nested.digest, "app-prod", "build-3")).rejects.toThrow(
+            "The image's index lists another index.",
+        );
+        expect(tags("app-prod")).toEqual(["build-2"]);
+    });
+
+    it("stops reading a manifest larger than a registry takes", async () => {
+        const chunk = new Uint8Array(1024 * 1024);
+        let sent = 0;
+        const endless = new ReadableStream<Uint8Array>({
+            pull(controller) {
+                sent += 1;
+                controller.enqueue(chunk);
+            },
+        });
+        send.mockResolvedValue(new Response(endless, { headers: { "content-type": OCI_MANIFEST } }));
+
+        await expect(
+            new RegistryApiAdapter(ENDPOINT).copyImage("app-staging", `sha256:${"a".repeat(64)}`, "app-prod", "b"),
+        ).rejects.toThrow("The registry sent a larger answer than Fastploy reads.");
+        expect(sent).toBeLessThan(16);
     });
 });

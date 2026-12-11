@@ -312,7 +312,7 @@ func TestARestoreReplacesEarlierRecoverySettings(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, "recovery.signal")); err != nil {
 		t.Fatal("recovery was not armed")
 	}
-	if err := rewriteAutoConf(data, ""); err != nil {
+	if err := rewriteAutoConf(data, recoverySettings, ""); err != nil {
 		t.Fatal(err)
 	}
 	body, _ = os.ReadFile(filepath.Join(data, "postgresql.auto.conf"))

@@ -8,11 +8,28 @@ import { backupsContracts } from "@/shared/contracts/app/backups";
 
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("./backups-table", () => ({
-    default: ({ data, databases }: { data: unknown[]; databases: { name: string; place: string }[] }) => (
-        <p>
-            {data.length} schedules, restorable into{" "}
-            {databases.map(({ name, place }) => `${name} in ${place}`).join(", ")}
-        </p>
+    default: ({
+        data,
+        databases,
+        canChange,
+    }: {
+        data: { name: string }[];
+        databases: { name: string; place: string }[];
+        canChange: (row: { name: string }) => boolean;
+    }) => (
+        <>
+            <p>
+                {data.length} schedules, restorable into{" "}
+                {databases.map(({ name, place }) => `${name} in ${place}`).join(", ")}
+            </p>
+            <p>
+                Changes{" "}
+                {data
+                    .filter(canChange)
+                    .map(({ name }) => name)
+                    .join(", ")}
+            </p>
+        </>
     ),
 }));
 vi.mock("./new-backup-schedule", () => ({
@@ -75,9 +92,10 @@ function renderPage({
     rows = [] as unknown[],
     apps = [database, web],
     storageConnections = [bucket],
+    me = testMe({ admin }),
 } = {}) {
     const api = createTestApi();
-    api.answer(appContracts.getMe, testMe({ admin }));
+    api.answer(appContracts.getMe, me);
     api.answer(backupsContracts.listBackups, { rows, apps, storageConnections });
     render(<BackupsPage />, { wrapper: withRouting(api) });
 }
@@ -110,4 +128,25 @@ it("lists existing schedules, restorable into the databases listed, with the new
     expect(await screen.findByText("1 schedules, restorable into db in Demo Project / Production")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /New schedule/ })).toHaveLength(1);
     expect(screen.queryByText("No Backup schedules")).toBeNull();
+});
+
+it("lets a person change the Backups of the Apps they can change, and an admin those of a deleted App too", async () => {
+    const rows = [
+        { ...schedule, name: "Own", appId: "db", projectId: "shop" },
+        { ...schedule, name: "Read only", appId: "other", projectId: "blog" },
+        { ...schedule, name: "Deleted App" },
+    ];
+    const member = testMe({
+        admin: false,
+        projects: {
+            shop: { read: true, createApps: false, deleteApps: false, writeApps: true },
+            blog: { read: true, createApps: false, deleteApps: false, writeApps: false },
+        },
+    });
+    renderPage({ rows, me: { ...member, can: { ...member.can, accessBackups: true } } });
+    expect(await screen.findByText("Changes Own")).toBeTruthy();
+    cleanup();
+    const projects = { shop: { read: true, createApps: true, deleteApps: true, writeApps: true } };
+    renderPage({ rows, me: testMe({ projects }) });
+    expect(await screen.findByText("Changes Own, Deleted App")).toBeTruthy();
 });

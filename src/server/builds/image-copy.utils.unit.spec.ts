@@ -79,7 +79,10 @@ function computeRegistry() {
     return { registry, target };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+});
 
 describe("copying an image into the Compute's registry", () => {
     it("copies an index, its manifests and their blobs exactly, each blob once, under its digest's tag", async () => {
@@ -116,8 +119,34 @@ describe("copying an image into the Compute's registry", () => {
         const { index, contents } = release();
         contents.set(digestOf("shared layer"), "tampered");
         const { target } = computeRegistry();
-        await expect(
-            copyImageInto(target, REPOSITORY, readerOf(contents).reader, `ghcr.io/x@${digestOf(index)}`),
-        ).rejects.toThrow("The registry answered 400");
+        vi.useFakeTimers({ fakeNodeBuiltins: true });
+        const copy = copyImageInto(target, REPOSITORY, readerOf(contents).reader, `ghcr.io/x@${digestOf(index)}`);
+        const refused = expect(copy).rejects.toThrow("The registry answered 400");
+        await vi.runAllTimersAsync();
+        await refused;
+    });
+
+    it("sends a layer whose transfer was cut again, and only that layer", async () => {
+        const { index, contents } = release();
+        const { registry, target } = computeRegistry();
+        const { reader, asked } = readerOf(contents);
+        const whole = reader.blob;
+        let cuts = 0;
+        reader.blob = async (digest) => {
+            if (digest !== digestOf("amd64 layer") || cuts === 2) return whole(digest);
+            cuts += 1;
+            return new ReadableStream<Uint8Array>({
+                pull: (controller) => controller.error(new TypeError("terminated")),
+            });
+        };
+        vi.useFakeTimers({ fakeNodeBuiltins: true });
+        const copy = copyImageInto(target, REPOSITORY, reader, `ghcr.io/x@${digestOf(index)}`);
+        const copied = expect(copy).resolves.toBeUndefined();
+        await vi.runAllTimersAsync();
+        await copied;
+
+        expect(cuts).toBe(2);
+        expect(registry.references(REPOSITORY)).toContain(copyTag(digestOf(index)));
+        expect(asked).toHaveLength(new Set(asked).size);
     });
 });

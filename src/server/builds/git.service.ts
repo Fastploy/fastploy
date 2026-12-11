@@ -3,7 +3,6 @@ import fs from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { promisify } from "node:util";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import type { AppGitBranchesLookupModel } from "@/shared/model/app-source-info.model";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
@@ -13,11 +12,11 @@ import { authenticatedHttpsGitUrl } from "../utils/git-url.utils";
 import { resolvePublicAddresses } from "../utils/outbound-hostname.utils";
 import { PathUtils } from "../utils/path.utils";
 import { shellQuote } from "../utils/shell-quote.utils";
+import { GIT_CLONE_LIMIT_MIB } from "./build-workspace.constants";
 
 type GitConnectionInfo = AppGitBranchesLookupModel & Pick<AppExecutionModel, "id">;
 type GitDockerfileDetectionInfo = GitConnectionInfo & Pick<AppExecutionModel, "gitBranch">;
 
-const execFileAsync = promisify(execFile);
 const FRESH_TOKEN_ATTEMPTS = 3;
 const FRESH_TOKEN_RETRY_MS = 3_000;
 const IGNORED_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "build", "coverage"]);
@@ -25,6 +24,14 @@ const IGNORED_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "b
 const GIT_TIMEOUT_MS = 10 * 60_000;
 /** An HTTPS transfer slower than 1 KB/s for a minute has stalled. */
 const GIT_OPTIONS = ["-c", "http.followRedirects=false", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"];
+
+/**
+ * Git with a limit on the size of any file it writes, in the 512-byte blocks of `ulimit` on Linux (macOS counts 1 KiB,
+ * so it allows twice as much). A clone downloads into one pack file, so this bounds the disk it takes whatever the
+ * remote sends. With the limit's signal ignored, Git reports the failed write instead of ending without a word.
+ */
+const LIMITED_GIT = `trap "" XFSZ && ulimit -f ${GIT_CLONE_LIMIT_MIB * 2048} && exec git "$@"`;
+const REPOSITORY_TOO_LARGE = `Git: the repository is larger than ${GIT_CLONE_LIMIT_MIB} MiB at its latest commit. Keep large files out of it.`;
 
 /** What Git prints for a failure people can fix, and what to tell them; `ssh` for a Git-over-SSH source. */
 const GIT_ERRORS: { says: string; fix: string; ssh?: string }[] = [
@@ -36,25 +43,35 @@ const GIT_ERRORS: { says: string; fix: string; ssh?: string }[] = [
     { says: "Host key verification failed", fix: "Git: SSH host key verification failed." },
     { says: "Repository not found", fix: "Git repository not found. Please check the repository URL." },
     { says: "Authentication failed", fix: "Git authentication failed. Please check your credentials." },
+    { says: "File too large", fix: REPOSITORY_TOO_LARGE },
 ];
 
-async function runGit(args: string[], options: { cwd?: string; sshCommand?: string } = {}) {
-    const { stdout } = await execFileAsync("git", [...GIT_OPTIONS, ...args], {
-        cwd: options.cwd,
-        timeout: GIT_TIMEOUT_MS,
-        killSignal: "SIGKILL",
-        // Git talks to customer remotes, so it gets no more of the environment than it needs: the control plane's
-        // holds its secrets, such as FP_ENCRYPTION_KEY.
-        env: {
-            PATH: process.env.PATH,
-            HOME: process.env.HOME,
-            NODE_ENV: process.env.NODE_ENV,
-            GIT_TERMINAL_PROMPT: "0",
-            ...(options.sshCommand ? { GIT_SSH_COMMAND: options.sshCommand } : {}),
-        },
-        maxBuffer: 64 * 1024 * 1024,
+function runGit(args: string[], options: { cwd?: string; sshCommand?: string; input?: string } = {}) {
+    return new Promise<string>((resolve, reject) => {
+        const git = execFile(
+            "sh",
+            ["-c", LIMITED_GIT, "git", ...GIT_OPTIONS, ...args],
+            {
+                cwd: options.cwd,
+                timeout: GIT_TIMEOUT_MS,
+                killSignal: "SIGKILL",
+                // Git talks to customer remotes, so it gets no more of the environment than it needs: the control
+                // plane's holds its secrets, such as FP_ENCRYPTION_KEY.
+                env: {
+                    PATH: process.env.PATH,
+                    HOME: process.env.HOME,
+                    NODE_ENV: process.env.NODE_ENV,
+                    GIT_TERMINAL_PROMPT: "0",
+                    // Reading a clone never downloads the files it left out.
+                    GIT_NO_LAZY_FETCH: "1",
+                    ...(options.sshCommand ? { GIT_SSH_COMMAND: options.sshCommand } : {}),
+                },
+                maxBuffer: 64 * 1024 * 1024,
+            },
+            (error, stdout) => (error ? reject(error) : resolve(stdout)),
+        );
+        if (options.input !== undefined) git.stdin?.end(options.input);
     });
-    return stdout;
 }
 
 /**
@@ -72,12 +89,6 @@ async function publicRemoteConfig(gitUrl: string): Promise<string[]> {
     const pinned = addresses.map(({ address, family }) => (family === 6 ? `[${address}]` : address));
     return ["-c", `http.curloptResolve=${url.hostname}:${url.port || 443}:${pinned.join(",")}`];
 }
-
-const fileExists = (pathName: string) =>
-    fs.promises.access(pathName).then(
-        () => true,
-        () => false,
-    );
 
 class GitService {
     async openGitContext<T>(app: AppExecutionModel, action: (ctx: InternalGitService) => Promise<T>): Promise<T> {
@@ -162,7 +173,8 @@ class GitService {
             app.sourceType === "GIT_SSH" ? await appGitSshKeyService.writePrivateKeyToTempFile(app.id) : undefined;
         const sshCommand = this.getGitSshCommand(app.sourceType, sshKeyPath);
 
-        // Only the branch's latest commit is read, so its history is never downloaded.
+        // Only the branch's latest commit and the paths in it are read: its history and its large files are never
+        // downloaded, and no file is written, so no link in the repository is followed here.
         await runGit(
             [
                 ...remoteConfig,
@@ -170,6 +182,8 @@ class GitService {
                 "--depth=1",
                 "--single-branch",
                 "--no-tags",
+                "--no-checkout",
+                "--filter=blob:limit=1m",
                 `--branch=${app.gitBranch ?? "main"}`,
                 "--",
                 this.getGitUrl(app),
@@ -267,13 +281,19 @@ export class InternalGitService {
 
     /** A missing Dockerfile fails the deployment for good: retrying the same commit finds the same files. */
     async checkIfDockerfileExists() {
-        const gitPath = PathUtils.gitRootPathForApp(this.app.id);
         const dockerFilePath = this.app.dockerfilePath;
         if (!dockerFilePath) {
             throw new DeploymentFailedException("Dockerfile path is not set.", "BUILD");
         }
-        if (await fileExists(path.join(gitPath, dockerFilePath))) return;
-        const found = await this.sortedDockerfiles(gitPath);
+        const kind = await this.kindOf(dockerFilePath);
+        if (kind === "blob") return;
+        if (kind === "outside") {
+            throw new DeploymentFailedException(
+                `${dockerFilePath} is a link that leaves the repository. Commit the Dockerfile itself.`,
+                "BUILD",
+            );
+        }
+        const found = await this.sortedDockerfiles();
         const branch = this.app.gitBranch ?? "main";
         throw new DeploymentFailedException(
             found.length
@@ -284,34 +304,39 @@ export class InternalGitService {
     }
 
     async detectDockerfilePath() {
-        const [preferred] = await this.sortedDockerfiles(PathUtils.gitRootPathForApp(this.app.id));
+        const [preferred] = await this.sortedDockerfiles();
         return preferred && `./${preferred}`;
     }
 
-    private async sortedDockerfiles(gitPath: string) {
-        const dockerfiles = await this.findDockerfiles(gitPath);
-        return dockerfiles.sort((a, b) => a.length - b.length || a.localeCompare(b));
+    /** What the path is at the latest commit, following links as a checkout would; undefined when nothing is there. */
+    private async kindOf(filePath: string) {
+        const normalized = path.posix.normalize(filePath).replace(/^\/+/, "");
+        const answer = await this.git(["cat-file", "--batch-check=%(objecttype)", "--follow-symlinks", "-Z"], {
+            input: `HEAD:${normalized}\0`,
+        });
+        // Git answers `symlink <length>` and then the target for a link that leaves the repository.
+        if (answer.startsWith("symlink ")) return "outside";
+        return answer === "blob\0" ? "blob" : undefined;
     }
 
-    private async findDockerfiles(rootPath: string): Promise<string[]> {
-        const dockerfiles: string[] = [];
-        const matches = fs.promises.glob("**/Dockerfile", {
-            cwd: rootPath,
-            withFileTypes: true,
-            exclude: (entry) => entry.isDirectory() && IGNORED_DIRECTORIES.has(entry.name),
-        });
-        for await (const entry of matches) {
-            if (entry.isFile()) dockerfiles.push(path.relative(rootPath, path.join(entry.parentPath, entry.name)));
-        }
-        return dockerfiles;
+    private async sortedDockerfiles() {
+        const entries = (await this.git(["ls-tree", "-r", "-z", "HEAD"])).split("\0");
+        return entries
+            .filter((entry) => entry.startsWith("100"))
+            .map((entry) => entry.slice(entry.indexOf("\t") + 1))
+            .filter((file) => {
+                const folders = file.split("/");
+                return folders.pop() === "Dockerfile" && !folders.some((folder) => IGNORED_DIRECTORIES.has(folder));
+            })
+            .sort((a, b) => a.length - b.length || a.localeCompare(b));
+    }
+
+    private git(args: string[], options: { input?: string } = {}) {
+        return runGit(args, { cwd: PathUtils.gitRootPathForApp(this.app.id), ...options });
     }
 
     async latestCommit() {
-        const [hash, message = ""] = (
-            await runGit(["log", "-1", "--format=%H%x00%s"], { cwd: PathUtils.gitRootPathForApp(this.app.id) })
-        )
-            .trim()
-            .split("\0");
+        const [hash, message = ""] = (await this.git(["log", "-1", "--format=%H%x00%s"])).trim().split("\0");
         if (!hash) {
             throw new ServiceException("The git repository is empty.");
         }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -188,6 +189,25 @@ func TestATaskPastItsTimeoutIsStopped(t *testing.T) {
 	}
 }
 
+func TestATasksTimeoutStartsOnceItsImageIsPresent(t *testing.T) {
+	fake := newFakeRuntime()
+	tasks, recorder, ctx := newTestTasks(t, fake)
+	began := time.Now()
+	var pulling atomic.Int64
+	tasks.Reconciler.Now = func() time.Time { return began.Add(time.Duration(pulling.Load())) }
+	fake.onPull = func() { pulling.Add(int64(time.Hour)) }
+	startTask(t, ctx, tasks, taskWork, testTask("t1", 60))
+	waitRunning(t, fake, recorder, "t1", taskWork)
+	c, _ := fake.container("t1")
+	if want := began.Add(time.Hour + time.Minute).UTC().Format(time.RFC3339); c.labels[LabelDeadline] != want {
+		t.Fatalf("the deadline is %s, want %s: an hour's pull took none of the minute", c.labels[LabelDeadline], want)
+	}
+	fake.exitTask("t1", 0, false)
+	if outcome := waitOutcome(t, recorder, taskWork); outcome.State != v1.ResultSucceeded {
+		t.Fatalf("%+v", outcome)
+	}
+}
+
 func TestATaskIgnoringItsStopSignalIsKilledAfterItsGrace(t *testing.T) {
 	fake := newFakeRuntime()
 	fake.ignore[syscall.SIGTERM] = true
@@ -221,7 +241,7 @@ func TestATaskCancelledWhileItsImageIsPulledNeverStarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	tasks.Cancel(ctx, v1.Work{}, &v1.TaskCancel{ID: "t1"})
-	tasks.start(current, time.Time{})
+	tasks.start(current)
 	outcome := waitOutcome(t, recorder, taskWork)
 	if data := outcome.Data.(v1.TaskResult); !data.Cancelled || data.ExitCode != nil || fake.count("start t1") != 0 {
 		t.Fatalf("%+v %v", outcome, fake.called())
@@ -235,8 +255,8 @@ func TestATaskThatExitedBeforeItsCancelKeepsItsOwnEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(time.Minute)
-	if err := tasks.create(current, deadline); err != nil {
+	deadline, err := tasks.create(current)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Both are there before the watch looks: the exit, and a cancel that came a moment later.

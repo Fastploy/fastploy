@@ -79,7 +79,7 @@ export function configurationFromEnvironment(source) {
     for (const key of [...requiredVariables, ...requiredSecrets])
         if (!(variables[key] || secrets[key])) throw Error(`Missing production configuration: ${key}`);
     for (const [key, value] of Object.entries(variables))
-        if (/["\\$\r\n]/.test(value)) throw Error(`Configuration variable must be a plain single-line value: ${key}`);
+        if (/["`\\$\r\n]/.test(value)) throw Error(`Configuration variable must be a plain single-line value: ${key}`);
     if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?\/?$/i.test(variables.PUBLIC_URL))
         throw Error("PUBLIC_URL must be an HTTPS origin.");
     if (URL.parse(variables.FP_DEAD_MAN_URL)?.protocol !== "https:")

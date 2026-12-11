@@ -258,6 +258,27 @@ describe("the authorization matrix", () => {
         // Some 1,300 requests after seeding twenty people, who each hash a password and sign in.
     }, 300_000);
 
+    // Their levels are named here, as the matrix takes each from its contract.
+    it.each([
+        "restoreDatabaseBackup",
+        "restoreVolumeBackup",
+        "verifyBackup",
+        "cancelVerification",
+        "cancelBackupRun",
+        "exportRecoveryPackage",
+    ] as const)("asks for write access to the App for %s, and not only for seeing its Backups", async (name) => {
+        const { ids } = await seedOrganization(db(), "a");
+        const groups = await seedGroups(db(), ids);
+        const contract = appContracts[name];
+        const outcomes: Outcome[] = [];
+        for (const who of ["backupsReader", "backupsGroup"] as const) {
+            const { cookie } = await seedPerson(who, PERSONAS[who], ids, () => groups[who]);
+            const request = requestOf(contract, appFixtures(ids)[name] ?? {}, { cookie, origin: base });
+            outcomes.push(await outcomeOf(contract, request, stubbed([contract], "app")));
+        }
+        expect(outcomes).toEqual([403, "pass"]);
+    });
+
     it("answers 404 for another App's Deployment, run or job named through App A, for its owner too", async () => {
         const { ids, owner } = await seedOrganization(db(), "a");
         const other = await seedOtherApp(db(), ids);

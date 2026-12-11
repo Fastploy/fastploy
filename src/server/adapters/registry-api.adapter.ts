@@ -1,12 +1,21 @@
-import type { ReadableStream } from "node:stream/web";
+import { createHash } from "node:crypto";
+import { type ReadableStream, TransformStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { bytesWithin } from "../utils/limited-body.utils";
 
 const REGISTRY_CONCURRENCY = 4;
 /** One registry request; a manifest or a blob mount answers in well under a second. */
 const REQUEST_TIMEOUT_MS = 60_000;
-/** One layer's upload, streamed through the gateway: a PostgreSQL base's largest is about 100 MB. */
-const UPLOAD_TIMEOUT_MS = 10 * 60_000;
+/**
+ * How long a layer's upload may go without taking another byte. Its whole time has no limit: a large layer takes hours
+ * on a slow link. It also covers the answer after the last byte, which the registry gives once its storage holds all.
+ */
+const UPLOAD_STALL_MS = 5 * 60_000;
+/** The registry takes manifests of up to 4 MiB; a page of names is smaller. A build decides what its manifest holds. */
+const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+/** A refusal's reason is a sentence or two. */
+const MAX_REFUSAL_BYTES = 8 * 1024;
 /** The header the Agent's auth proxy reads the admin credential from; the gateway keeps `Authorization` for itself. */
 const REGISTRY_ADMIN_HEADER = "x-fastploy-registry-authorization";
 export const MANIFEST_ACCEPT = [
@@ -15,6 +24,16 @@ export const MANIFEST_ACCEPT = [
     "application/vnd.docker.distribution.manifest.v2+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
 ].join(", ");
+
+const sha256 = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+
+const digestsOf = (listed: { digest: string }[] = []) => [...new Set(listed.map(({ digest }) => digest))];
+
+async function documentOf(response: Response) {
+    const body = await bytesWithin(response, MAX_DOCUMENT_BYTES);
+    if (!body) throw new Error("The registry sent a larger answer than Fastploy reads.");
+    return body;
+}
 
 interface OCIManifest {
     schemaVersion: number;
@@ -56,6 +75,28 @@ function uploadPath(location: string | null) {
     return `${url.pathname.slice(1)}${url.search}`;
 }
 
+/** `content` as it is, with a signal that aborts once `ms` pass without a chunk taken from it, until `stop`. */
+function watchStalls(content: ReadableStream<Uint8Array>, ms: number) {
+    const stalled = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => clearTimeout(timer);
+    const restart = () => {
+        stop();
+        timer = setTimeout(
+            () => stalled.abort(new Error(`The layer's upload stood still for ${ms / 60_000} minutes.`)),
+            ms,
+        );
+    };
+    restart();
+    const watched = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            restart();
+            controller.enqueue(chunk);
+        },
+    });
+    return { body: content.pipeThrough(watched), signal: stalled.signal, stop };
+}
+
 /**
  * Where the control plane reaches a Compute's registry: agent:80/v1/system/registry/ on the registry's
  * Server, through the gateway holding its session, with the gateway key and the registry's admin credential.
@@ -71,12 +112,12 @@ export class RegistryApiAdapter {
         accept?: string;
         contentType?: string;
         body?: ArrayBuffer | Buffer | ReadableStream<Uint8Array>;
-        timeoutMs?: number;
+        signal?: AbortSignal;
     }) {
         return fetch(`${this.endpoint.url}${input.path}`, {
             method: input.method ?? "GET",
             redirect: "error",
-            signal: AbortSignal.timeout(input.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: input.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             // A stream goes as it is read, never held whole.
             ...(input.body ? { body: input.body, duplex: "half" } : {}),
             headers: {
@@ -90,19 +131,29 @@ export class RegistryApiAdapter {
 
     private async request(input: Parameters<RegistryApiAdapter["send"]>[0]) {
         const response = await this.send(input);
-        if (!response.ok) throw new Error(`The registry answered ${response.status}: ${await response.text()}`);
-        return response;
+        if (response.ok) return response;
+        const reason = (await bytesWithin(response, MAX_REFUSAL_BYTES))?.toString("utf8") ?? "";
+        throw new Error(`The registry answered ${response.status}: ${reason}`);
     }
 
     async has(repository: string, kind: "manifests" | "blobs", reference: string) {
+        return (await this.find(repository, kind, reference)) !== undefined;
+    }
+
+    /** The digest of the image a tag names. */
+    async digestOf(repository: string, tag: string) {
+        return (await this.find(repository, "manifests", tag))?.headers.get("docker-content-digest") ?? undefined;
+    }
+
+    private async find(repository: string, kind: "manifests" | "blobs", reference: string) {
         const response = await this.send({
             path: `v2/${repository}/${kind}/${reference}`,
             method: "HEAD",
             ...(kind === "manifests" ? { accept: MANIFEST_ACCEPT } : {}),
         });
-        if (response.status === 404) return false;
+        if (response.status === 404) return undefined;
         if (!response.ok) throw new Error(`The registry answered ${response.status}.`);
-        return true;
+        return response;
     }
 
     /**
@@ -111,13 +162,14 @@ export class RegistryApiAdapter {
      */
     async uploadBlob(repository: string, digest: string, content: ReadableStream<Uint8Array>) {
         const started = await this.request({ path: `v2/${repository}/blobs/uploads/`, method: "POST" });
+        const { body, signal, stop } = watchStalls(content, UPLOAD_STALL_MS);
         const sent = await this.request({
             path: uploadPath(started.headers.get("location")),
             method: "PATCH",
             contentType: "application/octet-stream",
-            body: content,
-            timeoutMs: UPLOAD_TIMEOUT_MS,
-        });
+            body,
+            signal,
+        }).finally(stop);
         const done = new URL(uploadPath(sent.headers.get("location")), "http://registry/");
         done.searchParams.set("digest", digest);
         await this.request({ path: `${done.pathname.slice(1)}${done.search}`, method: "PUT" });
@@ -159,7 +211,12 @@ export class RegistryApiAdapter {
         const response = await this.request({ path: `v2/${repository}/manifests/${tag}`, accept: MANIFEST_ACCEPT });
         const digest = response.headers.get("docker-content-digest");
         if (!digest) throw new Error("Digest not found in registry response headers.");
-        return [digest, this.parseJson<OCIManifest>(await response.text())] as const;
+        return [digest, this.parseJson<OCIManifest>(await documentOf(response))] as const;
+    }
+
+    /** Takes the name off an image; the image itself stays for every other tag that names it. */
+    async removeTag(repository: string, tag: string) {
+        await this.request({ path: `v2/${repository}/manifests/${tag}`, method: "DELETE" }).catch(unlessGone);
     }
 
     /**
@@ -209,24 +266,27 @@ export class RegistryApiAdapter {
 
     /**
      * Copies an image to another repository of this registry under a new tag, as it is: the same manifests with
-     * the same digests, so it runs exactly what the source ran. An index's manifests (one per platform, plus
-     * BuildKit's attestations) go first, since the registry takes an index only once it has what it lists. Layers
-     * are mounted from the source repository, never downloaded: both repositories then name the same blobs, which
+     * the same digests, each checked against the digest asked for, so it runs exactly what the source ran. An index's
+     * manifests (one per platform, plus BuildKit's attestations) go first, since the registry takes an index only once
+     * it has what it lists; none of them is an index again, so the image bounds the work. Layers are mounted from the source repository, never downloaded: both repositories then name the same blobs, which
      * garbage collection keeps while any tagged manifest references them, so deleting either image or its App
      * leaves the other whole.
      */
-    async copyImage(source: string, reference: string, target: string, targetReference: string) {
-        const response = await this.request({ path: `v2/${source}/manifests/${reference}`, accept: MANIFEST_ACCEPT });
+    async copyImage(source: string, digest: string, target: string, targetReference: string) {
+        const response = await this.request({ path: `v2/${source}/manifests/${digest}`, accept: MANIFEST_ACCEPT });
         const mediaType = response.headers.get("content-type");
         // The bytes as stored: re-serialized JSON would change the digest.
-        const bytes = await response.arrayBuffer();
-        const manifest = this.parseJson<OCIManifest>(new TextDecoder().decode(bytes));
+        const bytes = await documentOf(response);
+        if (sha256(bytes) !== digest) throw new Error(`The registry sent another image than ${digest}.`);
+        const manifest = this.parseJson<OCIManifest>(bytes);
         if (!mediaType) throw new Error("The registry named no media type for the image.");
-        await mapConcurrent(manifest.manifests ?? [], REGISTRY_CONCURRENCY, (child) =>
-            this.copyImage(source, child.digest, target, child.digest),
+        // A manifest is put under its digest, and only the image itself under a tag.
+        if (manifest.manifests && targetReference === digest) throw new Error("The image's index lists another index.");
+        await mapConcurrent(digestsOf(manifest.manifests), REGISTRY_CONCURRENCY, (child) =>
+            this.copyImage(source, child, target, child),
         );
-        const blobs = [...(manifest.config ? [manifest.config] : []), ...(manifest.layers ?? [])];
-        await mapConcurrent(blobs, REGISTRY_CONCURRENCY, ({ digest }) => this.mountBlob(source, target, digest));
+        const blobs = digestsOf([...(manifest.config ? [manifest.config] : []), ...(manifest.layers ?? [])]);
+        await mapConcurrent(blobs, REGISTRY_CONCURRENCY, (blob) => this.mountBlob(source, target, blob));
         await this.request({
             path: `v2/${target}/manifests/${targetReference}`,
             method: "PUT",
@@ -256,7 +316,7 @@ export class RegistryApiAdapter {
         for (let attempt = 0; attempt < 5; attempt++) {
             try {
                 const response = await this.request({ path });
-                const body = this.parseJson<T>(await response.text());
+                const body = this.parseJson<T>(await documentOf(response));
                 return { body, next: nextPage(response.headers.get("link")) };
             } catch (error) {
                 lastError = error;
@@ -266,9 +326,9 @@ export class RegistryApiAdapter {
         throw lastError;
     }
 
-    private parseJson<T>(data: string): T {
+    private parseJson<T>(data: Buffer): T {
         try {
-            return JSON.parse(data) as T;
+            return JSON.parse(data.toString("utf8")) as T;
         } catch {
             throw new Error("Registry returned an invalid response.");
         }

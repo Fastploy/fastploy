@@ -1,6 +1,6 @@
 const mocks = vi.hoisted(() => ({
     endpoints: [] as unknown[],
-    getManifestWithDigest: vi.fn(),
+    digestOf: vi.fn(),
     getAllImages: vi.fn(),
     deleteRepository: vi.fn(),
     listTagsForImage: vi.fn(),
@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
     server: vi.fn(),
     key: vi.fn(),
     building: vi.fn(),
+    copying: vi.fn(),
+    whileCopying: vi.fn(),
+    collecting: vi.fn(),
     requestCollection: vi.fn(),
     findApps: vi.fn(),
     findDeployments: vi.fn(),
@@ -21,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../adapters/registry-api.adapter", () => ({
     RegistryApiAdapter: class {
-        getManifestWithDigest = mocks.getManifestWithDigest;
+        digestOf = mocks.digestOf;
         getAllImages = mocks.getAllImages;
         deleteRepository = mocks.deleteRepository;
         listTagsForImage = mocks.listTagsForImage;
@@ -38,6 +41,9 @@ vi.mock("../compute/compute-registry.service", () => ({
         server: mocks.server,
         key: mocks.key,
         building: mocks.building,
+        copying: mocks.copying,
+        whileCopying: mocks.whileCopying,
+        collecting: mocks.collecting,
         requestCollection: mocks.requestCollection,
     },
 }));
@@ -68,6 +74,7 @@ beforeEach(() => {
     mocks.server.mockResolvedValue({ id: "server-1", gatewayUrl: "http://10.0.0.5:8443" });
     mocks.key.mockResolvedValue(KEY);
     mocks.building.mockResolvedValue(false);
+    mocks.copying.mockResolvedValue(false);
     mocks.requestCollection.mockResolvedValue(true);
     mocks.findReplicas.mockResolvedValue([]);
     mocks.findTasks.mockResolvedValue([]);
@@ -83,9 +90,11 @@ afterEach(() => {
 
 describe("reaching the registry", () => {
     it("asks the registry Server's Agent, through the gateway holding its session, as admin", async () => {
-        mocks.listTagsForImage.mockResolvedValue(["build-1"]);
+        mocks.digestOf.mockResolvedValue(DIGEST);
 
-        await expect(registryService.doesImageExist("compute-1", "app-1", "build-1")).resolves.toBe(true);
+        await expect(
+            registryService.holdsBuild("compute-1", "app-1", { tag: "build-1", digest: DIGEST }),
+        ).resolves.toBe(true);
 
         expect(mocks.endpoints).toEqual([
             {
@@ -98,25 +107,28 @@ describe("reaching the registry", () => {
 
     it("says why when no Server runs the registry, or its Server is not connected", async () => {
         mocks.server.mockResolvedValueOnce(undefined);
-        await expect(registryService.doesImageExist("compute-1", "app-1", "build-1")).rejects.toThrow(
-            "This Compute has no image storage yet.",
-        );
+        await expect(
+            registryService.holdsBuild("compute-1", "app-1", { tag: "build-1", digest: DIGEST }),
+        ).rejects.toThrow("This Compute has no image storage yet.");
         mocks.server.mockResolvedValueOnce({ id: "server-1", gatewayUrl: null });
         await expect(
-            registryService.copyImage("compute-1", { appId: "a", tag: "1" }, { appId: "b", tag: "2" }),
+            registryService.copyImage("compute-1", { appId: "a", digest: DIGEST }, { appId: "b", tag: "2" }),
         ).rejects.toThrow("The Server that runs this Compute's image storage is not connected to Fastploy right now.");
     });
 
-    it("pins a build's image to its digest, on the name every Server maps to the registry", async () => {
-        mocks.getManifestWithDigest.mockResolvedValue([DIGEST, {}]);
-        await expect(
-            registryService.createImmutableContainerRegistryUrlForAppId("compute-1", "app-1", "build-1"),
-        ).resolves.toBe(`registry.fastploy.internal/app-1@${DIGEST}`);
+    it.each([
+        ["names another image", `sha256:${"b".repeat(64)}`],
+        ["is gone", undefined],
+    ])("holds no build whose tag %s", async (_why, digest) => {
+        mocks.digestOf.mockResolvedValue(digest);
 
-        mocks.getManifestWithDigest.mockResolvedValue(["sha256:short", {}]);
         await expect(
-            registryService.createImmutableContainerRegistryUrlForAppId("compute-1", "app-1", "build-1"),
-        ).rejects.toThrow("The image store returned an invalid image.");
+            registryService.holdsBuild("compute-1", "app-1", { tag: "build-1", digest: DIGEST }),
+        ).resolves.toBe(false);
+    });
+
+    it("names a build's image by its digest, on the name every Server maps to the registry", () => {
+        expect(registryService.imageOf("app-1", DIGEST)).toBe(`registry.fastploy.internal/app-1@${DIGEST}`);
     });
 
     it("pulls with the Compute's pull credential", async () => {
@@ -151,6 +163,32 @@ describe("holds", () => {
         await expect(
             registryService.holds("compute-1", ["ghcr.io/fastploy/postgres:19.0"], "shared/postgres"),
         ).rejects.toThrow("is not pinned to a digest.");
+    });
+});
+
+describe("mirror", () => {
+    const images = [`ghcr.io/fastploy/postgres:19.0@${DIGEST}`];
+
+    beforeEach(() => {
+        mocks.has.mockResolvedValue(true);
+        mocks.collecting.mockResolvedValue(false);
+        mocks.whileCopying.mockImplementation((_computeId, copy) => copy(new AbortController().signal));
+    });
+
+    it("copies beside the Compute's turns, which end after ten minutes and hold its builds up", async () => {
+        await registryService.mirror("compute-1", images, "fastploy/postgres");
+
+        expect(mocks.whileCopying).toHaveBeenCalledExactlyOnceWith("compute-1", expect.any(Function));
+        expect(mocks.has).toHaveBeenCalledWith("fastploy/postgres", "manifests", `sha256-${"a".repeat(64)}`);
+        expect(KeyedQueue.prototype.run).not.toHaveBeenCalled();
+    });
+
+    it("copies nothing while the registry collects, or once another process may hold the copy", async () => {
+        mocks.collecting.mockResolvedValueOnce(true);
+        await expect(registryService.mirror("compute-1", images, "fastploy/postgres")).rejects.toThrow("freeing space");
+        mocks.whileCopying.mockImplementation((_computeId, copy) => copy(AbortSignal.abort(new Error("lock lost"))));
+        await expect(registryService.mirror("compute-1", images, "fastploy/postgres")).rejects.toThrow("lock lost");
+        expect(mocks.has).not.toHaveBeenCalled();
     });
 });
 
@@ -328,6 +366,19 @@ describe("pruneImages", () => {
         await expect(registryService.pruneImages("compute-1")).resolves.toBeUndefined();
 
         expect(mocks.getAllImages).not.toHaveBeenCalled();
+        expect(mocks.requestCollection).not.toHaveBeenCalled();
+    });
+
+    it("leaves the collection to a later cleanup while an image is copied, which it would hold builds up for", async () => {
+        mocks.copying.mockResolvedValue(true);
+        mocks.getAllImages.mockResolvedValue(["app-1"]);
+        mocks.findApps.mockResolvedValue([]);
+        mocks.findDeployments.mockResolvedValue([]);
+        mocks.deleteRepository.mockResolvedValue(100);
+
+        await expect(registryService.pruneImages("compute-1")).resolves.toBe(100);
+        await expect(registryService.purgeRegistryImages("compute-1")).resolves.toBe(100);
+
         expect(mocks.requestCollection).not.toHaveBeenCalled();
     });
 

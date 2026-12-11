@@ -65,7 +65,7 @@ table inet fastploy {
 		type filter hook prerouting priority -150; policy accept;
 		fib daddr type != local accept
 		iifname { "lo", "wg0", "tailscale0" } accept
-		iifname "fpc*" ip saddr @container_subnets accept
+		iifname "fpc*" ip saddr @container_subnets ip daddr @container_subnets accept
 		ct state established,related accept
 		meta l4proto { icmp, icmpv6 } accept
 		udp dport { 68, 546 } accept

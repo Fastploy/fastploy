@@ -1,5 +1,6 @@
 import type { GitConnection } from "@prisma/client";
 import { Agent, fetch } from "undici";
+import { FormValidationException } from "@/shared/model/form-validation-exception.model";
 import type { GitConnectionEditModel } from "@/shared/model/git-connection-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
@@ -81,6 +82,11 @@ class GitConnectionService {
 
     async save(organizationId: string, item: GitConnectionEditModel) {
         const existing = item.id && !item.token ? await this.getCredentials(organizationId, item.id) : undefined;
+        // The saved token is never sent to a host it wasn't given for.
+        if (existing?.token && existing.host !== item.host)
+            throw new FormValidationException("Correct the highlighted fields.", {
+                token: ["The host changed, so enter a token for it."],
+            });
         const token = item.token || existing?.token;
         if (token) await assertTokenAccepted(item.provider, item.host, token);
         const data = {

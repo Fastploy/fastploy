@@ -7,8 +7,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fastploy/fastploy/backup-runner/internal/blob"
@@ -96,7 +98,7 @@ func TestTheArchiveHoldsTheStopOnceItsSegmentHoldsTheShutdownCheckpoint(t *testi
 	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
 	holds := func() bool {
 		t.Helper()
-		held, err := archiveHoldsStop(context.Background(), newWALArchive(spec, store), bin, t.TempDir(), stop)
+		held, _, err := archiveHoldsStop(context.Background(), newWALArchive(spec, store), bin, t.TempDir(), stop)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +164,8 @@ func TestTheArchiveDoesNotHoldTheStopWhileASegmentBeforeItIsMissing(t *testing.T
 				Artifacts: []run.PhysicalRestoreArtifact{{TimelineID: "1", WALEnd: "0/02000120"}}}
 			stop := &stopPoint{lsn: 0x5000028, text: "0/5000028", timeline: 1}
 			holds := func() (bool, error) {
-				return archiveHoldsStop(context.Background(), newWALArchive(spec, stream.store(t)), bin, t.TempDir(), stop)
+				held, _, err := archiveHoldsStop(context.Background(), newWALArchive(spec, stream.store(t)), bin, t.TempDir(), stop)
+				return held, err
 			}
 
 			stream.writeSegment(t, 1, "000000010000000000000003", []byte("earlier"))
@@ -185,22 +188,37 @@ func TestTheArchiveDoesNotHoldTheStopWhileASegmentBeforeItIsMissing(t *testing.T
 	}
 }
 
-func TestARestoreToTheLatestDataWaitsForTheStopAndGivesUpAfterItsLimit(t *testing.T) {
+func TestARestoreToTheLatestDataWaitsForTheStopWhileItsWALStillArrives(t *testing.T) {
 	t.Parallel()
 	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
 	asked := 0
-	held := func(context.Context) (bool, error) { asked++; return asked == 3, nil }
+	held := func(context.Context) (bool, string, error) { asked++; return asked == 3, "", nil }
 	if err := awaitArchivedStop(context.Background(), stop, held, time.Millisecond, time.Minute); err != nil || asked != 3 {
 		t.Fatalf("awaitArchivedStop = %v after %d checks, want the third", err, asked)
 	}
 
-	never := func(context.Context) (bool, error) { return false, nil }
-	if err := awaitArchivedStop(context.Background(), stop, never, time.Millisecond, 10*time.Millisecond); !errors.Is(err, ErrStopNotArchived) {
-		t.Fatalf("awaitArchivedStop = %v, want the stop not archived", err)
-	}
+	// A spool that takes hours on a slow link, a segment every nine minutes.
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		spooling := func(context.Context) (bool, string, error) {
+			segment := int(time.Since(began) / (9 * time.Minute))
+			return segment == 40, strconv.Itoa(segment), nil
+		}
+		if err := awaitArchivedStop(t.Context(), stop, spooling, stopArchivePoll, stopArchiveStall); err != nil {
+			t.Fatalf("awaitArchivedStop = %v while segments still arrived", err)
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		never := func(context.Context) (bool, string, error) { return false, "000000010000000000000003", nil }
+		err := awaitArchivedStop(t.Context(), stop, never, stopArchivePoll, stopArchiveStall)
+		if !errors.Is(err, ErrStopNotArchived) || time.Since(began) != stopArchiveStall {
+			t.Fatalf("awaitArchivedStop = %v after %s, want the stop not archived after %s", err, time.Since(began), stopArchiveStall)
+		}
+	})
 
 	unreadable := errors.New("the archive cannot be listed")
-	failing := func(context.Context) (bool, error) { return false, unreadable }
+	failing := func(context.Context) (bool, string, error) { return false, "", unreadable }
 	if err := awaitArchivedStop(context.Background(), stop, failing, time.Millisecond, time.Minute); !errors.Is(err, unreadable) {
 		t.Fatalf("awaitArchivedStop = %v, want the archive's error", err)
 	}

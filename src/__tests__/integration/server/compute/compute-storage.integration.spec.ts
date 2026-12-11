@@ -5,7 +5,9 @@ import {
     HeadBucketCommand,
     ListMultipartUploadsCommand,
     ListObjectsV2Command,
+    ListPartsCommand,
     PutObjectCommand,
+    UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { createBucket, objectStorageClient, startObjectStorage, type TestObjectStorage } from "@/__tests__/minio.utils";
 import {
@@ -150,6 +152,23 @@ describe("credentials per Compute prefix on MinIO", () => {
         expect(await refusal(uploads(walCredential))).toBe("AccessDenied");
     });
 
+    it("ends the uploads that were cut before a moment, and leaves later ones under way", async () => {
+        const client = objectStorageClient(minio, endpoint);
+        // MinIO lists the uploads of one whole key only; R2 and Amazon S3 list a prefix's.
+        const key = `${registryPrefix(organization, "compute-a")}docker/registry/v2/repositories/app/_uploads/1/data`;
+        const upload = { Bucket: BUCKET, Key: key };
+        const { UploadId } = await client.send(new CreateMultipartUploadCommand(upload));
+        await client.send(new UploadPartCommand({ ...upload, UploadId, PartNumber: 1, Body: "half a layer" }));
+        const parts = () => refusal(client.send(new ListPartsCommand({ ...upload, UploadId })));
+
+        const { Uploads } = await client.send(new ListMultipartUploadsCommand({ Bucket: BUCKET, Prefix: key }));
+        const begun = Uploads?.[0]?.Initiated?.getTime() ?? 0;
+        await expect(computeStorageService.abortUploads(storage(null), key, new Date(begun))).resolves.toBe(0);
+        expect(await parts()).toBe("allowed");
+        await expect(computeStorageService.abortUploads(storage(null), key, new Date(begun + 1))).resolves.toBe(1);
+        expect(await parts()).toBe("NoSuchUpload");
+    });
+
     it("hands storage without a role its own key, which reaches the whole bucket", async () => {
         const credential = await computeStorageService.mint(
             storage(null),
@@ -217,9 +236,21 @@ describe("credentials per Compute prefix on MinIO", () => {
                 new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: "x".repeat(size) }),
             );
         const now = new Date();
+        const aborts = vi.spyOn(computeStorageService, "abortUploads");
+        onTestFinished(() => aborts.mockRestore());
 
         await computeStorageUsageService.measureCompute(compute, now);
+        // Of the registry only: a Backup run ends its own uploads.
+        expect(aborts).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ bucket: BUCKET }),
+            images,
+            new Date(now.getTime() - 24 * 60 * 60_000),
+        );
+        aborts.mockRejectedValueOnce(new Error("AccessDenied"));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        onTestFinished(() => warn.mockRestore());
         await computeStorageUsageService.measureCompute(compute, now);
+        expect(warn).toHaveBeenCalledOnce();
 
         const rows = await dataAccess.client.computeStorageUsage.findMany({
             where: { computeId: compute.id },
