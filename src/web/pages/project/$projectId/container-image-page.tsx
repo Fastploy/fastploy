@@ -149,10 +149,12 @@ function AddImage({
                         max={65_535}
                         className="h-7 w-24"
                         value={port}
-                        placeholder={String(detected ?? 80)}
+                        placeholder={detected === undefined ? "None" : String(detected)}
                         onChange={(event) => setPort(event.target.value)}
                     />
-                    {detected !== undefined && !port && <span>from the image</span>}
+                    {!port && inspection.value && (
+                        <span>{detected === undefined ? "no port, so no domain" : "from the image"}</span>
+                    )}
                 </div>
             </div>
         </>

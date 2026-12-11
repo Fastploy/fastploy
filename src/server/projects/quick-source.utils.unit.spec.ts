@@ -16,7 +16,7 @@ describe("exposedPort", () => {
 
 describe("looksLikeWebService", () => {
     it.each([
-        [[], true],
+        [[], false],
         [[80], true],
         [[3000, 9229], true],
         [[8123, 9000, 9009], true],
