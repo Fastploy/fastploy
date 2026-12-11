@@ -85,7 +85,22 @@ func (c *connection) Read(b []byte) (int, error) {
 	return n, err
 }
 
+// Write sends b in frames of maxFrame at most, so every stream's turn is short (Fastploy's change).
 func (c *connection) Write(b []byte) (int, error) {
+	written := 0
+	for len(b) > maxFrame {
+		n, err := c.writeFrame(b[:maxFrame])
+		written += n
+		if err != nil {
+			return written, err
+		}
+		b = b[maxFrame:]
+	}
+	n, err := c.writeFrame(b)
+	return written + n, err
+}
+
+func (c *connection) writeFrame(b []byte) (int, error) {
 	if err := c.Err(); err != nil {
 		if !errors.Is(err, io.ErrClosedPipe) {
 			err = errors.Join(io.ErrClosedPipe, err)
@@ -105,9 +120,12 @@ func (c *connection) Write(b []byte) (int, error) {
 	}
 
 	c.backPressure.Wait(cancel)
-	msg := newMessage(c.connID, b)
-	metrics.AddSMTotalTransmitBytesOnWS(c.session.clientKey, float64(len(msg.Bytes())))
-	return c.session.writeMessage(writeDeadline, msg)
+	data := newMessage(c.connID, b).Bytes()
+	metrics.AddSMTotalTransmitBytesOnWS(c.session.clientKey, float64(len(data)))
+	if err := c.session.conn.WriteData(c, writeDeadline, data); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 func (c *connection) OnPause() {

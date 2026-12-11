@@ -21,7 +21,10 @@ function module(files) {
 }
 
 const upstream = {
+    "dialer.go": "package remotedialer // dialer\n",
     "session.go": "package remotedialer // session\n",
+    "connection.go": "package remotedialer // writes to the WebSocket\n",
+    "wsconn.go": "package remotedialer // locks each write\n",
     "readbuffer.go": "package remotedialer // logs past MaxBuffer\n",
     "session_test.go": "package remotedialer // a test\n",
     "metrics/session_manager.go": "package metrics\n",
@@ -31,27 +34,33 @@ const upstream = {
 const copy = {
     ...Object.fromEntries(Object.entries(upstream).filter(([file]) => !file.endsWith("_test.go"))),
     "readbuffer.go": "package remotedialer // closes past MaxUnread with ErrUnreadLimit\n",
-    "README.md": "# remotedialer v0.6.2, with one change\n",
+    "session.go": "package remotedialer // defer s.conn.Send()()\n",
+    "connection.go": "package remotedialer // conn.WriteData(c, deadline, data)\n",
+    "wsconn.go": "package remotedialer // sender: newSender(conn)\n",
+    "sender.go": "package remotedialer // the one writer\n",
+    "README.md": "# remotedialer v0.6.2, with two changes\n",
 };
 
 describe("remotedialer-drift", () => {
-    it("finds nothing in a copy that is upstream with its one change", () => {
+    it("finds nothing in a copy that is upstream with its two changes", () => {
         expect(driftOf(module(upstream), module(copy))).toEqual([]);
     });
 
     it("names every file that drifted, went missing, lost the change or is the copy's only", () => {
         const drifted = module({
             ...copy,
-            "session.go": "package remotedialer // edited\n",
+            "dialer.go": "package remotedialer // edited\n",
             "metrics/session_manager.go": undefined,
             "extra.go": "package remotedialer\n",
             "README.md": undefined,
+            "sender.go": undefined,
         });
         expect(driftOf(module(upstream), drifted)).toEqual([
-            "session.go differs from upstream.",
+            "dialer.go differs from upstream.",
             "metrics/session_manager.go is missing from the copy.",
             "extra.go is in the copy only.",
-            "README.md, which says what the copy changes, is missing.",
+            "README.md, which is the copy's own, is missing.",
+            "sender.go, which is the copy's own, is missing.",
         ]);
         const unchanged = module({ ...copy, "readbuffer.go": upstream["readbuffer.go"] });
         expect(driftOf(module(upstream), unchanged)).toEqual(["readbuffer.go lost its change: it is upstream's."]);

@@ -56,6 +56,8 @@ type fakeAPI struct {
 	hold chan struct{}
 	// addresses lists the address each open request named, null as "".
 	addresses []string
+	// agents answers the Agents' signed requests, which the gateway passes on; none are served without it.
+	agents http.Handler
 }
 
 type fakeSession struct{ id, gateway, gatewayURL string }
@@ -82,6 +84,10 @@ func (a *fakeAPI) enroll(serverID string, id *identity.Identity) {
 }
 
 func (a *fakeAPI) serve(response http.ResponseWriter, request *http.Request) {
+	if a.agents != nil && strings.HasPrefix(request.URL.Path, agentProtocolMount+"/") {
+		a.agents.ServeHTTP(response, request)
+		return
+	}
 	if request.Header.Get("Authorization") != "Bearer "+testGatewayKey {
 		writeJSON(response, http.StatusNotFound, v1.ErrorAnswer{Error: "Not found."})
 		return
@@ -381,7 +387,12 @@ func runAgent(t *testing.T, gateway *testGateway, server testServer, name string
 
 func runAgentServing(t *testing.T, gateway *testGateway, server testServer, handler http.Handler) *testAgent {
 	t.Helper()
-	client, err := identity.NewClient(gateway.publicURL, "agents.fastploy.test")
+	return runAgentAt(t, gateway.publicURL, server, handler)
+}
+
+func runAgentAt(t *testing.T, publicURL string, server testServer, handler http.Handler) *testAgent {
+	t.Helper()
+	client, err := identity.NewClient(publicURL, "agents.fastploy.test")
 	if err != nil {
 		t.Fatal(err)
 	}
