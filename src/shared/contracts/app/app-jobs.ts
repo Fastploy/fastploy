@@ -11,6 +11,7 @@ import { appParams, readApp, writeApp } from "../app-resource";
 
 /** Unique in its App; the `job` resolver loads it through the App. */
 const jobParams = z.object({ appId: z.string(), name: z.string().min(1) });
+const runParams = z.object({ appId: z.string(), runId: z.uuid() });
 const writeCronJob = { kind: "resource", resource: "cronJob", param: "name", level: "write" } as const;
 
 const jobsChanged = ({ params }: { params?: Record<string, string> }) => [["app", "apps", params?.appId, "cron-jobs"]];
@@ -38,6 +39,7 @@ const jobRun = z.object({
     dueAt: z.date().optional(),
     startedAt: z.date(),
     finishedAt: z.date().optional(),
+    cancelRequestedAt: z.date().optional(),
     exitCode: z.number().int().optional(),
     failureReason: z.enum(APP_JOB_RUN_FAILURE_REASONS).optional(),
     failure: z.string().optional(),
@@ -125,13 +127,29 @@ export const appJobsContracts = {
         },
         invalidates: jobsChanged,
     }),
+    cancelRun: defineContract({
+        surface: "app",
+        method: "POST",
+        path: "/apps/:appId/runs/:runId/cancel",
+        summary: "Cancel a run of a Cron job or a command; it ends once its Server stopped it",
+        params: runParams,
+        response: z.undefined(),
+        access: { kind: "resource", resource: "run", param: "runId", level: "write" },
+        destructive: true,
+        activity: {
+            action: "run.cancel",
+            target: (input) => ({ type: "run", id: input.params?.runId ?? "" }),
+            summary: () => "Cancelled a run",
+        },
+        invalidates: jobsChanged,
+    }),
     getRunOutput: defineContract({
         surface: "app",
         method: "GET",
         path: "/apps/:appId/runs/:runId/output",
         summary:
             "A run's output: while it runs, from its Server; then the end of it Fastploy kept, each line after its time",
-        params: z.object({ appId: z.string(), runId: z.uuid() }),
+        params: runParams,
         response: z.object({ output: z.string() }),
         access: { kind: "resource", resource: "run", param: "runId", level: "read" },
     }),

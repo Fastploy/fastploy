@@ -30,6 +30,8 @@ type fakeRuntime struct {
 	exec   func(id string, process ExecProcess) (Process, error)
 	// lists counts List calls: each is one pass of the reconciler.
 	lists int
+	// waits is what Wait answers when set, such as an exit that came before anything waited.
+	waits chan Exit
 	// addresses counts the addresses the container network gave.
 	addresses int
 }
@@ -136,6 +138,9 @@ func (f *fakeRuntime) Wait(_ context.Context, id string) (<-chan Exit, error) {
 	c, ok := f.containers[id]
 	if !ok || c.task != TaskRunning {
 		return nil, ErrNotFound
+	}
+	if f.waits != nil {
+		return f.waits, nil
 	}
 	exits := make(chan Exit, 1)
 	c.exits = append(c.exits, exits)

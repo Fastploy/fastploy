@@ -28,9 +28,10 @@ import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { useFileGuardedSave } from "../managed-by-file";
+import CancelRunButton from "./cancel-run-button";
 import CronJobEditDialog from "./cron-job-edit-dialog";
 import JobRunDialog from "./job-run-dialog";
-import { lastRuns, RUN_STATUS, runDuration, runSource } from "./jobs-view.utils";
+import { lastRuns, runDuration, runSource, runStatus } from "./jobs-view.utils";
 import RunCommandDialog from "./run-command-dialog";
 
 /**
@@ -65,6 +66,7 @@ export default function JobsTab({
             />
             <RecentRunsCard
                 appId={app.id}
+                readonly={readonly}
                 canRun={!readonly && everDeployed}
                 everDeployed={everDeployed}
                 view={view}
@@ -76,6 +78,7 @@ export default function JobsTab({
                 open={!!openRun}
                 title={shown ? runSource(shown, cronJobs) : "Run"}
                 run={shown}
+                readonly={readonly}
                 onClose={() => setOpenRun(undefined)}
             />
         </>
@@ -163,7 +166,7 @@ function CronJobsCard({
 function LastRun({ run, openRun }: { run?: AppJobRun; openRun: (runId: string) => void }) {
     const { formatDateTime } = useDateFormat();
     if (!run) return <span className="hidden shrink-0 text-copy-13 text-muted-foreground md:inline">Not run yet</span>;
-    const status = RUN_STATUS[run.status];
+    const status = runStatus(run);
     return (
         <button
             type="button"
@@ -171,7 +174,7 @@ function LastRun({ run, openRun }: { run?: AppJobRun; openRun: (runId: string) =
             className="hidden shrink-0 items-center gap-2 rounded-sm text-copy-13 outline-none focus-visible:focus-ring md:flex"
             onClick={() => openRun(run.id)}
         >
-            <StatusBadge tone={status.tone} busy={run.status === "RUNNING"}>
+            <StatusBadge tone={status.tone} busy={status.busy}>
                 {status.label}
             </StatusBadge>
             <span className="text-muted-foreground" title={formatDateTime(run.startedAt)}>
@@ -266,6 +269,7 @@ function useCronJobActions(appId: string, openRun: (runId: string) => void) {
 
 function RecentRunsCard({
     appId,
+    readonly,
     canRun,
     everDeployed,
     view,
@@ -273,13 +277,13 @@ function RecentRunsCard({
     onStarted,
 }: {
     appId: string;
+    readonly: boolean;
     canRun: boolean;
     everDeployed: boolean;
     view?: AppJobsView;
     openRun: (runId: string) => void;
     onStarted: (name: string) => void;
 }) {
-    const { formatDateTime } = useDateFormat();
     const runs = view?.runs ?? [];
     return (
         <CollectionCard
@@ -299,29 +303,59 @@ function RecentRunsCard({
         >
             <ListRowGroup role="list">
                 {runs.map((run) => (
-                    <ListRow key={run.id} role="listitem" className="gap-4">
-                        <StatusBadge tone={RUN_STATUS[run.status].tone} busy={run.status === "RUNNING"}>
-                            {RUN_STATUS[run.status].label}
-                        </StatusBadge>
-                        <div className="min-w-0 flex-1">
-                            <p className="truncate text-label-14">{runSource(run, view?.cronJobs ?? [])}</p>
-                            <p className="truncate font-mono text-copy-13 text-muted-foreground">{run.command}</p>
-                        </div>
-                        <p className="hidden shrink-0 text-copy-13 text-muted-foreground tabular-nums md:block">
-                            <span title={formatDateTime(run.startedAt)}>{formatRelativeTime(run.startedAt)}</span>
-                            {run.status !== "SKIPPED" && (
-                                <>
-                                    {" · "}
-                                    <span>{runDuration(run)}</span>
-                                </>
-                            )}
-                        </p>
-                        <Button variant="ghost" size="sm" onClick={() => openRun(run.id)}>
-                            Logs
-                        </Button>
-                    </ListRow>
+                    <RunRow
+                        key={run.id}
+                        appId={appId}
+                        run={run}
+                        name={runSource(run, view?.cronJobs ?? [])}
+                        readonly={readonly}
+                        openRun={openRun}
+                    />
                 ))}
             </ListRowGroup>
         </CollectionCard>
+    );
+}
+
+function RunRow({
+    appId,
+    run,
+    name,
+    readonly,
+    openRun,
+}: {
+    appId: string;
+    run: AppJobRun;
+    name: string;
+    readonly: boolean;
+    openRun: (runId: string) => void;
+}) {
+    const { formatDateTime } = useDateFormat();
+    const status = runStatus(run);
+    return (
+        <ListRow role="listitem" className="gap-4">
+            <StatusBadge tone={status.tone} busy={status.busy}>
+                {status.label}
+            </StatusBadge>
+            <div className="min-w-0 flex-1">
+                <p className="truncate text-label-14">{name}</p>
+                <p className="truncate font-mono text-copy-13 text-muted-foreground">{run.command}</p>
+            </div>
+            <p className="hidden shrink-0 text-copy-13 text-muted-foreground tabular-nums md:block">
+                <span title={formatDateTime(run.startedAt)}>{formatRelativeTime(run.startedAt)}</span>
+                {run.status !== "SKIPPED" && (
+                    <>
+                        {" · "}
+                        <span>{runDuration(run)}</span>
+                    </>
+                )}
+            </p>
+            <div className="flex shrink-0 items-center gap-1">
+                {!readonly && <CancelRunButton appId={appId} run={run} name={name} />}
+                <Button variant="ghost" size="sm" onClick={() => openRun(run.id)}>
+                    Logs
+                </Button>
+            </div>
+        </ListRow>
     );
 }

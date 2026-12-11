@@ -39,6 +39,7 @@ Pass `--json` to every command and read the exit code first. "Asks" means it exi
 | Run a script, seed or backfill | `fastploy run SERVICE -- COMMAND...` | the command's exit code |
 | See cron jobs and why one failed | `fastploy cron SERVICE --json`, then `fastploy cron runs SERVICE [JOB] --since 7d --json` and `fastploy logs SERVICE --run ID --json` | `lastRun`, each run's `failureReason` |
 | Run a cron job now, as its schedule does | `fastploy cron run SERVICE JOB --json` | the run's exit code |
+| Stop a stuck run of a cron job or command | `fastploy cron runs SERVICE --json` for its ID, then `fastploy cron cancel SERVICE ID --json` | exit `0`; later `status: "CANCELLED"` |
 | Query a database | `fastploy db connect DB -- psql -c 'select 1'` | the command's exit code |
 | Back up a database now | `fastploy backups run DB --json` | exit `0`, `status: "COMPLETED"` |
 | Restore a database | `fastploy backups list DB --json`, then `fastploy backups restore DB --backup ID --json` (asks) | exit `0`, `safetyBackupId` |
@@ -114,7 +115,7 @@ Pass `--json` to every command and read the exit code first. "Asks" means it exi
 | `timeout` | `7` | `fastploy status --commit SHA --wait --json` keeps following; the deployment may still finish |
 | `run_failed` | `1` | The command never got an exit code: it ran past `--timeout` or could not start |
 | `no_compute`, `no_repository`, `linked_elsewhere` | `1` | Tell the person: connect a Server; push the repository to GitHub as `origin`, which only `--branch`, `--path`, deploys on push and previews need; the Environment follows another repository (`--no-file` links just the folder) |
-| `cancelled` | `130`, `143` | `fastploy run` was stopped, and its run cancelled on the Server |
+| `cancelled` | `130`, `143`, `1` | `fastploy run` was stopped, and its run cancelled on the Server; `1` when someone else cancelled the run |
 | `network`, `server_error` | `1` | Retry once, then tell the person |
 | `usage` | `1` | Wrong arguments: `fastploy COMMAND --help --json` |
 
@@ -159,9 +160,11 @@ When CI builds an image (GitHub Actions pushing to GHCR, for example), the servi
 
 ## Cron jobs
 
-`fastploy cron SERVICE --json` lists a service's cron jobs with their schedule (UTC), whether each is on, its next run and its latest run. `fastploy cron runs SERVICE [JOB] --since 7d --json` lists runs, scheduled and started by a person (`trigger`), with when each was due, started and ended, its `exitCode` and, for a failure, `failureReason`: `EXIT_CODE`, `OUT_OF_MEMORY`, `TIMED_OUT`, `COULD_NOT_START`, `IMAGE_PULL` or `UNKNOWN` (cancelled). `fastploy logs SERVICE --run ID --json` prints a run's whole output. Fastploy keeps runs and their output 7 days.
+`fastploy cron SERVICE --json` lists a service's cron jobs with their schedule (UTC), whether each is on, its next run and its latest run. `fastploy cron runs SERVICE [JOB] --since 7d --json` lists runs, scheduled and started by a person (`trigger`), with when each was due, started and ended, its `exitCode` and, for a failure, `failureReason`: `EXIT_CODE`, `OUT_OF_MEMORY`, `TIMED_OUT`, `COULD_NOT_START`, `IMAGE_PULL` or `UNKNOWN`. A run someone cancelled has the status `CANCELLED`, which is no failure. `fastploy logs SERVICE --run ID --json` prints a run's whole output. Fastploy keeps runs and their output 7 days.
 
 To check a fix, `fastploy cron run SERVICE JOB --json` runs the job now exactly as its schedule does and exits with its exit code. A failed cron job opens an Alert that `fastploy doctor` lists; a later successful run resolves it.
+
+`fastploy cron cancel SERVICE RUN_ID --json` stops a run in progress, whether its schedule or a person started it, and returns at once: the run stays `RUNNING` with `cancelRequestedAt` until its Server stopped it. The schedule goes on. `already_ended` means there was nothing left to stop.
 
 ## TCP/UDP ports
 

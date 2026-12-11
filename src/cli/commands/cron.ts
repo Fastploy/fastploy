@@ -2,7 +2,7 @@ import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
 import { type Command, type Input, text } from "../command";
 import { CliError } from "../errors";
-import type { Run } from "../runs";
+import { orNoRun, type Run } from "../runs";
 import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
 import { sinceOf } from "./logs";
 import { follow, runResult } from "./run";
@@ -12,15 +12,17 @@ type CronJob = OutputOf<typeof v1Contracts.listCronJobs>[number];
 /** "2026-10-28 03:00 UTC". */
 const time = (value?: Date | null) => (value ? `${value.toISOString().slice(0, 16).replace("T", " ")} UTC` : "-");
 
-/** "Succeeded", "Running", "Skipped", or "Failed (exit 3)" and the like. */
+const OUTCOME = { SUCCEEDED: "Succeeded", CANCELLED: "Cancelled", SKIPPED: "Skipped" };
+
+/** "Succeeded", "Running", "Cancelling", or "Failed (exit 3)" and the like. */
 function outcome({
     status,
     exitCode,
     failureReason,
-}: Pick<Run, "status" | "exitCode"> & { failureReason?: string | null }) {
-    if (status === "RUNNING") return "Running";
-    if (status === "SKIPPED") return "Skipped";
-    if (status !== "FAILED") return "Succeeded";
+    cancelRequestedAt,
+}: Pick<Run, "status" | "exitCode" | "cancelRequestedAt"> & { failureReason?: string | null }) {
+    if (status === "RUNNING") return cancelRequestedAt ? "Cancelling" : "Running";
+    if (status !== "FAILED") return OUTCOME[status];
     if (failureReason && failureReason !== "EXIT_CODE")
         return `Failed (${failureReason.toLowerCase().replaceAll("_", " ")})`;
     return exitCode === null ? "Failed" : `Failed (exit ${exitCode})`;
@@ -93,6 +95,32 @@ function runsQuery(input: Input, now: number) {
     const job = input.positionals[1];
     return { limit, since: sinceOf(text(input, "since") ?? "7d", now) ?? "", ...(job ? { job } : {}) };
 }
+
+export const cronCancel: Command = {
+    name: "cron cancel",
+    changes: true,
+    summary:
+        "Cancel a run of a cron job or command in progress, however it started, by the ID fastploy cron runs lists: its Server sends the stop signal, then kills what is left after the service's grace period. The schedule goes on",
+    usage: "<service> <run>",
+    ...ENVIRONMENT_OPTION,
+    async run(context, input) {
+        const runId = input.positionals[1];
+        if (!runId || input.positionals.length > 2)
+            throw new CliError("Name the service and the run, by the ID fastploy cron runs lists.", "usage");
+        const { client, service } = await linkedService(context, input);
+        const params = { appId: service.appId, runId };
+        await client.call(v1Contracts.cancelRun, { params }).catch(orNoRun(service.name, runId));
+        const run = await client.call(v1Contracts.getRun, { params });
+        const data = { service: service.name, run: runId, job: run.job, status: run.status };
+        if (run.status !== "RUNNING" && run.status !== "CANCELLED")
+            throw new CliError(`Run ${runId} already ended: ${outcome(run)}.`, "already_ended", 1, data);
+        const text =
+            run.status === "CANCELLED"
+                ? `Run ${runId} is cancelled.`
+                : `Cancelling run ${runId}. fastploy cron runs ${service.name} shows it as Cancelled once its Server stopped it.`;
+        return { data: { ...data, cancelRequestedAt: run.cancelRequestedAt }, text };
+    },
+};
 
 export const cronRun: Command = {
     name: "cron run",

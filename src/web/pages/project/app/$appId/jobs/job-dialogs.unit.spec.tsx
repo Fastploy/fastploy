@@ -214,6 +214,7 @@ describe("JobRunDialog", () => {
                 appId="web"
                 open
                 title="nightly-report"
+                readonly
                 onClose={vi.fn()}
                 run={{
                     id: "a0000000-0000-4000-8000-000000000005",

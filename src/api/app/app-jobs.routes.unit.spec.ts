@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     runNow: vi.fn(),
     runCommand: vi.fn(),
     logs: vi.fn(),
+    cancel: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
@@ -25,6 +26,7 @@ vi.mock("@/server/jobs/app-job.service", () => ({
         getRunLogs: mocks.logs,
     },
 }));
+vi.mock("@/server/jobs/app-job-run.service", () => ({ default: { cancel: mocks.cancel } }));
 
 import { appJobsRoutes } from "./app-jobs.routes";
 import { appRoutesUnderTest } from "./app-routes-test.utils";
@@ -65,6 +67,13 @@ describe("an App's jobs", () => {
         mocks.runNow.mockResolvedValue("run-1");
         expect((await call("POST", "/apps/web/cron-jobs/cleanup/run", {})).body).toEqual({ runId: "run-1" });
         expect(mocks.runNow).toHaveBeenCalledWith("web", "cleanup");
+    });
+
+    it("cancels a run by its ID", async () => {
+        const runId = "6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d";
+        expect((await call("POST", `/apps/web/runs/${runId}/cancel`, {})).status).toBe(200);
+        expect(mocks.cancel).toHaveBeenCalledWith(runId);
+        expect((await call("POST", "/apps/web/runs/nightly/cancel", {})).status).toBe(422);
     });
 
     it("runs a command and reads a run's output, empty once none is kept", async () => {

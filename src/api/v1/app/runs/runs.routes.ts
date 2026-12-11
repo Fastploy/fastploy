@@ -27,8 +27,8 @@ export const runRoutes = [
         await appJobRunService.follow(app.id, params.runId);
         return undefined;
     }),
-    bind(runContracts.cancelRun, async ({ params, resolved: { app } }) => {
-        await appJobService.cancelRun(app.id, params.runId);
+    bind(runContracts.cancelRun, async ({ params }) => {
+        await appJobRunService.cancel(params.runId);
         return undefined;
     }),
     bind(runContracts.getRun, async ({ params, resolved }) => {

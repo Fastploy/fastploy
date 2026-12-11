@@ -401,6 +401,28 @@ func TestAFencedJobStopsItsRunWithinGAndFiresNothing(t *testing.T) {
 	}
 }
 
+func TestACancelledRunEndsCancelledAndTheNextDueTimeFires(t *testing.T) {
+	c := newCronTest(t)
+	c.fake.ignore[syscall.SIGTERM] = true
+	c.at(0)
+	c.running("run-1")
+	// The Agent started since the Run did takes the cancel as well.
+	c.restart()
+	if outcome := c.tasks.Cancel(c.ctx, v1.Work{}, &v1.TaskCancel{ID: "run-1"}); outcome.State != v1.ResultSucceeded {
+		t.Fatalf("%+v", outcome)
+	}
+	run := c.ended("run-1")
+	if run.State != v1.CronRunFailed || !run.Cancelled || run.Fenced || c.fake.count("signal run-1 SIGTERM") != 1 ||
+		c.fake.count("signal run-1 SIGKILL") != 1 {
+		t.Fatalf("%+v %v", run, c.fake.called())
+	}
+	c.at(15 * time.Minute)
+	c.running("run-2")
+	if last := c.runs()[len(c.runs())-1]; last.ID != "run-2" || last.State != v1.CronRunRunning {
+		t.Fatalf("%s", states(c.runs()))
+	}
+}
+
 func TestADocumentWithoutTheJobIsAcknowledgedOnlyOnceItsRunEnded(t *testing.T) {
 	c := newCronTest(t)
 	c.at(0)

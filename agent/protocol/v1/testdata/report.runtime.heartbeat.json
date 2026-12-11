@@ -43,6 +43,7 @@
             "exitCode": 0,
             "oomKilled": false,
             "timedOut": false,
+            "cancelled": false,
             "fenced": false,
             "lost": false,
             "error": null
@@ -62,6 +63,7 @@
             "exitCode": null,
             "oomKilled": false,
             "timedOut": false,
+            "cancelled": false,
             "fenced": false,
             "lost": false,
             "error": "it was more than 5 minutes late: the Agent was not running"
