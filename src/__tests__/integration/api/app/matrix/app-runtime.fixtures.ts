@@ -21,6 +21,7 @@ export function appRuntimeFixtures(ids: OrganizationIds) {
         deleteCronJob: job,
         runCronJobNow: job,
         runCommand: { ...app, body: { command: "ls" } },
+        cancelRun: { params: { appId: ids.appId, runId: ids.runId } },
         getRunOutput: { params: { appId: ids.appId, runId: ids.runId } },
         getDatabaseCredentials: app,
         saveConnectionPooling: { ...app, body: { connectionPooling: false, connectionPoolSize: 20 } },

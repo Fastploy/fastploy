@@ -14,7 +14,8 @@ import {
 } from "@/web/components/ui/dialog";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { RUN_STATUS, runDuration } from "./jobs-view.utils";
+import CancelRunButton from "./cancel-run-button";
+import { runDuration, runStatus } from "./jobs-view.utils";
 
 /**
  * One run and, once it ends, how it ended with the end of the output Fastploy kept. `run` is missing until the list
@@ -25,15 +26,17 @@ export default function JobRunDialog({
     open,
     title,
     run,
+    readonly,
     onClose,
 }: {
     appId: string;
     open: boolean;
     title: string;
     run?: AppJobRun;
+    readonly: boolean;
     onClose: () => void;
 }) {
-    const status = run && RUN_STATUS[run.status];
+    const status = run && runStatus(run);
     return (
         <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
             <DialogContent size="full" className="h-[calc(100dvh-4rem)]">
@@ -41,9 +44,12 @@ export default function JobRunDialog({
                     actions={
                         run &&
                         status && (
-                            <StatusBadge tone={status.tone} busy={run.status === "RUNNING"}>
-                                {run.status === "SKIPPED" ? status.label : `${status.label} · ${runDuration(run)}`}
-                            </StatusBadge>
+                            <>
+                                {!readonly && <CancelRunButton appId={appId} run={run} name={title} />}
+                                <StatusBadge tone={status.tone} busy={status.busy}>
+                                    {run.status === "SKIPPED" ? status.label : `${status.label} · ${runDuration(run)}`}
+                                </StatusBadge>
+                            </>
                         )
                     }
                 >

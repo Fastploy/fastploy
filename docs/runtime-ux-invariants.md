@@ -80,7 +80,7 @@ FakeAgent where a Server is involved), T3 multi-Server drills, T4 the bare Serve
 | # | Invariant | Tested by |
 | --- | --- | --- |
 | 42 | A cron job runs on its UTC cron schedule, never overlaps its previous Run, runs in the App's current Deployment, and reports its exit code and one of the documented failure reasons; Runs are kept 7 days with 512 KB of output. | Cron job unit and FakeAgent specs |
-| 43 | A command's exit code reaches `fastploy run`, and the run never outlives it: Ctrl+C cancels it at once, a lost client within about six minutes. | `src/cli/commands/run.unit.spec.ts`, `task.integration.spec.ts` |
+| 43 | A command's exit code reaches `fastploy run`, and the run never outlives it: Ctrl+C cancels it at once, a lost client within about six minutes. Any Run in progress can be cancelled, whatever started it; it ends Cancelled, never Failed, opens no Alert and never holds up the next due time. | `src/cli/commands/run.unit.spec.ts`, `task.integration.spec.ts`, `cron-jobs.integration.spec.ts` |
 
 ### Operating
 

@@ -2158,36 +2158,39 @@ model AppCronJob {
 
 /// A run of a command or a Cron job: its ID names it in the API and the CLI, and its task runs it. Kept 7 days.
 model AppJobRun {
-  id              String       @id @default(uuid())
-  appId           String
-  app             App          @relation(fields: [appId], references: [id], onDelete: Cascade)
-  taskId          String?      @unique
-  task            Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  cronJobId       String?
-  cronJob         AppCronJob?  @relation(fields: [cronJobId], references: [id], onDelete: SetNull)
-  cronJobName     String? // the Cron job's name when it ran, kept when it is deleted
-  trigger         String // SCHEDULE or PERSON
-  command         String
-  status          String // RUNNING, SUCCEEDED, FAILED or SKIPPED
+  id                String       @id @default(uuid())
+  appId             String
+  app               App          @relation(fields: [appId], references: [id], onDelete: Cascade)
+  taskId            String?      @unique
+  task              Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  cronJobId         String?
+  cronJob           AppCronJob?  @relation(fields: [cronJobId], references: [id], onDelete: SetNull)
+  cronJobName       String? // the Cron job's name when it ran, kept when it is deleted
+  trigger           String // SCHEDULE or PERSON
+  command           String
+  status            String // RUNNING, SUCCEEDED, FAILED, CANCELLED or SKIPPED
   /// The Server whose Agent fired a scheduled run, which serves its log while it runs; null for a run a
   /// task runs, which names its Server, and once that Server is gone.
-  serverId        String?
-  server          ComputeNode? @relation(fields: [serverId], references: [id], onDelete: SetNull)
-  exitCode        Int?
-  failureReason   String? // see AppJobRunFailureReason
-  failure         String?
-  dueAt           DateTime? // the schedule's time for the run, for runs the schedule started
-  startedAt       DateTime
-  finishedAt      DateTime?
+  serverId          String?
+  server            ComputeNode? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  exitCode          Int?
+  failureReason     String? // see AppJobRunFailureReason
+  failure           String?
+  dueAt             DateTime? // the schedule's time for the run, for runs the schedule started
+  startedAt         DateTime
+  finishedAt        DateTime?
   /// For a run its client follows: it is cancelled once this passed, unless the client said meanwhile that it still does.
-  followedUntil   DateTime?
-  output          String? // the end of its output, read once it ended
-  outputTruncated Boolean      @default(false)
+  followedUntil     DateTime?
+  /// When someone asked to cancel it, or its client went silent; it goes on until its Server says how it ended.
+  cancelRequestedAt DateTime?
+  output            String? // the end of its output, read once it ended
+  outputTruncated   Boolean      @default(false)
 
   @@index([appId, startedAt])
   @@index([cronJobId, startedAt])
   @@index([cronJobId, dueAt])
   @@index([startedAt])
+  @@index([serverId, cancelRequestedAt])
 }
 
 /// A one-shot container of an App on one of its Compute's Servers (docs/agent-protocol.md, "Tasks"): its

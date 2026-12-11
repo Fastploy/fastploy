@@ -248,6 +248,32 @@ func TestATaskCancelledWhileItsImageIsPulledNeverStarts(t *testing.T) {
 	}
 }
 
+func TestATaskThatExitedBeforeItsCancelKeepsItsOwnEnd(t *testing.T) {
+	fake := newFakeRuntime()
+	tasks, recorder, ctx := newTestTasks(t, fake)
+	current, err := tasks.add(ctx, taskWork, testTask("t1", 60), "", tasks.itemEnded(taskWork), tasks.itemStarted(taskWork))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Minute)
+	if err := tasks.create(current, deadline); err != nil {
+		t.Fatal(err)
+	}
+	// Both are there before the watch looks: the exit, and a cancel that came a moment later.
+	exits := make(chan Exit, 1)
+	exits <- Exit{Code: 0}
+	fake.mu.Lock()
+	fake.waits = exits
+	fake.mu.Unlock()
+	tasks.Cancel(ctx, v1.Work{}, &v1.TaskCancel{ID: "t1"})
+	tasks.watch(current, deadline)
+	outcome := waitOutcome(t, recorder, taskWork)
+	if data := outcome.Data.(v1.TaskResult); outcome.State != v1.ResultSucceeded || data.Cancelled ||
+		fake.count("signal t1 SIGTERM") != 0 {
+		t.Fatalf("%+v %v", outcome, fake.called())
+	}
+}
+
 func TestATaskWhoseImageCannotBePulledFails(t *testing.T) {
 	fake := newFakeRuntime()
 	fake.pullErr = context.DeadlineExceeded

@@ -90,7 +90,7 @@ export type WorkOutcome = {
 
 export type PendingContext = {
     now: Date;
-    unfinished: { kind: string; state: string }[];
+    unfinished: { kind: string; state: string; source: string; sentAt: Date | null }[];
     capable: (kind: AgentWorkKind) => boolean;
 };
 
@@ -603,11 +603,32 @@ const storageCredentials: WorkSource = {
     },
 };
 
+async function endTask(taskId: string, end: WorkOutcome) {
+    const task = await taskService.recordEnd(taskId, end);
+    if (!task) return;
+    await appJobRunService.recordEnd(task, end.output);
+    if (isBackupTask(task.source) || isUpgradeTask(task.source)) await backupTaskSignal.publish({ taskId: task.id });
+}
+
+const NEVER_STARTED: WorkOutcome = {
+    state: "FAILED",
+    error: "The task was cancelled before it started.",
+    output: null,
+    data: { address: null, exitCode: null, oomKilled: false, timedOut: false, cancelled: true, fenced: false },
+};
+
 const taskRun: WorkSource = {
     kinds: ["task.run"],
-    async pending(server, { now }) {
+    /** A cancelled task its Server was never sent ends here, so a Server that was away never starts it. */
+    async pending(server, { now, unfinished }) {
         const { runs } = await taskService.workFor(server.id, now);
-        return runs.map(({ source, payload, deadline }) => ({
+        const sent = new Set(
+            unfinished.filter(({ kind, sentAt }) => kind === "task.run" && sentAt).map(({ source }) => baseOf(source)),
+        );
+        const unsent = runs.filter(({ source, cancelled }) => cancelled && !sent.has(source));
+        for (const { source } of unsent) await endTask(source, NEVER_STARTED);
+        const wanted = runs.filter((run) => !unsent.includes(run));
+        return wanted.map(({ source, payload, deadline }) => ({
             kind: "task.run" as const,
             source,
             revision: null,
@@ -620,11 +641,7 @@ const taskRun: WorkSource = {
     },
     async record(_server, item, outcome) {
         if (!isFinal(outcome)) return;
-        const task = await taskService.recordEnd(baseOf(item.source), outcome);
-        if (!task) return;
-        await appJobRunService.recordEnd(task, outcome.output);
-        if (isBackupTask(task.source) || isUpgradeTask(task.source))
-            await backupTaskSignal.publish({ taskId: task.id });
+        await endTask(baseOf(item.source), outcome);
     },
 };
 
@@ -632,7 +649,8 @@ const taskCancel: WorkSource = {
     kinds: ["task.cancel"],
     async pending(server, { now }) {
         const { cancels } = await taskService.workFor(server.id, now);
-        return cancels.map(({ source, payload, deadline }) => ({
+        const scheduled = await appJobRunService.cancelsFor(server.id, now);
+        return [...cancels, ...scheduled].map(({ source, payload, deadline }) => ({
             kind: "task.cancel" as const,
             source,
             revision: null,

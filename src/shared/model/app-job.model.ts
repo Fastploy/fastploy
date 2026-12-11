@@ -40,8 +40,11 @@ export const DEFAULT_JOB_TIMEOUT_MINUTES = 60;
  */
 export const FOLLOWED_RUN_SILENCE_MS = 5 * 60_000;
 
-/** SKIPPED: a due time its Server did not fire, as when the run before it was still running. */
-export const APP_JOB_RUN_STATUSES = ["RUNNING", "SUCCEEDED", "FAILED", "SKIPPED"] as const;
+/**
+ * CANCELLED: someone stopped it, which is no failure. SKIPPED: a due time its Server did not fire, as when the run before
+ * it was still running.
+ */
+export const APP_JOB_RUN_STATUSES = ["RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "SKIPPED"] as const;
 export type AppJobRunStatus = (typeof APP_JOB_RUN_STATUSES)[number];
 
 /** Whether a run's schedule started it, or a person: Run now, `fastploy cron run`, or a one-off command. */
@@ -54,7 +57,7 @@ export const MAX_RUNS_LISTED = 500;
 /**
  * Why a run failed, for scripts and agents: the command exited non-zero (EXIT_CODE), ran out of memory, ran past its
  * time limit, could not start (no Server could run it, or its container could not be made), could not download its
- * image, or something else stopped it, such as a cancellation (UNKNOWN).
+ * image, or something else ended it, such as its Server losing it (UNKNOWN).
  */
 export const APP_JOB_RUN_FAILURE_REASONS = [
     "EXIT_CODE",
@@ -82,6 +85,8 @@ export type AppJobRun = {
     dueAt?: Date;
     startedAt: Date;
     finishedAt?: Date;
+    /** When someone asked to cancel it. It stays RUNNING until its Server says how it ended. */
+    cancelRequestedAt?: Date;
     /** The command's exit code once it ended; none while it runs, or when its time limit stopped it. */
     exitCode?: number;
     failureReason?: AppJobRunFailureReason;

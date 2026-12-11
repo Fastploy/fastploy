@@ -74,6 +74,8 @@ const RETRIED_AFTER_MS: Readonly<Record<string, number>> = {
     "volume.return": 10 * 60_000,
     // A snapshot a task still binds goes once that task ended.
     "volume.snapshotDelete": 10 * 60_000,
+    // An Agent that restarted while it stopped a task goes on with the task.
+    "task.cancel": 10 * 60_000,
 };
 /** A document that failed goes out again after a minute, then after twice as long each time it fails again. */
 const DOCUMENT_RETRY_MS = 60_000;
@@ -133,6 +135,7 @@ const workSelect = {
     applyingSince: true,
     applyingClaim: true,
     applyAttempts: true,
+    sentAt: true,
     finishedAt: true,
 } satisfies Prisma.AgentWorkSelect;
 
@@ -290,6 +293,8 @@ class AgentWorkService {
         const key = gatewayKey();
         if (!base || !key) return;
         for (const row of await this.unsent(serverId)) {
+            // Before it goes out: an Agent may have taken it although no answer came.
+            await dataAccess.client.agentWork.update({ where: { id: row.id }, data: { sentAt: new Date() } });
             const answer = await sendThroughGateway(base, key, serverId, asItem(row));
             if (answer.kind === "unreachable") return;
             if (answer.kind === "refused") {
@@ -297,7 +302,6 @@ class AgentWorkService {
                 continue;
             }
             try {
-                await dataAccess.client.agentWork.update({ where: { id: row.id }, data: { sentAt: new Date() } });
                 const outcome = await this.record(serverId, answer.result);
                 if (outcome !== "recorded") {
                     console.warn(`[Agent work] The Agent's answer for item ${row.id} was ${outcome}.`);
