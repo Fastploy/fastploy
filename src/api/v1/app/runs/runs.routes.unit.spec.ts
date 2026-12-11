@@ -19,7 +19,6 @@ vi.mock("@/api/authorize", () => ({ authorize: mocks.authorize, requireOperator:
 vi.mock("@/server/jobs/app-job.service", () => ({
     default: {
         runCommand: mocks.runCommand,
-        cancelRun: mocks.cancelRun,
         getRun: mocks.getRun,
         getRunLogs: mocks.getRunLogs,
         listRunsOf: mocks.listRunsOf,
@@ -27,7 +26,9 @@ vi.mock("@/server/jobs/app-job.service", () => ({
         runNowByName: mocks.runNowByName,
     },
 }));
-vi.mock("@/server/jobs/app-job-run.service", () => ({ default: { follow: mocks.follow } }));
+vi.mock("@/server/jobs/app-job-run.service", () => ({
+    default: { follow: mocks.follow, cancel: mocks.cancelRun },
+}));
 vi.mock("@/server/platform/param.service", () => ({
     default: { getBoolean: vi.fn() },
     ParamService: { API_OPEN_API_SPEC_ENABLED: "apiOpenApiSpecEnabled" },
@@ -78,13 +79,13 @@ it("keeps a followed run going and cancels one, with deploy access", async () =>
     await call("POST", "/apps/app-web/runs", { command: "ls", followed: true });
     expect(mocks.runCommand).toHaveBeenCalledWith("app-web", "ls", undefined, true);
 
-    for (const [action, service] of [
-        ["follow", mocks.follow],
-        ["cancel", mocks.cancelRun],
+    for (const [action, service, args] of [
+        ["follow", mocks.follow, ["app-web", run.id]],
+        ["cancel", mocks.cancelRun, [run.id]],
     ] as const) {
         const response = await call("POST", `/apps/app-web/runs/${run.id}/${action}`);
         expect(response.ok).toBe(true);
-        expect(service).toHaveBeenCalledWith("app-web", run.id);
+        expect(service).toHaveBeenCalledWith(...args);
         expect(mocks.authorize).toHaveBeenLastCalledWith(identity, expect.objectContaining({ level: "deploy" }), {});
     }
 });

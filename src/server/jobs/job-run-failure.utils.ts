@@ -1,13 +1,15 @@
 import type { Task } from "@prisma/client";
-import type { AppJobRunFailureReason } from "@/shared/model/app-job.model";
+import type { AppJobRunFailureReason, AppJobRunStatus } from "@/shared/model/app-job.model";
 
 type TaskFailure = { reason: AppJobRunFailureReason; message: string };
 
 type EndedTask = Pick<Task, "exitCode" | "oomKilled" | "timedOut" | "cancelled" | "error" | "timeoutSeconds"> &
-    Partial<Pick<Task, "fenced">> & {
+    Partial<Pick<Task, "fenced" | "cancelRequestedAt">> & {
         /** The Agent found no container of it after a restart (a Cron job's Run). */
         lost?: boolean;
     };
+
+type RunEnd = { status: AppJobRunStatus; failureReason: AppJobRunFailureReason | null; failure: string | null };
 
 export const LOST_RUN: TaskFailure = {
     reason: "UNKNOWN",
@@ -36,6 +38,18 @@ export function taskFailure(task: EndedTask): TaskFailure {
     if (task.exitCode !== null)
         return { reason: "EXIT_CODE", message: `the command exited with code ${task.exitCode}.` };
     return notRun(task.error);
+}
+
+/**
+ * For a run that did not succeed. Its Server says what stopped it; one that never ran, or that its Server fenced or lost,
+ * after someone asked to cancel it is cancelled too. A command that ended on its own first keeps its end.
+ */
+export function unsuccessfulEnd(end: EndedTask): RunEnd {
+    const cutShort = end.lost || end.fenced || (end.exitCode === null && !end.timedOut && !end.oomKilled);
+    if (end.cancelled || (end.cancelRequestedAt && cutShort))
+        return { status: "CANCELLED", failureReason: null, failure: null };
+    const { reason, message } = taskFailure(end);
+    return { status: "FAILED", failureReason: reason, failure: message };
 }
 
 /** A run its Server's lease stopped, with the Agent's reason ("This Server stopped it: …"). */

@@ -10,13 +10,15 @@ const mocks = vi.hoisted(() => ({
             deleteMany: vi.fn(),
         },
     },
-    tasks: { prune: vi.fn(), output: vi.fn() },
+    tasks: { prune: vi.fn(), output: vi.fn(), find: vi.fn(), cancel: vi.fn() },
+    signal: vi.fn(),
     reconcile: vi.fn(),
     publish: vi.fn(),
 }));
 
 vi.mock("@/server/adapters/db.client", () => ({ default: { client: mocks.db } }));
 vi.mock("@/server/runtime/task.service", () => ({ default: mocks.tasks }));
+vi.mock("@/server/compute/node-work-signal.utils", () => ({ signalNodeWork: mocks.signal }));
 vi.mock("@/server/alerts/alert.service", () => ({ default: { reconcile: mocks.reconcile } }));
 vi.mock("@/server/utils/live-changes.utils", () => ({ liveChanges: { publish: mocks.publish } }));
 
@@ -83,12 +85,57 @@ describe("appJobRunService.recordEnd", () => {
         });
     });
 
+    it("ends a run cancelled before its container started without asking its Server for output", async () => {
+        await appJobRunService.recordEnd(task({ state: "FAILED", exitCode: null, cancelled: true }), null);
+        expect(mocks.tasks.output).not.toHaveBeenCalled();
+        expect(mocks.db.appJobRun.updateMany.mock.calls[0][0].data).toMatchObject({
+            status: "CANCELLED",
+            failureReason: null,
+            failure: null,
+            output: "",
+        });
+    });
+
     it("changes nothing for a task that is not a run's, and tells no one of a run that is gone", async () => {
         await appJobRunService.recordEnd(task({ source: "pre-deploy-d1" }), null);
         expect(mocks.db.appJobRun.updateMany).not.toHaveBeenCalled();
 
         mocks.db.appJobRun.updateMany.mockResolvedValue({ count: 0 });
         await appJobRunService.recordEnd(task(), null);
+        expect(mocks.publish).not.toHaveBeenCalled();
+    });
+});
+
+describe("appJobRunService.cancel", () => {
+    const stored = (patch = {}) =>
+        mocks.db.appJobRun.findUnique.mockResolvedValue({ appId: "web", status: "RUNNING", serverId: null, ...patch });
+
+    it("cancels a run's task, and wakes the Server of one its schedule started", async () => {
+        stored();
+        mocks.tasks.find.mockResolvedValue({ id: "t1" });
+        await appJobRunService.cancel(runId);
+        expect(mocks.db.appJobRun.updateMany).toHaveBeenCalledWith({
+            where: { id: runId, status: "RUNNING", cancelRequestedAt: null },
+            data: { cancelRequestedAt: expect.any(Date) },
+        });
+        expect(mocks.tasks.find).toHaveBeenCalledWith(`run-${runId}`);
+        expect(mocks.tasks.cancel).toHaveBeenCalledWith("t1");
+        expect(mocks.signal).not.toHaveBeenCalled();
+        expect(mocks.publish).toHaveBeenCalledWith({ topic: "run", id: runId, appId: "web" });
+
+        stored({ serverId: "s1" });
+        mocks.tasks.find.mockResolvedValue(null);
+        await appJobRunService.cancel(runId);
+        expect(mocks.tasks.cancel).toHaveBeenCalledTimes(1);
+        expect(mocks.signal).toHaveBeenCalledWith("s1");
+    });
+
+    it("leaves a run that ended or is gone alone", async () => {
+        stored({ status: "SUCCEEDED" });
+        await appJobRunService.cancel(runId);
+        mocks.db.appJobRun.findUnique.mockResolvedValue(null);
+        await appJobRunService.cancel(runId);
+        expect(mocks.tasks.find).not.toHaveBeenCalled();
         expect(mocks.publish).not.toHaveBeenCalled();
     });
 });
@@ -194,6 +241,19 @@ describe("appJobRunService.sweep", () => {
             }),
         });
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "run", id: runId, appId: "web" });
+    });
+});
+
+describe("appJobRunService.sweep of a run being cancelled", () => {
+    it("ends one whose Server is gone as cancelled, not as lost", async () => {
+        mocks.db.appJobRun.findMany
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([{ id: runId, appId: "web", cancelRequestedAt: failedAt }]);
+        await appJobRunService.sweep(now);
+        expect(mocks.db.appJobRun.updateMany).toHaveBeenCalledWith({
+            where: { id: runId, status: "RUNNING" },
+            data: { status: "CANCELLED", finishedAt: now },
+        });
     });
 });
 

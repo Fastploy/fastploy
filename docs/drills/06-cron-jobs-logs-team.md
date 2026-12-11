@@ -1,6 +1,6 @@
 # 06 Cron jobs, logs and Team
 
-**Proves** that cron jobs never overlap, runs keep their output, log following loses and repeats nothing, and Team permissions match what the UI says. It covers these audit fixes:
+**Proves** that cron jobs never overlap, any run can be cancelled, runs keep their output, log following loses and repeats nothing, and Team permissions match what the UI says. It covers these audit fixes:
 - OPS-01 to OPS-04;
 - the Organization deletion refusal;
 - admin group invitations.
@@ -36,9 +36,26 @@
 
    Pass:
    - after Ctrl+C, the CLI exits 130 and the run's container is gone from its Server once the grace period is over;
-   - after `kill -9`, the container is gone within seven minutes, and the run says it was cancelled;
+   - after `kill -9`, the container is gone within seven minutes;
+   - both runs show **Cancelled** in **Recent runs**;
    - after two minutes offline, the CLI still follows the run, which goes on.
-6. **Log following.**
+6. **Cancelling any run.**
+   1. Give api a cron job `*/2 * * * *` running `sh -c 'trap "" TERM; echo start; sleep 3000'`, and wait for its schedule to
+      start it.
+   2. Click **Cancel** on the run in **Recent runs** and confirm. Open its **Logs** while it says **Cancelling**.
+   3. Let the next scheduled run start, and cancel it with `fastploy cron runs api` and `fastploy cron cancel api <id>`.
+   4. Click **Run now**, and cancel that run from its dialog.
+   5. Start `fastploy run api -- sleep 3000`, and cancel it from the dashboard.
+   6. Sign in as a member who can only read api, and open the section.
+
+   Pass:
+   - each run shows **Cancelling**, then **Cancelled**, never **Failed**, and its container is gone from its Server within
+     the App's grace period plus a few seconds; the output it printed is kept;
+   - the first due time after each cancelled run starts a run;
+   - no **Cron job failed** Alert opened;
+   - `fastploy run` exits 1 with "was cancelled" once its run was cancelled for it;
+   - the reader sees no **Cancel**.
+7. **Log following.**
    1. Run `fastploy logs api --follow --json > follow.log`.
    2. In another shell, make api print 1,000 numbered lines in one second: an endpoint, or `fastploy run` is not enough here, so use a test route.
    3. Stop following after a minute.
@@ -46,13 +63,13 @@
    Pass:
    - every numbered line appears exactly once (`sort | uniq -d` is empty, and the count is 1,000);
    - restarting api during following keeps lines from the new Replica.
-7. **Admin group invitations.**
+8. **Admin group invitations.**
    1. Invite the second account as a member.
    2. Put it in the admin User Group.
    3. Signed in as it, invite a third address.
 
    Pass: the invitation is created. Moved back to an ordinary group, the same action is refused.
-8. **Stock Organization routes.** Signed in as the Organization owner:
+9. **Stock Organization routes.** Signed in as the Organization owner:
 
    ```sh
    curl -X POST https://app.fastploy.com/api/auth/organization/delete -H "cookie: …" -d '{"organizationId":"…"}'
@@ -68,5 +85,5 @@
 - The curl responses.
 
 ## Cleanup
-- Delete the cron job and the test route.
+- Delete the cron jobs and the test route.
 - Remove the second account from the Organization.

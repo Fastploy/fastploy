@@ -241,7 +241,7 @@ describe("a run that its client follows", () => {
         ["SIGHUP", 129],
     ] as const)("is cancelled on %s, and its end is waited for", async (signal, exitCode) => {
         const listeners = process.listenerCount(signal);
-        const { server, context } = setup([running, running, running, ended("FAILED", null, "it was cancelled.")]);
+        const { server, context } = setup([running, running, running, ended("CANCELLED", 143)]);
 
         const error = await failure(
             run(
@@ -257,14 +257,14 @@ describe("a run that its client follows", () => {
             code: "cancelled",
             exitCode,
             message: `Run ${started.id} was cancelled.`,
-            details: { status: "FAILED" },
+            details: { status: "CANCELLED" },
         });
         expect(calls(server, "cancelRun")).toHaveLength(1);
         expect(process.listenerCount(signal)).toBe(listeners);
     });
 
     it("is cancelled as soon as it exists when Ctrl+C came while it was being made", async () => {
-        const { server, context } = setup([ended("FAILED", null, "it was cancelled.")]);
+        const { server, context } = setup([ended("CANCELLED", 143)]);
         const interrupted: typeof fetch = async (input, init) => {
             if (String(input).endsWith("/runs")) process.emit("SIGINT", "SIGINT");
             return server.fetch(input, init);
@@ -274,6 +274,19 @@ describe("a run that its client follows", () => {
 
         expect(error).toMatchObject({ code: "cancelled", exitCode: 130 });
         expect(calls(server, "cancelRun")).toHaveLength(1);
+    });
+
+    it("says when someone else cancelled it, and keeps the result of one that ended first", async () => {
+        const elsewhere = setup([running, ended("CANCELLED", 143)]);
+        expect(await failure(run(runOnce, elsewhere.context, "--", "ls"))).toMatchObject({
+            code: "cancelled",
+            exitCode: 1,
+            message: `Run ${started.id} was cancelled.`,
+        });
+
+        const first = setup([running, running, ended("FAILED", 3, "the command exited with code 3.")]);
+        const interrupted = during(first.context, 1, () => process.emit("SIGINT", "SIGINT"));
+        expect(await run(runOnce, interrupted, "--", "ls")).toMatchObject({ exitCode: 3 });
     });
 
     it("stops waiting a minute after it was cancelled, and says what ends it", async () => {
