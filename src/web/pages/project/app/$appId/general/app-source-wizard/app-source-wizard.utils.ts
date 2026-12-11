@@ -4,6 +4,7 @@ import type {
     AppGitBranchesLookupModel,
     AppSourceInfoInputModel,
 } from "@/shared/model/app-source-info.model";
+import { leavesCredentialHost } from "@/shared/utils/source-credentials.utils";
 import { defaultDockerfilePath, type SourceType, type StepId, sourceTypeLabels } from "./types";
 
 const stepTitles: Record<Exclude<StepId, "summary">, string> = {
@@ -39,6 +40,30 @@ const incompleteSteps: Partial<Record<StepId, (formData: AppSourceInfoInputModel
     build: (formData) => formData.buildMethod === "DOCKERFILE" && !formData.dockerfilePath?.trim(),
     "container-image": (formData) => !formData.containerImageSource?.trim(),
 };
+
+/**
+ * Whether the step's username still needs a password: the saved one belongs to the App's saved host, so another host
+ * asks for its own.
+ */
+export function needsPassword(
+    step: StepId,
+    formData: AppSourceInfoInputModel,
+    saved: Pick<AppExtendedModel, "gitUrl" | "containerImageSource">,
+) {
+    if (step === "git-url")
+        return (
+            !formData.gitConnectionId &&
+            !!formData.gitUsername?.trim() &&
+            !formData.gitToken?.trim() &&
+            leavesCredentialHost("git", saved, formData)
+        );
+    return (
+        step === "container-image" &&
+        !!formData.containerRegistryUsername?.trim() &&
+        !formData.containerRegistryPassword?.trim() &&
+        leavesCredentialHost("registry", saved, formData)
+    );
+}
 
 /** Continue waits for any running lookup, and for the current step to be complete. */
 export function isNextDisabled(

@@ -49,7 +49,7 @@ export function RecoveryPointRow({
 }: {
     policy: BackupPolicyRow;
     run: BackupRunRow;
-    actions: BackupActions;
+    actions?: BackupActions;
 }) {
     const { formatDateTime } = useDateFormat();
     const { tone } = describeStatus("backupRun", run.status);
@@ -83,7 +83,7 @@ export function RecoveryPointRow({
                     <p className="text-copy-13 text-muted-foreground">{run.artifact.restoreBlockedReason}</p>
                 )}
             </div>
-            <RowActions policy={policy} run={run} actions={actions} />
+            {actions && <RowActions policy={policy} run={run} actions={actions} />}
         </ListRow>
     );
 }

@@ -3,7 +3,7 @@ vi.mock("@/server/compute/compute-setting.service", () => ({
 }));
 vi.mock("@/server/builds/registry.service", () => ({
     default: {
-        doesImageExist: vi.fn(),
+        holdsBuild: vi.fn(),
         copyImage: vi.fn(),
         takeTurn: vi.fn((_computeId: string, task: () => Promise<unknown>) => task()),
     },
@@ -13,6 +13,7 @@ vi.mock("@/server/connections/zeeli-vault-link.service", () => ({
 }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({ dlog: vi.fn() }));
 
+import { createHash } from "node:crypto";
 import type { Environment } from "@prisma/client";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import {
@@ -26,7 +27,8 @@ import registryService from "@/server/builds/registry.service";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 
 const COMMIT = "a".repeat(40);
-type BuildInternals = { queueBuild: () => Promise<[string, string, string, boolean, string]> };
+const digestOf = (buildName: string) => `sha256:${createHash("sha256").update(buildName).digest("hex")}`;
+type BuildInternals = { queueBuild: () => Promise<[string, string, string, string | null, string]> };
 
 describe("reusing a build's image after its Job expired", () => {
     const ctx = createPrismaTestContext("build-reuse");
@@ -34,7 +36,7 @@ describe("reusing a build's image after its Job expired", () => {
     let fingerprint: string;
     let sequence = 0;
 
-    const deployment = (data: Record<string, unknown>) =>
+    const deployment = (data: { buildJobName: string; status: string } & Record<string, unknown>) =>
         ctx.getDataAccess().client.appDeployment.create({
             data: {
                 id: `deployment-${++sequence}`,
@@ -43,6 +45,7 @@ describe("reusing a build's image after its Job expired", () => {
                 forceBuild: false,
                 trigger: "deploy",
                 gitCommitHash: COMMIT,
+                buildDigest: digestOf(data.buildJobName),
                 buildFingerprint: fingerprint,
                 ...data,
             },
@@ -68,12 +71,12 @@ describe("reusing a build's image after its Job expired", () => {
             variables: { NEXT_PUBLIC_API_URL: "https://api", DATABASE_URL: "postgres://one" },
         });
         fingerprint = appBuildConfigFingerprint(app, { NEXT_PUBLIC_API_URL: "https://api" });
-        vi.mocked(registryService.doesImageExist).mockResolvedValue(true);
+        vi.mocked(registryService.holdsBuild).mockResolvedValue(true);
         vi.spyOn(buildService as unknown as BuildInternals, "queueBuild").mockResolvedValue([
             "build-new",
             COMMIT,
             "fix",
-            false,
+            null,
             fingerprint,
         ]);
     });
@@ -87,17 +90,21 @@ describe("reusing a build's image after its Job expired", () => {
 
         const result = await deploy({ ...app.variables, DATABASE_URL: "postgres://two" });
 
-        expect(result).toEqual(["build-rolled-out", COMMIT, "fix", true, fingerprint]);
-        expect(registryService.doesImageExist).toHaveBeenCalledWith(
-            app.environment.computeId,
-            app.id,
-            "build-rolled-out",
-        );
+        expect(result).toEqual(["build-rolled-out", COMMIT, "fix", digestOf("build-rolled-out"), fingerprint]);
+        expect(registryService.holdsBuild).toHaveBeenCalledWith(app.environment.computeId, app.id, {
+            tag: "build-rolled-out",
+            digest: digestOf("build-rolled-out"),
+        });
     });
 
     it("reuses a build whose rollout failed, since its image was built", async () => {
         await deployment({ buildJobName: "build-rollout-failed", status: "ERROR", failedStage: "ROLLOUT" });
         expect((await deploy())[0]).toBe("build-rollout-failed");
+    });
+
+    it("builds when nothing recorded which image an earlier build pushed", async () => {
+        await deployment({ buildJobName: "build-unrecorded", status: "APPLIED", buildDigest: null });
+        expect((await deploy())[0]).toBe("build-new");
     });
 
     it("builds when a build variable changed, another commit was built, or the image is gone", async () => {
@@ -108,7 +115,7 @@ describe("reusing a build's image after its Job expired", () => {
         await deployment({ buildJobName: "build-old", status: "APPLIED" });
         expect((await deploy({ ...app.variables, NEXT_PUBLIC_API_URL: "https://b" }))[0]).toBe("build-new");
 
-        vi.mocked(registryService.doesImageExist).mockResolvedValue(false);
+        vi.mocked(registryService.holdsBuild).mockResolvedValue(false);
         expect((await deploy())[0]).toBe("build-new");
     });
 });
@@ -166,6 +173,7 @@ describe("reusing an image another App of the Organization built", () => {
                 gitCommitHash: COMMIT,
                 buildFingerprint: fingerprint,
                 buildJobName,
+                buildDigest: digestOf(buildJobName),
             },
         });
     }
@@ -191,12 +199,12 @@ describe("reusing an image another App of the Organization built", () => {
         production = await webApp(project, environment, compute);
         staging = await webApp(project, await environmentFor(project, compute, "Staging"), compute);
         fingerprint = appBuildConfigFingerprint(staging, BUILD_VARIABLES);
-        vi.mocked(registryService.doesImageExist).mockResolvedValue(true);
+        vi.mocked(registryService.holdsBuild).mockResolvedValue(true);
         vi.spyOn(buildService as unknown as BuildInternals, "queueBuild").mockResolvedValue([
             "build-new",
             COMMIT,
             "fix",
-            false,
+            null,
             fingerprint,
         ]);
     });
@@ -206,16 +214,20 @@ describe("reusing an image another App of the Organization built", () => {
 
         const { result, recorded } = await promote();
 
-        const [buildName, , , ready, recordedFingerprint] = result;
+        const [buildName, , , image, recordedFingerprint] = result;
         expect(buildName).toMatch(/^b[0-9a-f]{12}$/);
-        expect([ready, recordedFingerprint]).toEqual([true, fingerprint]);
+        expect([image, recordedFingerprint]).toEqual([digestOf("build-staging"), fingerprint]);
         expect(registryService.copyImage).toHaveBeenCalledWith(
             production.environment.computeId,
-            { appId: staging.id, tag: "build-staging" },
+            { appId: staging.id, digest: digestOf("build-staging") },
             { appId: production.id, tag: buildName },
         );
         // Recorded on the Deployment, so registry cleanup keeps the copy as Production's own image.
-        expect(recorded).toMatchObject({ buildJobName: buildName, buildFingerprint: fingerprint });
+        expect(recorded).toMatchObject({
+            buildJobName: buildName,
+            buildDigest: digestOf("build-staging"),
+            buildFingerprint: fingerprint,
+        });
     });
 
     it("promoting builds when a build variable differs", async () => {
@@ -244,7 +256,7 @@ describe("reusing an image another App of the Organization built", () => {
 
         await builtBy(staging, "build-staging");
         expect((await promote(production.variables, true)).result[0]).toBe("build-new");
-        vi.mocked(registryService.doesImageExist).mockResolvedValue(false);
+        vi.mocked(registryService.holdsBuild).mockResolvedValue(false);
         expect((await promote()).result[0]).toBe("build-new");
         expect(registryService.copyImage).not.toHaveBeenCalled();
     });

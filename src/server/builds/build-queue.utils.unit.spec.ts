@@ -10,7 +10,7 @@ const server = (name: string, overrides: Partial<BuildQueueServer> = {}): BuildQ
     status: "ACTIVE",
     connected: true,
     schedulable: true,
-    capabilities: ["builds"],
+    capabilities: ["builds", "builds.scoped"],
     memoryBytes: 8 * GB,
     sealingPublicKey: "age1key",
     claimedBytes: 0,
@@ -26,6 +26,12 @@ describe("buildServerFor", () => {
         expect(buildServerFor([busy, free], [], Constants.BUILD_SERVER_AUTOMATIC_VALUE)?.name).toBe("free");
         expect(buildServerFor([busy, free], ["busy-id"], null)).toBeUndefined();
         expect(buildServerFor([busy, free], ["free-id"], Constants.BUILD_SERVER_AUTOMATIC_VALUE)).toBeUndefined();
+    });
+
+    it("passes over a Server whose Agent can't confine a build to its own image", () => {
+        const dated = server("dated", { capabilities: ["builds"], memoryBytes: 64 * GB });
+        expect(buildServerFor([dated, busy], [], null)?.name).toBe("busy");
+        expect(buildServerFor([dated], [], null)).toBeUndefined();
     });
 
     it("chooses by name between Servers with the same free memory", () => {

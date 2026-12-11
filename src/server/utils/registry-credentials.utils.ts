@@ -7,13 +7,16 @@ import { COMPUTE_REGISTRY } from "@/shared/utils/registry-host.utils";
  * `agent/protocol/v1/testdata/vectors/registry-credentials.json` holds both sides to them.
  * - `admin`: the control plane, through the registry Server's Agent only.
  * - `pull`: every Server's containerd, from the sealed bundle of each Deployment that runs a build.
- * - `build/<appId>/<expiry>`: one build, for its own App's repository until the expiry, in Unix seconds.
+ * - `build/<appId>/<build>/<fingerprint>/<expiry>`: one build, which makes the tag `<build>` in its App's repository once
+ *   and writes the App's layer caches, until the expiry, in Unix seconds.
  */
 
 const PULL_USERNAME = "pull";
 const ADMIN_USERNAME = "admin";
 /** A repository name the registry accepts, and the form of every App ID. */
 const REPOSITORY = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/;
+const BUILD_NAME = /^b[0-9a-f]{12}$/;
+const FINGERPRINT = /^[0-9a-f]{64}$/;
 
 export function registryPassword(key: string, username: string) {
     return createHmac("sha256", key).update(username).digest("base64url");
@@ -28,10 +31,16 @@ export function pullCredential(key: string) {
     return { host: COMPUTE_REGISTRY, username: PULL_USERNAME, password: registryPassword(key, PULL_USERNAME) };
 }
 
-/** A credential that pushes and pulls only `appId`'s repository, caches included, until `expiresAt`. */
-export function buildCredentials(key: string, appId: string, expiresAt: Date) {
+/** A credential that pushes only the build's own image and its App's layer caches, until `expiresAt`. */
+export function buildCredentials(
+    key: string,
+    { appId, buildName, fingerprint }: { appId: string; buildName: string; fingerprint: string },
+    expiresAt: Date,
+) {
     if (!REPOSITORY.test(appId)) throw new Error(`${appId} is not a registry repository name.`);
-    const username = `build/${appId}/${Math.floor(expiresAt.getTime() / 1000)}`;
+    if (!BUILD_NAME.test(buildName)) throw new Error(`${buildName} is not a build's name.`);
+    if (!FINGERPRINT.test(fingerprint)) throw new Error(`${fingerprint} is not a build's fingerprint.`);
+    const username = `build/${appId}/${buildName}/${fingerprint}/${Math.floor(expiresAt.getTime() / 1000)}`;
     return { username, password: registryPassword(key, username) };
 }
 
@@ -43,7 +52,8 @@ export function buildDockerConfig(registryHost: string, credentials: { username:
     return JSON.stringify({ auths: { [registryHost]: { auth: basicToken(credentials) } } });
 }
 
-function basicToken({ username, password }: { username: string; password: string }) {
+/** What an `Authorization: Basic` header and a Docker configuration hold. */
+export function basicToken({ username, password }: { username: string; password: string }) {
     return Buffer.from(`${username}:${password}`).toString("base64");
 }
 

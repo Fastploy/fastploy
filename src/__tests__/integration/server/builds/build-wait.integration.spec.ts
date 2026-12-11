@@ -3,7 +3,7 @@ vi.mock("@/server/compute/compute-setting.service", () => ({
 }));
 vi.mock("@/server/builds/registry.service", () => ({
     default: {
-        doesImageExist: vi.fn(),
+        holdsBuild: vi.fn(),
         copyImage: vi.fn(),
         takeTurn: vi.fn((_computeId: string, task: () => Promise<unknown>) => task()),
     },
@@ -41,9 +41,10 @@ import { dlog } from "@/server/deployments/deployment-logs.service";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 
 const COMMIT = "a".repeat(40);
+const DIGEST = `sha256:${"d".repeat(64)}`;
 const BUILD_VARIABLES = { NEXT_PUBLIC_API_URL: "https://api" };
 type BuildInternals = {
-    queueBuild: (deploymentId: string) => Promise<[string, string, string, boolean, string]>;
+    queueBuild: (deploymentId: string) => Promise<[string, string, string, string | null, string]>;
 };
 
 describe("Deployments of the same commit and build inputs that start together build once", () => {
@@ -69,6 +70,11 @@ describe("Deployments of the same commit and build inputs that start together bu
         await deploy(staging, id);
         expect(await record(id)).toMatchObject({ status: "BUILDING", buildJobName: `build-${id}` });
         return id;
+    }
+    /** Its build pushed an image, whose digest the queue recorded. */
+    async function buildEnded(app: AppExecutionModel, id: string) {
+        await ctx.getDataAccess().client.appDeployment.update({ where: { id }, data: { buildDigest: DIGEST } });
+        await appService.completeBuild(app.id, id, `build-${id}`, COMMIT);
     }
     async function webApp(environment: Environment, compute: AppExecutionModel["environment"]["compute"]) {
         const project = await ctx.getDataAccess().client.project.findUniqueOrThrow({
@@ -109,13 +115,20 @@ describe("Deployments of the same commit and build inputs that start together bu
         production = await webApp(environment, compute);
         staging = await webApp(stagingEnvironment, compute);
         fingerprint = appBuildConfigFingerprint(staging, BUILD_VARIABLES);
-        vi.mocked(registryService.doesImageExist).mockResolvedValue(true);
+        vi.mocked(registryService.holdsBuild).mockResolvedValue(true);
         // Starts the build as the real one does: the Job, then its name on the Deployment before the turn ends.
         startBuild = vi
             .spyOn(buildService as unknown as BuildInternals, "queueBuild")
             .mockImplementation(async (deploymentId) => {
-                await appDeploymentService.recordBuild(deploymentId, `build-${deploymentId}`, fingerprint);
-                return [`build-${deploymentId}`, COMMIT, "fix", false, fingerprint];
+                await ctx.getDataAccess().client.appDeployment.update({
+                    where: { id: deploymentId },
+                    data: {
+                        buildJobName: `build-${deploymentId}`,
+                        buildFingerprint: fingerprint,
+                        buildWaitsForId: null,
+                    },
+                });
+                return [`build-${deploymentId}`, COMMIT, "fix", null, fingerprint];
             });
     });
 
@@ -136,18 +149,22 @@ describe("Deployments of the same commit and build inputs that start together bu
             "web in Staging is building aaaaaaa with the same build inputs. Waiting for that build instead of building again.",
         );
 
-        await appService.completeBuild(staging.id, stagingId, `build-${stagingId}`, COMMIT);
+        await buildEnded(staging, stagingId);
 
         const resumed = await record(productionId);
         expect(resumed).toMatchObject({ status: "DEPLOYING", buildWaitsForId: null, buildFingerprint: fingerprint });
         expect(resumed.buildJobName).toMatch(/^b[0-9a-f]{12}$/);
         expect(registryService.copyImage).toHaveBeenCalledWith(
             production.environment.computeId,
-            { appId: staging.id, tag: `build-${stagingId}` },
+            { appId: staging.id, digest: DIGEST },
             { appId: production.id, tag: resumed.buildJobName },
         );
         expect(startBuild).toHaveBeenCalledTimes(1);
-        expect(deploymentService.createDeployment).toHaveBeenCalledTimes(2);
+        expect(resumed.buildDigest).toBe(DIGEST);
+        expect(vi.mocked(deploymentService.createDeployment).mock.calls.map(([id, , digest]) => [id, digest])).toEqual([
+            [stagingId, DIGEST],
+            [productionId, DIGEST],
+        ]);
     });
 
     it("starts one build when both Deployments start at once", async () => {
@@ -183,7 +200,7 @@ describe("Deployments of the same commit and build inputs that start together bu
         await deploy(production, productionId);
 
         await deploymentCancelService.cancel(production.id, productionId, "Ana");
-        await appService.completeBuild(staging.id, stagingId, `build-${stagingId}`, COMMIT);
+        await buildEnded(staging, stagingId);
 
         expect(await record(productionId)).toMatchObject({ status: "CANCELLED", cancelledBy: "Ana" });
         expect(deploymentService.createDeployment).toHaveBeenCalledTimes(1);
@@ -204,7 +221,7 @@ describe("Deployments of the same commit and build inputs that start together bu
 
         // Cancelled before its build pushed an image: there is nothing to copy.
         await appDeploymentService.markCancelled(staging.id, stagingId, "Ana", ["BUILDING"]);
-        vi.mocked(registryService.doesImageExist).mockResolvedValue(false);
+        vi.mocked(registryService.holdsBuild).mockResolvedValue(false);
         await appService.resumeBuildWaiters(ended);
 
         expect(await record(productionId)).toMatchObject({

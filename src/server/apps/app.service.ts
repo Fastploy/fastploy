@@ -20,6 +20,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { withImageOverride } from "@/shared/utils/image-reference.utils";
 import { referenceName } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
+import { credentialsLeftBehind } from "@/shared/utils/source-credentials.utils";
 import dataAccess from "../adapters/db.client";
 import buildService from "../builds/build.service";
 import registryService from "../builds/registry.service";
@@ -91,10 +92,14 @@ class AppService {
 
     /** Another tag of fastploy.yaml's image may come back; an image from another repository may not. */
     private async keepRolledBackImage(tx: Prisma.TransactionClient, appId: string, image: string) {
-        const { sourceType } = await tx.app.findUniqueOrThrow({ where: { id: appId }, select: { sourceType: true } });
+        const { sourceType, ...stored } = await tx.app.findUniqueOrThrow({
+            where: { id: appId },
+            select: { sourceType: true, containerImageSource: true, containerRegistryPassword: true },
+        });
         if (sourceType !== "CONTAINER") return;
         await appSourceOwnershipService.assertEditable(tx, appId, { containerImageSource: image });
-        await tx.app.update({ where: { id: appId }, data: { containerImageSource: image } });
+        const data = { containerImageSource: image };
+        await tx.app.update({ where: { id: appId }, data: { ...data, ...credentialsLeftBehind(stored, data) } });
     }
 
     /** A whole reference must name the App's own repository. */
@@ -138,7 +143,7 @@ class AppService {
                 }
                 await dlog(deploymentId, `Deployment ${deploymentId} for App ${appId}`);
                 if (["GITHUB", "GIT", "GIT_SSH"].includes(app.sourceType)) {
-                    const [buildJobName, , , shouldDeployImmediately, fingerprint] = await buildService.buildApp(
+                    const [tag, , , digest, fingerprint] = await buildService.buildApp(
                         deploymentId,
                         app,
                         request.forceBuild,
@@ -146,13 +151,14 @@ class AppService {
                             gitCommitHash: request.gitCommitHash,
                             gitCommitMessage: request.gitCommitMessage,
                             buildJobName: request.buildJobName,
+                            buildDigest: request.buildDigest,
                             pin: (hash, message) => appDeploymentService.pinRevision(deploymentId, hash, message),
                         },
                     );
-                    // No build while it waits for another App's: buildApp recorded the wait.
-                    if (buildJobName) await appDeploymentService.recordBuild(deploymentId, buildJobName, fingerprint);
-                    if (!buildJobName || !shouldDeployImmediately) return "BUILDING";
-                    await deploymentService.createDeployment(deploymentId, app, buildJobName);
+                    // buildApp recorded the build it queued, or the other App's build this Deployment waits for.
+                    if (!tag || !digest) return "BUILDING";
+                    await appDeploymentService.recordBuild(deploymentId, { tag, digest }, fingerprint);
+                    await deploymentService.createDeployment(deploymentId, app, digest);
                 } else {
                     // The snapshot as stored: which credentials pull the image is decided now, like the digest.
                     const image = await imagePullService.pin(deploymentId, snapshot);
@@ -194,12 +200,14 @@ class AppService {
     async completeBuild(appId: string, deploymentId: string, buildJobName: string, gitCommitHash?: string) {
         await appDeploymentService.run(appId, deploymentId, async (snapshot, request) => {
             if (request.buildJobName !== buildJobName || request.gitCommitHash !== gitCommitHash) return "BUILDING";
+            const { buildDigest } = request;
+            if (!buildDigest) throw new ServiceException("The build recorded no image. Deploy again to build it.");
             await dlog(deploymentId, `*************************************`);
             await dlog(deploymentId, ` ✓ Build job completed successfully. `);
             await dlog(deploymentId, `*************************************`);
             await dlog(deploymentId, `Starting deployment with output from build "${buildJobName}"`);
             const app = await this.resolveConnectionCredentials(snapshot);
-            await deploymentService.createDeployment(deploymentId, app, buildJobName);
+            await deploymentService.createDeployment(deploymentId, app, buildDigest);
             return "DEPLOYING";
         });
         await rolloutSignal.publish({ appId, deploymentId });
@@ -591,7 +599,9 @@ class AppService {
                 id: true,
                 projectId: true,
                 environmentId: true,
+                gitUrl: true,
                 gitToken: true,
+                containerImageSource: true,
                 containerRegistryPassword: true,
                 dockerBuildArgs: true,
                 healthCheckHttpHeadersJson: true,
@@ -1280,7 +1290,12 @@ class AppService {
         { variables, encryptedVariables: _stored, encryptedPreviewVariables: _storedPreview, ...item }: AppWriteInput,
         existing?: Pick<
             App,
-            "gitToken" | "containerRegistryPassword" | "dockerBuildArgs" | "healthCheckHttpHeadersJson"
+            | "gitUrl"
+            | "gitToken"
+            | "containerImageSource"
+            | "containerRegistryPassword"
+            | "dockerBuildArgs"
+            | "healthCheckHttpHeadersJson"
         >,
     ) {
         const encrypted = {
@@ -1293,6 +1308,7 @@ class AppService {
             else if (typeof value === "string" && value) encrypted[field] = CryptoUtils.encrypt(value);
             else if (item.id) delete encrypted[field];
         }
+        if (existing) Object.assign(encrypted, credentialsLeftBehind(existing, item as Partial<App>));
         return variables ? { ...encrypted, encryptedVariables: EnvVarUtils.encrypt(variables) } : encrypted;
     }
 

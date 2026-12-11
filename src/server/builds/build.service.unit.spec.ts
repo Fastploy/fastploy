@@ -10,7 +10,7 @@ vi.mock("@/server/adapters/db.client", () => ({
 vi.mock("@/server/builds/registry.service", () => ({
     __esModule: true,
     default: {
-        doesImageExist: vi.fn().mockResolvedValue(false),
+        holdsBuild: vi.fn().mockResolvedValue(false),
         takeTurn: vi.fn((_computeId: string, task: () => Promise<unknown>) => task()),
         copyImage: vi.fn(),
         registryHostOf: vi.fn().mockResolvedValue("10.192.0.1:5000"),
@@ -49,6 +49,7 @@ import { DeploymentFailedException } from "@/shared/model/service.exception.mode
 import registryService from "./registry.service";
 
 const BUILD_NAME = /^b[0-9a-f]{12}$/;
+const DIGEST = `sha256:${"a".repeat(64)}`;
 const enqueue = () => vi.mocked(buildQueueService.enqueue);
 const queued = () => {
     const [, , build] = enqueue().mock.calls[0] ?? [];
@@ -90,30 +91,38 @@ describe("BuildService.buildApp", () => {
 
     it("runs the image a roll back names while the registry has it, long after its build Job is gone", async () => {
         const app = createTestApp({ sourceType: "GITHUB", buildMethod: "DOCKERFILE" });
-        vi.mocked(registryService.doesImageExist).mockResolvedValueOnce(true);
+        vi.mocked(registryService.holdsBuild).mockResolvedValueOnce(true);
         const pin = vi.fn();
 
         const result = await buildService.buildApp("rollback-1", app, false, {
             gitCommitHash: "1234567890abcdef",
             gitCommitMessage: "fix: checkout",
             buildJobName: "build-old",
+            buildDigest: DIGEST,
             pin,
         });
 
-        expect(result).toEqual(["build-old", "1234567890abcdef", "fix: checkout", true]);
-        expect(registryService.doesImageExist).toHaveBeenCalledWith(app.environment.computeId, app.id, "build-old");
+        expect(result).toEqual(["build-old", "1234567890abcdef", "fix: checkout", DIGEST]);
+        expect(registryService.holdsBuild).toHaveBeenCalledWith(app.environment.computeId, app.id, {
+            tag: "build-old",
+            digest: DIGEST,
+        });
         expect(dlog).toHaveBeenCalledWith("rollback-1", "Running the image of build build-old (commit 1234567).");
         expect(gitService.openGitContext).not.toHaveBeenCalled();
         expect(enqueue()).not.toHaveBeenCalled();
     });
 
-    it("builds a roll back's commit again when its image is gone, and says so", async () => {
+    it.each([
+        ["its image is gone", DIGEST],
+        ["nothing recorded which image it ran", null],
+    ])("builds a roll back's commit again when %s, and says so", async (_why, buildDigest) => {
         const app = createTestApp({ sourceType: "GITHUB", buildMethod: "DOCKERFILE" });
 
-        const [buildName, commit, , ready] = await buildService.buildApp("rollback-2", app, false, {
+        const [buildName, commit, , image] = await buildService.buildApp("rollback-2", app, false, {
             gitCommitHash: "1234567890abcdef",
             gitCommitMessage: "fix: checkout",
             buildJobName: "build-old",
+            buildDigest,
             pin: vi.fn(),
         });
 
@@ -121,7 +130,7 @@ describe("BuildService.buildApp", () => {
             "rollback-2",
             "The image of build build-old is no longer in the registry, so commit 1234567 builds again.",
         );
-        expect([buildName === "build-old", commit, ready]).toEqual([false, "1234567890abcdef", false]);
+        expect([buildName === "build-old", commit, image]).toEqual([false, "1234567890abcdef", null]);
         expect(enqueue()).toHaveBeenCalledTimes(1);
         expect(queued().plan.git.commit).toBe("1234567890abcdef");
     });
@@ -137,7 +146,7 @@ describe("BuildService.buildApp", () => {
             },
         ]);
         const result = await buildService.buildApp("retry-id", createTestApp({ sourceType: "GIT" }), true);
-        expect(result).toEqual(["retained-job", "original-sha", "", false]);
+        expect(result).toEqual(["retained-job", "original-sha", "", null]);
         expect(gitService.openGitContext).not.toHaveBeenCalled();
         expect(enqueue()).not.toHaveBeenCalled();
         builds.mockRestore();
@@ -155,17 +164,17 @@ describe("BuildService.buildApp", () => {
         const findFirst = () => vi.mocked(dataAccess.client.appDeployment.findFirst);
 
         beforeEach(() => {
-            vi.mocked(registryService.doesImageExist).mockResolvedValue(true);
+            vi.mocked(registryService.holdsBuild).mockResolvedValue(true);
             // Only the Deployment the earlier build ran with matches; no build Job is listed any more.
             findFirst().mockImplementation((async ({ where }: { where: Record<string, unknown> }) =>
                 where.appId === "app-1" &&
                 where.gitCommitHash === "abc123" &&
                 where.buildFingerprint === previousFingerprint
-                    ? { buildJobName: "previous-build" }
+                    ? { buildJobName: "previous-build", buildDigest: DIGEST }
                     : null) as never);
         });
         afterEach(() => {
-            vi.mocked(registryService.doesImageExist).mockResolvedValue(false);
+            vi.mocked(registryService.holdsBuild).mockResolvedValue(false);
             findFirst().mockResolvedValue(null);
         });
 
@@ -179,12 +188,11 @@ describe("BuildService.buildApp", () => {
             const result = await buildService.buildApp("new-deployment", app);
 
             if (reused) {
-                expect(result).toEqual(["previous-build", "abc123", "feat: test", true, previousFingerprint]);
-                expect(registryService.doesImageExist).toHaveBeenCalledWith(
-                    app.environment.computeId,
-                    "app-1",
-                    "previous-build",
-                );
+                expect(result).toEqual(["previous-build", "abc123", "feat: test", DIGEST, previousFingerprint]);
+                expect(registryService.holdsBuild).toHaveBeenCalledWith(app.environment.computeId, "app-1", {
+                    tag: "previous-build",
+                    digest: DIGEST,
+                });
                 expect(enqueue()).not.toHaveBeenCalled();
             } else expect(enqueue()).toHaveBeenCalled();
         });
@@ -196,7 +204,7 @@ describe("BuildService.buildApp", () => {
             await buildService.buildApp("new-deployment", createTestApp({ ...previous, ...settings }));
 
             expect(enqueue()).toHaveBeenCalled();
-            expect(registryService.doesImageExist).not.toHaveBeenCalled();
+            expect(registryService.holdsBuild).not.toHaveBeenCalled();
         });
 
         it("looks only at earlier Deployments of the App whose build finished", async () => {
@@ -209,21 +217,22 @@ describe("BuildService.buildApp", () => {
                     gitCommitHash: "abc123",
                     buildFingerprint: previousFingerprint,
                     buildJobName: { not: null },
+                    buildDigest: { not: null },
                     status: { notIn: ["PENDING", "BUILDING"] },
                     OR: [{ failedStage: null }, { failedStage: { not: "BUILD" } }],
                 },
                 orderBy: { sequence: "desc" },
-                select: { buildJobName: true },
+                select: { buildJobName: true, buildDigest: true },
             });
         });
 
         it("builds again when the registry no longer has the image", async () => {
-            vi.mocked(registryService.doesImageExist).mockResolvedValue(false);
+            vi.mocked(registryService.holdsBuild).mockResolvedValue(false);
 
-            const [buildName, , , ready, fingerprint] = await buildService.buildApp("new-deployment", previous);
+            const [buildName, , , image, fingerprint] = await buildService.buildApp("new-deployment", previous);
 
             expect(buildName).toMatch(BUILD_NAME);
-            expect(ready).toBe(false);
+            expect(image).toBeNull();
             expect(fingerprint).toBe(previousFingerprint);
             expect(dlog).toHaveBeenCalledWith(
                 "new-deployment",
@@ -250,6 +259,7 @@ describe("BuildService.buildApp", () => {
                         ? {
                               appId: "app-staging",
                               buildJobName: "build-staging-1",
+                              buildDigest: DIGEST,
                               createdAt: builtAt,
                               app: { name: "web", environment: { name: "staging" } },
                           }
@@ -258,13 +268,13 @@ describe("BuildService.buildApp", () => {
             afterEach(() => vi.mocked(registryService.copyImage).mockReset());
 
             it("copies its image into the App's own repository under a new build name", async () => {
-                const [buildName, commit, , ready, fingerprint] = await buildService.buildApp(
+                const [buildName, commit, , image, fingerprint] = await buildService.buildApp(
                     "new-deployment",
                     previous,
                 );
 
                 expect(buildName).toMatch(BUILD_NAME);
-                expect([commit, ready, fingerprint]).toEqual(["abc123", true, previousFingerprint]);
+                expect([commit, image, fingerprint]).toEqual(["abc123", DIGEST, previousFingerprint]);
                 expect(findFirst()).toHaveBeenLastCalledWith(
                     expect.objectContaining({
                         where: expect.objectContaining({
@@ -278,19 +288,18 @@ describe("BuildService.buildApp", () => {
                         }),
                     }),
                 );
-                expect(registryService.doesImageExist).toHaveBeenCalledWith(
-                    previous.environment.computeId,
-                    "app-staging",
-                    "build-staging-1",
-                );
+                expect(registryService.holdsBuild).toHaveBeenCalledWith(previous.environment.computeId, "app-staging", {
+                    tag: "build-staging-1",
+                    digest: DIGEST,
+                });
                 expect(registryService.copyImage).toHaveBeenCalledWith(
                     previous.environment.computeId,
-                    { appId: "app-staging", tag: "build-staging-1" },
+                    { appId: "app-staging", digest: DIGEST },
                     { appId: "app-1", tag: buildName },
                 );
                 expect(appDeploymentService.recordBuild).toHaveBeenCalledWith(
                     "new-deployment",
-                    buildName,
+                    { tag: buildName, digest: DIGEST },
                     previousFingerprint,
                 );
                 expect(dlog).toHaveBeenCalledWith(
@@ -304,9 +313,9 @@ describe("BuildService.buildApp", () => {
                 vi.mocked(registryService.copyImage).mockRejectedValueOnce(new Error("blob unknown"));
                 const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
-                const [, , , ready] = await buildService.buildApp("new-deployment", previous);
+                const [, , , image] = await buildService.buildApp("new-deployment", previous);
 
-                expect(ready).toBe(false);
+                expect(image).toBeNull();
                 expect(warn).toHaveBeenCalled();
                 expect(dlog).toHaveBeenCalledWith(
                     "new-deployment",
@@ -317,7 +326,7 @@ describe("BuildService.buildApp", () => {
             });
 
             it("builds when the other App's image is gone", async () => {
-                vi.mocked(registryService.doesImageExist).mockResolvedValue(false);
+                vi.mocked(registryService.holdsBuild).mockResolvedValue(false);
 
                 await buildService.buildApp("new-deployment", previous);
 
@@ -340,7 +349,7 @@ describe("BuildService.buildApp", () => {
             it("waits for that build instead of starting another", async () => {
                 const result = await buildService.buildApp("new-deployment", previous);
 
-                expect(result).toEqual([null, "abc123", "feat: test", false, previousFingerprint]);
+                expect(result).toEqual([null, "abc123", "feat: test", null, previousFingerprint]);
                 expect(findFirst()).toHaveBeenLastCalledWith({
                     where: {
                         appId: { not: "app-1" },
@@ -455,7 +464,7 @@ describe("BuildService.buildApp", () => {
 
             expect(dockerfileCheckSpy).not.toHaveBeenCalled();
             expect(queued()).toMatchObject({ method: buildMethod });
-            expect(queued().plan.script).toContain("railpack prepare");
+            expect(queued().plan.prepare).toContain("railpack prepare");
         },
     );
 

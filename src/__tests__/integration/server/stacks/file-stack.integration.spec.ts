@@ -1296,7 +1296,7 @@ services:
         await client.appDeployment.updateMany({
             where: { app: { environmentId: environment.id } },
             // As a service built from the repository records its build.
-            data: { status: "APPLIED", imageDigest: digest, buildJobName: "build-web-first" },
+            data: { status: "APPLIED", imageDigest: digest, buildJobName: "build-web-first", buildDigest: digest },
         });
         const id = released.stackDeploymentId ?? "";
         await expect(fileStackService.releaseOf(organizationId, id, stack.id)).rejects.toThrow(
@@ -1334,6 +1334,7 @@ services:
             trigger: "rollback",
             gitCommitHash: "1".repeat(40),
             buildJobName: "build-web-first",
+            buildDigest: digest,
         });
 
         const other = await linked();

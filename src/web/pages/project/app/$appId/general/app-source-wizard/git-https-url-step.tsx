@@ -12,6 +12,7 @@ export function GitHttpsUrlStep({
     showCredentials,
     showToken,
     setShowToken,
+    asksToken = false,
     onChange,
     isLoadingBranches,
     branchError,
@@ -22,6 +23,8 @@ export function GitHttpsUrlStep({
     showCredentials: boolean;
     showToken: boolean;
     setShowToken: (show: boolean) => void;
+    /** The username is for another host than the saved token. */
+    asksToken?: boolean;
     onChange: (patch: SourceFormPatch) => void;
     isLoadingBranches: boolean;
     branchError: string | null;
@@ -70,6 +73,7 @@ export function GitHttpsUrlStep({
                         visible={showToken}
                         onVisibleChange={setShowToken}
                         onChange={(value) => onChange({ gitToken: value })}
+                        note={asksToken && "Enter one for this host, or clear the username."}
                     />
                 </div>
             )}

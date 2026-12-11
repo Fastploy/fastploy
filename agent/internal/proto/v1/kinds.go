@@ -62,7 +62,7 @@ const (
 // One line per kind, alphabetical.
 var kinds = map[Kind]kindSpec{
 	KindBuildCancel: {provisional: true, capability: CapabilityBuilds, payload: func() any { return new(BuildCancel) }},
-	KindBuildRun: {provisional: true, capability: CapabilityBuilds, payload: func() any { return new(BuildRun) },
+	KindBuildRun: {provisional: true, capability: CapabilityBuildsScoped, payload: func() any { return new(BuildRun) },
 		result: func() any { return new(BuildResult) }},
 	KindBundleApply: {document: true, capability: CapabilityBundle,
 		payload: func() any { return new(BundleApply) }},

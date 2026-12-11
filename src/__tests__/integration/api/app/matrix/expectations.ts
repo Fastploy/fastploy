@@ -68,6 +68,8 @@ export const PERSONAS = {
     otherProjectReader: { caps: NONE },
     oneAppReader: { caps: { ...NONE, readApp: true, readProject: true } },
     backupsGroup: { caps: { ...MEMBER, backups: true } },
+    /** Sees App A's Backups, and changes nothing about the App. */
+    backupsReader: { caps: { ...NONE, readApp: true, readProject: true, wholeProject: true, backups: true } },
     /** A group that creates and deletes Project A's Apps, without being an admin. */
     appManager: { caps: { ...MEMBER, createApps: true, deleteApps: true } },
     platformOwner: { caps: MEMBER, platformRole: "platform_owner" },
@@ -96,7 +98,7 @@ function keyReaches(caps: Caps, role: KeyRole, environment: boolean) {
 
 const unlimited = (caps: Caps) =>
     !caps.key || (caps.key.role === "FULL" && !caps.key.otherProject && !caps.key.otherEnvironment);
-export const passIf = (allowed: boolean): Outcome => (allowed ? "pass" : 403);
+const passIf = (allowed: boolean): Outcome => (allowed ? "pass" : 403);
 const KEY_ROLE: Record<string, KeyRole> = { read: "READ", deploy: "DEPLOY" };
 
 type Rule = { reads: (c: Caps) => boolean; allows: (c: Caps, level: string) => boolean; environment: boolean };
@@ -174,6 +176,7 @@ const RULES: Record<string, Rule> = {
     recoveryPoint: BACKUP,
     restoreRun: BACKUP,
     backupRun: BACKUP,
+    backupVerification: BACKUP,
     backupPolicy: BACKUP,
 };
 

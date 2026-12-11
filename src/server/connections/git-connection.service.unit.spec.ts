@@ -87,6 +87,19 @@ describe("GitConnectionService", () => {
         );
     });
 
+    it("asks for the token again when the host changes, and sends the saved one nowhere", async () => {
+        mocks.findFirstOrThrow.mockResolvedValue({ ...connection, encryptedToken: CryptoUtils.encrypt("kept") });
+        mocks.fetch.mockResolvedValue(answer(200));
+        const moved = { ...connection, id: "connection-1", host: "git.example.org" };
+        await expect(gitConnectionService.save("org-1", { ...moved, token: "" })).rejects.toMatchObject({
+            errors: { token: ["The host changed, so enter a token for it."] },
+        });
+        expect(mocks.fetch).not.toHaveBeenCalled();
+        expect(mocks.update).not.toHaveBeenCalled();
+        await gitConnectionService.save("org-1", { ...moved, token: "its-own" });
+        expect(mocks.fetch.mock.calls[0][1].headers).toEqual({ "private-token": "its-own" });
+    });
+
     it("saves a generic host's token as it is, since only a repository can check it", async () => {
         await gitConnectionService.save("org-1", { ...connection, provider: "GENERIC", token: "t" });
         await gitConnectionService.save("org-1", { ...connection, provider: "GITLAB", token: "" });

@@ -2,7 +2,9 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -356,7 +357,7 @@ func TestTheProxyChecksEveryRequestBeforeDistributionAndForwardsItWithoutTheCred
 	test.keep(t, "sha256:1", document{registry: true, expiresAt: &expires})
 	seen := distribution(t, test)
 	pulls := test.Proxy().Pulls()
-	buildA := signed("build/app-a/" + strconv.FormatInt(test.now.Add(time.Hour).Unix(), 10))
+	buildA := signed(buildUsername("app-a", test.now.Add(time.Hour)))
 
 	answer := call(pulls, "GET", "http://10.192.0.5:5000/v2/app-b/manifests/build-1",
 		http.Header{"Authorization": {pull}}, "")
@@ -366,7 +367,7 @@ func TestTheProxyChecksEveryRequestBeforeDistributionAndForwardsItWithoutTheCred
 	if len(*seen) != 1 || (*seen)[0].Header.Get("Authorization") != "" || (*seen)[0].Host != "10.192.0.5:5000" {
 		t.Fatalf("Distribution saw %+v", (*seen)[0])
 	}
-	answer = call(pulls, "PUT", "http://10.192.0.5:5000/v2/app-a/manifests/build-2",
+	answer = call(pulls, "PUT", "http://10.192.0.5:5000/v2/app-a/manifests/buildcache",
 		http.Header{"Authorization": {buildA}}, "manifest")
 	if answer.Code != http.StatusOK || !strings.HasSuffix(answer.Body.String(), " manifest") {
 		t.Fatalf("a build's push: %d %s", answer.Code, answer.Body)
@@ -388,6 +389,120 @@ func TestTheProxyChecksEveryRequestBeforeDistributionAndForwardsItWithoutTheCred
 	}
 	if len(*seen) != 2 {
 		t.Fatalf("Distribution saw %d requests, want the 2 allowed", len(*seen))
+	}
+}
+
+// taggedImages is Distribution's tags: a manifest put under one is what it names from then on.
+type taggedImages struct {
+	mu   sync.Mutex
+	tags map[string]string
+	puts int
+}
+
+func (d *taggedImages) RoundTrip(request *http.Request) (*http.Response, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	answer := httptest.NewRecorder()
+	switch request.Method {
+	case http.MethodPut:
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(body)
+		d.tags[request.URL.Path] = "sha256:" + hex.EncodeToString(sum[:])
+		d.puts++
+		answer.WriteHeader(http.StatusCreated)
+	default:
+		digest, ok := d.tags[request.URL.Path]
+		if !ok {
+			answer.WriteHeader(http.StatusNotFound)
+			break
+		}
+		answer.Header().Set("Docker-Content-Digest", digest)
+	}
+	return answer.Result(), nil
+}
+
+func newTaggedProxy() (*Proxy, *taggedImages) {
+	images := &taggedImages{tags: map[string]string{}}
+	return &Proxy{Key: func() ([]byte, error) { return testKey, nil }, Upstream: images,
+		Now: func() time.Time { return now }}, images
+}
+
+func TestABuildsTagNamesTheOneImageTheBuildPushed(t *testing.T) {
+	proxy, images := newTaggedProxy()
+	push := func(manifest string) *httptest.ResponseRecorder {
+		return call(proxy.Pulls(), "PUT", "http://10.192.0.5:5000/v2/app-a/manifests/"+buildName,
+			http.Header{"Authorization": {buildA}}, manifest)
+	}
+	if answer := push("image"); answer.Code != http.StatusCreated {
+		t.Fatalf("the build's image: %d %s", answer.Code, answer.Body)
+	}
+	// BuildKit pushes again after an answer that got lost.
+	if answer := push("image"); answer.Code != http.StatusCreated {
+		t.Fatalf("the same image again: %d %s", answer.Code, answer.Body)
+	}
+	answer := push("another image")
+	if answer.Code != http.StatusForbidden || !strings.Contains(answer.Body.String(), "pushed another image already") {
+		t.Fatalf("another image: %d %s", answer.Code, answer.Body)
+	}
+	if images.puts != 2 {
+		t.Fatalf("Distribution took %d manifests, want the image twice", images.puts)
+	}
+}
+
+func TestOnlyOneOfTwoImagesPushedAtOnceGetsTheBuildsTag(t *testing.T) {
+	proxy, _ := newTaggedProxy()
+	codes := make(chan int, 2)
+	for _, manifest := range []string{"one", "two"} {
+		go func() {
+			codes <- call(proxy.Pulls(), "PUT", "http://10.192.0.5:5000/v2/app-a/manifests/"+buildName,
+				http.Header{"Authorization": {buildA}}, manifest).Code
+		}()
+	}
+	if got := []int{<-codes, <-codes}; !slices.Contains(got, http.StatusCreated) ||
+		!slices.Contains(got, http.StatusForbidden) {
+		t.Fatalf("two images at once: %v", got)
+	}
+}
+
+func TestRefusesABuildsManifestLargerThanARegistryTakes(t *testing.T) {
+	proxy, images := newTaggedProxy()
+	answer := call(proxy.Pulls(), "PUT", "http://10.192.0.5:5000/v2/app-a/manifests/"+buildName,
+		http.Header{"Authorization": {buildA}}, strings.Repeat("x", maxManifestBytes+1))
+	if answer.Code != http.StatusRequestEntityTooLarge || !strings.Contains(answer.Body.String(), "at most 4 MiB") ||
+		images.puts != 0 {
+		t.Fatalf("a manifest past the limit: %d %s", answer.Code, answer.Body)
+	}
+}
+
+func TestABuildsCredentialEndsWithItsBuild(t *testing.T) {
+	proxy, _ := newTaggedProxy()
+	end := func(authorization string) int {
+		return call(proxy.Pulls(), "DELETE", "http://10.192.0.5:5000"+fpruntime.BuildCredentialPath,
+			http.Header{"Authorization": {authorization}}, "").Code
+	}
+	read := func(authorization string) int {
+		return call(proxy.Pulls(), "GET", "http://10.192.0.5:5000/v2/", http.Header{"Authorization": {authorization}},
+			"").Code
+	}
+	for _, other := range []string{"", pull, admin, basicOf(buildUsername("app-a", now.Add(time.Minute)), "wrong")} {
+		if code := end(other); code != http.StatusUnauthorized {
+			t.Fatalf("%q ended a build's credential: %d", other, code)
+		}
+	}
+	if code := read(buildA); code == http.StatusUnauthorized {
+		t.Fatal("the credential does not work while its build runs")
+	}
+	if code := end(buildA); code != http.StatusNoContent {
+		t.Fatalf("the end: %d", code)
+	}
+	if code := read(buildA); code != http.StatusUnauthorized {
+		t.Fatalf("after its build ended: %d", code)
+	}
+	if code := read(buildOf("app-b", time.Minute)); code == http.StatusUnauthorized {
+		t.Fatal("another App's build lost its credential")
 	}
 }
 
