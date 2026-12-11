@@ -106,7 +106,9 @@ func TestGoneNamesTheEndpointsNoAddressKeeps(t *testing.T) {
 }
 
 type fakeTable struct {
-	loads  []string
+	loads []string
+	// live is the ruleset nft holds, empty once someone flushed it.
+	live   string
 	forgot [][]netip.Addr
 	fail   error
 }
@@ -118,7 +120,14 @@ func newPrivate(t *testing.T, table *fakeTable, subnet *netip.Prefix) *Private {
 				return table.fail
 			}
 			table.loads = append(table.loads, ruleset)
+			table.live = ruleset
 			return nil
+		},
+		List: func(context.Context) (string, error) {
+			if table.live == "" {
+				return "", errors.New("No such file or directory")
+			}
+			return table.live, nil
 		},
 		Forget: func(gone []netip.Addr) error {
 			table.forgot = append(table.forgot, gone)
@@ -183,6 +192,35 @@ func TestTheTableLoadsAgainOnlyWhenItChanges(t *testing.T) {
 	private.Execute(context.Background(), item("r3"), &document)
 	if len(table.forgot) != 1 || len(table.forgot[0]) != 1 || table.forgot[0][0] != netip.MustParseAddr("10.42.2.3") {
 		t.Fatalf("forgot %v", table.forgot)
+	}
+}
+
+// `nft flush ruleset` takes the Apps' private addresses, Traffic rules and public ports with it: the Agent puts them
+// back, tries again while it cannot, and leaves tables that are there alone.
+func TestFlushedOrChangedTablesAreLoadedAgain(t *testing.T) {
+	table, subnet := &fakeTable{}, netip.MustParsePrefix("10.42.0.0/23")
+	private := newPrivate(t, table, &subnet)
+	if err := private.keep(t.Context()); err != nil || len(table.loads) != 0 {
+		t.Fatalf("%d loads before any document: %v", len(table.loads), err)
+	}
+	document := compute()
+	private.Execute(t.Context(), item("r1"), &document)
+	if err := private.keep(t.Context()); err != nil || len(table.loads) != 1 {
+		t.Fatalf("%d loads for tables that are there: %v", len(table.loads), err)
+	}
+	for loads, live := range []string{"", "table ip fastploy_vip {}"} {
+		table.live = live
+		if err := private.keep(t.Context()); err != nil || len(table.loads) != loads+2 || table.live != table.loads[0] {
+			t.Fatalf("live %q was not replaced: %d loads, %v", live, len(table.loads), err)
+		}
+	}
+	table.live, table.fail = "", errors.New("nft is gone")
+	if err := private.keep(t.Context()); err == nil {
+		t.Fatal("no error from a table that could not be loaded")
+	}
+	table.fail = nil
+	if err := private.keep(t.Context()); err != nil || table.live != table.loads[0] {
+		t.Fatalf("did not try again: %v", err)
 	}
 }
 

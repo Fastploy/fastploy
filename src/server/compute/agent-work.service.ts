@@ -74,6 +74,9 @@ const RETRIED_AFTER_MS: Readonly<Record<string, number>> = {
     // A snapshot a task still binds goes once that task ended.
     "volume.snapshotDelete": 10 * 60_000,
 };
+/** A document that failed goes out again after a minute, then after twice as long each time it fails again. */
+const DOCUMENT_RETRY_MS = 60_000;
+const MAX_DOCUMENT_RETRY_MS = 3_600_000;
 /** Cleanup keeps its item while the item runs, so it is never retired early. */
 const NEVER_RETIRED: readonly string[] = ["cleanup"];
 
@@ -96,10 +99,22 @@ const serverSelect = {
     entranceAddress: true,
     entranceLeftAt: true,
     securityCheckRequestedAt: true,
-    securityReport: { select: { receivedAt: true } },
+    securityReport: { select: { collectedAt: true } },
     bundleVersion: true,
     bundleSha256: true,
+    agentSessions: {
+        where: { closedAt: null },
+        orderBy: { connectedAt: "desc" },
+        take: 1,
+        select: { connectedAt: true },
+    },
 } satisfies Prisma.ComputeNodeSelect;
+
+type ServerRow = Prisma.ComputeNodeGetPayload<{ select: typeof serverSelect }>;
+
+const attemptSelect = { source: true, state: true, refused: true, finishedAt: true } satisfies Prisma.AgentWorkSelect;
+
+type Attempt = Prisma.AgentWorkGetPayload<{ select: typeof attemptSelect }>;
 
 const workSelect = {
     id: true,
@@ -164,14 +179,38 @@ function changes(row: Pick<WorkRow, "state" | "attempt">, result: Pick<AgentResu
 
 const isFinalState = (state: string) => FINAL_STATES.includes(state);
 
+const finishedMs = ({ finishedAt }: Attempt) => finishedAt?.getTime() ?? 0;
+
+/**
+ * A document that failed stays wanted until the Server applies it, so it goes out again, less often the longer it
+ * fails. At once in a new session: the Server may have been repaired meanwhile.
+ */
+function documentDue(attempts: Attempt[], sessionSince: Date | undefined, now: Date) {
+    const latestFirst = attempts.toSorted((a, b) => finishedMs(b) - finishedMs(a));
+    const [latest] = latestFirst;
+    if (latest?.state !== "FAILED" || latest.refused) return true;
+    if (sessionSince && finishedMs(latest) < sessionSince.getTime()) return true;
+    const otherwise = latestFirst.findIndex(({ state }) => state !== "FAILED");
+    const failures = otherwise < 0 ? latestFirst.length : otherwise;
+    const wait = Math.min(DOCUMENT_RETRY_MS * 2 ** (failures - 1), MAX_DOCUMENT_RETRY_MS);
+    return finishedMs(latest) <= now.getTime() - wait;
+}
+
 /**
  * A retry the Agent would only refuse again is not made: the first refusal already says why, and the retry follows the
  * Agent's update.
  */
-function makesAnother(kind: string, existing: { finishedAt: Date | null }[], now: Date, refused: boolean) {
+function makesAnother(
+    kind: AgentWorkKind,
+    existing: Attempt[],
+    { now, refused, sessionSince }: { now: Date; refused: boolean; sessionSince: Date | undefined },
+) {
     if (existing.length === 0) return true;
     if (existing.some(({ finishedAt }) => !finishedAt)) return false;
-    if (RECURRING.includes(kind)) return true;
+    if (RECURRING.includes(kind)) {
+        if (!AGENT_WORK_KINDS[kind].document) return true;
+        return refused ? !existing.some((attempt) => attempt.refused) : documentDue(existing, sessionSince, now);
+    }
     const wait = RETRIED_AFTER_MS[kind];
     const latest = Math.max(...existing.map(({ finishedAt }) => finishedAt?.getTime() ?? 0));
     return wait !== undefined && !refused && latest <= now.getTime() - wait;
@@ -476,14 +515,14 @@ class AgentWorkService {
         }
     }
 
-    private async make(server: WorkServer, candidate: WorkCandidate, now: Date) {
+    private async make(server: ServerRow, candidate: WorkCandidate, now: Date) {
         const existing = await dataAccess.client.agentWork.findMany({
             where: {
                 serverId: server.id,
                 kind: candidate.kind,
                 OR: [{ source: candidate.source }, { source: { startsWith: `${candidate.source}#` } }],
             },
-            select: { source: true, finishedAt: true },
+            select: attemptSelect,
         });
         const item = agentWorkZodModel.parse({
             id: "00000000-0000-4000-8000-000000000000",
@@ -493,7 +532,8 @@ class AgentWorkService {
             deadline: candidate.deadline.toISOString(),
         });
         const refusal = refusalOf(item, server.capabilities);
-        if (!makesAnother(candidate.kind, existing, now, refusal !== null)) return;
+        const sessionSince = server.agentSessions[0]?.connectedAt;
+        if (!makesAnother(candidate.kind, existing, { now, refused: refusal !== null, sessionSince })) return;
         // The next occurrence after the latest: older ones are deleted a month after they finished.
         const latest = Math.max(-1, ...existing.map(({ source }) => occurrenceOf(source)));
         const source = latest < 0 ? candidate.source : `${candidate.source}#${latest + 1}`;

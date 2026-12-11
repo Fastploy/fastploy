@@ -1,24 +1,8 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { migrationStatements } from "@/__tests__/migration-test.utils";
 import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
 import userService from "@/server/auth/user.service";
 import userGroupService from "@/server/auth/user-group.service";
 import { ADMIN_ACCESS, memberGroupName } from "@/shared/model/role-extended.model";
-
-const MIGRATION = path.join(process.cwd(), "prisma/migrations/20261124120000_member_role/migration.sql");
-
-/** Runs the migration again, statement by statement, on data written in the shape before it. */
-async function runMigration(execute: (statement: string) => Promise<unknown>) {
-    const sql = await readFile(MIGRATION, "utf8");
-    const statements = sql
-        .split("\n")
-        .filter((line) => !line.trimStart().startsWith("--"))
-        .join("\n")
-        .split(/;\s*$/m)
-        .map((statement) => statement.trim())
-        .filter(Boolean);
-    for (const statement of statements) await execute(statement);
-}
 
 describe("One role model for Organization admins", () => {
     const ctx = createPrismaTestContext("member-role");
@@ -65,7 +49,8 @@ describe("One role model for Organization admins", () => {
                 },
             });
 
-            await runMigration((statement) => db().$executeRawUnsafe(statement));
+            for (const statement of await migrationStatements("20261124120000_member_role"))
+                await db().$executeRawUnsafe(statement);
 
             const members = await db().member.findMany({
                 where: { organizationId: organization.id },
@@ -103,8 +88,10 @@ describe("One role model for Organization admins", () => {
             // The name a careless rename would pick is already taken.
             await db().userGroup.create({ data: { organizationId, name: "Member (custom)" } });
 
-            await runMigration((statement) => db().$executeRawUnsafe(statement));
-            await runMigration((statement) => db().$executeRawUnsafe(statement));
+            for (const statement of await migrationStatements("20261124120000_member_role"))
+                await db().$executeRawUnsafe(statement);
+            for (const statement of await migrationStatements("20261124120000_member_role"))
+                await db().$executeRawUnsafe(statement);
 
             for (const group of clashing) {
                 const renamed = await db().userGroup.findUniqueOrThrow({ where: { id: group.id } });

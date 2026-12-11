@@ -74,6 +74,8 @@ export const serverInfoZodModel = z.object({
     memoryOk: z.boolean(),
     diskOk: z.boolean(),
     pidOk: z.boolean(),
+    /** False while Fastploy knows that the firewall isn't protecting it. */
+    firewallOk: z.boolean(),
     schedulable: z.boolean(),
     roles: z.array(serverRoleZodModel),
 });

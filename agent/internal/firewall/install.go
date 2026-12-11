@@ -49,7 +49,7 @@ ExecReload=` + agentBinary + ` boot nftables
 ExecStop=
 `
 
-// Install puts the table on the Server and keeps it there (install step 5). It is safe to run again: a
+// Install puts the table on the Server and keeps it there (the install's firewall step). It is safe to run again: a
 // second run changes nothing, and a repair renders the table again from the state it keeps. It refuses a system
 // nftables configuration that would flush other owners' rules before it changes anything.
 func Install(ctx context.Context, host hostpolicy.Host) error {
@@ -61,9 +61,9 @@ func Install(ctx context.Context, host hostpolicy.Host) error {
 	return err
 }
 
-// Installed says whether install step 5 is in place as Install leaves it: its unit and nftables' drop-in as written,
-// the unit enabled and the table loaded. Repair renders the table again; this only decides whether install has
-// anything to do.
+// Installed says whether the install's firewall step is done: its unit and nftables' drop-in as written, the unit
+// enabled, and the control plane's lockdown live. Repair renders the table again; this only decides whether install
+// has anything to do.
 func Installed(ctx context.Context, host hostpolicy.Host) (bool, error) {
 	files := map[string]string{unitFile: unitContent, nftablesDropIn: nftablesDropInContent, combinedFile: combinedContent}
 	for path, content := range files {
@@ -84,8 +84,8 @@ func Installed(ctx context.Context, host hostpolicy.Host) (bool, error) {
 	if output, err := host.Run(ctx, "systemctl", "is-enabled", unitName); err != nil || strings.TrimSpace(string(output)) != "enabled" {
 		return false, nil
 	}
-	_, err := host.Run(ctx, nft, "list", "table", "inet", "fastploy")
-	return err == nil, nil
+	lockdown, err := Check(ctx, host)
+	return err == nil && lockdown != "", nil
 }
 
 func install(ctx context.Context, host hostpolicy.Host) error {
@@ -190,7 +190,7 @@ func LoadSystem(ctx context.Context, host hostpolicy.Host) error {
 	return err
 }
 
-// Uninstall removes the table, its unit and drop-in, and the configuration it changed (install step 5's uninstall).
+// Uninstall removes the table, its unit and drop-in, and the configuration it changed (the firewall step's uninstall).
 // Fastploy's containerd must be stopped first, since the containers' ports lose their protection. The packaged nftables
 // configuration comes back only if nobody changed it since; other owners' tables are never touched.
 func Uninstall(ctx context.Context, host hostpolicy.Host) error {
@@ -210,8 +210,8 @@ func uninstall(ctx context.Context, host hostpolicy.Host) error {
 	if err != nil {
 		return err
 	}
-	paths := append([]string{unitFile, nftablesDropIn, savedConfig, managedHash, combinedFile, tableFile, stateFile,
-		lockFile}, leftovers...)
+	paths := append([]string{unitFile, nftablesDropIn, savedConfig, managedHash, combinedFile, tableFile, liveFile,
+		stateFile, lockFile}, leftovers...)
 	for _, path := range paths {
 		if err := host.Remove(path); err != nil {
 			return err

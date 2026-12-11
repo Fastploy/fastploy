@@ -40,8 +40,8 @@ export const agentErrorZodModel = z.strictObject({ error: z.string().min(1).max(
 export const AGENT_INSTALL_STEPS = [
     "preflight",
     "enroll",
-    "session",
     "packages",
+    "session",
     "firewall",
     "volumes",
     "mesh",

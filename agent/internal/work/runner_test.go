@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -350,6 +351,40 @@ func TestItemsTheAgentCannotRunAreAnsweredFailedWithTheReason(t *testing.T) {
 	if _, _, err := h.runner.Accept(item("../etc/passwd", v1.KindSecurityReport, `{}`)); err == nil {
 		t.Fatal("accepted a work ID that is not a UUID")
 	}
+}
+
+// syncBuffer is a log written by the Runner's goroutines and read by the test.
+type syncBuffer struct {
+	mutex sync.Mutex
+	text  strings.Builder
+}
+
+func (b *syncBuffer) Write(line []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.text.Write(line)
+}
+
+func (b *syncBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.text.String()
+}
+
+// The installer shows the Agent's last messages when what it waits for does not come, so they say why work failed.
+func TestWorkThatFailsIsLoggedWithItsReason(t *testing.T) {
+	logged, previous := &syncBuffer{}, slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	h := start(t, t.TempDir(), &fakeControlPlane{}, map[v1.Kind]Executor{
+		v1.KindSecurityReport: func(context.Context, v1.Work, any) Outcome { return Failed(errors.New("nft is missing")) },
+	})
+	if _, _, err := h.runner.Accept(reportItem()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the failure is logged", func() bool {
+		return strings.Contains(logged.String(), "nft is missing") && strings.Contains(logged.String(), "security.report")
+	})
 }
 
 func TestAnExecutorThatPanicsFailsItsItem(t *testing.T) {

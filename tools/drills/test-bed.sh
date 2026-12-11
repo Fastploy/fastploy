@@ -138,11 +138,11 @@ while [ "$i" -lt 256 ]; do
 done
 HOOK
   # A guest's /proc/sys is read-only but for net, so the host carries the values a guest cannot set: the kernel
-  # values the drills were proven with, and the inotify limits install step 4 sets on a Server, which the
+  # values the drills were proven with, and the inotify limits install step 3 sets on a Server, which the
   # install test reads back.
   if put /etc/sysctl.d/90-fastploy-drill.conf 644 <<'SYSCTL'; then
 # Fastploy drill test bed (tools/drills/test-bed.sh): the kernel values the drills were proven with, and a Server's
-# inotify limits (the Agent's install step 4).
+# inotify limits (the Agent's install step 3).
 vm.overcommit_memory = 1
 kernel.panic = 10
 kernel.panic_on_oops = 1

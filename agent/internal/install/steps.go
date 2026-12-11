@@ -22,10 +22,6 @@ import (
 	"github.com/fastploy/fastploy/agent/internal/volumes"
 )
 
-// agentSteps is how many steps, from the first, are the Agent's own: the preflight, its identity and its session.
-// The cleanup work's UNINSTALL keeps them, so the Agent can report and be finalized.
-const agentSteps = 3
-
 const agentUnit = "fastploy-agent.service"
 
 // packages are what the Server needs from Ubuntu: XFS for the volume filesystem, nftables for the
@@ -34,7 +30,7 @@ const agentUnit = "fastploy-agent.service"
 // container image may leave it out).
 var packages = []string{"xfsprogs", "nftables", "ca-certificates", "unattended-upgrades", "apparmor"}
 
-// sysctls are step 4's kernel settings, by their /proc/sys files.
+// sysctls are the packages step's kernel settings, by their /proc/sys files.
 var sysctls = []struct{ name, file, value string }{
 	{"fs.inotify.max_user_instances", "/proc/sys/fs/inotify/max_user_instances", "8192"},
 	{"fs.inotify.max_user_watches", "/proc/sys/fs/inotify/max_user_watches", "524288"},
@@ -42,14 +38,16 @@ var sysctls = []struct{ name, file, value string }{
 }
 
 // steps are the install steps this Agent has, in order. Each takes its number and its v1.Step name from the protocol.
+// The packages come before the session: the control plane sends the Agent its firewall as soon as the session opens,
+// and it needs nft.
 func (r *installation) steps() []Step {
 	return []Step{
-		{Number: 1, Name: v1.StepPreflight, Apply: r.preflight, Repair: r.preflight},
-		{Number: 2, Name: v1.StepEnroll, Check: r.enrolled, Apply: r.enroll, Uninstall: r.removeIdentity},
-		{Number: 3, Name: v1.StepSession, Check: r.sessionOpen, Apply: r.openSession, Repair: r.openSession,
-			Uninstall: r.removeAgent},
-		{Number: 4, Name: v1.StepPackages, Check: r.packagesInPlace, Apply: r.installPackages, Repair: r.installPackages,
+		{Number: 1, Name: v1.StepPreflight, Agent: true, Apply: r.preflight, Repair: r.preflight},
+		{Number: 2, Name: v1.StepEnroll, Agent: true, Check: r.enrolled, Apply: r.enroll, Uninstall: r.removeIdentity},
+		{Number: 3, Name: v1.StepPackages, Check: r.packagesInPlace, Apply: r.installPackages, Repair: r.installPackages,
 			Uninstall: r.removePackageSettings},
+		{Number: 4, Name: v1.StepSession, Agent: true, Check: r.sessionOpen, Apply: r.openSession, Repair: r.openSession,
+			Uninstall: r.removeAgent},
 		{Number: 5, Name: v1.StepFirewall, Check: r.firewallInstalled, Apply: r.installFirewall,
 			Repair: r.installFirewall, Uninstall: r.uninstallFirewall},
 		{Number: 6, Name: v1.StepVolumes, Check: r.volumesInstalled, Apply: r.installVolumes, Repair: r.installVolumes,
@@ -122,7 +120,7 @@ func (r *installation) removeIdentity(ctx context.Context) error {
 	return err
 }
 
-// Step 3. The Agent's binary and units in place, its unit and its update's boot unit enabled, and its session open.
+// Step 4. The Agent's binary and units in place, its unit and its update's boot unit enabled, and its session open.
 func (r *installation) sessionOpen(ctx context.Context) (bool, error) {
 	binaryChanged, err := r.binaryChanged()
 	if err != nil || binaryChanged {
@@ -170,7 +168,7 @@ func (r *installation) agentStale(ctx context.Context) bool {
 	return err != nil || sha256.Sum256(running) != sha256.Sum256(installed)
 }
 
-// units are step 3's unit files and what each holds: the Agent's own, and its update's, the supervisor's
+// units are the session step's unit files and what each holds: the Agent's own, and its update's, the supervisor's
 // template, without which the Agent never names its update capability, and the boot unit that finishes an update a
 // reboot interrupted.
 func (r *installation) units() map[string][]byte {
@@ -226,7 +224,8 @@ func (r *installation) openSession(ctx context.Context) (Result, error) {
 	return r.waitForSession(ctx)
 }
 
-// writeUnits writes each of step 3's unit files that differs from what it should hold, and says whether one did.
+// writeUnits writes each of the session step's unit files that differs from what it should hold, and says whether one
+// did.
 func (r *installation) writeUnits() (bool, error) {
 	changed := false
 	for path, content := range r.units() {
@@ -252,14 +251,19 @@ func (r *installation) waitForSession(ctx context.Context) (Result, error) {
 			return Result{Detail: "The Agent's session with Fastploy is open."}, nil
 		}
 		if r.Clock.Now().After(deadline) {
-			journal, _ := r.Host.Run(ctx, "journalctl", "--unit", agentUnit, "--lines", "5", "--no-pager", "--output", "cat")
 			return Result{}, fmt.Errorf("the Agent did not open its session within %s; its last messages:\n%s",
-				r.SessionTimeout, bytes.TrimSpace(journal))
+				r.SessionTimeout, r.agentMessages(ctx))
 		}
 		if err := wait(ctx, r.Clock, r.SessionPoll); err != nil {
 			return Result{}, err
 		}
 	}
+}
+
+// agentMessages are the running Agent's last messages, which say why what a step waits for did not come.
+func (r *installation) agentMessages(ctx context.Context) string {
+	journal, _ := r.Host.Run(ctx, "journalctl", "--unit", agentUnit, "--lines", "5", "--no-pager", "--output", "cat")
+	return strings.TrimSpace(string(journal))
 }
 
 // binaryChanged says whether the installed binary differs from the running one, or is missing.
@@ -325,7 +329,7 @@ func (r *installation) removeAgent(ctx context.Context) error {
 	return errors.Join(append(failures, err)...)
 }
 
-// Step 4. The packages installed, the sysctl file as written and its values live, and security updates configured.
+// Step 3. The packages installed, the sysctl file as written and its values live, and security updates configured.
 func (r *installation) packagesInPlace(ctx context.Context) (bool, error) {
 	if missing := r.missingPackages(ctx); len(missing) > 0 {
 		return false, nil
@@ -414,22 +418,23 @@ func (r *installation) missingPackages(ctx context.Context) []string {
 	return missing
 }
 
-// removePackageSettings removes the files step 4 wrote. The packages stay: other software may use them.
+// removePackageSettings removes the files the packages step wrote. The packages stay: other software may use them.
 func (r *installation) removePackageSettings(context.Context) error {
 	return errors.Join(r.Host.Remove(r.Paths.Sysctl), r.Host.Remove(r.Paths.Updates))
 }
 
 func sysctlContent() string {
 	var content strings.Builder
-	content.WriteString("# Managed by Fastploy (install step 4). Every container that watches files uses inotify, and\n" +
-		"# the distribution's limits run out on a busy Server; containers and the mesh route through it.\n")
+	content.WriteString("# Managed by Fastploy. Every container that watches files uses inotify, and the distribution's\n" +
+		"# limits run out on a busy Server; containers and the mesh route through it.\n")
 	for _, sysctl := range sysctls {
 		content.WriteString(sysctl.name + " = " + sysctl.value + "\n")
 	}
 	return content.String()
 }
 
-// Step 5. The Agent's firewall table and its unit, which Fastploy's containerd requires.
+// Step 5. The Agent's firewall table with the Compute's lockdown live in it, and its unit, which Fastploy's containerd
+// requires.
 func (r *installation) firewallInstalled(ctx context.Context) (bool, error) {
 	return r.Firewall.Installed(ctx, r.Host)
 }
@@ -438,7 +443,38 @@ func (r *installation) installFirewall(ctx context.Context) (Result, error) {
 	if err := r.Firewall.Install(ctx, r.Host); err != nil {
 		return Result{}, err
 	}
+	lockdown, err := r.waitForLockdown(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if lockdown == hostpolicy.LockdownOff {
+		return Result{Detail: "The firewall is loaded. The Compute's lockdown is off, so it leaves the Server's ports open."}, nil
+	}
 	return Result{Detail: "The firewall protects the Server's private ports."}, nil
+}
+
+// waitForLockdown waits until the live rules hold the lockdown the control plane sent the running Agent, for as long
+// as waitForMesh waits and for the same reason, and returns it. The install's own table only holds what every Server
+// has: without the lockdown it blocks nothing.
+func (r *installation) waitForLockdown(ctx context.Context) (string, error) {
+	timeout := max(r.SessionTimeout, r.Runtime.BundleTimeout)
+	deadline := r.Clock.Now().Add(timeout)
+	for {
+		lockdown, err := r.Firewall.Check(ctx, r.Host)
+		if err == nil && lockdown != "" {
+			return lockdown, nil
+		}
+		if err == nil {
+			err = errors.New("the Agent has not applied the Compute's lockdown")
+		}
+		if r.Clock.Now().After(deadline) {
+			return "", fmt.Errorf("the firewall does not protect this Server: %w (waited %s); the Agent's last messages:\n%s",
+				err, timeout, r.agentMessages(ctx))
+		}
+		if err := wait(ctx, r.Clock, r.SessionPoll); err != nil {
+			return "", err
+		}
+	}
 }
 
 func (r *installation) uninstallFirewall(ctx context.Context) error {
@@ -531,9 +567,8 @@ func (r *installation) waitForBundle(ctx context.Context) (string, bundle.Bundle
 			return source, kept, err
 		}
 		if r.Clock.Now().After(deadline) {
-			journal, _ := r.Host.Run(ctx, "journalctl", "--unit", agentUnit, "--lines", "5", "--no-pager", "--output", "cat")
 			return "", bundle.Bundle{}, fmt.Errorf("the Agent did not receive the Server bundle with the container "+
-				"runtime within %s (%w); its last messages:\n%s", r.Runtime.BundleTimeout, err, bytes.TrimSpace(journal))
+				"runtime within %s (%w); its last messages:\n%s", r.Runtime.BundleTimeout, err, r.agentMessages(ctx))
 		}
 		if err := wait(ctx, r.Clock, r.SessionPoll); err != nil {
 			return "", bundle.Bundle{}, err

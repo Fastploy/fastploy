@@ -2,6 +2,7 @@ import { cleanSecurityReport } from "@/__tests__/server-security-test.utils";
 import type { ServerSecurityReport } from "@/shared/model/server-security-report.model";
 import {
     findSecurityIssues,
+    reportsFirewall,
     type ServerSecurityFacts,
     securityScore,
     securityState,
@@ -22,6 +23,7 @@ function facts(change: (report: ServerSecurityReport) => void = () => {}, extra:
         scan: { openTcpPorts: [80, 443], scannedAt: now },
         intendedTcpPorts: [[30432, 30432]] as [number, number][],
         lockdown: "STANDARD" as const,
+        firewallWorks: true,
         applyError: null,
         sshPasswordKept: false,
         automaticSecurityUpdates: true,
@@ -44,6 +46,19 @@ describe("findSecurityIssues", () => {
     it("finds nothing on a clean Server and nothing before the first report", () => {
         expect(findSecurityIssues(facts())).toEqual([]);
         expect(findSecurityIssues({ ...facts(), report: null })).toEqual([]);
+    });
+
+    it("shows a firewall that failed before the first report", () => {
+        const failed = { report: null, firewallWorks: false, applyError: "fork/exec /usr/sbin/nft: no such file" };
+        expect(findSecurityIssues({ ...facts(), ...failed })).toEqual([
+            {
+                id: "firewall-not-loaded",
+                severity: "critical",
+                title: "The firewall isn't protecting this Server",
+                detail: "Fastploy's rules are not loaded, so every listening program is reachable. The last try failed: fork/exec /usr/sbin/nft: no such file",
+                remedy: "Fastploy tries again by itself. If this stays, run `fastploy-agent repair` on the Server.",
+            },
+        ]);
     });
 
     it("rates security updates by how long they waited and lists their packages", () => {
@@ -410,7 +425,6 @@ describe("findSecurityIssues", () => {
             );
         };
         expect(findSecurityIssues(facts(udp)).map(({ id, detail }) => ({ id, detail }))).toEqual([
-            { id: "firewall-not-loaded", detail: expect.any(String) },
             { id: "exposed-port:udp:111", detail: expect.stringMatching(/^rpcbind accepts UDP traffic/) },
             { id: "exposed-port:udp:5353", detail: expect.stringMatching(/^A program accepts UDP traffic/) },
         ]);
@@ -421,7 +435,7 @@ describe("findSecurityIssues", () => {
                     report.firewall.ufwActive = true;
                 }),
             ),
-        ).toEqual(["firewall-not-loaded"]);
+        ).toEqual([]);
     });
 
     it("reads the lockdown in a generation 2 Server's one table from the Agent's word", () => {
@@ -432,15 +446,20 @@ describe("findSecurityIssues", () => {
         const meshPort = { privateNetworkUdpPort: 51820 };
         expect(ids(facts(generationTwo(true), meshPort))).toEqual([]);
         // wg0's port is expected open; another listener is open while the lockdown's chain is missing.
-        expect(ids(facts(generationTwo(false), meshPort))).toEqual(["firewall-not-loaded", "exposed-port:udp:5353"]);
+        expect(ids(facts(generationTwo(false), meshPort))).toEqual(["exposed-port:udp:5353"]);
+    });
+
+    it("finds the firewall in a report by its table, and by the lockdown's chain while a lockdown is on", () => {
+        const reported = (nftablesTables: string[], filtering?: boolean) => ({
+            firewall: { nftablesTables, ufwActive: false, filtering },
+        });
+        expect(reportsFirewall(reported(["inet fastploy"], true), "STANDARD")).toBe(true);
+        expect(reportsFirewall(reported(["inet fastploy"], false), "STANDARD")).toBe(false);
+        expect(reportsFirewall(reported(["inet fastploy"], false), "OFF")).toBe(true);
+        expect(reportsFirewall(reported([], false), "OFF")).toBe(false);
         // Generation 1's own table, from an Agent that says the chain is not there, is not taken for it.
-        expect(
-            ids(
-                facts((report) => {
-                    report.firewall.filtering = false;
-                }),
-            ),
-        ).toEqual(["firewall-not-loaded"]);
+        expect(reportsFirewall(reported(["inet fastploy", "inet fastploy_access"], false), "STRICT")).toBe(false);
+        expect(reportsFirewall(reported(["inet fastploy", "inet fastploy_access"]), "STRICT")).toBe(true);
     });
 
     it("expects only the Compute's own private network port to listen on every address", () => {
@@ -449,32 +468,34 @@ describe("findSecurityIssues", () => {
             report.firewall = { nftablesTables: ["inet fastploy"], ufwActive: false, filtering: false };
         };
         // Generation 2's mesh is that port.
-        expect(ids(facts(unfiltered, { privateNetworkUdpPort: 51820 }))).toEqual(["firewall-not-loaded"]);
+        expect(ids(facts(unfiltered, { privateNetworkUdpPort: 51820 }))).toEqual([]);
         // A generation 1 Compute brings its own network, so the same listener is someone else's WireGuard.
-        expect(ids(facts(unfiltered, { privateNetworkUdpPort: null }))).toEqual([
+        expect(ids(facts(unfiltered, { privateNetworkUdpPort: null }))).toEqual(["exposed-port:udp:51820"]);
+    });
+
+    it("reports a firewall that does not work, whether or not the lockdown is on", () => {
+        expect(only(facts(undefined, { firewallWorks: false }))).toMatchObject({
+            id: "firewall-not-loaded",
+            severity: "critical",
+            detail: "Fastploy's rules are not loaded, so every listening program is reachable.",
+        });
+        expect(ids(facts(undefined, { firewallWorks: false, lockdown: "OFF" }))).toEqual([
             "firewall-not-loaded",
-            "exposed-port:udp:51820",
+            "lockdown-off",
         ]);
     });
 
-    it("flags a missing cluster firewall and lockdown firewall rules that are not loaded", () => {
-        expect(ids(facts((report) => (report.firewall.nftablesTables = [])))).toEqual([
-            "cluster-firewall-missing",
-            "firewall-not-loaded",
-        ]);
-    });
-
-    it("reports a lockdown that failed, or that is off, in place of its missing firewall", () => {
+    it("reports a lockdown that failed while the firewall works, or that is off", () => {
         const noTable = (report: ServerSecurityReport) => (report.firewall.nftablesTables = ["inet fastploy"]);
         expect(
-            findSecurityIssues(facts(noTable, { applyError: "SSH: OpenSSH refused the lockdown settings" })),
+            findSecurityIssues(facts(undefined, { applyError: "SSH: OpenSSH refused the lockdown settings" })),
         ).toEqual([
             {
                 id: "lockdown-failed",
                 severity: "high",
                 title: "The lockdown could not be applied",
                 detail: "SSH: OpenSSH refused the lockdown settings",
-                remedy: "Fix the cause on the Server, then choose Re-apply on the Security tab.",
+                remedy: "Fix the cause on the Server. Fastploy tries again within an hour, or at once when you choose Re-apply on the Security tab.",
             },
         ]);
         expect(findSecurityIssues(facts(noTable, { lockdown: "OFF" }))).toMatchObject([

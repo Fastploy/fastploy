@@ -102,7 +102,7 @@ async function recordApplied(
 ) {
     const node = await mocks.authorize(credential);
     if (!node) return false;
-    await securityPolicyService.recordAppliedFor(node.id, result);
+    await securityPolicyService.recordResultFor(node.id, result);
     return true;
 }
 
@@ -638,8 +638,8 @@ describe("recordApplied", () => {
             {
                 where: { id: "node-1" },
                 data: {
-                    securityAppliedRevision: "rev-1",
-                    securityAppliedAt: expect.any(Date),
+                    securityFailedRevision: "rev-1",
+                    securityFailedAt: expect.any(Date),
                     securityApplyError: "firewall: refused",
                     sshPasswordKept: true,
                     securityCheckRequestedAt: expect.any(Date),
@@ -650,6 +650,8 @@ describe("recordApplied", () => {
                 data: {
                     securityAppliedRevision: "rev-2",
                     securityAppliedAt: expect.any(Date),
+                    securityFailedRevision: null,
+                    securityFailedAt: null,
                     securityApplyError: null,
                     sshPasswordKept: false,
                     securityCheckRequestedAt: expect.any(Date),
@@ -693,19 +695,24 @@ describe("getView", () => {
             }),
         ]);
         mocks.nodeFindUnique.mockResolvedValue(node());
+        const failedAt = new Date("2026-09-25T11:00:00Z");
         const current = (await securityPolicyService.desiredStateFor("node-1"))?.revision;
         mocks.nodeFindMany.mockResolvedValue([
             node({ id: "node-1", securityAppliedRevision: current, securityAppliedAt: reappliedAt }),
             node({
                 id: "node-2",
                 name: "test-bed-2",
-                securityAppliedRevision: "old",
+                securityAppliedRevision: "older",
+                securityFailedRevision: "old",
                 securityApplyError: "old failure",
             }),
             node({
                 id: "node-3",
                 name: "c",
-                securityAppliedRevision: current,
+                securityAppliedRevision: "old",
+                securityAppliedAt: reappliedAt,
+                securityFailedRevision: current,
+                securityFailedAt: failedAt,
                 securityApplyError: "SSH: refused",
                 sshPasswordKept: true,
             }),
@@ -721,7 +728,8 @@ describe("getView", () => {
             { nodeId: "node-3", status: "FAILED", error: "SSH: refused" },
             { nodeId: "node-4", status: "UPDATE_AGENT", error: null },
         ]);
-        expect(view.servers[0].appliedAt).toBe(reappliedAt.toISOString());
+        expect(view.servers[0].at).toBe(reappliedAt.toISOString());
+        expect(view.servers[2].at).toBe(failedAt.toISOString());
         expect(view.servers[2].sshPasswordKept).toBe(true);
         expect(view.rules).toEqual([
             {

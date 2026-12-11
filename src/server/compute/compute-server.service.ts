@@ -9,6 +9,7 @@ import endpointsPort from "../runtime/endpoints.port";
 import { type Lease, withLease } from "../utils/lease.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { serverConnected } from "./server-connection.utils";
+import { FIREWALL_EVIDENCE, firewallWorks } from "./server-firewall.utils";
 
 const MEMBER = { status: { notIn: ["ENROLLING", "CLEANED"] }, cleanupTask: null };
 
@@ -36,6 +37,7 @@ const SERVER_FACTS = {
             pidPressure: true,
         },
     },
+    ...FIREWALL_EVIDENCE,
 } as const;
 
 const KEPT_ROLES: [ServerRole, string][] = [
@@ -73,6 +75,7 @@ class ComputeService {
             memoryOk: !eventCursor?.memoryPressure,
             diskOk: !eventCursor?.diskPressure,
             pidOk: !eventCursor?.pidPressure,
+            firewallOk: firewallWorks(server) !== false,
             schedulable: server.schedulable,
             roles: serverRolesOf(server.roles),
         }));

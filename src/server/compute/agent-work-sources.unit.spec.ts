@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
     building: vi.fn(),
     collected: vi.fn(),
     desiredStateFor: vi.fn(),
-    recordAppliedFor: vi.fn(),
+    recordResultFor: vi.fn(),
     operationFor: vi.fn(),
     recordOperationFor: vi.fn(),
     restartingFor: vi.fn(),
@@ -90,7 +90,7 @@ vi.mock("./compute-credentials.service", () => ({
     default: { desiredFor: mocks.storageDesiredFor, recordApplied: mocks.recordStorageApplied },
 }));
 vi.mock("./security-policy.service", () => ({
-    default: { desiredStateFor: mocks.desiredStateFor, recordAppliedFor: mocks.recordAppliedFor },
+    default: { desiredStateFor: mocks.desiredStateFor, recordResultFor: mocks.recordResultFor },
 }));
 vi.mock("./system-update.service", () => ({
     default: {
@@ -256,19 +256,19 @@ describe("the sources of protocol 1's work", () => {
             const made = { kind: "security.desired", source: "r2", revision: "r2", payload: {} };
             mocks.desiredStateFor.mockResolvedValue(desired);
             await source?.record(server, made, { ...succeeded, data: { sshPasswordKept: true } });
-            expect(mocks.recordAppliedFor).toHaveBeenLastCalledWith(server.id, {
+            expect(mocks.recordResultFor).toHaveBeenLastCalledWith(server.id, {
                 revision: "r2",
                 error: undefined,
                 sshPasswordKept: true,
             });
             await source?.record(server, made, failed("nft failed"));
-            expect(mocks.recordAppliedFor).toHaveBeenLastCalledWith(server.id, {
+            expect(mocks.recordResultFor).toHaveBeenLastCalledWith(server.id, {
                 revision: "r2",
                 error: "nft failed",
                 sshPasswordKept: undefined,
             });
             await source?.record(server, made, failed(null));
-            expect(mocks.recordAppliedFor).toHaveBeenLastCalledWith(server.id, {
+            expect(mocks.recordResultFor).toHaveBeenLastCalledWith(server.id, {
                 revision: "r2",
                 error: "The lockdown could not be applied.",
                 sshPasswordKept: undefined,
@@ -276,10 +276,10 @@ describe("the sources of protocol 1's work", () => {
             // The Server holds r2 while the state is r3: r2 is recorded, so r3 goes out, and r3 is not marked applied.
             mocks.desiredStateFor.mockResolvedValue({ ...desired, revision: "r3" });
             await source?.record(server, made, succeeded);
-            expect(mocks.recordAppliedFor).toHaveBeenLastCalledWith(server.id, { revision: "r2" });
+            expect(mocks.recordResultFor).toHaveBeenLastCalledWith(server.id, { revision: "r2" });
             await source?.record(server, made, failed("nft failed"));
             await source?.record(server, made, { ...succeeded, state: "RESTARTING" });
-            expect(mocks.recordAppliedFor).toHaveBeenCalledTimes(4);
+            expect(mocks.recordResultFor).toHaveBeenCalledTimes(4);
         });
     });
 
@@ -499,7 +499,7 @@ describe("the sources of protocol 1's work", () => {
             expect(mocks.workloadsDesiredFor).not.toHaveBeenCalled();
         });
 
-        it("records a final result's revision, a refused one too, and nothing for one still running", async () => {
+        it("records an applied document's revision, and nothing for one that failed or is still running", async () => {
             const item = {
                 kind: "workloads.desired",
                 source: planned.revision,
@@ -512,9 +512,9 @@ describe("the sources of protocol 1's work", () => {
             expect(mocks.recordWorkloadsApplied).not.toHaveBeenCalled();
             await source?.record(server, item, failed("the image is not named by its digest"));
             expect(log).toHaveBeenCalledWith(expect.stringContaining("the image is not named by its digest"));
+            expect(mocks.recordWorkloadsApplied).not.toHaveBeenCalled();
             await source?.record(server, item, succeeded);
-            expect(mocks.recordWorkloadsApplied).toHaveBeenCalledTimes(2);
-            expect(mocks.recordWorkloadsApplied).toHaveBeenCalledWith(server.id, planned.revision);
+            expect(mocks.recordWorkloadsApplied).toHaveBeenCalledExactlyOnceWith(server.id, planned.revision);
         });
     });
 
@@ -566,7 +566,7 @@ describe("the sources of protocol 1's work", () => {
             expect(await source?.pending(server, context)).toMatchObject([{ revision: movedAway.revision }]);
         });
 
-        it("records a final result's revision, a refused one too, and an applied document's takeover set", async () => {
+        it("records an applied document's revision and takeover set, and nothing for one that failed", async () => {
             const payload = { ...planned.document, servers: [...lease.servers, two] };
             const item = { kind: "net.config", source: planned.revision, revision: planned.revision, payload };
             const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -575,10 +575,9 @@ describe("the sources of protocol 1's work", () => {
             expect(mocks.recordNetApplied).not.toHaveBeenCalled();
             await source?.record(server, item, failed("the name Web is not a DNS label"));
             expect(log).toHaveBeenCalledWith(expect.stringContaining("not a DNS label"));
+            expect(mocks.recordNetApplied).not.toHaveBeenCalled();
             await source?.record(server, item, succeeded);
-            expect(mocks.recordNetApplied).toHaveBeenCalledTimes(2);
-            expect(mocks.recordNetApplied).toHaveBeenNthCalledWith(1, server.id, planned.revision, undefined);
-            expect(mocks.recordNetApplied).toHaveBeenNthCalledWith(2, server.id, planned.revision, payload);
+            expect(mocks.recordNetApplied).toHaveBeenCalledExactlyOnceWith(server.id, planned.revision, payload);
         });
     });
 
@@ -735,9 +734,9 @@ describe("the sources of protocol 1's work", () => {
                 deadline: new Date(requested.getTime() + 24 * 3_600_000),
             });
             expect(item && asProtocolItem(item).kind).toBe("security.report");
-            const older = { ...asked, securityReport: { receivedAt: new Date("2026-12-01T08:00:00Z") } };
+            const older = { ...asked, securityReport: { collectedAt: new Date("2026-12-01T08:00:00Z") } };
             expect(await source?.pending(older, context)).toHaveLength(1);
-            const newer = { ...asked, securityReport: { receivedAt: requested } };
+            const newer = { ...asked, securityReport: { collectedAt: requested } };
             expect(await source?.pending(newer, context)).toEqual([]);
             expect(await source?.pending(server, context)).toEqual([]);
         });

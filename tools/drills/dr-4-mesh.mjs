@@ -6,7 +6,7 @@
 // Run it from a checkout with Go and Node 26. It builds the Agent for Linux, creates seven guests with the harness
 // (tools/drills/guest.mjs): two public Servers on br-pub (the hub and a second one), two on br-nat-a (one home LAN),
 // one each on br-nat-b, br-cgnat (two NATs in series, underlay MTU 1,340) and br-sym (`random,fully-random`). Each
-// guest gets wg0's key, IPv4 forwarding (install step 4) and a container subnet of 10.42.0.0/16, whose first address
+// guest gets wg0's key, IPv4 forwarding (install step 3) and a container subnet of 10.42.0.0/16, whose first address
 // stands in for a container (a dummy interface, and 10.42.0.0/16 routed to wg0, until the container network does it),
 // and runs the mesh documents the control plane's planner (src/server/compute/mesh-planner.service.ts) writes for
 // these Servers: `fastploy-agent boot mesh` applies each from disk. No control plane runs.
