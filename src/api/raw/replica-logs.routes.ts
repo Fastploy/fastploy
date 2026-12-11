@@ -6,7 +6,7 @@ import { recheckStreamAccess } from "@/server/utils/stream-access.utils";
 import { streamContracts } from "@/shared/contracts/raw/streams";
 import { LOGS_STOPPED } from "@/shared/utils/app-log.utils";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
-import { SSE_HEADERS } from "./sse";
+import { SSE_HEADERS, viewerRoom } from "./sse";
 
 /** A Replica in a crash loop first shows why its last run ended and that run's output. */
 export const replicaLogsRoute = bind(streamContracts.streamReplicaLogs, async ({ identity, body, request }) => {
@@ -19,7 +19,7 @@ export const replicaLogsRoute = bind(streamContracts.streamReplicaLogs, async ({
     let closed = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let stopRecheck: (() => void) | undefined;
-    let resume: (() => void) | undefined;
+    const room = viewerRoom();
     const lifecycle = new AbortController();
     const encoder = new TextEncoder();
     const stop = () => {
@@ -27,20 +27,13 @@ export const replicaLogsRoute = bind(streamContracts.streamReplicaLogs, async ({
         if (heartbeat) clearInterval(heartbeat);
         stopRecheck?.();
         lifecycle.abort();
-        resume?.();
+        room.freed();
     };
     const readable = new ReadableStream<Uint8Array>({
         start(controller) {
             const send = (text: string) => {
                 if (!closed && text) controller.enqueue(encoder.encode(`data: ${JSON.stringify(text)}\n\n`));
             };
-            /** Waits while the browser reads slower than the Replica prints. */
-            const room = () =>
-                (controller.desiredSize ?? 1) > 0 || closed
-                    ? Promise.resolve()
-                    : new Promise<void>((resolve) => {
-                          resume = resolve;
-                      });
             const finish = (error?: unknown) => {
                 if (closed) return;
                 if (error && !lifecycle.signal.aborted) {
@@ -71,16 +64,13 @@ export const replicaLogsRoute = bind(streamContracts.streamReplicaLogs, async ({
                 })) {
                     if (closed) return;
                     send(formatLogEntry(entry));
-                    await room();
+                    await room.wait(controller);
                 }
                 finish();
             };
             void follow().catch(finish);
         },
-        pull() {
-            resume?.();
-            resume = undefined;
-        },
+        pull: room.freed,
         cancel: stop,
     });
     return new Response(readable, { headers: SSE_HEADERS });

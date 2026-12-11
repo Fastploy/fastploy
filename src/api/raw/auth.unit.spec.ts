@@ -20,6 +20,26 @@ describe("auth endpoint", () => {
         expect(mocks.handler).toHaveBeenCalledTimes(4);
     });
 
+    it("hands on a body of up to 1 MiB as it was sent, and refuses a larger one", async () => {
+        const post = (body: string) =>
+            handleAuthRequest(
+                new Request("https://app.fastploy.com/api/auth/sign-in/email", {
+                    method: "POST",
+                    headers: { "content-type": "application/json", cookie: "a=1" },
+                    body,
+                }),
+            );
+        expect((await post('{"email":"ada@example.com"}')).status).toBe(200);
+        const [handed] = mocks.handler.mock.calls[0] as [Request];
+        expect([handed.method, handed.headers.get("cookie"), await handed.json()]).toEqual([
+            "POST",
+            "a=1",
+            { email: "ada@example.com" },
+        ]);
+        expect((await post("x".repeat(1024 * 1024 + 1))).status).toBe(413);
+        expect(mocks.handler).toHaveBeenCalledOnce();
+    });
+
     it("refuses the organization plugin's other changes, which skip Fastploy's own rules", async () => {
         for (const path of ["organization/remove-member", "organization/update-member-role", "organization/update"]) {
             const response = await handleAuthRequest(request(path));

@@ -6,7 +6,7 @@ import { recheckStreamAccess } from "@/server/utils/stream-access.utils";
 import { streamContracts } from "@/shared/contracts/raw/streams";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
-import { SSE_HEADERS } from "./sse";
+import { SSE_HEADERS, viewerRoom } from "./sse";
 
 export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ identity, body, request }) => {
     const { deploymentId, offset } = body;
@@ -19,8 +19,10 @@ export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ ide
     let closed = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let stopRecheck: (() => void) | undefined;
+    const room = viewerRoom();
     const stop = () => {
         closed = true;
+        room.freed();
         if (heartbeat) clearInterval(heartbeat);
         stopRecheck?.();
         closeListenerFunc?.();
@@ -28,7 +30,7 @@ export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ ide
     };
 
     const encoder = new TextEncoder();
-    const customReadable = new ReadableStream({
+    const customReadable = new ReadableStream<Uint8Array>({
         start(controller) {
             controller.enqueue(encoder.encode(": connected\n\n"));
             stopRecheck = recheckStreamAccess(
@@ -42,15 +44,15 @@ export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ ide
             );
             const innerFunc = async () => {
                 heartbeat = setInterval(() => {
-                    if (!closed) controller.enqueue(encoder.encode(": heartbeat\n\n"));
+                    if (!closed && (controller.desiredSize ?? 0) > 0)
+                        controller.enqueue(encoder.encode(": heartbeat\n\n"));
                 }, 15_000);
                 closeListenerFunc = await deploymentLogService.getLogsStream(
                     deploymentId,
-                    (text, nextOffset) => {
-                        if (!closed)
-                            controller.enqueue(
-                                encoder.encode(`data: ${JSON.stringify({ text, offset: nextOffset })}\n\n`),
-                            );
+                    async (text, nextOffset) => {
+                        if (closed) return;
+                        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ text, offset: nextOffset })}\n\n`));
+                        await room.wait(controller);
                     },
                     offset,
                 );
@@ -63,6 +65,7 @@ export const buildLogsRoute = bind(streamContracts.streamBuildLogs, async ({ ide
                 controller.error(error);
             });
         },
+        pull: room.freed,
         cancel: stop,
     });
 

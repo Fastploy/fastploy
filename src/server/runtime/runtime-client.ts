@@ -1,9 +1,6 @@
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
-import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { Prisma } from "@prisma/client";
 import { Agent } from "undici";
-import WebSocket, { type RawData } from "ws";
+import WebSocket from "ws";
 import { agentProxyStatsZodModel } from "@/shared/agent-protocol/v1/proxy";
 import {
     type AgentExecExit,
@@ -19,6 +16,7 @@ import dataAccess from "../adapters/db.client";
 import { gatewayKey } from "../compute/gateway-key.utils";
 import { privateGatewayUrl } from "../compute/gateway-url.utils";
 import { SERVER_REACH, serverReach } from "../compute/server-connection.utils";
+import { bytesWithin, HeldBytes, linesWithin } from "../utils/limited-body.utils";
 
 const CHANNEL = { stdin: 0, stdout: 1, stderr: 2, exit: 3, resize: 4, closeStdin: 5 } as const;
 
@@ -50,6 +48,18 @@ type ExecOptions = {
 type ContainerCommandResult = { stdout: string; stderr: string; exit: AgentExecExit; failed: boolean };
 
 const MAX_ERROR_OUTPUT = 8_192;
+/** What a command Fastploy runs for itself may print, such as a list of databases or extensions. */
+const MAX_COMMAND_OUTPUT_BYTES = 8 * 1024 * 1024;
+/** The Agent writes frames of at most 32 KiB. */
+const MAX_FRAME_BYTES = 1024 * 1024;
+/** The Agent splits a log line at 16 KiB, and JSON's escapes make at most six times that of it. */
+const MAX_LOG_LINE_BYTES = 1024 * 1024;
+/** The Agent keeps three files of 10 MiB for a container's run, and as many for the run before. A follow has no end. */
+const MAX_LOG_BYTES = 64 * 1024 * 1024;
+/** A Server's statistics, at about 1 KiB for each container or route. */
+const MAX_ANSWER_BYTES = 16 * 1024 * 1024;
+/** A refusal's reason is one sentence. */
+const MAX_REFUSAL_BYTES = 8 * 1024;
 /** How long past its timeout a command's stream may take to bring its exit. */
 const EXIT_GRACE_MS = 10_000;
 
@@ -61,6 +71,9 @@ export type RuntimeExec = {
     write(data: string | Uint8Array): void;
     /** Grows while the process reads more slowly than it is written to. */
     unsentBytes(): number;
+    /** The process waits once what it prints is not read. */
+    pause(): void;
+    resume(): void;
     resize(columns: number, rows: number): void;
     closeStdin(): void;
     close(): void;
@@ -154,17 +167,14 @@ class RuntimeClient {
         if (query.follow) search.set("follow", "true");
         const response = await this.fetch(target, `logs?${search}`, query.signal, query.follow);
         if (!response.body) return;
-        const lines = createInterface({
-            input: Readable.fromWeb(response.body as NodeReadableStream),
-            crlfDelay: Number.POSITIVE_INFINITY,
-        });
-        try {
-            for await (const line of lines) {
-                const entry = agentLogEntryZodModel.safeParse(JSON.parse(line));
-                if (entry.success) yield entry.data;
-            }
-        } finally {
-            lines.close();
+        const lines = linesWithin(
+            response.body,
+            { line: MAX_LOG_LINE_BYTES, total: query.follow ? Number.POSITIVE_INFINITY : MAX_LOG_BYTES },
+            () => new ServiceException("The Server sent a log larger than Fastploy reads."),
+        );
+        for await (const line of lines) {
+            const entry = agentLogEntryZodModel.safeParse(parsedJson(line));
+            if (entry.success) yield entry.data;
         }
     }
 
@@ -195,12 +205,12 @@ class RuntimeClient {
     }
 
     /**
-     * `onData` is set before the open: a database that speaks first, as MySQL does, can send bytes with the Agent's
-     * answer to the upgrade.
+     * Opens paused, and its reader resumes it: a database that speaks first, as MySQL does, can send bytes with the
+     * Agent's answer to the upgrade.
      */
-    async forward(target: ReplicaTarget, port: number, onData: (data: Buffer) => void) {
+    async forward(target: ReplicaTarget, port: number) {
         const search = new URLSearchParams({ environment: target.environmentId, port: String(port) });
-        return this.connect(await this.url(target, `forward?${search}`), (data) => onData(data as Buffer));
+        return this.connect(await this.url(target, `forward?${search}`), (socket) => socket.pause());
     }
 
     async exec(target: ReplicaTarget, options: ExecOptions): Promise<RuntimeExec> {
@@ -220,7 +230,8 @@ class RuntimeClient {
     }
 
     /**
-     * A stream that outlives `timeoutSeconds` by `EXIT_GRACE_MS`, as when the Server stops answering, is closed here.
+     * A stream that outlives `timeoutSeconds` by `EXIT_GRACE_MS`, as when the Server stops answering, is closed here,
+     * and so is one that prints more than `MAX_COMMAND_OUTPUT_BYTES`.
      */
     async runInContainer(
         target: ReplicaTarget,
@@ -228,15 +239,20 @@ class RuntimeClient {
         timeoutSeconds = 600,
     ): Promise<ContainerCommandResult> {
         const exec = await this.exec(target, { command, timeoutSeconds });
-        let stdout = "";
+        const stdout = new HeldBytes(MAX_COMMAND_OUTPUT_BYTES);
         let stderr = "";
+        let tooLong = false;
         exec.onOutput((data, stream) => {
-            if (stream === "stdout") stdout += data.toString();
-            else if (stderr.length < MAX_ERROR_OUTPUT) stderr = (stderr + data.toString()).slice(0, MAX_ERROR_OUTPUT);
+            if (stream === "stdout") {
+                if (tooLong || stdout.add(data)) return;
+                tooLong = true;
+                exec.close();
+            } else if (stderr.length < MAX_ERROR_OUTPUT) stderr = (stderr + data.toString()).slice(0, MAX_ERROR_OUTPUT);
         });
         const guard = setTimeout(() => exec.close(), timeoutSeconds * 1000 + EXIT_GRACE_MS);
-        const exit = await exec.exited.finally(() => clearTimeout(guard));
-        return { stdout, stderr, exit, failed: exit.code !== 0 || exit.error !== null };
+        const ended = await exec.exited.finally(() => clearTimeout(guard));
+        const exit = tooLong ? brokenExit("The command printed more than Fastploy reads.") : ended;
+        return { stdout: stdout.take().toString("utf8"), stderr, exit, failed: exit.code !== 0 || exit.error !== null };
     }
 
     async serverStats(serverId: string, signal?: AbortSignal) {
@@ -258,14 +274,14 @@ class RuntimeClient {
             signal,
         });
         if (!response.ok) throw await streamRefused(response);
-        return agentImageResolvedZodModel.parse(await response.json());
+        return agentImageResolvedZodModel.parse(await answerOf(response));
     }
 
     private async read(serverId: string, path: string, signal?: AbortSignal): Promise<unknown> {
         const base = await this.agentUrl(serverId, "The Server is not connected to Fastploy right now.");
         const response = await fetch(`${base}/v1/${path}`, { headers: this.headers(), redirect: "error", signal });
         if (!response.ok) throw await streamRefused(response);
-        return response.json();
+        return answerOf(response);
     }
 
     private async url(target: StreamTarget, stream: string) {
@@ -304,16 +320,25 @@ class RuntimeClient {
         return response;
     }
 
-    private connect(url: string, onMessage?: (data: RawData) => void) {
-        const socket = new WebSocket(url.replace(/^http/, "ws"), { headers: this.headers(), followRedirects: false });
-        if (onMessage) socket.on("message", onMessage);
+    private connect(url: string, onOpen?: (socket: WebSocket) => void) {
+        const socket = new WebSocket(url.replace(/^http/, "ws"), {
+            headers: this.headers(),
+            followRedirects: false,
+            maxPayload: MAX_FRAME_BYTES,
+            perMessageDeflate: false,
+        });
         return new Promise<WebSocket>((resolve, reject) => {
-            socket.once("open", () => resolve(socket));
+            socket.once("open", () => {
+                onOpen?.(socket);
+                resolve(socket);
+            });
             socket.once("unexpected-response", (_request, response) => {
                 reject(refused(response.statusCode ?? 502));
                 socket.terminate();
             });
-            socket.once("error", (error) =>
+            // Heard for as long as it lives: a frame that breaks the protocol closes it, and an error without a
+            // listener would end the process.
+            socket.on("error", (error) =>
                 reject(new ServerOfflineException(`The Server could not be reached: ${error.message}`)),
             );
         });
@@ -324,8 +349,23 @@ export function formatLogEntry(entry: AgentLogEntry) {
     return `${entry.time} ${entry.log}\n`;
 }
 
+async function answerOf(response: Response) {
+    const body = await bytesWithin(response, MAX_ANSWER_BYTES);
+    if (!body) throw new ServiceException("The Server sent a larger answer than Fastploy reads.");
+    return JSON.parse(body.toString("utf8")) as unknown;
+}
+
+function parsedJson(text: string): unknown {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+}
+
 async function streamRefused(response: Response) {
-    const detail = (await response.text().catch(() => "")).trim();
+    const reason = await bytesWithin(response, MAX_REFUSAL_BYTES).catch(() => undefined);
+    const detail = reason?.toString("utf8").trim();
     return detail && response.status < 500 ? new ServiceException(detail) : refused(response.status);
 }
 
@@ -344,6 +384,13 @@ function refusal(status: number) {
     return `The Server refused the stream (${status}).`;
 }
 
+const brokenExit = (error: string): AgentExecExit => ({ code: -1, signal: null, oomKilled: false, error });
+
+function exitOf(data: Buffer) {
+    const exit = agentExecExitZodModel.safeParse(parsedJson(data.toString("utf8")));
+    return exit.success ? exit.data : brokenExit("The Server sent an exit Fastploy cannot read.");
+}
+
 function execSession(socket: WebSocket): RuntimeExec {
     const listeners: ((data: Buffer, stream: "stdout" | "stderr") => void)[] = [];
     const send = (channel: number, data: Uint8Array = new Uint8Array()) => {
@@ -357,14 +404,10 @@ function execSession(socket: WebSocket): RuntimeExec {
             const data = raw.subarray(1);
             if (channel === CHANNEL.stdout || channel === CHANNEL.stderr)
                 for (const listener of listeners) listener(data, channel === CHANNEL.stdout ? "stdout" : "stderr");
-            if (channel === CHANNEL.exit) exit = agentExecExitZodModel.parse(JSON.parse(data.toString()));
+            if (channel === CHANNEL.exit) exit = exitOf(data);
         });
-        socket.once("close", () =>
-            resolve(exit ?? { code: -1, signal: null, oomKilled: false, error: "The stream ended without an exit." }),
-        );
-        socket.once("error", () =>
-            resolve(exit ?? { code: -1, signal: null, oomKilled: false, error: "The stream broke." }),
-        );
+        socket.once("close", () => resolve(exit ?? brokenExit("The stream ended without an exit.")));
+        socket.once("error", () => resolve(exit ?? brokenExit("The stream broke.")));
     });
     return {
         onOutput: (listener) => listeners.push(listener),
@@ -372,7 +415,13 @@ function execSession(socket: WebSocket): RuntimeExec {
         unsentBytes: () => socket.bufferedAmount,
         resize: (columns, rows) => send(CHANNEL.resize, Buffer.from(JSON.stringify({ columns, rows }))),
         closeStdin: () => send(CHANNEL.closeStdin),
-        close: () => socket.close(),
+        pause: () => socket.pause(),
+        resume: () => socket.resume(),
+        close: () => {
+            // A paused WebSocket never reads the Agent's answer to the close.
+            socket.resume();
+            socket.close();
+        },
         exited,
     };
 }

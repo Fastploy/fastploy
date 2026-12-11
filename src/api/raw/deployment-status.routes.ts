@@ -15,6 +15,9 @@ export const deploymentStatusRoute = bind(streamContracts.streamDeploymentStatus
     return new Response(liveStatusStream(request, session, appLookup), { headers: SSE_HEADERS });
 });
 
+/** Events a browser may leave unread before its stream ends; it connects again for a fresh snapshot. */
+const MAX_UNREAD_EVENTS = 1_000;
+
 function liveStatusStream(request: Request, initialSession: UserSession, initialAppLookup: Map<string, AppLookupInfo>) {
     let session = initialSession;
     let appLookup = initialAppLookup;
@@ -36,6 +39,8 @@ function liveStatusStream(request: Request, initialSession: UserSession, initial
             const sendData = (data: unknown) => {
                 if (shouldStopStreaming) return;
                 try {
+                    if ((controller.desiredSize ?? 0) < -MAX_UNREAD_EVENTS)
+                        throw new Error("The browser stopped reading.");
                     controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
                 } catch (e) {
                     console.error(`[ENQUEUE ERROR] Error while enqueueing Deployment Status data: `, e);

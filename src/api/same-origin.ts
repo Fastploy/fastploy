@@ -1,3 +1,4 @@
+import { bytesWithin } from "@/server/utils/limited-body.utils";
 import type { Contract } from "@/shared/api/contract";
 import { problem } from "./problem";
 
@@ -19,21 +20,9 @@ export function bodyLimit(contract: Contract) {
     return contract.maxBodyBytes ?? MAX_BODY_BYTES;
 }
 
-/** `null` once past `limit` bytes: the read stops and the rest is never buffered, whatever `Content-Length` said. */
+/** `null` once past `limit` bytes. */
 export async function readBodyText(request: Request, limit: number): Promise<string | null> {
-    if (!request.body) return "";
-    const reader = request.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (let read = await reader.read(); !read.done; read = await reader.read()) {
-        size += read.value.byteLength;
-        if (size > limit) {
-            await reader.cancel();
-            return null;
-        }
-        chunks.push(read.value);
-    }
-    return Buffer.concat(chunks).toString("utf8");
+    return (await bytesWithin(request, limit))?.toString("utf8") ?? null;
 }
 
 export function checkBodySize(request: Request, contract: Contract) {

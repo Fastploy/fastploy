@@ -43,6 +43,30 @@ it("rejects a delivery whose signature does not match", async () => {
     expect(mocks.handle).not.toHaveBeenCalled();
 });
 
+it("reads no body without a signature, and no more than GitHub's largest payload with one", async () => {
+    const pulled = vi.fn();
+    const endless = (sent: Record<string, string>) =>
+        new Request("https://fastploy.test/api/v1/integrations/github/webhook", {
+            method: "POST",
+            headers: sent,
+            body: new ReadableStream(
+                {
+                    pull(controller) {
+                        pulled();
+                        controller.enqueue(new Uint8Array(1024 * 1024));
+                    },
+                },
+                { highWaterMark: 0 },
+            ),
+            duplex: "half",
+        } as RequestInit);
+    expect((await POST(endless({ ...headers, "x-hub-signature-256": "" }))).status).toBe(401);
+    expect(pulled).not.toHaveBeenCalled();
+    expect((await POST(endless(headers))).status).toBe(413);
+    expect(pulled).toHaveBeenCalledTimes(26);
+    expect(mocks.verifySignature).not.toHaveBeenCalled();
+});
+
 it("rejects a signed delivery that is not JSON", async () => {
     const response = await POST(request("not json", headers));
     expect(response.status).toBe(400);

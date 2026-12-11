@@ -7,6 +7,7 @@ import {
     registryConnectionCovers,
     resolveImageReference,
 } from "@/shared/utils/registry-host.utils";
+import { bytesWithin } from "../utils/limited-body.utils";
 import { assertPublicHostname, publicAddressLookup } from "../utils/outbound-hostname.utils";
 import { MANIFEST_ACCEPT } from "./registry-api.adapter";
 
@@ -38,6 +39,8 @@ const TIMEOUT_MS = 10_000;
 /** A layer read whole for a copy: a PostgreSQL base's largest is about 100 MB. */
 const BLOB_TIMEOUT_MS = 10 * 60_000;
 const MAX_REDIRECTS = 5;
+/** Registries take manifests of up to 4 MiB; a list of 1,000 names is smaller. */
+const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 const PROBLEMS: Record<number, RegistryProblem> = { 401: "unauthorized", 403: "forbidden", 404: "not_found" };
 const GITHUB_HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
 // The control plane connects only to addresses `publicAddressLookup` checked, never its own networks.
@@ -79,10 +82,18 @@ async function send(url: URL, init: SendInit = {}): Promise<Response> {
     throw new RegistryError("unreachable", `${url.host} redirected too often.`);
 }
 
+/** A manifest, a config or a list: the registry is whichever one a person named. */
+async function documentOf(response: Response, what: string): Promise<Buffer> {
+    const body = await bytesWithin(response as unknown as globalThis.Response, MAX_DOCUMENT_BYTES);
+    if (!body) throw new RegistryError("unreachable", `${what} sent a larger answer than Fastploy reads.`);
+    return body;
+}
+
 async function readJson<T>(response: Response, what: string): Promise<T> {
     try {
-        return (await response.json()) as T;
-    } catch {
+        return JSON.parse((await documentOf(response, what)).toString("utf8")) as T;
+    } catch (error) {
+        if (error instanceof RegistryError) throw error;
         throw new RegistryError("unreachable", `${what} did not answer as a container registry.`);
     }
 }
@@ -342,14 +353,14 @@ class ContainerRegistryAdapter {
         await head.body?.cancel();
         const named = pinned ?? head.headers.get("docker-content-digest");
         if (named) return named;
-        return sha256(Buffer.from(await (await session.get(path, MANIFEST_ACCEPT)).arrayBuffer()));
+        return sha256(await documentOf(await session.get(path, MANIFEST_ACCEPT), registry));
     }
 
     async resolve(reference: string, credentials: RegistryCredentials = {}): Promise<ResolvedImage> {
         const { registry, repository, tag, digest: pinned } = resolveImageReference(reference);
         const session = new RegistrySession(registry, credentials, `repository:${repository}:pull`);
         const response = await session.get(`/v2/${repository}/manifests/${pinned ?? tag}`, MANIFEST_ACCEPT);
-        const body = Buffer.from(await response.arrayBuffer());
+        const body = await documentOf(response, registry);
         const digest = pinned ?? response.headers.get("docker-content-digest") ?? sha256(body);
         const manifest = await platformManifest(session, repository, JSON.parse(body.toString("utf8")) as Manifest);
         const config = manifest.config
@@ -386,7 +397,7 @@ class ContainerRegistryAdapter {
         return {
             async manifest(digest) {
                 const response = await session.get(`/v2/${repository}/manifests/${digest}`, MANIFEST_ACCEPT);
-                const bytes = Buffer.from(await response.arrayBuffer());
+                const bytes = await documentOf(response, registry);
                 if (sha256(bytes) !== digest)
                     throw new RegistryError("unreachable", `${registry} sent another image than ${digest}.`);
                 return { bytes, contentType: response.headers.get("content-type") };

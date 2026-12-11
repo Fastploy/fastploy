@@ -89,12 +89,21 @@ function unauthorized() {
     return problem(401, "Unauthorized");
 }
 
+/**
+ * One released version, which the browser runs only while its bytes match: this page shares the dashboard's origin. A new
+ * version's hash is `openssl dgst -sha384 -binary dist/browser/standalone.js | base64` of its npm package.
+ */
+const SCALAR = {
+    url: "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.88.0/dist/browser/standalone.js",
+    integrity: "sha384-EqxZbpc6fWzLoOtNJjm24j61zNQ6Rx5036TDFn84mI+ScgpUOYBghjuYMGddOviy",
+};
+
 const scalarPage = `<!doctype html>
 <html>
 <head><title>Fastploy REST API</title><meta charset="utf-8" /></head>
 <body>
 <script id="api-reference" data-url="${prefix}/openapi.json"></script>
-<script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference" crossorigin></script>
+<script src="${SCALAR.url}" integrity="${SCALAR.integrity}" crossorigin="anonymous"></script>
 </body>
 </html>`;
 
