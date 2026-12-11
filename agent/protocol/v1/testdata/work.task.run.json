@@ -51,7 +51,14 @@
                     "gracePeriodSeconds": 10,
                     "startup": null,
                     "readiness": null,
-                    "volumes": [],
+                    "volumes": [
+                        {
+                            "volume": "0a1b2c3d-0061-4000-8000-000000000061",
+                            "path": "/var/lib/postgresql",
+                            "readOnly": false,
+                            "snapshot": null
+                        }
+                    ],
                     "preStop": null,
                     "imageMounts": null,
                     "certificate": null

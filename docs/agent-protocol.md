@@ -1019,11 +1019,13 @@ Agent started since serve the log; logs of tasks that ended more than a day ago 
 
 **Sidecars.** A task may run up to four `sidecars` beside it (capability `tasks.sidecars`), each a name (lowercase
 letters, digits and dashes, unique within the task; its container is `<task>-<name>`) and a runtime spec of its own
-with its own sealed bundle and image mounts, but no check, Volume or stop command. A sidecar shares the task's network
-namespace (`JoinNetwork /proc/<pid>/ns/net`, labels `fastploy.com/sidecar` and `network: joined`), so the task reaches
+with its own sealed bundle, image mounts and Volumes (capability `tasks.sidecarVolumes`), but no check, snapshot or
+stop command. The task and its sidecar may bind the same Volume, which stays mounted until neither does. A sidecar
+shares the task's network namespace (`JoinNetwork /proc/<pid>/ns/net`, labels `fastploy.com/sidecar` and `network: joined`), so the task reaches
 it on 127.0.0.1 and it has no address of its own; it starts once the task's container started, and goes when the task
 ends, as does a task whose sidecar cannot start, which fails saying why. A Test restore runs this way: the backup
-runner, with a throwaway copy of the database as its sidecar. A task's own files, such as the runner's
+runner, with a throwaway copy of the database as its sidecar, which writes a throwaway Volume the runner binds
+read-only to see it fill up. A task's own files, such as the runner's
 spec at `/run/fastploy/spec.json`, are files of its sealed bundle, opened into tmpfs as a Replica's are.
 
 Proven by `tasks_test.go` (T0: the hand-over, exits, the timeout, cancels, refusals, adoption, pruning, sidecars, a

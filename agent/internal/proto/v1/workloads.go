@@ -375,8 +375,9 @@ type TaskRun struct {
 }
 
 // TaskSidecar is a container a task runs beside its own (work.task.run.json): Name names it within the task (its
-// container is "<task>-<name>"), and Spec is a runtime spec without checks, volumes or a stop command, with its own
-// sealed bundle and image mounts. It shares the task's network namespace, so the two reach each other on 127.0.0.1.
+// container is "<task>-<name>"), and Spec is a runtime spec without checks, snapshots or a stop command, with its own
+// sealed bundle, image mounts and volumes (capability tasks.sidecarVolumes). It shares the task's network namespace, so
+// the two reach each other on 127.0.0.1.
 type TaskSidecar struct {
 	Name string      `json:"name"`
 	Spec RuntimeSpec `json:"spec"`

@@ -65,7 +65,7 @@ describe("a backup runner's spec", () => {
             { path: "database", message: "Database connection is required." },
         ]);
         expect(issues({ engine: "POSTGRESQL", database })).toEqual([
-            { path: "volume", message: "A Volume is only valid for a Volume Backup or a PostgreSQL restore." },
+            { path: "volume", message: "A physical restore and a Test restore name the Volume they fill." },
         ]);
         expect(issues({ engine: "POSTGRESQL", database, volume: undefined })).toEqual([]);
     });
@@ -90,13 +90,17 @@ describe("a backup runner's spec", () => {
         ownerGid: 70,
     };
 
-    it("restores PostgreSQL into a new Volume, and tests a restore without one", () => {
+    it("restores PostgreSQL into a new Volume, and tests every database Backup in a throwaway one", () => {
         const restore = { action: "PHYSICAL_RESTORE", engine: "POSTGRESQL", database };
         expect(issues({ ...restore, volume: { path: "/restore" }, physicalRestore: chain })).toEqual([]);
-        expect(issues({ ...restore, volume: undefined, physicalRestore: { ...chain, verify: true } })).toEqual([]);
-        expect(issues({ ...restore, volume: undefined, physicalRestore: chain })).toEqual([
-            { path: "physicalRestore", message: "A restore writes a new Volume, and a Test restore none." },
-        ]);
+        const testRestore = { ...restore, physicalRestore: { ...chain, verify: true } };
+        expect(issues({ ...testRestore, volume: { path: "/restore" } })).toEqual([]);
+        const dump = { action: "VERIFY", engine: "MYSQL", database };
+        expect(issues({ ...dump, volume: { path: "/restore" } })).toEqual([]);
+        for (const without of [testRestore, dump])
+            expect(issues({ ...without, volume: undefined })).toEqual([
+                { path: "volume", message: "A physical restore and a Test restore name the Volume they fill." },
+            ]);
     });
 
     it("reads an incremental Backup's parent with a credential of its own, and a full one's with none", () => {

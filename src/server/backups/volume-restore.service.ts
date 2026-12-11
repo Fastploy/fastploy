@@ -24,8 +24,16 @@ import {
     runnerOutcome,
     unstartableRunnerReason,
 } from "./backup-task.utils";
+import postgresPhysicalChainService from "./postgres-physical-chain.service";
 import postgresPhysicalRestoreService, { type RecoveryMode } from "./postgres-physical-restore.service";
 import { withRestoreLock } from "./restore-execution.utils";
+import {
+    chainLeastBytes,
+    chainRestoreBytes,
+    noRoomToRestoreWords,
+    tooLargeForVolumeWords,
+    volumeRestoreBytes,
+} from "./restore-room.utils";
 import { VOLUME_TASK_PATH } from "./volume-backup.service";
 import { startWalGeneration } from "./wal-generation.utils";
 
@@ -36,6 +44,8 @@ const MIB = 1024 * 1024;
 const STEP_TIMEOUT_MS = 60 * 60_000;
 const STOP_TIMEOUT_MS = 10 * 60_000;
 const CONCURRENCY = 4;
+/** Below where the Agent deletes restore points, and so past what those give back. */
+const STOPPED_BELOW_FREE = 0.05;
 const MADE = ["READY", "RESIZING"];
 const NOTHING_CHANGED = "Nothing was changed.";
 /** What a restore that waits for room waits to make. */
@@ -150,6 +160,8 @@ class VolumeRestoreService {
                 serverId: true,
                 state: true,
                 updatedAt: true,
+                size: true,
+                imageSize: true,
                 app: { select: { environmentId: true, environment: { select: { computeId: true } } } },
                 sharedVolumes: { select: { appId: true } },
             },
@@ -159,6 +171,12 @@ class VolumeRestoreService {
             throw new ServiceException("A Volume Backup restores only in its original Environment.");
         if (!volume.serverId || !MADE.includes(volume.state))
             throw new ServiceException("This Volume has not been made on a Server yet. Deploy its App first.");
+        await this.assertRoom(
+            organizationId,
+            volume.serverId,
+            imageBytes(Math.max(volume.size, volume.imageSize ?? 0)),
+            source,
+        );
         const appIds = [...new Set([volume.appId, ...volume.sharedVolumes.map(({ appId }) => appId)])].sort();
         const restore = await appDeploymentService.inTransactionHolding(appIds, async (tx) => {
             const unchanged = await tx.appVolume.count({
@@ -188,6 +206,42 @@ class VolumeRestoreService {
         restoreRunChanged(restore.id);
         signalNodeWork(volume.serverId);
         return restore;
+    }
+
+    /** Before any App stops: what the restore writes fits its new Volume, and that fits its Server. */
+    private async assertRoom(organizationId: string, serverId: string, volumeBytes: number, source: RestoreSource) {
+        const writtenBytes = "artifactId" in source ? await this.writtenBytes(organizationId, source, volumeBytes) : 0;
+        const short = await volumeService.restoreShortage(dataAccess.client, serverId, {
+            imageBytes: volumeBytes,
+            writtenBytes,
+        });
+        if (short) throw new ServiceException(noRoomToRestoreWords(short.server, short.roomBytes, short.neededBytes));
+    }
+
+    /** A restore point's copy shares its blocks and writes none; a Volume's own files fit the Volume they came from. */
+    private async writtenBytes(
+        organizationId: string,
+        { artifactId, recoveryMode }: Extract<RestoreSource, { artifactId: string }>,
+        volumeBytes: number,
+    ) {
+        if (!recoveryMode) {
+            const backup = await dataAccess.client.backupArtifact.findUniqueOrThrow({
+                where: { id: artifactId },
+                select: { fileBytes: true, fileCount: true },
+            });
+            return volumeRestoreBytes(backup, volumeBytes);
+        }
+        const { chain, tip, policy } = await postgresPhysicalChainService.resolveWithPolicy(organizationId, artifactId);
+        const restored = {
+            chainBytes: chain.map(({ rawSizeBytes }) => Number(rawSizeBytes ?? 0)),
+            walBytes:
+                recoveryMode !== "RECOVERY_POINT" && policy && tip
+                    ? await backupStorageService.walBytesAfter(policy, tip)
+                    : 0,
+        };
+        const least = chainLeastBytes(restored);
+        if (least > volumeBytes) throw new ServiceException(tooLargeForVolumeWords(least, volumeBytes));
+        return Math.min(chainRestoreBytes(restored, volumeBytes), volumeBytes);
     }
 
     /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
@@ -378,6 +432,14 @@ class VolumeRestoreService {
                     restore.id,
                     "RUNNER_DEADLINE_EXCEEDED",
                     `The restore ran past its 24-hour limit. ${NOTHING_CHANGED}`,
+                );
+            }
+            if (await volumeService.isBelowFree(task.serverId, STOPPED_BELOW_FREE)) {
+                await taskService.cancel(task.id);
+                await this.fail(
+                    restore.id,
+                    "SERVER_LOW_ON_SPACE",
+                    `Fastploy stopped the restore because the Server's Volume space is almost full. ${NOTHING_CHANGED} Delete Volumes or restore points that Server no longer needs, then restore again.`,
                 );
             }
             return;

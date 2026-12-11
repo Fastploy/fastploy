@@ -247,13 +247,4 @@ describe("BackupOperationCancellationService", () => {
         });
         expect(mocks.releaseVerification).toHaveBeenCalledExactlyOnceWith("verification-2");
     });
-
-    it("refuses to stop a database's Test restore before its task started", async () => {
-        mocks.findVerification.mockResolvedValue({ id: "verification-3", taskId: null, status: "PENDING" });
-
-        await expect(
-            backupOperationCancellationService.cancelVerification("organization-1", "verification-3"),
-        ).rejects.toThrow("This test restore can't be stopped right now.");
-        expect(mocks.updateVerification).not.toHaveBeenCalled();
-    });
 });

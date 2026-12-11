@@ -105,9 +105,7 @@ class BackupOperationCancellationService {
         if (!["PENDING", "RUNNING"].includes(verification.status)) {
             throw new ServiceException("Only a running test restore can be stopped.");
         }
-        // A Volume Backup's Test restore can stop while its throwaway Volume is still being made.
-        if (!verification.taskId && !verification.volumeHandle)
-            throw new ServiceException("This test restore can't be stopped right now.");
+        // It can stop while it waits for room, or while its throwaway Volume is being made.
         if (verification.taskId) await taskService.cancel(verification.taskId);
         await dataAccess.client.backupVerification.update({
             where: { id: verification.id },

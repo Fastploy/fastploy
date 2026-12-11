@@ -2,6 +2,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import dataAccess from "../adapters/db.client";
 import taskService from "../runtime/task.service";
+import volumeService from "../runtime/volume.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import backupRetentionService from "./backup-retention.service";
 import {
@@ -13,6 +14,7 @@ import {
     runnerOutcome,
     unstartableRunnerReason,
 } from "./backup-task.utils";
+import backupVerificationService from "./backup-verification.service";
 import backupVerificationLifecycleService from "./backup-verification-lifecycle.service";
 
 type VerifiedResult = { tableCount?: number; restoredSizeBytes?: number };
@@ -38,6 +40,10 @@ function unavailableExtensions(output: string): string[] {
 const MISSING_RUNNER_GRACE_MS = 10 * 60_000;
 /** As a restore does. */
 const IMAGE_TIMEOUT_MS = 60 * 60_000;
+/** The longest another Test restore takes the room it waits for. */
+const ROOM_TIMEOUT_MS = 24 * 60 * 60_000;
+/** Where the Agent deletes restore points to keep its Volumes writable, so a Test restore goes first. */
+const STOPPED_BELOW_FREE = 0.1;
 const FAILURE_MESSAGES: Record<string, string> = {
     VOLUME_MANIFEST_MISMATCH: "The Backup's files don't match its manifest, so it would not restore.",
     STORAGE_FAILED: BACKUP_UNREADABLE,
@@ -97,18 +103,8 @@ class BackupVerificationReconcilerService {
         const task = verification.taskId
             ? await dataAccess.client.task.findUnique({ where: { id: verification.taskId } })
             : null;
-        if (!task) return (await this.failWithoutTask(verification)) ? ended : undefined;
-        if (!task.finishedAt) {
-            const started = (verification.startedAt ?? verification.createdAt).getTime();
-            if (started >= Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) return undefined;
-            await this.fail(
-                verification.id,
-                "RUNNER_DEADLINE_EXCEEDED",
-                "The test restore ran past its 24-hour limit.",
-            );
-            await taskService.cancel(task.id);
-            return ended;
-        }
+        if (!task) return (await this.reconcileWithoutTask(verification)) ? ended : undefined;
+        if (!task.finishedAt) return (await this.stopUnfit(verification, task)) ? ended : undefined;
         const outcome = runnerOutcome(task);
         if (outcome.completed) {
             await this.completeWith(verification, outcome.result);
@@ -121,23 +117,59 @@ class BackupVerificationReconcilerService {
         return ended;
     }
 
-    private async failWithoutTask(verification: {
+    /** A running Test restore ends when its Server runs out of room for it or it passed its time limit. */
+    private async stopUnfit(
+        verification: { id: string; startedAt: Date | null; createdAt: Date },
+        task: { id: string; serverId: string },
+    ): Promise<boolean> {
+        const started = (verification.startedAt ?? verification.createdAt).getTime();
+        if (await volumeService.isBelowFree(task.serverId, STOPPED_BELOW_FREE)) {
+            await this.fail(
+                verification.id,
+                "SERVER_LOW_ON_SPACE",
+                "Fastploy stopped the test restore because its Server has less than a tenth of its Volume space free. The Backup wasn't tested. Delete Volumes or restore points the Server no longer needs, then test it again.",
+            );
+        } else if (started < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) {
+            await this.fail(
+                verification.id,
+                "RUNNER_DEADLINE_EXCEEDED",
+                "The test restore ran past its 24-hour limit.",
+            );
+        } else return false;
+        await taskService.cancel(task.id);
+        return true;
+    }
+
+    /** True once it failed. */
+    private async reconcileWithoutTask(verification: {
         id: string;
+        createdAt: Date;
         updatedAt: Date;
-        volumeHandle: string | null;
+        taskId: string | null;
+        serverId: string | null;
     }): Promise<boolean> {
         const waited = Date.now() - verification.updatedAt.getTime();
-        if (verification.volumeHandle) {
+        if (verification.taskId) {
+            if (waited <= MISSING_RUNNER_GRACE_MS) return false;
+            await this.fail(verification.id, "RUNNER_MISSING", "The test restore stopped before it finished.");
+            return true;
+        }
+        if (verification.serverId) {
             if (waited <= IMAGE_TIMEOUT_MS) return false;
             await this.fail(
                 verification.id,
                 "VOLUME_SERVER_UNANSWERED",
-                "The Volume's Server didn't make a Volume to test the restore in within an hour. Check the Server, then try again.",
+                "The Server didn't make a Volume to test the restore in within an hour. Check the Server, then try again.",
             );
             return true;
         }
-        if (waited <= MISSING_RUNNER_GRACE_MS) return false;
-        await this.fail(verification.id, "RUNNER_MISSING", "The test restore stopped before it finished.");
+        if (Date.now() - verification.createdAt.getTime() <= ROOM_TIMEOUT_MS)
+            return (await backupVerificationService.place(verification.id)) !== undefined;
+        await this.fail(
+            verification.id,
+            "NO_ROOM_TO_TEST",
+            "Other test restores took the Servers' free Volume space for a day, so this Backup wasn't tested. Delete Volumes or restore points they no longer need, or add a Server, then test it again.",
+        );
         return true;
     }
 

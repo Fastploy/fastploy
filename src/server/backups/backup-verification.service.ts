@@ -1,213 +1,227 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
-import type { BackupDatabaseEngine } from "@/shared/model/backup-policy-edit.model";
-import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
+import { randomUUID } from "node:crypto";
+import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { isPostgresMajor, withRequiredExtensions } from "@/shared/postgres/postgres-catalog";
 import dataAccess from "../adapters/db.client";
-import appService from "../apps/app.service";
-import { AppTemplateUtils, throwawayDatabaseVariables } from "../apps/app-template.utils";
-import { managedPostgresSpec } from "../apps/managed-postgres.utils";
-import { isManagedPostgresImage } from "../apps/postgres-images";
-import { deliveredVariables } from "../deployments/deployment-variables.utils";
-import { deploymentSealedBundle } from "../runtime/sealed-bundle.utils";
+import { signalNodeWork } from "../compute/node-work-signal.utils";
+import placementService from "../runtime/placement.service";
+import { taskServers } from "../runtime/placement.utils";
 import taskService from "../runtime/task.service";
-import workloadDesiredService from "../runtime/workload-desired.service";
-import { CryptoUtils } from "../utils/crypto.utils";
-import backupPolicyUtils from "./backup-policy.utils";
-import backupStorageService from "./backup-storage.service";
-import { RUNNER_TIMEOUT_SECONDS, runnerContainer, verificationTaskSource } from "./backup-task.utils";
+import volumeService from "../runtime/volume.service";
+import { verificationChanged } from "./backup-live.utils";
+import { RUNNER_TIMEOUT_SECONDS, runnerImage, verificationTaskSource } from "./backup-task.utils";
 import backupVerificationLifecycleService from "./backup-verification-lifecycle.service";
+import databaseVerificationService from "./database-verification.service";
+import postgresPhysicalVerificationService from "./postgres-physical-verification.service";
+import { chooseTestServer } from "./restore-room.utils";
+import { type TestRestoreKind, testRestoreInclude } from "./test-restore.utils";
 import volumeVerificationService from "./volume-verification.service";
 
-const verificationArtifactInclude = {
-    run: {
-        include: {
-            policy: true,
-        },
-    },
-} as const;
-
-type VerificationArtifact = Prisma.BackupArtifactGetPayload<{ include: typeof verificationArtifactInclude }>;
-type LogicalVerificationContext = {
-    artifactId: string;
-    objectKey: string;
-    sizeBytes: bigint | null;
-    sourceDatabaseName: string | null;
-    policy: {
-        id: string;
-        appId: string;
-        environmentId: string;
-        computeId: string;
-        databaseEngine: BackupDatabaseEngine;
-        databaseVersion: string;
-        storageConnectionId: string;
-        encryptedRecoveryKey: string;
-    };
-    postgresExtensions: string[];
+export type TestRestoreImageWork = {
+    kind: "volume.create";
+    source: string;
+    payload: { volume: string; sizeBytes: number };
 };
 
+/** What a Test restore that waits for room waits to make. */
+const IMAGE = "the Volume its Test restore writes";
+const NOT_STARTED = "Couldn't start the test restore on your Compute. Try again.";
+const NO_OPEN_SERVER =
+    "No Server of this Compute can test a Backup now: none with the Apps role is connected and open to new Replicas. Check the Compute's Servers, then test the Backup again.";
+const OLD_SERVERS =
+    "The Servers of this Compute run a Fastploy OS too old to test this Backup. Update Fastploy OS on the Compute page, then test the Backup again.";
+
+const KINDS: Record<string, TestRestoreKind> = {
+    DATABASE_LOGICAL: databaseVerificationService,
+    POSTGRES_PHYSICAL_FULL: postgresPhysicalVerificationService,
+    POSTGRES_PHYSICAL_INCREMENTAL: postgresPhysicalVerificationService,
+    VOLUME: volumeVerificationService,
+};
+
+const kindOf = (kind: string) => {
+    const testRestore = KINDS[kind];
+    if (!testRestore) throw new ServiceException("This Backup is no longer available.");
+    return testRestore;
+};
+
+/**
+ * Every Test restore fills a throwaway Volume, so it never takes the room of a Server's root disk. A Server with the
+ * room is chosen first, then makes the Volume, then runs the task; the Volume goes however the Test restore ends
+ * (backup-verification-lifecycle.service.ts).
+ */
 class BackupVerificationService {
     async start(
         organizationId: string,
         artifactId: string,
         options: { trigger?: "MANUAL" | "AFTER_BACKUP" | "SCHEDULED"; scheduleSlot?: Date } = {},
     ) {
-        const artifact = await this.findArtifact(organizationId, artifactId);
-        if (artifact?.kind?.startsWith("POSTGRES_PHYSICAL_")) {
-            const { default: postgresPhysicalVerificationService } = await import(
-                "./postgres-physical-verification.service"
-            );
-            return postgresPhysicalVerificationService.start(organizationId, artifactId, options);
-        }
-        if (artifact?.kind === "VOLUME")
-            return volumeVerificationService.start(artifact.id, artifact.run.policy.volumeId, options);
-        const context = this.logicalContext(artifact);
-        const verification = await backupVerificationLifecycleService.create(randomUUID(), artifactId, options);
-        try {
-            const task = await this.startTask(context, organizationId, verification.id);
-            await backupVerificationLifecycleService.markRunning(verification.id, task.id);
-        } catch (error) {
-            await backupVerificationLifecycleService.markScheduleFailed(
-                verification.id,
-                error instanceof ServiceException
-                    ? error.message
-                    : "Couldn't start the test restore on your Compute. Try again.",
-            );
-            throw error;
-        }
-        return verification;
-    }
-
-    /**
-     * The throwaway database runs beside the runner in its network namespace, with no Volume and credentials of its
-     * own.
-     */
-    private async startTask(context: LogicalVerificationContext, organizationId: string, verificationId: string) {
-        const { policy } = context;
-        const app = await appService.getExtendedForExecution(policy.appId);
-        const deployment = await dataAccess.client.appDeployment.findFirst({
-            where: { appId: app.id, status: "APPLIED" },
-            orderBy: { createdAt: "desc" },
-            select: { id: true, postgresMajor: true },
-        });
-        const deployed = deployment && (await workloadDesiredService.specOf(deployment.id));
-        if (!deployment || !deployed) throw new ServiceException("Deploy the database first, then test the Backup.");
-        const credentials = {
-            database: "fastploy_verify",
-            username: "fastploy_verify",
-            password: randomBytes(32).toString("base64url"),
-        };
-        const variables = throwawayDatabaseVariables(app.appType, deliveredVariables(app).variables, credentials);
-        const database = AppTemplateUtils.getDatabaseModelFromApp({ ...app, variables }, "127.0.0.1");
-        const major = deployment.postgresMajor;
-        const managed = isManagedPostgresImage(app.containerImageSource) && isPostgresMajor(major);
-        const spec = managed
-            ? managedPostgresSpec(deployed, { major, extensions: withRequiredExtensions(context.postgresExtensions) })
-            : deployed;
-        const version = managed
-            ? String(major)
-            : backupPolicyUtils.databaseSource(app.appType, app.containerImageSource).version;
-        const runSpec = backupRunSpecModel.parse({
-            version: 1,
-            action: "VERIFY",
-            engine: policy.databaseEngine,
-            organizationId,
-            computeId: policy.computeId,
-            environmentId: policy.environmentId,
-            policyId: policy.id,
-            runId: verificationId,
-            artifactId: context.artifactId,
-            objectKey: context.objectKey,
-            recoveryKey: CryptoUtils.decrypt(policy.encryptedRecoveryKey),
-            database: {
-                host: "127.0.0.1",
-                port: database.port,
-                name: credentials.database,
-                username: credentials.username,
-                password: credentials.password,
-                version,
-                sslMode: "disable",
-                authSource: policy.databaseEngine === "MONGODB" ? "admin" : undefined,
-                sourceName: context.sourceDatabaseName ?? undefined,
-            },
-            storage: await backupStorageService.runCredentials(
-                { ...policy, organizationId },
-                "RESTORE",
-                verificationId,
-                policy.appId,
-            ),
-        });
-        return taskService.startOwn({
-            appId: policy.appId,
-            source: verificationTaskSource(verificationId),
-            timeoutSeconds: RUNNER_TIMEOUT_SECONDS,
-            placement: "ANY",
-            needs: ["tasks.sidecars"],
-            main: runnerContainer(runSpec),
-            sidecars: [
-                {
-                    name: "database",
-                    // Root, so the image's entrypoint makes the data directory a Volume would have held.
-                    spec: {
-                        ...spec,
-                        user: null,
-                        startup: null,
-                        readiness: null,
-                        volumes: [],
-                        preStop: null,
-                        certificate: null,
-                    },
-                    bundle: deploymentSealedBundle(app, variables),
-                },
-            ],
-        });
-    }
-
-    private async findArtifact(organizationId: string, artifactId: string): Promise<VerificationArtifact | null> {
-        return dataAccess.client.backupArtifact.findFirst({
+        const artifact = await dataAccess.client.backupArtifact.findFirst({
             where: {
                 id: artifactId,
-                kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL_FULL", "POSTGRES_PHYSICAL_INCREMENTAL", "VOLUME"] },
+                kind: { in: Object.keys(KINDS) },
                 completedAt: { not: null },
                 deletedAt: null,
                 run: { organizationId, status: "COMPLETED" },
             },
-            include: verificationArtifactInclude,
+            select: { id: true },
         });
+        if (!artifact) throw new ServiceException("This Backup is no longer available.");
+        runnerImage();
+        const verification = await backupVerificationLifecycleService.create(randomUUID(), artifact.id, options);
+        const failure = await this.place(verification.id);
+        if (failure) throw new ServiceException(failure);
+        return verification;
     }
 
-    private logicalContext(artifact: VerificationArtifact | null): LogicalVerificationContext {
-        const policy = artifact?.run.policy;
-        if (
-            artifact?.kind !== "DATABASE_LOGICAL" ||
-            !artifact?.objectKey ||
-            !policy?.appId ||
-            !policy.environmentId ||
-            !policy.databaseEngine ||
-            !policy.databaseVersion
-        ) {
-            throw new ServiceException("This Backup is no longer available.");
+    /** Chooses its Server, or leaves it waiting for the worker's next tick. Answers why it failed, when it did. */
+    async place(verificationId: string): Promise<string | undefined> {
+        let failure: { code: string; message: string } | undefined;
+        try {
+            const refusal = await this.chooseServer(verificationId);
+            if (refusal) failure = { code: "NO_ROOM_TO_TEST", message: refusal };
+        } catch (error) {
+            const known = error instanceof ServiceException;
+            if (!known) console.error("[BackupVerification] A test restore could not start.", verificationId, error);
+            failure = { code: "SCHEDULE_FAILED", message: known ? error.message : NOT_STARTED };
         }
-        return {
-            artifactId: artifact.id,
-            objectKey: artifact.objectKey,
-            sizeBytes: artifact.sizeBytes,
-            sourceDatabaseName: artifact.sourceDatabaseName,
-            policy: {
-                id: policy.id,
-                appId: policy.appId,
-                environmentId: policy.environmentId,
-                computeId: policy.computeId,
-                databaseEngine: policy.databaseEngine as LogicalVerificationContext["policy"]["databaseEngine"],
-                databaseVersion: policy.databaseVersion,
-                storageConnectionId: policy.storageConnectionId,
-                encryptedRecoveryKey: policy.encryptedRecoveryKey,
-            },
-            postgresExtensions: artifact.postgresExtensions,
-        };
+        if (!failure) return undefined;
+        await backupVerificationLifecycleService.fail(verificationId, failure.code, failure.message);
+        return failure.message;
+    }
+
+    private async chooseServer(verificationId: string): Promise<string | undefined> {
+        const test = await dataAccess.client.backupVerification.findFirst({
+            where: { id: verificationId, status: "PENDING", serverId: null, taskId: null },
+            include: testRestoreInclude,
+        });
+        if (!test) return undefined;
+        const { neededBytes, needs, nearServerId } = await kindOf(test.artifact.kind).plan(test);
+        const { computeId } = test.artifact.run.policy;
+        const choice = await placementService.withPlacement(computeId, async (tx, state) => {
+            const keyed = await tx.computeNode.findMany({
+                where: { computeId, sealingPublicKey: { not: null } },
+                select: { id: true },
+            });
+            const open = taskServers("", state.servers, state.replicas, new Set(keyed.map(({ id }) => id)));
+            if (open.length === 0) throw new ServiceException(NO_OPEN_SERVER);
+            const able = open.filter(({ capabilities }) => hasAll(capabilities, needs));
+            if (able.length === 0) throw new ServiceException(OLD_SERVERS);
+            const ids = able
+                .map(({ id }) => id)
+                .sort((a, b) => Number(b === nearServerId) - Number(a === nearServerId));
+            const rooms = await volumeService.testRoomsOn(tx, ids);
+            const chosen = chooseTestServer(
+                ids.flatMap((id) => rooms.get(id) ?? []),
+                neededBytes,
+            );
+            if ("serverId" in chosen)
+                await tx.backupVerification.updateMany({
+                    where: { id: test.id, status: "PENDING", serverId: null },
+                    data: { serverId: chosen.serverId, volumeBytes: BigInt(neededBytes), errorMessage: null },
+                });
+            return chosen;
+        });
+        if ("refusal" in choice) return choice.refusal;
+        if ("wait" in choice) {
+            if (test.errorMessage !== choice.wait) await this.keepWait(test.id, choice.wait);
+            return undefined;
+        }
+        verificationChanged(test.id);
+        signalNodeWork(choice.serverId);
+        return undefined;
+    }
+
+    /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
+    async workFor(serverId: string): Promise<TestRestoreImageWork[]> {
+        const verifications = await dataAccess.client.backupVerification.findMany({
+            where: { serverId, status: "PENDING", taskId: null, volumeHandle: { not: null } },
+            orderBy: { createdAt: "asc" },
+            select: { id: true, errorMessage: true, volumeHandle: true, volumeBytes: true },
+        });
+        const waiting = verifications.map(({ id, errorMessage }) => ({
+            wait: errorMessage,
+            keep: (from: string | null, to: string | null) => this.keepWait(id, to, from),
+        }));
+        if (await volumeService.holdsBack(serverId, IMAGE, waiting)) return [];
+        return verifications.map(({ volumeHandle, volumeBytes }) => ({
+            kind: "volume.create",
+            source: `create:${volumeHandle}`,
+            payload: { volume: volumeHandle as string, sizeBytes: Number(volumeBytes) },
+        }));
+    }
+
+    /** Why it waits, unless it no longer says `from`. */
+    private async keepWait(id: string, errorMessage: string | null, from?: string | null) {
+        const { count } = await dataAccess.client.backupVerification.updateMany({
+            where: { id, status: "PENDING", taskId: null, errorMessage: from },
+            data: { errorMessage },
+        });
+        if (count > 0) verificationChanged(id);
+    }
+
+    async isImage(handle: string): Promise<boolean> {
+        const verification = await dataAccess.client.backupVerification.findUnique({
+            where: { volumeHandle: handle },
+            select: { id: true },
+        });
+        return verification !== null;
+    }
+
+    async recordImage(
+        serverId: string,
+        handle: string,
+        outcome: { state: string; error: string | null },
+    ): Promise<void> {
+        const verification = await dataAccess.client.backupVerification.findUnique({
+            where: { volumeHandle: handle },
+            select: { id: true, status: true, taskId: true },
+        });
+        if (verification?.status !== "PENDING" || verification.taskId) return;
+        if (outcome.state !== "SUCCEEDED") {
+            const keep = (wait: string) => this.keepWait(verification.id, wait);
+            if (await volumeService.waitForDeletions(serverId, outcome.error, IMAGE, keep)) return;
+            await backupVerificationLifecycleService.fail(
+                verification.id,
+                "VOLUME_IMAGE_FAILED",
+                `The Server couldn't make a Volume to test the restore in: ${outcome.error ?? "no reason given"}.`,
+            );
+            return;
+        }
+        await this.startTask(verification.id).catch((error: unknown) =>
+            backupVerificationLifecycleService.fail(
+                verification.id,
+                "SCHEDULE_FAILED",
+                error instanceof ServiceException ? error.message : NOT_STARTED,
+            ),
+        );
+    }
+
+    private async startTask(verificationId: string): Promise<void> {
+        const test = await dataAccess.client.backupVerification.findUniqueOrThrow({
+            where: { id: verificationId },
+            include: testRestoreInclude,
+        });
+        const { artifact, volumeHandle, serverId } = test;
+        const { appId } = artifact.run.policy;
+        if (!volumeHandle || !serverId || !appId) throw new ServiceException("This Backup is no longer available.");
+        const task = await taskService.startOwn({
+            appId,
+            source: verificationTaskSource(test.id),
+            timeoutSeconds: RUNNER_TIMEOUT_SECONDS,
+            placement: { serverId },
+            needs: [],
+            ...(await kindOf(artifact.kind).containers(test, volumeHandle)),
+        });
+        const started = await dataAccess.client.backupVerification.updateMany({
+            where: { id: test.id, status: "PENDING", taskId: null },
+            data: { status: "RUNNING", startedAt: new Date(), taskId: task.id, errorMessage: null },
+        });
+        // Stopped while its image was being made.
+        if (started.count !== 1) await taskService.cancel(task.id);
     }
 }
+
+const hasAll = (capabilities: readonly string[], needs: readonly AgentCapability[]) =>
+    needs.every((need) => capabilities.includes(need));
 
 const backupVerificationService = new BackupVerificationService();
 export default backupVerificationService;

@@ -1,291 +1,354 @@
+import { nodeWorkSignal } from "../signals/node-work.signal";
+
 const mocks = vi.hoisted(() => ({
-    createVerification: vi.fn(),
-    decrypt: vi.fn(),
     findArtifact: vi.fn(),
-    findDeployment: vi.fn(),
-    getApp: vi.fn(),
-    managedSpec: vi.fn(),
-    runCredentials: vi.fn(),
-    sealedBundle: vi.fn(),
-    specOf: vi.fn(),
-    startOwn: vi.fn(),
+    findWaiting: vi.fn(),
+    findVerification: vi.fn(),
+    findVerificationOrThrow: vi.fn(),
+    findVerifications: vi.fn(),
     updateVerification: vi.fn(),
-    queryRaw: vi.fn(),
-    startVolumeTest: vi.fn(),
+    chosen: vi.fn(),
+    keyed: vi.fn(),
+    state: vi.fn(),
+    create: vi.fn(),
+    fail: vi.fn(),
+    startOwn: vi.fn(),
+    cancelTask: vi.fn(),
+    holdsBack: vi.fn(),
+    waitForDeletions: vi.fn(),
+    testRoomsOn: vi.fn(),
+    plan: vi.fn(),
+    containers: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
-            $transaction: (fn: (tx: unknown) => unknown) =>
-                fn({ $queryRaw: mocks.queryRaw, backupVerification: { create: mocks.createVerification } }),
-            appDeployment: { findFirst: mocks.findDeployment },
             backupArtifact: { findFirst: mocks.findArtifact },
             backupVerification: {
-                create: mocks.createVerification,
-                update: mocks.updateVerification,
+                findFirst: mocks.findWaiting,
+                findUnique: mocks.findVerification,
+                findUniqueOrThrow: mocks.findVerificationOrThrow,
+                findMany: mocks.findVerifications,
                 updateMany: mocks.updateVerification,
-                findUnique: async () => ({ status: "FAILED", volumeHandle: null }),
             },
         },
     },
 }));
-vi.mock("../utils/crypto.utils", async (importOriginal) => {
-    const { CryptoUtils } = await importOriginal<typeof import("../utils/crypto.utils")>();
-    return { CryptoUtils: { ...CryptoUtils, decrypt: mocks.decrypt } };
-});
-vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.getApp } }));
-vi.mock("../apps/managed-postgres.utils", () => ({ managedPostgresSpec: mocks.managedSpec }));
-vi.mock("../deployments/deployment-variables.utils", () => ({
-    deliveredVariables: (app: { variables: Record<string, string> }) => ({ variables: app.variables }),
+vi.mock("../runtime/placement.service", () => ({
+    default: {
+        withPlacement: async (_computeId: string, work: (tx: unknown, state: unknown) => unknown) =>
+            work(
+                { computeNode: { findMany: mocks.keyed }, backupVerification: { updateMany: mocks.chosen } },
+                mocks.state(),
+            ),
+    },
 }));
-vi.mock("../runtime/sealed-bundle.utils", () => ({ deploymentSealedBundle: mocks.sealedBundle }));
-vi.mock("../runtime/task.service", () => ({ default: { startOwn: mocks.startOwn } }));
-vi.mock("../runtime/workload-desired.service", () => ({ default: { specOf: mocks.specOf } }));
-vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
-vi.mock("./volume-verification.service", () => ({ default: { start: mocks.startVolumeTest } }));
+vi.mock("../runtime/task.service", () => ({ default: { startOwn: mocks.startOwn, cancel: mocks.cancelTask } }));
+vi.mock("../runtime/volume.service", () => ({
+    default: {
+        holdsBack: mocks.holdsBack,
+        waitForDeletions: mocks.waitForDeletions,
+        testRoomsOn: mocks.testRoomsOn,
+    },
+}));
+vi.mock("./backup-verification-lifecycle.service", () => ({ default: { create: mocks.create, fail: mocks.fail } }));
+vi.mock("./volume-verification.service", () => ({ default: { plan: mocks.plan, containers: mocks.containers } }));
+vi.mock("./database-verification.service", () => ({ default: {} }));
+vi.mock("./postgres-physical-verification.service", () => ({ default: {} }));
 
+import { ServiceException } from "@/shared/model/service.exception.model";
 import backupVerificationService from "./backup-verification.service";
 
+const GIB = 1024 ** 3;
 const artifactId = "f7fb0012-702b-4239-888c-3dc2dd25f36e";
-const managedImage = `ghcr.io/fastploy/postgres:18.1@sha256:${"b".repeat(64)}`;
-const deployed = {
-    image: managedImage,
-    command: null,
-    args: ["-c", "shared_preload_libraries=pg_cron"],
-    workingDir: null,
-    user: { uid: 999, gid: 999 },
-    resources: { cpuLimitMillis: 1000, cpuReservationMillis: 100, memoryLimitBytes: 1024, pidsLimit: null },
-    stopSignal: "SIGINT",
-    gracePeriodSeconds: 30,
-    startup: { exec: ["pg_isready"] },
-    readiness: { exec: ["pg_isready"] },
-    volumes: [{ name: "data", path: "/var/lib/postgresql" }],
-    preStop: { exec: ["psql", "-c", "CHECKPOINT"] },
-    imageMounts: null,
-};
 
-const PORTS: Record<string, number> = { POSTGRES: 5432, CLICKHOUSE: 8123, MONGODB: 27017 };
-const app = (appType: string, containerImageSource: string, variables: Record<string, string>) => ({
-    id: "app-1",
-    appType,
-    containerImageSource,
-    variables,
-    appPorts: [{ port: PORTS[appType], protocol: "TCP" }],
+const waiting = (fields: Record<string, unknown> = {}) => ({
+    id: "verification-1",
+    status: "PENDING",
+    taskId: null,
+    errorMessage: null,
+    volumeHandle: "throwaway-1",
+    serverId: null,
+    artifact: { kind: "VOLUME", run: { policy: { appId: "app-1", computeId: "compute-1" } } },
+    ...fields,
 });
 
-const startedTask = () => mocks.startOwn.mock.calls[0][0];
-const runnerSpec = () => JSON.parse(Buffer.from(startedTask().main.bundle.files[0].content, "base64").toString("utf8"));
+const server = (id: string, capabilities: string[] = []) => ({
+    id,
+    name: id,
+    roles: ["general"],
+    status: "ACTIVE",
+    connected: true,
+    schedulable: true,
+    capabilities: ["workloads", "tasks", ...capabilities],
+    cpuMillis: 1000,
+    memoryBytes: GIB,
+    volumeRoomBytes: 0,
+});
+
+/** The Servers and the room each has, in the order placement would try them. */
+const servers = (rooms: Record<string, { room: number; testing?: number; capabilities?: string[] }>) => {
+    const ids = Object.keys(rooms);
+    mocks.state.mockReturnValue({ servers: ids.map((id) => server(id, rooms[id].capabilities)), replicas: [] });
+    mocks.keyed.mockResolvedValue(ids.map((id) => ({ id })));
+    mocks.testRoomsOn.mockImplementation(
+        async (_tx: unknown, asked: string[]) =>
+            new Map(
+                asked.map((id) => [
+                    id,
+                    { id, name: id, roomBytes: rooms[id].room * GIB, testingBytes: (rooms[id].testing ?? 0) * GIB },
+                ]),
+            ),
+    );
+};
 
 describe("BackupVerificationService", () => {
-    const originalImage = process.env.FP_BACKUP_RUNNER_IMAGE;
-
     beforeEach(() => {
         vi.clearAllMocks();
-        process.env.FP_BACKUP_RUNNER_IMAGE = `ghcr.io/fastploy/backup-runner@sha256:${"a".repeat(64)}`;
-        mocks.findArtifact.mockResolvedValue({
-            id: artifactId,
-            kind: "DATABASE_LOGICAL",
-            objectKey: "organizations/organization-1/backup-policies/policy-1/runs/run-1/artifact.data",
-            sizeBytes: null,
-            sourceDatabaseName: null,
-            postgresExtensions: ["vector"],
-            run: {
-                policy: {
-                    id: "policy-1",
-                    appId: "app-1",
-                    computeId: "compute-1",
-                    environmentId: "environment-1",
-                    databaseEngine: "POSTGRESQL",
-                    databaseVersion: "18",
-                    encryptedRecoveryKey: "encrypted-key",
-                    storageConnectionId: "storage-1",
-                },
-            },
-        });
-        mocks.getApp.mockResolvedValue(
-            app("POSTGRES", managedImage, {
-                POSTGRES_DB: "app",
-                POSTGRES_USER: "app",
-                POSTGRES_PASSWORD: "real-secret",
-                POSTGRES_PASSWORD_FILE: "/run/secrets/password",
-                TZ: "UTC",
-            }),
-        );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: 18 });
-        mocks.specOf.mockResolvedValue(deployed);
-        mocks.managedSpec.mockImplementation((spec, postgres) => ({ ...spec, extensionsMounted: postgres.extensions }));
-        mocks.sealedBundle.mockImplementation((_app, variables) => ({ variables, files: [], registry: null }));
-        mocks.runCredentials.mockResolvedValue({
-            endpoint: "https://storage.example.com",
-            region: "auto",
-            bucket: "backups",
-            accessKey: "access-key",
-            secretKey: "storage-secret",
-            usePathStyle: false,
-            skipTlsVerify: false,
-        });
+        vi.stubEnv("FP_BACKUP_RUNNER_IMAGE", `ghcr.io/fastploy/backup-runner@sha256:${"a".repeat(64)}`);
+        mocks.findArtifact.mockResolvedValue({ id: artifactId });
+        mocks.create.mockResolvedValue({ id: "verification-1" });
+        mocks.findWaiting.mockResolvedValue(waiting());
+        mocks.findVerificationOrThrow.mockResolvedValue(waiting({ serverId: "server-a" }));
+        mocks.plan.mockResolvedValue({ neededBytes: 12 * GIB, needs: [], nearServerId: undefined });
+        mocks.containers.mockResolvedValue({ main: "main", sidecars: [] });
         mocks.startOwn.mockResolvedValue({ id: "task-1" });
-        mocks.decrypt.mockReturnValue("recovery-key");
-        mocks.createVerification.mockImplementation(async ({ data }) => data);
-        mocks.queryRaw.mockResolvedValue([{ deletedAt: null, deletionStatus: null }]);
+        mocks.updateVerification.mockResolvedValue({ count: 1 });
+        mocks.holdsBack.mockResolvedValue(false);
+        mocks.waitForDeletions.mockResolvedValue(false);
+        servers({ "server-a": { room: 100 } });
     });
+    afterEach(() => vi.unstubAllEnvs());
 
-    afterEach(() => {
-        if (originalImage === undefined) delete process.env.FP_BACKUP_RUNNER_IMAGE;
-        else process.env.FP_BACKUP_RUNNER_IMAGE = originalImage;
-    });
+    describe("start", () => {
+        const options = { trigger: "SCHEDULED" as const, scheduleSlot: new Date("2026-12-13T04:30:00Z") };
 
-    it("restores into a throwaway copy of the database beside the runner, with credentials of its own", async () => {
-        const verification = await backupVerificationService.start("organization-1", artifactId);
+        it("gives the Test restore a throwaway Volume on a Server with the room, and sends that its work", async () => {
+            await expect(backupVerificationService.start("organization-1", artifactId, options)).resolves.toEqual({
+                id: "verification-1",
+            });
 
-        const task = startedTask();
-        expect(task).toMatchObject({
-            appId: "app-1",
-            source: `verify-${verification.id}`,
-            placement: "ANY",
-            needs: ["tasks.sidecars"],
+            expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.any(String), artifactId, options);
+            expect(mocks.chosen).toHaveBeenCalledExactlyOnceWith({
+                where: { id: "verification-1", status: "PENDING", serverId: null },
+                data: { serverId: "server-a", volumeBytes: BigInt(12 * GIB), errorMessage: null },
+            });
+            expect(nodeWorkSignal.publish).toHaveBeenCalledWith({ nodeId: "server-a" });
+            expect(mocks.startOwn).not.toHaveBeenCalled();
         });
-        const spec = runnerSpec();
-        expect(spec).toMatchObject({
-            action: "VERIFY",
-            runId: verification.id,
-            artifactId,
-            database: { host: "127.0.0.1", port: 5432, name: "fastploy_verify", username: "fastploy_verify" },
-            storage: { secretKey: "storage-secret" },
+
+        it("prefers the Backup's own Server, and takes another when that has no room", async () => {
+            mocks.plan.mockResolvedValue({ neededBytes: 12 * GIB, needs: [], nearServerId: "server-b" });
+            servers({ "server-a": { room: 100 }, "server-b": { room: 50 } });
+            await backupVerificationService.start("organization-1", artifactId);
+            expect(mocks.chosen.mock.calls[0][0].data.serverId).toBe("server-b");
+
+            servers({ "server-a": { room: 100 }, "server-b": { room: 5 } });
+            await backupVerificationService.start("organization-1", artifactId);
+            expect(mocks.chosen.mock.calls[1][0].data.serverId).toBe("server-a");
         });
-        expect(spec.database.version).toBe("18");
-        expect(mocks.runCredentials).toHaveBeenCalledWith(
-            expect.objectContaining({ id: "policy-1", organizationId: "organization-1" }),
-            "RESTORE",
-            verification.id,
-            "app-1",
-        );
 
-        const [sidecar] = task.sidecars;
-        expect(sidecar.name).toBe("database");
-        expect(sidecar.spec).toMatchObject({ user: null, startup: null, readiness: null, preStop: null, volumes: [] });
-        expect(sidecar.spec.extensionsMounted).toEqual(expect.arrayContaining(["vector"]));
-        expect(sidecar.bundle.variables).toEqual({
-            POSTGRES_DB: "fastploy_verify",
-            POSTGRES_USER: "fastploy_verify",
-            POSTGRES_PASSWORD: spec.database.password,
-            TZ: "UTC",
-        });
-        expect(spec.database.password).not.toBe("real-secret");
-        expect(mocks.updateVerification).toHaveBeenCalledWith({
-            where: { id: verification.id },
-            data: expect.objectContaining({ status: "RUNNING", taskId: "task-1" }),
-        });
-    });
-
-    it("runs a database on its own image as its Deployment does, at the version its image says", async () => {
-        mocks.getApp.mockResolvedValue(
-            app("CLICKHOUSE", "clickhouse/clickhouse-server:26.8.14.3", {
-                CLICKHOUSE_DB: "app",
-                CLICKHOUSE_USER: "app",
-                CLICKHOUSE_PASSWORD: "real-secret",
-            }),
-        );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
-        const artifact = await mocks.findArtifact();
-        artifact.run.policy = { ...artifact.run.policy, databaseEngine: "CLICKHOUSE", databaseVersion: "26.8" };
-        mocks.findArtifact.mockResolvedValueOnce(artifact);
-
-        await backupVerificationService.start("organization-1", artifactId);
-
-        expect(mocks.managedSpec).not.toHaveBeenCalled();
-        expect(runnerSpec()).toMatchObject({ engine: "CLICKHOUSE", database: { host: "127.0.0.1", port: 8123 } });
-        expect(runnerSpec().database.authSource).toBeUndefined();
-        expect(startedTask().sidecars[0].spec.image).toBe(managedImage);
-        expect(startedTask().sidecars[0].bundle.variables.CLICKHOUSE_DB).toBeUndefined();
-    });
-
-    it("tells the runner which database a MongoDB Backup holds, to restore it into the throwaway one", async () => {
-        mocks.getApp.mockResolvedValue(
-            app("MONGODB", "mongo:7", {
-                MONGO_INITDB_DATABASE: "app",
-                MONGO_INITDB_ROOT_USERNAME: "app",
-                MONGO_INITDB_ROOT_PASSWORD: "real-secret",
-            }),
-        );
-        mocks.findDeployment.mockResolvedValue({ id: "deployment-1", postgresMajor: null });
-        const artifact = await mocks.findArtifact();
-        artifact.sourceDatabaseName = "appdata";
-        artifact.run.policy = { ...artifact.run.policy, databaseEngine: "MONGODB", databaseVersion: "7" };
-        mocks.findArtifact.mockResolvedValueOnce(artifact);
-
-        await backupVerificationService.start("organization-1", artifactId);
-
-        expect(runnerSpec().database).toMatchObject({
-            name: "fastploy_verify",
-            sourceName: "appdata",
-            authSource: "admin",
-        });
-    });
-
-    it("fails the Test restore, saying why, when the database was never deployed", async () => {
-        mocks.findDeployment.mockResolvedValue(null);
-
-        await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(
-            "Deploy the database first, then test the Backup.",
-        );
-        expect(mocks.startOwn).not.toHaveBeenCalled();
-        expect(mocks.updateVerification).toHaveBeenCalledWith({
-            where: { id: expect.any(String), status: { in: ["PENDING", "RUNNING"] } },
-            data: expect.objectContaining({
-                status: "FAILED",
-                errorCode: "SCHEDULE_FAILED",
-                errorMessage: "Deploy the database first, then test the Backup.",
-            }),
-        });
-    });
-
-    it.each(["PENDING", "RUNNING", "FAILED"])(
-        "does not verify a Backup whose deletion is %s, or one of its chain's",
-        async (deletionStatus) => {
-            mocks.queryRaw.mockResolvedValueOnce([
-                { deletedAt: null, deletionStatus: null },
-                { deletedAt: null, deletionStatus },
-            ]);
+        it("fails, with the sizes, when it fits on no Server, before anything runs", async () => {
+            servers({ "server-a": { room: 3 }, "server-b": { room: 2 } });
 
             await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(
-                "This Backup is being deleted. Choose another one.",
+                /needs 12.* of free Volume space .*server-a has 3.*server-b has 2/,
             );
-            const [sql, lockedId] = mocks.queryRaw.mock.calls[0];
-            expect(sql.join("?")).toContain("FOR SHARE");
-            expect(lockedId).toBe(artifactId);
-            expect(mocks.createVerification).not.toHaveBeenCalled();
-            expect(mocks.startOwn).not.toHaveBeenCalled();
-        },
-    );
 
-    it("tests a Volume Backup in a throwaway Volume of its own Volume's Server, with no database", async () => {
-        mocks.findArtifact.mockResolvedValueOnce({
-            id: artifactId,
-            kind: "VOLUME",
-            objectKey: "organizations/organization-1/backup-policies/policy-1/runs/run-1/artifact.data",
-            run: { policy: { id: "policy-1", appId: "app-1", volumeId: "volume-1" } },
-        });
-        const options = { trigger: "SCHEDULED" as const, scheduleSlot: new Date("2026-12-13T04:30:00Z") };
-        mocks.startVolumeTest.mockResolvedValue({ id: "verification-1" });
-
-        await expect(backupVerificationService.start("organization-1", artifactId, options)).resolves.toEqual({
-            id: "verification-1",
+            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
+                "verification-1",
+                "NO_ROOM_TO_TEST",
+                expect.stringContaining("server-a has 3"),
+            );
+            expect(mocks.chosen).not.toHaveBeenCalled();
+            expect(nodeWorkSignal.publish).not.toHaveBeenCalled();
         });
 
-        expect(mocks.startVolumeTest).toHaveBeenCalledExactlyOnceWith(artifactId, "volume-1", options);
-        expect(mocks.getApp).not.toHaveBeenCalled();
-        expect(mocks.startOwn).not.toHaveBeenCalled();
-        expect(mocks.findArtifact.mock.calls[0][0].where.kind.in).toContain("VOLUME");
+        it("waits, saying why, while other Test restores take the room", async () => {
+            servers({ "server-a": { room: 3, testing: 20 } });
+
+            await backupVerificationService.start("organization-1", artifactId);
+
+            expect(mocks.fail).not.toHaveBeenCalled();
+            expect(mocks.chosen).not.toHaveBeenCalled();
+            expect(mocks.updateVerification).toHaveBeenCalledWith({
+                where: { id: "verification-1", status: "PENDING", taskId: null },
+                data: { errorMessage: "Waiting for other test restores on server-a to give their disk space back." },
+            });
+        });
+
+        it("asks for a Fastploy OS update when no Server can run this kind of Test restore", async () => {
+            mocks.plan.mockResolvedValue({ neededBytes: GIB, needs: ["tasks.sidecarVolumes"] });
+            await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(
+                "Update Fastploy OS on the Compute page",
+            );
+
+            servers({ "server-a": { room: 3 }, "server-b": { room: 2, capabilities: ["tasks.sidecarVolumes"] } });
+            await backupVerificationService.start("organization-1", artifactId);
+            expect(mocks.chosen.mock.calls[0][0].data.serverId).toBe("server-b");
+        });
+
+        it("says so when no Server is open", async () => {
+            servers({});
+            await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(
+                "No Server of this Compute can test a Backup now",
+            );
+        });
+
+        it.each([
+            [new ServiceException("Deploy the database first."), "Deploy the database first."],
+            [new Error("boom"), "Couldn't start the test restore on your Compute. Try again."],
+        ])("fails the Test restore, saying why, when it can't be planned (%s)", async (error, message) => {
+            mocks.plan.mockRejectedValue(error);
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+            await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(message);
+            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith("verification-1", "SCHEDULE_FAILED", message);
+        });
+
+        it("fails closed for a Backup outside the Organization, or while Backups are unavailable", async () => {
+            mocks.findArtifact.mockResolvedValueOnce(null);
+            await expect(backupVerificationService.start("organization-2", artifactId)).rejects.toThrow(
+                "This Backup is no longer available",
+            );
+            vi.stubEnv("FP_BACKUP_RUNNER_IMAGE", "");
+            await expect(backupVerificationService.start("organization-1", artifactId)).rejects.toThrow(
+                "Backups are unavailable right now.",
+            );
+            expect(mocks.create).not.toHaveBeenCalled();
+        });
     });
 
-    it("fails closed for an Artifact outside the Organization", async () => {
-        mocks.findArtifact.mockResolvedValueOnce(null);
+    it("asks the Server for each throwaway Volume not made yet, of the size its Backup needs", async () => {
+        mocks.findVerifications.mockResolvedValue([
+            { id: "verification-1", errorMessage: null, volumeHandle: "throwaway-1", volumeBytes: BigInt(4 * GIB) },
+        ]);
 
-        await expect(backupVerificationService.start("organization-2", "artifact-1")).rejects.toThrow(
-            "This Backup is no longer available",
+        await expect(backupVerificationService.workFor("server-a")).resolves.toEqual([
+            {
+                kind: "volume.create",
+                source: "create:throwaway-1",
+                payload: { volume: "throwaway-1", sizeBytes: 4 * GIB },
+            },
+        ]);
+        expect(mocks.findVerifications.mock.calls[0][0].where).toEqual({
+            serverId: "server-a",
+            status: "PENDING",
+            taskId: null,
+            volumeHandle: { not: null },
+        });
+
+        mocks.holdsBack.mockResolvedValue(true);
+        await expect(backupVerificationService.workFor("server-a")).resolves.toEqual([]);
+        expect(mocks.holdsBack).toHaveBeenCalledWith("server-a", "the Volume its Test restore writes", [
+            { wait: null, keep: expect.any(Function) },
+        ]);
+    });
+
+    it("knows its throwaway Volumes from every other image", async () => {
+        mocks.findVerification.mockImplementation(async ({ where }) =>
+            where.volumeHandle === "throwaway-1" ? { id: "verification-1" } : null,
         );
-        expect(mocks.createVerification).not.toHaveBeenCalled();
+
+        expect(await backupVerificationService.isImage("throwaway-1")).toBe(true);
+        expect(await backupVerificationService.isImage("volume-handle")).toBe(false);
+    });
+
+    describe("once the throwaway Volume was made", () => {
+        const made = { state: "SUCCEEDED", error: null };
+        beforeEach(() =>
+            mocks.findVerification.mockResolvedValue({ id: "verification-1", status: "PENDING", taskId: null }),
+        );
+
+        it("runs the Test restore on its Server", async () => {
+            await backupVerificationService.recordImage("server-a", "throwaway-1", made);
+
+            expect(mocks.containers).toHaveBeenCalledWith(
+                expect.objectContaining({ id: "verification-1" }),
+                "throwaway-1",
+            );
+            expect(mocks.startOwn).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    appId: "app-1",
+                    source: "verify-verification-1",
+                    placement: { serverId: "server-a" },
+                    main: "main",
+                    sidecars: [],
+                }),
+            );
+            expect(mocks.updateVerification).toHaveBeenCalledWith({
+                where: { id: "verification-1", status: "PENDING", taskId: null },
+                data: { status: "RUNNING", startedAt: expect.any(Date), taskId: "task-1", errorMessage: null },
+            });
+            expect(mocks.cancelTask).not.toHaveBeenCalled();
+        });
+
+        it("stops the task it started for a Test restore stopped meanwhile", async () => {
+            mocks.updateVerification.mockResolvedValue({ count: 0 });
+
+            await backupVerificationService.recordImage("server-a", "throwaway-1", made);
+
+            expect(mocks.cancelTask).toHaveBeenCalledExactlyOnceWith("task-1");
+        });
+
+        it.each([
+            [new ServiceException("This Backup is no longer available."), "This Backup is no longer available."],
+            [new Error("bad key"), "Couldn't start the test restore on your Compute. Try again."],
+        ])("fails the Test restore, saying why, when its task can't start (%s)", async (error, message) => {
+            mocks.containers.mockRejectedValue(error);
+
+            await backupVerificationService.recordImage("server-a", "throwaway-1", made);
+
+            expect(mocks.startOwn).not.toHaveBeenCalled();
+            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith("verification-1", "SCHEDULE_FAILED", message);
+        });
+
+        it("fails the Test restore when the Server couldn't make the throwaway Volume", async () => {
+            await backupVerificationService.recordImage("server-a", "throwaway-1", {
+                state: "FAILED",
+                error: "no room",
+            });
+
+            expect(mocks.fail).toHaveBeenCalledExactlyOnceWith(
+                "verification-1",
+                "VOLUME_IMAGE_FAILED",
+                "The Server couldn't make a Volume to test the restore in: no room.",
+            );
+            expect(mocks.startOwn).not.toHaveBeenCalled();
+        });
+
+        it("keeps it waiting, saying why, while its Server deletes the images whose room it needs", async () => {
+            mocks.waitForDeletions.mockImplementation(
+                async (_server: string, _error: string, _image: string, keep: (wait: string) => Promise<unknown>) => {
+                    await keep("Server one is still deleting Volumes.");
+                    return true;
+                },
+            );
+
+            await backupVerificationService.recordImage("server-a", "throwaway-1", {
+                state: "FAILED",
+                error: "does not fit",
+            });
+
+            expect(mocks.updateVerification).toHaveBeenCalledExactlyOnceWith({
+                where: { id: "verification-1", status: "PENDING", taskId: null },
+                data: { errorMessage: "Server one is still deleting Volumes." },
+            });
+            expect(mocks.fail).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["an image no Test restore names", null],
+            ["a Test restore that ended", { id: "verification-1", status: "CANCELLED", taskId: null }],
+            ["a Test restore whose task started", { id: "verification-1", status: "RUNNING", taskId: "task-1" }],
+        ])("ignores the result of %s", async (_, verification) => {
+            mocks.findVerification.mockResolvedValue(verification);
+
+            await backupVerificationService.recordImage("server-a", "throwaway-1", made);
+
+            expect(mocks.startOwn).not.toHaveBeenCalled();
+            expect(mocks.fail).not.toHaveBeenCalled();
+        });
     });
 });

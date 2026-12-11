@@ -150,6 +150,20 @@ func TestVerifyRequiresDisposableDatabaseCredentials(t *testing.T) {
 	}
 }
 
+func TestATestRestoreNamesTheVolumeItsDatabaseFills(t *testing.T) {
+	t.Parallel()
+	spec := validSpec()
+	spec.Action = run.ActionVerify
+	spec.RunID = "verification-a"
+	if err := spec.Validate(); err == nil {
+		t.Fatal("a Test restore without a Volume was accepted")
+	}
+	spec.Volume = &run.Volume{Path: "/restore"}
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("a Test restore was refused: %v", err)
+	}
+}
+
 func TestPhysicalIncrementalRequiresParentFromSamePolicy(t *testing.T) {
 	t.Parallel()
 	spec := validSpec()
@@ -208,7 +222,7 @@ func TestPhysicalRestoreRequiresAuthenticatedWALSettings(t *testing.T) {
 	}
 	for name, change := range map[string]func(*run.Spec){
 		"no Volume":                  func(spec *run.Spec) { spec.Volume = nil },
-		"a Test restore's Volume":    func(spec *run.Spec) { spec.PhysicalRestore.Verify = true },
+		"a Test restore's no Volume": func(spec *run.Spec) { spec.Volume, spec.PhysicalRestore.Verify = nil, true },
 		"the root user":              func(spec *run.Spec) { spec.PhysicalRestore.OwnerUID = 0 },
 		"a relative Volume path":     func(spec *run.Spec) { spec.Volume = &run.Volume{Path: "restore"} },
 		"a Volume for a logical one": func(spec *run.Spec) { spec.Action, spec.PhysicalRestore = run.ActionRestore, nil },
@@ -221,7 +235,7 @@ func TestPhysicalRestoreRequiresAuthenticatedWALSettings(t *testing.T) {
 			t.Fatalf("a physical restore with %s was accepted", name)
 		}
 	}
-	spec.Volume, spec.PhysicalRestore.Verify = nil, true
+	spec.PhysicalRestore.Verify = true
 	if err := spec.Validate(); err != nil {
 		t.Fatalf("a physical Test restore was refused: %v", err)
 	}
@@ -249,7 +263,7 @@ func TestOnlyARestoreToTheLatestDataReadsTheSavedVolume(t *testing.T) {
 		"no WAL": func(spec *run.Spec) {
 			spec.PhysicalRestore.IncludeWAL, spec.PhysicalRestore.WALObjectPrefix = false, ""
 		},
-		"a Test restore":      func(spec *run.Spec) { spec.Volume, spec.PhysicalRestore.Verify = nil, true },
+		"a Test restore":      func(spec *run.Spec) { spec.PhysicalRestore.Verify = true },
 		"the restored Volume": func(spec *run.Spec) { spec.PhysicalRestore.SavedVolumePath = "/restore" },
 		"a relative path":     func(spec *run.Spec) { spec.PhysicalRestore.SavedVolumePath = "saved" },
 		"an unclean path":     func(spec *run.Spec) { spec.PhysicalRestore.SavedVolumePath = "/saved/../etc" },

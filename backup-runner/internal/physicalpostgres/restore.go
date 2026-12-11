@@ -43,9 +43,10 @@ type Inspect func(ctx context.Context, database run.Database) error
 // own tools: it replays the policy's WAL up to the recovery target, or to its end, promotes, and stops cleanly. The
 // WAL ends before the first segment the archive does not hold; a Test restore fails when that one will never come. The
 // database's new Volume then holds a database that starts as any other, with nothing left of the restore in it.
-// A Test restore (Verify) does the same in a directory of its own and calls inspect while the database runs.
+// A Test restore (Verify) does the same in a throwaway Volume and calls inspect while the database runs. Everything
+// that grows with the database is on that Volume: tempRoot is on the Server's root disk, which a restore never fills.
 func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, tempRoot string, inspect Inspect) (RestoreResult, error) {
-	if spec.PhysicalRestore == nil || spec.Action != run.ActionPhysicalRestore {
+	if spec.PhysicalRestore == nil || spec.Volume == nil || spec.Action != run.ActionPhysicalRestore {
 		return RestoreResult{}, errors.New("physical PostgreSQL restore configuration is required")
 	}
 	major, err := postgresMajor(spec.Database.Version)
@@ -57,15 +58,12 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 		return RestoreResult{}, fmt.Errorf("create physical restore workspace: %w", err)
 	}
 	defer os.RemoveAll(workDir)
-	root := filepath.Join(workDir, "volume")
-	if spec.Volume != nil {
-		root = spec.Volume.Path
-	}
+	root := spec.Volume.Path
 	output := filepath.Join(root, "data")
 	if err := ensureEmptyOutput(output); err != nil {
 		return RestoreResult{}, err
 	}
-	if err := rebuildChain(ctx, spec, store, toolRoot, workDir, major, output); err != nil {
+	if err := rebuildChain(ctx, spec, store, toolRoot, major, root, output); err != nil {
 		return RestoreResult{}, err
 	}
 	archive := filepath.Join(root, walArchiveFolder)
@@ -131,35 +129,49 @@ func logRecovered(spec run.Spec, recovered RestoreResult, target *time.Time, usa
 // once the database is recovered.
 const walArchiveFolder = ".fastploy-wal"
 
+// chainFolder is where a restore unpacks the base backups it combines: beside the database's files, on its Volume, so
+// the combined database shares their blocks instead of copying them.
+const chainFolder = ".fastploy-chain"
+
 // rebuildChain extracts the chain's base backups, verifies each against its manifest, and combines an incremental
-// chain into output.
-func rebuildChain(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, workDir string, major int, output string) error {
+// chain into output. It combines each incremental backup as soon as it is unpacked and deletes what it came from, so
+// the Volume holds the database and one incremental backup at a time rather than the whole chain beside its result.
+func rebuildChain(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot string, major int, root, output string) error {
 	chain := spec.PhysicalRestore.Artifacts
-	if len(chain) == 1 {
-		if err := extractArtifact(ctx, store, spec.RecoveryKey, chain[0], output); err != nil {
-			return err
-		}
-		return verifyBackup(ctx, toolRoot, major, output)
+	workspace := filepath.Join(root, chainFolder)
+	defer os.RemoveAll(workspace)
+	if err := os.MkdirAll(workspace, 0o700); err != nil {
+		return fmt.Errorf("create physical chain directory: %w", err)
 	}
-	inputs := make([]string, 0, len(chain))
+	var current string
 	for index, artifact := range chain {
-		directory := filepath.Join(workDir, fmt.Sprintf("chain-%03d", index))
-		if err := os.Mkdir(directory, 0o700); err != nil {
+		unpacked := filepath.Join(workspace, fmt.Sprintf("chain-%03d", index))
+		if err := os.Mkdir(unpacked, 0o700); err != nil {
 			return fmt.Errorf("create physical chain directory: %w", err)
 		}
-		if err := extractArtifact(ctx, store, spec.RecoveryKey, artifact, directory); err != nil {
+		if err := extractArtifact(ctx, store, spec.RecoveryKey, artifact, unpacked); err != nil {
 			return err
 		}
-		if err := verifyBackup(ctx, toolRoot, major, directory); err != nil {
+		if err := verifyBackup(ctx, toolRoot, major, unpacked); err != nil {
 			return err
 		}
-		inputs = append(inputs, directory)
+		if current == "" {
+			current = unpacked
+			continue
+		}
+		combined := filepath.Join(workspace, fmt.Sprintf("combined-%03d", index))
+		if err := combineBackups(ctx, toolRoot, major, []string{current, unpacked}, combined); err != nil {
+			return err
+		}
+		for _, directory := range []string{current, unpacked} {
+			if err := os.RemoveAll(directory); err != nil {
+				return fmt.Errorf("delete a combined base backup: %w", err)
+			}
+		}
+		current = combined
 	}
-	if err := combineBackups(ctx, toolRoot, major, inputs, output); err != nil {
-		return err
-	}
-	for _, directory := range inputs {
-		_ = os.RemoveAll(directory)
+	if err := os.Rename(current, output); err != nil {
+		return fmt.Errorf("move the rebuilt database into place: %w", err)
 	}
 	return nil
 }
@@ -441,7 +453,8 @@ func verifyBackup(ctx context.Context, toolRoot string, major int, directory str
 
 func combineBackups(ctx context.Context, toolRoot string, major int, inputs []string, output string) error {
 	binary := filepath.Join(toolRoot, "postgresql", fmt.Sprintf("postgresql-%d", major), "bin", "pg_combinebackup")
-	args := append([]string{"-o", output}, inputs...)
+	// On a Volume's XFS, the output shares its inputs' blocks.
+	args := append([]string{"--copy-file-range", "-o", output}, inputs...)
 	command := exec.CommandContext(ctx, binary, args...)
 	if result, err := command.CombinedOutput(); err != nil {
 		failure := fmt.Errorf("pg_combinebackup failed: %w: %s", err, strings.TrimSpace(string(result)))

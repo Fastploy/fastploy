@@ -37,6 +37,13 @@ const probeZodModel = z.strictObject({
     successThreshold: z.number().int().min(1).max(10_000),
 });
 
+const volumeMountZodModel = z.strictObject({
+    volume: volumeNameZodModel,
+    path: absolutePathZodModel,
+    readOnly: z.boolean(),
+    snapshot: volumeNameZodModel.nullable(),
+});
+
 /**
  * The image is always a reference by digest; `command` replaces its entrypoint and `args` its command, null keeping the
  * image's. `sealed` is the SHA-256 of the sealed bundle; such a container starts through fastploy-init, which expands
@@ -70,16 +77,7 @@ const runtimeSpecZodModel = z.strictObject({
      * Each staged once on this Server for every container that binds it. With `snapshot`, that snapshot is bound
      * instead, always read-only.
      */
-    volumes: z
-        .array(
-            z.strictObject({
-                volume: volumeNameZodModel,
-                path: absolutePathZodModel,
-                readOnly: z.boolean(),
-                snapshot: volumeNameZodModel.nullable(),
-            }),
-        )
-        .max(64),
+    volumes: z.array(volumeMountZodModel).max(64),
     preStop: argumentsZodModel.min(1).nullable(),
     /**
      * A database's extensions, each at `root/<name>`. An image added to a running container's spec is mounted without a
@@ -126,8 +124,8 @@ const ownershipEpochZodModel = z.strictObject({
 export type AgentOwnershipEpoch = z.infer<typeof ownershipEpochZodModel>;
 
 /**
- * Only the backup runner's Volume tasks and a PostgreSQL upgrade bind volumes or snapshots; only an upgrade mounts
- * images, both majors'; a Cron job's binds and mounts none, a sidecar mounts its extensions.
+ * Only the backup runner's tasks, a Test restore's throwaway database and a PostgreSQL upgrade bind volumes; only an
+ * upgrade mounts images, both majors'; a Cron job's binds and mounts none, a sidecar mounts its extensions.
  */
 const taskSpecZodModel = runtimeSpecZodModel.extend({
     startup: z.null(),
@@ -208,14 +206,16 @@ export const taskRunZodModel = z.strictObject({
         .regex(/^[A-Za-z0-9_-]{1,64}$/)
         .nullable(),
     /**
-     * Such as the throwaway database a Test restore restores into. No checks, volumes or stop command. Needs the
-     * capability `tasks.sidecars`.
+     * Such as the throwaway database a Test restore restores into. No checks, snapshots or stop command. Needs the
+     * capability `tasks.sidecars`, and `tasks.sidecarVolumes` for its volumes.
      */
     sidecars: z
         .array(
             z.strictObject({
                 name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
-                spec: volumelessTaskSpecZodModel.extend({ imageMounts: runtimeSpecZodModel.shape.imageMounts }),
+                spec: taskSpecZodModel.extend({
+                    volumes: z.array(volumeMountZodModel.extend({ snapshot: z.null() })).max(64),
+                }),
             }),
         )
         .max(4),

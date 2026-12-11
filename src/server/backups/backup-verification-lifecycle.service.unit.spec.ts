@@ -34,7 +34,7 @@ const testRestore = (fields: Record<string, unknown> = {}) => ({
     status: "COMPLETED",
     volumeHandle: "throwaway-1",
     serverId: "server-1",
-    artifact: { run: { policy: { volume: { size: 2048, imageSize: 1024 } } } },
+    volumeBytes: BigInt(2 * GIB),
     ...fields,
 });
 
@@ -63,7 +63,7 @@ describe("a Test restore's end", () => {
     it.each([
         ["still running", testRestore({ status: "RUNNING" })],
         ["still making its Volume", testRestore({ status: "PENDING" })],
-        ["of a database, without a throwaway Volume", testRestore({ volumeHandle: null })],
+        ["whose throwaway Volume went already", testRestore({ volumeHandle: null })],
         ["gone", null],
     ])("keeps the throwaway Volume of a Test restore %s", async (_, verification) => {
         mocks.findUnique.mockResolvedValue(verification);
@@ -86,16 +86,6 @@ describe("a Test restore's end", () => {
         expect(mocks.claim).toHaveBeenCalledTimes(2);
         expect(mocks.createDeletion).not.toHaveBeenCalled();
         expect(nodeWorkSignal.publish).not.toHaveBeenCalled();
-    });
-
-    it("counts the smallest image for a Volume deleted since", async () => {
-        mocks.findUnique.mockResolvedValue(testRestore({ artifact: { run: { policy: { volume: null } } } }));
-
-        await backupVerificationLifecycleService.release("verification-1");
-
-        const { sizeBytes } = mocks.createDeletion.mock.calls[0][0].data;
-        expect(sizeBytes).toBeGreaterThan(BigInt(0));
-        expect(sizeBytes).toBeLessThan(BigInt(GIB));
     });
 
     it("fails only a Test restore still open, then lets its throwaway Volume go", async () => {

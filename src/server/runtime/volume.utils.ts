@@ -53,6 +53,30 @@ export function volumeRoom(report: StorageReport | null, held: HeldImages): numb
     return report.filesystem.sizeBytes - ours - unknown - orphans;
 }
 
+/**
+ * What a Server's volume filesystem can still be filled with, `reserve` of it kept free: its images are promised their
+ * whole size but its restore points take room beside them. `leaving` is deleted first, and the `filling` images take
+ * the rest of their size. Null before the Server reported a mounted volume filesystem.
+ */
+export function spareRoom(
+    report: StorageReport | null,
+    { reserve, leaving, filling }: { reserve: number; leaving: ReadonlySet<string>; filling: HeldImages },
+): number | null {
+    if (!report?.filesystem) return null;
+    const allocated = new Map(report.volumes.map(({ id, allocatedBytes }) => [id, allocatedBytes]));
+    const freed = [...leaving].reduce((sum, handle) => sum + (allocated.get(handle) ?? 0), 0);
+    const promised = filling.reduce(
+        (sum, { handle, bytes }) => sum + Math.max(bytes - (allocated.get(handle) ?? 0), 0),
+        0,
+    );
+    const { freeBytes, sizeBytes } = report.filesystem;
+    return Math.max(Math.floor(freeBytes + freed - promised - sizeBytes * reserve), 0);
+}
+
+/** The share of a Server's volume filesystem a restore leaves free, and a Test restore, which can wait. */
+export const RESTORE_RESERVE = 0.1;
+export const TEST_RESTORE_RESERVE = 0.2;
+
 export const unknownImages = (report: StorageReport, known: ReadonlySet<string>) =>
     report.volumes.map(({ id }) => id).filter((id) => !known.has(id));
 

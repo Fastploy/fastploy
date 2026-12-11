@@ -404,20 +404,20 @@ function evenOut(
     return { replicaId: replica.id, from: fullest[0], to: best.id };
 }
 
-/** A task reserves nothing: it runs within the Server's slack. */
-export function taskServer(
+/** The Servers that can run a task, the best first. A task reserves nothing: it runs within the Server's slack. */
+export function taskServers(
     appId: string,
     servers: readonly PlacementServer[],
     replicas: readonly PlacedReplica[],
     sealedOn: ReadonlySet<string>,
-): PlacementServer | undefined {
+): PlacementServer[] {
     const open = servers.filter(
         (server) => !closedReason(server) && server.capabilities.includes("tasks") && sealedOn.has(server.id),
     );
     const runsApp = (server: PlacementServer) =>
         replicas.some((replica) => replica.serverId === server.id && replica.appId === appId) ? 0 : 1;
     const load = (server: PlacementServer) => replicas.filter((replica) => replica.serverId === server.id).length;
-    return open.toSorted((a, b) => runsApp(a) - runsApp(b) || load(a) - load(b) || (a.id < b.id ? -1 : 1))[0];
+    return open.toSorted((a, b) => runsApp(a) - runsApp(b) || load(a) - load(b) || (a.id < b.id ? -1 : 1));
 }
 
 export type Leaving = { all: ReadonlySet<string>; entrance: ReadonlySet<string> };
