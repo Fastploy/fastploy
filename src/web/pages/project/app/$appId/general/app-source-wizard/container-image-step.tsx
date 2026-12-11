@@ -39,6 +39,7 @@ export function ContainerImageStep({
     showCredentials,
     showPassword,
     setShowPassword,
+    asksPassword = false,
     onChange,
 }: {
     formData: AppSourceInfoInputModel;
@@ -46,6 +47,8 @@ export function ContainerImageStep({
     showCredentials: boolean;
     showPassword: boolean;
     setShowPassword: (show: boolean) => void;
+    /** The username is for another registry than the saved password. */
+    asksPassword?: boolean;
     onChange: (patch: SourceFormPatch) => void;
 }) {
     const listId = useId();
@@ -114,6 +117,7 @@ export function ContainerImageStep({
                         visible={showPassword}
                         onVisibleChange={setShowPassword}
                         onChange={(value) => onChange({ containerRegistryPassword: value })}
+                        note={asksPassword && "Enter one for this registry, or clear the username."}
                     />
                 </div>
             )}
