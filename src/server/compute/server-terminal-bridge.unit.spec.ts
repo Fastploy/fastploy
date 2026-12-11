@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+
 const mocks = vi.hoisted(() => ({
     activate: vi.fn(),
     browserMayAttach: vi.fn(),
@@ -13,6 +15,9 @@ vi.mock("../auth/user-session.service", () => ({ default: { getFromHeaders: mock
 import { recheckTerminals } from "../utils/stream-access.utils";
 import serverTerminalBridge from "./server-terminal-bridge";
 
+/** Past what either side may leave unread. */
+const FLOOD_BYTES = 1024 * 1024 + 1;
+
 const user = { userId: "user-1", email: "admin@example.com", organizationId: "org-1", organizationRole: "admin" };
 
 type Handler = (...args: unknown[]) => unknown;
@@ -20,6 +25,7 @@ type Handler = (...args: unknown[]) => unknown;
 function fakeBrowser(userSession: typeof user | null = user) {
     const handlers = new Map<string, Handler>();
     const socket = {
+        conn: new EventEmitter(),
         data: { userSession: userSession ?? undefined },
         request: { headers: { cookie: "session=1" } },
         emit: vi.fn(),
@@ -35,9 +41,13 @@ function fakeAgent() {
     const handlers = new Map<string, Handler>();
     return {
         readyState: 1,
+        bufferedAmount: 0,
+        pause: vi.fn(),
+        resume: vi.fn(),
         send: vi.fn(),
         close: vi.fn(),
         on: (event: string, handler: Handler) => handlers.set(event, handler),
+        listens: (event: string) => handlers.has(event),
         receive: (event: string, ...args: unknown[]) => handlers.get(event)?.(...args),
     };
 }
@@ -147,6 +157,59 @@ describe("ServerTerminalBridge", () => {
         await refused.receive("attach", { sessionId: "session-1" });
         expect(mocks.browserMayAttach).toHaveBeenCalledWith("session-1", user);
         expect(refused.disconnect).toHaveBeenCalledWith(true);
+    });
+
+    it("answers nobody when a browser sends something else in the acknowledgement's place", async () => {
+        const refused = fakeBrowser(null);
+        serverTerminalBridge.serveBrowser(refused as never);
+        await refused.receive("attach", {}, "acknowledge");
+        expect(refused.disconnect).toHaveBeenCalledWith(true);
+
+        const browser = fakeBrowser();
+        serverTerminalBridge.serveBrowser(browser as never);
+        await browser.receive("attach", { sessionId: crypto.randomUUID() }, { not: "a function" });
+        expect(browser.disconnect).not.toHaveBeenCalled();
+        await browser.receive("disconnect");
+    });
+
+    it("turns a browser away when its session cannot be checked", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        mocks.browserMayAttach.mockRejectedValue(new Error("database down"));
+        const browser = fakeBrowser();
+        serverTerminalBridge.serveBrowser(browser as never);
+        await browser.receive("attach", { sessionId: "session-1" });
+        expect(browser.disconnect).toHaveBeenCalledWith(true);
+        expect(error).toHaveBeenCalledOnce();
+        error.mockRestore();
+    });
+
+    it("reads the Server no faster than the browser takes its output", async () => {
+        const { agent, browser } = await pair();
+        agent.receive("message", Buffer.alloc(FLOOD_BYTES));
+        expect(agent.pause).toHaveBeenCalledOnce();
+        expect(agent.resume).not.toHaveBeenCalled();
+        browser.conn.emit("drain");
+        expect(agent.resume).toHaveBeenCalledOnce();
+        await browser.receive("disconnect");
+        expect(browser.conn.listenerCount("drain")).toBe(0);
+    });
+
+    it("ends a session whose Server stopped reading what the browser sends", async () => {
+        const { sessionId, agent, browser } = await pair();
+        agent.bufferedAmount = FLOOD_BYTES;
+        await browser.receive("input", "x");
+        expect(agent.send).not.toHaveBeenCalled();
+        expect(mocks.finish).toHaveBeenCalledWith(
+            sessionId,
+            expect.stringContaining("stopped reading"),
+            expect.anything(),
+        );
+    });
+
+    it("survives a connection that breaks the protocol", async () => {
+        const { agent } = await pair();
+        expect(() => agent.receive("error", new RangeError("Max payload size exceeded"))).not.toThrow();
+        expect(agent.listens("error")).toBe(true);
     });
 
     it("gives up when the other side does not connect within a minute", async () => {

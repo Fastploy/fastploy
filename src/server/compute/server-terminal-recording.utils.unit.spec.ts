@@ -54,6 +54,15 @@ describe("TerminalRecording", () => {
 
         const { text, truncated } = recording.result();
         expect(truncated).toBe(true);
-        expect(lines(text)).toHaveLength(6);
+        expect(lines(text)).toHaveLength(5);
+    });
+
+    it("stops at the limit for endless resizes too", () => {
+        const recording = new TerminalRecording();
+        for (let i = 0; i < 400_000; i++) recording.resize(80 + (i % 2), 24);
+
+        const { text, truncated } = recording.result();
+        expect(truncated).toBe(true);
+        expect(text.length).toBeLessThan(6 * 1024 * 1024);
     });
 });

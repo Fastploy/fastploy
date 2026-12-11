@@ -60,6 +60,7 @@ async function fakeGateway(answer: (request: IncomingMessage, response: ServerRe
             await vi.waitFor(() => expect(upgrades.length).toBeGreaterThan(0));
             return upgrades[upgrades.length - 1] as (typeof upgrades)[number];
         },
+        upgradeCount: () => upgrades.length,
         close: () => {
             sockets.close();
             server.closeAllConnections();
@@ -252,12 +253,113 @@ describe("runtime client", () => {
         expect(result.stderr).toBe("e".repeat(8_192));
     });
 
+    const frame = (channel: number, data: string | Buffer) =>
+        Buffer.concat([Buffer.from([channel]), Buffer.from(data as string)]);
+
+    it.each([
+        ["is not JSON", "not json"],
+        ["is another shape", '{"code":"0"}'],
+    ])("ends only the command whose exit %s", async (_case, exit) => {
+        gateway = await fakeGateway(() => undefined);
+        const running = runtimeClient.runInContainer(target, ["true"]);
+        const { socket } = await gateway.upgraded();
+        socket.send(frame(3, exit));
+        socket.close();
+        await expect(running).resolves.toMatchObject({ failed: true, exit: { code: -1, error: expect.any(String) } });
+    });
+
+    it("ends only the stream that sends a frame past the limit", async () => {
+        gateway = await fakeGateway(() => undefined);
+        const running = runtimeClient.runInContainer(target, ["true"]);
+        const { socket } = await gateway.upgraded();
+        socket.on("error", () => undefined);
+        socket.send(frame(1, Buffer.alloc(2 * 1024 * 1024)));
+        await expect(running).resolves.toMatchObject({ stdout: "", failed: true, exit: { code: -1 } });
+        const forwarding = runtimeClient.forward(target, 5432);
+        await vi.waitFor(() => expect(gateway?.upgradeCount()).toBe(2));
+        const forwarded = await forwarding;
+        (await gateway.upgraded()).socket.send(Buffer.alloc(2 * 1024 * 1024));
+        const ended = new Promise((resolve) => forwarded.once("close", resolve));
+        forwarded.resume();
+        await ended;
+    });
+
+    it("keeps at most 8 MiB of what a command prints, and then ends it", async () => {
+        gateway = await fakeGateway(() => undefined);
+        const running = runtimeClient.runInContainer(target, ["yes"]);
+        const { socket } = await gateway.upgraded();
+        const ended = once(socket, "close");
+        for (let sent = 0; sent < 9; sent++) socket.send(frame(1, Buffer.alloc(1024 * 1024 - 1, "y")));
+        const { stdout, failed, exit } = await running;
+        await ended;
+        expect(stdout.length).toBeLessThanOrEqual(8 * 1024 * 1024);
+        expect(failed).toBe(true);
+        expect(exit.error).toBe("The command printed more than Fastploy reads.");
+    });
+
+    it("keeps a character whole that the Server splits across two frames", async () => {
+        gateway = await fakeGateway(() => undefined);
+        const running = runtimeClient.runInContainer(target, ["echo"]);
+        const { socket } = await gateway.upgraded();
+        const bytes = Buffer.from("é");
+        socket.send(frame(1, bytes.subarray(0, 1)));
+        socket.send(frame(1, bytes.subarray(1)));
+        socket.send(frame(3, '{"code":0,"signal":null,"oomKilled":false,"error":null}'));
+        socket.close();
+        await expect(running).resolves.toMatchObject({ stdout: "é", failed: false });
+    });
+
+    it("skips a log line it cannot read, and stops at one without an end", async () => {
+        const line = '{"time":"2026-12-06T08:00:00Z","stream":"stdout","log":"one"}\n';
+        gateway = await fakeGateway((_request, response) => response.end(`not json\n{"time":1}\n\n${line}`));
+        await expect(runtimeClient.logText(target)).resolves.toBe("2026-12-06T08:00:00Z one\n");
+        gateway.close();
+
+        const stopped = Promise.withResolvers<void>();
+        gateway = await fakeGateway((_request, response) => {
+            response.on("close", stopped.resolve);
+            const more = () => {
+                while (!response.destroyed && response.write(Buffer.alloc(64 * 1024, "x")));
+            };
+            response.on("drain", more);
+            more();
+        });
+        await expect(runtimeClient.logText(target)).rejects.toThrow("a log larger than Fastploy reads");
+        await stopped.promise;
+    });
+
+    it("reads no more of an answer or a refusal than one holds", async () => {
+        gateway = await fakeGateway((request, response) => {
+            response.writeHead(request.url?.endsWith("/proxy/stats") ? 403 : 200);
+            response.end(Buffer.alloc(17 * 1024 * 1024, " "));
+        });
+        await expect(runtimeClient.serverStats("server-1")).rejects.toThrow("a larger answer than Fastploy reads");
+        await expect(runtimeClient.proxyStats("server-1")).rejects.toThrow("The Server refused the stream (403).");
+    });
+
+    it("stops reading a paused command's output, and still ends it", async () => {
+        gateway = await fakeGateway(() => undefined);
+        const opening = runtimeClient.exec(target, { command: ["sh"] });
+        const { socket } = await gateway.upgraded();
+        const exec = await opening;
+        const output: string[] = [];
+        exec.onOutput((data) => output.push(String(data)));
+        exec.pause();
+        await new Promise<void>((resolve) => socket.send(frame(1, "later"), () => resolve()));
+        expect(output).toEqual([]);
+        exec.resume();
+        await vi.waitFor(() => expect(output).toEqual(["later"]));
+        exec.pause();
+        exec.close();
+        await expect(exec.exited).resolves.toMatchObject({ code: -1 });
+    });
+
     it("opens a forward to a port and an archive of a path, naming the Environment", async () => {
         gateway = await fakeGateway((_request, response) => {
             response.writeHead(200, { "content-type": "application/gzip" });
             response.end(Buffer.from([0x1f, 0x8b]));
         });
-        const forwarded = runtimeClient.forward(target, 5432, () => undefined);
+        const forwarded = runtimeClient.forward(target, 5432);
         const { url } = await gateway.upgraded();
         (await forwarded).close();
         expect(url).toBe("/server/server-1/agent/v1/runtime/containers/r-web1/forward?environment=env-1&port=5432");
@@ -307,7 +409,9 @@ describe("runtime client", () => {
         db.session.mockResolvedValue({ gatewayUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
         const received: string[] = [];
 
-        const socket = await runtimeClient.forward(target, 3306, (data) => received.push(String(data)));
+        const socket = await runtimeClient.forward(target, 3306);
+        socket.on("message", (data) => received.push(String(data)));
+        socket.resume();
 
         await vi.waitFor(() => expect(received).toEqual(["greeting"]));
         socket.terminate();

@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+
 const mocks = vi.hoisted(() => ({
     freshSession: vi.fn(),
     appFindFirst: vi.fn(),
@@ -36,6 +38,8 @@ function fakeExec() {
         unsentBytes: vi.fn(() => 0),
         resize: vi.fn(),
         closeStdin: vi.fn(),
+        pause: vi.fn(),
+        resume: vi.fn(),
         close: vi.fn(),
         exited: new Promise<AgentExecExit>((resolve) => {
             exit = resolve;
@@ -52,6 +56,7 @@ function fakeSocket() {
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     const socket = {
         id: "socket-1",
+        conn: new EventEmitter(),
         request: { headers: {} },
         data: { userSession: session },
         disconnect: vi.fn(),
@@ -207,6 +212,45 @@ describe("TerminalService", () => {
         call("session-1_input", "x");
         expect(exec.write).not.toHaveBeenCalled();
         expect(socket.disconnect).toHaveBeenCalledWith(true);
+    });
+
+    it("reads the shell no faster than the browser takes its output", async () => {
+        const { exec, print } = fakeExec();
+        mocks.exec.mockResolvedValue(exec);
+        const { socket, call } = fakeSocket();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        await call("openTerminal", open());
+        print("x".repeat(1024 * 1024));
+        expect(exec.pause).not.toHaveBeenCalled();
+        print("x");
+        expect(exec.pause).toHaveBeenCalledOnce();
+        expect(exec.resume).not.toHaveBeenCalled();
+        socket.conn.emit("drain");
+        expect(exec.resume).toHaveBeenCalledOnce();
+        call("disconnecting");
+        expect(socket.conn.listenerCount("drain")).toBe(0);
+    });
+
+    it("opens at most 16 terminals on one connection, and another once one ended", async () => {
+        const shells = Array.from({ length: 17 }, () => fakeExec());
+        const { socket, call } = fakeSocket();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        const openOne = async (key: string) => {
+            const acknowledge = vi.fn();
+            await call("openTerminal", { ...open(), terminalSessionKey: key }, acknowledge);
+            return acknowledge.mock.calls[0]?.[0].status;
+        };
+        mocks.exec.mockReset().mockRejectedValueOnce(new Error("The Server cannot be reached."));
+        await expect(openOne("failed")).resolves.toBe("error");
+        for (const { exec } of shells) mocks.exec.mockResolvedValueOnce(exec);
+        for (let count = 0; count < 16; count++) await expect(openOne(`s-${count}`)).resolves.toBe("success");
+        await expect(openOne("s-16")).resolves.toBe("error");
+        expect(mocks.exec).toHaveBeenCalledTimes(17);
+
+        shells[0]?.exit({ code: 0, signal: null, oomKilled: false, error: null });
+        await vi.waitFor(() => expect(socket.emit).toHaveBeenCalledWith("terminalClosed", "s-0"));
+        await expect(openOne("s-17")).resolves.toBe("success");
+        call("disconnecting");
     });
 
     it("closes the exec stream when the client closes the terminal or goes away", async () => {

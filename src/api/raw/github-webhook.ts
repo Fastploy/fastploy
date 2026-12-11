@@ -1,13 +1,19 @@
 import githubWebhookService from "@/server/connections/github-webhook.service";
+import { bytesWithin } from "@/server/utils/limited-body.utils";
+
+/** The largest payload GitHub sends. */
+const MAX_PAYLOAD_BYTES = 25 * 1024 * 1024;
 
 export async function githubWebhook(request: Request) {
-    const rawBody = Buffer.from(await request.arrayBuffer());
     const signature = request.headers.get("x-hub-signature-256");
     const deliveryId = request.headers.get("x-github-delivery");
     const event = request.headers.get("x-github-event");
-    if (!deliveryId || !event || !githubWebhookService.verifySignature(rawBody, signature)) {
-        return Response.json({ status: "error", message: "Invalid webhook signature." }, { status: 401 });
-    }
+    const unsigned = () => Response.json({ status: "error", message: "Invalid webhook signature." }, { status: 401 });
+    if (!deliveryId || !event || !signature) return unsigned();
+    const rawBody = await bytesWithin(request, MAX_PAYLOAD_BYTES);
+    if (!rawBody)
+        return Response.json({ status: "error", message: "The webhook payload is too large." }, { status: 413 });
+    if (!githubWebhookService.verifySignature(rawBody, signature)) return unsigned();
     let payload: unknown;
     try {
         payload = JSON.parse(rawBody.toString("utf8"));
