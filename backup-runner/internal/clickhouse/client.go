@@ -37,7 +37,9 @@ func LoadClient(path string) (Client, error) {
 	if err := json.Unmarshal(contents, &config); err != nil || config.URL == "" {
 		return Client{}, errors.New("ClickHouse connection is invalid")
 	}
-	return Client{Config: config, HTTP: http.DefaultClient}, nil
+	// ClickHouse never redirects a query, and one that followed a redirect would take the password with it.
+	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return Client{Config: config, HTTP: &http.Client{CheckRedirect: stay}}, nil
 }
 
 // Query runs a statement and returns its output. With data, the statement travels in the URL and data is its

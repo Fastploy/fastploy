@@ -85,7 +85,7 @@ The `prepare` and `ship` jobs' subject is then `repo:Fastploy@301894383/fastploy
 
 ### Variables
 
-Plain single-line values. Deployment rejects quotes, backslashes, `$` and line breaks in them and writes them to `/opt/fastploy/runtime.env`.
+Plain single-line values. Deployment rejects double quotes, backticks, backslashes, `$` and line breaks in them and writes them to `/opt/fastploy/runtime.env`.
 
 | Key | Required | Value |
 | --- | --- | --- |
