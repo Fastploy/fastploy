@@ -255,8 +255,8 @@ func TestATaskThatExitedBeforeItsCancelKeepsItsOwnEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(time.Minute)
-	if err := tasks.create(current, deadline); err != nil {
+	deadline, err := tasks.create(current)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Both are there before the watch looks: the exit, and a cancel that came a moment later.
