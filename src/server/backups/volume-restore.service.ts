@@ -25,7 +25,7 @@ import {
     unstartableRunnerReason,
 } from "./backup-task.utils";
 import postgresPhysicalRestoreService, { type RecoveryMode } from "./postgres-physical-restore.service";
-import { withRestoreLock } from "./restore-execution.utils";
+import { forgetEmptied, withRestoreLock } from "./restore-execution.utils";
 import restoreRoomService from "./restore-room.service";
 import { enlargedWords, noRoomToRestoreWords } from "./restore-room.utils";
 import { VOLUME_TASK_PATH } from "./volume-backup.service";
@@ -63,6 +63,17 @@ type Phase = "CREATING" | "RESTORING" | "CLONING" | "STOPPING" | "SAVING" | "RES
  */
 const stopsFirst = (restore: Pick<RestoreRun, "recoveryMode" | "recoveryId">) =>
     restore.recoveryMode === "LATEST" && !restore.recoveryId;
+
+/** Its latest data is the database as the restore stopped it. */
+async function restoredDataAt(tx: Prisma.TransactionClient, restore: RestoreRun): Promise<Date> {
+    if (restore.recoveryMode === "LATEST") return new Date();
+    if (restore.recoveryTargetTime) return restore.recoveryTargetTime;
+    const { artifact, sourceSnapshot } = await tx.restoreRun.findUniqueOrThrow({
+        where: { id: restore.id },
+        select: { artifact: { select: { completedAt: true } }, sourceSnapshot: { select: { createdAt: true } } },
+    });
+    return artifact?.completedAt ?? sourceSnapshot?.createdAt ?? new Date();
+}
 
 export type RestoreImageWork =
     | { kind: "volume.create"; source: string; payload: { volume: string; sizeBytes: number } }
@@ -682,6 +693,7 @@ class VolumeRestoreService {
             const replacedSize = Math.max(volume.size, volume.imageSize ?? 0);
             const imageSize = restoredMegabytes(restore, volume);
             await startWalGeneration(tx, volume.appId, finishedAt);
+            await forgetEmptied(tx, volume.appId, await restoredDataAt(tx, restore));
             await tx.appVolume.update({
                 where: { id: restore.targetVolumeId },
                 data: { handle: restore.replacementHandle, state: "READY", stateError: null, imageSize },

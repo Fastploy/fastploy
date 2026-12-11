@@ -428,6 +428,19 @@ describe("PostgreSQL major upgrades", () => {
         const status = await postgresUpgradeService.status(appId);
         expect(status).toMatchObject({ major: 19, next: null, undo: { upgradeId: upgrade.id } });
         expect(status?.undo?.until.getTime()).toBe(snapshot.createdAt.getTime() + 7 * 24 * 3_600_000);
+        const { organizationId, id: computeId } = await db().compute.findFirstOrThrow({
+            where: { id: fake?.computeId },
+        });
+        const emptied = await db().restoreRun.create({
+            data: {
+                organizationId,
+                computeId,
+                targetAppId: appId,
+                status: "FAILED",
+                databaseEmptied: true,
+                finishedAt: new Date(),
+            },
+        });
         const undo = await postgresUpgradeService.undo(appId, null);
         const cloned = await next(server, "volume.clone", seen);
         expect(cloned.payload).toMatchObject({ volume: undo.replacementHandle, snapshot: snapshot.name });
@@ -436,6 +449,10 @@ describe("PostgreSQL major upgrades", () => {
             kind: "UNDO",
             status: "COMPLETED",
             undoOfId: upgrade.id,
+        });
+        // The copy is older than a restore that left the database empty, so there is nothing of it left to undo.
+        expect(await db().restoreRun.findUniqueOrThrow({ where: { id: emptied.id } })).toMatchObject({
+            databaseEmptied: false,
         });
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({ postgresMajor: 18 });
         expect((await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).handle).toBe(

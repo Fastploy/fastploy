@@ -2735,7 +2735,8 @@ model RestoreRun {
   /// It loads the copy saved before the restore (`preRestoreArtifact`): the restore failed after it emptied the
   /// database, or it is the Undo restore of one that did.
   puttingBack           Boolean             @default(false)
-  /// It emptied the database, and neither it nor a later restore filled it again: Undo restore puts the copy back.
+  /// It emptied the database, and nothing filled it again since, neither a restore nor an upgrade's Undo: Undo restore
+  /// puts the copy back, without saving the database first.
   databaseEmptied       Boolean             @default(false)
   /// A Volume restored on another Server than its own, lost: its new image is made there, nothing is
   /// saved first, and its recovery swaps it with the rest of its group (phase RESTORED until then).

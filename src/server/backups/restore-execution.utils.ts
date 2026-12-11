@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { tryWithSessionLock, withSessionLock } from "../utils/pg-lock.utils";
@@ -34,4 +35,15 @@ export async function failRestoreRun(
         data: { activeTargetKey: null, errorCode, errorMessage, finishedAt: new Date(), status: "FAILED", ...left },
     });
     restoreRunChanged(restoreId);
+}
+
+/**
+ * In the transaction that gives a database the data it had at `dataAt`. A restore that left the database empty after
+ * that has nothing left to undo, and its Undo restore would replace this data without saving it first.
+ */
+export async function forgetEmptied(tx: Prisma.TransactionClient, targetAppId: string, dataAt: Date): Promise<void> {
+    await tx.restoreRun.updateMany({
+        where: { targetAppId, databaseEmptied: true, finishedAt: { gt: dataAt } },
+        data: { databaseEmptied: false },
+    });
 }

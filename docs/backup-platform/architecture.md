@@ -251,7 +251,8 @@ a full disk. A restore that fails once the database is empty, for that or any ot
 is stopped then, loads the saved copy by itself and ends saying so. When that fails too, the restore
 keeps `databaseEmptied`: retention keeps both Backups, and Undo restore loads the saved copy
 without saving the empty database first, growing the Volume when the database is down because it is
-full.
+full. Another restore, or an upgrade's Undo, that brings back data from before then clears it, so
+that Undo never replaces it unsaved.
 
 A Test restore leaves a fifth free, since below that its Server can take no snapshot. It runs on
 the first Server with room, the Volume's or the database's own first. While only other Test
