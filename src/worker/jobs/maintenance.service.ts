@@ -137,7 +137,8 @@ class MaintenanceService {
                 postgresImageMirrorService
                     .ensureAll()
                     .catch((error) => console.error("[Maintenance] PostgreSQL images were not copied.", error)),
-            60 * 60_000,
+            // The copies to a Server on a slow link take hours.
+            24 * 60 * 60_000,
         );
         // What each Compute keeps in object storage, listed once a day.
         scheduleService.scheduleJob(

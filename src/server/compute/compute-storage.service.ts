@@ -1,4 +1,10 @@
-import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import {
+    AbortMultipartUploadCommand,
+    ListMultipartUploadsCommand,
+    type ListMultipartUploadsCommandOutput,
+    ListObjectsV2Command,
+    S3Client,
+} from "@aws-sdk/client-s3";
 import { AssumeRoleCommand, GetFederationTokenCommand, STSClient } from "@aws-sdk/client-sts";
 import type { ObjectStorageConnection } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
@@ -213,6 +219,28 @@ class ComputeStorageService {
             token = page.IsTruncated ? page.NextContinuationToken : undefined;
         } while (token);
         return { bytes, objects };
+    }
+
+    /** Ends the uploads begun before `before` that never finished, whose parts the bucket would keep for good. */
+    async abortUploads(storage: ComputeStorage, prefix: string, before: Date): Promise<number> {
+        const client = s3Client(storage);
+        const bucket = { Bucket: storage.bucket };
+        let marker: { KeyMarker?: string; UploadIdMarker?: string } | undefined = {};
+        let aborted = 0;
+        while (marker) {
+            const page: ListMultipartUploadsCommandOutput = await client.send(
+                new ListMultipartUploadsCommand({ ...bucket, Prefix: prefix, ...marker }),
+            );
+            for (const { Key, UploadId, Initiated } of page.Uploads ?? []) {
+                if (!Key || !UploadId || !Initiated || Initiated >= before) continue;
+                await client.send(new AbortMultipartUploadCommand({ ...bucket, Key, UploadId }));
+                aborted += 1;
+            }
+            marker = page.IsTruncated
+                ? { KeyMarker: page.NextKeyMarker, UploadIdMarker: page.NextUploadIdMarker }
+                : undefined;
+        }
+        return aborted;
     }
 
     private async mintWithSessionPolicy(

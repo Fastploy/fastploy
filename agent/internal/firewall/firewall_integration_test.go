@@ -72,6 +72,19 @@ func newTestbed(t *testing.T) *testbed {
 	return bed
 }
 
+// secondContainer adds another of the Server's containers, whose veth's host end is fpc2, at address.
+func (b *testbed) secondContainer(name, address string) {
+	srv, ctr := b.ns("srv"), b.ns(name)
+	b.run("ip", "netns", "add", ctr)
+	b.t.Cleanup(func() { _ = exec.Command("ip", "netns", "delete", ctr).Run() })
+	b.run("ip", "link", "add", "fpc2", "netns", srv, "type", "veth", "peer", "name", "eth0", "netns", ctr)
+	b.run("ip", "-n", srv, "link", "set", "fpc2", "up")
+	b.run("ip", "-n", srv, "route", "add", address+"/32", "dev", "fpc2")
+	b.run("ip", "-n", ctr, "address", "add", address+"/32", "dev", "eth0")
+	b.run("ip", "-n", ctr, "link", "set", "eth0", "up")
+	b.run("ip", "-n", ctr, "route", "add", "default", "via", containerGateway, "dev", "eth0", "onlink")
+}
+
 func (b *testbed) ns(name string) string { return b.prefix + "-" + name }
 
 func (b *testbed) run(name string, args ...string) string {
@@ -245,7 +258,7 @@ func TestIntegrationAContainerAddressFromTheInternetIsNotTrusted(t *testing.T) {
 				t.Errorf("lockdown %v, fenced %v: port %d from %s reached %v", state.Security != nil, state.Fenced, port,
 					spoofed, got)
 			}
-			if !bed.reaches("ctr", serverPublic, port) {
+			if !bed.reaches("ctr", containerGateway, port) {
 				t.Errorf("lockdown %v, fenced %v: the container cannot reach port %d", state.Security != nil, state.Fenced,
 					port)
 			}
@@ -298,6 +311,27 @@ func TestIntegrationLockdownAndAppPublicPortsApplyAsToday(t *testing.T) {
 	if strings.Contains(bed.run("ip", "netns", "exec", bed.ns("srv"), "nft", "list", "table", "inet", "fastploy"), "chain inbound") {
 		t.Error("the lockdown's chain stayed after the lockdown was turned off")
 	}
+}
+
+// A container reaches its own Server's public address as the internet does: the ports the lockdown opens, the Server's
+// own and those translated to a container, and no other.
+func TestIntegrationTheLockdownHoldsForTheServersOwnContainers(t *testing.T) {
+	bed := newTestbed(t)
+	bed.listen(listening...)
+	bed.publish(30600)
+	security := &hostpolicy.Desired{Revision: "r1", Lockdown: hostpolicy.LockdownStandard, Rules: []hostpolicy.Rule{
+		{Protocol: "tcp", PortStart: 80, PortEnd: 80},
+		// A port limited to some sources names the Compute's containers among them (src/server/compute/own-addresses.utils.ts).
+		{Protocol: "tcp", PortStart: 443, PortEnd: 443, Source: "198.51.100.0/24"},
+		{Protocol: "tcp", PortStart: 443, PortEnd: 443, Source: ContainerRange},
+		{Protocol: "tcp", PortStart: 30500, PortEnd: 30500, Source: "198.51.100.0/24"},
+		{Protocol: "tcp", PortStart: 30600, PortEnd: 30600},
+	}}
+	bed.load(State{Security: security})
+	bed.secondContainer("ctr2", "10.42.1.5")
+	bed.expect("ctr2", serverPublic, map[int]bool{80: true, 443: true, 8080: false, 30500: false, 30600: true})
+	bed.expect("ctr", serverPublic, map[int]bool{80: true, 443: true, 8080: false, 30500: false})
+	bed.expect("ctr", containerGateway, map[int]bool{8080: true})
 }
 
 // A fenced Server closes web traffic and the Apps' TCP and UDP ports, which the Agent's ports table translates to a

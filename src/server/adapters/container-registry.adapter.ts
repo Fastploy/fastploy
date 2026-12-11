@@ -33,18 +33,19 @@ type Manifest = { config?: { digest: string }; manifests?: { digest: string; pla
 type Platform = { os?: string; architecture?: string };
 type ImageConfig = { config?: { ExposedPorts?: Record<string, unknown> } };
 type Headers = Record<string, string>;
-type SendInit = { method?: string; headers?: Headers; body?: string; timeoutMs?: number };
+/** `layer`: its content may take any time, so only the answer's start is bounded by TIMEOUT_MS. */
+type SendInit = { method?: string; headers?: Headers; body?: string; layer?: boolean };
 
 const TIMEOUT_MS = 10_000;
-/** A layer read whole for a copy: a PostgreSQL base's largest is about 100 MB. */
-const BLOB_TIMEOUT_MS = 10 * 60_000;
+/** How long an answer may bring nothing while it is read; a layer's whole time has no limit. */
+const BODY_STALL_MS = 5 * 60_000;
 const MAX_REDIRECTS = 5;
 /** Registries take manifests of up to 4 MiB; a list of 1,000 names is smaller. */
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 const PROBLEMS: Record<number, RegistryProblem> = { 401: "unauthorized", 403: "forbidden", 404: "not_found" };
 const GITHUB_HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
 // The control plane connects only to addresses `publicAddressLookup` checked, never its own networks.
-const dispatcher = new Agent({ connect: { lookup: publicAddressLookup } });
+const dispatcher = new Agent({ connect: { lookup: publicAddressLookup }, bodyTimeout: BODY_STALL_MS });
 
 const problemOf = (status: number) => PROBLEMS[status] ?? "unreachable";
 const isRedirect = (status: number) => status >= 300 && status < 400;
@@ -54,10 +55,15 @@ async function failure(response: Response, what: string) {
     return new RegistryError(problemOf(response.status), `${what} answered ${response.status}.`);
 }
 
-async function request(url: URL, { timeoutMs = TIMEOUT_MS, ...init }: SendInit) {
+async function request(url: URL, { layer, ...init }: SendInit) {
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(new Error("it took too long.")), TIMEOUT_MS);
+    timer.unref();
     try {
         assertPublicHostname(url.hostname);
-        return await fetch(url, { ...init, redirect: "manual", dispatcher, signal: AbortSignal.timeout(timeoutMs) });
+        const response = await fetch(url, { ...init, redirect: "manual", dispatcher, signal: late.signal });
+        if (layer) clearTimeout(timer);
+        return response;
     } catch (error) {
         throw new RegistryError("unreachable", `${url.host} did not answer: ${(error as Error).message}`);
     }
@@ -116,6 +122,8 @@ function registryUrl(registry: string, path: string) {
     return new URL(path, `https://${registry === "docker.io" ? "registry-1.docker.io" : registry}`);
 }
 
+type GetOptions = { accept?: string; method?: string; layer?: boolean };
+
 class RegistrySession {
     private authorization?: string;
 
@@ -125,21 +133,21 @@ class RegistrySession {
         private readonly scope?: string,
     ) {}
 
-    async get(path: string, accept?: string, method = "GET", timeoutMs = TIMEOUT_MS): Promise<Response> {
+    async get(path: string, { accept, method = "GET", layer }: GetOptions = {}): Promise<Response> {
         const url = registryUrl(this.registry, path);
         const headers: Headers = accept ? { accept } : {};
-        let response = await send(url, { method, headers: this.authorized(headers), timeoutMs });
+        let response = await send(url, { method, headers: this.authorized(headers), layer });
         if (response.status === 401 && !this.authorization) {
             this.authorization = await this.authorize(response.headers.get("www-authenticate"));
             await response.body?.cancel();
-            response = await send(url, { method, headers: this.authorized(headers), timeoutMs });
+            response = await send(url, { method, headers: this.authorized(headers), layer });
         }
         if (!response.ok) throw await failure(response, this.registry);
         return response;
     }
 
     async json<T>(path: string, accept?: string): Promise<T> {
-        return readJson<T>(await this.get(path, accept), this.registry);
+        return readJson<T>(await this.get(path, { accept }), this.registry);
     }
 
     private authorized(headers: Headers) {
@@ -349,17 +357,19 @@ class ContainerRegistryAdapter {
         const { registry, repository, tag, digest: pinned } = resolveImageReference(reference);
         const session = new RegistrySession(registry, credentials, `repository:${repository}:pull`);
         const path = `/v2/${repository}/manifests/${pinned ?? tag}`;
-        const head = await session.get(path, MANIFEST_ACCEPT, "HEAD");
+        const head = await session.get(path, { accept: MANIFEST_ACCEPT, method: "HEAD" });
         await head.body?.cancel();
         const named = pinned ?? head.headers.get("docker-content-digest");
         if (named) return named;
-        return sha256(await documentOf(await session.get(path, MANIFEST_ACCEPT), registry));
+        return sha256(await documentOf(await session.get(path, { accept: MANIFEST_ACCEPT }), registry));
     }
 
     async resolve(reference: string, credentials: RegistryCredentials = {}): Promise<ResolvedImage> {
         const { registry, repository, tag, digest: pinned } = resolveImageReference(reference);
         const session = new RegistrySession(registry, credentials, `repository:${repository}:pull`);
-        const response = await session.get(`/v2/${repository}/manifests/${pinned ?? tag}`, MANIFEST_ACCEPT);
+        const response = await session.get(`/v2/${repository}/manifests/${pinned ?? tag}`, {
+            accept: MANIFEST_ACCEPT,
+        });
         const body = await documentOf(response, registry);
         const digest = pinned ?? response.headers.get("docker-content-digest") ?? sha256(body);
         const manifest = await platformManifest(session, repository, JSON.parse(body.toString("utf8")) as Manifest);
@@ -396,19 +406,16 @@ class ContainerRegistryAdapter {
         const session = new RegistrySession(registry, credentials, `repository:${repository}:pull`);
         return {
             async manifest(digest) {
-                const response = await session.get(`/v2/${repository}/manifests/${digest}`, MANIFEST_ACCEPT);
+                const response = await session.get(`/v2/${repository}/manifests/${digest}`, {
+                    accept: MANIFEST_ACCEPT,
+                });
                 const bytes = await documentOf(response, registry);
                 if (sha256(bytes) !== digest)
                     throw new RegistryError("unreachable", `${registry} sent another image than ${digest}.`);
                 return { bytes, contentType: response.headers.get("content-type") };
             },
             async blob(digest) {
-                const response = await session.get(
-                    `/v2/${repository}/blobs/${digest}`,
-                    undefined,
-                    "GET",
-                    BLOB_TIMEOUT_MS,
-                );
+                const response = await session.get(`/v2/${repository}/blobs/${digest}`, { layer: true });
                 if (!response.body)
                     throw new RegistryError("unreachable", `${registry} sent no content for ${digest}.`);
                 // Piped at once, so the body is locked: fetch cancels the unread body of a Response that is garbage

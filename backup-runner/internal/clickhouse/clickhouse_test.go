@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -191,5 +193,25 @@ func TestQuoteEscapesIdentifiers(t *testing.T) {
 		if holdsRows(engine) != holds {
 			t.Errorf("holdsRows(%s) = %t", engine, !holds)
 		}
+	}
+}
+
+func TestAQueryStaysWithTheServerItIsFor(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the query and its password went to another server")
+	}))
+	defer other.Close()
+	server := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer server.Close()
+	config := filepath.Join(t.TempDir(), "clickhouse.json")
+	if err := os.WriteFile(config, []byte(`{"url":"`+server.URL+`","user":"backup","password":"secret"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client, err := LoadClient(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Exec(context.Background(), "SELECT 1", nil); err == nil {
+		t.Fatal("a redirect must fail the query")
 	}
 }

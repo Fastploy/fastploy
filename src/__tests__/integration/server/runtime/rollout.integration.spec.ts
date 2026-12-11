@@ -1113,6 +1113,51 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         }
     });
 
+    it("keeps a drain going while its App's image still arrives on the other Server, however slowly", async () => {
+        const { appId } = await seed(1, ["workloads", "net"]);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        const [first] = await liveReplicas(appId);
+        const leaving = await db().computeNode.findUniqueOrThrow({ where: { id: first?.serverId ?? "" } });
+        const { organizationId } = await db().compute.findUniqueOrThrow({ where: { id: leaving.computeId } });
+        await computeDecommissionService.requestNode(organizationId, leaving.computeId, leaving.name, false);
+        await computeDecommissionService.advanceDrains();
+        const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+        await db().computeNode.update({ where: { id: leaving.id }, data: { drainingSince: ago(90) } });
+        const replacement = await db().replica.findFirstOrThrow({ where: { replacesId: first?.id ?? "" } });
+        await db().replica.update({
+            where: { id: replacement.id },
+            data: { phase: "PULLING", ready: false, startedAt: null, message: null, createdAt: ago(90) },
+        });
+        const heard = (heartbeatAt: Date) =>
+            db().serverEventCursor.upsert({
+                where: { serverId: replacement.serverId },
+                create: {
+                    serverId: replacement.serverId,
+                    epoch: crypto.randomUUID(),
+                    sequence: BigInt(1),
+                    heartbeatAt,
+                    runtimeHealthy: true,
+                },
+                update: { heartbeatAt, runtimeHealthy: true },
+            });
+        const node = () => db().computeNode.findUniqueOrThrow({ where: { id: leaving.id } });
+
+        await heard(ago(0));
+        await computeDecommissionService.advanceDrains();
+        expect(await node()).toMatchObject({
+            status: "DECOMMISSIONING",
+            drainWaitingFor: "Starting web on other Servers before it stops here.",
+        });
+
+        await heard(ago(11));
+        await computeDecommissionService.advanceDrains();
+        expect(await node()).toMatchObject({
+            status: "ACTIVE",
+            lastError: "web did not become available on another Server within 10 minutes, so it keeps running here.",
+        });
+    });
+
     /**
      * Each Server's Agent reports `cores()` of CPU for every container its document runs, its counters growing by 15
      * seconds of that load at each read, as the stats stream of an Agent read every 15 seconds would.

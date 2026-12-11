@@ -491,12 +491,12 @@ describe("Stack deployment recovery", () => {
             mocks.record.mockResolvedValue({ status: "BUILDING", errorMessage: null });
             vi.spyOn(Date, "now")
                 .mockReturnValueOnce(0)
-                .mockReturnValue(131 * 60_000);
+                .mockReturnValue(49 * 60 * 60_000);
 
             await new StackDeploymentRunnerService().run("run");
 
             expect(memberFailure()).toBe(
-                "The deployment did not finish within 130 minutes. Run fastploy logs web --deployment for its log.",
+                "The deployment did not finish within 48 hours. Run fastploy logs web --deployment for its log.",
             );
         });
     });

@@ -24,7 +24,9 @@ type fakeRuntime struct {
 	pullErr    error
 	// failPulls are the images whose pull fails.
 	failPulls map[string]bool
-	nextPID   int
+	// onPull runs as an image is pulled.
+	onPull  func()
+	nextPID int
 	// ignore lists the signals a task ignores, as a process without a handler for SIGTERM would not.
 	ignore map[syscall.Signal]bool
 	exec   func(id string, process ExecProcess) (Process, error)
@@ -80,6 +82,9 @@ func (f *fakeRuntime) Pull(_ context.Context, image string, credential *v1.Regis
 	f.record("pull %s", image)
 	if credential != nil {
 		f.record("credential %s %s", credential.Host, credential.Username)
+	}
+	if f.onPull != nil {
+		f.onPull()
 	}
 	if f.pullErr != nil {
 		return f.pullErr

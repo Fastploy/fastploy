@@ -75,9 +75,9 @@ Every failed deployment has one reason, which names the cause and then the fix.
 | Fastploy could not create a Replica: … | The Compute could not create the Replica, for the reason that follows. | Act on that reason, then deploy again. |
 | No Server can run a Replica: … | No Server meets what the Replica asks for, for the reason that follows. | Check the Compute's Servers and the App's resources, or add a Server. |
 | Fastploy tried again for 10 minutes and gave up: … | A problem that can pass, such as an offline Server, lasted 10 minutes. | Fix what the rest of the reason names, then deploy again. |
-| The deployment did not finish within 130 minutes. | A service of a `fastploy.yaml` deployment was still building or deploying. | Read the service's deployment log, then deploy again. |
+| The deployment did not finish within 48 hours. | A service of a `fastploy.yaml` deployment was still building or deploying. | Read the service's deployment log, then deploy again. |
 | The build failed: … | The build exited with an error; the reason is BuildKit's last error, such as the command that failed. | Read the build log above the reason; fix the build or its settings. |
-| The build failed. … | The build exited with an error, or ran longer than 120 minutes. | Read the build log above the reason; fix the build or its settings. |
+| The build failed. … | The build exited with an error, or ran longer than 240 minutes. | Read the build log above the reason; fix the build or its settings. |
 | The Compute's image registry is full … | The image was built but could not be stored. Fastploy starts removing old images at once. | Deploy again a few minutes later. If it fills up again, keep the registry in an S3 bucket ([The registry](builds.md#the-registry)). |
 | The Server that ran the build ran out of disk space. | The build's own files filled the Server's disk. | Free disk space on that Server, or build on a Build Server with more disk. |
 | Pre-deploy step failed: … | The pre-deploy command, such as migrations, exited with an error. | Read its output in the log and fix the command. |

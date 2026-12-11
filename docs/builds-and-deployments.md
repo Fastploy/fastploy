@@ -234,8 +234,9 @@ Builds run on the Compute's own Servers:
   log the dashboard and the CLI then say is no longer kept.
 - **Losing a Server.** A build whose Agent stopped while it ran, or never took it, goes back to the queue,
   three attempts in all. A build whose Server was removed goes back too. An image the lost attempt pushed is taken off
-  the build's tag first, since a build makes its tag once; the build stays queued while the registry can't be reached. A build that waited two hours in
-  the queue fails, and a running build stops at the two-hour limit less its wait.
+  the build's tag first, since a build makes its tag once; the build stays queued while the registry can't be
+  reached. The next attempt gets a registry credential of its own, so it works although the lost one's has ended. A
+  build that waited four hours in the queue fails, and a running build stops at the four-hour limit less its wait.
 - **Cancelling.** A queued build ends at once; one on a Server gets a `build.cancel` item, and its own result
   then says it was cancelled. Cancelling or deleting the App cancels its builds.
 
@@ -250,7 +251,7 @@ the Server and the Compute as they need:
 - Its registry login reaches its own App's repository only: a credential that pulls that repository, makes the one tag
   named after the build, once, and writes the layer caches, `buildcache` and its fingerprint's. It can't change or
   delete another build's image, mounts blobs only from that repository, stops working when the build ends, and expires
-  15 minutes after the build's two-hour limit. The Agent's auth proxy in front of the registry checks it on every
+  15 minutes after the build's four-hour limit. The Agent's auth proxy in front of the registry checks it on every
   request; another App's images, its `buildcache` and the catalog answer 403. Servers pull with a credential that reads every repository and
   writes none, and the control plane works through the registry Server's Agent with its own. See
   [ADR 0026](adr/0026-registry-credentials.md).
@@ -466,8 +467,9 @@ back:
 
 The progress deadline is 300 seconds, Railway's health check window, or the startup check's full allowance plus a
 minute when a Health Check gives the App longer to start. An App that stops before its new version starts gets its
-grace period on top, since nothing starts until the old Replica has stopped. An image that takes longer than that to
-download fails at the deadline too.
+grace period on top, since nothing starts until the old Replica has stopped. The time an image takes to
+download does not count: while a Server reports that a Replica still pulls, the deadline waits, for a day at most, and
+the App then gets the whole of it to start. The Agent itself ends a pull whose registry sends nothing for minutes.
 
 A failure is recorded in the request's `errorMessage`, with its stage in `failedStage` (`IMAGE` or `ROLLOUT`), and in
 the deployment log: `[ERROR] Rollout failed: ...`, then the failed Replica's last output. The live status
@@ -483,8 +485,8 @@ A failed rollout stops its new Replicas, and with a rolling update the previous 
 next `fastploy deploy` deploys every service whose latest request is not `APPLIED`, and the Project's Deploy lists an
 App whose latest request failed as "Last deploy failed".
 
-A build that fails ends its request as `ERROR` with the build runner's reason. A build runs at most 120 minutes
-(Render's limit), its wait in the Compute's build queue included; past that it fails as too long instead of building
+A build that fails ends its request as `ERROR` with the build runner's reason. A build runs at most 240 minutes,
+its wait in the Compute's build queue included, so a large image still reaches the registry over a slow link; past that it fails as too long instead of building
 forever. The pre-deploy step runs as a task on one of the Compute's Servers, with the Deployment's image, variables and
 files but no Volumes (`pre-deploy.service.ts`): it fails its request with its command's exit code, and the running
 version keeps serving.

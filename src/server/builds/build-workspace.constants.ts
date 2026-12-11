@@ -2,8 +2,11 @@ import { posix } from "node:path";
 import { PathUtils } from "@/server/utils/path.utils";
 import { ServiceException } from "@/shared/model/service.exception.model";
 
-/** Render's build limit, including the wait in the Compute's build queue. */
-export const BUILD_TIMEOUT_MINUTES = 120;
+/**
+ * Includes the wait in the Compute's build queue. The longest the Agent takes (agent/internal/runtime/builds.go): an
+ * image of gigabytes needs hours to reach its registry from a Server on a slow link.
+ */
+export const BUILD_TIMEOUT_MINUTES = 240;
 /** The most one clone takes on the control plane, which reads only a commit's paths and small files. */
 export const GIT_CLONE_LIMIT_MIB = 1024;
 /** A fresh container per build. */

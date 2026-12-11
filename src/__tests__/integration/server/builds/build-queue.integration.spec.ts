@@ -198,7 +198,7 @@ describe("the build queue on the runtime", () => {
             registry: {
                 host: REGISTRY,
                 username: expect.stringMatching(
-                    new RegExp(`^build/${seeded.app.id}/b000000000001/${FINGERPRINT}/\\d+$`),
+                    new RegExp(`^build/${seeded.app.id}/b000000000001/1/${FINGERPRINT}/\\d+$`),
                 ),
             },
         });
@@ -255,6 +255,10 @@ describe("the build queue on the runtime", () => {
             const item = runs(server).at(-1);
             // Each attempt is its own item, never the journalled answer of the one before.
             expect(runs(server)).toHaveLength(attempt);
+            // The registry refuses the credential of an attempt that ended.
+            const sealed = Buffer.from(item?.payload.sealed ?? "", "base64");
+            const { registry } = buildSecretsZodModel.parse(JSON.parse(server.identity.open(sealed).toString()));
+            expect(registry.username).toContain(`/b000000000031/${attempt}/${FINGERPRINT}/`);
             await end(server, required(item), { state: "FAILED", error: INTERRUPTED });
         }
 
@@ -281,6 +285,27 @@ describe("the build queue on the runtime", () => {
         server.registry = registry;
         await buildQueueService.sweep();
         expect(await row(one)).toMatchObject({ buildState: "ASSIGNED", buildAttempts: 2 });
+    });
+
+    it("hands a build lost during another turn out only once the registry forgot its image", async () => {
+        const seeded = await seed([["general"]]);
+        const [server] = seeded.servers as [FakeServer];
+        const lost = await queue(seeded, "b000000000034");
+        await db().appDeployment.update({ where: { id: lost }, data: { buildServerId: null } });
+        // The turn looked for lost builds before this one went back to the queue.
+        const findMany = vi.spyOn(db().appDeployment, "findMany").mockImplementationOnce((async () => {
+            await db().appDeployment.update({ where: { id: lost }, data: { buildState: "QUEUED" } });
+            return [];
+        }) as never);
+
+        await buildQueueService.assign(seeded.computeId);
+
+        findMany.mockRestore();
+        expect(await row(lost)).toMatchObject({ buildState: "QUEUED", buildAttempts: 1 });
+        expect(untagged).toEqual([]);
+        await buildQueueService.assign(seeded.computeId);
+        expect(untagged).toEqual([`v2/${seeded.app.id}/manifests/b000000000034`]);
+        expect(await row(lost)).toMatchObject({ buildState: "ASSIGNED", buildServerId: server.id, buildAttempts: 2 });
     });
 
     it("hands no build out while an Agent can't confine it to its own image", async () => {
@@ -340,11 +365,11 @@ describe("the build queue on the runtime", () => {
         await db().computeNode.update({ where: { id: server.id }, data: { status: "DRAINING" } });
         const one = await queue(seeded, "b000000000061");
 
-        await buildQueueService.sweep(new Date(Date.now() + 121 * 60_000));
+        await buildQueueService.sweep(new Date(Date.now() + 241 * 60_000));
 
         expect(await row(one)).toMatchObject({
             buildState: "FAILED",
-            buildError: expect.stringMatching(/^The build waited 120 minutes for a Server and never started\./),
+            buildError: expect.stringMatching(/^The build waited 240 minutes for a Server and never started\./),
         });
     });
 

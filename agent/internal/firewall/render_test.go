@@ -213,16 +213,19 @@ func TestContainersAreTrustedOnlyFromTheContainerSubnetSetOnTheirVeths(t *testin
 				t.Errorf("no %q", statement)
 			}
 		}
-		if strings.Count(rendered, "@container_subnets") != strings.Count(rendered, containerAccept) {
+		if strings.Count(rendered, "ip saddr @container_subnets") != strings.Count(rendered, fromContainers) {
 			t.Errorf("the container subnet set is trusted outside the containers' veths:\n%s", rendered)
 		}
 	}
-	// The port protection and the lockdown each trust them.
-	if got := strings.Count(Render(State{Security: standard()}), "\t\t"+containerAccept+"\n"); got != 2 {
-		t.Errorf("trusted in %d chains", got)
-	}
-	if containerAccept != `iifname "fpc*" ip saddr @container_subnets accept` {
-		t.Errorf("containerAccept = %q", containerAccept)
+	// The port protection trusts them, and the lockdown only to the Server's address in the container network.
+	rendered := Render(State{Security: standard()})
+	for _, accept := range []string{
+		`iifname "fpc*" ip saddr @container_subnets accept`,
+		`iifname "fpc*" ip saddr @container_subnets ip daddr @container_subnets accept`,
+	} {
+		if got := strings.Count(rendered, "\t\t"+accept+"\n"); got != 1 {
+			t.Errorf("%q is in %d chains", accept, got)
+		}
 	}
 }
 

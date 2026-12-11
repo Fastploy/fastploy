@@ -183,26 +183,33 @@ describe("PreDeployService", () => {
             expect(mocks.tasks.start).not.toHaveBeenCalled();
         });
 
-        it("fails the deploy when a Backup cannot start or never finishes", async () => {
+        it("fails the deploy when a Backup cannot start", async () => {
             mocks.startBackup.mockRejectedValueOnce(new Error("This database has no backup schedule running."));
             mocks.getBackup.mockResolvedValue(backup("COMPLETED"));
             await expect(preDeployService.run("deploy-1", app(undefined, true))).rejects.toThrow(
                 "Backing up db failed, so the pre-deploy command did not run: This database has no backup schedule running.",
             );
-
-            vi.useFakeTimers({ toFake: ["Date"] });
-            try {
-                mocks.getBackup.mockImplementation(async () => {
-                    vi.advanceTimersByTime(31 * 60_000);
-                    return backup("RUNNING");
-                });
-                await expect(preDeployService.run("deploy-1", app(undefined, true))).rejects.toThrow(
-                    "the Backup did not finish within 60 minutes.",
-                );
-            } finally {
-                vi.useRealTimers();
-            }
             expect(mocks.tasks.start).not.toHaveBeenCalled();
+        });
+
+        it("waits for a Backup that takes hours, until the deployment is cancelled", async () => {
+            vi.useFakeTimers({ toFake: ["Date"] });
+            onTestFinished(() => void vi.useRealTimers());
+            let hours = 0;
+            mocks.getBackup.mockImplementation(async () => {
+                vi.advanceTimersByTime(60 * 60_000);
+                hours += 1;
+                return backup(hours >= 12 ? "COMPLETED" : "RUNNING");
+            });
+            await preDeployService.run("deploy-1", app(undefined, true));
+            expect(mocks.tasks.start).toHaveBeenCalledOnce();
+
+            mocks.getBackup.mockResolvedValue(backup("RUNNING"));
+            mocks.deployment.findUnique.mockResolvedValue({ status: "CANCELLED" });
+            await expect(preDeployService.run("deploy-1", app(undefined, true))).rejects.toThrow(
+                "the deployment was cancelled.",
+            );
+            expect(mocks.tasks.start).toHaveBeenCalledOnce();
         });
 
         it("does not back up again for a retried deploy whose step already started", async () => {

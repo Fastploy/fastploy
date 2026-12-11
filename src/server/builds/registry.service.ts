@@ -24,7 +24,7 @@ const OPEN_DEPLOYMENTS = ["PENDING", "BUILDING", "DEPLOYING"];
 const CACHE_TAG = "buildcache";
 
 /**
- * Each Compute's registry takes one change at a time: starting a build, copying an image, and cleaning up. A cleanup
+ * Each Compute's registry takes one change at a time: starting a build, reusing an App's image, and cleaning up. A cleanup
  * deletes tags a build may not have recorded yet, so no build starts during one. The API and the worker both make
  * these changes, so each turn holds a PostgreSQL advisory lock as well.
  */
@@ -157,7 +157,7 @@ class RegistryService {
             const sizes = await mapConcurrent(await appRepositories(registry), REPOSITORY_CONCURRENCY, (repository) =>
                 registry.deleteRepository(repository),
             );
-            await computeRegistryService.requestCollection(computeId);
+            await this.requestCollection(computeId);
             return sizes.reduce((total, size) => total + size, 0);
         });
     }
@@ -186,9 +186,15 @@ class RegistryService {
                 return unused.length > 0 ? registry.deleteImages(repository, unused, keep) : 0;
             });
             // Collecting also frees the caches newer builds replaced, which no tag names any more.
-            await computeRegistryService.requestCollection(computeId);
+            await this.requestCollection(computeId);
             return freed.reduce((total, size) => total + size, 0);
         });
+    }
+
+    /** Left to a later cleanup while an image is copied: builds wait for a collection, which would wait for the copy. */
+    private async requestCollection(computeId: string) {
+        if (!(await computeRegistryService.copying(computeId)))
+            await computeRegistryService.requestCollection(computeId);
     }
 
     async pruneAll(): Promise<void> {
@@ -236,17 +242,20 @@ class RegistryService {
     }
 
     /**
-     * An image the repository holds already is skipped. Never while the registry collects garbage, which would delete
+     * An image the repository holds already is skipped. It ends only once a layer stands still, so it holds no turn,
+     * which builds would wait for. Never while the registry collects garbage, which would delete
      * blobs uploaded before the manifest that names them.
      */
     async mirror(computeId: string, images: string[], repository: string) {
         if (!repository.startsWith(`${COMPUTE_REGISTRY_SHARED}/`))
             throw new Error(`${repository} is not a shared repository.`);
-        await this.takeTurn(computeId, async () => {
+        await computeRegistryService.whileCopying(computeId, async (lost) => {
             if (await computeRegistryService.collecting(computeId)) throw new ImageStorageBusyException();
             const registry = await this.requireRegistry(computeId);
-            for (const image of images)
+            for (const image of images) {
+                lost.throwIfAborted();
                 await copyImageInto(registry, repository, containerRegistryAdapter.reader(image), image);
+            }
         });
     }
 
