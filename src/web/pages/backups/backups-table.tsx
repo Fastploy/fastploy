@@ -6,7 +6,6 @@ import QueryTabs from "@/web/components/custom/query-tabs";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
-import { useBackupStatusStream } from "@/web/lib/hooks/use-backup-status-stream";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -20,7 +19,7 @@ import { useBackupActions } from "./use-backup-actions";
 const OPEN_BY_DEFAULT_LIMIT = 3;
 
 export default function BackupsTable({
-    data,
+    data: rows,
     databases,
     canChange,
 }: {
@@ -28,7 +27,6 @@ export default function BackupsTable({
     databases: RestoreDatabase[];
     canChange: (policy: BackupPolicyRow) => boolean;
 }) {
-    const rows = useBackupStatusStream(data);
     const actions = useBackupActions();
     const runs = useMemo(() => allRuns(rows), [rows]);
     const schedules = usePagedItems(rows);
