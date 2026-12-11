@@ -541,7 +541,8 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         await runs({ ...lost, state: "FAILED", lost: true, finishedAt: "2026-12-08T03:11:00.000Z" });
         expect(await appJobService.getRun(appId, lost.id)).toMatchObject({
             status: "FAILED",
-            failure: "its Server restarted or lost it before Fastploy saw how it ended. It may have done part of its work, so Fastploy does not run it again by itself.",
+            failure:
+                "its Server restarted or lost it before Fastploy saw how it ended. It may have done part of its work, so Fastploy does not run it again by itself.",
         });
 
         // Only a heartbeat carries runs.

@@ -62,10 +62,12 @@ describe("upgradeFailureReason", () => {
     });
 
     it("falls back to the task's error, then to a plain sentence", () => {
-        expect(upgradeFailureReason({ error: "The image could not be pulled.", output: "starting\n", lost: false })).toBe(
-            "The image could not be pulled.",
+        expect(
+            upgradeFailureReason({ error: "The image could not be pulled.", output: "starting\n", lost: false }),
+        ).toBe("The image could not be pulled.");
+        expect(upgradeFailureReason({ error: null, output: null, lost: false })).toBe(
+            "The upgrade stopped without saying why.",
         );
-        expect(upgradeFailureReason({ error: null, output: null, lost: false })).toBe("The upgrade stopped without saying why.");
     });
 
     it("says that the Server restarted, whatever the upgrade printed until then", () => {
