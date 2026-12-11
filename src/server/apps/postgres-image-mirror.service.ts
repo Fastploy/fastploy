@@ -1,6 +1,7 @@
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import registryService from "../builds/registry.service";
+import appDeploymentService from "../deployments/app-deployment.service";
 import { POSTGRES_REGISTRY_REPOSITORY, postgresImages, postgresImagesRevision } from "./postgres-images";
 
 const COMPUTE_CONCURRENCY = 4;
@@ -15,7 +16,10 @@ class PostgresImageMirrorService {
         return registryService.holds(computeId, images, POSTGRES_REGISTRY_REPOSITORY);
     }
 
-    /** So a Deployment rarely waits for a copy. */
+    /**
+     * So a Deployment rarely waits for a copy. Image by image, each in its own turn of the Compute's registry: a
+     * Deployment waiting for its own images takes the next turn, and the next run copies the rest.
+     */
     async ensureAll(): Promise<void> {
         const revision = postgresImagesRevision();
         const computes = await dataAccess.client.compute.findMany({
@@ -29,7 +33,10 @@ class PostgresImageMirrorService {
         });
         await mapConcurrent(computes, COMPUTE_CONCURRENCY, async ({ id }) => {
             try {
-                await this.ensure(id, postgresImages());
+                for (const image of postgresImages()) {
+                    if (await appDeploymentService.awaitsImageCopy(id)) return;
+                    await this.ensure(id, [image]);
+                }
                 await dataAccess.client.compute.update({ where: { id }, data: { postgresImagesMirrored: revision } });
             } catch (error) {
                 console.warn(`[Registry] The PostgreSQL images were not copied into ${id}'s registry yet.`, error);

@@ -21,7 +21,6 @@ const mocks = vi.hoisted(() => ({
     overrideFields: vi.fn(),
     tab: "schedules",
 }));
-vi.mock("@/web/lib/hooks/use-backup-status-stream", () => ({ useBackupStatusStream: (data: unknown) => data }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
         selector({ openConfirmDialog: mocks.confirm }),
@@ -170,6 +169,20 @@ const artifact = (overrides: Partial<NonNullable<BackupPolicyRow["runs"][number]
     ...(completedRun.artifact as NonNullable<BackupPolicyRow["runs"][number]["artifact"]>),
     restores: [],
     ...overrides,
+});
+
+describe("a list read again", () => {
+    afterEach(cleanup);
+    it("shows the run that finished since, as live changes read the list again", () => {
+        const view = render(
+            <BackupsTable canChange={() => true} databases={databases} data={[withRun({}, { status: "RUNNING" })]} />,
+        );
+        expect(screen.getAllByText("Backing up…").length).toBeGreaterThan(0);
+        const finished = withRun({}, { status: "COMPLETED", createdAt: new Date().toISOString() });
+        view.rerender(<BackupsTable canChange={() => true} databases={databases} data={[finished]} />);
+        expect(screen.queryAllByText("Backing up…")).toHaveLength(0);
+        expect(screen.getAllByText("Backed up just now").length).toBeGreaterThan(0);
+    });
 });
 
 describe("a restore that failed", () => {
