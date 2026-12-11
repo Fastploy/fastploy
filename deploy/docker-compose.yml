@@ -91,6 +91,9 @@ services:
       FP_ROLE: api
       DATABASE_CONNECTION_LIMIT: "10"
       FP_GATEWAY_INTERNAL_LISTEN_ADDRESS: 0.0.0.0:3901
+      # The address the gateway records for each Agent session, which the worker delivers work through: the image's
+      # loopback default would point the worker at itself, so every item would wait for the Agent's next pull.
+      FP_AGENT_GATEWAY_INTERNAL_URL: http://fastploy-agent-gateway:3901
       # cloudflared reaches the gateway through the published port, so its connections arrive from this network's
       # gateway (default-gateway, read from the container's route table): the gateway takes their CF-Connecting-IP,
       # and that of nobody else but Cloudflare.
