@@ -164,6 +164,7 @@ export type ServerReasonKey =
     | "MEMORY_PRESSURE"
     | "PID_PRESSURE"
     | "VOLUME_ELSEWHERE"
+    | "UNSEALED"
     | "NOT_ENTRANCE"
     | "VOLUME_ROOM"
     | "SPREAD"
@@ -213,6 +214,11 @@ const SERVER_REASONS: Record<
         says: ["doesn't hold the App's Volumes", "don't hold the App's Volumes"],
         fix: "A Volume lives on one Server, and every App that mounts it runs there: check that Server, or make room on it.",
     },
+    UNSEALED: {
+        says: ["doesn't hold the App's variables yet", "don't hold the App's variables yet"],
+        fix: "Fastploy hands them over by itself and then tries again.",
+        waits: true,
+    },
     VOLUME_ROOM: {
         says: ["lacks room for the App's new Volumes", "lack room for the App's new Volumes"],
         asks: "volumes",
@@ -248,12 +254,18 @@ function serverNamesWords(names: string[]) {
     return `${names.length === 1 ? "Server" : "Servers"} ${nameList.format(shown)}`;
 }
 
-function serverListWords(entries: { names: string[]; reason: ServerReasonKey }[], asked: Record<Asked, string>) {
+function serverListWords(
+    entries: { names: string[]; reason: ServerReasonKey }[],
+    asked: Record<Asked, string>,
+    sealError?: string | null,
+) {
     const said = entries.map(({ names, reason }) => {
         const words = SERVER_REASONS[reason];
         return `${serverNamesWords(names)} ${words.says[names.length === 1 ? 0 : 1]}${words.asks ? asked[words.asks] : ""}`;
     });
-    const fixes = [...new Set(entries.flatMap(({ reason }) => SERVER_REASONS[reason].fix ?? []))];
+    const fixOf = (reason: ServerReasonKey) =>
+        (reason === "UNSEALED" ? sealError : undefined) ?? SERVER_REASONS[reason].fix ?? [];
+    const fixes = [...new Set(entries.flatMap(({ reason }) => fixOf(reason)))];
     return {
         detail: [`No Server can take a new Replica of this App: ${said.join("; ")}.`, ...fixes].join(" "),
         waits: entries.some(({ reason }) => SERVER_REASONS[reason].waits),
@@ -263,7 +275,7 @@ function serverListWords(entries: { names: string[]; reason: ServerReasonKey }[]
 /** Names each Server with what it lacks: room, the Apps role, or a connection. */
 export function serverReasonWords(
     servers: Partial<Record<ServerReasonKey, string[]>>,
-    claim: { cpuMillis: number; memoryBytes: number; newVolumeBytes?: number },
+    claim: { cpuMillis: number; memoryBytes: number; newVolumeBytes?: number; sealError?: string | null },
 ) {
     // In the table's order, and each reason's Servers by name, so the sentence is the same in any order.
     const entries = (Object.keys(SERVER_REASONS) as ServerReasonKey[]).flatMap((reason) => {
@@ -272,9 +284,10 @@ export function serverReasonWords(
     });
     if (entries.length === 0)
         return { detail: "No Server can take a new Replica of this App. Add a Server to the Compute.", waits: false };
-    return serverListWords(entries, {
+    const asked = {
         memory: ` (the App asks for ${bytesWords(claim.memoryBytes)})`,
         cpu: ` (the App asks for ${claim.cpuMillis / 1000} CPU)`,
         volumes: claim.newVolumeBytes ? ` (they take ${bytesWords(claim.newVolumeBytes)})` : "",
-    });
+    };
+    return serverListWords(entries, asked, claim.sealError);
 }

@@ -471,6 +471,24 @@ describe("ZeeliVaultLinkService.valuesForDeployment", () => {
         expect(mocks.deploymentUpdateMany).not.toHaveBeenCalled();
     });
 
+    it("reads again exactly what a Deployment delivered, for a Server that joined since", async () => {
+        const map = { A: "vault", B: "line 1\nline 2" };
+        const delivered = { vaultVersion: 4, vaultEnvironmentId: "venv", vaultDigest: zeeliVaultValuesDigest(map) };
+        const again = (overrides: { vaultEnvironmentId?: string; vaultDigest?: string | null } = {}) =>
+            zeeliVaultLinkService.deliveredValues(app, { ...delivered, ...overrides });
+        expect(await again()).toEqual(map);
+        expect(mocks.values).toHaveBeenCalledWith(scope, { names: undefined, version: 4 });
+        expect(mocks.deploymentUpdateMany).not.toHaveBeenCalled();
+
+        await expect(again({ vaultDigest: "other" })).rejects.toThrow("no longer returns the variables");
+        mocks.values.mockClear();
+        await expect(again({ vaultEnvironmentId: "old-venv" })).rejects.toThrow("no longer connected");
+        mocks.linkFindUnique.mockResolvedValueOnce(null);
+        await expect(again()).rejects.toThrow("no longer connected");
+        expect(await again({ vaultDigest: null })).toBeUndefined();
+        expect(mocks.values).not.toHaveBeenCalled();
+    });
+
     it("passes Fastploy's own failures through, so the Deployment is retried", async () => {
         mocks.values.mockRejectedValueOnce(new Error("FP_ENCRYPTION_KEY environment variable is not set."));
         await expect(read()).rejects.toThrow("FP_ENCRYPTION_KEY");

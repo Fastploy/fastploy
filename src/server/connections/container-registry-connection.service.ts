@@ -121,7 +121,7 @@ class ContainerRegistryConnectionService {
 
     /**
      * Signs in first, so a wrong token fails here instead of at a deploy; an unreachable registry is saved untested.
-     * Changed credentials reach an App's Servers with its next Deployment's sealed bundle.
+     * Changed credentials reach an App's Servers with its next Deployment's sealed bundle, and a Server that joins.
      */
     async save(organizationId: string, item: ContainerRegistryConnectionEditModel) {
         const stored = item.id ? await this.findStored(organizationId, item.id) : undefined;

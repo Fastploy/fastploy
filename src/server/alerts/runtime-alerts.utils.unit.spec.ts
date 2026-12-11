@@ -146,6 +146,13 @@ describe("stuckOnLostServerDetail", () => {
         );
     });
 
+    it("says why an App that keeps no data started nowhere else", () => {
+        const detail = "No Server can take a new Replica of this App. Add a Server to the Compute.";
+        expect(stuckOnLostServerDetail({ ...lost, why: "UNPLACED", detail })).toBe(
+            `db ran on web-2, which Fastploy lost at 7 Dec 2026, 10:00 UTC, and can't start on another Server yet. ${detail} Fastploy keeps trying, and it runs again when web-2 is back.`,
+        );
+    });
+
     it("names the Server that could not confirm the loss of a Cron job's or a database's Server", () => {
         expect(stuckOnLostServerDetail({ ...lost, why: "MEMBER_CONTACTED", workload: "cron job", peer: "web-1" })).toBe(
             "db's cron job stays on web-2, which Fastploy lost at 7 Dec 2026, 10:00 UTC: Fastploy moves it only once every other Server confirms the lost one is gone, and web-1 heard from it more than a minute after it last reported to Fastploy, so it may still be running. It runs again when web-2 is back.",
@@ -153,7 +160,7 @@ describe("stuckOnLostServerDetail", () => {
         expect(stuckOnLostServerDetail({ ...lost, why: "MEMBER_SILENT", workload: "database" })).toContain(
             "another Server has not reported since",
         );
-        for (const why of ["NO_TAKEOVER_SET", "DISTURBED", "MEMBER_NOT_WATCHING"] as const) {
+        for (const why of ["NO_TAKEOVER_SET", "DISTURBED", "MEMBER_NOT_WATCHING", "NOBODY_TAKES_IT"] as const) {
             expect(stuckOnLostServerDetail({ ...lost, why, workload: "database", peer: "web-1" })).toMatch(
                 /^db's database stays on web-2, .+ It runs again when web-2 is back\.$/,
             );

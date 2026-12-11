@@ -130,7 +130,8 @@ place.
   sequence, a digest of the Agent's state and the applied document revisions; a digest that differs from the
   database's asks for a snapshot.
 - **Sealed artifacts**, fetched by hash: certificates, each Deployment's variables and file mounts, and registry
-  credentials, sealed to the Server's X25519 key. TLS ends at Cloudflare, so neither Cloudflare nor the gateway sees
+  credentials, sealed to the Server's X25519 key. A Server that joins gets those of every Deployment that still runs in
+  its Compute, so it can take any App without a redeploy. TLS ends at Cloudflare, so neither Cloudflare nor the gateway sees
   them in plain text.
 - **Streams** through the gateway's existing `/server/{serverId}/agent/{path}` route:
   `agent:80/v1/runtime/containers/{id}/{exec,logs,forward,archive}`, `agent:80/v1/runtime/stats` and an allowlist of

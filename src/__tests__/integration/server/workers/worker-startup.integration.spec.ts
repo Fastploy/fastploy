@@ -37,6 +37,7 @@ const SCHEDULES = [
     "daily-logs-to-file",
     "daily-maintenance",
     "deployment-image-copies",
+    "deployment-sealing",
     "environment-previews",
     "fastploy-backups-sweep",
     "job-runs",

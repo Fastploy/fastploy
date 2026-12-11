@@ -2885,6 +2885,9 @@ model AppDeployment {
   vaultProjectName       String?
   vaultEnvironmentName   String?
   vaultDigest            String?
+  /// Why its variables could not be sealed to a Server that joined after it was made, while that lasts
+  /// (DeploymentSealingService).
+  sealError              String?
   /// A PostgreSQL App's major version and catalog extensions when it deployed, so a restore, a move or a Server's
   /// loss mounts the same set again.
   postgresMajor          Int?
@@ -3419,7 +3422,7 @@ model RuntimeSpec {
 }
 
 /// A Deployment's variables, file mounts and registry credential sealed to one Server's key (ADR 0034, "Sealed
-/// artifacts"): the age file the Agent fetches as `sealed.<hash>`, kept as it was sent so the hash in the
+/// artifacts"), one for every Server of the Compute that may run it: the age file the Agent fetches as `sealed.<hash>`, kept as it was sent so the hash in the
 /// workloads document keeps naming the same bytes. Fastploy cannot open it.
 model SealedArtifact {
   /// The SHA-256 of `sealed`, hexadecimal.

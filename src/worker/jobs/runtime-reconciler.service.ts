@@ -7,6 +7,7 @@ import postgresWalStreamService from "@/server/backups/postgres-wal-stream.servi
 import volumeRestoreService from "@/server/backups/volume-restore.service";
 import computeStatusService from "@/server/compute/compute-status.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
+import deploymentSealingService from "@/server/deployments/deployment-sealing.service";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
 import drainService from "@/server/runtime/drain.service";
@@ -33,6 +34,9 @@ class RuntimeReconcilerService {
         scheduleService.scheduleJob("compute-status", "*/15 * * * * *", () => computeStatusService.refresh());
         scheduleService.scheduleJob("cron-job-placement", "*/10 * * * * *", () => this.placeCronJobs());
         scheduleService.scheduleJob("volume-moves", "*/10 * * * * *", () => volumeMoveService.reconcileOpen());
+        scheduleService.scheduleJob("deployment-sealing", "*/10 * * * * *", () =>
+            deploymentSealingService.sealMissing(),
+        );
         scheduleService.scheduleJob("app-events-prune", "23 * * * *", () => appEventService.prune());
         scheduleService.scheduleJob("postgres-upgrades", "*/10 * * * * *", () =>
             postgresUpgradeService.reconcileOpen(),
@@ -82,9 +86,13 @@ class RuntimeReconcilerService {
         ]);
     }
 
-    /** The Apps a restore or a move stopped wait for their Server's Agent; undefined `serverId` means any Server. */
+    /**
+     * A Server that joined gets what may run there, and the Apps a restore or a move stopped wait for their Server's
+     * Agent; undefined `serverId` means any Server.
+     */
     async serverConnected(serverId?: string) {
         await Promise.all([
+            deploymentSealingService.sealMissing(serverId),
             volumeRestoreService.serverConnected(serverId),
             volumeMoveService.serverConnected(serverId),
         ]);

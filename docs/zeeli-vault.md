@@ -174,6 +174,14 @@ Vault environment. Deploy the current version instead." Retrying a failed Stack 
 members' versions the same way. When the Environment has no link any more, the Deployment receives no
 Vault values, like every other Deployment there.
 
+### A Server that joins
+
+The values reach a Server inside a Deployment's sealed bundle, and Fastploy keeps no copy. So when a Server joins the
+Compute, the worker reads the version each running Deployment delivered again (`zeeliVaultLinkService.deliveredValues`),
+checks the values against its `vaultDigest` and seals them to that Server. While Vault can't answer, no longer keeps the
+version, or is no longer connected, that App can't start on the new Server: Fastploy tries again every minute, and an
+Alert says why once a Server's loss leaves the App nowhere else to run. Deploying the App again settles it.
+
 ## Change detection
 
 `src/worker/jobs/zeeli-vault-change-watch.service.ts` runs every minute from the custom server. A

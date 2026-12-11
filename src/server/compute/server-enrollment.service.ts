@@ -149,7 +149,7 @@ class ServerEnrollmentService {
         return this.answer(server);
     }
 
-    /** A Server already revoked keeps the time it was revoked at. */
+    /** What was sealed to it goes, too. A Server already revoked keeps the time it was revoked at. */
     async revoke(serverId: string, now = new Date()) {
         const server = await dataAccess.client.computeNode.findUniqueOrThrow({
             where: { id: serverId, generation: 2 },
@@ -160,6 +160,7 @@ class ServerEnrollmentService {
                 where: { id: serverId, revokedAt: null },
                 data: { revokedAt: now },
             });
+            await dataAccess.client.sealedArtifact.deleteMany({ where: { serverId } });
             await agentSessionService.closeServer(serverId, "revoked", now);
             await serverMeshService.replan(server.computeId, now);
         } finally {

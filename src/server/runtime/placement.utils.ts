@@ -34,6 +34,9 @@ export interface PlacementServer {
     volumeRoomBytes: number | null;
 }
 
+/** The Servers holding a Deployment's sealed variables, the only ones that can run it, and why the others don't. */
+export type Sealed = { servers: ReadonlySet<string>; error: string | null };
+
 export interface PlacedReplica {
     id: string;
     appId: string;
@@ -43,6 +46,7 @@ export interface PlacedReplica {
     movable: boolean;
     /** Its App keeps the client's address on a public port, so it moves only to another entrance. */
     entrance?: boolean;
+    sealed?: Sealed;
 }
 
 export interface ReplicaRequest {
@@ -55,6 +59,8 @@ export interface ReplicaRequest {
     /** Only an entrance running a Replica answers on a port that keeps the client's address. */
     entrance?: boolean;
     newVolumeBytes?: number;
+    /** Unset before its Deployment is sealed, when any Server will do. */
+    sealed?: Sealed;
 }
 
 /** A volume App whose Volumes' Server was removed: no Server holds them, so none takes its Replicas. */
@@ -72,6 +78,7 @@ type ServerReason = Extract<
     | "CLOSED"
     | "NOT_READY"
     | "VOLUME_ELSEWHERE"
+    | "UNSEALED"
     | "NOT_ENTRANCE"
     | "VOLUME_ROOM"
     | "SPREAD"
@@ -113,6 +120,7 @@ function eligible(request: ReplicaRequest, server: PlacementServer): ServerReaso
     if (closed) return closed;
     const pinned = request.volumeServerId ?? null;
     if (pinned !== null && pinned !== server.id) return "VOLUME_ELSEWHERE";
+    if (request.sealed && !request.sealed.servers.has(server.id)) return "UNSEALED";
     const needs = request.newVolumeBytes ?? 0;
     if (needs > 0 && (server.volumeRoomBytes ?? 0) < needs) return "VOLUME_ROOM";
     if (request.entrance && !server.roles.includes("ingress")) return "NOT_ENTRANCE";
@@ -245,6 +253,7 @@ const movedRequest = (replica: PlacedReplica): ReplicaRequest => ({
     spread: "STANDARD",
     priority: replica.priority,
     entrance: replica.entrance,
+    sealed: replica.sealed,
 });
 
 /** The lowest class and the largest first, on the Server where the fewest stop. They come back once capacity frees. */
@@ -291,7 +300,11 @@ function refusal(request: ReplicaRequest, reasons: Map<string, ServerReason>, se
         counts[reason] = (counts[reason] ?? 0) + 1;
         names[reason] = [...(names[reason] ?? []), server.name];
     }
-    const { detail, waits } = serverReasonWords(names, { ...request.claim, newVolumeBytes: request.newVolumeBytes });
+    const { detail, waits } = serverReasonWords(names, {
+        ...request.claim,
+        newVolumeBytes: request.newVolumeBytes,
+        sealError: request.sealed?.error,
+    });
     return { refused: { reasons: counts, detail, waits } };
 }
 
@@ -427,14 +440,11 @@ export type Stuck = { replicaId: string; appId: string; pinned: boolean; detail:
 const mustLeave = (replica: PlacedReplica, leaving: Leaving) =>
     leaving.all.has(replica.serverId) || (!!replica.entrance && leaving.entrance.has(replica.serverId));
 
-/**
- * `targets` are the Servers a Replica may run on, those its Deployment's bundle was sealed to. A volume App or a
- * database keeps its data where it runs, so it is stuck there.
- */
+/** A volume App or a database keeps its data where it runs, so it is stuck there. */
 export function relocations(
     replicas: readonly PlacedReplica[],
     leaving: Leaving,
-    targets: (replica: PlacedReplica) => readonly PlacementServer[],
+    servers: readonly PlacementServer[],
     replaced: ReadonlySet<string>,
 ) {
     let state = [...replicas];
@@ -448,7 +458,7 @@ export function relocations(
         }
         const request = movedRequest(replica);
         const rest = state.filter(({ id }) => id !== replica.id);
-        const others = targets(replica).filter(({ id }) => id !== replica.serverId);
+        const others = servers.filter(({ id }) => id !== replica.serverId);
         const { best, reasons } = bestFit(request, others, rest);
         if (!best) {
             const { detail } = refusal(request, reasons, others).refused;

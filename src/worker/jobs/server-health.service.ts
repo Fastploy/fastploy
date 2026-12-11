@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import dataAccess from "@/server/adapters/db.client";
-import runtimeAlertsService, { type LostServer } from "@/server/alerts/runtime-alerts.service";
+import runtimeAlertsService, { type LostServer, type UnplacedApp } from "@/server/alerts/runtime-alerts.service";
 import entranceService from "@/server/compute/entrance.service";
 import { handshakeAgesOf } from "@/server/compute/server-mesh.service";
 import serverReachabilityService from "@/server/compute/server-reachability.service";
@@ -27,6 +27,8 @@ import scheduleService from "./schedule.service";
 
 /** The outside probe of a lost Server runs again after this long. */
 const OUTSIDE_PROBE_EVERY_MS = 30_000;
+/** An App that cannot leave a lost Server opens an Alert this long after the loss: most start elsewhere at once. */
+const UNPLACED_AFTER_MS = 30_000;
 
 /**
  * Including one being removed or whose removal failed, whose Cron jobs leave it only by the lease rule once it is lost.
@@ -95,7 +97,7 @@ async function recordEvents(result: LostReplicas, names: Map<string, string>, ne
                 replicaId,
                 serverId,
                 reason: "SERVER_LOST",
-                message: `Its Server stopped responding, and no other Server has room for it yet. ${detail}`.trim(),
+                message: `Its Server stopped responding, and it can't start on another one yet. ${detail}`.trim(),
                 at,
             })),
     ];
@@ -121,6 +123,8 @@ export class ServerHealthService {
     private readonly partitioned = new Set<string>();
     /** On the database's clock. */
     private readonly outside = new Map<string, { at: Date; answered: boolean }>();
+    /** By Compute, the Apps its last replacement found no Server for; none until this worker replaced there. */
+    private readonly unplaced = new Map<string, UnplacedApp[]>();
 
     configure() {
         scheduleService.scheduleJob("server-health", "*/5 * * * * *", () => this.tick(), 60_000);
@@ -142,12 +146,16 @@ export class ServerHealthService {
         for (const compute of computes) {
             try {
                 lost.push(...(await this.judge(compute.id, compute.nodes, { now, gatewayStartedAt, waits })));
-                judged.add(compute.id);
+                // Until its first replacement, this worker does not know which of the Compute's Apps have no Server.
+                if (this.unplaced.has(compute.id)) judged.add(compute.id);
             } catch (error) {
                 console.error(`[Server health] The Servers of Compute ${compute.id} were not judged.`, error);
             }
         }
-        await runtimeAlertsService.checkLostServers(lost, judged, waits);
+        const unplaced = [...judged]
+            .flatMap((computeId) => this.unplaced.get(computeId) ?? [])
+            .filter(({ lostAt }) => now.getTime() - lostAt.getTime() >= UNPLACED_AFTER_MS);
+        await runtimeAlertsService.checkLostServers(lost, judged, waits, unplaced);
     }
 
     /**
@@ -183,6 +191,7 @@ export class ServerHealthService {
         const changed = newly.length > 0 || returned.length > 0;
         if (!health.hold && gone.length > 0) await this.replace(computeId, gone, newly, changed);
         else if (changed) await this.endpointsMoved(computeId);
+        if (!health.hold && gone.length === 0) this.unplaced.set(computeId, []);
         const disturbed = [gatewayStartedAt, massSeenAt].filter((at): at is Date => !!at);
         const confirmed = await this.declaredLost(gone, rows, now, disturbed);
         if (!health.hold) await this.takeOver(confirmed, pass.waits);
@@ -270,6 +279,15 @@ export class ServerHealthService {
             ).map(({ id, name }) => [id, name]),
         );
         await recordEvents(result, names, new Set(newly.map(({ id }) => id)));
+        this.unplaced.set(
+            computeId,
+            result.stuck.flatMap(({ pinned, appId, serverId, detail }) => {
+                const lostAt = gone.find(({ id }) => id === serverId)?.lostAt;
+                return pinned || !lostAt
+                    ? []
+                    : [{ appId, server: names.get(serverId) ?? "its Server", lostAt, detail }];
+            }),
+        );
         for (const appId of new Set(result.stopped.map(({ appId }) => appId))) {
             await runtimeReconcilerService.follow(appId);
         }

@@ -10,6 +10,7 @@ import {
     type PlacedReplica,
     type PlacementServer,
     type ReplicaRequest,
+    type Sealed,
     type Spread,
 } from "./placement.utils";
 import volumeService from "./volume.service";
@@ -52,7 +53,12 @@ class PlacementService {
         });
     }
 
-    async requestFor(transaction: Transaction, appId: string, state: PlacementState): Promise<ReplicaRequest> {
+    async requestFor(
+        transaction: Transaction,
+        appId: string,
+        state: PlacementState,
+        deploymentId?: string | null,
+    ): Promise<ReplicaRequest> {
         const app = await transaction.app.findUniqueOrThrow({ where: { id: appId }, select: APP_SHAPE });
         const volumes = await volumeService.placementOf(transaction, appId);
         const pinned = movable(app) ? undefined : state.replicas.find((replica) => replica.appId === appId)?.serverId;
@@ -64,6 +70,7 @@ class PlacementService {
             volumeServerId: volumes.serverId ?? pinned ?? null,
             newVolumeBytes: volumes.newBytes,
             entrance: app._count.publicPorts > 0,
+            sealed: deploymentId ? (await sealedFor(transaction, [deploymentId])).get(deploymentId) : undefined,
         };
     }
 
@@ -130,17 +137,39 @@ class PlacementService {
     private async holding(transaction: Transaction, computeId: string): Promise<PlacedReplica[]> {
         const rows = await transaction.replica.findMany({
             where: { server: { computeId }, desiredState: { not: "STOP" } },
-            select: { id: true, appId: true, serverId: true, role: true, app: { select: APP_SHAPE } },
+            select: {
+                id: true,
+                appId: true,
+                serverId: true,
+                role: true,
+                deploymentId: true,
+                app: { select: APP_SHAPE },
+            },
             orderBy: { id: "asc" },
         });
-        return rows.map(({ app, role, ...replica }) => ({
+        const sealed = await sealedFor(transaction, [...new Set(rows.flatMap((row) => row.deploymentId ?? []))]);
+        return rows.map(({ app, role, deploymentId, ...replica }) => ({
             ...replica,
             claim: role === "POOLER" ? POOLER_CLAIM : role === "BACKUP" ? WAL_STREAM_CLAIM : claimOf(app),
             priority: priorityOf(app),
             movable: movable(app),
             entrance: app._count.publicPorts > 0,
+            sealed: deploymentId ? sealed.get(deploymentId) : undefined,
         }));
     }
+}
+
+async function sealedFor(transaction: Transaction, deploymentIds: string[]): Promise<Map<string, Sealed>> {
+    const deployments = await transaction.appDeployment.findMany({
+        where: { id: { in: deploymentIds } },
+        select: { id: true, sealError: true, sealedArtifacts: { select: { serverId: true } } },
+    });
+    return new Map(
+        deployments.map(({ id, sealError, sealedArtifacts }) => [
+            id,
+            { servers: new Set(sealedArtifacts.map(({ serverId }) => serverId)), error: sealError },
+        ]),
+    );
 }
 
 const placementService = new PlacementService();
