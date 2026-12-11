@@ -201,6 +201,21 @@ describe("BackupRunReconcilerService", () => {
         expect(failedWith()).toBeUndefined();
     });
 
+    it("fails a run whose database ran out of disk space at once, because another attempt would too", async () => {
+        mocks.findTask.mockResolvedValue(
+            ended({ state: "FAILED", output: '{"version":1,"status":"FAILED","errorCode":"DISK_FULL"}' }),
+        );
+
+        await backupRunReconcilerService.reconcile("run-1");
+
+        expect(mocks.startAttempt).not.toHaveBeenCalled();
+        expect(failedWith()).toMatchObject({
+            errorCode: "DISK_FULL",
+            errorMessage:
+                "The disk filled up during the Backup, so nothing was kept. Make the database's Volume larger or free up disk space on its Server, then back it up again.",
+        });
+    });
+
     it("fails a run whose last attempt failed, with what the runner's error code means", async () => {
         mocks.findRun.mockResolvedValue(run({ attemptCount: 2 }));
         mocks.findTask.mockResolvedValue(

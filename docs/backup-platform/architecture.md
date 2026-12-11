@@ -137,6 +137,12 @@ Server's storage reports count it as known, so it is never quarantined. A Volume
 tests its latest Backup every Sunday at 04:30 UTC by default; failures raise the same Backup
 failed Alert as a database's.
 
+A runner whose disk, or whose database's disk, fills up fails with `DISK_FULL`, read from the
+write that failed or from what the database's tools printed, never with the `STORAGE_FAILED` that
+says a Backup's files are missing or damaged. Its message says what to make larger, the Backup of
+a full disk is not retried, and the schedule's alert says the latest Backup could not be tested
+rather than that it failed its test.
+
 A restore first takes the Backup "Saved before restore" of the target, then mounts the
 catalog extensions the Backup's Deployment had into the target, then restores; Undo restore
 restores the saved Backup the same way. Physical PostgreSQL verification runs the runner on any

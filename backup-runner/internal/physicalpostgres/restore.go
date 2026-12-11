@@ -22,6 +22,7 @@ import (
 
 	"github.com/fastploy/fastploy/backup-runner/internal/blob"
 	"github.com/fastploy/fastploy/backup-runner/internal/cryptostream"
+	"github.com/fastploy/fastploy/backup-runner/internal/diskfull"
 	"github.com/fastploy/fastploy/backup-runner/internal/run"
 )
 
@@ -632,7 +633,8 @@ func combineBackups(ctx context.Context, toolRoot string, major int, inputs []st
 	args := append([]string{"-o", output}, inputs...)
 	command := exec.CommandContext(ctx, binary, args...)
 	if result, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("pg_combinebackup failed: %w: %s", err, strings.TrimSpace(string(result)))
+		failure := fmt.Errorf("pg_combinebackup failed: %w: %s", err, strings.TrimSpace(string(result)))
+		return diskfull.Explain(failure, string(result))
 	}
 	return nil
 }

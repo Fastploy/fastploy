@@ -41,6 +41,8 @@ const IMAGE_TIMEOUT_MS = 60 * 60_000;
 const FAILURE_MESSAGES: Record<string, string> = {
     VOLUME_MANIFEST_MISMATCH: "The Backup's files don't match its manifest, so it would not restore.",
     STORAGE_FAILED: BACKUP_UNREADABLE,
+    DISK_FULL:
+        "The Server ran out of disk space during the test restore, so this Backup wasn't tested. Fastploy found nothing wrong with the Backup. Free up disk space on the Server, then test it again.",
 };
 
 function failureMessage(outcome: Extract<RunnerOutcome, { completed: false }>): string {

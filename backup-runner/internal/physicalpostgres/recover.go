@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/fastploy/fastploy/backup-runner/internal/diskfull"
 	"github.com/fastploy/fastploy/backup-runner/internal/run"
 )
 
@@ -194,8 +195,8 @@ func (s *recoveringServer) waitUntilReady(ctx context.Context) (RestoreResult, e
 			if outcome.targetNotReached {
 				return RestoreResult{}, errTargetNotReached
 			}
-			return RestoreResult{}, fmt.Errorf("PostgreSQL stopped while recovering the restored database (%v): %s",
-				s.exitErr, outcome.tail)
+			failure := fmt.Errorf("PostgreSQL stopped while recovering the restored database (%v): %s", s.exitErr, outcome.tail)
+			return RestoreResult{}, diskfull.Explain(failure, outcome.tail)
 		case <-ticker.C:
 		}
 	}
@@ -216,7 +217,8 @@ func (s *recoveringServer) stop() error {
 		}
 	}
 	if outcome := s.output.snapshot(); !outcome.shutDown {
-		return fmt.Errorf("PostgreSQL did not shut down cleanly after recovering the restored database: %s", outcome.tail)
+		failure := fmt.Errorf("PostgreSQL did not shut down cleanly after recovering the restored database: %s", outcome.tail)
+		return diskfull.Explain(failure, outcome.tail)
 	}
 	return nil
 }

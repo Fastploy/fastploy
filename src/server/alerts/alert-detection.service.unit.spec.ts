@@ -126,14 +126,20 @@ describe("Backup and Fastploy OS checks", () => {
     it("reports a schedule whose latest restore test failed, and a schedule whose Backups stopped", async () => {
         client.backupRun.groupBy.mockResolvedValue([] as never);
         const subject = { organizationId: "org-1", computeId: "c-1", createdAt: new Date("2026-09-01T00:00:00Z") };
-        const tested = (id: string, status: string, errorMessage: string | null = null) => ({
+        const tested = (
+            id: string,
+            status: string,
+            errorMessage: string | null = null,
+            errorCode = "VERIFICATION_FAILED",
+        ) => ({
             policy: { ...subject, id, name: id },
-            artifact: { verifications: [{ status, errorMessage }] },
+            artifact: { verifications: [{ status, errorCode, errorMessage }] },
         });
         client.backupRun.findMany
             .mockResolvedValueOnce([] as never)
             .mockResolvedValueOnce([
                 tested("untested", "FAILED", "No tables came back."),
+                tested("no-room", "FAILED", "The Server ran out of disk space.", "DISK_FULL"),
                 tested("fine", "COMPLETED"),
             ] as never);
         const run = (createdAt: string) => ({ createdAt: new Date(createdAt) });
@@ -167,6 +173,10 @@ describe("Backup and Fastploy OS checks", () => {
             expect.objectContaining({
                 subjectId: "untested",
                 detail: "The latest Backup failed its Test restore. No tables came back.",
+            }),
+            expect.objectContaining({
+                subjectId: "no-room",
+                detail: "The latest Backup could not be tested. The Server ran out of disk space.",
             }),
         ]);
         expect(reconciled("BACKUP_OVERDUE").problems).toEqual([
