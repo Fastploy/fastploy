@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     applyPublic: vi.fn(),
     executionModel: vi.fn(),
     signalCompute: vi.fn(),
+    resolveAlerts: vi.fn(),
 }));
 
 vi.mock("../utils/live-changes.utils", () => ({ liveChanges: { publish: mocks.publish } }));
@@ -47,6 +48,7 @@ vi.mock("./app.service", () => ({
 vi.mock("./public-database.service", () => ({
     default: { setPublicState: mocks.setPublicState, apply: mocks.applyPublic },
 }));
+vi.mock("../alerts/alert.service", () => ({ default: { resolveForDeletedApp: mocks.resolveAlerts } }));
 vi.mock("../compute/security-policy.service", () => ({ signalCompute: mocks.signalCompute }));
 vi.mock("./connection-pooler.service", () => ({ default: { remove: mocks.removePooler } }));
 vi.mock("../backups/volume-backup.service", () => ({
@@ -87,6 +89,13 @@ describe("AppDeletionService", () => {
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "app", id: "app-1", projectId: "project-1" });
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "organization", id: "org-1", kind: "apps" });
         expect(mocks.publish).toHaveBeenCalledBefore(mocks.deleteApp);
+    });
+
+    it("resolves the App's Alerts as its deletion is asked for, before its rows go", async () => {
+        await appDeletionService.deleteById("app-1");
+
+        expect(mocks.resolveAlerts).toHaveBeenCalledExactlyOnceWith("app-1");
+        expect(mocks.resolveAlerts).toHaveBeenCalledBefore(mocks.deleteApp);
     });
 
     it("closes a public database's public access as its deletion is asked for, before its last Backup", async () => {
