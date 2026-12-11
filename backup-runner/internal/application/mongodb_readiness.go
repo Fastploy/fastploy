@@ -8,6 +8,14 @@ import (
 	"fmt"
 	"net"
 	"time"
+
+	"github.com/fastploy/fastploy/backup-runner/internal/run"
+)
+
+// The codes MongoDB refuses a command with while it shuts down.
+const (
+	mongoShutdownInProgress    = 91
+	mongoInterruptedAtShutdown = 11600
 )
 
 // probeMongoDBDemandsAuthentication sends listDatabases without authenticating. The MongoDB image's setup server
@@ -44,5 +52,18 @@ func probeMongoDBDemandsAuthentication(ctx context.Context, dialer *net.Dialer, 
 		return nil
 	default:
 		return fmt.Errorf("listDatabases failed: %s (%d)", message, code)
+	}
+}
+
+// probeMongoDBSize signs in and reads the database's size. A MongoDB that is crashing on a full Volume still accepts
+// connections on its port, then drops them. Any other refusal is an answer: the restore reports it itself.
+func probeMongoDBSize(database run.Database) databaseProbe {
+	return func(ctx context.Context, _ *net.Dialer, _ string, _ time.Duration) error {
+		_, err := mongoDBSize(ctx, database)
+		var refused *mongoCommandError
+		if errors.As(err, &refused) && refused.code != mongoShutdownInProgress && refused.code != mongoInterruptedAtShutdown {
+			return nil
+		}
+		return err
 	}
 }
