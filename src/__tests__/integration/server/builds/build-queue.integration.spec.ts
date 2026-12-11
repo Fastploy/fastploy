@@ -274,7 +274,7 @@ describe("the build queue on the runtime", () => {
         await db().computeNode.update({ where: { id: server.id }, data: { status: "DRAINING" } });
         const one = await queue(seeded, "b000000000061");
 
-        await buildQueueService.sweep(new Date(Date.now() + 121 * 60_000));
+        await buildQueueService.sweep(new Date(Date.now() + 241 * 60_000));
 
         expect(await row(one)).toMatchObject({
             buildState: "FAILED",
