@@ -35,7 +35,7 @@ export const environmentFileLanguage = StreamLanguage.define<EnvState>({
             stream.next();
             return "invalid";
         }
-        if (stream.match(/\$\{[^}]*\}|\$[A-Za-z_]\w*/)) return "variableName";
+        if (stream.match(/\$\{\{[^}]*\}\}|\$\{[^}]*\}|\$[A-Za-z_]\w*/)) return "variableName";
         const char = stream.next();
         if (char === '"' || char === "'") {
             state.quote = char;

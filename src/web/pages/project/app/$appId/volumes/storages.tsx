@@ -4,6 +4,7 @@ import {
     IconDownload as Download,
     IconPencil as EditIcon,
     IconHistory as HistoryIcon,
+    IconLoader2 as Loader,
     IconArrowsExchange as MoveIcon,
     IconPlus as Plus,
     IconShare3 as Share2,
@@ -34,6 +35,7 @@ import { RestorePointsDialog } from "./restore-points-dialog";
 import { ReturnedCopies } from "./returned-copies";
 import SharedStorageEditDialog from "./shared-storage-edit-overlay";
 import DialogEditDialog from "./storage-edit-overlay";
+import { usePreparedDownload } from "./use-prepared-download";
 
 type AppVolumeWithCapacity = AppVolume & {
     usedBytes?: number;
@@ -53,7 +55,6 @@ export default function StorageList({ app, readonly }: { app: AppExtendedModel; 
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const openInputDialog = useConfirmDialog((state) => state.openInputDialog);
     const remove = useApiMutation(appContracts.deleteVolume, { problems: "caller" });
-    const download = useApiMutation(appContracts.downloadVolumeData, { problems: "caller" });
 
     const confirmRemoval = (volume: AppVolume) => {
         if (volume.sharedVolumeId)
@@ -91,20 +92,6 @@ export default function StorageList({ app, readonly }: { app: AppExtendedModel; 
         }
     };
 
-    const asyncDownloadPvcData = async (volumeId: string) => {
-        try {
-            setIsLoading(true);
-            const result = await Toast.fromMutation(
-                () => download.mutateAsync({ params: { volumeId } }),
-                "Download ready",
-                "Preparing download…",
-            );
-            if (result) window.open(`/api/volume-data-download?ticket=${encodeURIComponent(result.ticket)}`);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
     return (
         <div className="space-y-4">
             <CollectionCard
@@ -129,7 +116,7 @@ export default function StorageList({ app, readonly }: { app: AppExtendedModel; 
                     )
                 }
             >
-                <ListRowGroup role="list">
+                <ListRowGroup role="list" className="@container">
                     {volumesWithStorage.map((volume) => (
                         <VolumeRow key={volume.containerMountPath} volume={volume}>
                             <VolumeActions
@@ -137,7 +124,6 @@ export default function StorageList({ app, readonly }: { app: AppExtendedModel; 
                                 volume={volume}
                                 readonly={readonly}
                                 isLoading={isLoading}
-                                onDownload={Actions.handler(() => asyncDownloadPvcData(volume.id))}
                                 onDelete={Actions.handler(() => asyncDeleteVolume(volume))}
                             />
                         </VolumeRow>
@@ -164,12 +150,12 @@ function withUsage(volume: AppVolume, usedBytes: number | undefined): AppVolumeW
 /** One Volume: its path and sharing on top, size, type and who mounts it underneath, usage and actions on the right. */
 function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; children: React.ReactNode }) {
     return (
-        <ListRow role="listitem" density="comfortable" className="gap-4">
+        <ListRow role="listitem" density="comfortable" className="flex-wrap gap-4">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-surface-hover text-muted-foreground">
                 <Disk className="size-4" aria-hidden="true" />
             </span>
-            <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex min-w-0 items-center gap-2">
+            <div className="min-w-48 flex-1 space-y-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate font-mono text-label-14">{volume.containerMountPath}</span>
                     <VolumeSharing volume={volume} />
                     {!volume.sharedAccess && (
@@ -187,7 +173,9 @@ function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; childr
                     <VolumeState volume={volume} />
                 </div>
                 <p className="truncate text-copy-13 text-muted-foreground">
-                    {formatMegabytes(volume.size)} · {mountedByLabel(volume)}
+                    {formatMegabytes(volume.size)} ·{" "}
+                    {volume.usedPercentage !== undefined && <span className="@3xl:hidden">{usedWords(volume)} · </span>}
+                    {mountedByLabel(volume)}
                 </p>
             </div>
             <VolumeUsage volume={volume} />
@@ -196,14 +184,17 @@ function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; childr
     );
 }
 
+function usedWords({ usedBytes, usedPercentage }: AppVolumeWithCapacity) {
+    return `${SizeConverter.convertBytesToReadableSize(required(usedBytes))} used (${usedPercentage}%)`;
+}
+
+/** In a narrow panel the row's second line says it instead. */
 function VolumeUsage({ volume }: { volume: AppVolumeWithCapacity }) {
     if (volume.usedPercentage === undefined) return null;
     return (
-        <div className="hidden w-36 shrink-0 space-y-2 md:block">
+        <div className="hidden w-36 shrink-0 space-y-2 @3xl:block">
             <Progress value={volume.usedPercentage} tone={usageTone(volume.usedPercentage)} />
-            <p className="whitespace-nowrap text-label-12 tabular-nums text-muted-foreground">
-                {`${SizeConverter.convertBytesToReadableSize(required(volume.usedBytes))} used (${volume.usedPercentage}%)`}
-            </p>
+            <p className="whitespace-nowrap text-label-12 tabular-nums text-muted-foreground">{usedWords(volume)}</p>
         </div>
     );
 }
@@ -275,7 +266,6 @@ function VolumeActions({
     volume,
     readonly,
     isLoading,
-    onDownload,
     onDelete,
 }: {
     app: AppExtendedModel;
@@ -283,29 +273,11 @@ function VolumeActions({
     /** People who can only read the App download. */
     readonly: boolean;
     isLoading: boolean;
-    onDownload: () => void;
     onDelete: () => void;
 }) {
     return (
-        <div className="flex shrink-0 items-center">
-            {!volume.sharedVolumeId && (
-                <Tooltip delayDuration={200}>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Download ${volume.containerMountPath}`}
-                            onClick={onDownload}
-                            disabled={isLoading}
-                        >
-                            <Download />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                        <p>Download</p>
-                    </TooltipContent>
-                </Tooltip>
-            )}
+        <div className="ml-auto flex shrink-0 items-center">
+            {!volume.sharedVolumeId && <DownloadVolume volume={volume} disabled={isLoading} />}
             {!volume.sharedVolumeId && (
                 <RestorePointsDialog volume={volume} readonly={readonly}>
                     <Button
@@ -379,6 +351,42 @@ function VolumeActions({
                 </>
             )}
         </div>
+    );
+}
+
+function DownloadVolume({ volume, disabled }: { volume: AppVolumeWithCapacity; disabled: boolean }) {
+    const download = useApiMutation(appContracts.downloadVolumeData, { problems: "caller" });
+    const { prepare, preparing, href } = usePreparedDownload(
+        () => download.mutateAsync({ params: { volumeId: volume.id } }),
+        "Preparing download…",
+    );
+    if (href)
+        return (
+            <Button asChild size="sm" className="mr-1">
+                <a href={href} download aria-label={`Save file of ${volume.containerMountPath}`}>
+                    <Download /> Save file
+                </a>
+            </Button>
+        );
+    return (
+        <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={
+                        preparing ? `Preparing ${volume.containerMountPath}…` : `Download ${volume.containerMountPath}`
+                    }
+                    onClick={prepare}
+                    disabled={disabled || preparing}
+                >
+                    {preparing ? <Loader className="animate-spin" /> : <Download />}
+                </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+                <p>Download</p>
+            </TooltipContent>
+        </Tooltip>
     );
 }
 

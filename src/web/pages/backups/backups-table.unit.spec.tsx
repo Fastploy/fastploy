@@ -361,13 +361,13 @@ describe("Backup recovery actions", () => {
     it.each([
         ["STOP", "when the restore stopped the database"],
         ["ARCHIVE", "the newest data its Backups can restore"],
-    ] as const)("says where a restore to the latest data replayed to (%s), with its WAL position", (to, words) => {
+    ] as const)("says where a restore to the latest data replayed to (%s)", (to, words) => {
         const [restore] = completedRun.artifact?.restores ?? [];
-        const latest = { ...restore, recoveredLsn: "0/3000028", recoveredTo: to } as typeof restore;
+        const latest = { ...restore, recoveredTo: to } as typeof restore;
         render(
             <BackupsTable databases={databases} data={[withRun({}, { artifact: artifact({ restores: [latest] }) })]} />,
         );
-        expect(screen.getByText(new RegExp(`data as of .+, ${words}, WAL 0/3000028`))).toBeTruthy();
+        expect(screen.getByText(new RegExp(`data as of .+, ${words}$`))).toBeTruthy();
     });
 
     it("rolls back a completed restore after confirmation", async () => {

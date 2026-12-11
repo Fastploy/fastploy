@@ -79,6 +79,9 @@ const NO_INSTALLATIONS: GitHubInstallationViewModel[] = [];
 const LOADING_REPOSITORIES: Repositories = { loading: true, groups: [], failed: false };
 const NO_REPOSITORIES: Repositories = { loading: false, groups: [], failed: false };
 
+/** Whether typed text is a repository's address rather than a search. */
+const looksLikeRepositoryUrl = (text: string) => /^(?:https?:\/\/|ssh:\/\/|git@)\S+$/.test(text);
+
 const openOnGitHub = (url: string) => window.open(url, "_blank", "noopener");
 
 /**
@@ -463,8 +466,21 @@ function RootPage({
     | "pickRepository"
 >) {
     const image = search.trim();
+    const addEmptyApp = { busy: busy === "empty", onSelect: () => void quickCreate("empty", { kind: "empty" }, "App") };
     return (
         <>
+            {looksLikeRepositoryUrl(image) && (
+                <CommandGroup>
+                    <MenuRow
+                        icon={Terminal}
+                        label="Add an empty App"
+                        detail="then connect this repository as its source"
+                        value={`add-repository:${image}`}
+                        keywords={[image]}
+                        {...addEmptyApp}
+                    />
+                </CommandGroup>
+            )}
             {looksLikeImageReference(image) && (
                 // Its keyword is the whole search, so it matches best and leads the list.
                 <CommandGroup>
@@ -519,13 +535,7 @@ function RootPage({
                     keywords={["docker compose", "yaml", "stack"]}
                     onSelect={importCompose}
                 />
-                <MenuRow
-                    icon={Terminal}
-                    label="Empty App"
-                    hint="Choose its source later"
-                    busy={busy === "empty"}
-                    onSelect={() => void quickCreate("empty", { kind: "empty" }, "App")}
-                />
+                <MenuRow icon={Terminal} label="Empty App" hint="Choose its source later" {...addEmptyApp} />
             </CommandGroup>
             {image && (
                 <TemplateRows heading="Databases" templates={templates} busy={busy} pickTemplate={pickTemplate} />

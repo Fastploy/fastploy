@@ -254,6 +254,37 @@ describe("A Volume move", () => {
         await delivered(target, "receive");
     });
 
+    it("lets a Server change its role and waits for its removal while a moved database's last Backups upload", async () => {
+        const { app, source, target, volume, computeId } = await setup();
+        await db().app.update({ where: { id: app.id }, data: { appType: "POSTGRES" } });
+        const replica = (id: string, serverId: string, data: object) =>
+            db().replica.create({ data: { id, appId: app.id, environmentId: app.environmentId, serverId, ...data } });
+        await replica("replica-1", source.id, { phase: "RUNNING" });
+        await expect(drainService.assertMovable(source.id, "node-1")).rejects.toThrow(
+            "shop keeps its data on node-1, so it can't move to another Server.",
+        );
+
+        // The Volume moved: the database runs on the target, and its stream on the source uploads what it still holds.
+        await db().replica.delete({ where: { id: "replica-1" } });
+        await db().appVolume.update({ where: { id: volume.id }, data: { serverId: target.id } });
+        await replica("replica-2", target.id, { phase: "RUNNING" });
+        await replica("stream-1", source.id, { role: "BACKUP", desiredState: "DRAIN", drainingAt: new Date() });
+        await expect(drainService.assertMovable(source.id, "node-1")).resolves.toBeUndefined();
+
+        const longAgo = new Date(Date.now() - 60 * 60_000);
+        await db().computeNode.update({
+            where: { id: source.id },
+            data: { status: "DECOMMISSIONING", drainingSince: longAgo, schedulable: false },
+        });
+        const progress = await drainService.progress(computeId, source.id, { moveVolumes: true });
+        expect(progress).toEqual({
+            done: false,
+            waiting: expect.stringMatching(/^Uploading the last continuous Backups of shop from here, until .+ UTC\.$/),
+        });
+        await db().replica.delete({ where: { id: "stream-1" } });
+        expect(await drainService.progress(computeId, source.id, { moveVolumes: true })).toEqual({ done: true });
+    });
+
     it("refuses a second move, a deploy and a restore while the Volume moves", async () => {
         const setupped = await setup();
         await startCopying(setupped);

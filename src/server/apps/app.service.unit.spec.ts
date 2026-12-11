@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createTestApp } from "@/__tests__/app-test.utils";
+import { ApiNotFoundException } from "@/shared/model/service.exception.model";
 import { DEFAULT_TRAFFIC_SETTINGS } from "@/shared/model/traffic-protection.model";
 
 const dataAccessMocks = vi.hoisted(() => ({
@@ -178,7 +179,7 @@ describe("app.service", () => {
 
     it("never loads secret or ciphertext columns for page and REST API reads", async () => {
         const stored = createApp();
-        dataAccessMocks.appFindFirstOrThrow.mockResolvedValue(stored);
+        dataAccessMocks.appFindFirst.mockResolvedValue(stored);
         dataAccessMocks.appFindMany.mockResolvedValue([stored]);
         const viewQuery = expect.objectContaining({
             omit: {
@@ -203,8 +204,16 @@ describe("app.service", () => {
         await appService.getAllAppsByProjectID(stored.projectId);
         await appService.getAllForOrganization("org-1");
 
-        expect(dataAccessMocks.appFindFirstOrThrow.mock.calls).toEqual([[viewQuery], [viewQuery]]);
+        expect(dataAccessMocks.appFindFirst.mock.calls).toEqual([[viewQuery], [viewQuery]]);
         expect(dataAccessMocks.appFindMany.mock.calls).toEqual([[viewQuery], [viewQuery]]);
+    });
+
+    it("does not find an App deleted while its page reads it", async () => {
+        dataAccessMocks.appFindFirst.mockResolvedValue(null);
+        dataAccessMocks.appFindFirstOrThrow.mockRejectedValue(new Error("No record was found for a query."));
+
+        await expect(appService.getExtendedById("demo-app")).rejects.toBeInstanceOf(ApiNotFoundException);
+        await expect(appService.getExtendedWithVariables("demo-app")).rejects.toBeInstanceOf(ApiNotFoundException);
     });
 
     it("loads credentials, but never the agent credential hash, for execution reads", async () => {
@@ -420,6 +429,7 @@ it("encrypts health check headers at rest, and decrypts them for pages and execu
         await expect(create(null)).resolves.toBeNull();
 
         const stored = createApp({ healthCheckHttpHeadersJson: encrypted });
+        dataAccessMocks.appFindFirst.mockResolvedValue(stored);
         dataAccessMocks.appFindFirstOrThrow.mockResolvedValue(stored);
         expect((await appService.getExtendedById(stored.id)).healthCheckHttpHeadersJson).toBe(headers);
         expect((await appService.getExtendedForExecution(stored.id)).healthCheckHttpHeadersJson).toBe(headers);

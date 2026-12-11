@@ -104,7 +104,6 @@ function restoreSummary(
     const point = [
         restore.recoveredAt && `data as of ${formatDateTime(restore.recoveredAt, true)}`,
         restore.recoveredTo && RECOVERED_TO[restore.recoveredTo],
-        restore.recoveredLsn && `WAL ${restore.recoveredLsn}`,
     ].filter(Boolean);
     return [summary, ...point].join(", ");
 }

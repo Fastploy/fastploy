@@ -110,7 +110,6 @@ class BackupCatalogService {
                                       !!restore.preRestoreArtifactId || restore.preRestoreSnapshot?.state === "READY",
                                   targetAppId: restore.targetAppId ?? undefined,
                                   recoveredAt: restore.recoveredAt?.toISOString(),
-                                  recoveredLsn: restore.recoveredLsn ?? undefined,
                                   recoveredTo: recoveredTo(restore),
                               })),
                               verifications: run.artifact.verifications.map((verification) => ({

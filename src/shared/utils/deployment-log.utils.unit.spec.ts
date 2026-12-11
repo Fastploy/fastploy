@@ -47,6 +47,21 @@ describe("friendlyDeploymentLog", () => {
         ]);
     });
 
+    it("leaves out that a first build has no cache to read yet, but not a cache that could not be read", () => {
+        const importer = "ERROR: failed to configure registry cache importer:";
+        const cache = "registry.fastploy.internal/app-web:buildcache";
+        expect(
+            [
+                `#5 importing cache manifest from ${cache}`,
+                `#5 ${importer} ${cache}: not found`,
+                ` > importing cache manifest from ${cache}:`,
+            ].map(friendlyDeploymentLog),
+        ).toEqual([undefined, undefined, undefined]);
+        expect(friendlyDeploymentLog(`#5 ${importer} failed to do request: connection refused`)).toBe(
+            `${importer} failed to do request: connection refused`,
+        );
+    });
+
     it("removes internal addresses from build output", () => {
         expect(friendlyDeploymentLog("connect to 10.43.0.7:5432 refused")).toBe("connect to port 5432 refused");
     });
