@@ -14,6 +14,7 @@ const getAppCronJobs = vi.fn();
 const runCronJobNow = vi.fn();
 const setCronJobEnabled = vi.fn();
 const deleteCronJob = vi.fn();
+const cancelRun = vi.fn();
 vi.mock("@/web/lib/utils/toast.utils", () => ({
     Toast: {
         fromAction: (action: () => Promise<unknown>) => action(),
@@ -88,6 +89,7 @@ beforeEach(() => {
         return { message: "Schedule saved" };
     });
     api.answer(appContracts.deleteCronJob, ({ params }) => deleteCronJob(params.appId, params.name));
+    api.answer(appContracts.cancelRun, ({ params }) => cancelRun(params.appId, params.runId));
     api.answer(appContracts.getRunOutput, ({ params }) => ({
         output: `2026-10-20T03:00:05Z output of ${params.runId.endsWith("1") ? "the new run" : "the failed run"}`,
     }));
@@ -150,6 +152,61 @@ it("lets people who can only read the App see jobs without changing or running t
     expect(screen.queryByRole("button", { name: /Add cron job/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Run command/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Run now/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Cancel run/ })).toBeNull();
+});
+
+it("cancels a run its schedule started once confirmed, shows it as Cancelling, then as Cancelled", async () => {
+    const id = "a0000000-0000-4000-8000-000000000003";
+    const scheduled = { id, cronJobId: "cleanup", trigger: "SCHEDULE" as const };
+    const answer = (patch: Partial<AppJobRun>) =>
+        getAppCronJobs.mockResolvedValue({
+            status: "success",
+            data: view({ runs: [run({ ...scheduled, ...patch })] }),
+        });
+    const cancelButton = () => screen.queryByRole("button", { name: "Cancel run of Nightly cleanup" });
+    answer({ status: "RUNNING", finishedAt: undefined });
+    renderTab();
+    await row("Nightly cleanup");
+
+    confirm.mockResolvedValueOnce(false);
+    await act(async () => fireEvent.click(cancelButton() as HTMLElement));
+    expect(cancelRun).not.toHaveBeenCalled();
+
+    answer({ status: "RUNNING", finishedAt: undefined, cancelRequestedAt: new Date() });
+    confirm.mockResolvedValueOnce(true);
+    await act(async () => fireEvent.click(cancelButton() as HTMLElement));
+    expect(cancelRun).toHaveBeenCalledWith("web", id);
+    expect(confirm.mock.lastCall?.[0]).toMatchObject({ okButton: "Cancel run", cancelButton: "Keep running" });
+    // The job's last run and the run itself.
+    expect(await screen.findAllByText("Cancelling")).toHaveLength(2);
+    expect(cancelButton()).toBeNull();
+
+    cleanup();
+    answer({ status: "CANCELLED", exitCode: 143 });
+    renderTab();
+    expect(await screen.findAllByText("Cancelled")).toHaveLength(2);
+    expect(cancelButton()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Logs" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/^Cancelled · /)).toBeTruthy();
+    expect(within(dialog).queryByText(/Failed because/)).toBeNull();
+});
+
+it("cancels a run from its dialog, unless the reader may not change the App", async () => {
+    const open = async () => {
+        await row("Nightly cleanup");
+        fireEvent.click(screen.getAllByRole("button", { name: "Logs" })[0] as HTMLElement);
+        return within(await screen.findByRole("dialog"));
+    };
+    renderTab();
+    const dialog = await open();
+    confirm.mockResolvedValueOnce(true);
+    await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Cancel run of Nightly cleanup" })));
+    expect(cancelRun).toHaveBeenCalledWith("web", "a0000000-0000-4000-8000-000000000003");
+
+    cleanup();
+    renderTab(true);
+    expect((await open()).queryByRole("button", { name: /^Cancel run/ })).toBeNull();
 });
 
 it("runs a cron job now and shows the new run's output", async () => {

@@ -44,9 +44,10 @@ describe("taskService.workFor", () => {
             ["t2", new Date("2026-12-07T10:15:00Z")],
             ["t3", new Date("2026-12-07T10:15:00Z")],
         ]);
+        expect(runs.map(({ cancelled }) => cancelled)).toEqual([false, true, false]);
         expect(cancels).toEqual([
-            { source: "t2", payload: { id: "t2" }, deadline: new Date("2026-12-07T11:05:00Z") },
-            { source: "t3", payload: { id: "t3" }, deadline: new Date("2026-12-07T12:00:00Z") },
+            { source: "t2", payload: { id: "t2" }, deadline: new Date("2026-12-08T10:05:00Z") },
+            { source: "t3", payload: { id: "t3" }, deadline: new Date("2026-12-08T11:00:00Z") },
         ]);
     });
 });

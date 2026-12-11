@@ -552,6 +552,110 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         expect(events.status).not.toBe(200);
     });
 
+    /** A run the job's Server started on its own, recorded from its heartbeat. */
+    async function scheduledRun() {
+        const { appId, jobId, workload, servers } = await seed();
+        const server = byId(servers, (await owner(workload)).serverId);
+        await server.report(server.journal.snapshot());
+        const runs = (...cronRuns: AgentCronRun[]) => server.report(server.journal.heartbeat(undefined, cronRuns));
+        // The Server started it while it could not reach Fastploy, so its first heartbeat back tells of it.
+        const running = cronRun({ job: jobId, app: appId });
+        await runs(running);
+        const cancels = async () => {
+            await agentWorkService.deliver(server.id);
+            return [...new Map(server.operations("task.cancel").map((item) => [item.id, item])).values()];
+        };
+        return { appId, jobId, server, runs, running, cancels };
+    }
+
+    it("cancels a run its schedule started, without an Alert, and neither the schedule nor Run now waits for it", async () => {
+        const { appId, jobId, server, runs, running, cancels } = await scheduledRun();
+        expect(await cancels()).toEqual([]);
+
+        await appJobRunService.cancel(running.id);
+        // Again, as from a second tab.
+        await appJobRunService.cancel(running.id);
+        expect((await cancels()).map(({ payload }) => payload)).toEqual([{ id: running.id }]);
+        expect(await appJobService.getRun(appId, running.id)).toMatchObject({
+            status: "RUNNING",
+            cancelRequestedAt: expect.any(Date),
+        });
+        // A heartbeat on its way meanwhile does not undo it.
+        await runs(running);
+        await expect(appJobService.runNow(appId, jobId)).rejects.toThrow("This cron job is running.");
+
+        server.streams.logs = () => [{ time: "2026-12-08T03:00:01Z", stream: "stdout", log: "half done" }];
+        const finishedAt = "2026-12-08T03:02:00.000Z";
+        await runs({ ...running, state: "FAILED", cancelled: true, exitCode: 143, finishedAt });
+        const ended = await appJobService.getRun(appId, running.id);
+        expect(ended).toMatchObject({ status: "CANCELLED", exitCode: 143 });
+        expect(ended?.failure).toBeUndefined();
+        await vi.waitFor(async () => expect(await appJobService.getRunLogs(appId, running.id)).toContain("half done"));
+        await appJobRunService.sweep();
+        expect(await db().alert.count({ where: { kind: "CRON_JOB_FAILED" } })).toBe(0);
+
+        const next = cronRun({ job: jobId, app: appId, dueAt: "2026-12-08T03:05:00.000Z" });
+        await runs(next);
+        expect(await appJobService.getRun(appId, next.id)).toMatchObject({ status: "RUNNING" });
+        await runs({ ...next, state: "SUCCEEDED", exitCode: 0, finishedAt: "2026-12-08T03:05:09.000Z" });
+        await expect(appJobService.runNow(appId, jobId)).resolves.toEqual(expect.any(String));
+        expect(await cancels()).toHaveLength(1);
+    });
+
+    it("keeps the end of a scheduled run that ended before its cancellation reached it", async () => {
+        const { appId, jobId, runs, running } = await scheduledRun();
+        await appJobRunService.cancel(running.id);
+        await runs({ ...running, state: "SUCCEEDED", exitCode: 0, finishedAt: "2026-12-08T03:00:09.000Z" });
+        await appJobRunService.cancel(running.id);
+        expect(await appJobService.getRun(appId, running.id)).toMatchObject({ status: "SUCCEEDED", exitCode: 0 });
+
+        const failing = cronRun({ job: jobId, app: appId, dueAt: "2026-12-08T03:05:00.000Z" });
+        await runs(failing);
+        await appJobRunService.cancel(failing.id);
+        const failed = { state: "FAILED" as const, cancelled: false, exitCode: 2 };
+        await runs({ ...failing, ...failed, finishedAt: "2026-12-08T03:05:09.000Z" });
+        expect(await appJobService.getRun(appId, failing.id)).toMatchObject({ status: "FAILED", exitCode: 2 });
+    });
+
+    it("cancels a run of an Agent that does not say what it cancelled yet", async () => {
+        const { appId, runs, running } = await scheduledRun();
+        await appJobRunService.cancel(running.id);
+        await runs({ ...running, state: "FAILED", exitCode: 143, finishedAt: "2026-12-08T03:00:09.000Z" });
+        expect(await appJobService.getRun(appId, running.id)).toMatchObject({ status: "CANCELLED" });
+    });
+
+    it("cancels a scheduled run once its Server is back, hours later, and one whose Server is gone", async () => {
+        const { appId, jobId, server, runs, running, cancels } = await scheduledRun();
+        server.reachable = false;
+        await appJobRunService.cancel(running.id);
+        expect(await cancels()).toEqual([]);
+        const hoursAgo = new Date(Date.now() - 5 * 60 * 60_000);
+        await db().agentWork.deleteMany({ where: { kind: "task.cancel" } });
+        await db().appJobRun.update({ where: { id: running.id }, data: { cancelRequestedAt: hoursAgo } });
+
+        server.reachable = true;
+        const [item] = await cancels();
+        expect(item?.payload).toEqual({ id: running.id });
+        // The Agent refuses an item past its deadline.
+        expect(Date.parse(item?.deadline ?? "")).toBeGreaterThan(Date.now());
+
+        const stuck = cronRun({ job: jobId, app: appId, dueAt: "2026-12-08T03:05:00.000Z" });
+        await runs(stuck);
+        await db().appJobRun.update({ where: { id: stuck.id }, data: { serverId: null } });
+        await appJobRunService.cancel(stuck.id);
+        await appJobRunService.sweep();
+        expect(await appJobService.getRun(appId, stuck.id)).toMatchObject({ status: "CANCELLED" });
+    });
+
+    it("ends a scheduled run as cancelled when its Cron job is deleted", async () => {
+        const { appId, jobId, runs, running, cancels } = await scheduledRun();
+        await appJobService.delete(appId, jobId);
+        expect((await cancels()).map(({ payload }) => payload)).toEqual([{ id: running.id }]);
+        // The document without the job may reach the Agent first, which then stops the run itself.
+        await runs({ ...running, state: "FAILED", cancelled: false, fenced: true, exitCode: 143 });
+        expect(await appJobService.getRun(appId, running.id)).toMatchObject({ status: "CANCELLED" });
+    });
+
     it("reads the output of runs a Server reported while it could not be read, once it can, as after an outage", async () => {
         const { appId, jobId, workload, servers } = await seed();
         const server = byId(servers, (await owner(workload)).serverId);

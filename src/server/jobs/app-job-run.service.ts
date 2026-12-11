@@ -12,9 +12,10 @@ import {
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
 import alertService, { type AlertInput } from "../alerts/alert.service";
-import taskService from "../runtime/task.service";
+import { signalNodeWork } from "../compute/node-work-signal.utils";
+import taskService, { cancelWork } from "../runtime/task.service";
 import { liveChanges } from "../utils/live-changes.utils";
-import { LOST_RUN, taskFailure } from "./job-run-failure.utils";
+import { LOST_RUN, unsuccessfulEnd } from "./job-run-failure.utils";
 
 const DAY_MS = 24 * 60 * 60_000;
 /** A run's limit is a day, so one still RUNNING this long was lost with its Server. */
@@ -37,6 +38,7 @@ type StoredRun = {
     dueAt: Date | null;
     startedAt: Date;
     finishedAt: Date | null;
+    cancelRequestedAt: Date | null;
 };
 
 function fromStoredRun(run: StoredRun): AppJobRun {
@@ -50,6 +52,7 @@ function fromStoredRun(run: StoredRun): AppJobRun {
         dueAt: run.dueAt ?? undefined,
         startedAt: run.startedAt,
         finishedAt: run.finishedAt ?? undefined,
+        cancelRequestedAt: run.cancelRequestedAt ?? undefined,
         exitCode: run.exitCode ?? undefined,
         failureReason: (run.failureReason as AppJobRunFailureReason | null) ?? undefined,
         failure: run.failure ?? undefined,
@@ -60,12 +63,11 @@ export const followedUntil = (now = Date.now()) => new Date(now + FOLLOWED_RUN_S
 
 type RecordedRun = { id: string; appId: string; environmentId: string; ended: boolean; output: boolean };
 
-function cronRunEnd(run: AgentCronRun) {
+function cronRunEnd(run: AgentCronRun, cancelRequestedAt: Date | null) {
     if (run.state === "SKIPPED") return { status: "SKIPPED", failureReason: null, failure: run.error };
     if (run.state === "SUCCEEDED") return { status: "SUCCEEDED", failureReason: null, failure: null };
     if (run.state === "RUNNING") return { status: "RUNNING", failureReason: null, failure: null };
-    const { reason, message } = taskFailure({ ...run, cancelled: false });
-    return { status: "FAILED", failureReason: reason, failure: message };
+    return unsuccessfulEnd({ ...run, cancelRequestedAt, cancelled: run.cancelled ?? cancelRequestedAt !== null });
 }
 
 /**
@@ -98,14 +100,36 @@ class AppJobRunService {
             where: { status: "RUNNING", followedUntil: { lt: now } },
             select: { id: true },
         });
-        for (const { id } of left) await this.stop(id);
+        for (const { id } of left) await this.cancel(id);
     }
 
-    /** False for a run without a task: its schedule started it, or its task is not made yet. */
-    async stop(runId: string) {
+    /**
+     * Its Server then says how it ended. A run that ended stays as it ended, and one whose task is not made yet is
+     * cancelled once it is (app-job.service.ts `startRun`).
+     */
+    async cancel(runId: string) {
+        await dataAccess.client.appJobRun.updateMany({
+            where: { id: runId, status: "RUNNING", cancelRequestedAt: null },
+            data: { cancelRequestedAt: new Date() },
+        });
+        const run = await dataAccess.client.appJobRun.findUnique({
+            where: { id: runId },
+            select: { appId: true, status: true, serverId: true },
+        });
+        if (run?.status !== "RUNNING") return;
         const task = await taskService.find(this.taskSource(runId));
         if (task) await taskService.cancel(task.id);
-        return !!task;
+        if (run.serverId) signalNodeWork(run.serverId);
+        liveChanges.publish({ topic: "run", id: runId, appId: run.appId });
+    }
+
+    /** The scheduled runs a Server has to stop: its Agent runs each as a task named by the run. */
+    async cancelsFor(serverId: string, now: Date) {
+        const runs = await dataAccess.client.appJobRun.findMany({
+            where: { serverId, trigger: "SCHEDULE", status: "RUNNING", cancelRequestedAt: { not: null } },
+            select: { id: true, cancelRequestedAt: true },
+        });
+        return runs.map(({ id, cancelRequestedAt }) => cancelWork(id, cancelRequestedAt ?? now));
     }
 
     /**
@@ -117,7 +141,7 @@ class AppJobRunService {
             where: {
                 trigger: "SCHEDULE",
                 taskId: null,
-                status: { in: ["SUCCEEDED", "FAILED"] },
+                status: { in: ["SUCCEEDED", "FAILED", "CANCELLED"] },
                 output: null,
                 finishedAt: { gte: new Date(now.getTime() - DAY_MS) },
                 server: { agentSessions: { some: { closedAt: null } } },
@@ -148,12 +172,19 @@ class AppJobRunService {
                 taskId: null,
                 OR: [{ serverId: null }, { startedAt: { lt: new Date(now.getTime() - LOST_AFTER_MS) } }],
             },
-            select: { id: true, appId: true },
+            select: { id: true, appId: true, cancelRequestedAt: true },
         });
-        for (const { id, appId } of lost) {
+        for (const { id, appId, cancelRequestedAt } of lost) {
             await dataAccess.client.appJobRun.updateMany({
                 where: { id, status: "RUNNING" },
-                data: { status: "FAILED", failureReason: LOST_RUN.reason, failure: LOST_RUN.message, finishedAt: now },
+                data: cancelRequestedAt
+                    ? { status: "CANCELLED", finishedAt: now }
+                    : {
+                          status: "FAILED",
+                          failureReason: LOST_RUN.reason,
+                          failure: LOST_RUN.message,
+                          finishedAt: now,
+                      },
             });
             liveChanges.publish({ topic: "run", id, appId });
         }
@@ -212,10 +243,13 @@ class AppJobRunService {
         } else if (cronJobId) {
             await tx.appJobRun.deleteMany({ where: { cronJobId, dueAt, status: "SKIPPED", id: { not: run.id } } });
         }
-        const stored = await tx.appJobRun.findUnique({ where: { id: run.id }, select: { status: true } });
+        const stored = await tx.appJobRun.findUnique({
+            where: { id: run.id },
+            select: { status: true, cancelRequestedAt: true },
+        });
         if (stored && stored.status !== "RUNNING" && run.state === "RUNNING") return false;
         const columns = {
-            ...cronRunEnd(run),
+            ...cronRunEnd(run, stored?.cancelRequestedAt ?? null),
             exitCode: run.exitCode,
             finishedAt: run.finishedAt ? new Date(run.finishedAt) : null,
         };
@@ -287,17 +321,19 @@ class AppJobRunService {
     async recordEnd(task: Task, resultOutput: string | null) {
         if (!task.source.startsWith(RUN_SOURCE)) return;
         const runId = task.source.slice(RUN_SOURCE.length);
-        const failed = task.state !== "SUCCEEDED";
-        const failure = failed ? taskFailure(task) : undefined;
-        const output = await taskService.output(task, resultOutput);
+        const end =
+            task.state === "SUCCEEDED"
+                ? { status: "SUCCEEDED", failureReason: null, failure: null }
+                : unsuccessfulEnd(task);
+        // One cancelled before its container started has no log on its Server, which may be away.
+        const output =
+            task.cancelled && !task.startedAt ? { output: "" } : await taskService.output(task, resultOutput);
         const { count } = await dataAccess.client.appJobRun.updateMany({
             where: { id: runId },
             data: {
                 taskId: task.id,
-                status: failed ? "FAILED" : "SUCCEEDED",
+                ...end,
                 exitCode: task.exitCode,
-                failureReason: failure?.reason ?? null,
-                failure: failure?.message ?? null,
                 finishedAt: task.finishedAt ?? new Date(),
                 ...output,
             },

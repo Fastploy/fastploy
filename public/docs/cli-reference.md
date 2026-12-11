@@ -327,6 +327,19 @@ fastploy cron run <service> <job> [options]
 | `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
 | `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
+## fastploy cron cancel
+
+Cancel a run of a cron job or command in progress, however it started, by the ID fastploy cron runs lists: its Server sends the stop signal, then kills what is left after the service's grace period. The schedule goes on.
+
+```sh
+fastploy cron cancel <service> <run> [options]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
+
 ## fastploy logs
 
 Print a service's recent logs, or follow them. Changes nothing.

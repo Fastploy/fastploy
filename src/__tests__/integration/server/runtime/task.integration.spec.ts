@@ -305,15 +305,44 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
 
         const cancelled = await appJobService.runCommand(appId, "sleep 600", 15);
         const running = await nextTask(servers, new Set([item.id]));
-        await appJobService.cancelRun(appId, cancelled);
+        await appJobRunService.cancel(cancelled);
         await agentWorkService.deliver(running.server.id);
         expect(cancels(running.server)).toEqual([{ id: running.item.payload.id }]);
         await running.server.runTask(running.item, { exitCode: 143, cancelled: true });
-        const end = { status: "FAILED", failure: "it was cancelled." };
+        const end = { status: "CANCELLED", exitCode: 143, failure: undefined, failureReason: undefined };
         expect(await appJobService.getRun(appId, cancelled)).toMatchObject(end);
         // Again, as after a lost answer.
-        await appJobService.cancelRun(appId, cancelled);
+        await appJobRunService.cancel(cancelled);
         expect(await appJobService.getRun(appId, cancelled)).toMatchObject(end);
+    });
+
+    it("never starts a run cancelled before its Server got it, and cancels one its Server may have", async () => {
+        const { appId, servers } = await seed();
+        await appService.buildAndDeploy(appId);
+        await settle(appId);
+        const deliver = async () => {
+            for (const server of servers) await agentWorkService.deliver(server.id);
+        };
+
+        const waiting = await appJobService.runCommand(appId, "./seed.sh", 15);
+        await appJobRunService.cancel(waiting);
+        await deliver();
+        expect(servers.flatMap((server) => server.operations("task.run"))).toEqual([]);
+        expect(await appJobService.getRun(appId, waiting)).toMatchObject({ status: "CANCELLED" });
+
+        // The Agent's answer was lost, so it may run the task, and only it can say how the run ends.
+        const taken = await appJobService.runCommand(appId, "./seed.sh", 15);
+        const answers = servers.map(({ answer }) => answer);
+        for (const server of servers) server.answer = (item) => (item.kind === "task.run" ? 500 : { state: "RUNNING" });
+        await deliver();
+        await appJobRunService.cancel(taken);
+        await deliver();
+        expect(await appJobService.getRun(appId, taken)).toMatchObject({ status: "RUNNING" });
+        for (const [index, server] of servers.entries()) server.answer = answers[index] ?? server.answer;
+        const { server, item } = await nextTask(servers);
+        expect(cancels(server)).toContainEqual({ id: item.payload.id });
+        await server.runTask(item, { exitCode: 143, cancelled: true });
+        expect(await appJobService.getRun(appId, taken)).toMatchObject({ status: "CANCELLED" });
     });
 
     it("stops a run on its Server once the client that followed it is silent, and no other run", async () => {

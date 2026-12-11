@@ -455,8 +455,8 @@ state it wants on the Server, found again by its kind and `source`, so an item i
 | The Compute's mesh plan ("The mesh") | `mesh.config`, one per revision of the Server's document; deadline 7 days | the Server has a WireGuard key and has not applied the revision | the Server's applied revision, and the plan, which reads the trials the Agent reverted from the result's data |
 | The Server's Replicas ("The runtime") | `workloads.desired`, one per revision of the Server's document; deadline 7 days | the Server has not applied the revision, and holds a Replica or applied a document before | the Server's applied revision (`workloadsAppliedRevision`), only of a document it applied |
 | The Compute's storage credentials ("Storage credentials") | `storage.credentials`, one per revision of the Server's document; deadline 7 days | the Server has not applied the revision, and holds a credential or applied a document before | the Server's applied revision (`storageAppliedRevision`) and, for each credential, the expiry of the one it now holds (`heldExpiresAt`) |
-| A task: an App's pre-deploy step or a command someone runs ("Tasks") | `task.run`, one per task (its ID); deadline 15 minutes after it was made | the task (`Task`) has not ended | its `RUNNING` result's address, then its end: the task's state, exit code and flags, and the command's run (`AppJobRun`) with its output |
-| A task someone cancelled, or whose App was deleted | `task.cancel`, one per task; deadline an hour | the task has not ended | nothing: the task's own result says it was cancelled |
+| A task: an App's pre-deploy step or a command someone runs ("Tasks") | `task.run`, one per task (its ID); deadline 15 minutes after it was made | the task (`Task`) has not ended; one cancelled before its item was ever sent ends without it | its `RUNNING` result's address, then its end: the task's state, exit code and flags, and the command's run (`AppJobRun`) with its output |
+| A task someone cancelled, or whose App was deleted, and a Cron job's scheduled run someone cancelled | `task.cancel`, one per task or run (its ID), again ten minutes after the last one finished; deadline a day after the cancellation, a task's longest timeout | the task or run has not ended | nothing: the task's own result, or the heartbeat's run, says it was cancelled |
 | A build: one Deployment's image ("Builds") | `build.run`, one per attempt of the build on this Server (`<deployment>:<attempt>`); deadline 15 minutes after the build was handed to the Server | the build queue gave the build to this Server and it has not ended | its `RUNNING` result once the clone started, then its end: the build's state, the image's digest, or why it failed; a build whose Agent stopped or never took it goes back to the queue |
 | A build someone cancelled, or whose App was deleted | `build.cancel`, one per attempt; deadline an hour | the build has not ended | nothing: the build's own result says it was cancelled |
 | The Compute's registry collection ("The registry") | `registry.gc`, one per request; deadline 30 minutes, the collection 8 minutes at most | a collection was asked for, the Server runs the registry and no build runs | clearing the request, whatever the outcome |
@@ -1029,7 +1029,7 @@ sends a `RUNNING` result whose data (`result.task.run.json`) carries its address
 Environment's names.
 
 **The end.** The task runs until it exits, its timeout passes, or a `task.cancel` (payload: the task's ID) stops it:
-the stop signal, then SIGKILL after its grace period. `task.cancel` answers `SUCCEEDED` at once, also for a task that
+the stop signal, then SIGKILL after its grace period. A task that exited before any of these stopped it keeps its own end. `task.cancel` answers `SUCCEEDED` at once, also for a task that
 ended or that the Server does not know. The container and its tmpfs go; its log stays. The final result is
 `SUCCEEDED` for an exit code of 0, and `FAILED` otherwise, with the reason as the error ("The command exited with code
 1.", "The kernel killed the task for memory (exit code 137).", "The task ran past its 30 minutes and was stopped.",
@@ -1082,9 +1082,13 @@ nor loses a run: a run whose container is gone after a restart ends `FAILED` wit
 **Reporting.** A heartbeat carries `cronRuns` (`report.runtime.heartbeat.json`), empty in the other kinds: up to 200
 runs the control plane has not recorded, each its ID, job, App, the epoch it fired under, command, `dueAt`, state
 (`RUNNING`, `SUCCEEDED`, `FAILED` or `SKIPPED`), `skipped`, its start and end, `timeoutSeconds`, exit code, whether
-the kernel killed it for memory, timed out, was fenced or was lost, and the error (why it failed or was skipped). The
+the kernel killed it for memory, timed out, was cancelled, was fenced or was lost, and the error (why it failed or was
+skipped). An Agent without `cancelled` in its reports is still read. The
 control plane records them by ID in the heartbeat's transaction; once the heartbeat is answered, the Agent forgets the
 ended ones and keeps running ones marked recorded until they end. A run's output is read from `tasks/{id}/logs`.
+
+**Cancels.** A run is a task whose ID is the run's, so `task.cancel` with that ID stops it like any other task, also one an
+Agent adopted after a restart. It ends `FAILED` with `cancelled`, and the job's next due time fires as usual.
 
 **Moves.** The control plane moves a job only after its old Server applied a document without it, or by the lease
 rule when that Server is lost; the new owner's epoch is raised and its `since` set ("Server leases"). An Agent given
@@ -1092,7 +1096,8 @@ a document without a job it has a run of stops that run (as fenced, within G) be
 so the acknowledgement also says no run of it goes on there.
 
 Proven by `cron_test.go` (T0 with a fake clock: firing on time, overlap and Run now, skipping late runs, `since`, the
-round trip, a one-Server Compute without the control plane, fencing within G, restarts and lost runs, paused jobs).
+round trip, a one-Server Compute without the control plane, fencing within G, cancels, restarts and lost runs, paused
+jobs).
 
 ### Builds
 
