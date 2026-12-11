@@ -800,10 +800,14 @@ func (t *Tasks) finish(current *task, outcome work.Outcome) {
 }
 
 // settle removes what an ended task left, keeps its log, and tells how it ended: not before its container is gone, since
-// whoever hears of the end takes the task to run no more and its volumes to be free.
+// whoever hears of the end takes the task to run no more and its volumes to be free. Its output is read again then: its
+// last lines can reach the log after its exit, and a Backup's last line is its result.
 func (t *Tasks) settle(current *task, outcome work.Outcome) {
 	if !t.clear(current) {
 		return
+	}
+	if output := t.Reconciler.Logs.Output(current.run.ID, taskOutputBytes); output != "" {
+		outcome.Output = output
 	}
 	ended := t.now()
 	if err := t.writeMeta(current.run, &ended); err != nil {

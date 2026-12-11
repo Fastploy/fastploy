@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -219,6 +220,34 @@ func TestAnEndIsToldOnlyOnceTheContainerCannotRunAnyMore(t *testing.T) {
 	}
 	if _, left := flaky.container("t1"); left {
 		t.Fatal("the container was kept")
+	}
+}
+
+// The process's exit can come before its last lines are in the log, which is whole once its container is gone, and a
+// Backup's last line is its result.
+func TestATasksOutputHoldsTheLinesWrittenAfterItsExit(t *testing.T) {
+	fake := newFakeRuntime()
+	tasks, recorder, ctx := newTestTasks(t, fake)
+	startTask(t, ctx, tasks, taskWork, testTask("t1", 60))
+	waitRunning(t, fake, recorder, "t1", taskWork)
+	lines, write := io.Pipe()
+	ready, logged := make(chan struct{}), make(chan error, 1)
+	go func() {
+		logged <- RunLogger(tasks.Reconciler.Logs.Directory, "t1", lines, strings.NewReader(""),
+			func() error { close(ready); return nil })
+	}()
+	<-ready
+	fake.exitTask("t1", 0, false)
+	eventually(t, "the container is gone", func() bool { _, left := fake.container("t1"); return !left })
+	if _, err := write.Write([]byte("the result\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = write.Close()
+	if outcome := waitOutcome(t, recorder, taskWork); outcome.Output != "the result\n" {
+		t.Fatalf("%+v", outcome)
+	}
+	if err := <-logged; err != nil {
+		t.Fatal(err)
 	}
 }
 

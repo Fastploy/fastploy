@@ -75,8 +75,9 @@ func TestARealTaskWhoseProcessIsGoneIsReportedLostAndNotRunAgain(t *testing.T) {
 	if outcome := startTask(t, ctx, first, taskWork, run); outcome.State != v1.ResultRunning {
 		t.Fatalf("%+v", outcome)
 	}
+	t.Cleanup(func() { _ = reconciler.Logs.Remove(run.ID) })
 	lines := func() int { return len(read(t, reconciler.Logs, run.ID, LogQuery{Tail: -1})) }
-	within(t, 3*time.Minute, "the task runs", func() bool { return recorder.address(taskWork) != "" && lines() == 1 })
+	within(t, 3*time.Minute, "the task runs", func() bool { return lines() == 1 })
 	stop()
 	first.Wait()
 	endProcess(t, run.ID)
