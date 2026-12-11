@@ -16,7 +16,9 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/fastploy/fastploy/agent/internal/initproc"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/terminal"
 	"github.com/fastploy/fastploy/agent/internal/volumes"
 )
 
@@ -398,7 +400,9 @@ func (e *execSession) run(ctx context.Context, cancel context.CancelFunc, runtim
 	stdinReader, stdinWriter := io.Pipe()
 	defer stdinWriter.Close()
 	process := ExecProcess{Command: exec.Command, TTY: exec.TTY, Stdout: channelWriter{e, v1.ExecStdout}}
-	if !exec.TTY {
+	if exec.TTY {
+		process.Env = []initproc.Variable{{Name: "TERM", Value: terminal.Type}}
+	} else {
 		process.Stderr = channelWriter{e, v1.ExecStderr}
 	}
 	if exec.Stdin {

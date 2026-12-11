@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { Prisma } from "@prisma/client";
+import { Agent } from "undici";
 import WebSocket, { type RawData } from "ws";
 import { agentProxyStatsZodModel } from "@/shared/agent-protocol/v1/proxy";
 import {
@@ -52,9 +53,14 @@ const MAX_ERROR_OUTPUT = 8_192;
 /** How long past its timeout a command's stream may take to bring its exit. */
 const EXIT_GRACE_MS = 10_000;
 
+/** An App may print nothing for days, and TCP keep-alives find a gateway that went away. */
+const followDispatcher = new Agent({ bodyTimeout: 0 });
+
 export type RuntimeExec = {
     onOutput(listener: (data: Buffer, stream: "stdout" | "stderr") => void): void;
     write(data: string | Uint8Array): void;
+    /** Grows while the process reads more slowly than it is written to. */
+    unsentBytes(): number;
     resize(columns: number, rows: number): void;
     closeStdin(): void;
     close(): void;
@@ -146,7 +152,7 @@ class RuntimeClient {
         if (query.since) search.set("since", query.since);
         if (query.previous) search.set("previous", "true");
         if (query.follow) search.set("follow", "true");
-        const response = await this.fetch(target, `logs?${search}`, query.signal);
+        const response = await this.fetch(target, `logs?${search}`, query.signal, query.follow);
         if (!response.body) return;
         const lines = createInterface({
             input: Readable.fromWeb(response.body as NodeReadableStream),
@@ -287,11 +293,12 @@ class RuntimeClient {
         return { authorization: `Bearer ${key}` };
     }
 
-    private async fetch(target: StreamTarget, stream: string, signal?: AbortSignal) {
+    private async fetch(target: StreamTarget, stream: string, signal?: AbortSignal, follow = false) {
         const response = await fetch(await this.url(target, stream), {
             headers: this.headers(),
             redirect: "error",
             signal,
+            ...(follow ? { dispatcher: followDispatcher } : {}),
         });
         if (!response.ok) throw await streamRefused(response);
         return response;
@@ -362,6 +369,7 @@ function execSession(socket: WebSocket): RuntimeExec {
     return {
         onOutput: (listener) => listeners.push(listener),
         write: (data) => send(CHANNEL.stdin, typeof data === "string" ? Buffer.from(data) : data),
+        unsentBytes: () => socket.bufferedAmount,
         resize: (columns, rows) => send(CHANNEL.resize, Buffer.from(JSON.stringify({ columns, rows }))),
         closeStdin: () => send(CHANNEL.closeStdin),
         close: () => socket.close(),

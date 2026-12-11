@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import "@xterm/xterm/css/xterm.css";
+import { terminalInputParts } from "@/shared/model/server-terminal.model";
 import { CONSOLE_SURFACE_STYLE } from "@/web/components/custom/console-surface";
 import { consoleTerminalOptions } from "@/web/components/custom/console-terminal";
 import { StatusBadge } from "@/web/components/ui/status-badge";
@@ -39,7 +40,9 @@ export default function ServerTerminal({ sessionId, serverName }: { sessionId: s
             sendSize();
         });
         resizeObserver.observe(container.current);
-        const input = terminal.onData((data) => serverTerminalSocket.emit("input", data));
+        const input = terminal.onData((data) => {
+            for (const part of terminalInputParts(data)) serverTerminalSocket.emit("input", part);
+        });
 
         const onOutput = (data: ArrayBuffer | Uint8Array | string) =>
             terminal.write(typeof data === "string" ? data : new Uint8Array(data));

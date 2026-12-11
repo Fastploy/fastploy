@@ -56,6 +56,7 @@ vi.mock("@/web/lib/sockets/sockets", () => ({
     },
 }));
 
+import { terminalInputZodModel } from "@/shared/model/server-terminal.model";
 import ServerTerminal from "./server-terminal";
 
 const receive = (event: string, ...args: unknown[]) => act(() => mocks.listeners.get(event)?.(...args));
@@ -98,6 +99,13 @@ describe("ServerTerminal", () => {
 
         mocks.input?.("ls\r");
         expect(mocks.emit).toHaveBeenCalledWith("input", "ls\r");
+        mocks.emit.mockClear();
+        const pasted = "☃🚀é\n".repeat(20_000);
+        mocks.input?.(pasted);
+        const inputs = mocks.emit.mock.calls.map(([, data]) => terminalInputZodModel.parse(data));
+        expect(inputs.join("")).toBe(pasted);
+        expect(Math.max(...inputs.map((input) => Buffer.byteLength(input)))).toBeLessThan(64 * 1024);
+        expect(inputs.every((input) => input.isWellFormed())).toBe(true);
         mocks.resized?.();
         expect(mocks.fit).toHaveBeenCalled();
 

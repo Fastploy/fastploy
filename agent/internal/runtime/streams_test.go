@@ -4,12 +4,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 
+	"github.com/fastploy/fastploy/agent/internal/initproc"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 )
 
@@ -176,6 +178,25 @@ func TestExecRefusesAnotherEnvironmentAndEndsOnItsTimeout(t *testing.T) {
 		`"columns":0,"rows":0,"timeoutSeconds":1}`)
 	if _, exit := frames(t, conn); exit.Error == nil || *exit.Error != "The command did not finish within 1 seconds." {
 		t.Fatalf("%+v", exit)
+	}
+}
+
+func TestATerminalSaysWhichTerminalItIsAndAPlainCommandDoesNot(t *testing.T) {
+	fake, _, server := streamsFor(t)
+	done := make(chan struct{})
+	close(done)
+	env := make(chan []initproc.Variable, 1)
+	fake.exec = func(_ string, exec ExecProcess) (Process, error) {
+		env <- exec.Env
+		return &fakeProcess{done: done, resized: make(chan [2]int, 1)}, nil
+	}
+	for tty, want := range map[string]bool{"true": true, "false": false} {
+		conn := dialExec(t, server, `{"environment":"prod","command":["sh"],"tty":`+tty+`,"stdin":true,`+
+			`"columns":80,"rows":24,"timeoutSeconds":null}`)
+		frames(t, conn)
+		if got := slices.Contains(<-env, initproc.Variable{Name: "TERM", Value: "xterm-256color"}); got != want {
+			t.Errorf("tty %s: TERM set is %t", tty, got)
+		}
 	}
 }
 

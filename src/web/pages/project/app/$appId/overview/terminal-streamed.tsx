@@ -1,6 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { terminalInputParts } from "@/shared/model/server-terminal.model";
 import type { TerminalSetupInfoModel } from "@/shared/model/terminal-setup-info.model";
 import "@xterm/xterm/css/xterm.css";
 import { StreamUtils } from "@/shared/utils/stream.utils";
@@ -91,8 +92,8 @@ export default function TerminalStreamed({ terminalInfo }: { terminalInfo: Termi
         });
         term.write(`Connecting to ${terminalType}...\r\n`);
         terminalResources.current.input = term.onData((data) => {
-            if (replicaTerminalSocket.connected && connection.current.ready)
-                replicaTerminalSocket.emit(terminalInputKey, data);
+            if (!replicaTerminalSocket.connected || !connection.current.ready) return;
+            for (const part of terminalInputParts(data)) replicaTerminalSocket.emit(terminalInputKey, part);
         });
 
         const handleOutput = (data: string) => term.write(data);

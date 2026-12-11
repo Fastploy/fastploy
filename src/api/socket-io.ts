@@ -6,6 +6,7 @@ import serverTerminalBridge from "@/server/compute/server-terminal-bridge";
 import { toWebHeaders } from "@/server/utils/http-headers.utils";
 import { liveChanges } from "@/server/utils/live-changes.utils";
 import { serveLiveChanges } from "@/server/utils/live-changes-socket.utils";
+import { recheckTerminals } from "@/server/utils/stream-access.utils";
 import { liveRoomOf, refreshOfRoom } from "@/shared/api/live";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 
@@ -33,9 +34,13 @@ class SocketIoServer {
         const liveChangesNamespace = this.authenticated(io.of("/live-changes"));
         liveChangesNamespace.on("connection", serveLiveChanges);
         this.stopLiveChanges = liveChanges.subscribe(
-            (change) => liveChangesNamespace.to(liveRoomOf(change)).emit("changed", change),
+            (change) => {
+                liveChangesNamespace.to(liveRoomOf(change)).emit("changed", change);
+                if (change.topic === "organization") recheckTerminals(change.id);
+            },
             // Changes sent while the listening connection was down are lost: every open room reads everything again.
             () => {
+                recheckTerminals();
                 for (const room of liveChangesNamespace.adapter.rooms.keys())
                     for (const change of refreshOfRoom(room)) liveChangesNamespace.to(room).emit("changed", change);
             },

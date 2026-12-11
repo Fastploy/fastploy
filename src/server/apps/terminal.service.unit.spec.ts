@@ -13,6 +13,7 @@ vi.mock("../runtime/runtime-client", () => ({ default: { target: mocks.target, e
 import type { Socket } from "socket.io";
 import type { AgentExecExit } from "@/shared/agent-protocol/v1/runtime";
 import type { UserSession } from "../../shared/model/sim-session.model";
+import { recheckTerminals } from "../utils/stream-access.utils";
 import { TerminalService } from "./terminal.service";
 
 const session: UserSession = {
@@ -32,6 +33,7 @@ function fakeExec() {
             output = listener;
         }),
         write: vi.fn(),
+        unsentBytes: vi.fn(() => 0),
         resize: vi.fn(),
         closeStdin: vi.fn(),
         close: vi.fn(),
@@ -142,7 +144,6 @@ describe("TerminalService", () => {
 
         call("session-1_input", "ls");
         call("session-1_input", "\r");
-        await vi.waitFor(() => expect(exec.write).toHaveBeenCalledTimes(2));
         expect(exec.write.mock.calls).toEqual([["ls"], ["\r"]]);
         call("session-1_resize", { columns: 100, rows: 30 });
         call("session-1_resize", { columns: 0, rows: "x" });
@@ -175,15 +176,36 @@ describe("TerminalService", () => {
         );
     });
 
-    it("drops the client when queued input exceeds the limit", async () => {
+    it("writes every key at once and in order, however long an access check takes", async () => {
+        vi.useFakeTimers();
         const { exec } = fakeExec();
         mocks.exec.mockResolvedValue(exec);
-        mocks.ensureWriteApp.mockImplementation(() => new Promise(() => undefined));
         const { socket, call } = fakeSocket();
         new TerminalService().streamTerminal(socket as unknown as Socket);
-        mocks.ensureWriteApp.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
         await call("openTerminal", open());
-        for (let i = 0; i < 3; i++) call("session-1_input", "x".repeat(30 * 1024));
+        mocks.freshSession.mockReturnValue(new Promise(() => undefined));
+        await vi.advanceTimersByTimeAsync(5_000);
+        const checks = mocks.freshSession.mock.calls.length;
+
+        const typed = [..."psql --command 'select 1'\r"];
+        for (const key of typed) call("session-1_input", key);
+
+        expect(exec.write.mock.calls.map(([data]) => data)).toEqual(typed);
+        expect(mocks.freshSession).toHaveBeenCalledTimes(checks);
+        call("disconnecting");
+    });
+
+    it("drops the client once the shell reads too slowly for what it sends", async () => {
+        const { exec } = fakeExec();
+        mocks.exec.mockResolvedValue(exec);
+        const { socket, call } = fakeSocket();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        await call("openTerminal", open());
+        call("session-1_input", { not: "text" });
+        expect(socket.disconnect).not.toHaveBeenCalled();
+        exec.unsentBytes.mockReturnValue(1024 * 1024 + 1);
+        call("session-1_input", "x");
+        expect(exec.write).not.toHaveBeenCalled();
         expect(socket.disconnect).toHaveBeenCalledWith(true);
     });
 
@@ -209,19 +231,55 @@ describe("TerminalService", () => {
         expect(acknowledge).not.toHaveBeenCalled();
     });
 
-    it.each(["session", "permission"])("closes an idle terminal after %s revocation", async (mode) => {
+    const losses = {
+        "signed out": () => mocks.freshSession.mockResolvedValue(null),
+        "switched to another Organization": () =>
+            mocks.freshSession.mockResolvedValue({ userId: "user-1", organizationId: "organization-2" }),
+        "lost the role or left the Project": () => mocks.ensureWriteApp.mockRejectedValue(new Error("Forbidden")),
+        "cannot be checked": () => mocks.freshSession.mockRejectedValue(new Error("database down")),
+    };
+
+    it.each(Object.entries(losses))("closes an open terminal within 5 seconds once its person %s", async (_, lose) => {
         vi.useFakeTimers();
         const { exec } = fakeExec();
         mocks.exec.mockResolvedValue(exec);
         const { socket, call } = fakeSocket();
         new TerminalService().streamTerminal(socket as unknown as Socket);
         await call("openTerminal", open());
-        if (mode === "session") mocks.freshSession.mockResolvedValue(null);
-        else mocks.ensureWriteApp.mockRejectedValue(new Error("Forbidden"));
+        lose();
         await vi.advanceTimersByTimeAsync(5_000);
         expect(socket.disconnect).toHaveBeenCalledWith(true);
         expect(exec.close).toHaveBeenCalled();
+        call("session-1_input", "ls\r");
+        expect(exec.write).not.toHaveBeenCalled();
         call("disconnecting");
+    });
+
+    it("closes an open terminal at once when its Organization changed and the person lost access", async () => {
+        const { exec } = fakeExec();
+        mocks.exec.mockResolvedValue(exec);
+        const { socket, call } = fakeSocket();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        await call("openTerminal", open());
+        mocks.ensureWriteApp.mockRejectedValue(new Error("Forbidden"));
+        recheckTerminals("organization-1");
+        await vi.waitFor(() => expect(socket.disconnect).toHaveBeenCalledWith(true));
+        expect(exec.close).toHaveBeenCalled();
+    });
+
+    it("opens no shell for a person who lost access while the terminal was opening", async () => {
+        const lookup = Promise.withResolvers<typeof target>();
+        mocks.target.mockReturnValue(lookup.promise);
+        const { socket, call } = fakeSocket();
+        new TerminalService().streamTerminal(socket as unknown as Socket);
+        const opening = call("openTerminal", open());
+        await vi.waitFor(() => expect(mocks.target).toHaveBeenCalled());
+        mocks.freshSession.mockResolvedValue(null);
+        recheckTerminals("organization-1");
+        await vi.waitFor(() => expect(socket.disconnect).toHaveBeenCalledWith(true));
+        lookup.resolve(target);
+        await opening;
+        expect(mocks.exec).not.toHaveBeenCalled();
     });
 
     it.each([null, {}, "bad", { terminalSessionKey: {} }])("ignores a malformed close payload %j", (payload) => {

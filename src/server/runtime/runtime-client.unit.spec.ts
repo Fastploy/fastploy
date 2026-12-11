@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Agent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { type WebSocket, WebSocketServer } from "ws";
 
 const db = vi.hoisted(() => ({ replica: vi.fn(), replicas: vi.fn(), removed: vi.fn(), session: vi.fn() }));
@@ -106,6 +107,24 @@ describe("runtime client", () => {
         expect(formatLogEntry({ time: "t", stream: "stdout", log: "x" })).toBe("t x\n");
     });
 
+    it("keeps following the log of an App that prints nothing for longer than an answer may stay silent", async () => {
+        const usual = getGlobalDispatcher();
+        const impatient = new Agent({ bodyTimeout: 100 });
+        setGlobalDispatcher(impatient);
+        onTestFinished(async () => {
+            setGlobalDispatcher(usual);
+            await impatient.destroy();
+        });
+        gateway = await fakeGateway((_request, response) => {
+            response.writeHead(200, { "content-type": "application/x-ndjson" });
+            response.write('{"time":"2026-12-06T08:00:00Z","stream":"stdout","log":"ready"}\n');
+            setTimeout(() => response.end('{"time":"2026-12-06T08:20:00Z","stream":"stdout","log":"GET /"}\n'), 2_500);
+        });
+        const printed: string[] = [];
+        for await (const { log } of runtimeClient.logs(target, { follow: true })) printed.push(log);
+        expect(printed).toEqual(["ready", "GET /"]);
+    });
+
     it.each([
         [404, "", "The Server does not hold this Replica."],
         [403, "The Replica is not in the Environment the request names.", "The Replica is not in the Environment"],
@@ -175,6 +194,7 @@ describe("runtime client", () => {
         });
         const output: string[] = [];
         exec.onOutput((data, stream) => output.push(`${stream}:${data.toString()}`));
+        expect(exec.unsentBytes()).toBe(0);
         exec.write("ls\n");
         exec.resize(100, 30);
         exec.closeStdin();

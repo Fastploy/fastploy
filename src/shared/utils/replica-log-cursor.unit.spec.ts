@@ -1,3 +1,4 @@
+import { LOGS_STOPPED } from "./app-log.utils";
 import { ReplicaLogCursor } from "./replica-log-cursor";
 
 it("replays a boundary second without duplicating lines or dropping identical new lines", () => {
@@ -19,4 +20,15 @@ it("retains fragmented text until the record completes and replays interrupted f
         "2026-09-20T10:00:01Z complete\n",
     );
     expect(cursor.append("[Fastploy] Waiting\n")).toBe("[Fastploy] Waiting\n");
+});
+
+it("says once that the logs stopped while reconnecting meets the same reason", () => {
+    const cursor = new ReplicaLogCursor();
+    const line = "2026-09-20T10:00:00Z ready\n";
+    const stopped = `${LOGS_STOPPED}The Server of this Replica cannot be reached right now.\n`;
+    expect(cursor.append(line + stopped)).toBe(line + stopped);
+    cursor.resume();
+    expect(cursor.append(line + stopped)).toBe("");
+    expect(cursor.append(`${LOGS_STOPPED}The Server does not hold this Replica.\n`)).toContain("does not hold");
+    expect(cursor.append(`2026-09-20T10:05:00Z back\n${stopped}`)).toBe(`2026-09-20T10:05:00Z back\n${stopped}`);
 });
