@@ -8,12 +8,14 @@ const GITHUB_API_VERSION = "2026-03-10";
 
 type GitHubInstallation = {
     id: number;
-    account: { login: string; type: string };
+    account: { id: number; login: string; type: string };
     repository_selection: string;
     permissions: Record<string, string>;
     suspended_at: string | null;
     html_url?: string;
 };
+
+type GitHubMembership = { state: string; role: string; organization: { id: number } };
 
 type GitHubRepository = {
     id: number;
@@ -481,15 +483,23 @@ class GitHubAppAdapter {
         return body.access_token;
     }
 
-    async userCanAccessInstallation(userToken: string, installationId: string): Promise<boolean> {
-        const expected = this.numericId(installationId);
+    /**
+     * Whether the person owns the account an installation is on: it is their own, or they are an owner of the
+     * organization. GitHub lists installations (`/user/installations`) for everyone who can read one repository, so
+     * that list proves nothing. `/user/memberships/orgs` needs no permission of the GitHub App, unlike a single
+     * organization's membership, which needs Members.
+     */
+    async userOwnsAccount(userToken: string, account: GitHubInstallation["account"]): Promise<boolean> {
+        if (account.type === "User") return (await this.request<{ id: number }>("/user", userToken)).id === account.id;
+        if (account.type !== "Organization") return false;
         for (let page = 1; page <= 100; page += 1) {
-            const response = await this.request<{ installations: Array<{ id: number }> }>(
-                `/user/installations?per_page=100&page=${page}`,
+            const memberships = await this.request<GitHubMembership[]>(
+                `/user/memberships/orgs?state=active&per_page=100&page=${page}`,
                 userToken,
             );
-            if (response.installations.some(({ id }) => String(id) === expected)) return true;
-            if (response.installations.length < 100) return false;
+            const membership = memberships.find(({ organization }) => organization.id === account.id);
+            if (membership) return membership.state === "active" && membership.role === "admin";
+            if (memberships.length < 100) return false;
         }
         return false;
     }

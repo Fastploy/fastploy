@@ -84,13 +84,13 @@ class GitHubAppService {
         if (!state) throw new GitHubConnectError("expired", "GitHub connection request is invalid or expired.");
 
         const userToken = await githubAppAdapter.exchangeUserCode(input.code, input.redirectUri);
-        if (!(await githubAppAdapter.userCanAccessInstallation(userToken, input.installationId))) {
+        const installation = await githubAppAdapter.getInstallation(input.installationId);
+        if (!(await githubAppAdapter.userOwnsAccount(userToken, installation.account))) {
             throw new GitHubConnectError(
                 "not-yours",
-                "The GitHub installation does not belong to the authorized GitHub user.",
+                "The GitHub installation is on an account the authorized GitHub user does not own.",
             );
         }
-        const installation = await githubAppAdapter.getInstallation(input.installationId);
         try {
             // Consume state only after GitHub authorization succeeds, then link atomically.
             return await dataAccess.client.$transaction(async (tx) => {

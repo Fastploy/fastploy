@@ -47,7 +47,10 @@ Vault; set each secret with `zeeli-vault set development NAME --stdin`.
 - Installation callback state is random, hashed in the database, expires after 15 minutes,
   binds to one user and Organization, and can be consumed once.
 - Callback `installation_id` is not trusted by itself. Fastploy exchanges the OAuth code and
-  checks the authorized user's installations before saving the link.
+  links the installation only when it is on that person's own GitHub account, or on an organization
+  they own (`role: admin` in `GET /user/memberships/orgs`, which needs no permission of the App).
+  Reading one of its repositories is not enough. Anyone else, an administrator of one repository
+  included, is told to ask an owner.
 - GitHub installation access tokens are short-lived and never persisted. Tokens for cloning, reading
   files, committing fastploy.yaml, checks, pull requests and Deployments are limited to one repository;
   listing an installation's repositories and branches uses a token for the whole installation.
