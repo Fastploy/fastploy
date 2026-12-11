@@ -1,4 +1,5 @@
 import type { RestoreRun } from "@prisma/client";
+import { dateFormat } from "@/shared/format/date";
 import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
@@ -11,9 +12,12 @@ import backupStorageService from "./backup-storage.service";
 import { assertPostgresBackupIdentity } from "./postgres-backup-identity.utils";
 import postgresPhysicalChainService from "./postgres-physical-chain.service";
 import { walGenerationPrefix } from "./postgres-wal-stream.utils";
+import { isHole } from "./wal-archive.utils";
 
 const POSTGRES_VOLUME_PATH = "/var/lib/fp-postgres";
 const POSTGRES_USER = { uid: 70, gid: 70 };
+
+const { formatDateTime } = dateFormat("UTC");
 
 export type RecoveryMode = "RECOVERY_POINT" | "LATEST" | "POINT_IN_TIME";
 
@@ -51,6 +55,43 @@ class PostgresPhysicalRestoreService {
             recoveryMode: mode,
             recoveryTargetTime: targetTime,
         };
+    }
+
+    /**
+     * Refuses a restore of a running database its archive cannot complete, before anything is stopped. The WAL stream
+     * still uploads what merely lags before the runner reads where the database stopped, so only a hole ends a restore to the
+     * latest data here.
+     */
+    async assertArchiveReaches(
+        organizationId: string,
+        artifactId: string,
+        { recoveryMode, recoveryTargetTime }: { recoveryMode: RecoveryMode; recoveryTargetTime?: Date },
+    ): Promise<void> {
+        if (recoveryMode === "RECOVERY_POINT") return;
+        const { tip, policy } = await postgresPhysicalChainService.resolveWithPolicy(organizationId, artifactId);
+        if (!policy || !tip?.walGeneration || !tip.timelineId || !tip.walEnd || !tip.completedAt) return;
+        const recoveryKey = CryptoUtils.decrypt(policy.encryptedRecoveryKey);
+        const { at, missing } = await backupStorageService
+            .archiveEnd(policy, recoveryKey, tip.walGeneration, { timelineId: tip.timelineId, walEnd: tip.walEnd })
+            .catch((error: unknown) => {
+                console.warn("[Restore] A database's archive could not be read.", { artifactId, error });
+                throw new ServiceException(
+                    "The storage of this database's Backups can't be read, so nothing was stopped or changed. Try again.",
+                );
+            });
+        const end = at && at > tip.completedAt ? at : tip.completedAt;
+        const reached = formatDateTime(end, true);
+        const hole = isHole(missing, new Date());
+        if (recoveryMode === "LATEST" && hole)
+            throw new ServiceException(
+                `WAL is missing from this database's archive, so this Backup restores no later than ${reached}. Restore from a newer Backup, or to a specific time up to then.`,
+            );
+        if (recoveryTargetTime && recoveryTargetTime > end)
+            throw new ServiceException(
+                hole
+                    ? `WAL is missing from this database's archive, so the latest time this Backup restores to is ${reached}. Choose a time up to then, or a newer Backup.`
+                    : `The latest time this Backup restores to now is ${reached}. Choose a time up to then, or restore the latest data.`,
+            );
     }
 
     /** With `savedVolumePath`, the runner replays the WAL to where the database stopped, read from the copy there. */

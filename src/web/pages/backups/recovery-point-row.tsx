@@ -90,7 +90,7 @@ export function RecoveryPointRow({
 /** Where a restore to the latest data replayed to. */
 const RECOVERED_TO = {
     STOP: "when the restore stopped the database",
-    ARCHIVE: "the newest backed-up data",
+    ARCHIVE: "the newest data its Backups can restore",
 } as const;
 
 /** The latest restore of the Backup, and for a Continuous PostgreSQL one the point its data reaches. */

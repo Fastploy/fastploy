@@ -26,6 +26,9 @@ const (
 
 var ErrObjectNotFound = errors.New("object not found")
 
+// ErrObjectDamaged is an object whose content is not what its completion manifest says was stored.
+var ErrObjectDamaged = errors.New("object differs from what was stored")
+
 type CompletedPart struct {
 	Number int
 	ETag   string
@@ -232,6 +235,16 @@ func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	}, nil
 }
 
+// OpenHalfReplaced opens an object of one part without checking it against its completion manifest, which still
+// describes the object's earlier content when the writer ended between storing the part and the manifest. The caller
+// verifies what it reads.
+func (s *Store) OpenHalfReplaced(ctx context.Context, key string) (io.ReadCloser, error) {
+	if err := validateKey(key); err != nil {
+		return nil, err
+	}
+	return s.backend.OpenObject(ctx, partObjectKey(key, 1))
+}
+
 func (s *Store) List(ctx context.Context, prefix string) ([]string, error) {
 	if err := validateKey(strings.TrimSuffix(prefix, "/") + "/placeholder"); err != nil {
 		return nil, err
@@ -409,10 +422,10 @@ func (r *verifiedReader) finishPart() error {
 	_ = r.current.Close()
 	r.current = nil
 	if r.partRead != part.Size {
-		return fmt.Errorf("backup part %s size mismatch: expected %d, read %d", part.Key, part.Size, r.partRead)
+		return fmt.Errorf("%w: backup part %s size mismatch: expected %d, read %d", ErrObjectDamaged, part.Key, part.Size, r.partRead)
 	}
 	if actual := hex.EncodeToString(r.partHasher.Sum(nil)); actual != part.SHA256 {
-		return fmt.Errorf("backup part %s checksum mismatch", part.Key)
+		return fmt.Errorf("%w: backup part %s checksum mismatch", ErrObjectDamaged, part.Key)
 	}
 	r.index++
 	return nil
@@ -420,10 +433,10 @@ func (r *verifiedReader) finishPart() error {
 
 func (r *verifiedReader) verifyTotals() error {
 	if r.totalRead != r.manifest.TotalSize {
-		return fmt.Errorf("backup size mismatch: expected %d, read %d", r.manifest.TotalSize, r.totalRead)
+		return fmt.Errorf("%w: backup size mismatch: expected %d, read %d", ErrObjectDamaged, r.manifest.TotalSize, r.totalRead)
 	}
 	if actual := hex.EncodeToString(r.hasher.Sum(nil)); actual != r.manifest.SHA256 {
-		return errors.New("backup checksum mismatch")
+		return fmt.Errorf("%w: backup checksum mismatch", ErrObjectDamaged)
 	}
 	return nil
 }

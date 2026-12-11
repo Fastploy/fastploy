@@ -66,13 +66,8 @@ func TestTheStopPointIsReadFromTheSavedVolumesControlFile(t *testing.T) {
 	}
 }
 
-func TestTheArchiveHoldsTheStopOnceItsSegmentHoldsTheShutdownCheckpoint(t *testing.T) {
-	t.Parallel()
-	clock := newTestClock("2026-12-09T16:49:43Z")
-	stream := newTestStream(t, clock, 1)
-	stream.writeCredential(t, "key-1", clock.now().Add(time.Hour))
-	bin := t.TempDir()
-	writeExecutable(t, filepath.Join(bin, "pg_waldump"), `#!/bin/sh
+// stopWaldump stands in for pg_waldump: it finds the shutdown checkpoint when a segment it is given says "stopped".
+const stopWaldump = `#!/bin/sh
 for arg; do case "$arg" in --path=*) dir="${arg#--path=}" ;; esac; done
 echo "$@" > "$(dirname "$0")/args"
 ls "$dir" > "$(dirname "$0")/files"
@@ -82,9 +77,18 @@ if grep -q stopped "$dir"/*; then
 fi
 echo "pg_waldump: error: could not find a valid record after 0/4000028" >&2
 exit 1
-`)
+`
+
+func TestTheArchiveHoldsTheStopOnceItsSegmentHoldsTheShutdownCheckpoint(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock("2026-12-09T16:49:43Z")
+	stream := newTestStream(t, clock, 1)
+	stream.writeCredential(t, "key-1", clock.now().Add(time.Hour))
+	bin := t.TempDir()
+	writeExecutable(t, filepath.Join(bin, "pg_waldump"), stopWaldump)
 	spec := physicalTestSpec()
-	spec.PhysicalRestore = &run.PhysicalRestore{WALObjectPrefix: spec.WAL.ObjectPrefix + "/1"}
+	spec.PhysicalRestore = &run.PhysicalRestore{WALObjectPrefix: spec.WAL.ObjectPrefix + "/1",
+		Artifacts: []run.PhysicalRestoreArtifact{{TimelineID: "1", WALEnd: "0/02000120"}}}
 	store, err := blob.NewStore(stream.backend, blob.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +96,7 @@ exit 1
 	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
 	holds := func() bool {
 		t.Helper()
-		held, err := archiveHoldsStop(context.Background(), spec, store, bin, t.TempDir(), stop)
+		held, err := archiveHoldsStop(context.Background(), newWALArchive(spec, store), bin, t.TempDir(), stop)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,6 +139,52 @@ exit 1
 	}
 }
 
+func TestTheArchiveDoesNotHoldTheStopWhileASegmentBeforeItIsMissing(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, archived := range []struct {
+		name     string
+		received string
+		lost     error
+	}{
+		{name: "still to come", received: now},
+		{name: "lost", received: "2026-07-18T12:00:00Z", lost: ErrWALHole},
+	} {
+		t.Run(archived.name, func(t *testing.T) {
+			t.Parallel()
+			clock := newTestClock(archived.received)
+			stream := newTestStream(t, clock, 1)
+			stream.writeCredential(t, "key-1", clock.now().Add(time.Hour))
+			bin := t.TempDir()
+			writeExecutable(t, filepath.Join(bin, "pg_waldump"), stopWaldump)
+			spec := stream.spec
+			spec.PhysicalRestore = &run.PhysicalRestore{WALObjectPrefix: spec.WAL.ObjectPrefix + "/1",
+				Artifacts: []run.PhysicalRestoreArtifact{{TimelineID: "1", WALEnd: "0/02000120"}}}
+			stop := &stopPoint{lsn: 0x5000028, text: "0/5000028", timeline: 1}
+			holds := func() (bool, error) {
+				return archiveHoldsStop(context.Background(), newWALArchive(spec, stream.store(t)), bin, t.TempDir(), stop)
+			}
+
+			stream.writeSegment(t, 1, "000000010000000000000003", []byte("earlier"))
+			stream.writeSegment(t, 1, "000000010000000000000005.partial", []byte("running, stopped"))
+			if err := stream.uploader.pass(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if held, err := holds(); held || !errors.Is(err, archived.lost) {
+				t.Fatalf("the archive holds the stop without the segment before it: %v, %v", held, err)
+			}
+
+			stream.writeSegment(t, 1, "000000010000000000000004", []byte("between"))
+			if err := stream.uploader.pass(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if held, err := holds(); !held || err != nil {
+				t.Fatalf("the archive does not hold the stop once the segment arrived: %v, %v", held, err)
+			}
+		})
+	}
+}
+
 func TestARestoreToTheLatestDataWaitsForTheStopAndGivesUpAfterItsLimit(t *testing.T) {
 	t.Parallel()
 	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
@@ -160,13 +210,17 @@ func TestARestoreToTheLatestDataReplaysUpToWhereTheDatabaseStopped(t *testing.T)
 	t.Parallel()
 	stop := &stopPoint{lsn: 0x4000028, text: "0/4000028", timeline: 1}
 	for _, lsn := range []string{"0/4000028", "0/04000028", "0/40000A0"} {
-		if err := reachedStop(RestoreResult{RecoveredLSN: lsn}, stop); err != nil {
+		if err := reachedStop(RestoreResult{RecoveredLSN: lsn}, stop, usableWAL{}); err != nil {
 			t.Fatalf("a replay to %s: %v", lsn, err)
 		}
 	}
 	for _, lsn := range []string{"0/3FFFFF8", ""} {
-		if err := reachedStop(RestoreResult{RecoveredLSN: lsn}, stop); err == nil {
+		if err := reachedStop(RestoreResult{RecoveredLSN: lsn}, stop, usableWAL{}); err == nil {
 			t.Fatalf("a replay to %q was taken for one to the stop", lsn)
 		}
+	}
+	cut := usableWAL{missing: &missingWAL{name: "000000010000000000000004"}}
+	if err := reachedStop(RestoreResult{RecoveredLSN: "0/3FFFFF8"}, stop, cut); !errors.Is(err, ErrWALHole) {
+		t.Fatalf("a replay that ended at a hole: %v", err)
 	}
 }

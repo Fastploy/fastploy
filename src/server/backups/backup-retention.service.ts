@@ -3,7 +3,8 @@ import dataAccess from "../adapters/db.client";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { ACTIVE_RESTORE_STATUSES, claimArtifactForDeletion } from "./backup-artifact-fence.utils";
 import backupRetentionUtils from "./backup-retention.utils";
-import backupStorageService, { lsnValue } from "./backup-storage.service";
+import backupStorageService from "./backup-storage.service";
+import { lsnValue } from "./wal-archive.utils";
 
 const DELETION_CONCURRENCY = 4;
 

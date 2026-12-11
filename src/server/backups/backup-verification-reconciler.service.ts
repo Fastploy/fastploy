@@ -43,6 +43,8 @@ const FAILURE_MESSAGES: Record<string, string> = {
     STORAGE_FAILED: BACKUP_UNREADABLE,
     DISK_FULL:
         "The Server ran out of disk space during the test restore, so this Backup wasn't tested. Fastploy found nothing wrong with the Backup. Free up disk space on the Server, then test it again.",
+    WAL_ARCHIVE_HOLE:
+        "WAL is missing from this database's archive, so this Backup restores only up to the missing part. Take a new Backup: it restores to the latest data again.",
 };
 
 function failureMessage(outcome: Extract<RunnerOutcome, { completed: false }>): string {

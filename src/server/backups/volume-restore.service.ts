@@ -45,6 +45,7 @@ const RUNNER_FAILURES: Record<string, string> = {
     VOLUME_MANIFEST_MISMATCH: `The Backup's files don't match its manifest, so it was not restored. ${NOTHING_CHANGED}`,
     WAL_NOT_ARCHIVED: `The database's last WAL didn't reach its Backups within 10 minutes of it stopping, so it was not restored to its latest data. ${NOTHING_CHANGED} Check its continuous backups, or restore it to a specific time.`,
     DISK_FULL: `The restored data didn't fit in its Volume. ${NOTHING_CHANGED} Make the Volume larger, then restore again.`,
+    WAL_ARCHIVE_HOLE: `WAL is missing from the database's archive before the point this restore needs, so it was not restored. ${NOTHING_CHANGED} Restore it to an earlier time, or from a newer Backup.`,
 };
 
 /** A recovery's restore saves nothing: once written it waits, RESTORED, for its recovery to swap its group. */
@@ -107,6 +108,7 @@ class VolumeRestoreService {
         options: { mode?: RecoveryMode; targetTime?: Date } = {},
     ) {
         const plan = await postgresPhysicalRestoreService.plan(organizationId, artifactId, targetAppId, options);
+        await postgresPhysicalRestoreService.assertArchiveReaches(organizationId, artifactId, plan);
         return this.create(
             organizationId,
             plan.volumeId,

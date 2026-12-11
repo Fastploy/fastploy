@@ -92,7 +92,7 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
   itself, so no Server holds a credential that deletes a Backup.
 - One WAL stream per Continuous PostgreSQL policy, a Replica of role `BACKUP` on the
   database's Server, owns its persistent replication slot, its spool on that Server, the
-  upload of finished segments and of the one in progress every 5 seconds, and its health
+  upload of finished segments in order and then of the one in progress every 5 seconds, and its health
   ([Agent protocol](../agent-protocol.md), "WAL streams"). Only that one streams: once the
   database's data is swapped, as on another Server after a Server loss, a stream of the
   generation before only uploads its spool, also on a Server that comes back, and stops after
@@ -104,7 +104,8 @@ Continuous PostgreSQL is on by default for every Production PostgreSQL 17 to 19 
 beside its daily logical Backups. A restore to a point in time, to the latest WAL or to a
 Backup writes a new Volume on the database's Server, saves the current one first, and swaps it
 in, so Undo restore brings the saved copy back. A restore to the latest WAL stops the database
-before it reads the archive, so it restores every commit until the stop
+before it reads the archive, so it restores every commit until the stop. What an archive restores
+ends before the first WAL segment it lacks, and every time Fastploy states goes by that
 ([Architecture](architecture.md)). Release remains
 gated on drill DR-32 ([16 PostgreSQL point-in-time recovery](../drills/16-postgres-point-in-time-recovery.md))
 and the gates in [Verification gates](verification.md).

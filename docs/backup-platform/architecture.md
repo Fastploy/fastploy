@@ -33,30 +33,65 @@ only its latest failed restore point, with its reason, until a later one is save
 ### Continuous PostgreSQL
 
 PostgreSQL 17 to 19 Apps get native physical protection, on by default in Production, on Agent
-tasks. Scheduled backups create a Full Backup followed
-by bounded incremental chains (`summarize_wal`): a new Full starts after 6 incrementals, after
-7 days, or with a new WAL generation. A WAL stream, a Replica of role `BACKUP` on the
-database's Server, receives WAL through a persistent replication slot, keeps it in a spool on
-that Server, and uploads finished segments and, every 5 seconds, the one in progress, with a
-credential that writes only the policy's WAL prefix and that the Agent renews without a
+tasks. Scheduled backups create a Full Backup followed by bounded incremental chains
+(`summarize_wal`): a new Full starts after 6 incrementals, after 7 days, or with a new WAL
+generation. A WAL stream, a Replica of role `BACKUP` on the database's Server, receives WAL
+through a persistent replication slot, keeps it in a spool on that Server, and uploads finished
+segments, oldest first, and every 5 seconds, while none of those waits, the one in progress, with
+a credential that writes only the policy's WAL prefix and that the Agent renews without a
 restart; with no valid credential, the WAL waits in the spool. Every swap of the database's
-Volume (a restore, a PostgreSQL upgrade, either's Undo) starts a new WAL generation, a folder of its own whose first base
-backup the worker starts at once. An incremental Backup reads its parent's manifest with a
-read-only credential of its own. Every segment and timeline history file has authenticated,
-Organization-scoped metadata.
+Volume (a restore, a PostgreSQL upgrade, either's Undo) starts a new WAL generation, a folder of
+its own whose first base backup the worker starts at once. An incremental Backup reads its
+parent's manifest with a read-only credential of its own. Every segment and timeline history file
+has authenticated, Organization-scoped metadata.
+
+The archive is only as good as its first missing segment, so **its end is its usable end**: the
+last commit before that segment. Every restore, Test restore and Server-loss decision goes by it,
+never by the newest upload. The runner finds it (`physicalpostgres/wal_archive.go`), and the
+control plane finds the same one from the storage's listing (`wal-archive.utils.ts`), both tested
+against `testdata/wal-archives.json`. The Backup itself holds the segment it ended in, so the WAL
+counts from the next one on, along the newest timeline that descends from the Backup's, and a
+segment in progress counts only as the last. A segment whose record, parts list or data is gone or
+damaged is missing. Each record says when the last commit up to its file was made (`dataUntil`,
+read with `pg_waldump`), so "up to when" is a commit's time, not an upload's.
+
+- A restore replays up to the usable end, never past a gap, and its log and `recoveredLsn` say
+  where that was. A time after it is refused before anything is stopped, naming the latest time.
+- A segment still missing 15 minutes after WAL behind it arrived never comes: a **hole**. Until
+  then a Test restore passes with what the archive restores; a hole fails it with
+  `WAL_ARCHIVE_HOLE`, and a restore to the latest data of a running database is refused. A new
+  Backup starts after the hole.
+- "Restorable up to" is the last transaction a passed Test restore replayed, so it never lies
+  past a gap.
+
+The stream uploads up to 4 segments side by side and records each once every one before it is
+recorded; at the first that fails it stops and tries again from there. So nothing ever lies
+behind a gap of its own making. What a Server loss costs is the data written since the usable
+end, measured with the real uploader in a container with the stream's limits (1 CPU, 512 MiB), 60
+ms a request, 40 MB/s a connection, and segments that compress to half, over 60 seconds of writes
+(median, then most):
+
+| The database writes | One at a time, the segment in progress ahead of waiting ones | One at a time, in order | 4 at once, recorded in order |
+| --- | --- | --- | --- |
+| 10 MB/s | 1.9 s, 3.0 s | 1.9 s, 3.0 s | 1.9 s, 3.0 s |
+| 30 MB/s | 6.6 s, 10.6 s and growing; a gap 82% of the time | 7.6 s, 14.2 s and growing | 1.5 s, 2.2 s |
+| 60 MB/s | 16.9 s, 33.6 s and growing; a gap 89% of the time | 18.1 s, 35.5 s and growing | 1.5 s, 2.1 s |
+
+Six at once gains nothing more. Four take about 220 MiB, as each streams its segment from the
+spool in 8 MiB parts with a 1 MiB compression window.
 
 Restores resolve the exact Full-plus-incremental ancestry, verify each native manifest,
-combine the chain with `pg_combinebackup`, then optionally replay a contiguous WAL set.
+combine the chain with `pg_combinebackup`, then optionally replay the archive's usable WAL.
 Recovery modes are selected recovery point, latest protected data, or explicit UTC time.
 The source Database is not required to be reachable during physical restore.
 
 Latest protected data is the database as the restore stopped it. The restore stops the
 database before the runner starts, saves its Volume, and binds that copy read-only into the
 runner, which reads the shutdown checkpoint from its control file, waits up to 10 minutes for
-the WAL stream to upload the WAL up to it (`pg_waldump` finds the record in the archive), and
-replays to it; the restore reports `recoveredLsn`, `stoppedLsn` and the last transaction's
+the WAL stream to upload every segment up to it, none missing (`pg_waldump` finds the record in
+the archive), and replays to it; the restore reports `recoveredLsn`, `stoppedLsn` and the last transaction's
 time. A database that did not shut down cleanly has no known end: its restore replays to the
-newest WAL in the archive, as the recovery after a Server loss does, and says so in its log and
+archive's usable end, as the recovery after a Server loss does, and says so in its log and
 on the Backups page. Commits a client saw are never silently left out: when the archive does
 not reach the stop in time, the restore changes nothing and fails with `WAL_NOT_ARCHIVED`.
 

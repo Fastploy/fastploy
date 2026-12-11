@@ -76,6 +76,7 @@ describe("A step that waits for the Agent", () => {
         });
         vi.spyOn(postgresPhysicalRestoreService, "plan").mockImplementation(mocks.plan);
         vi.spyOn(postgresPhysicalRestoreService, "taskSpec").mockImplementation(mocks.taskSpec);
+        vi.spyOn(postgresPhysicalRestoreService, "assertArchiveReaches").mockResolvedValue();
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
     });
     afterEach(async () => {

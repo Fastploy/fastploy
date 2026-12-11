@@ -12,9 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/fastploy/fastploy/backup-runner/internal/blob"
-	"github.com/fastploy/fastploy/backup-runner/internal/run"
 )
 
 // ErrStopNotArchived is a stopped database whose WAL up to its stop did not reach the archive in time: a restore to
@@ -26,7 +23,6 @@ const (
 	// stopArchiveLimit is how long a restore waits for the WAL stream to upload the last of the stopped database's
 	// WAL, which it does within walPartialInterval unless it is spooling.
 	stopArchiveLimit = 10 * time.Minute
-	walSegmentBytes  = 16 * 1024 * 1024
 )
 
 // stopPoint is where a database that shut down cleanly stopped: its shutdown checkpoint, the last WAL record it
@@ -40,8 +36,8 @@ type stopPoint struct {
 // stoppedAt is where the database stopped, read from its Volume saved once the restore stopped it, as soon as the
 // archive holds its WAL up to there. It is nil without a saved Volume, and for a Volume whose database did not shut
 // down cleanly, whose WAL after its last checkpoint is unknown: that restore replays to the newest WAL in the archive.
-func stoppedAt(ctx context.Context, spec run.Spec, store *blob.Store, binDir, workDir string) (*stopPoint, error) {
-	saved := spec.PhysicalRestore.SavedVolumePath
+func stoppedAt(ctx context.Context, wal *walArchive, binDir, workDir string) (*stopPoint, error) {
+	saved := wal.spec.PhysicalRestore.SavedVolumePath
 	if saved == "" {
 		return nil, nil
 	}
@@ -55,7 +51,7 @@ func stoppedAt(ctx context.Context, spec run.Spec, store *blob.Store, binDir, wo
 	fmt.Fprintf(os.Stderr, "the database stopped at WAL %s on timeline %d; waiting for its archive to hold it\n",
 		stop.text, stop.timeline)
 	holds := func(ctx context.Context) (bool, error) {
-		return archiveHoldsStop(ctx, spec, store, binDir, workDir, stop)
+		return archiveHoldsStop(ctx, wal, binDir, workDir, stop)
 	}
 	if err := awaitArchivedStop(ctx, stop, holds, stopArchivePoll, stopArchiveLimit); err != nil {
 		return nil, err
@@ -118,17 +114,17 @@ func awaitArchivedStop(ctx context.Context, stop *stopPoint, holds func(context.
 	}
 }
 
-// archiveHoldsStop is whether the archive holds the stop's shutdown checkpoint record whole: it reads the stop's
-// segment, finished or in progress, and the next one, which a record that crosses the segment's end continues in,
-// and asks pg_waldump for the record.
-func archiveHoldsStop(ctx context.Context, spec run.Spec, store *blob.Store, binDir, workDir string, stop *stopPoint) (bool, error) {
-	records, err := readWALRecords(ctx, spec, store)
+// archiveHoldsStop is whether the archive holds the WAL from the Backup up to the stop's shutdown checkpoint record,
+// without a segment missing. It reads the stop's segment, finished or in progress, and the next one, which a record
+// that crosses the segment's end continues in, and asks pg_waldump for the record.
+func archiveHoldsStop(ctx context.Context, wal *walArchive, binDir, workDir string, stop *stopPoint) (bool, error) {
+	usable, err := wal.usable(ctx)
 	if err != nil {
 		return false, err
 	}
-	segments, _, err := groupWALRecords(records)
-	if err != nil {
-		return false, err
+	if usable.holed(time.Now()) {
+		return false, fmt.Errorf("%w: segment %s is missing before where the database stopped, %s",
+			ErrWALHole, usable.missing.name, stop.text)
 	}
 	directory, err := os.MkdirTemp(workDir, "stop-")
 	if err != nil {
@@ -136,14 +132,14 @@ func archiveHoldsStop(ctx context.Context, spec run.Spec, store *blob.Store, bin
 	}
 	defer os.RemoveAll(directory)
 	fetched := 0
-	for _, segment := range segments[stop.timeline] {
-		start, startErr := parseLSN(segment.StartLSN)
-		end, endErr := parseLSN(segment.EndLSN)
-		if startErr != nil || endErr != nil || end <= stop.lsn || start > stop.lsn+walSegmentBytes {
+	for _, segment := range usable.segments {
+		_, number, err := parseWALFileName(segmentName(segment))
+		start := number * walSegmentBytes
+		if err != nil || segment.TimelineID != stop.timeline || start+walSegmentBytes <= stop.lsn || start > stop.lsn+walSegmentBytes {
 			continue
 		}
-		name := strings.TrimSuffix(segment.FileName, ".partial")
-		if err := restoreWALObjectRetrying(ctx, store, spec.RecoveryKey, segment, filepath.Join(directory, name)); err != nil {
+		output := filepath.Join(directory, segmentName(segment))
+		if err := restoreWALObjectRetrying(ctx, wal.store, wal.spec.RecoveryKey, segment, output); err != nil {
 			return false, err
 		}
 		fetched++
@@ -159,10 +155,14 @@ func archiveHoldsStop(ctx context.Context, spec run.Spec, store *blob.Store, bin
 }
 
 // reachedStop is an error unless recovery replayed the WAL up to where the database stopped.
-func reachedStop(recovered RestoreResult, stop *stopPoint) error {
+func reachedStop(recovered RestoreResult, stop *stopPoint, usable usableWAL) error {
 	lsn, err := parseLSN(recovered.RecoveredLSN)
-	if err != nil || lsn < stop.lsn {
-		return fmt.Errorf("recovery ended at %q, before where the database stopped, %s", recovered.RecoveredLSN, stop.text)
+	if err == nil && lsn >= stop.lsn {
+		return nil
 	}
-	return nil
+	if usable.missing != nil {
+		return fmt.Errorf("%w: without segment %s, recovery ended at %q, before where the database stopped, %s",
+			ErrWALHole, usable.missing.name, recovered.RecoveredLSN, stop.text)
+	}
+	return fmt.Errorf("recovery ended at %q, before where the database stopped, %s", recovered.RecoveredLSN, stop.text)
 }

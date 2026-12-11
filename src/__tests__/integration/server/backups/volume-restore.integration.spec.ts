@@ -1,4 +1,10 @@
-const mocks = vi.hoisted(() => ({ redeploy: vi.fn(), stopAll: vi.fn(), plan: vi.fn(), taskSpec: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    redeploy: vi.fn(),
+    stopAll: vi.fn(),
+    plan: vi.fn(),
+    taskSpec: vi.fn(),
+    reaches: vi.fn(),
+}));
 // Starting the Apps again deploys them, which these specs only count.
 vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLastRan: mocks.redeploy }));
 
@@ -15,6 +21,7 @@ import { imageBytes, type StorageReport } from "@/server/runtime/volume.utils";
 import volumeSnapshotService from "@/server/runtime/volume-snapshot.service";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { type AgentTaskRun, taskRunZodModel } from "@/shared/agent-protocol/v1/runtime";
+import { ServiceException } from "@/shared/model/service.exception.model";
 
 const GIB = 1024 * 1024 * 1024;
 
@@ -63,6 +70,7 @@ describe("A Volume restore", () => {
         mocks.stopAll.mockReset();
         mocks.plan.mockReset();
         mocks.taskSpec.mockReset();
+        mocks.reaches.mockReset();
     });
 
     /** A running App whose 1 GiB Volume is made on a connected Server, restored to a restore point it took. */
@@ -213,10 +221,10 @@ describe("A Volume restore", () => {
     });
 
     /**
-     * A running PostgreSQL database with a Continuous Backup, restored to its latest data. Its chain and its runner's
+     * A running PostgreSQL database with a Continuous Backup. Its chain, how far its archive reaches and its runner's
      * spec are the restore service's own (postgres-physical-restore.service.unit.spec.ts); only the order counts here.
      */
-    async function restoringToLatest() {
+    async function continuousDatabase() {
         fake = await startFakeAgent({ servers: 1 });
         const [server] = fake.servers;
         if (!server) throw new Error("a Server");
@@ -294,14 +302,20 @@ describe("A Volume restore", () => {
         mocks.taskSpec.mockResolvedValue({ action: "PHYSICAL_RESTORE" });
         vi.spyOn(postgresPhysicalRestoreService, "plan").mockImplementation(mocks.plan);
         vi.spyOn(postgresPhysicalRestoreService, "taskSpec").mockImplementation(mocks.taskSpec);
-        const restore = await volumeRestoreService.startPostgres(organizationId, artifact.id, app.id, {
+        vi.spyOn(postgresPhysicalRestoreService, "assertArchiveReaches").mockImplementation(mocks.reaches);
+        return { organizationId, server, app, volume, artifactId: artifact.id };
+    }
+
+    async function restoringToLatest() {
+        const { organizationId, server, app, volume, artifactId } = await continuousDatabase();
+        const restore = await volumeRestoreService.startPostgres(organizationId, artifactId, app.id, {
             mode: "LATEST",
         });
         await volumeRestoreService.recordImage(server.id, restore.replacementHandle as string, "volume.create", {
             state: "SUCCEEDED",
             error: null,
         });
-        return { serverId: server.id, app, volume, artifactId: artifact.id, restore };
+        return { serverId: server.id, app, volume, artifactId, restore };
     }
 
     const volumeOf = (id: string) => db().appVolume.findUniqueOrThrow({ where: { id } });
@@ -382,6 +396,25 @@ describe("A Volume restore", () => {
         expect((await volumeOf(volume.id)).handle).toBe(restore.replacementHandle);
         expect(mocks.stopAll).toHaveBeenCalledTimes(stops);
         expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeRestore", expect.any(Date));
+    });
+
+    it("stops nothing when the archive does not reach what the restore asks for", async () => {
+        const { organizationId, app, artifactId } = await continuousDatabase();
+        mocks.reaches.mockRejectedValue(
+            new ServiceException("The latest time this Backup restores to now is earlier."),
+        );
+
+        await expect(
+            volumeRestoreService.startPostgres(organizationId, artifactId, app.id, { mode: "LATEST" }),
+        ).rejects.toThrow("The latest time this Backup restores to now");
+
+        expect(mocks.reaches).toHaveBeenCalledWith(
+            organizationId,
+            artifactId,
+            expect.objectContaining({ recoveryMode: "LATEST" }),
+        );
+        expect(await db().restoreRun.count()).toBe(0);
+        expect(mocks.stopAll).not.toHaveBeenCalled();
     });
 
     it.each([

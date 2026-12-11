@@ -412,7 +412,7 @@ owner chose. The first four are the owner's own answers.
    L + P + G, 130 s; see "Server leases" above).
    Stateless Apps reschedule by themselves. Only workloads that fence themselves relocate by themselves, and only
    when every Server that could take over confirms it was not contacted: Cron jobs, and Continuous PostgreSQL whose
-   archive ends less than 5 minutes before the loss, restored to the end of that archive after T0 + 10 minutes with
+   archive's usable end is less than 5 minutes before the loss, restored to that end after T0 + 10 minutes with
    its last commit stated. MySQL, MariaDB, MongoDB, Redis, ClickHouse, volume Apps and a lagging PostgreSQL never
    move by themselves: an Alert opens once the Server is declared lost, with a one-click "Restore on another Server"
    that shows the exact backup time and data-loss window and quarantines the old copy; if the Server comes back

@@ -46,6 +46,8 @@ const (
 	ErrorWALNotArchived ErrorCode = "WAL_NOT_ARCHIVED"
 	// ErrorDiskFull is a disk without room: the Volume a restore writes, the database's own or the runner's.
 	ErrorDiskFull ErrorCode = "DISK_FULL"
+	// ErrorWALArchiveHole is a restore or a Test restore that needs WAL past a segment its archive lost.
+	ErrorWALArchiveHole ErrorCode = "WAL_ARCHIVE_HOLE"
 )
 
 type ExecutionError struct {
@@ -409,6 +411,9 @@ func executionError(err error) error {
 	}
 	if errors.Is(err, physicalpostgres.ErrWALGap) {
 		return &ExecutionError{Code: ErrorWALGap, cause: err}
+	}
+	if errors.Is(err, physicalpostgres.ErrWALHole) {
+		return &ExecutionError{Code: ErrorWALArchiveHole, cause: err}
 	}
 	if errors.Is(err, physicalpostgres.ErrStopNotArchived) {
 		return &ExecutionError{Code: ErrorWALNotArchived, cause: err}

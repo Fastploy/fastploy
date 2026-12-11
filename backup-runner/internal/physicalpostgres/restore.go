@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,7 +27,7 @@ import (
 
 // RestoreResult is what a physical restore recovered: the size of its files, where its replay ended, the timeline it
 // then continues on, the time of the last transaction it replayed (zero when it replayed none), and, for a restore
-// to the latest data, where the database stopped (empty when it replayed to the newest WAL in the archive).
+// to the latest data, where the database stopped (empty when it replayed to the end of the archive's usable WAL).
 type RestoreResult struct {
 	RestoredSize      int64
 	RecoveredLSN      string
@@ -42,6 +41,7 @@ type Inspect func(ctx context.Context, database run.Database) error
 
 // Restore rebuilds the database from its chain of base backups, then recovers it with PostgreSQL from the runner's
 // own tools: it replays the policy's WAL up to the recovery target, or to its end, promotes, and stops cleanly. The
+// WAL ends before the first segment the archive does not hold; a Test restore fails when that one will never come. The
 // database's new Volume then holds a database that starts as any other, with nothing left of the restore in it.
 // A Test restore (Verify) does the same in a directory of its own and calls inspect while the database runs.
 func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, tempRoot string, inspect Inspect) (RestoreResult, error) {
@@ -73,11 +73,13 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 	binDir := filepath.Join(toolRoot, "postgresql", fmt.Sprintf("postgresql-%d", major), "bin")
 	var target *time.Time
 	var stop *stopPoint
+	var usable usableWAL
 	if spec.PhysicalRestore.IncludeWAL {
-		if stop, err = stoppedAt(ctx, spec, store, binDir, workDir); err != nil {
+		wal := newWALArchive(spec, store)
+		if stop, err = stoppedAt(ctx, wal, binDir, workDir); err != nil {
 			return RestoreResult{}, err
 		}
-		if target, err = restoreWAL(ctx, spec, store, output, archive); err != nil {
+		if usable, target, err = restoreWAL(ctx, wal, output, archive); err != nil {
 			return RestoreResult{}, err
 		}
 	}
@@ -87,12 +89,16 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 		return RestoreResult{}, err
 	}
 	if stop != nil {
-		if err := reachedStop(recovered, stop); err != nil {
+		if err := reachedStop(recovered, stop, usable); err != nil {
 			return RestoreResult{}, err
 		}
 		recovered.StoppedLSN = stop.text
 	}
-	logRecovered(spec, recovered, target)
+	logRecovered(spec, recovered, target, usable)
+	if spec.PhysicalRestore.Verify && usable.holed(time.Now()) {
+		return RestoreResult{}, fmt.Errorf("%w: segment %s is missing, so this Backup restores no later than WAL %s",
+			ErrWALHole, usable.missing.name, recovered.RecoveredLSN)
+	}
 	if recovered.RecoveredTimeline == "" {
 		recovered.RecoveredTimeline = spec.PhysicalRestore.Artifacts[len(spec.PhysicalRestore.Artifacts)-1].TimelineID
 	}
@@ -103,11 +109,11 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 }
 
 // logRecovered says in the restore's log which point a restore that replayed WAL reached.
-func logRecovered(spec run.Spec, recovered RestoreResult, target *time.Time) {
+func logRecovered(spec run.Spec, recovered RestoreResult, target *time.Time, usable usableWAL) {
 	if !spec.PhysicalRestore.IncludeWAL {
 		return
 	}
-	point := "the newest WAL in the archive"
+	point := usable.end()
 	switch {
 	case recovered.StoppedLSN != "":
 		point = "where the database stopped"
@@ -159,99 +165,70 @@ func rebuildChain(ctx context.Context, spec run.Spec, store *blob.Store, toolRoo
 }
 
 // restoreWAL downloads the WAL the restore replays into archive and arms PostgreSQL's archive recovery from it. It
-// answers the recovery target, or nil to replay to the end of the WAL: a target at or after the last WAL uploaded
-// is the end of it.
-func restoreWAL(ctx context.Context, spec run.Spec, store *blob.Store, output, archive string) (*time.Time, error) {
-	metadata, err := readWALRecords(ctx, spec, store)
+// answers that WAL and the recovery target, nil to replay to the end of the WAL. Without WAL after the Backup it arms
+// nothing: the Backup then recovers as it was taken, which is as far as the archive goes.
+func restoreWAL(ctx context.Context, wal *walArchive, output, archive string) (usableWAL, *time.Time, error) {
+	usable, err := wal.usable(ctx)
 	if err != nil {
-		return nil, err
+		return usableWAL{}, nil, err
 	}
-	tip := spec.PhysicalRestore.Artifacts[len(spec.PhysicalRestore.Artifacts)-1]
-	selected, histories, err := selectWALRestoreSet(metadata, tip, spec.PhysicalRestore.RecoveryTargetTime)
-	if err != nil {
-		return nil, err
+	requested := wal.spec.PhysicalRestore.RecoveryTargetTime
+	if _, err := recoveryTarget(requested, usable); err != nil {
+		return usableWAL{}, nil, err
 	}
 	if err := os.MkdirAll(archive, 0o700); err != nil {
-		return nil, fmt.Errorf("create WAL restore archive: %w", err)
+		return usableWAL{}, nil, fmt.Errorf("create WAL restore archive: %w", err)
 	}
-	// The segment in progress first: its stream replaces it every few seconds, so it is read while the listing
-	// still names it.
-	ordered := make([]walMetadata, 0, len(selected)+len(histories))
-	if last := selected[len(selected)-1]; last.Partial {
-		ordered = append(ordered, last)
-		selected = selected[:len(selected)-1]
+	if usable, err = wal.download(ctx, usable, archive); err != nil {
+		return usableWAL{}, nil, err
 	}
-	ordered = append(append(ordered, histories...), selected...)
-	reachable := time.Time{}
-	for _, entry := range ordered {
-		name := strings.TrimSuffix(entry.FileName, ".partial")
-		if err := restoreWALObjectRetrying(ctx, store, spec.RecoveryKey, entry, filepath.Join(archive, name)); err != nil {
-			return nil, err
-		}
-		if !strings.HasSuffix(name, ".history") && entry.ReceivedAt.After(reachable) {
-			reachable = entry.ReceivedAt
-		}
+	target, err := recoveryTarget(requested, usable)
+	if err != nil || len(usable.segments) == 0 {
+		return usable, nil, err
 	}
-	var target *time.Time
-	if spec.PhysicalRestore.RecoveryTargetTime != "" {
-		value, parseErr := time.Parse(time.RFC3339, spec.PhysicalRestore.RecoveryTargetTime)
-		if parseErr != nil {
-			return nil, errors.New("invalid PostgreSQL recovery target")
-		}
-		if value.Before(reachable) {
-			target = &value
-		}
-	}
-	if err := armRecovery(output, archive, target); err != nil {
-		return nil, err
-	}
-	return target, nil
+	return usable, target, armRecovery(output, archive, target)
 }
 
-// readWALRecords reads and authenticates every WAL record of the restore's generation.
-func readWALRecords(ctx context.Context, spec run.Spec, store *blob.Store) ([]walMetadata, error) {
-	prefix := spec.PhysicalRestore.WALObjectPrefix + "/"
-	generation, _ := strconv.Atoi(filepath.Base(spec.PhysicalRestore.WALObjectPrefix))
-	storedKeys, err := store.List(ctx, prefix)
+// recoveryTarget is the time requested, nil when it is none or the end of the WAL. A time the WAL does not reach is
+// refused.
+func recoveryTarget(requested string, usable usableWAL) (*time.Time, error) {
+	if requested == "" {
+		return nil, nil
+	}
+	target, err := time.Parse(time.RFC3339, requested)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("invalid PostgreSQL recovery target")
 	}
-	metadata := make([]walMetadata, 0)
-	for _, key := range storedKeys {
-		if !strings.HasSuffix(key, walMetadataSuffix) {
-			continue
-		}
-		body, readErr := store.ReadSmall(ctx, key)
-		if readErr != nil {
-			return nil, fmt.Errorf("read WAL metadata: %w", readErr)
-		}
-		entry, verifyErr := verifyWALMetadata(body, spec.RecoveryKey)
-		if verifyErr != nil {
-			return nil, verifyErr
-		}
-		validName := finalizedWALPattern.MatchString(entry.FileName) ||
-			(entry.Partial && partialWALPattern.MatchString(entry.FileName))
-		if entry.OrganizationID != spec.OrganizationID || entry.PolicyID != spec.PolicyID ||
-			entry.Generation != generation || entry.ObjectKey+walMetadataSuffix != key ||
-			entry.ObjectKey != prefix+entry.FileName || !validName {
-			return nil, errors.New("WAL metadata is outside the protected PostgreSQL policy")
-		}
-		metadata = append(metadata, entry)
+	until := usable.until()
+	if target.Before(until) {
+		return &target, nil
 	}
-	return metadata, nil
+	if target.Equal(until) {
+		return nil, nil
+	}
+	reached := "no time after the Backup"
+	if !until.IsZero() {
+		reached = until.UTC().Format(time.RFC3339Nano)
+	}
+	if usable.missing != nil {
+		return nil, fmt.Errorf("%w: its WAL reaches %s, not the requested time, as segment %s is missing",
+			ErrWALHole, reached, usable.missing.name)
+	}
+	return nil, fmt.Errorf("the WAL archive reaches %s, not the requested time", reached)
 }
 
-// restoreWALObjectRetrying reads a WAL file, again when its stream replaced it while it was read: only the segment
-// in progress is ever replaced.
+// restoreWALObjectRetrying reads a WAL file. The segment in progress is read again when its stream replaced it
+// meanwhile, and as it is stored when the stream ended halfway through replacing it: it is whole, as its encryption
+// proves, and only its completion manifest is the earlier one.
 func restoreWALObjectRetrying(ctx context.Context, store *blob.Store, recoveryKey string, entry walMetadata, output string) error {
-	attempts := 1
+	ways := []func(context.Context, string) (io.ReadCloser, error){store.Open}
 	if entry.Partial {
-		attempts = 3
+		ways = append(ways, store.Open, store.Open, store.OpenHalfReplaced)
 	}
 	var err error
-	for attempt := 0; attempt < attempts; attempt++ {
+	for _, open := range ways {
 		_ = os.Remove(output)
-		if err = restoreWALObject(ctx, store, recoveryKey, entry.ObjectKey, output); err == nil {
+		if err = restoreWALObject(ctx, open, recoveryKey, entry.ObjectKey, output); err == nil {
 			return nil
 		}
 	}
@@ -314,174 +291,8 @@ func isRecoverySetting(line string) bool {
 	return false
 }
 
-// selectWALRestoreSet is the WAL a restore from the chain's tip replays: every segment from the tip's end on, along
-// the newest timeline that descends from the tip's, without a gap. A partial segment, uploaded before PostgreSQL
-// finished it, stands in for its segment only at the very end, where no finished one has come yet.
-func selectWALRestoreSet(entries []walMetadata, tip run.PhysicalRestoreArtifact, targetText string) ([]walMetadata, []walMetadata, error) {
-	timelineValue, err := strconv.ParseUint(tip.TimelineID, 10, 32)
-	if err != nil {
-		return nil, nil, errors.New("invalid recovery timeline")
-	}
-	tipLSN, err := parseLSN(tip.WALEnd)
-	if err != nil {
-		return nil, nil, err
-	}
-	var target *time.Time
-	if targetText != "" {
-		value, parseErr := time.Parse(time.RFC3339, targetText)
-		if parseErr != nil {
-			return nil, nil, errors.New("invalid PostgreSQL recovery target")
-		}
-		target = &value
-	}
-	segmentsByTimeline, historyByTimeline, err := groupWALRecords(entries)
-	if err != nil {
-		return nil, nil, err
-	}
-	timelinePath, histories, err := latestTimelinePath(uint32(timelineValue), historyByTimeline)
-	if err != nil {
-		return nil, nil, err
-	}
-	if own, ok := historyByTimeline[uint32(timelineValue)]; ok {
-		histories = append([]walMetadata{own}, histories...)
-	}
-	cursor := tipLSN
-	selected := make([]walMetadata, 0)
-	var reachableTime time.Time
-	for index, timeline := range timelinePath {
-		segments := segmentsByTimeline[timeline]
-		var switchPoint uint64
-		if index+1 < len(timelinePath) {
-			switchPoint, _ = parseLSN(historyByTimeline[timelinePath[index+1]].SwitchLSN)
-		}
-		timelineSelected := 0
-		for _, segment := range segments {
-			start, startErr := parseLSN(segment.StartLSN)
-			end, endErr := parseLSN(segment.EndLSN)
-			if startErr != nil || endErr != nil || start >= end {
-				return nil, nil, errors.New("WAL metadata contains invalid coordinates")
-			}
-			if end <= cursor {
-				continue
-			}
-			if start > cursor || (len(selected) > 0 && selected[len(selected)-1].Partial) {
-				return nil, nil, errors.New("continuous WAL archive contains a gap")
-			}
-			selected = append(selected, segment)
-			timelineSelected++
-			cursor = end
-			if segment.ReceivedAt.After(reachableTime) {
-				reachableTime = segment.ReceivedAt
-			}
-			if switchPoint != 0 && cursor >= switchPoint {
-				break
-			}
-		}
-		if switchPoint != 0 {
-			if cursor < switchPoint || (len(selected) > 0 && selected[len(selected)-1].Partial) {
-				return nil, nil, errors.New("continuous WAL archive does not reach the next PostgreSQL timeline")
-			}
-			cursor = switchPoint
-		} else if timelineSelected == 0 {
-			return nil, nil, errors.New("continuous WAL archive does not cover the latest PostgreSQL timeline")
-		}
-	}
-	if len(selected) == 0 {
-		return nil, nil, errors.New("continuous WAL archive does not cover the selected recovery point")
-	}
-	if target != nil && target.After(reachableTime) {
-		return nil, nil, fmt.Errorf("continuous WAL archive reaches %s, before the requested recovery time", reachableTime.UTC().Format(time.RFC3339))
-	}
-	return selected, histories, nil
-}
-
-// groupWALRecords sorts the records by timeline: each timeline's segments in order, a finished segment in place of a
-// partial upload of it, and each timeline's history.
-func groupWALRecords(entries []walMetadata) (map[uint32][]walMetadata, map[uint32]walMetadata, error) {
-	segments := make(map[uint32]map[string]walMetadata)
-	historyByTimeline := make(map[uint32]walMetadata)
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.FileName, ".history") {
-			if entry.ParentTimeline == 0 || entry.ParentTimeline >= entry.TimelineID {
-				return nil, nil, errors.New("WAL archive contains invalid timeline history")
-			}
-			if _, coordinateErr := parseLSN(entry.SwitchLSN); coordinateErr != nil {
-				return nil, nil, errors.New("WAL archive contains invalid timeline switch coordinates")
-			}
-			if _, duplicate := historyByTimeline[entry.TimelineID]; duplicate {
-				return nil, nil, errors.New("WAL archive contains duplicate timeline history")
-			}
-			historyByTimeline[entry.TimelineID] = entry
-			continue
-		}
-		if segments[entry.TimelineID] == nil {
-			segments[entry.TimelineID] = map[string]walMetadata{}
-		}
-		name := strings.TrimSuffix(entry.FileName, ".partial")
-		if kept, ok := segments[entry.TimelineID][name]; ok && !kept.Partial {
-			continue
-		}
-		segments[entry.TimelineID][name] = entry
-	}
-	segmentsByTimeline := make(map[uint32][]walMetadata, len(segments))
-	for timeline, byName := range segments {
-		ordered := make([]walMetadata, 0, len(byName))
-		for _, segment := range byName {
-			ordered = append(ordered, segment)
-		}
-		sort.Slice(ordered, func(left, right int) bool {
-			leftLSN, _ := parseLSN(ordered[left].StartLSN)
-			rightLSN, _ := parseLSN(ordered[right].StartLSN)
-			return leftLSN < rightLSN
-		})
-		segmentsByTimeline[timeline] = ordered
-	}
-	return segmentsByTimeline, historyByTimeline, nil
-}
-
-func latestTimelinePath(base uint32, histories map[uint32]walMetadata) ([]uint32, []walMetadata, error) {
-	latest := base
-	for timeline := range histories {
-		seen := map[uint32]bool{}
-		cursor := timeline
-		for cursor != base {
-			if seen[cursor] {
-				return nil, nil, errors.New("WAL timeline history contains a cycle")
-			}
-			seen[cursor] = true
-			history, ok := histories[cursor]
-			if !ok {
-				cursor = 0
-				break
-			}
-			cursor = history.ParentTimeline
-		}
-		if cursor == base && timeline > latest {
-			latest = timeline
-		}
-	}
-	path := []uint32{latest}
-	selectedHistories := make([]walMetadata, 0)
-	for latest != base {
-		history, ok := histories[latest]
-		if !ok {
-			return nil, nil, errors.New("WAL timeline history is incomplete")
-		}
-		selectedHistories = append(selectedHistories, history)
-		latest = history.ParentTimeline
-		path = append(path, latest)
-	}
-	for left, right := 0, len(path)-1; left < right; left, right = left+1, right-1 {
-		path[left], path[right] = path[right], path[left]
-	}
-	for left, right := 0, len(selectedHistories)-1; left < right; left, right = left+1, right-1 {
-		selectedHistories[left], selectedHistories[right] = selectedHistories[right], selectedHistories[left]
-	}
-	return path, selectedHistories, nil
-}
-
-func restoreWALObject(ctx context.Context, store *blob.Store, recoveryKey, key, output string) error {
-	encrypted, err := store.Open(ctx, key)
+func restoreWALObject(ctx context.Context, open func(context.Context, string) (io.ReadCloser, error), recoveryKey, key, output string) error {
+	encrypted, err := open(ctx, key)
 	if err != nil {
 		return fmt.Errorf("open WAL object %s: %w", filepath.Base(key), err)
 	}

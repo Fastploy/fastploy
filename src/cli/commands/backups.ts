@@ -206,7 +206,7 @@ export const backupsRestore: Command = {
 
 const RECOVERED_TO = {
     STOP: "when the restore stopped the database",
-    ARCHIVE: "the newest backed-up data, as the database couldn't be stopped cleanly",
+    ARCHIVE: "the newest data its Backups can restore, as the database couldn't be stopped cleanly",
 } as const;
 
 /** A Continuous PostgreSQL restore's point: the time of its last transaction, where it replayed to, and its WAL. */

@@ -296,7 +296,7 @@ describe("backups restore", () => {
 
     it.each([
         ["STOP", "when the restore stopped the database"],
-        ["ARCHIVE", "the newest backed-up data, as the database couldn't be stopped cleanly"],
+        ["ARCHIVE", "the newest data its Backups can restore, as the database couldn't be stopped cleanly"],
     ])("says where a restore to the latest data replayed to (%s)", async (recoveredTo, words) => {
         const { context } = setup({
             "POST /api/v1/apps/app-db/backups/run-1/restore": { restoreId: "restore-1" },

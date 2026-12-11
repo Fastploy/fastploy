@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 
 const mocks = vi.hoisted(() => ({
+    modified: new Map<string, Date>(),
     findConnection: vi.fn(),
     findApp: vi.fn(),
     getCredentials: vi.fn(),
@@ -38,8 +39,10 @@ async function fakeS3(command: unknown) {
     if (command instanceof GetObjectCommand) return getObject(command.input.Key ?? "");
     if (command instanceof HeadObjectCommand) return headObject(command.input.Key ?? "");
     if (command instanceof ListObjectsV2Command) {
-        const keys = [...mocks.objects.keys()].filter((key) => key.startsWith(command.input.Prefix ?? ""));
-        return { Contents: keys.map((Key) => ({ Key })), IsTruncated: false };
+        const { Prefix = "", StartAfter = "" } = command.input;
+        const keys = [...mocks.objects.keys()].filter((key) => key.startsWith(Prefix) && key > StartAfter).sort();
+        const Contents = keys.map((Key) => ({ Key, LastModified: mocks.modified.get(Key) }));
+        return { Contents, IsTruncated: false };
     }
     if (command instanceof DeleteObjectsCommand) return deleteObjects(command.input.Delete?.Objects ?? []);
     throw new Error("unexpected command");
@@ -65,7 +68,7 @@ function deleteObjects(objects: { Key?: string }[]) {
     return {};
 }
 
-import backupStorageService, { lsnValue, walReceivedAt, walRecordSigned } from "./backup-storage.service";
+import backupStorageService, { ownWalRecord, walRecordSigned } from "./backup-storage.service";
 
 const policy = { id: "policy-1", organizationId: "organization-1", storageConnectionId: "storage-1" };
 const runPrefix = "organizations/organization-1/backup-policies/policy-1/runs";
@@ -110,27 +113,49 @@ function walRecord(fields: {
     return objectKey;
 }
 
-function streamedWal(fileName: string, receivedAt: string, generation = 2, recoveryKey = "recovery-key") {
-    const objectKey = `${runPrefix}/wal/${generation}/${fileName}`;
+type StreamedWal = {
+    name: string;
+    receivedAt: string;
+    dataUntil?: string;
+    parentTimeline?: number;
+    switchLsn?: string;
+};
+
+/** A WAL file as the stream stores it: its data, its parts list and its signed record. */
+function streamedWal(file: StreamedWal, { generation = 2, recoveryKey = "recovery-key" } = {}) {
+    const objectKey = `${runPrefix}/wal/${generation}/${file.name}`;
     const unsigned = JSON.stringify({
         version: 2,
         organizationId: "organization-1",
         policyId: "policy-1",
         generation,
         objectKey,
-        fileName,
-        timelineId: 2,
-        receivedAt,
+        fileName: file.name,
+        timelineId: Number.parseInt(file.name.slice(0, 8), 16),
+        parentTimelineId: file.parentTimeline,
+        switchLsn: file.switchLsn,
+        receivedAt: file.receivedAt,
+        dataUntil: file.dataUntil,
         hmacSha256: "",
     });
     const signature = createHmac("sha256", recoveryKey).update(unsigned).digest("hex");
-    mocks.objects.set(`${objectKey}.wal.json`, unsigned.replace('"hmacSha256":""', `"hmacSha256":"${signature}"`));
+    const record = unsigned.replace('"hmacSha256":""', `"hmacSha256":"${signature}"`);
+    for (const [suffix, body] of [
+        [".part000001", "wal"],
+        [".parts", "{}"],
+        [".wal.json", record],
+    ] as const) {
+        mocks.objects.set(`${objectKey}${suffix}`, body);
+        mocks.modified.set(`${objectKey}${suffix}`, new Date(file.receivedAt));
+    }
+    return objectKey;
 }
 
 describe("BackupStorageService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.objects.clear();
+        mocks.modified.clear();
         mocks.deleted.length = 0;
         mocks.findConnection.mockResolvedValue({
             id: "storage-1",
@@ -423,26 +448,78 @@ describe("BackupStorageService", () => {
     });
 
     describe("the end of an archive", () => {
-        it("is when the stream received the newest signed WAL file of the generation", async () => {
-            streamedWal("000000020000000000000007", "2026-12-07T14:01:00Z");
-            streamedWal("000000020000000000000008", "2026-12-07T14:03:30Z");
-            streamedWal("000000020000000000000008.partial", "2026-12-07T14:04:10Z");
-            streamedWal("00000002.history", "2026-12-07T14:09:00Z");
-            streamedWal("000000010000000000000009", "2026-12-07T14:09:00Z", 1);
-
-            await expect(backupStorageService.archiveEnd(policy, "recovery-key", 2)).resolves.toEqual(
-                new Date("2026-12-07T14:04:10Z"),
+        const tip = { timelineId: "1", walEnd: "0/03000120" };
+        const segment = (number: number) => `0000000100000000${number.toString(16).toUpperCase().padStart(8, "0")}`;
+        const at = (minute: number) => `2026-12-07T14:${String(minute).padStart(2, "0")}:00Z`;
+        /** Each holds commits until the minute of its number, and arrived half a minute later. */
+        const streamed = (...numbers: number[]) =>
+            numbers.map((number) =>
+                streamedWal({
+                    name: segment(number),
+                    receivedAt: at(number).replace(":00Z", ":30Z"),
+                    dataUntil: at(number),
+                }),
             );
+        const archiveEnd = (generation = 2) => backupStorageService.archiveEnd(policy, "recovery-key", generation, tip);
+
+        it("is the last commit before the first missing segment, however new the WAL after it is", async () => {
+            streamed(3, 4, 5);
+            streamedWal({ name: `${segment(53)}.partial`, receivedAt: at(59), dataUntil: at(58) });
+
+            await expect(archiveEnd()).resolves.toEqual({
+                at: new Date(at(5)),
+                missing: { segment: segment(6), since: new Date(at(59)) },
+            });
         });
 
-        it("skips a record whose signature does not hold, and is unknown without WAL", async () => {
-            streamedWal("000000020000000000000007", "2026-12-07T14:01:00Z");
-            streamedWal("000000020000000000000008", "2026-12-07T14:09:00Z", 2, "another-key");
+        it("is the newest commit of an archive without a hole, the segment in progress included", async () => {
+            streamed(2, 3, 4, 5);
+            streamedWal({ name: `${segment(6)}.partial`, receivedAt: at(10), dataUntil: at(9) });
+            streamedWal({ name: segment(7), receivedAt: at(20), dataUntil: at(19) }, { generation: 1 });
 
-            await expect(backupStorageService.archiveEnd(policy, "recovery-key", 2)).resolves.toEqual(
-                new Date("2026-12-07T14:01:00Z"),
-            );
-            await expect(backupStorageService.archiveEnd(policy, "recovery-key", 3)).resolves.toBeUndefined();
+            await expect(archiveEnd()).resolves.toEqual({ at: new Date(at(9)), missing: undefined });
+        });
+
+        it("is not known when no WAL after the Backup is archived", async () => {
+            streamed(2, 3);
+
+            await expect(archiveEnd()).resolves.toEqual({ at: undefined, missing: undefined });
+            await expect(archiveEnd(3)).resolves.toEqual({ at: undefined, missing: undefined });
+        });
+
+        it.each([".part000001", ".parts", ".wal.json"])("ends before a segment whose %s is gone", async (suffix) => {
+            const [, lost] = streamed(4, 5, 6);
+            mocks.objects.delete(`${lost}${suffix}`);
+
+            await expect(archiveEnd()).resolves.toEqual({
+                at: new Date(at(4)),
+                missing: { segment: segment(5), since: new Date(at(6).replace(":00Z", ":30Z")) },
+            });
+        });
+
+        it("ends before a record whose signature does not hold", async () => {
+            streamed(4);
+            streamedWal({ name: segment(5), receivedAt: at(6), dataUntil: at(5) }, { recoveryKey: "another-key" });
+
+            await expect(archiveEnd()).resolves.toEqual({
+                at: new Date(at(4)),
+                missing: { segment: segment(5), since: new Date(at(6)) },
+            });
+        });
+
+        it("is the last commit of an earlier file when the newest ones hold none", async () => {
+            streamed(4);
+            for (const number of [5, 6]) streamedWal({ name: segment(number), receivedAt: at(number) });
+
+            await expect(archiveEnd()).resolves.toEqual({ at: new Date(at(4)), missing: undefined });
+        });
+
+        it("follows a timeline's history to the WAL after its switch", async () => {
+            streamed(4);
+            streamedWal({ name: "00000002.history", receivedAt: at(5), parentTimeline: 1, switchLsn: "0/05800000" });
+            streamedWal({ name: "000000020000000000000005", receivedAt: at(6), dataUntil: at(5) });
+
+            await expect(archiveEnd()).resolves.toEqual({ at: new Date(at(5)), missing: undefined });
         });
     });
 });
@@ -458,29 +535,20 @@ describe("walRecordSigned", () => {
     });
 });
 
-describe("walReceivedAt", () => {
+describe("ownWalRecord", () => {
     const body = readFileSync("backup-runner/internal/physicalpostgres/testdata/wal-record.golden", "utf8");
     const golden = { id: "policy-a", organizationId: "org-a", storageConnectionId: "storage-1" };
     const key = "organizations/org-a/backup-policies/policy-a/runs/wal/1/000000010000000000000003.wal.json";
 
-    it("reads when the stream received the file the Go runner recorded", () => {
-        expect(walReceivedAt(golden, 1, key, body, "recovery-key")).toEqual(new Date("2026-07-18T12:00:00Z"));
+    it("reads until when the file the Go runner recorded holds every commit", () => {
+        expect(ownWalRecord(golden, 1, key, body, "recovery-key")?.dataUntil).toBe("2026-07-18T11:59:58.5Z");
     });
 
-    it("refuses another schedule's, generation's or key's record, or a forged one", () => {
-        expect(walReceivedAt({ ...golden, id: "policy-b" }, 1, key, body, "recovery-key")).toBeUndefined();
-        expect(walReceivedAt(golden, 2, key, body, "recovery-key")).toBeUndefined();
-        expect(walReceivedAt(golden, 1, key.replace("/1/", "/2/"), body, "recovery-key")).toBeUndefined();
-        expect(walReceivedAt(golden, 1, key, body, "another-key")).toBeUndefined();
-    });
-});
-
-describe("lsnValue", () => {
-    it("orders LSNs across their high and low halves, and refuses anything else", () => {
-        expect(lsnValue("0/16B3748")).toBe(BigInt(0x16b3748));
-        expect(lsnValue("1/0")).toBe(BigInt(1) << BigInt(32));
-        expect(Number(lsnValue("1/0")) > Number(lsnValue("0/FFFFFFFF"))).toBe(true);
-        for (const invalid of ["", "0", "0/", "/1", "0/1/2", "G/1", "123456789/0"])
-            expect(lsnValue(invalid)).toBeUndefined();
+    it("refuses another schedule's, generation's or key's record, a forged one and one that is none", () => {
+        expect(ownWalRecord({ ...golden, id: "policy-b" }, 1, key, body, "recovery-key")).toBeUndefined();
+        expect(ownWalRecord(golden, 2, key, body, "recovery-key")).toBeUndefined();
+        expect(ownWalRecord(golden, 1, key.replace("/1/", "/2/"), body, "recovery-key")).toBeUndefined();
+        expect(ownWalRecord(golden, 1, key, body, "another-key")).toBeUndefined();
+        expect(ownWalRecord(golden, 1, key, "cut sh", "recovery-key")).toBeUndefined();
     });
 });

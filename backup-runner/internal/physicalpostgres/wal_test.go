@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -125,9 +126,9 @@ func TestRotatingTheCredentialLeavesNoGap(t *testing.T) {
 	for _, segment := range segments {
 		records = append(records, stream.record(t, 1, segment))
 	}
-	tip := run.PhysicalRestoreArtifact{TimelineID: "1", WALEnd: "0/03000010"}
-	if selected, _, err := selectWALRestoreSet(records, tip, ""); err != nil || len(selected) != 3 {
-		t.Fatalf("the WAL across the rotation is not one run: %v %v", selected, err)
+	tip := run.PhysicalRestoreArtifact{TimelineID: "1", WALEnd: "0/02000010"}
+	if usable, err := selectUsableWAL(records, tip); err != nil || len(usable.segments) != 3 || usable.missing != nil {
+		t.Fatalf("the WAL across the rotation is not one run: %#v %v", usable, err)
 	}
 	if got := stream.keysUsed(); strings.Join(got, ",") != "key-1,key-2" {
 		t.Fatalf("uploaded with %v, want the first credential and then the rotated one", got)
@@ -222,54 +223,6 @@ func TestWALMetadataAuthenticationRejectsChanges(t *testing.T) {
 	}
 }
 
-func TestSelectWALRestoreSetRequiresAnUnbrokenRun(t *testing.T) {
-	t.Parallel()
-	tip := run.PhysicalRestoreArtifact{TimelineID: "1", WALEnd: "0/03000010"}
-	entries := []walMetadata{
-		walSegment("000000010000000000000003", "0/03000000", "0/04000000", "2026-07-18T12:01:00Z"),
-		walSegment("000000010000000000000004", "0/04000000", "0/05000000", "2026-07-18T12:02:00Z"),
-	}
-	selected, _, err := selectWALRestoreSet(entries, tip, "2026-07-18T12:01:30Z")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(selected) != 2 {
-		t.Fatalf("selected %d segments, want 2", len(selected))
-	}
-
-	entries[1].StartLSN = "0/06000000"
-	if _, _, err := selectWALRestoreSet(entries, tip, "2026-07-18T12:01:30Z"); err == nil {
-		t.Fatal("WAL gap was accepted")
-	}
-}
-
-func TestSelectWALRestoreSetRefusesAnUnreachableTargetTime(t *testing.T) {
-	t.Parallel()
-	tip := run.PhysicalRestoreArtifact{TimelineID: "1", WALEnd: "0/03000010"}
-	entries := []walMetadata{walSegment("000000010000000000000003", "0/03000000", "0/04000000", "2026-07-18T12:01:00Z")}
-	if _, _, err := selectWALRestoreSet(entries, tip, "2026-07-18T12:02:00Z"); err == nil {
-		t.Fatal("unreachable recovery target was accepted")
-	}
-}
-
-func TestSelectWALRestoreSetFollowsAuthenticatedTimelineHistory(t *testing.T) {
-	t.Parallel()
-	tip := run.PhysicalRestoreArtifact{TimelineID: "1", WALEnd: "0/03000010"}
-	entries := []walMetadata{
-		walSegment("000000010000000000000003", "0/03000000", "0/04000000", "2026-07-18T12:01:00Z"),
-		{Version: 2, FileName: "00000002.history", TimelineID: 2, ParentTimeline: 1, SwitchLSN: "0/03800000"},
-		{Version: 2, FileName: "000000020000000000000003", TimelineID: 2, StartLSN: "0/03000000", EndLSN: "0/04000000", ReceivedAt: mustTime("2026-07-18T12:02:00Z")},
-		{Version: 2, FileName: "000000020000000000000004", TimelineID: 2, StartLSN: "0/04000000", EndLSN: "0/05000000", ReceivedAt: mustTime("2026-07-18T12:03:00Z")},
-	}
-	selected, histories, err := selectWALRestoreSet(entries, tip, "2026-07-18T12:02:30Z")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(selected) != 3 || len(histories) != 1 || selected[1].TimelineID != 2 {
-		t.Fatalf("unexpected timeline restore set: segments=%v histories=%v", selected, histories)
-	}
-}
-
 func TestTimelineHistoryMetadataCapturesImmediateParent(t *testing.T) {
 	t.Parallel()
 	spec := physicalTestSpec()
@@ -280,10 +233,6 @@ func TestTimelineHistoryMetadataCapturesImmediateParent(t *testing.T) {
 	if metadata.ParentTimeline != 2 || metadata.SwitchLSN != "0/03800000" {
 		t.Fatalf("unexpected history metadata: %#v", metadata)
 	}
-}
-
-func walSegment(name, start, end, received string) walMetadata {
-	return walMetadata{Version: 2, FileName: name, TimelineID: 1, StartLSN: start, EndLSN: end, ReceivedAt: mustTime(received)}
 }
 
 func mustTime(value string) time.Time {
@@ -316,6 +265,7 @@ func TestWALRecordFixtureIsWhatTheRunnerSigns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	metadata.DataUntil = time.Date(2026, time.July, 18, 11, 59, 58, 500_000_000, time.UTC)
 	body, err := signWALMetadata(metadata, spec.RecoveryKey)
 	if err != nil {
 		t.Fatal(err)
@@ -332,32 +282,6 @@ func TestWALRecordFixtureIsWhatTheRunnerSigns(t *testing.T) {
 	}
 	if string(kept) != string(body) {
 		t.Fatalf("the WAL record fixture is not what the runner signs:\n%s\n%s", kept, body)
-	}
-}
-
-func TestAPartialSegmentStandsInOnlyAtTheEnd(t *testing.T) {
-	t.Parallel()
-	tip := run.PhysicalRestoreArtifact{TimelineID: "1", WALEnd: "0/03000010"}
-	partial := func(name, start, end, received string) walMetadata {
-		entry := walSegment(name+".partial", start, end, received)
-		entry.Partial = true
-		return entry
-	}
-	entries := []walMetadata{
-		partial("000000010000000000000003", "0/03000000", "0/04000000", "2026-07-18T12:00:30Z"),
-		walSegment("000000010000000000000003", "0/03000000", "0/04000000", "2026-07-18T12:01:00Z"),
-		partial("000000010000000000000004", "0/04000000", "0/05000000", "2026-07-18T12:01:05Z"),
-	}
-	selected, _, err := selectWALRestoreSet(entries, tip, "2026-07-18T12:01:03Z")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(selected) != 2 || selected[0].Partial || !selected[1].Partial {
-		t.Fatalf("selected %#v, want the finished segment and then the one in progress", selected)
-	}
-	entries = append(entries, walSegment("000000010000000000000005", "0/05000000", "0/06000000", "2026-07-18T12:02:00Z"))
-	if _, _, err := selectWALRestoreSet(entries, tip, ""); err == nil {
-		t.Fatal("a partial segment was accepted in the middle of the WAL")
 	}
 }
 
@@ -443,8 +367,10 @@ type testStream struct {
 	credential string
 	backend    *blobtest.Backend
 	uploader   *walUploader
-	mu         sync.Mutex
-	keys       []string
+	// put, when set, is called before each object is stored, and fails the request with its error.
+	put  func(key string) error
+	mu   sync.Mutex
+	keys []string
 }
 
 func newTestStream(t *testing.T, clock *testClock, generation int) *testStream {
@@ -457,10 +383,57 @@ func newTestStream(t *testing.T, clock *testClock, generation int) *testStream {
 		stream.mu.Lock()
 		defer stream.mu.Unlock()
 		stream.keys = append(stream.keys, credential.AccessKeyID)
-		return stream.backend, nil
+		return &hookedBackend{Backend: stream.backend, stream: stream}, nil
 	}
 	stream.uploader = newWALUploader(stream.spec, newWALStorage(stream.spec, factory, clock.now), stream.root, clock.now)
 	return stream
+}
+
+// hookedBackend asks the stream's put hook before it stores an object.
+type hookedBackend struct {
+	*blobtest.Backend
+	stream *testStream
+}
+
+func (b *hookedBackend) PutObject(ctx context.Context, key string, data []byte, contentType string) error {
+	if b.stream.put != nil {
+		if err := b.stream.put(key); err != nil {
+			return err
+		}
+	}
+	return b.Backend.PutObject(ctx, key, data, contentType)
+}
+
+func (b *hookedBackend) CompleteMultipart(ctx context.Context, key, uploadID string, parts []blob.CompletedPart) error {
+	if b.stream.put != nil {
+		if err := b.stream.put(key); err != nil {
+			return err
+		}
+	}
+	return b.Backend.CompleteMultipart(ctx, key, uploadID, parts)
+}
+
+// unreadableBackend fails reads of the objects whose key ends in suffix.
+type unreadableBackend struct {
+	blob.Backend
+	suffix string
+	err    error
+}
+
+func (b *unreadableBackend) OpenObject(ctx context.Context, key string) (io.ReadCloser, error) {
+	if strings.HasSuffix(key, b.suffix) {
+		return nil, b.err
+	}
+	return b.Backend.OpenObject(ctx, key)
+}
+
+func (s *testStream) store(t *testing.T) *blob.Store {
+	t.Helper()
+	store, err := blob.NewStore(s.backend, blob.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
 }
 
 func (s *testStream) writeCredential(t *testing.T, key string, expiresAt time.Time) {
@@ -525,7 +498,7 @@ func (s *testStream) read(t *testing.T, generation int, name string) string {
 		t.Fatal(err)
 	}
 	output := filepath.Join(t.TempDir(), name)
-	if err := restoreWALObject(context.Background(), store, s.spec.RecoveryKey, s.uploader.objectKey(generation, name), output); err != nil {
+	if err := restoreWALObject(context.Background(), store.Open, s.spec.RecoveryKey, s.uploader.objectKey(generation, name), output); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := os.ReadFile(output)

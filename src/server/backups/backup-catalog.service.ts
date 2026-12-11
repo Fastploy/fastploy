@@ -161,7 +161,7 @@ async function restorableUpTo(policies: { id: string; kind: string }[]): Promise
     );
 }
 
-/** A restore to the latest data that replayed WAL reached where it stopped the database, or the archive's newest WAL. */
+/** A restore to the latest data that replayed WAL reached where it stopped the database, or the archive's usable end. */
 function recoveredTo(restore: Pick<RestoreRun, "recoveryMode" | "recoveredLsn" | "stoppedLsn">) {
     if (restore.recoveryMode !== "LATEST" || !restore.recoveredLsn) return undefined;
     return restore.stoppedLsn ? ("STOP" as const) : ("ARCHIVE" as const);

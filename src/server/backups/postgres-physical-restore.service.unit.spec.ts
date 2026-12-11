@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     findPolicy: vi.fn(),
     getApp: vi.fn(),
     runCredentials: vi.fn(),
+    archiveEnd: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -16,7 +17,9 @@ vi.mock("./postgres-physical-chain.service", async (importOriginal) => {
     return actual;
 });
 vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.getApp } }));
-vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
+vi.mock("./backup-storage.service", () => ({
+    default: { runCredentials: mocks.runCredentials, archiveEnd: mocks.archiveEnd },
+}));
 vi.mock("../utils/crypto.utils", () => ({ CryptoUtils: { decrypt: (value: string) => value } }));
 
 import postgresPhysicalRestoreService from "./postgres-physical-restore.service";
@@ -135,6 +138,58 @@ describe("Continuous PostgreSQL restores", () => {
         await expect(postgresPhysicalRestoreService.plan(organizationId, full.id, "app-1")).rejects.toThrow(
             "run one replica on its own Volume",
         );
+    });
+
+    describe("how far the archive reaches", () => {
+        const reached = new Date("2026-12-07T04:00:00.400Z");
+        const lost = { segment: "000000010000000000000004", since: new Date("2026-12-07T04:05:00Z") };
+        const reaches = (recoveryMode: "LATEST" | "POINT_IN_TIME" | "RECOVERY_POINT", recoveryTargetTime?: Date) =>
+            postgresPhysicalRestoreService.assertArchiveReaches(organizationId, full.id, {
+                recoveryMode,
+                recoveryTargetTime,
+            });
+
+        it("refuses a time after the last commit it restores, and names that one", async () => {
+            mocks.archiveEnd.mockResolvedValue({ at: reached });
+
+            await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T04:00:01Z"))).rejects.toThrow(
+                "The latest time this Backup restores to now is 7 Dec 2026, 04:00:00 UTC.",
+            );
+            await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T04:00:00Z"))).resolves.toBeUndefined();
+            expect(mocks.archiveEnd).toHaveBeenCalledWith(
+                expect.objectContaining({ id: "policy-1" }),
+                recoveryKey,
+                2,
+                expect.objectContaining({ timelineId: "1", walEnd: "0/3000100" }),
+            );
+        });
+
+        it("names the Backup's own time when the archive holds no commit after it", async () => {
+            mocks.archiveEnd.mockResolvedValue({});
+
+            await expect(reaches("POINT_IN_TIME", reached)).rejects.toThrow("is 7 Dec 2026, 03:00:00 UTC.");
+        });
+
+        it("refuses the latest data only behind WAL that is lost, not behind WAL still to come", async () => {
+            mocks.archiveEnd.mockResolvedValue({ at: reached, missing: { ...lost, since: new Date() } });
+            await expect(reaches("LATEST")).resolves.toBeUndefined();
+
+            mocks.archiveEnd.mockResolvedValue({ at: reached, missing: lost });
+            await expect(reaches("LATEST")).rejects.toThrow(
+                "WAL is missing from this database's archive, so this Backup restores no later than 7 Dec 2026, 04:00:00 UTC.",
+            );
+            await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T04:10:00Z"))).rejects.toThrow(
+                "WAL is missing from this database's archive, so the latest time",
+            );
+        });
+
+        it("refuses when the archive cannot be read, and reads none for a Backup restored as it was taken", async () => {
+            vi.spyOn(console, "warn").mockImplementation(() => undefined);
+            mocks.archiveEnd.mockRejectedValue(new Error("The storage did not answer."));
+
+            await expect(reaches("LATEST")).rejects.toThrow("The storage of this database's Backups can't be read");
+            await expect(reaches("RECOVERY_POINT")).resolves.toBeUndefined();
+        });
     });
 
     it("gives the runner the chain, the WAL of the Backup's generation and the new Volume, as PostgreSQL's user", async () => {
