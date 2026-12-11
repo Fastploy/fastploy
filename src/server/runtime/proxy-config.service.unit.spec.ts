@@ -61,13 +61,14 @@ const app = {
         { address: null, server: { name: "test-bed-1" } },
     ],
 };
-const route = (hostname: string, domain: { status: string } | null) => ({
+const route = (hostname: string, domain: { status: string } | null, unverifiedIn = "") => ({
     id: "6f1c2a3b-4d5e-4f60-8a71-b2c3d4e5f607",
     hostname,
     pathPrefix: "/",
     port: 3000,
     cloudflareProxied: false,
     domain,
+    unverifiedIn,
     app,
 });
 
@@ -98,7 +99,8 @@ describe("each Server's proxy document", () => {
     it("routes the Compute's verified hostnames to ready Replicas, the key sealed to the Server", async () => {
         mocks.appDomains.mockResolvedValue([
             route("web.acme.fastploy.app", null),
-            route("www.pending.com", { status: "PENDING" }),
+            route("pending.acme.fastploy.app", { status: "PENDING" }),
+            route("reserved.acme.fastploy.app", { status: "VERIFIED" }, "org-1"),
         ]);
         const plan = await proxyConfigService.desiredFor(server, NOW);
 

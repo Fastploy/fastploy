@@ -8,11 +8,12 @@ import dataAccess from "../adapters/db.client";
 import domainDns from "../adapters/domain-dns.adapter";
 import computeService from "../compute/compute.service";
 import { entranceAddresses } from "../compute/entrance.utils";
+import { signalCompute } from "../compute/security-policy.service";
 import { liveChanges } from "../utils/live-changes.utils";
 import acmeDelegationService from "./acme-delegation.service";
 import cloudflareDomainService from "./cloudflare-domain.service";
 import { type DnsTarget, resolveDnsTarget } from "./dns-target.utils";
-import { markVerified, parentNames } from "./domain-name.utils";
+import { heldElsewhereMessage, markVerified, parentNames } from "./domain-name.utils";
 import generatedDomainService from "./generated-domain.service";
 
 const PENDING_CHECK_INTERVAL_MS = 60_000;
@@ -212,7 +213,8 @@ class DomainService {
 
     /**
      * Only the organization can point it at the label Fastploy generated, which proves control. In a managed Cloudflare
-     * zone, writing the records proves the same, so checking there writes them again. Verification is permanent.
+     * zone, writing the records proves the same, so checking there writes them again. Verification lasts until another
+     * Organization proves the same domain and this one's record is gone.
      */
     async verify(organizationId: string, domainId: string): Promise<Domain> {
         try {
@@ -226,26 +228,69 @@ class DomainService {
         const domain = await this.get(organizationId, domainId);
         this.forgetDnsRecords(domain.id);
         if (domain.status === "VERIFIED") return domain;
+        const checked = await this.prove(domain);
+        if (checked.status === "VERIFIED" || !(await this.takeOver(checked))) return checked;
+        return this.prove(checked);
+    }
+
+    private async prove(domain: Domain): Promise<Domain> {
         if (domain.cloudflareZoneId) {
             await cloudflareDomainService.sync(domain.id);
-            return this.get(organizationId, domainId);
+            return this.get(domain.organizationId, domain.id);
         }
+        if (await this.isProven(domain)) return markVerified(domain);
+        return dataAccess.client.domain.update({
+            where: { id: domain.id },
+            data: {
+                lastCheckedAt: new Date(),
+                statusMessage: (await this.holderOf(domain))
+                    ? heldElsewhereMessage(domain.name)
+                    : "Certificate record not found yet. We'll keep checking.",
+            },
+        });
+    }
+
+    /** The domain's own nameservers prove control as well as public DNS, and they show a new record at once. */
+    private async isProven(domain: Domain): Promise<boolean> {
         const target = await this.delegationTarget(domain);
         const name = `_acme-challenge.${domain.name}`;
-        // The domain's own nameservers prove control as well as public DNS, and they show a new record at once.
-        const found =
+        return (
             (await domainDns.cnames(name)).includes(target) ||
-            Boolean((await domainDns.authoritativeCnames(name))?.includes(target));
-        if (!found) {
-            return dataAccess.client.domain.update({
-                where: { id: domain.id },
+            Boolean((await domainDns.authoritativeCnames(name))?.includes(target))
+        );
+    }
+
+    private holderOf({ id, name }: Domain) {
+        return dataAccess.client.domain.findFirst({ where: { name, status: "VERIFIED", id: { not: id } } });
+    }
+
+    /**
+     * A domain that changed hands: DNS holds this Organization's record and no longer the one that proved it for the
+     * other, whose App domains then stop. DNS that doesn't answer takes nothing away.
+     */
+    private async takeOver(domain: Domain): Promise<boolean> {
+        const holder = await this.holderOf(domain);
+        if (!holder || !(await this.isProven(domain)) || (await this.isProven(holder))) return false;
+        await dataAccess.client.$transaction(async (tx) => {
+            await tx.domain.update({
+                where: { id: holder.id },
+                data: { status: "PENDING", verifiedAt: null, statusMessage: heldElsewhereMessage(holder.name) },
+            });
+            // Checked again within the minute, when each says who uses its hostname.
+            await tx.appDomain.updateMany({
+                where: { domainId: holder.id },
                 data: {
-                    lastCheckedAt: new Date(),
-                    statusMessage: "Certificate record not found yet. We'll keep checking.",
+                    unverifiedIn: holder.organizationId,
+                    status: "PENDING_VERIFICATION",
+                    statusMessage: heldElsewhereMessage(holder.name),
+                    lastCheckedAt: null,
                 },
             });
-        }
-        return markVerified(domain);
+        });
+        this.forgetDnsRecords(holder.id);
+        liveChanges.publish({ topic: "domain", id: holder.id, organizationId: holder.organizationId });
+        if (holder.computeId) await signalCompute(holder.computeId);
+        return true;
     }
 
     async remove(organizationId: string, domainId: string): Promise<void> {

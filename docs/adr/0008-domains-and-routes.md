@@ -26,7 +26,8 @@ opaque per-Compute key (`web.c-3f9a2b.fastploy.app`).
 
 **Domain.** An Organization adds a domain once and proves it with one TXT record at
 `_fastploy.<domain>` whose value is an HMAC of the organization and domain. Verification covers
-the domain and every hostname below it and is permanent. A domain also names the Compute its
+the domain and every hostname below it, and lasts until another Organization proves the same
+domain and this one's record is gone from DNS. A domain also names the Compute its
 hostnames point at, and the Domains page asks for a wildcard A record `*.<domain>` for each of
 that Compute's public addresses, one record per Server, because DNS providers take one address per
 record. It checks them by resolving a random label below the domain. With both
@@ -38,7 +39,9 @@ domain; a partial unique index lets only one of them verify it. A Domain is `PEN
 **Route.** A hostname and path prefix send HTTPS traffic to one App port. A Route on a customer
 hostname references the most specific Domain of its organization that covers it; a built-in
 hostname has no Domain. Every Route of one hostname must belong to one Environment, so the
-hostname has one certificate in one namespace. A Route has one status:
+hostname has one certificate in one namespace. A verified Domain, or a built-in hostname, reserves
+the hostname across Organizations (`AppDomain.unverifiedIn` is empty); below an unverified one it
+conflicts only within its own Organization and serves nothing. A Route has one status:
 
 | Status | Meaning |
 | --- | --- |

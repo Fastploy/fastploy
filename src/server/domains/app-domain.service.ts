@@ -1,4 +1,4 @@
-import { type AppDomain, type Domain, Prisma } from "@prisma/client";
+import type { AppDomain, Domain, Prisma } from "@prisma/client";
 import { getDomain } from "tldts";
 import * as z from "zod";
 import {
@@ -23,6 +23,7 @@ import { type DnsTarget, reachesCompute, resolveDnsTarget } from "./dns-target.u
 import domainService from "./domain.service";
 import { environmentLabel } from "./domain-name.utils";
 import generatedDomainService from "./generated-domain.service";
+import { claimOnSave, claimVerified, heldMessage, holderElsewhere } from "./hostname-claim.utils";
 
 const ACTIVE_RECHECK_INTERVAL_MS = 15 * 60_000;
 const appPortNumberZodModel = z.number().int().min(1).max(65_535);
@@ -69,29 +70,24 @@ class AppDomainService {
         const domain = await this.resolveDomain(organizationId, hostname, app.environment.computeId);
         if (domain) await this.onAppCompute(organizationId, domain, app.environment.computeId);
         const domainId = domain?.id ?? null;
-        await this.assertHostnameInEnvironment(hostname, app.environmentId, input.id);
         const data = { hostname, pathPrefix, port: input.port, domainId };
         try {
             // A new hostname in a Cloudflare-connected zone goes through Cloudflare, as Cloudflare's own records do.
-            const appDomain = await this.write(app, input.id, {
+            const appDomain = await this.write(organizationId, app, input.id, {
                 ...data,
                 ...(!input.id && { cloudflareProxied: await this.proxiedByDefault(hostname, domain) }),
             });
             // The apex and deeper hostnames need records of their own in a zone Fastploy manages.
             if (domainId) await cloudflareDomainService.sync(domainId);
             return appDomain;
-        } catch (error) {
-            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-                throw new ServiceException(`${hostname}${pathPrefix === "/" ? "" : pathPrefix} is already in use.`);
-            }
-            throw error;
         } finally {
             this.invalidate(app);
         }
     }
 
     private write(
-        app: { id: string; appPorts: { port: number }[] },
+        organizationId: string,
+        app: { id: string; environmentId: string; appPorts: { port: number }[] },
         id: string | undefined,
         data: {
             hostname: string;
@@ -102,12 +98,18 @@ class AppDomainService {
         },
     ) {
         return dataAccess.client.$transaction(async (tx) => {
+            const unverifiedIn = await claimOnSave(tx, {
+                ...data,
+                organizationId,
+                environmentId: app.environmentId,
+                appDomainId: id,
+            });
             if (!app.appPorts.some(({ port }) => port === data.port)) {
                 await tx.appPort.create({ data: { appId: app.id, port: data.port } });
             }
             return id
-                ? tx.appDomain.update({ where: { id }, data })
-                : tx.appDomain.create({ data: { ...data, appId: app.id } });
+                ? tx.appDomain.update({ where: { id }, data: { ...data, unverifiedIn } })
+                : tx.appDomain.create({ data: { ...data, unverifiedIn, appId: app.id } });
         });
     }
 
@@ -251,7 +253,10 @@ class AppDomainService {
             include: { app: { select: { id: true, projectId: true, environment: { select: { computeId: true } } } } },
         });
         await appSourceOwnershipService.assertUnmanaged(dataAccess.client, appDomain.app.id, ["domains"], source);
-        const hostnameStillUsed = await this.hostnameUsedElsewhere(appDomain.hostname, [appDomain.id]);
+        const { hostname, domainId } = appDomain;
+        const others = await dataAccess.client.appDomain.count({
+            where: { hostname, domainId, id: { not: appDomain.id } },
+        });
         try {
             await dataAccess.client.appDomain.delete({ where: { id: appDomain.id } });
         } finally {
@@ -259,7 +264,7 @@ class AppDomainService {
         }
         // The Servers drop its route from their proxy document now, rather than at their next poll.
         await signalCompute(appDomain.app.environment.computeId);
-        if (appDomain.domainId && !hostnameStillUsed) await cloudflareDomainService.sync(appDomain.domainId);
+        if (domainId && others === 0) await cloudflareDomainService.sync(domainId);
     }
 
     /** Not-live App domains every minute, live ones every 15 minutes. */
@@ -289,13 +294,12 @@ class AppDomainService {
 
     private async evaluate(appDomain: AppDomainContext, deploymentId?: string): Promise<Evaluation> {
         const { app } = appDomain;
-        if (appDomain.domain && appDomain.domain.status !== "VERIFIED") {
-            return [
-                "PENDING_VERIFICATION",
-                appDomain.domain.cloudflareZoneId
-                    ? `Adding the records of ${appDomain.domain.name} in Cloudflare.`
-                    : await this.recordsToAdd(appDomain, appDomain.domain),
-            ];
+        const { domain } = appDomain;
+        if (domain && domain.status !== "VERIFIED")
+            return ["PENDING_VERIFICATION", await this.verificationHint(appDomain, domain)];
+        if (domain && appDomain.unverifiedIn) {
+            const holder = await claimVerified({ ...appDomain, domainId: domain.id }, domain.organizationId);
+            if (holder) return ["ERROR", heldMessage(appDomain.hostname, holder)];
         }
         if (!app.appPorts.some(({ port }) => port === appDomain.port)) {
             return ["ERROR", `App port ${appDomain.port} no longer exists. Edit this domain to pick another port.`];
@@ -319,6 +323,14 @@ class AppDomainService {
             return ["ISSUING_CERTIFICATE", message, certificate];
         }
         return [...(await this.servingStatus(appDomain, addresses, dns)), certificate];
+    }
+
+    private async verificationHint(appDomain: AppDomainContext, domain: Domain) {
+        const holder = await holderElsewhere(dataAccess.client, appDomain.hostname, domain.organizationId);
+        if (holder) return heldMessage(appDomain.hostname, holder);
+        return domain.cloudflareZoneId
+            ? `Adding the records of ${domain.name} in Cloudflare.`
+            : this.recordsToAdd(appDomain, domain);
     }
 
     /** Only a CNAME people add at their own DNS provider can be in place before public DNS shows it. */
@@ -370,7 +382,7 @@ class AppDomainService {
             );
         }
         await dataAccess.client.appDomain.updateMany({
-            where: { hostname: appDomain.hostname },
+            where: { hostname: appDomain.hostname, domainId: appDomain.domainId },
             data: { cloudflareProxied: proxied },
         });
         this.invalidate(appDomain.app);
@@ -383,7 +395,7 @@ class AppDomainService {
         if (!domain?.cloudflareZoneId || !cloudflareCovers(hostname, domain.cloudflareZoneName)) return false;
         // A hostname that other App domains already serve keeps their choice.
         const sibling = await dataAccess.client.appDomain.findFirst({
-            where: { hostname },
+            where: { hostname, domainId: domain.id },
             select: { cloudflareProxied: true },
         });
         return sibling?.cloudflareProxied ?? true;
@@ -395,17 +407,6 @@ class AppDomainService {
         if (!existing) throw new ServiceException("Domain not found.");
         if (existing.hostname !== hostname) {
             throw new ServiceException("To change a domain, remove it and add a new one.");
-        }
-    }
-
-    /** So the hostname has one certificate. */
-    private async assertHostnameInEnvironment(hostname: string, environmentId: string, appDomainId?: string) {
-        const sharedHostname = await dataAccess.client.appDomain.findFirst({
-            where: { hostname, id: appDomainId ? { not: appDomainId } : undefined },
-            select: { app: { select: { environmentId: true } } },
-        });
-        if (sharedHostname && sharedHostname.app.environmentId !== environmentId) {
-            throw new ServiceException(`${hostname} is already in use by an App in another Environment.`);
         }
     }
 
@@ -500,12 +501,6 @@ class AppDomainService {
             where: { appId, role: "APP", desiredState: "RUN", ready: true },
         });
         return ready > 0;
-    }
-
-    private async hostnameUsedElsewhere(hostname: string, excludedAppDomainIds: string[]) {
-        return (
-            (await dataAccess.client.appDomain.count({ where: { hostname, id: { notIn: excludedAppDomainIds } } })) > 0
-        );
     }
 
     /**

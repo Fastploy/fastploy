@@ -54,6 +54,7 @@ const appDomainSelect = {
     pathPrefix: true,
     port: true,
     cloudflareProxied: true,
+    unverifiedIn: true,
     domain: { select: { status: true } },
     app: {
         select: {
@@ -121,7 +122,7 @@ class ProxyConfigService {
             cloudflareRanges: [...cloudflare.ipv4, ...cloudflare.ipv6],
             blocking: { countries: blocking.blocking.countries, addresses: blocking.blocking.addresses },
             routes: domains
-                .filter((appDomain) => !appDomain.domain || appDomain.domain.status === "VERIFIED")
+                .filter(({ domain, unverifiedIn }) => !unverifiedIn && (!domain || domain.status === "VERIFIED"))
                 .map((appDomain) => planRoute(appDomain, own, protections.get(appDomain.app.id) ?? null)),
             tcpRoutes: databases.flatMap((database) => planTcpRoutes(database, own)),
             certificates,

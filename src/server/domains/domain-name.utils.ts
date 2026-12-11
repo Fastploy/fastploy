@@ -7,6 +7,9 @@ export function parentNames(hostname: string): string[] {
     return labels.slice(0, -1).map((_, index) => labels.slice(index).join("."));
 }
 
+export const heldElsewhereMessage = (name: string) =>
+    `Another Organization verified ${name}. If it is yours now, remove that Organization's _acme-challenge record and add the one shown here.`;
+
 /** Only one Organization can hold a name verified; another keeps it pending and hears why. */
 export async function markVerified(domain: Domain): Promise<Domain> {
     try {
@@ -20,7 +23,7 @@ export async function markVerified(domain: Domain): Promise<Domain> {
             where: { id: domain.id },
             data: {
                 lastCheckedAt: new Date(),
-                statusMessage: `${domain.name} is verified by another organization. Contact support if you own it.`,
+                statusMessage: heldElsewhereMessage(domain.name),
             },
         });
     }

@@ -51,7 +51,7 @@ A direct TCP or UDP exposure that maps one external port to one container port o
 _Avoid_: NodePort, node port forwarding when the product concept is meant
 
 **Domain**:
-A domain an **Organization** connected with two records: `_acme-challenge.<domain>` delegates HTTPS certificates to Fastploy and proves the domain is theirs, and a wildcard record `*.<domain>` sends every hostname below it to the Compute the domain names. On most DNS providers both are CNAMEs added once, the wildcard pointing at the **Compute target**; a routed apex, and an **App domain** more than one label below the domain, need records of their own. In a zone of the Organization's **Cloudflare connection**, Fastploy writes the records itself and keeps them on the Servers, and each **App domain** can go through Cloudflare's proxy. Certificates come from the DNS challenge, so a proxy can stay switched on.
+A domain an **Organization** connected with two records: `_acme-challenge.<domain>` delegates HTTPS certificates to Fastploy and proves the domain is theirs, and a wildcard record `*.<domain>` sends every hostname below it to the Compute the domain names. On most DNS providers both are CNAMEs added once, the wildcard pointing at the **Compute target**; a routed apex, and an **App domain** more than one label below the domain, need records of their own. In a zone of the Organization's **Cloudflare connection**, Fastploy writes the records itself and keeps them on the Servers, and each **App domain** can go through Cloudflare's proxy. Certificates come from the DNS challenge, so a proxy can stay switched on. Several Organizations can add one domain, and one of them holds it verified: another takes it over once DNS proves it theirs and the holder's record is gone.
 _Avoid_: domain claim, zone connection
 
 **Compute target**:
@@ -63,7 +63,7 @@ An **Organization**'s OAuth access to the Cloudflare accounts of one Cloudflare 
 _Avoid_: Cloudflare token, API key
 
 **App domain**:
-A domain and optional path prefix that sends HTTPS traffic to one **App** port (model `AppDomain`). The App's Settings list them under Networking, Public networking, as Domains, added with Add custom domain; the Domains page lists each **Domain**'s App domains. Every App domain of one name belongs to one **Environment**.
+A domain and optional path prefix that sends HTTPS traffic to one **App** port (model `AppDomain`). The App's Settings list them under Networking, Public networking, as Domains, added with Add custom domain; the Domains page lists each **Domain**'s App domains. Every App domain of one name in an **Organization** belongs to one **Environment**. Its name is reserved across Organizations once its **Domain** is verified; until then it serves nothing and keeps nobody else from the name.
 _Avoid_: hostname, route, ingress
 
 **Generated domain**:
