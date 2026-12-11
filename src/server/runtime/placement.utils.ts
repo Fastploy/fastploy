@@ -1,3 +1,4 @@
+import { LEAVING_SERVER_STATUSES } from "@/shared/model/compute-management.model";
 import { type ServerReasonKey, serverReasonWords } from "./replica-words.utils";
 
 /**
@@ -77,6 +78,7 @@ type ServerReason = Extract<
     | "BUILD_SERVER"
     | "NO_APPS_ROLE"
     | "UNREACHABLE"
+    | "LEAVING"
     | "CLOSED"
     | "NOT_READY"
     | "VOLUME_ELSEWHERE"
@@ -110,6 +112,7 @@ export function claimOf(app: {
 
 function closedReason(server: PlacementServer): ServerReason | undefined {
     if (!server.roles.includes("general")) return server.roles.includes("build") ? "BUILD_SERVER" : "NO_APPS_ROLE";
+    if (LEAVING_SERVER_STATUSES.includes(server.status)) return "LEAVING";
     if (server.status !== "ACTIVE" || !server.connected) return "UNREACHABLE";
     if (!server.schedulable) return "CLOSED";
     if (!server.capabilities.includes("workloads") || server.cpuMillis === null || server.memoryBytes === null)

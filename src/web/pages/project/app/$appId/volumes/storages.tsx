@@ -362,14 +362,19 @@ function VolumeActions({
 
 function DownloadVolume({ volume, disabled }: { volume: AppVolumeWithCapacity; disabled: boolean }) {
     const download = useApiMutation(appContracts.downloadVolumeData, { problems: "caller" });
-    const { prepare, preparing, href } = usePreparedDownload(
+    const { prepare, preparing, received, href } = usePreparedDownload(
         () => download.mutateAsync({ params: { volumeId: volume.id } }),
         "Preparing download…",
     );
     if (href)
         return (
             <Button asChild size="sm" className="mr-1">
-                <a href={href} download aria-label={`Save file of ${volume.containerMountPath}`}>
+                <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Save file of ${volume.containerMountPath}`}
+                >
                     <Download /> Save file
                 </a>
             </Button>
@@ -379,7 +384,7 @@ function DownloadVolume({ volume, disabled }: { volume: AppVolumeWithCapacity; d
             <TooltipTrigger asChild>
                 <Button
                     variant="ghost"
-                    size="icon"
+                    size={received && preparing ? "sm" : "icon"}
                     aria-label={
                         preparing ? `Preparing ${volume.containerMountPath}…` : `Download ${volume.containerMountPath}`
                     }
@@ -387,6 +392,7 @@ function DownloadVolume({ volume, disabled }: { volume: AppVolumeWithCapacity; d
                     disabled={disabled || preparing}
                 >
                     {preparing ? <Loader className="animate-spin" /> : <Download />}
+                    {preparing && received}
                 </Button>
             </TooltipTrigger>
             <TooltipContent>

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
     shareable: vi.fn(),
     pack: vi.fn(),
     issue: vi.fn(),
+    verify: vi.fn(),
+    progress: vi.fn(),
     backUpNewApps: vi.fn(),
     snapshots: vi.fn(),
     take: vi.fn(),
@@ -37,8 +39,12 @@ vi.mock("@/server/apps/app.service", () => ({
     },
 }));
 vi.mock("@/server/runtime/volume.service", () => ({ default: { usageOfApp: mocks.usage } }));
-vi.mock("@/server/runtime/volume-archive.service", () => ({ default: { prepareDownload: mocks.pack } }));
-vi.mock("@/server/platform/download-ticket.service", () => ({ default: { issue: mocks.issue } }));
+vi.mock("@/server/runtime/volume-archive.service", () => ({
+    default: { prepareDownload: mocks.pack, progress: mocks.progress },
+}));
+vi.mock("@/server/platform/download-ticket.service", () => ({
+    default: { issue: mocks.issue, verify: mocks.verify },
+}));
 vi.mock("@/server/backups/backup-policy.service", () => ({ default: { backUpNewApps: mocks.backUpNewApps } }));
 vi.mock("@/server/runtime/volume-snapshot.service", () => ({
     default: { listForVolume: mocks.snapshots, take: mocks.take, remove: mocks.removeSnapshot },
@@ -166,6 +172,21 @@ describe("a Volume's own routes", () => {
         mocks.issue.mockReturnValue("ticket");
         expect((await call("POST", "/volumes/volume/download", {})).body).toEqual({ ticket: "ticket" });
         expect(mocks.issue).toHaveBeenCalledWith("user-1", "volume.tar.gz");
+    });
+
+    it("says how far a download is to the person whose ticket it is", async () => {
+        const progress = { state: "PREPARING", receivedBytes: 42, error: null };
+        mocks.progress.mockResolvedValue(progress);
+        mocks.verify.mockReturnValueOnce("volume.tar.gz").mockReturnValueOnce(null);
+        expect((await call("GET", "/prepared-download?ticket=ticket")).body).toEqual(progress);
+        expect(mocks.verify).toHaveBeenCalledWith("user-1", "ticket");
+        expect(mocks.progress).toHaveBeenCalledExactlyOnceWith("volume.tar.gz");
+
+        expect(await call("GET", "/prepared-download?ticket=another")).toMatchObject({
+            status: 400,
+            body: { detail: "This download expired. Prepare it again." },
+        });
+        expect(mocks.progress).toHaveBeenCalledOnce();
     });
 });
 

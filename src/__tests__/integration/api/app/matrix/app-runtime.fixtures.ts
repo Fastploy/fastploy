@@ -46,6 +46,7 @@ export function appRuntimeFixtures(ids: OrganizationIds) {
         restoreOnAnotherServer: { ...app, body: { serverId: "server-of-no-one" } },
         listReturnedVolumes: app,
         downloadReturnedVolume: { params: { handle: ids.returnedHandle } },
+        getPreparedDownload: { query: { ticket: "forged" } },
         saveFileMount: { ...app, body: { containerMountPath: "/app/config.json", content: "{}" } },
         deleteFileMount: { ...app, query: { fileMountId: "file-mount-of-no-one" } },
         listBuilds: {},

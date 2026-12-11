@@ -81,6 +81,7 @@ beforeEach(() => {
         await mocks.remove(params.volumeId);
         return { appId: "demo-app", detached: false };
     });
+    api.answer(appContracts.getPreparedDownload, { state: "READY", receivedBytes: 5, error: null });
     api.answer(appContracts.downloadVolumeData, async ({ params }) => ({
         ticket: (await mocks.download(params.volumeId)).data,
     }));
