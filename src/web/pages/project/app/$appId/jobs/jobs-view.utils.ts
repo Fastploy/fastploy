@@ -1,15 +1,25 @@
 import { formatDuration } from "@/shared/format/date";
 import type { AppJobRun, AppJobRunStatus, CronJobView } from "@/shared/model/app-job.model";
 
-export const RUN_STATUS: Record<
-    AppJobRunStatus,
-    { label: string; tone: "info" | "success" | "destructive" | "warning" }
-> = {
-    RUNNING: { label: "Running", tone: "info" },
+type RunStatus = { label: string; tone: "info" | "success" | "destructive" | "warning" | "neutral"; busy?: boolean };
+
+const RUN_STATUS: Record<AppJobRunStatus, RunStatus> = {
+    RUNNING: { label: "Running", tone: "info", busy: true },
     SUCCEEDED: { label: "Done", tone: "success" },
     FAILED: { label: "Failed", tone: "destructive" },
+    CANCELLED: { label: "Cancelled", tone: "neutral" },
     SKIPPED: { label: "Skipped", tone: "warning" },
 };
+
+type RunState = Pick<AppJobRun, "status" | "cancelRequestedAt">;
+
+/** Cancelling until its Server says how the run ended. */
+export function runStatus({ status, cancelRequestedAt }: RunState): RunStatus {
+    if (status === "RUNNING" && cancelRequestedAt) return { label: "Cancelling", tone: "info", busy: true };
+    return RUN_STATUS[status];
+}
+
+export const canCancel = ({ status, cancelRequestedAt }: RunState) => status === "RUNNING" && !cancelRequestedAt;
 
 /** What started a run: a Cron job on its schedule, someone's Run now, or a command. */
 export function runSource(run: AppJobRun, cronJobs: Pick<CronJobView, "id" | "name">[]) {

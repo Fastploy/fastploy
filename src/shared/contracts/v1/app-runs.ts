@@ -21,6 +21,10 @@ const runResponse = z.object({
     dueAt: z.date().optional().describe("The schedule's time for the run, when its schedule started it"),
     startedAt: z.date(),
     finishedAt: z.date().optional(),
+    cancelRequestedAt: z
+        .date()
+        .optional()
+        .describe("When someone asked to cancel it; it stays RUNNING until its Server says how it ended"),
     failureReason: z.enum(APP_JOB_RUN_FAILURE_REASONS).optional(),
     failure: z.string().optional().describe('Why it failed, as the end of "failed because …"'),
 });
@@ -76,7 +80,7 @@ export const runContracts = {
         method: "POST",
         path: "/apps/:appId/runs/:runId/cancel",
         summary:
-            "Cancel a run of a command or of a cron job someone ran now: its Server sends the stop signal, then kills what is left after the app's grace period. The run ends FAILED; one that ended already stays as it ended",
+            "Cancel a run of a command or cron job, however it started: its Server sends the stop signal, then kills what is left after the app's grace period. The run then ends CANCELLED; one that ended already stays as it ended",
         params: runParams,
         response: z.undefined(),
         access: { kind: "resource", resource: "run", param: "runId", level: "deploy" },
