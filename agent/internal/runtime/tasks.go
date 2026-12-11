@@ -202,7 +202,7 @@ func (t *Tasks) Run(ctx context.Context, item v1.Work, payload any) work.Outcome
 	if err != nil {
 		return work.Failed(err)
 	}
-	t.goroutines.Go(func() { t.start(current, time.Time{}) })
+	t.goroutines.Go(func() { t.start(current) })
 	return work.Outcome{State: v1.ResultRunning}
 }
 
@@ -240,7 +240,7 @@ func (t *Tasks) Start(ctx context.Context, run v1.TaskRun, job string, ended fun
 	if err != nil {
 		return err
 	}
-	t.goroutines.Go(func() { t.start(current, time.Time{}) })
+	t.goroutines.Go(func() { t.start(current) })
 	return nil
 }
 
@@ -393,14 +393,12 @@ func (t *Tasks) EnvironmentOf(address string) (string, bool) {
 	return "", false
 }
 
-// start runs a task from its start: deadline is its timeout from now when zero.
-func (t *Tasks) start(current *task, deadline time.Time) {
+// start runs a task from its start.
+func (t *Tasks) start(current *task) {
 	r := t.Reconciler
 	run := current.run
-	if deadline.IsZero() {
-		deadline = t.now().Add(seconds(run.TimeoutSeconds))
-	}
-	if err := t.create(current, deadline); err != nil {
+	deadline, err := t.create(current)
+	if err != nil {
 		switch {
 		case t.haltOf(current) != haltNone:
 			t.end(current, nil, false)
@@ -417,30 +415,32 @@ func (t *Tasks) start(current *task, deadline time.Time) {
 }
 
 // create pulls the task's images, makes and starts its container, sends its address, and starts its sidecars in its
-// network namespace.
-func (t *Tasks) create(current *task, deadline time.Time) error {
+// network namespace. It answers the task's deadline: its timeout from when its images were present, since a large image
+// on a slow link would otherwise leave its command no time to run.
+func (t *Tasks) create(current *task) (time.Time, error) {
 	r := t.Reconciler
 	run, ctx := current.run, current.ctx
 	if hashes := taskBundles(run); len(hashes) > 0 {
 		if r.Artifacts == nil {
-			return errors.New("this Agent cannot open sealed bundles")
+			return time.Time{}, errors.New("this Agent cannot open sealed bundles")
 		}
 		if err := r.Artifacts.Ensure(ctx, hashes); err != nil {
-			return fmt.Errorf("the sealed bundle: %w", err)
+			return time.Time{}, fmt.Errorf("the sealed bundle: %w", err)
 		}
 	}
 	bundle, err := t.pull(ctx, run.Spec)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	// Every image is present before the task starts, so its sidecars start at once beside it.
 	for _, spec := range sidecarSpecs(run) {
 		if _, err := t.pull(ctx, spec); err != nil {
-			return err
+			return time.Time{}, err
 		}
 	}
+	deadline := t.now().Add(seconds(run.TimeoutSeconds))
 	if err := r.Runtime.Remove(ctx, run.ID); err != nil {
-		return fmt.Errorf("the task's previous container was not removed: %w", err)
+		return time.Time{}, fmt.Errorf("the task's previous container was not removed: %w", err)
 	}
 	create := Create{ID: run.ID, Spec: run.Spec, Priority: run.Priority, Labels: map[string]string{
 		LabelTask: run.ID, LabelApp: run.App, LabelEnvironment: run.Environment, LabelRole: run.Role,
@@ -450,26 +450,26 @@ func (t *Tasks) create(current *task, deadline time.Time) error {
 		create.Labels[LabelCronJob] = current.job
 	}
 	if err := t.withBundle(&create, bundle); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	if err := r.Runtime.Create(ctx, create); err != nil {
-		return fmt.Errorf("the container was not made: %w", err)
+		return time.Time{}, fmt.Errorf("the container was not made: %w", err)
 	}
 	if err := r.Logs.NewRun(run.ID); err != nil {
-		return fmt.Errorf("the task's log: %w", err)
+		return time.Time{}, fmt.Errorf("the task's log: %w", err)
 	}
 	if err := t.writeMeta(run, nil); err != nil {
-		return fmt.Errorf("the task's log: %w", err)
+		return time.Time{}, fmt.Errorf("the task's log: %w", err)
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return time.Time{}, ctx.Err()
 	}
 	started, err := r.Runtime.Start(ctx, run.ID)
 	if err != nil {
-		return fmt.Errorf("the container did not start: %w", err)
+		return time.Time{}, fmt.Errorf("the container did not start: %w", err)
 	}
 	t.started(current, started.Address)
-	return t.startSidecars(current, started.PID, nil)
+	return deadline, t.startSidecars(current, started.PID, nil)
 }
 
 // pull pulls a spec's image with its bundle's registry credential, and answers the bundle.
@@ -764,7 +764,7 @@ func (t *Tasks) Resume(ctx context.Context, entries []work.Entry) {
 		}
 		found := taskContainer(containers, run.ID, entry.Work.ID)
 		if found == nil || found.Task == TaskNone {
-			t.goroutines.Go(func() { t.start(current, time.Time{}) })
+			t.goroutines.Go(func() { t.start(current) })
 			continue
 		}
 		t.adopt(current, found, containers)
