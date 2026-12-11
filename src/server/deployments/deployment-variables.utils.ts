@@ -7,10 +7,11 @@ import type { EnvVariables } from "../utils/env-var.utils";
 
 /**
  * `${{environment.NAME}}` reads a shared variable of the Environment; `${{service.NAME}}` reads a variable
- * another service in the same Environment offers. Service names are lowercase DNS labels, which may start with a
- * digit: `referenceName` turns an App called "1Password" into `1password`.
+ * another service in the same Environment offers. Service names are DNS labels, which may start with a digit:
+ * `referenceName` turns an App called "1Password" into `1password`. An App's own name, such as `PostgreSQL`, names it
+ * too, so a reference typed as the App is called is not left in the value as text.
  */
-const REFERENCE = /\$\{\{\s*([a-z0-9][a-z0-9-]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+const REFERENCE = /\$\{\{\s*([A-Za-z0-9][A-Za-z0-9-]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const ENVIRONMENT_SCOPE = "environment";
 
 export type ReferenceVariable = { service: string; name: string };
