@@ -57,6 +57,16 @@ export const agentFactsZodModel = z.strictObject({
     clock: z.strictObject({ synchronized: z.boolean() }),
 });
 
+/** The kinds whose document the Agent keeps on disk, to run from it with the control plane away. */
+export const AGENT_KEPT_DOCUMENTS = [
+    "security.desired",
+    "mesh.config",
+    "workloads.desired",
+    "net.config",
+    "proxy.config",
+    "storage.credentials",
+] as const;
+
 /** Sent base64url-encoded in `X-Fastploy-Hello`, at most 16 KiB. */
 export const agentHelloZodModel = z.strictObject({
     protocol: z.number().int().min(1),
@@ -69,6 +79,11 @@ export const agentHelloZodModel = z.strictObject({
     server: z.strictObject({ id: idZodModel, identityKey: identityKeyZodModel, sealingKey: sealingKeyZodModel }),
     capabilities: z.array(agentCapabilityZodModel).max(64),
     facts: agentFactsZodModel,
+    /**
+     * The documents the Server applied and can no longer read, such as after a disk error. An Agent that waits for its
+     * update leaves it out.
+     */
+    lostDocuments: z.array(z.enum(AGENT_KEPT_DOCUMENTS)).max(AGENT_KEPT_DOCUMENTS.length).default([]),
 });
 
 /** The gateway's stateless challenge: base64url(expiry[8] ‖ random[16] ‖ HMAC-SHA256[32]), valid 60 seconds. */

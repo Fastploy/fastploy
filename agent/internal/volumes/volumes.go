@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/volumes/image"
 )
 
@@ -29,6 +30,8 @@ type Paths struct {
 	Mount    string
 	// State is what install step 6 made, which boot, growth and uninstall read.
 	State string
+	// Choices are the install's choices (package install), which name the device when State is damaged.
+	Choices string
 	// Units is where systemd reads unit files; Binary is the Agent the units start.
 	Units  string
 	Binary string
@@ -41,6 +44,7 @@ func SystemPaths() Paths {
 		LoopFile: "/var/lib/" + LoopFileName,
 		Mount:    "/var/lib/fastploy/volumes",
 		State:    "/etc/fastploy/volumes.json",
+		Choices:  "/var/lib/fastploy/agent/install.json",
 		Units:    "/etc/systemd/system",
 		Binary:   "/usr/local/bin/fastploy-agent",
 	}
@@ -87,8 +91,11 @@ type record struct {
 	Device string `json:"device,omitempty"`
 	Builds bool   `json:"builds"`
 	Phase  string `json:"phase"`
+	// rebuilt is a record whose file is damaged, put together from what else the Server knows.
+	rebuilt bool
 }
 
+// readRecord is the record on disk, rebuilt when its file is damaged (rebuildRecord), and false without one.
 func (v Volumes) readRecord() (record, bool, error) {
 	data, err := v.Host.ReadFile(v.Paths.State)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -99,9 +106,32 @@ func (v Volumes) readRecord() (record, bool, error) {
 	}
 	rec, err := parseRecord(data)
 	if err != nil {
-		return record{}, false, fmt.Errorf("%s: %w", v.Paths.State, err)
+		rec, err = v.rebuildRecord(statefile.Damaged(v.Paths.State, err))
 	}
-	return rec, true, nil
+	return rec, err == nil, err
+}
+
+// rebuildRecord is the record of a Server whose file is damaged: the device and the role of the install's choices, or
+// the loop file that is there. Its phase is made, so nothing formats the target: whatever the volumes are on stays.
+func (v Volumes) rebuildRecord(damaged error) (record, error) {
+	var choices struct {
+		Builds       bool   `json:"builds"`
+		VolumeDevice string `json:"volumeDevice"`
+	}
+	data, err := v.Host.ReadFile(v.Paths.Choices)
+	if err == nil {
+		err = json.Unmarshal(data, &choices)
+	}
+	if err == nil && choices.VolumeDevice != "" {
+		err = CheckDevicePath(choices.VolumeDevice)
+	}
+	if err == nil {
+		return record{Device: choices.VolumeDevice, Builds: choices.Builds, Phase: phaseMade, rebuilt: true}, nil
+	}
+	if _, fileErr := v.Host.Stat(v.Paths.LoopFile); fileErr != nil {
+		return record{}, fmt.Errorf("%w; nor can the install's choices: %w", damaged, err)
+	}
+	return record{Phase: phaseMade, rebuilt: true}, nil
 }
 
 func parseRecord(data []byte) (record, error) {
@@ -121,10 +151,16 @@ func parseRecord(data []byte) (record, error) {
 }
 
 // IsMade says whether a record (/etc/fastploy/volumes.json) is of a volume filesystem made and in use: then the
-// preflight leaves its target alone, since step 6 never formats it again.
+// preflight leaves its target alone, since step 6 never formats it again. A damaged one counts as made (rebuildRecord).
 func IsMade(data []byte) bool {
 	rec, err := parseRecord(data)
-	return err == nil && rec.Phase == phaseMade
+	return err != nil || rec.Phase == phaseMade
+}
+
+// ChoiceOf is the choice a record was made with, and false when it cannot be read.
+func ChoiceOf(data []byte) (Choice, bool) {
+	rec, err := parseRecord(data)
+	return Choice{Device: rec.Device, Builds: rec.Builds}, err == nil
 }
 
 // state is the choice the volume filesystem in use was made with, or ErrNotMade.
@@ -603,8 +639,13 @@ func (v Volumes) sparse(size int64) (string, error) {
 }
 
 // Boot is fastploy-volumes.service: it attaches the made filesystem's loop file, checks its direct I/O and mounts
-// the filesystem. It never formats anything.
+// the filesystem. It never formats anything. A damaged record is written again once the filesystem it must name is
+// mounted.
 func (v Volumes) Boot(ctx context.Context) error {
+	rec, _, err := v.readRecord()
+	if err != nil {
+		return err
+	}
 	choice, err := v.state()
 	if err != nil {
 		return err
@@ -620,7 +661,12 @@ func (v Volumes) Boot(ctx context.Context) error {
 	if !IsVolumeFilesystem(signatures) {
 		return fmt.Errorf("%s does not hold the volume filesystem (%s)", device, ListSignatures(signatures))
 	}
-	return v.mount(ctx, device)
+	if err := v.mount(ctx, device); err != nil || !rec.rebuilt {
+		return err
+	}
+	slog.Error("the volume filesystem's record was damaged: it is written again", "file", v.Paths.State,
+		"filesystem", describe(choice))
+	return v.writeRecord(choice, phaseMade)
 }
 
 // Mounted says whether the made filesystem is mounted from its device, attached as it must be.

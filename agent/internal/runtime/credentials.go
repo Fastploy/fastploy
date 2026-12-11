@@ -14,6 +14,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -79,7 +80,8 @@ func SystemCredentials() Credentials {
 	return Credentials{Directory: "/var/lib/fastploy/storage"}
 }
 
-func (c *Credentials) path() string { return filepath.Join(c.Directory, "credentials.json") }
+// Path is the document's file.
+func (c *Credentials) Path() string { return filepath.Join(c.Directory, "credentials.json") }
 
 func (c *Credentials) now() time.Time {
 	if c.Now == nil {
@@ -116,7 +118,7 @@ func (c *Credentials) Execute(_ context.Context, item v1.Work, payload any) work
 		return work.Failed(err)
 	}
 	c.mu.Lock()
-	err = writeFileAtomic(c.path(), data)
+	err = statefile.Write(c.Path(), data, 0o600)
 	if err == nil && c.arrived != nil {
 		close(c.arrived)
 		c.arrived = nil
@@ -155,7 +157,7 @@ func validateCredentials(document v1.StorageCredentials) error {
 // Credential is the consumer's credential for subject, opened, while it has not expired. One that expired is an
 // ExpiredCredentialError, which names it.
 func (c *Credentials) Credential(consumer, subject string) (StorageCredential, error) {
-	kept, err := c.load()
+	kept, err := c.Load()
 	if err != nil {
 		return StorageCredential{}, err
 	}
@@ -194,7 +196,7 @@ type RegistryRun struct {
 
 // Registry is the registry this Server runs, or nil when the kept document runs none here.
 func (c *Credentials) Registry() (*RegistryRun, error) {
-	kept, err := c.load()
+	kept, err := c.Load()
 	if err != nil || kept.Document.Registry == nil {
 		return nil, err
 	}
@@ -266,9 +268,10 @@ func (c *Credentials) Arrived() <-chan struct{} {
 	return c.arrived
 }
 
-func (c *Credentials) load() (KeptCredentials, error) {
+// Load is the document on disk, empty before the first one. One it cannot read is statefile.ErrDamaged.
+func (c *Credentials) Load() (KeptCredentials, error) {
 	c.mu.Lock()
-	data, err := os.ReadFile(c.path())
+	data, err := os.ReadFile(c.Path())
 	c.mu.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
 		return KeptCredentials{}, nil
@@ -278,7 +281,7 @@ func (c *Credentials) load() (KeptCredentials, error) {
 	}
 	var kept KeptCredentials
 	if err := v1.Decode(data, &kept); err != nil {
-		return KeptCredentials{}, fmt.Errorf("%s is not valid: %w", c.path(), err)
+		return KeptCredentials{}, statefile.Damaged(c.Path(), err)
 	}
 	return kept, nil
 }

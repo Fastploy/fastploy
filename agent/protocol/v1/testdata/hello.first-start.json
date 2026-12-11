@@ -33,5 +33,6 @@
         "clock": {
             "synchronized": false
         }
-    }
+    },
+    "lostDocuments": ["security.desired", "mesh.config"]
 }

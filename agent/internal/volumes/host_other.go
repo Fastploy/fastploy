@@ -3,6 +3,7 @@
 package volumes
 
 import (
+	"context"
 	"errors"
 
 	"github.com/fastploy/fastploy/agent/internal/hostpolicy"
@@ -31,3 +32,5 @@ func (systemHost) Preallocate(string, int64) error { return errLinuxOnly }
 func (systemHost) Rename(string, string) error { return errLinuxOnly }
 
 func (systemHost) SetImmutable(string, bool) error { return errLinuxOnly }
+
+func (systemHost) WatchMounts(context.Context, func()) error { return errLinuxOnly }

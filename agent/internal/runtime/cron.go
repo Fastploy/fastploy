@@ -16,6 +16,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -79,8 +80,11 @@ type Cron struct {
 
 	mu    sync.Mutex
 	state cronState
-	wake  chan struct{}
-	once  sync.Once
+	// from is when Load found the state damaged, zero otherwise: which due times before it ran is unknown, and none
+	// runs twice.
+	from time.Time
+	wake chan struct{}
+	once sync.Once
 }
 
 // cronState is Directory/cron.json.
@@ -123,7 +127,13 @@ func (c *Cron) Load() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var kept cronState
-	if err := readJSON(c.path(), &kept); err != nil {
+	err := readJSON(c.path(), &kept)
+	if errors.Is(err, statefile.ErrDamaged) {
+		slog.Error("the Cron jobs' state is damaged: each job goes on with its next due time", "error", err)
+		c.from = c.Now().UTC()
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	if kept.Due != nil {
@@ -240,7 +250,10 @@ func (c *Cron) consider(ctx context.Context, job v1.CronJob, epoch int64, now ti
 		return false
 	}
 	last, known := c.state.Due[job.ID]
-	if !known || last.Before(job.Since) {
+	if !known {
+		last = c.from
+	}
+	if last.Before(job.Since) {
 		last = job.Since.UTC()
 	}
 	start := last
@@ -488,7 +501,7 @@ func (c *Cron) save() {
 		err = os.MkdirAll(c.Directory, 0o700)
 	}
 	if err == nil {
-		err = writeFileAtomic(c.path(), data)
+		err = statefile.Write(c.path(), data, 0o600)
 	}
 	if err != nil {
 		slog.Error("the Cron jobs' state was not kept", "error", err)

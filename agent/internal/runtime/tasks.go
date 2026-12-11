@@ -16,6 +16,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -884,7 +885,7 @@ func (t *Tasks) writeMeta(run v1.TaskRun, finished *time.Time) error {
 	if err := os.MkdirAll(t.Reconciler.Logs.dir(run.ID), 0o700); err != nil {
 		return err
 	}
-	return writeFileAtomic(t.metaPath(run.ID), data)
+	return statefile.Write(t.metaPath(run.ID), data, 0o600)
 }
 
 func (t *Tasks) readMeta(id string) (taskMetaFile, bool) {

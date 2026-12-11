@@ -74,6 +74,29 @@ the security work's and the fencing's transient units never undo each other's ch
 flushed to the disk with its directory, before its table loads, and put back if nft refuses or fails to load it: a
 crash between the two boots the new state, so a fence is never lost.
 
+## A damaged state
+
+A disk error can damage `/etc/fastploy/firewall.json` all the same. The boot, the running Agent and
+`fastploy-agent repair` then each go on without it (`firewall/rebuild.go`): they keep a copy as
+`/etc/fastploy/firewall.json.damaged` for a person to read, and write a lockdown the Agent builds by itself in its
+place.
+
+- It opens only what OpenSSH listens on (`sshd -T`; 22 when it does not say), to anyone, and UDP 51820 for `wg0`. The
+  rule that limited who reaches SSH is lost with the file, and OpenSSH still checks every sign-in; without it, an
+  operator could not reach a Server whose control plane is away too. The mesh, the containers and Tailscale stay
+  trusted, and the Agent's session is an outbound connection, which no lockdown touches.
+- Everything else stays closed, web traffic and App public ports included: what a fence, a blocked visitor or a rule's
+  source had closed cannot be known, and the lockdown never opens it. The container network comes from the mesh
+  document, when that can be read.
+- Rules that are still live are the ones the control plane sent last. The running Agent leaves them alone and only
+  replaces the file.
+- The Agent's next hello names the state as lost ([Agent protocol](agent-protocol.md), "A document the Server lost"),
+  at most 5 seconds later, and the control plane sends its rules at once. With the control plane away, the Server keeps
+  the rebuilt lockdown until it answers.
+
+A state that is missing at boot is rebuilt in the same way. `fastploy-agent firewall check` accepts the rebuilt lockdown
+once it is live, so containerd and the Apps start under it, and never before it.
+
 ## Keeping the rules live
 
 After each load the Agent lists the table (`nft -s -t list table inet fastploy`, without counters and set elements) and

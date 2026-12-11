@@ -10,6 +10,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -44,6 +45,11 @@ func (u *Updater) Resume(ctx context.Context, finish Finish) (*Pending, error) {
 		slog.Warn("what an interrupted update left was not removed", "error", err)
 	}
 	state, err := u.ReadState()
+	if errors.Is(err, statefile.ErrDamaged) {
+		// What it said of the update is gone, and the Agent that runs is the one to keep.
+		slog.Error("the Agent update's state is damaged: the update is forgotten", "error", err)
+		return nil, u.clear()
+	}
 	if err != nil || state == nil {
 		return nil, err
 	}

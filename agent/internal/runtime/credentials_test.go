@@ -56,11 +56,11 @@ func TestCredentialsAreKeptSealedAndOpenedWhenAConsumerAsks(t *testing.T) {
 	keep(t, store, "sha256:1", storageCredential(t, s, v1.StorageConsumerRegistry, "registry", &expires),
 		storageCredential(t, s, v1.StorageConsumerWAL, "policy-1", nil))
 
-	info, err := os.Stat(store.path())
+	info, err := os.Stat(store.Path())
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the kept document: %v %v", info, err)
 	}
-	if kept, _ := os.ReadFile(store.path()); strings.Contains(string(kept), storageSecret) {
+	if kept, _ := os.ReadFile(store.Path()); strings.Contains(string(kept), storageSecret) {
 		t.Fatal("the document on disk holds a key in plain text")
 	}
 	registry, err := store.Credential(v1.StorageConsumerRegistry, "registry")
@@ -165,7 +165,7 @@ func TestADocumentWhoseKeysThisServerCannotOpenIsRefused(t *testing.T) {
 			t.Errorf("%s: kept", name)
 		}
 	}
-	if _, err := os.Stat(store.path()); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(store.Path()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("a refused document was kept")
 	}
 }

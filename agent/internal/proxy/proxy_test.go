@@ -27,6 +27,7 @@ import (
 	"github.com/fastploy/fastploy/agent/internal/hostpolicy"
 	"github.com/fastploy/fastploy/agent/internal/identity"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 // host writes real files and records the programs it is asked to run.
@@ -574,5 +575,31 @@ func TestRenderCarriesEachRouteProtection(t *testing.T) {
 		if got := document.Routes[i+1]["protection"]; !jsonEqual(got, protection) {
 			t.Errorf("route %d protection %v, want %v", i+1, got, protection)
 		}
+	}
+}
+
+// A damaged document is told from a missing one, which has the control plane send it again (agentrun), and the next one
+// takes its place.
+func TestADamagedDocumentIsReplacedByTheNext(t *testing.T) {
+	for name, damaged := range map[string]string{"empty": "", "truncated": `{"revision":"r1","conf`,
+		"garbage": strings.Repeat("\x00", 64)} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			if outcome := f.proxy.Execute(context.Background(), item("r1"), f.config(t)); outcome.State != v1.ResultSucceeded {
+				t.Fatalf("outcome %+v", outcome)
+			}
+			if err := os.WriteFile(f.proxy.Paths.Desired, []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadDesired(f.proxy.Paths.Desired); !errors.Is(err, statefile.ErrDamaged) {
+				t.Fatalf("loaded: %v", err)
+			}
+			if outcome := f.proxy.Execute(context.Background(), item("r1"), f.config(t)); outcome.State != v1.ResultSucceeded {
+				t.Fatalf("outcome %+v", outcome)
+			}
+			if desired, err := LoadDesired(f.proxy.Paths.Desired); err != nil || desired.Revision != "r1" {
+				t.Fatalf("after the next one: %+v, %v", desired, err)
+			}
+		})
 	}
 }

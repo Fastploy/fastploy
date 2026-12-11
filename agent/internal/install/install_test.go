@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1611,5 +1612,63 @@ func TestInstallInstallsAppArmorsToolsForBuilds(t *testing.T) {
 	}
 	if !bed.server.installed["apparmor"] {
 		t.Fatalf("installed %v", bed.server.installed)
+	}
+}
+
+// Repair succeeds on a Server whose files a power cut damaged, the install's choices included: they come from the
+// volume filesystem's record. With both damaged, a loop file still holds the volumes; on a Server without one repair
+// asks for the device, and an install that names it goes on.
+func TestRepairGoesOnWithDamagedFiles(t *testing.T) {
+	for name, damaged := range map[string]string{"empty": "", "truncated": `{"revision":"sha2`,
+		"garbage": strings.Repeat("\x00", 64)} {
+		t.Run(name, func(t *testing.T) {
+			bed := newTestBed(t)
+			bed.config.Preflight = passingPreflight{device: true}
+			bed.config.Options = preflight.Options{Builds: true, VolumeDevice: "/dev/disk/by-id/nvme-data"}
+			if err := RunInstall(ctx, bed.config); err != nil {
+				t.Fatal(err)
+			}
+			repair := bed.config
+			repair.Options = preflight.Options{}
+			record := []byte(`{"device":"/dev/disk/by-id/nvme-data","builds":true,"phase":"made"}`)
+			_ = bed.server.WriteFile("/etc/fastploy/volumes.json", record, 0o600)
+			_ = bed.server.WriteFile(repair.optionsFile(), []byte(damaged), 0o600)
+			if options, err := repair.loadOptions(); err != nil || !reflect.DeepEqual(options, bed.config.Options) {
+				t.Fatalf("options %+v: %v", options, err)
+			}
+			if err := os.WriteFile(bed.plane.mesh.State, []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := RunRepair(ctx, repair); err != nil {
+				t.Fatalf("%v\n%s", err, bed.out)
+			}
+			var kept preflight.Options
+			if data, err := bed.server.ReadFile(repair.optionsFile()); err != nil || json.Unmarshal(data, &kept) != nil ||
+				!reflect.DeepEqual(kept, bed.config.Options) {
+				t.Fatalf("repair kept the choices %+v: %v", kept, err)
+			}
+
+			_ = bed.server.WriteFile(repair.optionsFile(), []byte(damaged), 0o600)
+			_ = bed.server.WriteFile("/etc/fastploy/volumes.json", []byte(damaged), 0o600)
+			if err := RunRepair(ctx, repair); err == nil || !strings.Contains(err.Error(), "--volume-device") {
+				t.Fatalf("both damaged: %v", err)
+			}
+			if err := RunInstall(ctx, repair); err == nil || !strings.Contains(err.Error(), "--volume-device") {
+				t.Fatalf("installed again without the device: %v", err)
+			}
+			if err := RunInstall(ctx, bed.config); err != nil {
+				t.Fatalf("installed again with the device: %v\n%s", err, bed.out)
+			}
+			if options, err := repair.loadOptions(); err != nil || !reflect.DeepEqual(options, bed.config.Options) {
+				t.Fatalf("options %+v: %v", options, err)
+			}
+
+			_ = bed.server.WriteFile(repair.optionsFile(), []byte(damaged), 0o600)
+			_ = bed.server.WriteFile("/etc/fastploy/volumes.json", []byte(damaged), 0o600)
+			_ = bed.server.WriteFile("/var/lib/fastploy/volumes.img", nil, 0o600)
+			if options, err := repair.loadOptions(); err != nil || options.VolumeDevice != "" {
+				t.Fatalf("with a loop file: %+v, %v", options, err)
+			}
+		})
 	}
 }

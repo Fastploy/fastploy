@@ -39,7 +39,7 @@ const EVERY_RUNNER = new Map([
 const EVERY_GUEST = new Map([
     ...["sh", "bash", "dd", "df", "truncate"].map((name) => [name, "coreutils, dash and bash, essential"]),
     ...["mount", "umount", "losetup", "fsfreeze"].map((name) => [name, "util-linux and mount, essential"]),
-    ...["systemctl", "systemd-run"].map((name) => [name, "systemd, the container's init"]),
+    ...["systemctl", "systemd-run", "journalctl"].map((name) => [name, "systemd, the container's init"]),
 ]);
 /** The programs of each package an install line names, where they differ from the package's name. */
 const PACKAGE_PROGRAMS = {

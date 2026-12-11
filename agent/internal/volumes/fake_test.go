@@ -48,6 +48,19 @@ type fakeServer struct {
 	// linkAfter, when set, is how many looks at a missing device pass before udev links it as linkNumber.
 	linkAfter  int
 	linkNumber string
+	// mountChanges are the changes of the mount table WatchMounts tells of.
+	mountChanges chan struct{}
+}
+
+func (h *fakeServer) WatchMounts(ctx context.Context, look func()) error {
+	for {
+		look()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-h.mountChanges:
+		}
+	}
 }
 
 type fakeLoop struct {
@@ -68,7 +81,8 @@ func newFakeServer(paths Paths) *fakeServer {
 
 func testPaths() Paths {
 	return Paths{Root: "/var/lib", LoopFile: "/var/lib/fastploy/volumes.img", Mount: "/var/lib/fastploy/volumes",
-		State: "/etc/fastploy/volumes.json", Units: "/etc/systemd/system", Binary: "/usr/local/bin/fastploy-agent"}
+		State: "/etc/fastploy/volumes.json", Units: "/etc/systemd/system", Binary: "/usr/local/bin/fastploy-agent",
+		Choices: "/var/lib/fastploy/agent/install.json"}
 }
 
 func (h *fakeServer) volumes() Volumes { return Volumes{Host: h, Paths: h.paths} }

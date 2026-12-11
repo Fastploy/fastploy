@@ -252,3 +252,20 @@ func TestSameAddressComparesMappedAddresses(t *testing.T) {
 		t.Fatal("sameAddress")
 	}
 }
+
+// The ports a rebuilt lockdown leaves open are the ones OpenSSH listens on, and its default when sshd does not say.
+func TestSSHPortsAreSshdsOwn(t *testing.T) {
+	host := ubuntuServer(t)
+	host.commands["sshd -T"] = "port 2222\nport 22\n"
+	if got := SSHPorts(context.Background(), host); !reflect.DeepEqual(got, []int{2222, 22}) {
+		t.Errorf("ports %v", got)
+	}
+	host.commands["sshd -T"] = ""
+	if got := SSHPorts(context.Background(), host); !reflect.DeepEqual(got, []int{22}) {
+		t.Errorf("without a port: %v", got)
+	}
+	host.failing["sshd -T"] = true
+	if got := SSHPorts(context.Background(), host); !reflect.DeepEqual(got, []int{22}) {
+		t.Errorf("without an answer: %v", got)
+	}
+}

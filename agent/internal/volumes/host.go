@@ -1,6 +1,8 @@
 package volumes
 
 import (
+	"context"
+
 	"github.com/fastploy/fastploy/agent/internal/hostpolicy"
 )
 
@@ -27,6 +29,8 @@ type Host interface {
 	// the volume filesystem otherwise frees nearly all of its preallocation. A container's sysfs is read-only, where
 	// it does nothing, and boot fills the holes instead.
 	DisableDiscard(device string) error
+	// WatchMounts calls look at first, after each change to the mounted filesystems and now and then, until ctx ends.
+	WatchMounts(ctx context.Context, look func()) error
 }
 
 // Space is a filesystem's size and the space free to an unprivileged user.

@@ -56,6 +56,7 @@ func (v stagedVolumes) StageSnapshot(_ context.Context, snapshot string) (string
 }
 func (stagedVolumes) Unstage(context.Context, string) error    { return nil }
 func (stagedVolumes) Staged(context.Context) ([]string, error) { return nil, nil }
+func (stagedVolumes) Opened() <-chan struct{}                  { return nil }
 
 // fencedReconciler is a test reconciler under fences, whose volumes stage.
 func fencedReconciler(t *testing.T, fake *fakeRuntime, fences *fakeFences) *Reconciler {

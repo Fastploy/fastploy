@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/fastploy/fastploy/agent/internal/firewall"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 // Mesh is this Server's wg0: its files and how it reaches the system. One change runs at a time.
@@ -34,7 +36,7 @@ func (m *Mesh) Apply(ctx context.Context, revision string, document v1.MeshConfi
 	if err != nil {
 		return nil, fmt.Errorf("the mesh document is refused: %w", err)
 	}
-	key, err := LoadOrCreateKey(m.Paths)
+	key, err := m.key()
 	if err != nil {
 		return nil, fmt.Errorf("wg0's key: %w", err)
 	}
@@ -52,6 +54,18 @@ func (m *Mesh) Apply(ctx context.Context, revision string, document v1.MeshConfi
 		return nil, err
 	}
 	return reverted, nil
+}
+
+// key is wg0's, made on first use. While its file is damaged, the one wg0 runs is written back, so the peers notice
+// nothing.
+func (m *Mesh) key() (wgtypes.Key, error) {
+	_, err := LoadKey(m.Paths)
+	if errors.Is(err, statefile.ErrDamaged) {
+		if device, deviceErr := m.System.WireGuard.Device(Interface); deviceErr == nil && device.PrivateKey != (wgtypes.Key{}) {
+			return device.PrivateKey, saveKey(m.Paths, device.PrivateKey)
+		}
+	}
+	return LoadOrCreateKey(m.Paths)
 }
 
 // restore brings wg0 back to the document on disk after an Apply that could not finish (the Agent stopping mid-trial),
@@ -82,10 +96,7 @@ func (m *Mesh) network(ctx context.Context, self v1.MeshSelf) error {
 	if m.System.SetNetwork == nil {
 		return nil
 	}
-	wanted := firewall.Network{Forward: self.Forward}
-	if self.ContainerSubnet != nil {
-		wanted.ContainerSubnet = *self.ContainerSubnet
-	}
+	wanted := firewall.NetworkOfMesh(self)
 	if m.System.Network != nil {
 		current, err := m.System.Network()
 		if err == nil && current.ContainerSubnet == wanted.ContainerSubnet &&
@@ -100,16 +111,19 @@ func (m *Mesh) network(ctx context.Context, self v1.MeshSelf) error {
 }
 
 // Boot brings wg0 up from the document on disk, without asking the control plane: fastploy-mesh.service runs it
-// before the Server's containers start. Before the first document, wg0 comes up with its key and port and no peers. Trials are not run again:
-// the document on disk is what worked.
+// before the Server's containers start. Before the first document, and while the file is damaged, wg0 comes up with
+// its key and port and no peers. Trials are not run again: the document on disk is what worked.
 func (m *Mesh) Boot(ctx context.Context) error {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	key, err := LoadKey(m.Paths)
+	if errors.Is(err, statefile.ErrDamaged) {
+		key, err = m.key()
+	}
 	if err != nil {
 		return fmt.Errorf("wg0's key: %w", err)
 	}
-	state, err := LoadState(m.Paths)
+	state, err := m.applied()
 	if err != nil {
 		return err
 	}
@@ -122,6 +136,16 @@ func (m *Mesh) Boot(ctx context.Context) error {
 	return m.System.bringUp(ctx, key, plan)
 }
 
+// applied is the document on disk, nil before the first one and while its file is damaged.
+func (m *Mesh) applied() (*State, error) {
+	state, err := LoadState(m.Paths)
+	if errors.Is(err, statefile.ErrDamaged) {
+		slog.Error("the mesh document on disk is damaged: wg0 has no peers until Fastploy sends it again", "error", err)
+		return nil, nil
+	}
+	return state, err
+}
+
 // Remove deletes wg0: the installer's uninstall, which then removes the mesh's files.
 func (m *Mesh) Remove(ctx context.Context) error {
 	m.lock.Lock()
@@ -129,17 +153,18 @@ func (m *Mesh) Remove(ctx context.Context) error {
 	return m.System.Link.Remove(ctx, Interface)
 }
 
-// Facts are the hello's mesh facts, nil before wg0 has a key.
+// Facts are the hello's mesh facts, nil before wg0 has a key and while the key's file is damaged: the control plane
+// then keeps the key it knows.
 func (m *Mesh) Facts() (*v1.MeshFacts, error) {
 	key, err := LoadKey(m.Paths)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, statefile.ErrDamaged) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	state, err := LoadState(m.Paths)
-	if err != nil {
+	if err != nil && !errors.Is(err, statefile.ErrDamaged) {
 		return nil, err
 	}
 	facts := &v1.MeshFacts{PublicKey: key.PublicKey().String(), ListenPort: ListenPort}
@@ -155,7 +180,7 @@ func (m *Mesh) Facts() (*v1.MeshFacts, error) {
 // Handshakes are the mesh's health: a peer whose last handshake is under 180 seconds old is healthy.
 func (m *Mesh) Report(ctx context.Context, probes []v1.ProbeReceipt) (v1.MeshReport, error) {
 	state, err := LoadState(m.Paths)
-	if err != nil {
+	if err != nil && !errors.Is(err, statefile.ErrDamaged) {
 		return v1.MeshReport{}, err
 	}
 	report := v1.MeshReport{CollectedAt: m.System.Now().UTC().Truncate(time.Second), Peers: []v1.MeshPeerStatus{},
