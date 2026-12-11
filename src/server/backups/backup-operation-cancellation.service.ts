@@ -3,7 +3,9 @@ import dataAccess from "../adapters/db.client";
 import taskService from "../runtime/task.service";
 import { backupRunChanged, restoreRunChanged } from "./backup-live.utils";
 import backupStorageService from "./backup-storage.service";
+import { databaseEmptiedBy } from "./backup-task.utils";
 import backupVerificationLifecycleService from "./backup-verification-lifecycle.service";
+import databaseRestoreRunService from "./database-restore-run.service";
 import { withFreeRestoreLock } from "./restore-execution.utils";
 
 class BackupOperationCancellationService {
@@ -41,7 +43,11 @@ class BackupOperationCancellationService {
     }
 
     async cancelRestore(organizationId: string, restoreId: string): Promise<void> {
-        return withFreeRestoreLock(restoreId, () => this.cancelRestoreLocked(organizationId, restoreId));
+        await withFreeRestoreLock(restoreId, () => this.cancelRestoreLocked(organizationId, restoreId));
+        // The worker's tick tries again when the saved copy's task could not start.
+        await databaseRestoreRunService
+            .proceed(restoreId)
+            .catch((error) => console.error("[DatabaseRestore] The saved copy is not put back yet.", restoreId, error));
     }
 
     private async cancelRestoreLocked(organizationId: string, restoreId: string): Promise<void> {
@@ -50,6 +56,10 @@ class BackupOperationCancellationService {
         if (!["PREPARING", "PENDING", "RUNNING", "CANCELLING"].includes(restore.status)) {
             throw new ServiceException("Only a running restore can be stopped.");
         }
+        if (restore.puttingBack)
+            throw new ServiceException(
+                "Fastploy is putting back the data saved before this restore, which can't be stopped.",
+            );
         if (restore.status === "RUNNING" && !restore.taskId)
             throw new ServiceException("This restore can't be stopped right now.");
         const claimed = await dataAccess.client.restoreRun.updateMany({
@@ -74,6 +84,8 @@ class BackupOperationCancellationService {
             await taskService.cancel(restore.taskId);
             const task = await dataAccess.client.task.findUnique({ where: { id: restore.taskId } });
             if (task && !task.finishedAt) return;
+            if (task && databaseEmptiedBy(task))
+                return databaseRestoreRunService.putBack({ ...restore, status: "CANCELLING" }, "CANCELLED_BY_USER");
         }
         await dataAccess.client.restoreRun.update({
             where: { id: restore.id, status: "CANCELLING" },

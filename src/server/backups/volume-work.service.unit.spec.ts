@@ -1,5 +1,6 @@
 const mocks = vi.hoisted(() => ({
     findRestore: vi.fn(),
+    recordGrowth: vi.fn(),
     volumeWorkFor: vi.fn(),
     recordVolume: vi.fn(),
     restoreWorkFor: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock("../runtime/volume-relocation.service", () => ({
 vi.mock("./volume-restore.service", () => ({
     default: { workFor: mocks.restoreWorkFor, recordImage: mocks.recordImage, reconcile: mocks.reconcileRestore },
 }));
+vi.mock("./database-restore-run.service", () => ({ default: { recordGrowth: mocks.recordGrowth } }));
 vi.mock("./volume-backup.service", () => ({ default: { snapshotTaken: mocks.snapshotTaken } }));
 vi.mock("./backup-verification.service", () => ({
     default: {
@@ -68,6 +70,7 @@ describe("a Server's volume work", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.findRestore.mockResolvedValue(null);
+        mocks.recordGrowth.mockResolvedValue(false);
         mocks.upgradeWorkFor.mockResolvedValue([]);
         mocks.isUpgradeClone.mockResolvedValue(false);
         mocks.copyWorkFor.mockResolvedValue([]);
@@ -76,6 +79,17 @@ describe("a Server's volume work", () => {
         mocks.returnWorkFor.mockResolvedValue([]);
         mocks.testRestoreWorkFor.mockResolvedValue([]);
         mocks.isTestRestoreImage.mockResolvedValue(false);
+    });
+
+    it("leaves a Volume that grows for a restore to the restore, and any other resize to the Volume", async () => {
+        const work = { kind: "volume.resize", payload: { volume: "h1", sizeBytes: 1 } } as const;
+        mocks.recordGrowth.mockResolvedValueOnce(true);
+        await volumeWorkService.recordResult("server-1", work, succeeded);
+        expect(mocks.recordGrowth).toHaveBeenCalledWith("server-1", work.payload, succeeded);
+        expect(mocks.recordVolume).not.toHaveBeenCalled();
+
+        await volumeWorkService.recordResult("server-1", work, succeeded);
+        expect(mocks.recordVolume).toHaveBeenCalledWith("server-1", work, succeeded);
     });
 
     it("sends new images and snapshots before the images it deletes or quarantines", async () => {

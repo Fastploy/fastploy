@@ -125,8 +125,16 @@ export function chooseTestServer(
 export const enlargedWords = (path: string, megabytes: number, size: number) =>
     `The Volume at ${path} takes ${readable(megabytes * MIB)} instead of ${readable(size * MIB)}: its restore needs the room, and a Volume never shrinks.`;
 
-export const tooLargeForVolumeWords = (leastBytes: number, volumeBytes: number) =>
-    `Restoring this Backup takes at least ${readable(leastBytes)}, and the Volume holds ${readable(volumeBytes)}. Nothing was changed. Make the Volume larger, then restore again.`;
+/**
+ * What a running database's Volume grows by when its restore lacks `shortBytes`: XFS takes 4% of it for itself, the
+ * runner keeps 5% of it free, and whole steps keep the next restore from lacking a little again.
+ */
+export const grownBytes = (shortBytes: number) => Math.ceil((shortBytes * 1.1) / (64 * MIB)) * 64 * MIB;
+
+type Shortage = { server: string; roomBytes: number };
+
+export const tooLargeForVolumeWords = (neededBytes: number, volumeBytes: number, { server, roomBytes }: Shortage) =>
+    `This restore needs ${readable(neededBytes)} in the database's Volume, which holds ${readable(volumeBytes)}, and ${server} has ${readable(roomBytes)} of Volume space to spare, with a tenth kept free. Delete Volumes or restore points on that Server, then restore again.`;
 
 export const noRoomToRestoreWords = (
     server: string,

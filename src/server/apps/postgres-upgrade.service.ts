@@ -12,6 +12,7 @@ import {
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import backupPolicyUtils from "../backups/backup-policy.utils";
+import { forgetEmptied } from "../backups/restore-execution.utils";
 import { startWalGeneration } from "../backups/wal-generation.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import appDeploymentService from "../deployments/app-deployment.service";
@@ -508,6 +509,10 @@ class PostgresUpgradeService {
                 data: { databaseVersion: version },
             });
             await startWalGeneration(tx, upgrade.appId, finishedAt);
+            const saved =
+                upgrade.kind === "UNDO" &&
+                (await tx.volumeSnapshot.findUnique({ where: { id: upgrade.snapshotId ?? "" } }));
+            if (saved) await forgetEmptied(tx, upgrade.appId, saved.createdAt);
             return volume.serverId;
         });
         if (swapped === undefined) return;

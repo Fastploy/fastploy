@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     artifactLock: vi.fn(),
     measured: vi.fn(),
     dataVolume: vi.fn(),
+    shortage: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -48,7 +49,9 @@ vi.mock("../deployments/app-deployment.service", () => ({
 vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.getApp } }));
 vi.mock("./backup-execution.service", () => ({ default: { startSafety: mocks.startBackup } }));
 vi.mock("../runtime/task.service", () => ({ default: { startOwn: mocks.startOwn, cancel: mocks.cancelTask } }));
-vi.mock("../runtime/volume.service", () => ({ default: { dataVolumeOf: mocks.dataVolume } }));
+vi.mock("../runtime/volume.service", () => ({
+    default: { dataVolumeOf: mocks.dataVolume, restoreShortage: mocks.shortage },
+}));
 vi.mock("../apps/postgres-extension.service", () => ({ default: { mountForRestore: mocks.mountForRestore } }));
 vi.mock("./backup-live.utils", () => ({ restoreRunChanged: vi.fn() }));
 vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
@@ -85,6 +88,17 @@ const restoredArtifact = {
             storageConnection: { name: "Offsite", managed: false, endpoint: "https://s3.example.com", roleArn: null },
         },
     },
+};
+
+const GIB = 1024 ** 3;
+const runningRestore = {
+    id: "restore-1",
+    organizationId: "organization-1",
+    targetAppId: "app-1",
+    status: "RUNNING",
+    taskId: null,
+    attempt: 1,
+    updatedAt: new Date(),
 };
 
 describe("DatabaseRestoreService", () => {
@@ -174,19 +188,88 @@ describe("DatabaseRestoreService", () => {
         expect(mocks.startBackup).not.toHaveBeenCalled();
     });
 
-    it("refuses, before saving anything, a Backup that measured larger than the database's Volume", async () => {
-        mocks.measured.mockResolvedValueOnce({ restoredSizeBytes: BigInt(12 * 1024 ** 3) });
-        mocks.dataVolume.mockResolvedValueOnce({
-            imageBytes: 10 * 1024 ** 3,
-            allocatedBytes: null,
-            mountPath: "/data",
-        });
+    it.each([
+        ["recorded", { fileBytes: BigInt(12 * GIB) }, null],
+        ["measured by a Test restore", {}, { restoredSizeBytes: BigInt(12 * GIB) }],
+    ])(
+        "refuses, before saving anything, a Backup %s larger than the Volume and its Server hold",
+        async (_, recorded, measured) => {
+            mocks.findArtifact.mockResolvedValue({ ...artifact, ...recorded });
+            mocks.measured.mockResolvedValueOnce(measured);
+            mocks.dataVolume.mockResolvedValueOnce({ serverId: "server-1", imageBytes: 10 * GIB });
+            mocks.shortage.mockResolvedValueOnce({ server: "compute-a", roomBytes: GIB });
 
-        await expect(databaseRestoreService.start("organization-1", artifact.id, "app-1")).rejects.toThrow(
-            "Restoring this Backup takes at least 12 GB, and the Volume holds 10 GB. Nothing was changed. Make the Volume larger, then restore again.",
-        );
-        expect(mocks.createRestore).not.toHaveBeenCalled();
+            await expect(databaseRestoreService.start("organization-1", artifact.id, "app-1")).rejects.toThrow(
+                "This restore needs 12 GB in the database's Volume, which holds 10 GB, and compute-a has 1 GB of Volume space to spare, with a tenth kept free. Delete Volumes or restore points on that Server, then restore again. Nothing was changed.",
+            );
+            expect(mocks.shortage).toHaveBeenCalledWith(expect.anything(), "server-1", {
+                imageBytes: 2 * GIB,
+                writtenBytes: 2 * GIB,
+                reserve: 0.1,
+            });
+            expect(mocks.createRestore).not.toHaveBeenCalled();
+            expect(mocks.startBackup).not.toHaveBeenCalled();
+        },
+    );
+
+    it("starts a restore larger than its Volume when the Server has the room to make the Volume larger", async () => {
+        mocks.findArtifact.mockResolvedValue({ ...artifact, fileBytes: BigInt(12 * GIB) });
+        mocks.dataVolume.mockResolvedValueOnce({ serverId: "server-1", imageBytes: 10 * GIB });
+        mocks.shortage.mockResolvedValueOnce(null);
+
+        await databaseRestoreService.start("organization-1", artifact.id, "app-1");
+
+        expect(mocks.startBackup).toHaveBeenCalledWith("organization-1", "safety-policy-1");
+    });
+
+    it("undoes a restore that left its database empty with the saved copy, and saves nothing first", async () => {
+        mocks.findRestore
+            .mockResolvedValueOnce({
+                preRestoreArtifactId: "safety-artifact-1",
+                targetAppId: "app-1",
+                databaseEmptied: true,
+            })
+            .mockResolvedValueOnce({
+                ...runningRestore,
+                artifact: restoredArtifact,
+                preRestoreArtifact: { ...restoredArtifact, id: "9c1e2b1c-4d55-4c5e-8a3f-0f5b6f1b7a11" },
+                puttingBack: true,
+            });
+
+        await databaseRestoreService.rollback("organization-1", "restore-0");
+
+        expect(mocks.createRestore).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+                status: "RUNNING",
+                puttingBack: true,
+                artifactId: "safety-artifact-1",
+                preRestoreArtifactId: "safety-artifact-1",
+            }),
+        });
         expect(mocks.startBackup).not.toHaveBeenCalled();
+        expect(restoreSpec().artifactId).toBe("9c1e2b1c-4d55-4c5e-8a3f-0f5b6f1b7a11");
+    });
+
+    it("says why the saved copy could not start to go back", async () => {
+        mocks.findRestore
+            .mockResolvedValueOnce({
+                preRestoreArtifactId: "safety-artifact-1",
+                targetAppId: "app-1",
+                databaseEmptied: true,
+            })
+            .mockRejectedValueOnce(new Error("no connection"));
+
+        await expect(databaseRestoreService.rollback("organization-1", "restore-0")).rejects.toThrow("no connection");
+
+        expect(mocks.updateRestore).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({
+                    status: "FAILED",
+                    errorCode: "SCHEDULE_FAILED",
+                    errorMessage: "Couldn't start putting back the saved data on your Compute. Try again.",
+                }),
+            }),
+        );
     });
 
     it("creates a protected pre-Restore recovery point before scheduling destructive work", async () => {
@@ -246,7 +329,7 @@ describe("DatabaseRestoreService", () => {
             expect.objectContaining({ appId: "app-1", source: "restore-restore-1", placement: "APP", sidecars: [] }),
         );
         expect(mocks.updateRestore).toHaveBeenCalledWith({
-            where: { id: "restore-1", status: "PREPARING" },
+            where: { id: "restore-1", status: "PREPARING", taskId: null, attempt: 1 },
             data: expect.objectContaining({ status: "RUNNING", taskId: "task-1" }),
         });
         expect(mocks.cancelTask).not.toHaveBeenCalled();
@@ -322,6 +405,9 @@ function preparingRestore() {
             organizationId: "organization-1",
             targetAppId: "app-1",
             status: "PREPARING",
+            taskId: null,
+            attempt: 1,
+            puttingBack: false,
             artifact: { ...restoredArtifact, sourceDatabaseName: "appdata", postgresExtensions: ["citext"] },
         });
 }

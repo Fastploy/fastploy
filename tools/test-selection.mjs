@@ -111,10 +111,11 @@ export const RUNTIME_INPUTS = [
     },
     {
         // The Go backup runner, which the specs of Backups on tasks and of Continuous PostgreSQL build and run against
-        // PostgreSQL, Volumes and MinIO.
+        // databases, Volumes and MinIO.
         paths: /^backup-runner\//,
         modules: [
             "src/__tests__/integration/server/backups/backup-runner-tasks.integration.spec.ts",
+            "src/__tests__/integration/server/backups/database-restore-room.integration.spec.ts",
             "src/__tests__/integration/server/backups/volume-backups-on-tasks.integration.spec.ts",
             "src/__tests__/integration/server/backups/postgres-continuous-backups.integration.spec.ts",
         ],

@@ -223,8 +223,36 @@ take twice the database instead.
 A restore is checked before it is created, so before any App stops: its image has to fit beside
 the Volume it replaces, and what it writes has to leave a fifth of the volume filesystem free, as
 it saves the Volume once it has written. One to the latest data saves first, so a tenth is enough.
-A dump restores into the database's own Volume, so a Backup whose Test restore measured more than
-that Volume holds is refused before the database is saved or emptied.
+
+A dump restores into its running database, in the database's own Volume, so the runner checks that
+Volume before it empties anything. Both the Backup and the copy saved first have to fit, the copy
+after the Backup failed to load, with a twentieth of the Volume (64 MiB to 1 GiB) left free:
+
+| Engine | Room in the Volume, beside what else is there |
+| --- | --- |
+| PostgreSQL | the data and 25% more for the indexes it sorts, and its WAL: 120% of the data, at most twice `max_wal_size` |
+| MySQL, MariaDB | the data and 30% more for pages a load fills less, and the dumps and 10% more when the server keeps a binary log |
+| MongoDB | the data and 10% more, its journal: 150% of the data, at most 3 GiB, and the free room it asks for before it builds an index (500 MiB by default) |
+| ClickHouse | the data and 10% more, and as much again, at most 64 GiB, for the parts it merged, which it keeps for eight minutes |
+
+The data is the database's size as the Backup was taken (`BackupArtifact.fileBytes`), or reckoned
+from the dump for a Backup without one. Emptying the database gives its present data's room back;
+its logs stay. Redis has no dump: its Volume Backup restores into a new image.
+
+A runner that finds too little ends with `VOLUME_TOO_SMALL` and how much is missing, having changed
+nothing. The Volume then grows while the database runs, with a tenth of the volume filesystem left
+free, the App's events say so, and the restore's next task starts
+(`database-restore-run.service.ts`). When the Server has no room to grow it either,
+the restore ends with the sizes. A Backup that is larger than the Volume and its Server's room is
+refused before the database is even saved.
+
+While the Backup loads, the runner stops it before the Volume is full, since PostgreSQL crashes on
+a full disk. A restore that fails once the database is empty, for that or any other reason, or that
+is stopped then, loads the saved copy by itself and ends saying so. When that fails too, the restore
+keeps `databaseEmptied`: retention keeps both Backups, and Undo restore loads the saved copy
+without saving the empty database first, growing the Volume when the database is down because it is
+full. Another restore, or an upgrade's Undo, that brings back data from before then clears it, so
+that Undo never replaces it unsaved.
 
 A Test restore leaves a fifth free, since below that its Server can take no snapshot. It runs on
 the first Server with room, the Volume's or the database's own first. While only other Test
@@ -284,7 +312,7 @@ rather than that it failed its test.
 
 A restore first takes the Backup "Saved before restore" of the target, then mounts the
 catalog extensions the Backup's Deployment had into the target, then restores; Undo restore
-restores the saved Backup the same way. Physical PostgreSQL verification runs the runner on any
+restores the saved Backup the same way, unless the restore left the database empty ([Room](#room)). Physical PostgreSQL verification runs the runner on any
 Server of the Compute with room: it rebuilds the chain in the throwaway Volume, starts
 a real PostgreSQL server from the runner's PostgreSQL tools, waits for readiness, and runs
 `SELECT 1`, then reports its tables and extensions; as for a logical Backup, the test fails with

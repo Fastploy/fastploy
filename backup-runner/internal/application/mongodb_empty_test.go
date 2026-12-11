@@ -168,6 +168,7 @@ func (s *fakeSCRAMServer) answer(_ int64, command []byte) []byte {
 	saltedPassword, _ := pbkdf2.Key(sha256.New, s.password, salt, 4096, sha256.Size)
 	switch name {
 	case "saslStart":
+		s.authenticated, s.finalExchanged = false, false
 		s.clientFirst = strings.TrimPrefix(string(payload), "n,,")
 		attributes, _ := scramAttributes(s.clientFirst)
 		s.serverFirst = "r=" + attributes["r"] + "server-nonce,s=" + base64.StdEncoding.EncodeToString(salt) + ",i=4096"
@@ -198,11 +199,11 @@ func (s *fakeSCRAMServer) answer(_ int64, command []byte) []byte {
 		}
 		serverFinal := "v=" + base64.StdEncoding.EncodeToString(serverSignature)
 		return bsonDocument("conversationId", int32(1), "done", !s.legacy, "payload", []byte(serverFinal), "ok", 1.0)
-	case "dropDatabase":
+	case "dropDatabase", "fsync", "dbStats":
 		if !s.authenticated {
 			return mongoUnauthorizedAnswer
 		}
-		return bsonDocument("ok", 1.0)
+		return bsonDocument("storageSize", 4096.0, "indexSize", int32(8192), "ok", 1.0)
 	}
 	return nil
 }
@@ -226,9 +227,9 @@ func TestDropMongoDBDatabaseSignsInAndDropsTheRestoredDatabase(t *testing.T) {
 		if err := dropMongoDBDatabase(context.Background(), mongoRestoreTarget(port, "p@ss,word=1")); err != nil {
 			t.Fatalf("legacy %v: %v", legacy, err)
 		}
-		want := "saslStart admin,saslContinue admin,dropDatabase appdata"
+		want := "saslStart admin,saslContinue admin,dropDatabase appdata,fsync admin"
 		if legacy {
-			want = "saslStart admin,saslContinue admin,saslContinue admin,dropDatabase appdata"
+			want = "saslStart admin,saslContinue admin,saslContinue admin,dropDatabase appdata,fsync admin"
 		}
 		if got := strings.Join(server.recorded(), ","); got != want {
 			t.Fatalf("legacy %v: commands = %s, want %s", legacy, got, want)
@@ -245,7 +246,7 @@ func TestDropMongoDBDatabaseSignsInWithANonASCIIPassword(t *testing.T) {
 	if err := dropMongoDBDatabase(context.Background(), mongoRestoreTarget(port, password)); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(server.recorded(), ","); got != "saslStart admin,saslContinue admin,dropDatabase appdata" {
+	if got := strings.Join(server.recorded(), ","); got != "saslStart admin,saslContinue admin,dropDatabase appdata,fsync admin" {
 		t.Fatalf("commands = %s, want the database dropped", got)
 	}
 }
@@ -284,6 +285,65 @@ func TestDropMongoDBDatabaseDropsNothingOnAServerWithAForgedSignature(t *testing
 	}
 	if got := strings.Join(server.recorded(), ","); got != "saslStart admin,saslContinue admin" {
 		t.Fatalf("commands = %s, want no dropDatabase", got)
+	}
+}
+
+// MongoDB keeps a dropped database's files until its next checkpoint, so a user that may not take one still empties it.
+func TestDropMongoDBDatabaseDoesWithoutACheckpoint(t *testing.T) {
+	server := &fakeSCRAMServer{password: "secret"}
+	port, _ := startFakeMongoDB(t, func(session int64, command []byte) []byte {
+		if strings.Contains(string(command), "fsync\x00") {
+			return bsonDocument("ok", 0.0, "errmsg", "not authorized on admin", "code", int32(13))
+		}
+		return server.answer(session, command)
+	})
+	if err := dropMongoDBDatabase(context.Background(), mongoRestoreTarget(port, "secret")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMongoDBSizeCountsDataAndIndexes(t *testing.T) {
+	for answer, want := range map[string]int64{
+		string(bsonDocument("storageSize", 4096.0, "indexSize", int32(8192), "ok", 1.0)):                       12288,
+		string(bsonDocument("storageSize", 4096.0, "indexSize", int32(8192), "totalSize", 16384.0, "ok", 1.0)): 16384,
+	} {
+		server := &fakeSCRAMServer{password: "secret"}
+		port, _ := startFakeMongoDB(t, func(session int64, command []byte) []byte {
+			if strings.Contains(string(command), "dbStats\x00") {
+				return []byte(answer)
+			}
+			return server.answer(session, command)
+		})
+		size, err := mongoDBSize(context.Background(), mongoRestoreTarget(port, "secret"))
+		if err != nil || size.DataBytes != want {
+			t.Fatalf("size = %d, %v, want %d", size.DataBytes, err, want)
+		}
+	}
+}
+
+func TestMongoDBSizeAsksForTheRoomAnIndexNeeds(t *testing.T) {
+	refused := func(code int32) []byte {
+		return bsonDocument("ok", 0.0, "errmsg", "refused", "code", code)
+	}
+	for name, test := range map[string]struct {
+		answer []byte
+		want   int64
+	}{
+		"the setting":                   {bsonDocument("indexBuildMinAvailableDiskSpaceMB", 250.0, "ok", 1.0), 250 * mebibyte},
+		"a user that may not read it":   {refused(13), 500 * mebibyte},
+		"a server older than the limit": {refused(72), 0},
+	} {
+		server := &fakeSCRAMServer{password: "secret"}
+		port, _ := startFakeMongoDB(t, func(session int64, command []byte) []byte {
+			if strings.Contains(string(command), "getParameter\x00") {
+				return test.answer
+			}
+			return server.answer(session, command)
+		})
+		size, err := mongoDBSize(context.Background(), mongoRestoreTarget(port, "secret"))
+		if err != nil || size.Log != test.want {
+			t.Errorf("%s: %d bytes, %v, want %d", name, size.Log, err, test.want)
+		}
 	}
 }
 
@@ -344,7 +404,7 @@ func TestRestoreDropsTheMongoDBDatabaseBeforeWritingTheBackup(t *testing.T) {
 	if _, err := executor.Execute(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(server.recorded(), ","); got != "saslStart admin,saslContinue admin,dropDatabase appdata" {
+	if got := strings.Join(server.recorded(), ","); !strings.HasSuffix(got, "saslStart admin,saslContinue admin,dropDatabase appdata,fsync admin") {
 		t.Fatalf("commands = %s, want the database dropped", got)
 	}
 	if got, _ := os.ReadFile(calls); string(got) != "mongorestore\n" {

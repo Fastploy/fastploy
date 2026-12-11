@@ -164,6 +164,33 @@ func TestATestRestoreNamesTheVolumeItsDatabaseFills(t *testing.T) {
 	}
 }
 
+func TestARestoreNamesItsDumpWithTheVolumeOfTheDatabase(t *testing.T) {
+	t.Parallel()
+	volume := &run.Volume{Path: "/fastploy/volume"}
+	for name, test := range map[string]struct {
+		action run.Action
+		volume *run.Volume
+		dump   *run.Dump
+		valid  bool
+	}{
+		"a database without a Volume":    {run.ActionRestore, nil, nil, true},
+		"a dump and its saved copy":      {run.ActionRestore, volume, &run.Dump{DataBytes: 2, DumpBytes: 1, SavedDumpBytes: 1}, true},
+		"a saved copy that goes back":    {run.ActionRestore, volume, &run.Dump{DumpBytes: 1, AnyRoom: true}, true},
+		"a Volume without a dump":        {run.ActionRestore, volume, nil, false},
+		"a dump without a Volume":        {run.ActionRestore, nil, &run.Dump{DumpBytes: 1}, false},
+		"a dump without a size":          {run.ActionRestore, volume, &run.Dump{DataBytes: 1}, false},
+		"a relative path":                {run.ActionRestore, &run.Volume{Path: "volume"}, &run.Dump{DumpBytes: 1}, false},
+		"a Test restore that has a dump": {run.ActionVerify, volume, &run.Dump{DumpBytes: 1}, false},
+		"a Backup that names a Volume":   {run.ActionBackup, volume, nil, false},
+	} {
+		spec := validSpec()
+		spec.Action, spec.Volume, spec.Dump = test.action, test.volume, test.dump
+		if err := spec.Validate(); (err == nil) != test.valid {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestPhysicalIncrementalRequiresParentFromSamePolicy(t *testing.T) {
 	t.Parallel()
 	spec := validSpec()

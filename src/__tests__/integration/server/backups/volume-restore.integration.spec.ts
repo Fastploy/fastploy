@@ -158,6 +158,28 @@ describe("A Volume restore", () => {
         expect((await restoreRun(restore.id)).appsStartedAt).toBeInstanceOf(Date);
     });
 
+    /** A dump's restore that left the database of this App empty when it ended. */
+    async function leftEmpty(targetAppId: string, finishedAt: Date) {
+        const { organizationId, computeId } = await db().restoreRun.findFirstOrThrow({ where: { targetAppId } });
+        return db().restoreRun.create({
+            data: { organizationId, computeId, targetAppId, status: "FAILED", databaseEmptied: true, finishedAt },
+        });
+    }
+
+    it("offers no Undo, which saves nothing first, of a restore that left a database empty once older data replaced it", async () => {
+        const restored = await restoring();
+        const [inThePoint, since] = [
+            await leftEmpty(restored.app.id, new Date(Date.now() - 3_600_000)),
+            await leftEmpty(restored.app.id, new Date()),
+        ];
+
+        await swapped(restored);
+
+        expect(await restoreRun(since.id)).toMatchObject({ databaseEmptied: false });
+        // The restore point was taken of the empty database, so that Undo still puts its data back.
+        expect(await restoreRun(inThePoint.id)).toMatchObject({ databaseEmptied: true });
+    });
+
     it("starts the Apps again on each tick until the Volume's Server is connected and accepted their deploys", async () => {
         const restored = await restoring();
         const { serverId, app, restore } = restored;
@@ -379,6 +401,7 @@ describe("A Volume restore", () => {
         expect(await db().task.count()).toBe(0);
 
         const { saved, task, payload } = await savedAndRestoring(restored);
+        const emptied = await leftEmpty(app.id, new Date());
         expect(payload.spec.volumes).toEqual([
             { volume: restore.replacementHandle, path: VOLUME_TASK_PATH, readOnly: false, snapshot: null },
             { volume: volume.handle, path: SAVED_VOLUME_TASK_PATH, readOnly: true, snapshot: saved.name },
@@ -418,6 +441,8 @@ describe("A Volume restore", () => {
         expect((await volumeOf(volume.id)).handle).toBe(restore.replacementHandle);
         expect(mocks.stopAll).toHaveBeenCalledTimes(stops);
         expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeRestore", expect.any(Date));
+        // Its latest data is what an earlier restore left of it: empty, with its Undo still offered.
+        expect(await restoreRun(emptied.id)).toMatchObject({ databaseEmptied: true });
     });
 
     it("keeps the room a nearly full database's restore took, and says so in its App's events", async () => {

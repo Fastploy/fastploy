@@ -1,5 +1,7 @@
 const mocks = vi.hoisted(() => ({
     claimRestore: vi.fn(),
+    putBack: vi.fn(),
+    proceedRestore: vi.fn(),
     findBackupRun: vi.fn(),
     findRestoreRun: vi.fn(),
     findVerification: vi.fn(),
@@ -29,6 +31,9 @@ vi.mock("../adapters/db.client", () => ({
 vi.mock("../runtime/task.service", () => ({ default: { cancel: mocks.cancelTask } }));
 vi.mock("./backup-storage.service", () => ({ default: { removeRun: mocks.removeRun } }));
 vi.mock("./backup-live.utils", () => ({ backupRunChanged: vi.fn(), restoreRunChanged: vi.fn() }));
+vi.mock("./database-restore-run.service", () => ({
+    default: { putBack: mocks.putBack, proceed: mocks.proceedRestore },
+}));
 vi.mock("./backup-verification-lifecycle.service", () => ({ default: { release: mocks.releaseVerification } }));
 
 import backupOperationCancellationService from "./backup-operation-cancellation.service";
@@ -37,6 +42,7 @@ describe("BackupOperationCancellationService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.claimRestore.mockResolvedValue({ count: 1 });
+        mocks.proceedRestore.mockResolvedValue(undefined);
         mocks.updateBackupRun.mockResolvedValue({ count: 1 });
         mocks.cancelTask.mockResolvedValue(undefined);
         mocks.removeRun.mockResolvedValue(undefined);
@@ -120,6 +126,35 @@ describe("BackupOperationCancellationService", () => {
             where: { id: "restore-1", status: "CANCELLING" },
             data: expect.objectContaining({ activeTargetKey: null, status: "CANCELLED" }),
         });
+    });
+
+    it("puts the saved copy back when the Restore it stopped had emptied the database", async () => {
+        mocks.findRestoreRun.mockResolvedValue({ id: "restore-1", taskId: "task-restore", status: "RUNNING" });
+        mocks.findTask.mockResolvedValue({ id: "task-restore", startedAt: new Date(), finishedAt: new Date() });
+
+        await backupOperationCancellationService.cancelRestore("organization-1", "restore-1");
+
+        expect(mocks.putBack).toHaveBeenCalledWith(
+            expect.objectContaining({ id: "restore-1", status: "CANCELLING" }),
+            "CANCELLED_BY_USER",
+        );
+        expect(mocks.putBack).toHaveBeenCalledBefore(mocks.proceedRestore);
+        expect(mocks.updateRestoreRun).not.toHaveBeenCalled();
+    });
+
+    it("does not stop a Restore that puts the saved copy back", async () => {
+        mocks.findRestoreRun.mockResolvedValue({
+            id: "restore-1",
+            taskId: "task-restore",
+            status: "RUNNING",
+            puttingBack: true,
+        });
+
+        await expect(backupOperationCancellationService.cancelRestore("organization-1", "restore-1")).rejects.toThrow(
+            "Fastploy is putting back the data saved before this restore, which can't be stopped.",
+        );
+        expect(mocks.claimRestore).not.toHaveBeenCalled();
+        expect(mocks.cancelTask).not.toHaveBeenCalled();
     });
 
     it("cancels an active Restore and releases the target lock", async () => {
