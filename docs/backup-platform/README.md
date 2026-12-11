@@ -103,9 +103,13 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
 - A continuous schedule that is turned off or deleted loses its stream and its replication slot at
   once, also before the database's first start. A stream or base Backup still running then makes
   the slot again, and a stopped database keeps it, so every 5 minutes the worker drops the slots
-  (`fp_wal_<policy>`, `fp_base_<policy>`) of schedules that are off or deleted
-  (`postgres-wal-stream.service.ts` `dropLeftSlots`). It never touches a slot that no schedule of
-  the App names.
+  (`fp_wal_<policy>`, `fp_base_<policy>`) that no schedule of the App needs
+  (`postgres-wal-stream.service.ts` `dropLeftSlots`). It decides while it holds the App and the
+  stream's turn, so a schedule turned on meanwhile keeps its slot.
+- A Volume Backup or snapshot of a database is a copy of its files, its slots among them, so one
+  restored onto another App's Volume brings the slots of the database it was taken from. They go in
+  the same pass unless something reads them. A physical Backup (`pg_basebackup`) holds no slots. A slot
+  without Fastploy's names is never touched.
 - Fastploy's scheduler owns Volume backup schedules as database ones, and the worker their retention.
 - Fastploy reconcilers own desired configuration, metadata, health, and cleanup.
 

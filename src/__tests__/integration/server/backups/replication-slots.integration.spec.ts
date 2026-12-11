@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { GenericContainer, type StartedTestContainer, Wait } from "testcontainers";
 import { startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
@@ -7,6 +8,7 @@ import postgresExecService from "@/server/apps/postgres-exec.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import postgresWalStreamService from "@/server/backups/postgres-wal-stream.service";
 import { walSlotName } from "@/server/backups/postgres-wal-stream.utils";
+import appDeploymentService from "@/server/deployments/app-deployment.service";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
@@ -70,6 +72,20 @@ describe("The replication slots of Continuous Backups", () => {
     /** As the runner makes it (backup-runner's ensureWALSlot). */
     const makeSlot = (name: string) => psql(`SELECT pg_create_physical_replication_slot('${name}', true)`);
 
+    /** As a stream reads it. */
+    async function receive(slot: string) {
+        await postgres.exec([
+            "sh",
+            "-c",
+            `mkdir -p /tmp/${slot} && (setsid pg_receivewal -U app -D /tmp/${slot} --slot=${slot} --no-loop > /dev/null 2>&1 &)`,
+        ]);
+        await expect
+            .poll(() => psql(`SELECT active FROM pg_replication_slots WHERE slot_name = '${slot}'`), {
+                timeout: 30_000,
+            })
+            .toBe("t");
+    }
+
     /** A PostgreSQL database with Continuous Backups, `running` or never started. */
     async function seed({ running = true } = {}) {
         fake = await startFakeAgent();
@@ -127,7 +143,7 @@ describe("The replication slots of Continuous Backups", () => {
                     name: "ledger continuous backups",
                     kind: "POSTGRES_PHYSICAL",
                     databaseEngine: "POSTGRESQL",
-                    databaseVersion: "18",
+                    databaseVersion: "18.7",
                     schedule: "0 3 * * *",
                     encryptedRecoveryKey: CryptoUtils.encrypt("recovery-key"),
                 },
@@ -163,16 +179,7 @@ describe("The replication slots of Continuous Backups", () => {
         const { organizationId, policy } = await seed();
         const slot = walSlotName(policy.id);
         await makeSlot(slot);
-        await postgres.exec([
-            "sh",
-            "-c",
-            `mkdir -p /tmp/wal && (setsid pg_receivewal -U app -D /tmp/wal --slot=${slot} --no-loop > /dev/null 2>&1 &)`,
-        ]);
-        await expect
-            .poll(() => psql(`SELECT active FROM pg_replication_slots WHERE slot_name = '${slot}'`), {
-                timeout: 30_000,
-            })
-            .toBe("t");
+        await receive(slot);
 
         await backupPolicyService.setEnabled(organizationId, policy.id, false);
 
@@ -226,6 +233,74 @@ describe("The replication slots of Continuous Backups", () => {
         expect(await slots()).toEqual([""]);
     });
 
+    it("is dropped only while its schedule can't be turned on, whose stream would lose it", async () => {
+        const { organizationId, policy, streams } = await seed();
+        await db().backupPolicy.update({ where: { id: policy.id }, data: { enabled: false } });
+        await makeSlot(walSlotName(policy.id));
+        const deciding = Promise.withResolvers<void>();
+        const decided = Promise.withResolvers<void>();
+        const enabledAtDrop: boolean[] = [];
+        vi.mocked(postgresExecService.run).mockImplementation(async (_app, sql) => {
+            if (sql.includes("pg_drop_replication_slot")) {
+                decided.resolve();
+                await deciding.promise;
+                enabledAtDrop.push((await db().backupPolicy.findUniqueOrThrow({ where: { id: policy.id } })).enabled);
+            }
+            return psql(sql);
+        });
+
+        const dropping = postgresWalStreamService.dropLeftSlots();
+        await decided.promise;
+        const turnedOn = backupPolicyService.setEnabled(organizationId, policy.id, true);
+        // Long enough for a schedule that nothing holds back to be on.
+        await Promise.race([turnedOn, setTimeout(1_500)]);
+        deciding.resolve();
+        await Promise.all([dropping, turnedOn]);
+
+        expect(enabledAtDrop).toEqual([false]);
+        expect(await streams()).toBe(1);
+        await makeSlot(walSlotName(policy.id));
+        await postgresWalStreamService.dropLeftSlots();
+        expect(await slots()).toEqual([walSlotName(policy.id)]);
+    });
+
+    it("stays when its schedule is turned on before the worker holds the App", async () => {
+        const { organizationId, app, policy } = await seed();
+        await db().backupPolicy.update({ where: { id: policy.id }, data: { enabled: false } });
+        await makeSlot(walSlotName(policy.id));
+        const holding = Promise.withResolvers<void>();
+        const held = Promise.withResolvers<void>();
+        const turnedOn = appDeploymentService.withAppLock(app.id, async () => {
+            held.resolve();
+            await holding.promise;
+            await backupPolicyService.setEnabled(organizationId, policy.id, true);
+        });
+        await held.promise;
+
+        const dropping = postgresWalStreamService.dropLeftSlots();
+        await vi.waitFor(() => expect(postgresExecService.run).toHaveBeenCalled(), { timeout: 10_000 });
+        // Long enough for a pass that nothing holds back to drop the slot.
+        await setTimeout(1_000);
+        holding.resolve();
+        await Promise.all([turnedOn, dropping]);
+
+        expect(await slots()).toEqual([walSlotName(policy.id)]);
+    });
+
+    it("goes when a Volume Backup of another database brought it, unless something reads it", async () => {
+        const { policy } = await seed();
+        await db().backupPolicy.delete({ where: { id: policy.id } });
+        const foreign = walSlotName("22222222-2222-4222-8222-222222222222");
+        const read = walSlotName("33333333-3333-4333-8333-333333333333");
+        for (const slot of [foreign, baseSlotName("22222222-2222-4222-8222-222222222222"), read]) await makeSlot(slot);
+        await receive(read);
+
+        await postgresWalStreamService.dropLeftSlots();
+
+        expect(await slots()).toEqual([read]);
+        expect(await psql("SELECT active FROM pg_replication_slots")).toBe("t");
+    });
+
     it("stays while its schedule is on or its base Backup runs, and so does every slot Fastploy did not make", async () => {
         const { organizationId, computeId, policy, schedule } = await seed();
         const deleted = await schedule();
@@ -236,13 +311,7 @@ describe("The replication slots of Continuous Backups", () => {
         const run = await db().backupRun.create({
             data: { organizationId, computeId, policyId: deleted.id, activeKey: deleted.id, status: "RUNNING" },
         });
-        const kept = [
-            walSlotName(policy.id),
-            baseSlotName(policy.id),
-            walSlotName("22222222-2222-4222-8222-222222222222"),
-            "fp_wal_replica",
-            "standby",
-        ];
+        const kept = [walSlotName(policy.id), baseSlotName(policy.id), "fp_wal_replica", "standby"];
         for (const slot of [...kept, walSlotName(deleted.id), baseSlotName(deleted.id)]) await makeSlot(slot);
 
         await postgresWalStreamService.dropLeftSlots();
