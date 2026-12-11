@@ -61,7 +61,7 @@
     ],
     "capabilities": {
         "build.cancel": "builds",
-        "build.run": "builds",
+        "build.run": "builds.scoped",
         "bundle.apply": "bundle",
         "cleanup": "cleanup",
         "mesh.config": "mesh",

@@ -9,7 +9,6 @@ export type BuildQueueServer = {
     status: string;
     connected: boolean;
     schedulable: boolean;
-    /** A build needs `builds`. */
     capabilities: readonly string[];
     memoryBytes: number | null;
     sealingPublicKey: string | null;
@@ -19,10 +18,13 @@ export type BuildQueueServer = {
 /** MB and millicores. */
 type BuildBudget = { memoryLimit: number; cpuLimit: number; cpuReservation: number };
 
+/** Of the Server that builds and the one that runs the Compute's registry, whose proxy checks the build's credential. */
+export const BUILD_CAPABILITY = "builds.scoped";
+
 const ready = (server: BuildQueueServer) =>
     server.status === "ACTIVE" &&
     server.connected &&
-    server.capabilities.includes("builds") &&
+    server.capabilities.includes(BUILD_CAPABILITY) &&
     !!server.sealingPublicKey;
 
 const isBuildServer = (server: BuildQueueServer) => server.roles.includes("build");

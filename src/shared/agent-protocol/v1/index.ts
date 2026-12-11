@@ -61,7 +61,7 @@ export const AGENT_WORK_KINDS = {
     "build.run": {
         document: false,
         provisional: true,
-        capability: "builds",
+        capability: "builds.scoped",
         payload: buildRunZodModel,
         result: buildRunResultZodModel,
     },

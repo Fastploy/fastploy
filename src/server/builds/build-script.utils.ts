@@ -6,6 +6,7 @@ import { registryImage } from "../utils/registry-credentials.utils";
 import { shellQuote as quote } from "../utils/shell-quote.utils";
 import {
     BUILD_METADATA_FILE,
+    BUILD_SOURCE_PATH,
     BUILD_VARIABLES_MOUNT_PATH,
     BUILD_WORKSPACE_MOUNT_PATH,
     buildSourceSubPath,
@@ -58,17 +59,55 @@ type BuildScriptContext = {
 };
 
 /**
- * Runs once the Agent cloned the commit into `/workspace/source`; the Agent reads the digest from BuildKit's metadata
- * file. Every value from the App's settings is quoted as one word; no build variable's value is in it.
+ * A link, or a folder behind one, resolves to where it leads: within the clone it works, and out of it BuildKit would
+ * copy its own container's files into the image. A path that does not exist is left to the step that reads it.
+ */
+const STAYS_INSIDE = [
+    "stays_inside() {",
+    '  for path in "$@"; do',
+    '    [ -e "$path" ] || continue',
+    `    case "$(readlink -f "$path")/" in "$(cd ${BUILD_WORKSPACE_MOUNT_PATH} && pwd -P)/source/"*) continue ;; esac`,
+    `    echo "error: \${path#${BUILD_SOURCE_PATH}/} is a link that leads out of the repository. A build reads only the repository's own files: point the link at one of them, or replace it with the file." >&2`,
+    "    exit 1",
+    "  done",
+    "}",
+];
+
+/** Railpack follows every link it reads, and prints what it can't parse. A link to nothing is left alone. */
+const LINKS_STAY_INSIDE = `find ${BUILD_SOURCE_PATH} -type l -exec sh -c ${quote(
+    [...STAYS_INSIDE, 'stays_inside "$@"'].join("\n"),
+)} sh {} +`;
+
+/**
+ * An automatic build's preparation, which runs Railpack over the repository's files in a container without the registry
+ * credential; null for a Dockerfile build, which only BuildKit reads.
+ */
+export function prepareScript(ctx: BuildScriptContext) {
+    if (ctx.method === "DOCKERFILE") return null;
+    const unlessDockerfile =
+        ctx.method === "AUTOMATIC"
+            ? [
+                  `if [ -f ${quote(`${buildSourceSubPath(ctx.app.rootDirectory)}/Dockerfile`)} ]; then exit 0; fi`,
+                  `echo ${quote("No Dockerfile found. Building automatically.")}`,
+              ]
+            : [];
+    return ["set -eu", ...unlessDockerfile, LINKS_STAY_INSIDE, railpackSteps(ctx)].join("\n");
+}
+
+/**
+ * Runs once the Agent cloned the commit into `/workspace/source` and ran the prepare script; the Agent reads the digest
+ * from BuildKit's metadata file. Every value from the App's settings is quoted as one word; no build variable's value is
+ * in it. BuildKit keeps each step in a process namespace of its own, so no step changes what another one caches.
  */
 export function buildScript(ctx: BuildScriptContext) {
     const preamble = [
         "set -eu",
-        `export BUILDKITD_FLAGS=${quote("--config /home/user/.config/buildkit/buildkitd.toml --oci-worker-no-process-sandbox")}`,
+        `export BUILDKITD_FLAGS=${quote("--config /home/user/.config/buildkit/buildkitd.toml")}`,
         `export BUILDCTL_CONNECT_RETRIES_MAX=${BUILDKITD_START_TRIES}`,
+        ...STAYS_INSIDE,
     ];
-    if (ctx.method === "DOCKERFILE") return [...preamble, buildctl(dockerfileArgs(ctx))].join("\n");
-    if (ctx.method === "RAILPACK") return [...preamble, railpackSteps(ctx), buildctl(railpackArgs(ctx))].join("\n");
+    if (ctx.method === "DOCKERFILE") return [...preamble, ...dockerfileBuild(ctx)].join("\n");
+    if (ctx.method === "RAILPACK") return [...preamble, ...railpackBuild(ctx)].join("\n");
     const root = ctx.app.rootDirectory || ".";
     const dockerfile = `${buildSourceSubPath(ctx.app.rootDirectory)}/Dockerfile`;
     const atRoot = {
@@ -85,12 +124,25 @@ export function buildScript(ctx: BuildScriptContext) {
         ...preamble,
         `if [ -f ${quote(dockerfile)} ]; then`,
         `  echo ${quote(`Found ${root === "." ? "" : `${root}/`}Dockerfile. Building it with Docker (BuildKit).`)}`,
-        `  ${buildctl(dockerfileArgs(atRoot))}`,
+        ...dockerfileBuild(atRoot).map((line) => `  ${line}`),
         "fi",
-        `echo ${quote("No Dockerfile found. Building automatically.")}`,
-        railpackSteps(ctx),
-        buildctl(railpackArgs(ctx)),
+        ...railpackBuild(ctx),
     ].join("\n");
+}
+
+function dockerfileBuild(ctx: BuildScriptContext) {
+    const { context, dockerfile, filename } = dockerfileFolders(ctx.app);
+    const read = [context, dockerfile, `${dockerfile}/${filename}`].map((path) => quote(buildSourceSubPath(path)));
+    return [`stays_inside ${read.join(" ")}`, buildctl(dockerfileArgs(ctx))];
+}
+
+function railpackBuild(ctx: BuildScriptContext) {
+    return [
+        `stays_inside ${quote(buildSourceSubPath(ctx.app.rootDirectory))}`,
+        // The plan was made beside the repository's files, and BuildKit reads a secret from it.
+        `[ -z "$(find ${RAILPACK_PLAN_PATH} -type l)" ] || { echo "error: The build plan holds a link, so it can't be used." >&2; exit 1; }`,
+        buildctl(railpackArgs(ctx)),
+    ];
 }
 
 function buildctl(args: string[]) {

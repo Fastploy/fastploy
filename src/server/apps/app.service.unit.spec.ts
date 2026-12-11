@@ -335,6 +335,7 @@ describe("app.service", () => {
         deploymentMocks.run.mockImplementation(async (_appId, _deploymentId, operation) => {
             await operation(createApp(), {
                 buildJobName: "build-1",
+                buildDigest: "sha256:built",
                 gitCommitHash: "abc123",
                 createdAt: new Date(0),
             });
@@ -346,7 +347,11 @@ describe("app.service", () => {
             "deployment-1",
             'Starting deployment with output from build "build-1"',
         );
-        expect(deploymentMocks.createDeployment).toHaveBeenCalledTimes(1);
+        expect(deploymentMocks.createDeployment).toHaveBeenCalledWith(
+            "deployment-1",
+            expect.anything(),
+            "sha256:built",
+        );
         expect(rolloutSignal.publish).toHaveBeenCalledWith({ appId: "demo-app", deploymentId: "deployment-1" });
     });
 });

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -22,11 +23,21 @@ vi.mock("@/server/utils/outbound-hostname.utils", async (importOriginal) => ({
     resolvePublicAddresses: vi.fn(async () => [{ address: "203.0.113.10", family: 4 }]),
 }));
 
+// A limit a test repository can pass.
+vi.mock("@/server/builds/build-workspace.constants", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/server/builds/build-workspace.constants")>()),
+    GIT_CLONE_LIMIT_MIB: 2,
+}));
+
 import gitService from "@/server/builds/git.service";
+import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 
 const { originalInternalDataRoot, originalTempDataRoot } = mockPathUtilsForTests();
 const COMMIT_MESSAGE = "Add a Dockerfile";
 let root: string;
+let git: (...args: string[]) => void;
+
+type Commit = { files?: Record<string, string | Buffer>; links?: Record<string, string> };
 
 /**
  * A bare repository with `main` and `feature`, and a home whose Git configuration serves it at both test addresses.
@@ -50,7 +61,7 @@ async function createLocalRemote() {
             "",
         ].join("\n"),
     );
-    const git = (...args: string[]) =>
+    git = (...args) =>
         execFileSync("git", args, { env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" } });
     git("init", "--quiet", "--bare", `--initial-branch=${GitTestRepositories.branch}`, remote);
     git("init", "--quiet", `--initial-branch=${GitTestRepositories.branch}`, work);
@@ -60,6 +71,28 @@ async function createLocalRemote() {
     git("-C", work, "push", "--quiet", remote, GitTestRepositories.branch, `${GitTestRepositories.branch}:feature`);
     vi.stubEnv("HOME", home);
 }
+
+/** Puts a commit with only these files and links on a branch of its own. */
+async function pushBranch(branch: string, { files = {}, links = {} }: Commit) {
+    const work = await fs.mkdtemp(path.join(root, "branch-"));
+    git("init", "--quiet", `--initial-branch=${branch}`, work);
+    const paths = [...Object.keys(files), ...Object.keys(links)];
+    await Promise.all(paths.map((file) => fs.mkdir(path.join(work, path.dirname(file)), { recursive: true })));
+    for (const [file, content] of Object.entries(files)) await fs.writeFile(path.join(work, file), content);
+    for (const [link, target] of Object.entries(links)) await fs.symlink(target, path.join(work, link));
+    git("-C", work, "add", "--force", "--all");
+    git("-C", work, "commit", "--quiet", "--allow-empty", "-m", COMMIT_MESSAGE);
+    git("-C", work, "push", "--quiet", "--force", path.join(root, "example-node-app.git"), branch);
+}
+
+const appOn = (gitBranch: string, dockerfilePath: string) => ({
+    ...createGitApp({ id: `git-${gitBranch}`, sourceType: "GIT", gitUrl: GitTestRepositories.publicHttpsUrl }),
+    gitBranch,
+    dockerfilePath,
+});
+
+const checkDockerfile = (branch: string, dockerfilePath: string) =>
+    gitService.openGitContext(appOn(branch, dockerfilePath), (ctx) => ctx.checkIfDockerfileExists());
 
 async function expectRepositoryCloneWorks(app: AppExecutionModel) {
     await gitService.openGitContext(app, async (ctx) => {
@@ -139,5 +172,65 @@ describe("git.service integration", () => {
         expect(branches).toEqual([GitTestRepositories.branch, "feature"]);
         expect(appGitSshKeyServiceMock.writePrivateKeyToTempFile).toHaveBeenCalledWith("git-private-ssh-branches");
         expect(appGitSshKeyServiceMock.cleanupTempKeyFile).toHaveBeenCalledWith("git-private-ssh-branches");
+    });
+
+    it.each([
+        ["at the root", ["Dockerfile", "api/Dockerfile"], "./Dockerfile"],
+        [
+            "at the shortest path",
+            ["zeta/Dockerfile", "api/Dockerfile", "node_modules/a/Dockerfile"],
+            "./api/Dockerfile",
+        ],
+        ["nowhere", ["src/index.ts"], undefined],
+    ])("finds the branch's Dockerfile %s", async (_where, files, found) => {
+        await pushBranch("detect", { files: Object.fromEntries(files.map((file) => [file, "FROM node:24-alpine\n"])) });
+
+        const detected = gitService.detectDockerfilePath({
+            id: "git-detect",
+            sourceType: "GIT",
+            gitUrl: GitTestRepositories.publicHttpsUrl,
+            gitBranch: "detect",
+        });
+
+        await expect(detected).resolves.toBe(found);
+    });
+
+    it.each([
+        [
+            ["api/Dockerfile", "hello/Dockerfile"],
+            "There is no Dockerfile at web/Dockerfile on qa. The path starts at the repository's root; the branch has api/Dockerfile, hello/Dockerfile.",
+        ],
+        [["web/index.ts"], "There is no Dockerfile on qa. Add one, or switch the build to Automatic."],
+    ])("fails a missing Dockerfile for good and names the branch's Dockerfiles (%j)", async (files, message) => {
+        await pushBranch("qa", { files: Object.fromEntries(files.map((file) => [file, "FROM node:24-alpine\n"])) });
+
+        const check = checkDockerfile("qa", "web/Dockerfile");
+
+        await expect(check).rejects.toThrow(message);
+        await expect(check).rejects.toBeInstanceOf(DeploymentFailedException);
+        await expect(check).rejects.toMatchObject({ stage: "BUILD" });
+    });
+
+    it("accepts a Dockerfile behind a link inside the repository and refuses one that leaves it", async () => {
+        await pushBranch("links", {
+            files: { "docker/web.Dockerfile": "FROM node:24-alpine\n" },
+            links: { Dockerfile: "docker/web.Dockerfile", web: "docker", "api.Dockerfile": "../api/Dockerfile" },
+        });
+
+        await expect(checkDockerfile("links", "./Dockerfile")).resolves.toBeUndefined();
+        await expect(checkDockerfile("links", "web/web.Dockerfile")).resolves.toBeUndefined();
+        await expect(checkDockerfile("links", "api.Dockerfile")).rejects.toThrow(
+            "api.Dockerfile is a link that leaves the repository. Commit the Dockerfile itself.",
+        );
+    });
+
+    it("stops downloading a repository that passes the limit, says so, and leaves nothing behind", async () => {
+        await pushBranch("large", { files: { "video.bin": randomBytes(5 * 1024 * 1024) } });
+        const app = appOn("large", "./Dockerfile");
+
+        await expect(gitService.openGitContext(app, (ctx) => ctx.latestCommit())).rejects.toThrow(
+            "Git: the repository is larger than 2 MiB at its latest commit. Keep large files out of it.",
+        );
+        await expect(fs.access(PathUtils.gitRootPathForApp(app.id))).rejects.toThrow("ENOENT");
     });
 });

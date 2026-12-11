@@ -93,8 +93,9 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 		!slices.Contains(runs, v1.CapabilityStorageCredentials) || !slices.Contains(runs, v1.CapabilityTasks) ||
 		!slices.Contains(runs, v1.CapabilityTasksSidecarVolumes) ||
 		!slices.Contains(runs, v1.CapabilityTasksSidecars) || !slices.Contains(runs, v1.CapabilityBuilds) ||
+		!slices.Contains(runs, v1.CapabilityBuildsScoped) ||
 		!slices.Contains(runs, v1.CapabilityRegistry) || !slices.Contains(runs, v1.CapabilityVolumeSnapshots) ||
-		!slices.Contains(runs, v1.CapabilityRuntimeCheck) || !slices.IsSorted(runs) || len(runs) != len(want)+11 {
+		!slices.Contains(runs, v1.CapabilityRuntimeCheck) || !slices.IsSorted(runs) || len(runs) != len(want)+12 {
 		t.Fatalf("a runtime Server's capabilities %v", runs)
 	}
 }

@@ -714,7 +714,7 @@ func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 	if containers {
 		capabilities = append(capabilities, v1.CapabilityWorkloads, v1.CapabilityNet, v1.CapabilityStorageCredentials,
 			v1.CapabilityTasks, v1.CapabilityTasksSidecarVolumes, v1.CapabilityTasksSidecars, v1.CapabilityBuilds,
-			v1.CapabilityRegistry,
+			v1.CapabilityBuildsScoped, v1.CapabilityRegistry,
 			v1.CapabilityVolumeSnapshots, v1.CapabilityWALStreams, v1.CapabilityRuntimeCheck)
 	}
 	return slices.Sorted(slices.Values(capabilities))

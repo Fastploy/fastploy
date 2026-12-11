@@ -2867,7 +2867,8 @@ model AppDeployment {
   buildPlan              String?
   /// The build.run payload its Server runs, its secrets sealed to that Server, until the build ends.
   buildPayload           Json?
-  /// The digest of the image the build pushed.
+  /// The digest of the image buildJobName names, as its build pushed it: what this Deployment runs, and what a reuse,
+  /// copy or roll back takes. A tag alone never decides what runs.
   buildDigest            String?
   /// Why the build failed, once FAILED.
   buildError             String?

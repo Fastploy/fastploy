@@ -70,8 +70,32 @@ func testSecrets() v1.BuildSecrets {
 	return v1.BuildSecrets{
 		Variables: []v1.Variable{{Name: "NPM_TOKEN", Value: "npm_secret_value"}},
 		Git:       &v1.GitCredential{Username: new("x-access-token"), Password: new("ghs_token")},
-		Registry:  v1.RegistryCredential{Host: "10.192.0.1:5000", Username: "build/app-1/1796132100", Password: "pw"},
+		Registry:  v1.RegistryCredential{Host: "10.192.0.1:5000", Username: testBuildUser, Password: "pw"},
 	}
+}
+
+const testBuildUser = "build/app-1/b0123456789ab/fp/1796132100"
+
+// endedCredentials is the Compute's registry, which takes the end of a build's credential.
+type endedCredentials struct {
+	mu    sync.Mutex
+	ended []string
+}
+
+func (r *endedCredentials) RoundTrip(request *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	username, _, _ := request.BasicAuth()
+	r.ended = append(r.ended, request.Method+" "+request.URL.String()+" "+username)
+	answer := httptest.NewRecorder()
+	answer.WriteHeader(http.StatusNoContent)
+	return answer.Result(), nil
+}
+
+func (r *endedCredentials) all() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.ended)
 }
 
 func testBuild(t *testing.T, id string, secrets v1.BuildSecrets) v1.BuildRun {
@@ -90,7 +114,7 @@ func newTestBuilds(t *testing.T, fake *fakeRuntime) (*Builds, *buildRecorder, co
 	reconciler.Secrets = Secrets{Directory: t.TempDir()}
 	builds := &Builds{Reconciler: reconciler, Directory: t.TempDir(), Finish: recorder.finish,
 		Progress: recorder.report, Open: func(sealed []byte) ([]byte, error) { return sealed, nil },
-		AppArmor: AppArmor{RestrictPath: filepath.Join(t.TempDir(), "unrestricted")}}
+		AppArmor: AppArmor{RestrictPath: filepath.Join(t.TempDir(), "unrestricted")}, Registry: &endedCredentials{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	return builds, recorder, ctx
@@ -195,14 +219,18 @@ func TestABuildClonesWithTheGitCredentialAloneThenBuildsUnconfinedWithTheVariabl
 	}
 	docker, _ := mountAt(step, buildHome+"/.docker")
 	config, err := os.ReadFile(filepath.Join(docker.Source, "config.json"))
-	auth := base64.StdEncoding.EncodeToString([]byte("build/app-1/1796132100:pw"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testBuildUser + ":pw"))
 	if err != nil || !strings.Contains(string(config), `"10.192.0.1:5000":{"auth":"`+auth+`"}`) {
 		t.Fatalf("the registry login %s %v", config, err)
 	}
 	toml, _ := mountAt(step, buildHome+"/.config/buildkit")
 	if data, err := os.ReadFile(filepath.Join(toml.Source, "buildkitd.toml")); err != nil ||
-		string(data) != "[registry.\"10.192.0.1:5000\"]\n  http = true\n" {
+		!strings.HasPrefix(string(data), "[registry.\"10.192.0.1:5000\"]\n  http = true\n") ||
+		!strings.Contains(string(data), "allowedRepositories = [\"docker.io/docker/dockerfile\"") {
 		t.Fatalf("buildkitd.toml %q %v", data, err)
+	}
+	if ended := builds.Registry.(*endedCredentials).all(); len(ended) != 0 {
+		t.Fatalf("the registry credential ended while BuildKit runs: %v", ended)
 	}
 	for _, destination := range []string{BuildWorkspacePath, buildHome + "/.local/share/buildkit"} {
 		if mount, ok := mountAt(step, destination); !ok || !mount.Volume {
@@ -219,6 +247,10 @@ func TestABuildClonesWithTheGitCredentialAloneThenBuildsUnconfinedWithTheVariabl
 		outcome.Output != "" {
 		t.Fatalf("%+v %+v", outcome, data2)
 	}
+	if ended := builds.Registry.(*endedCredentials).all(); !slices.Equal(ended,
+		[]string{"DELETE http://10.192.0.1:5000" + BuildCredentialPath + " " + testBuildUser}) {
+		t.Fatalf("the registry credential was not ended: %v", ended)
+	}
 	for _, gone := range []string{builds.workspace("b0123456789ab"), builds.tmpfs("b0123456789ab")} {
 		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s was kept: %v", gone, err)
@@ -229,6 +261,61 @@ func TestABuildClonesWithTheGitCredentialAloneThenBuildsUnconfinedWithTheVariabl
 	}
 	if meta, ok := builds.readMeta("b0123456789ab"); !ok || meta.FinishedAt == nil || meta.Environment != "prod" {
 		t.Fatalf("the log's meta %+v", meta)
+	}
+}
+
+func TestABuildIsPreparedWithItsVariablesAndWithoutTheRegistryCredential(t *testing.T) {
+	fake := newFakeRuntime()
+	builds, recorder, ctx := newTestBuilds(t, fake)
+	run := testBuild(t, "b0123456789ab", testSecrets())
+	run.Prepare = new("railpack prepare")
+	startBuild(t, ctx, builds, run)
+	waitStep(t, fake, "b0123456789ab", gitImage)
+	fake.exitTask("b0123456789ab", 0, false)
+
+	prepare := waitStep(t, fake, "b0123456789ab", buildKitImage)
+	if prepare.Unconfined || (*prepare.Spec.Command)[2] != "railpack prepare" ||
+		prepare.Spec.User == nil || prepare.Spec.User.UID != buildUID {
+		t.Fatalf("the preparation's container %+v", prepare)
+	}
+	var mounted []string
+	for _, mount := range prepare.Mounts {
+		mounted = append(mounted, mount.Destination)
+	}
+	if !slices.Equal(mounted, []string{BuildWorkspacePath, BuildVariablesPath}) {
+		t.Fatalf("the preparation sees %v", mounted)
+	}
+	// What it leaves where BuildKit names the image is not BuildKit's word.
+	writeMetadata(t, builds, "b0123456789ab", `{"containerimage.digest":"`+testDigest+`"}`)
+	fake.exitTask("b0123456789ab", 0, false)
+	eventually(t, "BuildKit runs", func() bool {
+		c, ok := fake.container("b0123456789ab")
+		return ok && c.task == TaskRunning && (*c.create.Spec.Command)[2] == run.Script
+	})
+	fake.exitTask("b0123456789ab", 0, false)
+	if outcome := waitBuildOutcome(t, recorder); outcome.State != v1.ResultFailed ||
+		!strings.HasPrefix(outcome.Error, "BuildKit wrote no metadata file") {
+		t.Fatalf("%+v", outcome)
+	}
+}
+
+func TestABuildWhosePreparationFailsNeverRunsBuildKit(t *testing.T) {
+	fake := newFakeRuntime()
+	builds, recorder, ctx := newTestBuilds(t, fake)
+	run := testBuild(t, "b0123456789ab", testSecrets())
+	run.Prepare = new("railpack prepare")
+	startBuild(t, ctx, builds, run)
+	waitStep(t, fake, "b0123456789ab", gitImage)
+	fake.exitTask("b0123456789ab", 0, false)
+	waitStep(t, fake, "b0123456789ab", buildKitImage)
+	fake.exitTask("b0123456789ab", 1, false)
+	outcome := waitBuildOutcome(t, recorder)
+	if data := outcome.Data.(v1.BuildResult); outcome.State != v1.ResultFailed || data.Step == nil ||
+		*data.Step != v1.BuildStepBuild || outcome.Error != "The build exited with code 1." {
+		t.Fatalf("%+v %+v", outcome, data)
+	}
+	if count := fake.count("create b0123456789ab"); count != 2 {
+		t.Fatalf("%d containers ran, want the clone and the preparation", count)
 	}
 }
 
@@ -366,6 +453,7 @@ func TestABuildIsRefusedWhenItsPayloadCannotRun(t *testing.T) {
 		"commit":   func(run *v1.BuildRun) { run.Git.Commit = "main" },
 		"tag":      func(run *v1.BuildRun) { run.Image = "moby/buildkit:rootless" },
 		"script":   func(run *v1.BuildRun) { run.Script = "" },
+		"prepare":  func(run *v1.BuildRun) { run.Prepare = new("") },
 		"registry": func(run *v1.BuildRun) { run.Registry = "registry.fastploy.internal" },
 		"timeout":  func(run *v1.BuildRun) { run.TimeoutSeconds = maxBuildSeconds + 1 },
 		"sealed":   func(run *v1.BuildRun) { run.Sealed = "" },

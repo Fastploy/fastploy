@@ -152,7 +152,6 @@ func hostContainer(t *testing.T, id, image string, command, env []string, mounts
 
 // buildScript is what the control plane's script does for a Dockerfile, reduced to the build, its cache and the push.
 const buildScript = `set -eu
-export BUILDKITD_FLAGS=--oci-worker-no-process-sandbox
 buildctl-daemonless.sh build --frontend dockerfile.v0 \
   --local context=/workspace/source --local dockerfile=/workspace/source \
   --output type=image,name=` + buildHost + `:5000/app-1:latest,push=true \
@@ -160,6 +159,15 @@ buildctl-daemonless.sh build --frontend dockerfile.v0 \
   --import-cache type=registry,ref=` + buildHost + `:5000/app-1:buildcache \
   --secret id=GREETING,src=/build-variables/GREETING \
   --metadata-file /workspace/metadata.json
+`
+
+// prepareScript stands for the control plane's: it runs as the build's user beside the clone, without the registry login.
+const prepareScript = `set -eu
+test -f /workspace/source/Dockerfile
+test "$(cat /build-variables/GREETING)" = a-build-variable-value
+test ! -e /home/user/.docker/config.json
+mkdir -p /workspace/plan
+echo prepared
 `
 
 func TestABuildClonesOverSSHBuildsWithRootlessBuildKitPushesAndReusesTheCache(t *testing.T) {
@@ -186,7 +194,7 @@ func TestABuildClonesOverSSHBuildsWithRootlessBuildKitPushesAndReusesTheCache(t 
 	secrets := v1.BuildSecrets{
 		Variables: []v1.Variable{{Name: "GREETING", Value: "a-build-variable-value"}},
 		Git:       &v1.GitCredential{PrivateKey: &key, KnownHosts: &knownHosts},
-		Registry:  v1.RegistryCredential{Host: buildHost + ":5000", Username: "build/app-1/1", Password: "unused"},
+		Registry:  v1.RegistryCredential{Host: buildHost + ":5000", Username: testBuildUser, Password: "unused"},
 	}
 	sealed, err := json.Marshal(secrets)
 	if err != nil {
@@ -197,7 +205,8 @@ func TestABuildClonesOverSSHBuildsWithRootlessBuildKitPushesAndReusesTheCache(t 
 		t.Helper()
 		run := v1.BuildRun{ID: id, App: "app-1", Environment: "prod",
 			Git:   v1.BuildGit{URL: "ssh://root@" + buildHost + ":2222/srv/web.git", Branch: new("main"), Commit: commit},
-			Image: integrationKit, GitImage: integrationGit, Script: buildScript, Registry: buildHost + ":5000",
+			Image: integrationKit, GitImage: integrationGit, Prepare: new(prepareScript),
+			Script: buildScript, Registry: buildHost + ":5000",
 			Resources:      v1.BuildResources{MemoryLimitBytes: &memory},
 			TimeoutSeconds: 600, Sealed: base64.StdEncoding.EncodeToString(sealed)}
 		workID := "0a1b2c3d-0052-4000-8000-0000000000" + id[len(id)-2:]
@@ -226,6 +235,9 @@ func TestABuildClonesOverSSHBuildsWithRootlessBuildKitPushesAndReusesTheCache(t 
 	response, err := http.DefaultClient.Do(request)
 	if err != nil || response.StatusCode != http.StatusOK {
 		t.Fatalf("the registry does not hold %s: %v %v", digest, response, err)
+	}
+	if !strings.Contains(log, "prepared") {
+		t.Fatalf("the build was not prepared:\n%s", log)
 	}
 	if strings.Contains(log, "a-build-variable-value") || strings.Contains(log, "PRIVATE KEY") {
 		t.Fatalf("the log holds a secret:\n%s", log)
