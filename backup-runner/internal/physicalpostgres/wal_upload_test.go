@@ -150,11 +150,11 @@ func TestARecordSaysUntilWhenTheArchiveHoldsEveryCommit(t *testing.T) {
 		"000000010000000000000005.partial": mustTime("2026-07-18T11:59:30Z"),
 	}
 	clock, stream := spooledStream(t, "000000010000000000000003", "000000010000000000000004", "000000010000000000000005.partial")
-	stream.uploader.lastCommit = func(_ context.Context, queue, fileName string) time.Time {
+	stream.uploader.content = func(_ context.Context, queue, fileName string) walContent {
 		if queue != filepath.Join(stream.root, "1") {
 			t.Errorf("read the last commit of %s in %s", fileName, queue)
 		}
-		return commits[fileName]
+		return walContent{lastCommit: commits[fileName]}
 	}
 	if err := stream.uploader.pass(context.Background()); err != nil {
 		t.Fatal(err)
@@ -184,7 +184,10 @@ esac
 echo "pg_waldump: error: could not read the record that continues in the next segment" >&2
 exit 1
 `)
-	lastCommit := lastCommitIn(filepath.Join(bin, "pg_waldump"), work)
+	read := contentOf(filepath.Join(bin, "pg_waldump"), work)
+	lastCommit := func(ctx context.Context, queue, fileName string) time.Time {
+		return read(ctx, queue, fileName).lastCommit
+	}
 	want := mustTime("2026-07-18T11:59:59.5Z")
 	if got := lastCommit(context.Background(), queue, "000000010000000000000004"); !got.Equal(want) {
 		t.Fatalf("the last commit was at %s, want %s", got, want)

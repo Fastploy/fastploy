@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
-import { isHole, lsnValue, tipSegment, usableWal, type WalTip } from "./wal-archive.utils";
+import { holdsWal, isHole, lsnValue, tipSegment, usableWal, type WalTip } from "./wal-archive.utils";
 
 type ArchiveCase = {
     name: string;
     tip: WalTip;
-    files: { name: string; receivedAt: string; parentTimeline?: number; switchLsn?: string }[];
+    files: { name: string; receivedAt: string; parentTimeline?: number; switchLsn?: string; reachedLsn?: string }[];
     usable: string[];
     missing?: { segment: string; since: string };
+    holds?: { timelineId: number; lsn: string; held: boolean }[];
 };
 
 const cases = JSON.parse(
@@ -26,6 +27,26 @@ describe("usableWal", () => {
 
     it("selects nothing for a Backup without a WAL position", () => {
         expect(usableWal([], { timelineId: "1", walEnd: "" })).toEqual({ files: [] });
+    });
+});
+
+describe("holdsWal", () => {
+    const positions = cases.flatMap(({ name, tip, files, holds = [] }) =>
+        holds.map((position) => ({ name, tip, files, ...position })),
+    );
+
+    it.each(positions)("is $held for $lsn on timeline $timelineId, as the runner says: $name", (position) => {
+        const { tip, files, held, ...at } = position;
+        const usable = usableWal(
+            files.map((file) => ({ ...file, receivedAt: new Date(file.receivedAt) })),
+            tip,
+        );
+
+        expect(holdsWal(usable.files, tip, at)).toBe(held);
+    });
+
+    it("is false for a position that is none", () => {
+        expect(holdsWal([], { timelineId: "1", walEnd: "0/3000100" }, { timelineId: 1, lsn: "" })).toBe(false);
     });
 });
 

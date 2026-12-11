@@ -8,6 +8,7 @@ import {
 import { formatRelativeTime } from "@/shared/format/date";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";
+import { restoredData } from "@/shared/utils/restored-data.utils";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -101,9 +102,11 @@ function restoreSummary(
     if (!restore) return undefined;
     if (isActiveStatus(restore.status)) return "Restoring…";
     const summary = `${describeStatus("restoreRun", restore.status).label} ${formatRelativeTime(restore.createdAt)}`;
+    const { until, lastWrite } = restoredData(restore);
     const point = [
-        restore.recoveredAt && `data as of ${formatDateTime(restore.recoveredAt, true)}`,
+        until && `data as of ${formatDateTime(until, true)}`,
         restore.recoveredTo && RECOVERED_TO[restore.recoveredTo],
+        lastWrite && `last written ${formatDateTime(lastWrite, true)}`,
     ].filter(Boolean);
     return [summary, ...point].join(", ");
 }
@@ -154,7 +157,7 @@ function RowActions({ policy, run, actions }: { policy: BackupPolicyRow; run: Ba
                     size="sm"
                     disabled={restoreDisabled}
                     aria-label={policy.kind === "VOLUME" ? "Restore Volume" : "Restore database"}
-                    onClick={Actions.handler(() => actions.restore(policy, artifact.id))}
+                    onClick={Actions.handler(() => actions.restore(policy, artifact))}
                 >
                     <Restore /> <span className="hidden md:inline">Restore</span>
                 </Button>

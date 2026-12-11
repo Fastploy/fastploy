@@ -1,15 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import {
-    DeleteObjectsCommand,
-    GetObjectCommand,
-    HeadObjectCommand,
-    ListObjectsV2Command,
-    type S3Client,
-} from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, type S3Client } from "@aws-sdk/client-s3";
 import type { ObjectStorageConnection } from "@prisma/client";
 import * as z from "zod";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import computeStorageService, { type ComputeStorage } from "../compute/compute-storage.service";
 import type { StorageConsumer } from "../compute/compute-storage.utils";
@@ -20,11 +13,14 @@ import { RUNNER_STORAGE_TTL_SECONDS } from "./backup-task.utils";
 import { walBytesFrom } from "./restore-room.utils";
 import {
     type ArchivedWalFile,
+    holdsWal,
     lsnValue,
     type MissingWal,
     RECORD_SUFFIX,
     tipSegment,
+    type UsableWal,
     usableWal,
+    type WalPosition,
     type WalTip,
 } from "./wal-archive.utils";
 
@@ -47,8 +43,22 @@ const walRecord = z.object({
     parentTimelineId: z.number().int().positive().optional(),
     switchLsn: z.string().optional(),
     dataUntil: z.iso.datetime().optional(),
+    reachedLsn: z.string().optional(),
     hmacSha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
+
+/** The runner writes it once a minute (backup-runner physicalpostgres/wal_confirm.go). */
+const walConfirmation = z.object({
+    version: z.literal(1),
+    organizationId: z.string(),
+    policyId: z.string(),
+    generation: z.number().int().positive(),
+    timelineId: z.number().int().positive(),
+    lsn: z.string(),
+    confirmedAt: z.iso.datetime(),
+    hmacSha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+const CONFIRMATION = "confirmed.json";
 
 /**
  * A record says when the last commit up to its file was made, unless its stream started again and has seen none since,
@@ -60,19 +70,22 @@ type StoredBackup = { objectKey: string; metadataObjectKey: string; sha256: stri
 
 /**
  * How far a Backup's archive restores: when the last commit in its usable WAL was made, undefined when that holds none
- * the Backup doesn't, and the segment missing after it though WAL behind that one was archived.
+ * the Backup doesn't; until when its stream confirmed that it holds every commit, undefined without a confirmation the
+ * usable WAL bears out; and the segment missing after it though WAL behind that one was archived.
  */
-type ArchiveEnd = { at?: Date; missing?: MissingWal };
+type ArchiveEnd = { at?: Date; confirmedAt?: Date; missing?: MissingWal };
 
 type StoredObject = { key: string; at: Date };
+type Confirmation = { position: WalPosition; at: Date };
 
 type Policy = { id: string; organizationId: string; storageConnectionId: string };
 
 const DELETE_BATCH = 1000;
-const HEAD_CONCURRENCY = 8;
 
 const runPrefix = (policy: Policy, runId: string) =>
     `organizations/${policy.organizationId}/backup-policies/${policy.id}/runs/${runId}/`;
+
+const folderOf = (objectKey: string) => objectKey.slice(0, objectKey.lastIndexOf("/") + 1);
 
 const policyPrefix = (policy: Policy) => `organizations/${policy.organizationId}/backup-policies/${policy.id}/`;
 
@@ -96,9 +109,30 @@ export function ownWalRecord(policy: Policy, generation: number, key: string, bo
     return record;
 }
 
-function parseWalRecord(body: string) {
+/**
+ * Until when the generation's archive held everything its database had written, when its stream signed it. `storedAt`
+ * bounds it, as a Server's clock may be ahead.
+ */
+export function ownConfirmation(
+    policy: Policy,
+    generation: number,
+    { body, storedAt }: { body: string; storedAt?: Date },
+    recoveryKey: string,
+): Confirmation | undefined {
+    const confirmed = parsed(walConfirmation, body);
+    if (!confirmed || !walRecordSigned(body, confirmed.hmacSha256, recoveryKey)) return undefined;
+    const own = confirmed.organizationId === policy.organizationId && confirmed.policyId === policy.id;
+    if (!own || confirmed.generation !== generation) return undefined;
+    const at = new Date(confirmed.confirmedAt);
+    const { timelineId, lsn } = confirmed;
+    return { position: { timelineId, lsn }, at: storedAt && storedAt < at ? storedAt : at };
+}
+
+const parseWalRecord = (body: string) => parsed(walRecord, body);
+
+function parsed<T extends z.ZodType>(model: T, body: string): z.infer<T> | undefined {
     try {
-        return walRecord.safeParse(JSON.parse(body)).data;
+        return model.safeParse(JSON.parse(body)).data;
     } catch {
         return undefined;
     }
@@ -169,10 +203,21 @@ class BackupStorageService {
             return "The Backup in its storage differs from what the runner reported.";
         if (parts.reduce((sum, { size }) => sum + size, 0) !== totalSize)
             return "The Backup's parts in its storage do not add up to its size.";
-        const keys = [...parts.map(({ key }) => key), stored.metadataObjectKey];
-        const missing = await mapConcurrent(keys, HEAD_CONCURRENCY, (key) => this.exists(client, bucket, key));
-        if (missing.includes(false)) return "Part of the Backup is missing from its storage.";
-        return undefined;
+        const keys = new Set(await this.list(client, bucket, folderOf(stored.objectKey)));
+        const whole = [...parts.map(({ key }) => key), stored.metadataObjectKey].every((key) => keys.has(key));
+        return whole ? undefined : "Part of the Backup is missing from its storage.";
+    }
+
+    /** Whether the storage still holds all the data of these Backups, by their object keys. */
+    async holds(policy: Policy, objectKeys: string[]): Promise<boolean> {
+        const { client, bucket } = this.client(await this.connection(policy));
+        for (const objectKey of objectKeys) {
+            const body = await this.read(client, bucket, `${objectKey}.parts`);
+            const manifest = body === undefined ? undefined : parsed(partsManifest, body);
+            const keys = new Set(await this.list(client, bucket, folderOf(objectKey)));
+            if (!manifest?.parts.every(({ key }) => keys.has(key))) return false;
+        }
+        return true;
     }
 
     async removeRun(policy: Policy, runId: string): Promise<void> {
@@ -223,13 +268,16 @@ class BackupStorageService {
 
     /**
      * Only WAL listed after the segment the Backup ended in is read. A file counts with its record, its parts list and
-     * its data; one whose record turns out not to be its own ends the archive as a missing one does.
+     * its data; one whose record turns out not to be its own ends the archive as a missing one does. The confirmation is
+     * read first: a live stream goes on, so the files listed after it are at least those it confirmed.
      */
     async archiveEnd(policy: Policy, recoveryKey: string, generation: number, tip: WalTip): Promise<ArchiveEnd> {
         const from = tipSegment(tip);
         if (!from) return {};
         const { client, bucket } = this.client(await this.connection(policy));
         const prefix = `${policyPrefix(policy)}runs/wal/${generation}/`;
+        const stored = await this.readStored(client, bucket, `${prefix}${CONFIRMATION}`);
+        const confirmed = stored && ownConfirmation(policy, generation, stored, recoveryKey);
         const objects = await this.listObjects(client, bucket, prefix, `${prefix}${from}`);
         const record = async (name: string) => {
             const key = `${prefix}${name}${RECORD_SUFFIX}`;
@@ -246,14 +294,12 @@ class BackupStorageService {
                 switchLsn: history?.switchLsn,
             });
         }
-        const usable = usableWal(files, tip);
-        let { missing } = usable;
-        for (const { name, receivedAt } of usable.files.slice(-COMMIT_RECORDS).reverse()) {
-            const own = await record(name);
-            if (own?.dataUntil) return { at: new Date(own.dataUntil), missing };
-            if (!own) missing = { segment: name.replace(".partial", ""), since: receivedAt };
-        }
-        return { missing };
+        const { files: usable, at, missing } = await lastCommit(usableWal(files, tip), record);
+        return {
+            at,
+            confirmedAt: confirmed && holdsWal(usable, tip, confirmed.position) ? confirmed.at : undefined,
+            missing,
+        };
     }
 
     private async connection(policy: Policy): Promise<ObjectStorageConnection> {
@@ -283,21 +329,16 @@ class BackupStorageService {
     }
 
     private async read(client: S3Client, bucket: string, key: string): Promise<string | undefined> {
-        try {
-            const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-            return await object.Body?.transformToString();
-        } catch (error) {
-            if (isNotFound(error)) return undefined;
-            throw error;
-        }
+        return (await this.readStored(client, bucket, key))?.body;
     }
 
-    private async exists(client: S3Client, bucket: string, key: string): Promise<boolean> {
+    private async readStored(client: S3Client, bucket: string, key: string) {
         try {
-            await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-            return true;
+            const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+            const body = await object.Body?.transformToString();
+            return body === undefined ? undefined : { body, storedAt: object.LastModified };
         } catch (error) {
-            if (isNotFound(error)) return false;
+            if (isNotFound(error)) return undefined;
             throw error;
         }
     }
@@ -340,6 +381,28 @@ class BackupStorageService {
                 throw new Error(`The storage kept ${result.Errors.length} objects it was asked to delete.`);
         }
     }
+}
+
+/** The last commit the usable WAL holds, read from its newest records. Files whose record is not its own drop out. */
+async function lastCommit(
+    { files, missing }: UsableWal,
+    record: (name: string) => Promise<ReturnType<typeof ownWalRecord>>,
+): Promise<UsableWal & { at?: Date }> {
+    const newest = files.slice(-COMMIT_RECORDS);
+    const older = files.length - newest.length;
+    let usable = files;
+    let hole = missing;
+    for (const [index, file] of [...newest.entries()].reverse()) {
+        const own = await record(file.name);
+        if (!own) {
+            usable = files.slice(0, older + index);
+            hole = { segment: file.name.replace(".partial", ""), since: file.receivedAt };
+            continue;
+        }
+        file.reachedLsn = own.reachedLsn;
+        if (own.dataUntil) return { files: usable, missing: hole, at: new Date(own.dataUntil) };
+    }
+    return { files: usable, missing: hole };
 }
 
 /** The WAL files whose record, parts list and data are all listed. A WAL file is one object, as it is never larger. */

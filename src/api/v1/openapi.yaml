@@ -19929,6 +19929,11 @@ paths:
                       - type: string
                         format: date-time
                       - type: "null"
+                  lastCommitAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                      - type: "null"
                   window:
                     type:
                       - string
@@ -20000,6 +20005,11 @@ paths:
                               - type: string
                                 format: date-time
                               - type: "null"
+                          completeUntil:
+                            anyOf:
+                              - type: string
+                                format: date-time
+                              - type: "null"
                           lastCommit:
                             type:
                               - string
@@ -20023,6 +20033,7 @@ paths:
                           - targetServerName
                           - dataUpTo
                           - lastCommitAt
+                          - completeUntil
                           - lastCommit
                           - createdAt
                           - finishedAt
@@ -20034,6 +20045,7 @@ paths:
                   - apps
                   - volumes
                   - dataUpTo
+                  - lastCommitAt
                   - window
                   - targets
                   - recovery
@@ -20484,6 +20496,11 @@ paths:
                       - type: string
                         format: date-time
                       - type: "null"
+                  completeUntil:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                      - type: "null"
                   recoveredLsn:
                     type:
                       - string
@@ -20507,6 +20524,7 @@ paths:
                   - createdAt
                   - finishedAt
                   - recoveredAt
+                  - completeUntil
                   - recoveredLsn
                   - recoveredTo
                   - error

@@ -1,6 +1,7 @@
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
 import type { BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
+import { restoredData } from "@/shared/utils/restored-data.utils";
 import { api } from "../api";
 import { type Command, confirm, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
@@ -86,7 +87,7 @@ async function waitUntilFinished<T extends { status: string }>(
 
 const KIND_WORDS: Record<string, string> = { POSTGRES_PHYSICAL: ", continuous", VOLUME: ", Volume" };
 
-/** The latest time a passed Test restore replayed the schedule's WAL to. */
+/** The time until which the latest passed Test restore held every write. */
 const restorableUpTo = (at: Date | null) => (at ? `, restorable up to ${at.toISOString()}` : "");
 
 function backupLine(backup: BackupApiModel) {
@@ -209,12 +210,15 @@ const RECOVERED_TO = {
     ARCHIVE: "the newest data its Backups can restore, as the database couldn't be stopped cleanly",
 } as const;
 
-/** A Continuous PostgreSQL restore's point: the time of its last transaction, where it replayed to, and its WAL. */
-function recoveredPoint({ recoveredAt, recoveredTo, recoveredLsn }: RestoreApiModel) {
+/** A Continuous PostgreSQL restore's point: until when it holds every write, where it replayed to, and its WAL. */
+function recoveredPoint(restore: RestoreApiModel) {
+    const { recoveredTo, recoveredLsn } = restore;
+    const { until, lastWrite } = restoredData(restore);
     return [
-        recoveredAt && `as of ${new Date(recoveredAt).toISOString()}`,
+        until && `as of ${new Date(until).toISOString()}`,
         recoveredTo && RECOVERED_TO[recoveredTo],
         `WAL ${recoveredLsn}`,
+        lastWrite && `last written ${new Date(lastWrite).toISOString()}`,
     ]
         .filter(Boolean)
         .join(", ");
@@ -222,8 +226,8 @@ function recoveredPoint({ recoveredAt, recoveredTo, recoveredLsn }: RestoreApiMo
 
 /** Exit 0 only when it completed, otherwise 1 with its error. */
 function restoreResult(service: string, restore: RestoreApiModel) {
-    const { id: restoreId, backupId, status, safetyBackupId, error, finishedAt, recoveredAt } = restore;
-    const { recoveredLsn, recoveredTo } = restore;
+    const { id: restoreId, backupId, status, safetyBackupId, error, finishedAt } = restore;
+    const { recoveredAt, completeUntil, recoveredLsn, recoveredTo } = restore;
     const completed = status === "COMPLETED";
     // A Continuous PostgreSQL restore saves the Volume it replaces instead, which Undo restore brings back.
     const undo = safetyBackupId
@@ -239,6 +243,7 @@ function restoreResult(service: string, restore: RestoreApiModel) {
             status,
             safetyBackupId,
             recoveredAt,
+            completeUntil,
             recoveredLsn,
             recoveredTo,
             error,

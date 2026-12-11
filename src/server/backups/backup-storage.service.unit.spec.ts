@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 
 const mocks = vi.hoisted(() => ({
     modified: new Map<string, Date>(),
@@ -37,7 +37,6 @@ vi.mock("../compute/compute-storage.service", () => ({
 
 async function fakeS3(command: unknown) {
     if (command instanceof GetObjectCommand) return getObject(command.input.Key ?? "");
-    if (command instanceof HeadObjectCommand) return headObject(command.input.Key ?? "");
     if (command instanceof ListObjectsV2Command) {
         const { Prefix = "", StartAfter = "" } = command.input;
         const keys = [...mocks.objects.keys()].filter((key) => key.startsWith(Prefix) && key > StartAfter).sort();
@@ -51,12 +50,7 @@ async function fakeS3(command: unknown) {
 function getObject(key: string) {
     const body = mocks.objects.get(key);
     if (body === undefined) throw Object.assign(new Error("not found"), { name: "NoSuchKey" });
-    return { Body: { transformToString: async () => body } };
-}
-
-function headObject(key: string) {
-    if (!mocks.objects.has(key)) throw Object.assign(new Error(), { name: "NotFound" });
-    return {};
+    return { Body: { transformToString: async () => body }, LastModified: mocks.modified.get(key) };
 }
 
 function deleteObjects(objects: { Key?: string }[]) {
@@ -68,7 +62,7 @@ function deleteObjects(objects: { Key?: string }[]) {
     return {};
 }
 
-import backupStorageService, { ownWalRecord, walRecordSigned } from "./backup-storage.service";
+import backupStorageService, { ownConfirmation, ownWalRecord, walRecordSigned } from "./backup-storage.service";
 
 const policy = { id: "policy-1", organizationId: "organization-1", storageConnectionId: "storage-1" };
 const runPrefix = "organizations/organization-1/backup-policies/policy-1/runs";
@@ -119,7 +113,31 @@ type StreamedWal = {
     dataUntil?: string;
     parentTimeline?: number;
     switchLsn?: string;
+    reachedLsn?: string;
 };
+
+const signed = (unsigned: string, recoveryKey = "recovery-key") =>
+    unsigned.replace(
+        '"hmacSha256":""',
+        `"hmacSha256":"${createHmac("sha256", recoveryKey).update(unsigned).digest("hex")}"`,
+    );
+
+/** The stream's word that its archive holds the database's WAL up to the LSN, everything it wrote until `at`. */
+function confirmed(lsn: string, at: string, { storedAt = at, timelineId = 1, recoveryKey = "recovery-key" } = {}) {
+    const key = `${runPrefix}/wal/2/confirmed.json`;
+    const unsigned = JSON.stringify({
+        version: 1,
+        organizationId: "organization-1",
+        policyId: "policy-1",
+        generation: 2,
+        timelineId,
+        lsn,
+        confirmedAt: at,
+        hmacSha256: "",
+    });
+    mocks.objects.set(key, signed(unsigned, recoveryKey));
+    mocks.modified.set(key, new Date(storedAt));
+}
 
 /** A WAL file as the stream stores it: its data, its parts list and its signed record. */
 function streamedWal(file: StreamedWal, { generation = 2, recoveryKey = "recovery-key" } = {}) {
@@ -136,10 +154,10 @@ function streamedWal(file: StreamedWal, { generation = 2, recoveryKey = "recover
         switchLsn: file.switchLsn,
         receivedAt: file.receivedAt,
         dataUntil: file.dataUntil,
+        reachedLsn: file.reachedLsn,
         hmacSha256: "",
     });
-    const signature = createHmac("sha256", recoveryKey).update(unsigned).digest("hex");
-    const record = unsigned.replace('"hmacSha256":""', `"hmacSha256":"${signature}"`);
+    const record = signed(unsigned, recoveryKey);
     for (const [suffix, body] of [
         [".part000001", "wal"],
         [".parts", "{}"],
@@ -348,6 +366,20 @@ describe("BackupStorageService", () => {
         });
     });
 
+    it("says whether the storage still holds all the data of a chain of Backups", async () => {
+        const chain = ["run-1", "run-2"].map((run) =>
+            storeBackup(run, [{ key: `${runPrefix}/${run}/artifact.data.part-0`, size: 10 }], 10),
+        );
+        const keys = chain.map(({ objectKey }) => objectKey);
+        await expect(backupStorageService.holds(policy, keys)).resolves.toBe(true);
+
+        mocks.objects.delete(`${keys[0]}.part-0`);
+        await expect(backupStorageService.holds(policy, keys)).resolves.toBe(false);
+        mocks.objects.set(`${keys[0]}.part-0`, "part");
+        mocks.objects.delete(`${keys[1]}.parts`);
+        await expect(backupStorageService.holds(policy, keys)).resolves.toBe(false);
+    });
+
     it("deletes every object of one run and nothing of another", async () => {
         storeBackup("run-1", [{ key: `${runPrefix}/run-1/artifact.data.part-0`, size: 10 }], 10);
         storeBackup("run-10", [{ key: `${runPrefix}/run-10/artifact.data.part-0`, size: 10 }], 10);
@@ -479,7 +511,7 @@ describe("BackupStorageService", () => {
             streamed(3, 4, 5);
             streamedWal({ name: `${segment(53)}.partial`, receivedAt: at(59), dataUntil: at(58) });
 
-            await expect(archiveEnd()).resolves.toEqual({
+            await expect(archiveEnd()).resolves.toMatchObject({
                 at: new Date(at(5)),
                 missing: { segment: segment(6), since: new Date(at(59)) },
             });
@@ -490,21 +522,21 @@ describe("BackupStorageService", () => {
             streamedWal({ name: `${segment(6)}.partial`, receivedAt: at(10), dataUntil: at(9) });
             streamedWal({ name: segment(7), receivedAt: at(20), dataUntil: at(19) }, { generation: 1 });
 
-            await expect(archiveEnd()).resolves.toEqual({ at: new Date(at(9)), missing: undefined });
+            await expect(archiveEnd()).resolves.toMatchObject({ at: new Date(at(9)), missing: undefined });
         });
 
         it("is not known when no WAL after the Backup is archived", async () => {
             streamed(2, 3);
 
-            await expect(archiveEnd()).resolves.toEqual({ at: undefined, missing: undefined });
-            await expect(archiveEnd(3)).resolves.toEqual({ at: undefined, missing: undefined });
+            await expect(archiveEnd()).resolves.toMatchObject({ at: undefined, missing: undefined });
+            await expect(archiveEnd(3)).resolves.toMatchObject({ at: undefined, missing: undefined });
         });
 
         it.each([".part000001", ".parts", ".wal.json"])("ends before a segment whose %s is gone", async (suffix) => {
             const [, lost] = streamed(4, 5, 6);
             mocks.objects.delete(`${lost}${suffix}`);
 
-            await expect(archiveEnd()).resolves.toEqual({
+            await expect(archiveEnd()).resolves.toMatchObject({
                 at: new Date(at(4)),
                 missing: { segment: segment(5), since: new Date(at(6).replace(":00Z", ":30Z")) },
             });
@@ -514,7 +546,7 @@ describe("BackupStorageService", () => {
             streamed(4);
             streamedWal({ name: segment(5), receivedAt: at(6), dataUntil: at(5) }, { recoveryKey: "another-key" });
 
-            await expect(archiveEnd()).resolves.toEqual({
+            await expect(archiveEnd()).resolves.toMatchObject({
                 at: new Date(at(4)),
                 missing: { segment: segment(5), since: new Date(at(6)) },
             });
@@ -524,7 +556,68 @@ describe("BackupStorageService", () => {
             streamed(4);
             for (const number of [5, 6]) streamedWal({ name: segment(number), receivedAt: at(number) });
 
-            await expect(archiveEnd()).resolves.toEqual({ at: new Date(at(4)), missing: undefined });
+            await expect(archiveEnd()).resolves.toMatchObject({ at: new Date(at(4)), missing: undefined });
+        });
+
+        it("holds everything until its stream confirmed it, however old an idle database's last commit is", async () => {
+            streamed(4);
+            streamedWal({
+                name: `${segment(5)}.partial`,
+                receivedAt: at(6),
+                dataUntil: at(5),
+                reachedLsn: "0/05000200",
+            });
+            confirmed("0/05000200", at(59));
+
+            await expect(archiveEnd()).resolves.toEqual({
+                at: new Date(at(5)),
+                confirmedAt: new Date(at(59)),
+                missing: undefined,
+            });
+        });
+
+        it("holds everything until the confirmation of a database that wrote nothing since its Backup", async () => {
+            confirmed("0/04000000", at(59));
+
+            await expect(archiveEnd()).resolves.toEqual({
+                at: undefined,
+                confirmedAt: new Date(at(59)),
+                missing: undefined,
+            });
+        });
+
+        it("is not confirmed later than its storage received the confirmation", async () => {
+            streamed(4);
+            confirmed("0/05000000", at(59), { storedAt: at(30) });
+
+            await expect(archiveEnd()).resolves.toMatchObject({ confirmedAt: new Date(at(30)) });
+        });
+
+        it.each([
+            ["WAL its usable files lack", () => confirmed("0/07000100", at(59))],
+            ["more than its segment in progress holds", () => confirmed("0/06000300", at(59))],
+            ["WAL behind a missing segment", () => streamed(8).map(() => confirmed("0/08000100", at(59)))],
+            ["another timeline's WAL", () => confirmed("0/06000100", at(59), { timelineId: 2 })],
+            ["with another key", () => confirmed("0/06000100", at(59), { recoveryKey: "another-key" })],
+        ])("is not confirmed by a confirmation of %s", async (_, confirm) => {
+            streamed(4, 5);
+            streamedWal({
+                name: `${segment(6)}.partial`,
+                receivedAt: at(7),
+                dataUntil: at(6),
+                reachedLsn: "0/06000200",
+            });
+            confirm();
+
+            await expect(archiveEnd()).resolves.toMatchObject({ at: new Date(at(6)), confirmedAt: undefined });
+        });
+
+        it("is not confirmed by a segment whose record is not its stream's", async () => {
+            streamed(4);
+            streamedWal({ name: segment(5), receivedAt: at(6), dataUntil: at(5) }, { recoveryKey: "another-key" });
+            confirmed("0/05000100", at(59));
+
+            await expect(archiveEnd()).resolves.toMatchObject({ confirmedAt: undefined });
         });
 
         it("follows a timeline's history to the WAL after its switch", async () => {
@@ -532,8 +625,27 @@ describe("BackupStorageService", () => {
             streamedWal({ name: "00000002.history", receivedAt: at(5), parentTimeline: 1, switchLsn: "0/05800000" });
             streamedWal({ name: "000000020000000000000005", receivedAt: at(6), dataUntil: at(5) });
 
-            await expect(archiveEnd()).resolves.toEqual({ at: new Date(at(5)), missing: undefined });
+            await expect(archiveEnd()).resolves.toMatchObject({ at: new Date(at(5)), missing: undefined });
         });
+    });
+});
+
+describe("ownConfirmation", () => {
+    const body = readFileSync("backup-runner/internal/physicalpostgres/testdata/wal-confirmation.golden", "utf8");
+    const golden = { id: "policy-a", organizationId: "org-a", storageConnectionId: "storage-1" };
+
+    it("reads the confirmation the Go runner signed (backup-runner testdata/wal-confirmation.golden)", () => {
+        expect(ownConfirmation(golden, 1, { body }, "recovery-key")).toEqual({
+            position: { timelineId: 1, lsn: "0/04000200" },
+            at: new Date("2026-07-18T12:00:00.250Z"),
+        });
+    });
+
+    it("refuses another schedule's, generation's or key's, and one that is none", () => {
+        expect(ownConfirmation({ ...golden, id: "policy-b" }, 1, { body }, "recovery-key")).toBeUndefined();
+        expect(ownConfirmation(golden, 2, { body }, "recovery-key")).toBeUndefined();
+        expect(ownConfirmation(golden, 1, { body }, "another-key")).toBeUndefined();
+        expect(ownConfirmation(golden, 1, { body: "<html>" }, "recovery-key")).toBeUndefined();
     });
 });
 

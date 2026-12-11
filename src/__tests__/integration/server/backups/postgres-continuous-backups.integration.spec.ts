@@ -365,6 +365,15 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         return (listing.Contents ?? []).map(({ Key, ETag }) => `${Key}@${ETag}`).sort();
     }
 
+    /** What the generation's stream last confirmed its archive to hold, undefined until it did. */
+    async function confirmation(walPrefix: string) {
+        const stored = await objectStorageClient(minio, endpoint)
+            .send(new GetObjectCommand({ Bucket: BUCKET, Key: `${walPrefix}/confirmed.json` }))
+            .catch(() => undefined);
+        const body = await stored?.Body?.transformToString();
+        return body ? (JSON.parse(body) as { lsn: string; confirmedAt: string }) : undefined;
+    }
+
     async function waitFor(what: string, check: () => Promise<boolean>, seconds = 60) {
         await expect.poll(check, { message: what, timeout: seconds * 1_000, interval: 250 }).toBe(true);
     }
@@ -602,6 +611,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
             include: { artifact: true },
         });
         expect(fullRun).toMatchObject({ status: "COMPLETED", artifact: { walGeneration: 1 } });
+        await waitFor("The stream's first confirmation", async () => !!(await confirmation(walPrefix)), 120);
         return { stream, spec, firstKey, walPrefix, fullRun };
     }
 
@@ -619,15 +629,18 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         return { segment, lastAt: new Date(lastAt), manifest };
     }
 
-    /** Stores the WAL records again as if the stream had stored them this much earlier, signed as it signs them. */
-    async function backdateRecords(keys: string[], byMs: number) {
+    /**
+     * Stores the WAL records again as if the stream had stored them, or the database made their last commit, this much
+     * earlier, signed as the stream signs them.
+     */
+    async function backdateRecords(keys: string[], byMs: number, field: "receivedAt" | "dataUntil" = "receivedAt") {
         const client = objectStorageClient(minio, endpoint);
         for (const Key of keys) {
             const stored = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key }));
             const unsigned = ((await stored.Body?.transformToString()) ?? "")
-                .replace(/"receivedAt":"([^"]+)"/, (_, at: string) => {
+                .replace(new RegExp(`"${field}":"([^"]+)"`), (_, at: string) => {
                     const earlier = new Date(Date.parse(at) - byMs).toISOString().replace(".000Z", "Z");
-                    return `"receivedAt":"${earlier.replace(/(\.\d*?)0+Z$/, "$1Z")}"`;
+                    return `"${field}":"${earlier.replace(/(\.\d*?)0+Z$/, "$1Z")}"`;
                 })
                 .replace(/"hmacSha256":"[^"]*"/, '"hmacSha256":""');
             const signature = createHmac("sha256", "recovery-key").update(unsigned).digest("hex");
@@ -904,6 +917,75 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         },
         900_000,
     );
+
+    it("relocates an idle database by itself, whose stream went on confirming that nothing was missing", async () => {
+        const context = await seed(2);
+        const { organizationId, app, volume, policy } = context;
+        const { lost, target } = await twoServers(app.id);
+        const source = await database(app.id);
+        const runner = await runnerContainer();
+        const streamHost = await runnerContainer();
+        const seen = new Set<string>();
+        const { walPrefix, fullRun } = await streamingWithFullBackup(context, runner, streamHost, seen);
+        await query(source, "INSERT INTO ledger (note) VALUES ('the last write')");
+        const manifest = await query(source, MANIFEST);
+
+        // The database writes nothing more. Its stream confirms the archive again and again, in one object.
+        const flushed = () => query(source, "SELECT pg_current_wal_flush_lsn()");
+        const wholeAt = async () => {
+            const confirmed = await confirmation(walPrefix);
+            return confirmed && atOrAfter(confirmed.lsn, await flushed()) ? confirmed.confirmedAt : undefined;
+        };
+        await waitFor("A confirmation of the last write", async () => !!(await wholeAt()), 180);
+        const first = await wholeAt();
+        await waitFor("A later confirmation", async () => ![undefined, first].includes(await wholeAt()), 180);
+        const idle = await uploaded(walPrefix);
+        expect(idle.filter((object) => object.includes("/confirmed.json@"))).toHaveLength(1);
+
+        // Its last commit, and the Backup, are an hour old when its Server is lost.
+        await sh(streamHost, "kill -9 -$(cat /tmp/stream.pid)");
+        const HOUR = 3_600_000;
+        const keys = idle.map((object) => object.split("@")[0] ?? "").filter((key) => key.endsWith(".wal.json"));
+        await backdateRecords(keys, HOUR, "dataUntil");
+        const earlier = (at: Date | null) => new Date(required(at).getTime() - HOUR);
+        await db().backupRun.update({
+            where: { id: fullRun.id },
+            data: {
+                startedAt: earlier(fullRun.startedAt),
+                artifact: { update: { completedAt: earlier(required(fullRun.artifact).completedAt) } },
+            },
+        });
+        const confirmedAt = new Date(required(await confirmation(walPrefix)).confirmedAt);
+        await lose(lost);
+        await relocate(lost, target);
+
+        const recovery = await db().serverLossRecovery.findFirstOrThrow({ where: { appId: app.id } });
+        expect(recovery).toMatchObject({ kind: "AUTOMATIC", phase: "RESTORING" });
+        // The storage's own time of the confirmation, in whole seconds, bounds the one it states.
+        const wholeSecond = new Date(Math.floor(confirmedAt.getTime() / 1000) * 1000);
+        expect([confirmedAt, wholeSecond]).toContainEqual(recovery.dataUpTo);
+        expect(await volumeRelocationService.optionsFor(organizationId, app.id)).toMatchObject({
+            dataUpTo: recovery.dataUpTo,
+            lastCommitAt: expect.any(Date),
+        });
+        const restoring = await db().restoreRun.findFirstOrThrow({ where: { recoveryId: recovery.id } });
+        await succeed(target, await next(target, "volume.create", seen), null);
+        const prepare = `rm -rf ${VOLUME_TASK_PATH} && mkdir -p ${VOLUME_TASK_PATH}`;
+        const ran = await runTask(target, await next(target, "task.run", seen), runner, prepare);
+        expect(ran.exitCode, ran.output).toBe(0);
+        await volumeRestoreService.reconcile(restoring.id);
+        await volumeRelocationService.reconcileOpen();
+
+        // Every row is back, and the recovery says apart when the last one was written and until when none is missing.
+        expect((await restoredRows(runner)).manifest).toBe(manifest);
+        const restored = await db().serverLossRecovery.findUniqueOrThrow({ where: { id: recovery.id } });
+        expect(restored.completeUntil).toEqual(confirmedAt);
+        expect(required(restored.lastCommitAt) < confirmedAt).toBe(true);
+        expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+            serverId: target.id,
+        });
+        expect((await db().backupPolicy.findUniqueOrThrow({ where: { id: policy.id } })).walGeneration).toBe(2);
+    }, 900_000);
 
     it("streams WAL through a rotated and an expired credential with no gap, and restores to a recorded point and to the latest seconds", async () => {
         const context = await seed();

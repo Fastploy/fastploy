@@ -1,7 +1,10 @@
 [
     {
         "name": "a stream that kept up, with the segment in progress last",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000003",
@@ -21,15 +24,51 @@
             {
                 "name": "000000010000000000000005.partial",
                 "receivedAt": "2026-07-18T12:01:05Z",
-                "dataUntil": "2026-07-18T12:01:04Z"
+                "dataUntil": "2026-07-18T12:01:04Z",
+                "reachedLsn": "0/05000800"
             }
         ],
         "usable": ["000000010000000000000004", "000000010000000000000005.partial"],
-        "until": "2026-07-18T12:01:04Z"
+        "until": "2026-07-18T12:01:04Z",
+        "holds": [
+            {
+                "timelineId": 1,
+                "lsn": "0/03000100",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/04800000",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/05000000",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/05000800",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/05000801",
+                "held": false
+            },
+            {
+                "timelineId": 2,
+                "lsn": "0/05000100",
+                "held": false
+            }
+        ]
     },
     {
         "name": "a segment in progress far ahead of the finished ones",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000003",
@@ -44,16 +83,40 @@
             {
                 "name": "000000010000000000000034.partial",
                 "receivedAt": "2026-07-18T12:01:30Z",
-                "dataUntil": "2026-07-18T12:01:29Z"
+                "dataUntil": "2026-07-18T12:01:29Z",
+                "reachedLsn": "0/34000800"
             }
         ],
         "usable": ["000000010000000000000004"],
         "until": "2026-07-18T12:00:10Z",
-        "missing": { "segment": "000000010000000000000005", "since": "2026-07-18T12:01:30Z" }
+        "missing": {
+            "segment": "000000010000000000000005",
+            "since": "2026-07-18T12:01:30Z"
+        },
+        "holds": [
+            {
+                "timelineId": 1,
+                "lsn": "0/05000000",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/05000001",
+                "held": false
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/34000100",
+                "held": false
+            }
+        ]
     },
     {
         "name": "a segment missing in the middle, seen first when the one after it arrived",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000004",
@@ -78,11 +141,17 @@
         ],
         "usable": ["000000010000000000000004", "000000010000000000000005"],
         "until": "2026-07-18T12:01:50Z",
-        "missing": { "segment": "000000010000000000000006", "since": "2026-07-18T12:04:00Z" }
+        "missing": {
+            "segment": "000000010000000000000006",
+            "since": "2026-07-18T12:04:00Z"
+        }
     },
     {
         "name": "the segment right after the Backup missing",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000003",
@@ -96,11 +165,17 @@
             }
         ],
         "usable": [],
-        "missing": { "segment": "000000010000000000000004", "since": "2026-07-18T12:02:00Z" }
+        "missing": {
+            "segment": "000000010000000000000004",
+            "since": "2026-07-18T12:02:00Z"
+        }
     },
     {
         "name": "an unfinished segment in the middle",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000004.partial",
@@ -115,11 +190,29 @@
         ],
         "usable": ["000000010000000000000004.partial"],
         "until": "2026-07-18T12:00:55Z",
-        "missing": { "segment": "000000010000000000000004", "since": "2026-07-18T12:02:00Z" }
+        "missing": {
+            "segment": "000000010000000000000004",
+            "since": "2026-07-18T12:02:00Z"
+        },
+        "holds": [
+            {
+                "timelineId": 1,
+                "lsn": "0/04000000",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/04000001",
+                "held": false
+            }
+        ]
     },
     {
         "name": "an archive that has not passed the Backup",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000002",
@@ -132,17 +225,45 @@
                 "dataUntil": "2026-07-18T11:59:50Z"
             }
         ],
-        "usable": []
+        "usable": [],
+        "holds": [
+            {
+                "timelineId": 1,
+                "lsn": "0/03000200",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/04000000",
+                "held": true
+            },
+            {
+                "timelineId": 1,
+                "lsn": "0/04000001",
+                "held": false
+            }
+        ]
     },
     {
         "name": "a Backup that ended exactly where its segment does",
-        "tip": { "timelineId": "1", "walEnd": "0/04000000" },
-        "files": [{ "name": "000000010000000000000004", "receivedAt": "2026-07-18T12:01:00Z" }],
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/04000000"
+        },
+        "files": [
+            {
+                "name": "000000010000000000000004",
+                "receivedAt": "2026-07-18T12:01:00Z"
+            }
+        ],
         "usable": ["000000010000000000000004"]
     },
     {
         "name": "segment numbers that pass from one log file to the next",
-        "tip": { "timelineId": "1", "walEnd": "0/FE000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/FE000120"
+        },
         "files": [
             {
                 "name": "0000000100000000000000FF",
@@ -160,7 +281,10 @@
     },
     {
         "name": "a switch to a newer timeline, whose first segment holds the older one's end",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000004",
@@ -170,7 +294,8 @@
             {
                 "name": "000000010000000000000005.partial",
                 "receivedAt": "2026-07-18T12:01:30Z",
-                "dataUntil": "2026-07-18T12:01:29Z"
+                "dataUntil": "2026-07-18T12:01:29Z",
+                "reachedLsn": "0/05700000"
             },
             {
                 "name": "00000002.history",
@@ -186,16 +311,42 @@
             {
                 "name": "000000020000000000000006.partial",
                 "receivedAt": "2026-07-18T12:02:20Z",
-                "dataUntil": "2026-07-18T12:02:19Z"
+                "dataUntil": "2026-07-18T12:02:19Z",
+                "reachedLsn": "0/06000200"
             }
         ],
         "usable": ["000000010000000000000004", "000000020000000000000005", "000000020000000000000006.partial"],
         "histories": ["00000002.history"],
-        "until": "2026-07-18T12:02:19Z"
+        "until": "2026-07-18T12:02:19Z",
+        "holds": [
+            {
+                "timelineId": 1,
+                "lsn": "0/05700000",
+                "held": false
+            },
+            {
+                "timelineId": 2,
+                "lsn": "0/05900000",
+                "held": true
+            },
+            {
+                "timelineId": 2,
+                "lsn": "0/06000200",
+                "held": true
+            },
+            {
+                "timelineId": 2,
+                "lsn": "0/06000300",
+                "held": false
+            }
+        ]
     },
     {
         "name": "WAL of an older timeline after the switch, which no restore replays",
-        "tip": { "timelineId": "1", "walEnd": "0/03000120" },
+        "tip": {
+            "timelineId": "1",
+            "walEnd": "0/03000120"
+        },
         "files": [
             {
                 "name": "000000010000000000000004",
@@ -227,11 +378,17 @@
         "usable": ["000000010000000000000004"],
         "histories": [],
         "until": "2026-07-18T12:00:50Z",
-        "missing": { "segment": "000000020000000000000005", "since": "2026-07-18T12:03:00Z" }
+        "missing": {
+            "segment": "000000020000000000000005",
+            "since": "2026-07-18T12:03:00Z"
+        }
     },
     {
         "name": "a Backup of a timeline that itself has a history",
-        "tip": { "timelineId": "2", "walEnd": "0/05900000" },
+        "tip": {
+            "timelineId": "2",
+            "walEnd": "0/05900000"
+        },
         "files": [
             {
                 "name": "00000002.history",

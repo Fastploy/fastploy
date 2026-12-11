@@ -33,7 +33,10 @@ type RestoreResult struct {
 	RecoveredLSN      string
 	RecoveredTimeline string
 	RecoveredAt       time.Time
-	StoppedLSN        string
+	// CompleteUntil is the time until which the restored database holds every commit: the time asked for, or when its
+	// stream last confirmed that the archive held everything, which may be long after its last transaction.
+	CompleteUntil time.Time
+	StoppedLSN    string
 }
 
 // Inspect looks at the recovered database while it runs, reachable at database (a Test restore's report).
@@ -72,12 +75,13 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 	var target *time.Time
 	var stop *stopPoint
 	var usable usableWAL
+	var complete time.Time
 	if spec.PhysicalRestore.IncludeWAL {
 		wal := newWALArchive(spec, store)
 		if stop, err = stoppedAt(ctx, wal, binDir, workDir); err != nil {
 			return RestoreResult{}, err
 		}
-		if usable, target, err = restoreWAL(ctx, wal, output, archive); err != nil {
+		if usable, target, complete, err = restoreWAL(ctx, wal, output, archive); err != nil {
 			return RestoreResult{}, err
 		}
 	}
@@ -92,6 +96,10 @@ func Restore(ctx context.Context, spec run.Spec, store *blob.Store, toolRoot, te
 		}
 		recovered.StoppedLSN = stop.text
 	}
+	if spec.PhysicalRestore.RecoveryTargetTime == "" {
+		complete = later(complete, recovered.RecoveredAt)
+	}
+	recovered.CompleteUntil = complete
 	logRecovered(spec, recovered, target, usable)
 	if spec.PhysicalRestore.Verify && usable.holed(time.Now()) {
 		return RestoreResult{}, fmt.Errorf("%w: segment %s is missing, so this Backup restores no later than WAL %s",
@@ -177,56 +185,74 @@ func rebuildChain(ctx context.Context, spec run.Spec, store *blob.Store, toolRoo
 }
 
 // restoreWAL downloads the WAL the restore replays into archive and arms PostgreSQL's archive recovery from it. It
-// answers that WAL and the recovery target, nil to replay to the end of the WAL. Without WAL after the Backup it arms
-// nothing: the Backup then recovers as it was taken, which is as far as the archive goes.
-func restoreWAL(ctx context.Context, wal *walArchive, output, archive string) (usableWAL, *time.Time, error) {
+// answers that WAL, the recovery target, nil to replay to the end of the WAL, and the time until which it replays every
+// commit, zero when that is not known. Without WAL after the Backup it arms nothing: the Backup then recovers as it was
+// taken, which is as far as the archive goes.
+func restoreWAL(ctx context.Context, wal *walArchive, output, archive string) (usableWAL, *time.Time, time.Time, error) {
+	fail := func(err error) (usableWAL, *time.Time, time.Time, error) { return usableWAL{}, nil, time.Time{}, err }
+	// Read before the archive is listed: a live stream goes on, so the archive then holds at least what it confirms.
+	confirmed, found, err := wal.confirmation(ctx)
+	if err != nil {
+		return fail(err)
+	}
 	usable, err := wal.usable(ctx)
 	if err != nil {
-		return usableWAL{}, nil, err
+		return fail(err)
+	}
+	tip := wal.spec.PhysicalRestore.Artifacts[len(wal.spec.PhysicalRestore.Artifacts)-1]
+	confirmedUntil := func() time.Time {
+		if found && usable.holds(tip, confirmed.walPosition) {
+			return confirmed.at
+		}
+		return time.Time{}
 	}
 	requested := wal.spec.PhysicalRestore.RecoveryTargetTime
-	if _, err := recoveryTarget(requested, usable); err != nil {
-		return usableWAL{}, nil, err
+	if _, _, err := recoveryTarget(requested, usable, confirmedUntil()); err != nil {
+		return fail(err)
 	}
 	if err := os.MkdirAll(archive, 0o700); err != nil {
-		return usableWAL{}, nil, fmt.Errorf("create WAL restore archive: %w", err)
+		return fail(fmt.Errorf("create WAL restore archive: %w", err))
 	}
 	if usable, err = wal.download(ctx, usable, archive); err != nil {
-		return usableWAL{}, nil, err
+		return fail(err)
 	}
-	target, err := recoveryTarget(requested, usable)
-	if err != nil || len(usable.segments) == 0 {
-		return usable, nil, err
+	target, complete, err := recoveryTarget(requested, usable, confirmedUntil())
+	if err != nil {
+		return fail(err)
 	}
-	return usable, target, armRecovery(output, archive, target)
+	if len(usable.segments) == 0 {
+		return usable, nil, complete, nil
+	}
+	return usable, target, complete, armRecovery(output, archive, target)
 }
 
-// recoveryTarget is the time requested, nil when it is none or the end of the WAL. A time the WAL does not reach is
-// refused.
-func recoveryTarget(requested string, usable usableWAL) (*time.Time, error) {
+// recoveryTarget is the time requested, nil when it is none or the WAL's last commit, and the time until which the
+// restore then holds every commit. A time after both the last commit and confirmed, until when the WAL holds everything,
+// is refused.
+func recoveryTarget(requested string, usable usableWAL, confirmed time.Time) (*time.Time, time.Time, error) {
 	if requested == "" {
-		return nil, nil
+		return nil, confirmed, nil
 	}
 	target, err := time.Parse(time.RFC3339, requested)
 	if err != nil {
-		return nil, errors.New("invalid PostgreSQL recovery target")
+		return nil, time.Time{}, errors.New("invalid PostgreSQL recovery target")
 	}
 	until := usable.until()
-	if target.Before(until) {
-		return &target, nil
-	}
 	if target.Equal(until) {
-		return nil, nil
+		return nil, target, nil
+	}
+	if until = later(until, confirmed); !target.After(until) {
+		return &target, target, nil
 	}
 	reached := "no time after the Backup"
 	if !until.IsZero() {
 		reached = until.UTC().Format(time.RFC3339Nano)
 	}
 	if usable.missing != nil {
-		return nil, fmt.Errorf("%w: its WAL reaches %s, not the requested time, as segment %s is missing",
+		return nil, time.Time{}, fmt.Errorf("%w: its WAL reaches %s, not the requested time, as segment %s is missing",
 			ErrWALHole, reached, usable.missing.name)
 	}
-	return nil, fmt.Errorf("the WAL archive reaches %s, not the requested time", reached)
+	return nil, time.Time{}, fmt.Errorf("the WAL archive reaches %s, not the requested time", reached)
 }
 
 // restoreWALObjectRetrying reads a WAL file. The segment in progress is read again when its stream replaced it

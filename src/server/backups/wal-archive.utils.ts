@@ -3,6 +3,11 @@ const SEGMENT_BYTES = BigInt(16 * 1024 * 1024);
 const SEGMENTS_PER_LOG = BigInt(256);
 /** As the runner's walCatchUpLimit: a segment still missing this long after WAL behind it arrived never comes. */
 const CATCH_UP_MS = 15 * 60_000;
+/**
+ * A stream that keeps up confirms its archive every minute (backup-runner's walConfirmInterval). One whose last
+ * confirmation is older than this is behind, stalled or gone, so writes may be missing from its archive.
+ */
+export const CAUGHT_UP_MS = 5 * 60_000;
 
 export const RECORD_SUFFIX = ".wal.json";
 const PARTIAL_SUFFIX = ".partial";
@@ -10,13 +15,24 @@ const PARTIAL_SUFFIX = ".partial";
 /** The Backup a restore starts from: where it ended, and on which timeline. */
 export type WalTip = { timelineId: string; walEnd: string };
 
-/** A WAL file the archive holds with its record. A timeline's history says which timeline it left, and where. */
-export type ArchivedWalFile = { name: string; receivedAt: Date; parentTimeline?: number; switchLsn?: string };
+/**
+ * A WAL file the archive holds with its record. A timeline's history says which timeline it left, and where; the
+ * segment in progress says up to where it holds WAL.
+ */
+export type ArchivedWalFile = {
+    name: string;
+    receivedAt: Date;
+    parentTimeline?: number;
+    switchLsn?: string;
+    reachedLsn?: string;
+};
+
+export type WalPosition = { timelineId: number; lsn: string };
 
 export type MissingWal = { segment: string; since: Date };
 
 /** The segment files a restore from the tip can replay, oldest first, and the one missing though WAL after it exists. */
-type UsableWal = { files: ArchivedWalFile[]; missing?: MissingWal };
+export type UsableWal = { files: ArchivedWalFile[]; missing?: MissingWal };
 
 type TimelineStart = { timeline: number; segment: bigint };
 
@@ -88,6 +104,19 @@ export function usableWal(files: ArchivedWalFile[], tip: WalTip): UsableWal {
     if (later.length === 0) return { files: usable };
     const since = new Date(later.reduce((first, at) => Math.min(first, at)));
     return { files: usable, missing: { segment: segmentFile(timelineAt(path, next), next), since } };
+}
+
+/** Whether a restore from the tip replays the database's WAL up to the position, given the files it can replay. */
+export function holdsWal(usable: ArchivedWalFile[], tip: WalTip, { timelineId, lsn }: WalPosition): boolean {
+    const backup = tipPosition(tip);
+    const end = lsnValue(lsn);
+    if (!backup || !end) return false;
+    const segment = (end - BigInt(1)) / SEGMENT_BYTES;
+    if (segment <= backup.segment) return timelineId <= backup.timeline;
+    const file = usable.find(({ name }) => segmentOf(name) === segmentFile(timelineId, segment));
+    if (!file?.name.endsWith(PARTIAL_SUFFIX)) return !!file;
+    const reached = file.reachedLsn ? lsnValue(file.reachedLsn) : undefined;
+    return reached !== undefined && reached >= end;
 }
 
 /** Whether the missing segment never comes: the Backups before it restore no later than it. */

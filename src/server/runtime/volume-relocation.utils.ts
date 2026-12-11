@@ -1,12 +1,11 @@
 import { dateFormat } from "@/shared/format/date";
 import { dataUpToWords, lossWindowWords } from "@/shared/utils/server-loss.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
+import { CAUGHT_UP_MS } from "../backups/wal-archive.utils";
 
 const utc = dateFormat("UTC");
 const { formatDateTime } = utc;
 
-/** Otherwise the WAL stream had fallen behind, and writes the archive never got would be lost silently. */
-const ARCHIVE_LAG_MS = 5 * 60_000;
 export const RETURNED_KEPT_MS = 7 * 24 * 3_600_000;
 export const DEPLOY_WAIT_MS = 30 * 60_000;
 /** A failed try waits twice as long as the one before it, from 5 minutes up to an hour. */
@@ -36,25 +35,36 @@ export function chooseSource(candidates: { continuous?: Candidate; volume?: Cand
     return { kind: "EMPTY", artifactId: null, at: null };
 }
 
-/** `end` is the last commit its Backups restore, which may be older than the newest WAL they hold. */
-export function archiveLagged(t0: Date, end: Date): boolean {
-    return t0.getTime() - end.getTime() >= ARCHIVE_LAG_MS;
+/** Until when a database's Backups are known to hold every write, and the last commit they hold. */
+export type ArchiveEvidence = { confirmedAt: Date | null; lastCommitAt: Date | null };
+
+/**
+ * Whether committed data could be missing: its stream had not confirmed the archive for 5 minutes. A commit's time says
+ * nothing about it: an idle database's is old though nothing is missing, and a recent one may have others after it.
+ */
+export function archiveLagged(t0: Date, { confirmedAt }: ArchiveEvidence): boolean {
+    return !confirmedAt || t0.getTime() - confirmedAt.getTime() >= CAUGHT_UP_MS;
 }
 
-export function archiveLaggedWords(server: string, t0: Date, end: Date): string {
-    return `Fastploy did not restore it on another Server by itself: its Backups restore its writes up to ${formatDateTime(end, true)}, more than 5 minutes before ${server} was lost at ${formatDateTime(t0, true)}, so later writes may be missing from them.`;
+export function archiveLaggedWords(server: string, t0: Date, { confirmedAt, lastCommitAt }: ArchiveEvidence): string {
+    const lost = `${server} was lost at ${formatDateTime(t0, true)}`;
+    const confirmed = confirmedAt
+        ? `its Backups were last confirmed to hold every write at ${formatDateTime(confirmedAt, true)}, more than 5 minutes before ${lost}`
+        : `nothing confirmed that its Backups hold every write made before ${lost}`;
+    const last = lastCommitAt ? ` The last commit they hold was made at ${formatDateTime(lastCommitAt, true)}.` : "";
+    return `Fastploy did not restore it on another Server by itself: ${confirmed}, so later writes may be missing from them.${last}`;
 }
 
 export function archiveUnreadWords(): string {
     return "Fastploy can't read its continuous Backups in their storage, so it doesn't know yet which writes they hold. It tries again every minute.";
 }
 
-export function lastCommitWords(at: Date | null): string {
-    return at ? dataUpToWords(utc, at) : "Its last replayed commit is not known.";
-}
+export const restoredDataWords = (restored: Parameters<typeof dataUpToWords>[1]) => dataUpToWords(utc, restored);
 
-export function lostWindowWords(server: string, t0: Date, dataUpTo: Date | null, empty: boolean): string {
-    return lossWindowWords(utc, { server, lostAt: t0, dataUpTo, empty });
+export const lostWindowWords = (loss: Parameters<typeof lossWindowWords>[1]) => lossWindowWords(utc, loss);
+
+export function newestTime(times: (Date | null | undefined)[]): Date | null {
+    return times.reduce<Date | null>((newest, at) => (at && (!newest || at > newest) ? at : newest), null);
 }
 
 export function oldestDataTime(times: (Date | null)[]): Date | null {

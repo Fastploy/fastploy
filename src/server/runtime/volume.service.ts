@@ -17,9 +17,9 @@ import {
     refusedForRoom,
     refusedInUse,
     restoredMegabytes,
+    SNAPSHOT_RESERVE,
     type StorageReport,
     spareRoom,
-    TEST_RESTORE_RESERVE,
     unknownImages,
     volumeRoom,
     volumeWaitWords,
@@ -133,7 +133,7 @@ class VolumeService {
             servers.map(({ id, name, storageReport }) => {
                 const filling = tests.filter(({ serverId }) => serverId === id);
                 const spare = spareRoom(storageReport as StorageReport | null, {
-                    reserve: TEST_RESTORE_RESERVE,
+                    reserve: SNAPSHOT_RESERVE,
                     leaving: new Set(deletions.filter(({ serverId }) => serverId === id).map(({ handle }) => handle)),
                     filling,
                 });
@@ -154,7 +154,11 @@ class VolumeService {
      * What each Server can still be filled with by a restore or a Volume move: the room of `roomsOn` is what its images
      * are promised, and says nothing of what its restore points and its other files take.
      */
-    async sparesOn(client: Client, serverIds: string[]): Promise<Map<string, number | null>> {
+    async sparesOn(
+        client: Client,
+        serverIds: string[],
+        reserve = RESTORE_RESERVE,
+    ): Promise<Map<string, number | null>> {
         const [servers, tests, moves, deletions] = await Promise.all([
             client.computeNode.findMany({
                 where: { id: { in: serverIds } },
@@ -168,7 +172,7 @@ class VolumeService {
             servers.map(({ id, storageReport }) => [
                 id,
                 spareRoom(storageReport as StorageReport | null, {
-                    reserve: RESTORE_RESERVE,
+                    reserve,
                     leaving: new Set(deletions.filter(({ serverId }) => serverId === id).map(({ handle }) => handle)),
                     filling: [...tests, ...moves].filter(({ serverId }) => serverId === id),
                 }),
@@ -217,10 +221,14 @@ class VolumeService {
      * What keeps a restore's new image, or what it writes, from fitting beside the Volume it replaces. Nothing while
      * the Server has not reported its room: its Agent refuses an image that does not fit.
      */
-    async restoreShortage(client: Client, serverId: string, needed: { imageBytes: number; writtenBytes: number }) {
+    async restoreShortage(
+        client: Client,
+        serverId: string,
+        needed: { imageBytes: number; writtenBytes: number; reserve: number },
+    ) {
         const [room, spares, server] = await Promise.all([
             this.roomOn(client, serverId),
-            this.sparesOn(client, [serverId]),
+            this.sparesOn(client, [serverId], needed.reserve),
             client.computeNode.findUniqueOrThrow({ where: { id: serverId }, select: { name: true } }),
         ]);
         const spare = spares.get(serverId) ?? null;

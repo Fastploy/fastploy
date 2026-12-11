@@ -4,7 +4,7 @@ import { volumeSnapshotResultZodModel } from "@/shared/agent-protocol/v1/work";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
-import type { StorageReport } from "./volume.utils";
+import { type StorageReport, snapshotRefusal } from "./volume.utils";
 
 type Client = Prisma.TransactionClient | typeof dataAccess.client;
 
@@ -77,6 +77,23 @@ class VolumeSnapshotService {
                 backupRunId: details.backupRunId,
             },
         });
+    }
+
+    /** Why a Volume can't be saved before a restore replaces it, so that nothing is stopped for a save that can't be made. */
+    async saveRefusal(volumeId: string): Promise<string | undefined> {
+        const [volume, kept] = await Promise.all([
+            dataAccess.client.appVolume.findUnique({
+                where: { id: volumeId },
+                select: { server: { select: { storageReport: true } } },
+            }),
+            dataAccess.client.volumeSnapshot.findMany({
+                where: { volumeId, state: { in: KEPT } },
+                select: { kind: true },
+            }),
+        ]);
+        const reclaimable = kept.some(({ kind }) => RECLAIMABLE.includes(kind as SnapshotKind));
+        if (kept.length >= MAX_SNAPSHOTS && !reclaimable) return TOO_MANY;
+        return snapshotRefusal((volume?.server?.storageReport ?? null) as StorageReport | null);
     }
 
     async listForVolume(organizationId: string, volumeId: string) {

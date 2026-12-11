@@ -1,3 +1,4 @@
+import { ServiceException } from "@/shared/model/service.exception.model";
 import { postgresBackupIdentity } from "./postgres-backup-identity.utils";
 
 const mocks = vi.hoisted(() => ({
@@ -6,10 +7,19 @@ const mocks = vi.hoisted(() => ({
     getApp: vi.fn(),
     runCredentials: vi.fn(),
     archiveEnd: vi.fn(),
+    holds: vi.fn(),
+    running: vi.fn(),
+    newerBackup: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
-    default: { client: { backupPolicy: { findFirst: mocks.findPolicy } } },
+    default: {
+        client: {
+            backupPolicy: { findFirst: mocks.findPolicy },
+            replica: { count: mocks.running },
+            backupArtifact: { findFirst: mocks.newerBackup },
+        },
+    },
 }));
 vi.mock("./postgres-physical-chain.service", async (importOriginal) => {
     const actual = await importOriginal<typeof import("./postgres-physical-chain.service")>();
@@ -18,7 +28,7 @@ vi.mock("./postgres-physical-chain.service", async (importOriginal) => {
 });
 vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.getApp } }));
 vi.mock("./backup-storage.service", () => ({
-    default: { runCredentials: mocks.runCredentials, archiveEnd: mocks.archiveEnd },
+    default: { runCredentials: mocks.runCredentials, archiveEnd: mocks.archiveEnd, holds: mocks.holds },
 }));
 vi.mock("../utils/crypto.utils", () => ({ CryptoUtils: { decrypt: (value: string) => value } }));
 
@@ -36,9 +46,18 @@ const full = {
     timelineId: "1",
     walEnd: "0/3000100",
     completedAt,
+    rawSizeBytes: BigInt(40 * 1024 * 1024),
     walGeneration: 2,
     sourceIdentityFingerprint: postgresBackupIdentity(recoveryKey, identity),
     run: { policyId: "policy-1" },
+};
+const policy = {
+    id: "policy-1",
+    appId: "app-1",
+    enabled: true,
+    walGeneration: 2,
+    encryptedRecoveryKey: recoveryKey,
+    databaseVersion: "18",
 };
 const app = (patch: Record<string, unknown> = {}) => ({
     id: "app-1",
@@ -56,12 +75,10 @@ describe("Continuous PostgreSQL restores", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.resolveChain.mockResolvedValue([full]);
-        mocks.findPolicy.mockResolvedValue({
-            id: "policy-1",
-            appId: "app-1",
-            encryptedRecoveryKey: recoveryKey,
-            databaseVersion: "18",
-        });
+        mocks.findPolicy.mockResolvedValue(policy);
+        mocks.holds.mockResolvedValue(true);
+        mocks.running.mockResolvedValue(1);
+        mocks.newerBackup.mockResolvedValue(null);
         mocks.getApp.mockResolvedValue(app());
         mocks.runCredentials.mockResolvedValue({
             endpoint: "https://storage.test",
@@ -148,6 +165,8 @@ describe("Continuous PostgreSQL restores", () => {
                 recoveryMode,
                 recoveryTargetTime,
             });
+        /** A stream that keeps up: its archive was confirmed a minute ago. */
+        const live = () => ({ at: reached, confirmedAt: new Date(Date.now() - 60_000) });
 
         it("refuses a time after the last commit it restores, and names that one", async () => {
             mocks.archiveEnd.mockResolvedValue({ at: reached });
@@ -171,7 +190,7 @@ describe("Continuous PostgreSQL restores", () => {
         });
 
         it("refuses the latest data only behind WAL that is lost, not behind WAL still to come", async () => {
-            mocks.archiveEnd.mockResolvedValue({ at: reached, missing: { ...lost, since: new Date() } });
+            mocks.archiveEnd.mockResolvedValue({ ...live(), missing: { ...lost, since: new Date() } });
             await expect(reaches("LATEST")).resolves.toBeUndefined();
 
             mocks.archiveEnd.mockResolvedValue({ at: reached, missing: lost });
@@ -189,6 +208,57 @@ describe("Continuous PostgreSQL restores", () => {
 
             await expect(reaches("LATEST")).rejects.toThrow("The storage of this database's Backups can't be read");
             await expect(reaches("RECOVERY_POINT")).resolves.toBeUndefined();
+        });
+
+        it("takes a time an idle database's archive was confirmed until, long after its last commit", async () => {
+            mocks.archiveEnd.mockResolvedValue({ at: reached, confirmedAt: new Date("2026-12-07T09:00:00Z") });
+
+            await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T08:59:00Z"))).resolves.toBeUndefined();
+            await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T09:00:01Z"))).rejects.toThrow(
+                "The latest time this Backup restores to now is 7 Dec 2026, 09:00:00 UTC.",
+            );
+        });
+
+        it("refuses the latest data from an older WAL generation, and names the choices that work", async () => {
+            mocks.findPolicy.mockResolvedValue({ ...policy, walGeneration: 3 });
+            mocks.archiveEnd.mockResolvedValue({ at: reached, confirmedAt: reached });
+            await expect(reaches("LATEST")).rejects.toThrow(
+                "The database's data was replaced, or some of its WAL was lost, after this Backup, so it can't restore the latest data. Restore to a specific time up to 7 Dec 2026, 04:00:00 UTC, or take a new Backup and restore the latest data from that one. Nothing was stopped or changed.",
+            );
+
+            mocks.newerBackup.mockResolvedValue({ completedAt: new Date("2026-12-07T06:00:00Z") });
+            await expect(reaches("LATEST")).rejects.toThrow(
+                "or restore the latest data from the Backup of 7 Dec 2026, 06:00:00 UTC.",
+            );
+            await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T04:00:00Z"))).resolves.toBeUndefined();
+        });
+
+        it("refuses the latest data while its continuous backups are paused", async () => {
+            mocks.findPolicy.mockResolvedValue({ ...policy, enabled: false });
+            mocks.archiveEnd.mockResolvedValue(live());
+
+            await expect(reaches("LATEST")).rejects.toThrow("Continuous backups of this database are paused");
+        });
+
+        it("refuses the latest data of a running database whose stream fell behind, not of one that stopped", async () => {
+            mocks.archiveEnd.mockResolvedValue({ at: reached });
+            await expect(reaches("LATEST")).rejects.toThrow("to hold its newest writes yet");
+
+            mocks.archiveEnd.mockResolvedValue({ at: reached, confirmedAt: new Date("2026-12-07T04:00:30Z") });
+            await expect(reaches("LATEST")).rejects.toThrow("since 7 Dec 2026, 04:00:30 UTC");
+
+            mocks.running.mockResolvedValue(0);
+            await expect(reaches("LATEST")).resolves.toBeUndefined();
+        });
+
+        it("refuses the latest data when part of its chain is gone or its storage gives no credential", async () => {
+            mocks.archiveEnd.mockResolvedValue(live());
+            mocks.holds.mockResolvedValue(false);
+            await expect(reaches("LATEST")).rejects.toThrow("Part of this Backup is missing from its storage.");
+            expect(mocks.holds).toHaveBeenCalledWith(expect.objectContaining({ id: "policy-1" }), [full.objectKey]);
+
+            mocks.runCredentials.mockRejectedValue(new ServiceException("Name a role on the Storage Connection."));
+            await expect(reaches("LATEST")).rejects.toThrow("Name a role on the Storage Connection.");
         });
     });
 
