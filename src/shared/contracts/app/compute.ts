@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { agentProgressZodModel } from "@/shared/agent-protocol/v1/enroll";
+import { agentProgressZodModel, serverInstallStateZodModel } from "@/shared/agent-protocol/v1/enroll";
 import { type ActivitySpec, defineContract } from "@/shared/api/contract";
 import { buildSettingsZodModel } from "@/shared/model/build-settings.model";
 import { computeCreateZodModel } from "@/shared/model/compute-management.model";
@@ -40,6 +40,7 @@ const lifecycleNode = z.object({
     silent: z.boolean().optional(),
     /** Phase DRAIN only. */
     waitingFor: z.string().nullable().optional(),
+    install: serverInstallStateZodModel.nullable().optional(),
 });
 
 const decommissionState = z.object({

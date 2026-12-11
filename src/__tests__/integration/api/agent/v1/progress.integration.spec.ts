@@ -6,12 +6,17 @@ import {
 import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
 import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
 import { handleAgentV1Request } from "@/api/agent/v1";
+import computeDecommissionService from "@/server/compute/compute-decommission.service";
+import computeNodeService from "@/server/compute/compute-node.service";
+import { toLifecycleNode } from "@/server/compute/compute-page.utils";
 import { ComputeRegistrationTokenUtils } from "@/server/compute/compute-registration-token.utils";
 import securityPolicyService from "@/server/compute/security-policy.service";
 import serverEnrollmentService from "@/server/compute/server-enrollment.service";
 import { SETUP_CODE_REFUSED } from "@/server/compute/server-enrollment.utils";
 import serverInstallProgressService from "@/server/compute/server-install-progress.service";
+import serverSecurityService from "@/server/compute/server-security.service";
 import { AGENT_INSTALL_STEPS, type AgentProgress } from "@/shared/agent-protocol/v1/enroll";
+import { required } from "@/shared/utils/required.utils";
 
 /**
  * The installer reports with its setup code until an enrollment spends it, then with signed requests, all on one
@@ -228,6 +233,56 @@ describe("install progress and downloads", () => {
         expect(await serverInstallProgressService.installOf(compute.id, setupCode)).toMatchObject({
             serverName: "home-vm-2",
         });
+    });
+
+    it("says on the Compute and its Security tab that an install failed, at which step and why", async () => {
+        const { compute } = await createGenerationTwoCompute("failed");
+        const { identity, serverId } = await enroll(await serverEnrollmentService.issueSetupCode(compute.id));
+        const installs = async (now?: Date) => {
+            const [node] = await computeNodeService.getAllForCompute(compute.organizationId, compute.id);
+            const { servers } = await serverSecurityService.getComputeSecurity(compute.id, now);
+            return [toLifecycleNode(required(node)), ...servers].map(({ name, status, install }) => ({
+                name,
+                status,
+                install,
+            }));
+        };
+        const both = (install: object) => [
+            { name: "home-vm-2", status: "ENROLLING", install: expect.objectContaining(install) },
+            { name: "home-vm-2", status: "NOT_INSTALLED", install: expect.objectContaining(install) },
+        ];
+        const cause = "nft: the kernel has no nf_tables.";
+        await reportSigned(identity, serverId, step("packages", "SUCCEEDED"));
+        await reportSigned(identity, serverId, step("firewall", "FAILED", cause));
+        expect(await installs()).toEqual(both({ state: "FAILED", step: "firewall", detail: cause }));
+
+        // The same command again starts over, while the failed step still holds its failure.
+        await reportSigned(identity, serverId, step("preflight", "RUNNING"));
+        expect(await installs()).toEqual(both({ state: "INSTALLING", step: "preflight", detail: null }));
+        const later = new Date(Date.now() + 31 * 60_000);
+        expect((await installs(later)).at(-1)).toEqual(both({ state: "SILENT", step: "preflight" }).at(-1));
+
+        await reportSigned(identity, serverId, step("installed", "SUCCEEDED"));
+        await securityPolicyService.recordResultFor(serverId, { revision: "sha256:lockdown" });
+        expect(await installs()).toEqual([
+            { name: "home-vm-2", status: "ACTIVE", install: null },
+            { name: "home-vm-2", status: expect.not.stringMatching("NOT_INSTALLED"), install: null },
+        ]);
+    });
+
+    it("removes the Compute's only Server after its install failed", async () => {
+        const { compute } = await createGenerationTwoCompute("remove-failed");
+        const { identity, serverId } = await enroll(await serverEnrollmentService.issueSetupCode(compute.id));
+        await reportSigned(identity, serverId, step("volumes", "FAILED", "No room for the volume filesystem."));
+
+        await computeDecommissionService.requestNode(compute.organizationId, compute.id, "home-vm-2", false);
+
+        expect(
+            await db().computeNode.findUniqueOrThrow({
+                where: { id: serverId },
+                select: { status: true, cleanupTask: { select: { mode: true, status: true } } },
+            }),
+        ).toEqual({ status: "DECOMMISSIONING", cleanupTask: { mode: "UNINSTALL", status: "PENDING" } });
     });
 
     it("makes a Compute ready once its first Server has installed", async () => {

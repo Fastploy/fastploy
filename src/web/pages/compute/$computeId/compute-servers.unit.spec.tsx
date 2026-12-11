@@ -97,6 +97,37 @@ it("retries a failed cleanup task and offers another removal after a failed drai
     await waitFor(() => expect(mocks.retryCleanup).toHaveBeenCalledWith("compute-1", "uninstall-failed"));
 });
 
+it("says that an install failed, at which step and why, with the command to go on or the removal", () => {
+    const install = { step: "firewall", detail: "nft: no nf_tables.", reportedAt: null } as const;
+    render(
+        <ComputeServers
+            computeId="compute-1"
+            servers={[]}
+            lifecycleNodes={[
+                lifecycleNode("failed", { status: "ENROLLING", install: { ...install, state: "FAILED" } }),
+                lifecycleNode("stopped", { status: "ENROLLING", install: { ...install, state: "SILENT" } }),
+                lifecycleNode("busy", {
+                    status: "ENROLLING",
+                    install: { state: "INSTALLING", step: "packages", detail: null, reportedAt: null },
+                }),
+            ]}
+        />,
+    );
+
+    expect(screen.queryByText("Removing")).toBeNull();
+    const failed = within(card("failed"));
+    expect(failed.getByText("Install failed")).toBeTruthy();
+    expect(failed.getByText("Turn on the firewall")).toBeTruthy();
+    expect(failed.getByText("nft: no nf_tables.")).toBeTruthy();
+    expect(failed.getByText(/^Fix the cause, then run this on the Server/)).toBeTruthy();
+    expect(failed.getByText("sudo /usr/local/bin/fastploy-agent repair")).toBeTruthy();
+    expect(within(screen.getByTestId("remove-failed")).getByRole("button", { name: "Remove Server" })).toBeTruthy();
+    expect(within(card("stopped")).getByText("Install stopped")).toBeTruthy();
+    expect(within(card("stopped")).getByRole("button", { name: "Copy install command" })).toBeTruthy();
+    expect(within(card("busy")).getByText("Installing")).toBeTruthy();
+    expect(within(card("busy")).queryByRole("button", { name: "Copy install command" })).toBeNull();
+});
+
 it("forgets a Server only after its name is confirmed", async () => {
     mocks.input.mockResolvedValueOnce(undefined).mockResolvedValueOnce("drain-failed");
     render(

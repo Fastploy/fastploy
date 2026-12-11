@@ -90,6 +90,7 @@ it("says what SSH does on the Servers, from their reports", () => {
         name: "test-bed-1",
         publicIpv4: null,
         status: "REPORTED" as const,
+        install: null,
         receivedAt: null,
         scannedAt: null,
         openTcpPorts: null,

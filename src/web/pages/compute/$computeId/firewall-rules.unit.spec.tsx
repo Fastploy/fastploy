@@ -174,6 +174,7 @@ const reportedServer = (overrides: Partial<ServerSecurityView> = {}): ServerSecu
     name: "test-bed-1",
     publicIpv4: "203.0.113.10",
     status: "REPORTED",
+    install: null,
     receivedAt: "2026-10-23T11:00:00.000Z",
     scannedAt: "2026-10-23T11:00:00.000Z",
     openTcpPorts: [80, 443, 30432],

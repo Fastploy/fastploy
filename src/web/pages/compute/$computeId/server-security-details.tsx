@@ -5,6 +5,8 @@ import type { SecurityFinding } from "@/shared/utils/server-security-findings.ut
 import { Card, CardContent } from "@/web/components/ui/card";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
+import { installBadges } from "../server-install-steps";
+import { UnfinishedInstall } from "../unfinished-install";
 import { severityBadges, stateBadges } from "./security-labels";
 
 /** Every Server's findings in one list, grouped by Server. */
@@ -27,9 +29,11 @@ export function ServerFindings({ servers }: { servers: ServerSecurityView[] }) {
 /** A Server's name, its state and score, and when Fastploy last heard from it and scanned it. */
 function ServerSecurityHeading({ server }: { server: ServerSecurityView }) {
     const state = server.status === "REPORTED" ? stateBadges[server.state] : undefined;
+    const install = server.install ? installBadges[server.install.state] : undefined;
     return (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-mono text-label-14 text-foreground">{server.name}</span>
+            {install && <StatusBadge tone={install.tone}>{install.label}</StatusBadge>}
             {state && <StatusBadge tone={state.tone}>{state.label}</StatusBadge>}
             {state && <span className="text-copy-13 text-muted-foreground tabular-nums">{server.score} of 100</span>}
             {server.status === "REPORTED" && (
@@ -43,6 +47,17 @@ function ServerSecurityHeading({ server }: { server: ServerSecurityView }) {
 }
 
 export default function ServerSecurityDetails({ server }: { server: ServerSecurityView }) {
+    if (server.install) {
+        return (
+            <div className="space-y-3">
+                <p className="text-copy-13 text-foreground">
+                    Fastploy can&apos;t tell whether this Server is protected until its install finishes.
+                </p>
+                <UnfinishedInstall install={server.install} />
+                {server.findings.length > 0 && <Findings findings={server.findings} />}
+            </div>
+        );
+    }
     if (server.status === "UPDATE_AGENT") {
         return (
             <div className="flex flex-wrap items-center gap-2 text-copy-13 text-muted-foreground">

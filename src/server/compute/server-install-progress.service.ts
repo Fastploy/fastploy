@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { AGENT_INSTALL_STEPS, type AgentProgress } from "@/shared/agent-protocol/v1/enroll";
+import { AGENT_INSTALL_STEPS, type AgentProgress, type ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import dataAccess from "../adapters/db.client";
 import { liveChanges } from "../utils/live-changes.utils";
 import { ComputeRegistrationTokenUtils } from "./compute-registration-token.utils";
@@ -12,9 +12,18 @@ const STATES: readonly string[] = ["RUNNING", "SUCCEEDED", "FAILED", "SKIPPED"] 
 type Installation = { setupCodeId: string; computeId: string };
 type StepRow = { step: string; state: string; detail: string | null };
 type ReportedStep = StepRow & Pick<AgentProgress, "step" | "state">;
+type InstallingServer = {
+    id: string;
+    status: string;
+    enrollmentTokenId: string | null;
+    securityApplyError: string | null;
+};
 type ServerInstall = { steps: ReportedStep[]; serverName: string | null };
 
-const isReported = (row: StepRow): row is ReportedStep =>
+/** Packages from a slow mirror take many minutes, and a step reports only as it starts and ends. */
+const LONGEST_STEP_MS = 30 * 60_000;
+
+const isReported = <T extends StepRow>(row: T): row is T & ReportedStep =>
     (AGENT_INSTALL_STEPS as readonly string[]).includes(row.step) && STATES.includes(row.state);
 
 /** Its installer is done, but the Server joins its Compute only once its firewall is confirmed. */
@@ -22,6 +31,31 @@ function untilActive(step: ReportedStep, error: string | null): ReportedStep {
     if (step.step !== "installed" || step.state !== "SUCCEEDED") return step;
     const detail = ["The Server takes Apps once its firewall is on.", error].filter(Boolean).join(" ");
     return { ...step, state: "RUNNING", detail };
+}
+
+const stepOrder = ({ step }: ReportedStep) => AGENT_INSTALL_STEPS.indexOf(step);
+
+/**
+ * The latest report says where an install stands: a command run again reports its first steps over while a later step
+ * still holds the failure of the run before.
+ */
+function installState(
+    steps: (ReportedStep & { updatedAt: Date })[],
+    error: string | null,
+    now: Date,
+): ServerInstallState {
+    const [latest] = steps.toSorted(
+        (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || stepOrder(b) - stepOrder(a),
+    );
+    if (!latest) return { state: "SILENT", step: "enroll", detail: null, reportedAt: null };
+    const { step, state, detail } = untilActive(latest, error);
+    const silent = now.getTime() - latest.updatedAt.getTime() > LONGEST_STEP_MS;
+    return {
+        state: state === "FAILED" ? "FAILED" : silent ? "SILENT" : "INSTALLING",
+        step,
+        detail,
+        reportedAt: latest.updatedAt.toISOString(),
+    };
 }
 
 /** Malformed is refused as unknown is. */
@@ -107,9 +141,30 @@ class ServerInstallProgressService {
             steps: steps
                 .filter(isReported)
                 .map((step) => (server?.status === "ENROLLING" ? untilActive(step, server.securityApplyError) : step))
-                .sort((a, b) => AGENT_INSTALL_STEPS.indexOf(a.step) - AGENT_INSTALL_STEPS.indexOf(b.step)),
+                .sort((a, b) => stepOrder(a) - stepOrder(b)),
             serverName: server?.name ?? null,
         };
+    }
+
+    /** By Server ID, for each of the Servers that enrolled and has not joined its Compute yet. */
+    async unfinishedInstalls(servers: InstallingServer[], now = new Date()): Promise<Map<string, ServerInstallState>> {
+        const installing = servers.filter(({ status }) => status === "ENROLLING");
+        if (installing.length === 0) return new Map();
+        const rows = await dataAccess.client.serverInstallStep.findMany({
+            where: { setupCodeId: { in: installing.flatMap(({ enrollmentTokenId }) => enrollmentTokenId ?? []) } },
+            select: { setupCodeId: true, step: true, state: true, detail: true, updatedAt: true },
+        });
+        const steps = rows.filter(isReported);
+        return new Map(
+            installing.map(({ id, enrollmentTokenId, securityApplyError }) => [
+                id,
+                installState(
+                    steps.filter(({ setupCodeId }) => setupCodeId === enrollmentTokenId),
+                    securityApplyError,
+                    now,
+                ),
+            ]),
+        );
     }
 
     /**

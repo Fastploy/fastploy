@@ -22,12 +22,14 @@ export function openFromInternet(servers: Server[]): { ports: string; servers: s
 
 /** Why part of the summary is missing or may be wrong, each with the Servers it concerns. */
 export function securityGaps(servers: Server[]): { label: string; servers: string }[] {
+    const installed = (server: Server) => server.status !== "NOT_INSTALLED";
     const gaps: [string, (server: Server) => boolean][] = [
+        ["Install not finished", (server) => !installed(server)],
         ["Waiting for a Fastploy OS update", (server) => server.status === "UPDATE_AGENT"],
         ["Waiting for the first report", (server) => server.status === "WAITING"],
         ["Report out of date", (server) => server.findings.some((finding) => finding.id === "report-outdated")],
-        ["No public IPv4 address, so not scanned from outside", (server) => !server.publicIpv4],
-        ["Not scanned from outside yet", (server) => !!server.publicIpv4 && !server.scannedAt],
+        ["No public IPv4 address, so not scanned from outside", (server) => installed(server) && !server.publicIpv4],
+        ["Not scanned from outside yet", (server) => installed(server) && !!server.publicIpv4 && !server.scannedAt],
     ];
     return gaps
         .map(([label, applies]) => ({

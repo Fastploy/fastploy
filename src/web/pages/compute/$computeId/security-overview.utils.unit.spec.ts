@@ -6,6 +6,7 @@ const server = (name: string, overrides: Partial<ServerSecurityView> = {}): Serv
     name,
     publicIpv4: "203.0.113.10",
     status: "REPORTED",
+    install: null,
     receivedAt: "2026-10-23T11:00:00.000Z",
     scannedAt: "2026-10-23T11:00:00.000Z",
     openTcpPorts: [80, 443, 30432],
@@ -59,8 +60,10 @@ describe("securityGaps", () => {
                     findings: [{ id: "report-outdated", severity: "medium", title: "", detail: "", remedy: "" }],
                 }),
                 server("unscanned", { scannedAt: null }),
+                server("half", { status: "NOT_INSTALLED", scannedAt: null, publicIpv4: null }),
             ]),
         ).toEqual([
+            { label: "Install not finished", servers: "half" },
             { label: "Waiting for a Fastploy OS update", servers: "old-os" },
             { label: "Waiting for the first report", servers: "new" },
             { label: "Report out of date", servers: "quiet" },

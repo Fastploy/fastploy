@@ -190,7 +190,8 @@ class ComputeDecommissionService {
             this.reserveRemoval(lease, organizationId, computeId, nodeName),
         );
         try {
-            if (node.cleanupTask?.status === "FAILED") {
+            // A Server whose install never finished runs nothing to move first.
+            if (node.cleanupTask?.status === "FAILED" || node.status === "ENROLLING") {
                 await dataAccess.client.$transaction(async (transaction) => {
                     await this.queueNodeCleanup(transaction, node.id, eraseData);
                 });
@@ -267,7 +268,8 @@ class ComputeDecommissionService {
             throw new ServiceException("Cleanup of this Server is already under way.");
         }
         if (node.cleanupTask) return node;
-        await computeServerService.assertAppsCanLeave(organizationId, computeId, nodeName);
+        if (node.status !== "ENROLLING")
+            await computeServerService.assertAppsCanLeave(organizationId, computeId, nodeName);
         await lease.fenced((transaction) =>
             transaction.computeNode.update({
                 where: { id: node.id },

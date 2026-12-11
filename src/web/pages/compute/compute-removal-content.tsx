@@ -116,12 +116,14 @@ function ManualCleanupInstructions() {
     );
 }
 
-export function CleanupCommand() {
-    const command = CLEANUP_COMMAND;
+export const CleanupCommand = () => <CommandLine command={CLEANUP_COMMAND} label="cleanup command" />;
+
+/** A command to run on a Server. */
+export function CommandLine({ command, label }: { command: string; label: string }) {
     return (
         <div className="flex items-start gap-2 rounded bg-console p-2">
             <code className="min-w-0 flex-1 break-all font-mono text-xs text-card-foreground">{command}</code>
-            <CopyButton value={command} label="cleanup command" className="-my-1" />
+            <CopyButton value={command} label={label} className="-my-1" />
         </div>
     );
 }
