@@ -31,6 +31,7 @@ class RuntimeReconcilerService {
 
     configure() {
         scheduleService.scheduleJob("runtime-rollouts", "*/5 * * * * *", () => this.tick());
+        scheduleService.scheduleJob("replication-slots", "*/5 * * * *", () => postgresWalStreamService.dropLeftSlots());
         scheduleService.scheduleJob("runtime-deployments", "* * * * *", () => this.reconcileDeployments());
         scheduleService.scheduleJob("compute-status", "*/15 * * * * *", () => computeStatusService.refresh());
         scheduleService.scheduleJob("cron-job-placement", "*/10 * * * * *", () => this.placeCronJobs());

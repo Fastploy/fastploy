@@ -1,7 +1,7 @@
-import { setTimeout as delay } from "node:timers/promises";
 import type { BackupPolicy } from "@prisma/client";
 import { backupRunSpecModel } from "@/shared/model/backup-run-spec.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import { AppTemplateUtils } from "../apps/app-template.utils";
@@ -30,7 +30,11 @@ import {
  */
 export const WAL_STREAM_HANDOVER_MS = 10 * 60_000;
 const GENERATION_BASE_RETRY_MS = 60 * 60_000;
-const SLOT_DROP_ATTEMPTS = 30;
+const SLOT_DROP_CONCURRENCY = 4;
+/** How long a stopped stream may take to let go of its slot. */
+const SLOT_RELEASE_MS = 5_000;
+/** A policy's slots: its WAL stream's, and the one a base Backup holds while it runs (`backupRunnerPhysicalPlan`). */
+const OWN_SLOT = /^fp_(wal|base)_([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
 /**
  * Its slot was lost once the WAL it kept passed `max_slot_wal_keep_size`, and the archive cannot be replayed past it.
  */
@@ -76,19 +80,24 @@ const POLICY_SELECT = {
  */
 class PostgresWalStreamService {
     async reconcile(policyId: string): Promise<void> {
-        const policy = await dataAccess.client.backupPolicy.findUnique({
-            where: { id: policyId },
-            select: POLICY_SELECT,
+        // Read in the policy's turn, so a schedule that goes meanwhile never gets its stream back.
+        const placed = await turns.run(policyId, async () => {
+            const policy = await dataAccess.client.backupPolicy.findUnique({
+                where: { id: policyId },
+                select: POLICY_SELECT,
+            });
+            if (!policy || !streams(policy)) return undefined;
+            const serverId = await databaseServer(policy.appId, policy.walGenerationAt);
+            const touched = serverId
+                ? await this.place(policy, policy.appId, serverId)
+                : await this.stopStale(policy, policy.appId);
+            return { policy, touched };
         });
-        if (!policy || !streams(policy)) {
+        if (!placed) {
             await this.remove(policyId);
             return;
         }
-        const appId = policy.appId;
-        const touched = await turns.run(policyId, async () => {
-            const serverId = await databaseServer(appId, policy.walGenerationAt);
-            return serverId ? this.place(policy, appId, serverId) : this.stopStale(policy, appId);
-        });
+        const { policy, touched } = placed;
         await this.publish(touched, policy.environmentId);
         // Until then its WAL waits in its spool, and the stream it replaced cannot upload what it holds.
         if (touched.length > 0)
@@ -106,8 +115,7 @@ class PostgresWalStreamService {
                 );
     }
 
-    /** The database has to be running for `dropSlot`. */
-    async remove(policyId: string, options: { dropSlot?: boolean } = {}): Promise<void> {
+    async remove(policyId: string): Promise<void> {
         const removed = await turns.run(policyId, async () => {
             const rows = await dataAccess.client.replica.findMany({
                 where: { backupPolicyId: policyId, ...BACKUP },
@@ -122,7 +130,6 @@ class PostgresWalStreamService {
                 removed.map(({ serverId }) => serverId),
                 environmentId,
             );
-        if (options.dropSlot) await this.dropSlot(policyId);
     }
 
     async tidy(now = new Date()): Promise<void> {
@@ -336,29 +343,54 @@ class PostgresWalStreamService {
         });
     }
 
-    /** Retried until the stopping stream let go of it. */
-    private async dropSlot(policyId: string): Promise<void> {
-        const policy = await dataAccess.client.backupPolicy.findUnique({
-            where: { id: policyId },
-            select: { appId: true },
+    /**
+     * The slots of the schedules turned off or deleted, which keep WAL until the Volume is full. The worker asks again
+     * every few minutes: a database that did not answer still has its slot, and a stream or base Backup that was still
+     * running when its schedule went makes the slot again.
+     */
+    async dropLeftSlots(): Promise<void> {
+        const apps = await dataAccess.client.app.findMany({
+            where: {
+                appType: "POSTGRES",
+                deletionStatus: null,
+                replicaRows: { some: { role: "APP", desiredState: "RUN", ready: true } },
+                backupPolicies: {
+                    some: { kind: "POSTGRES_PHYSICAL", OR: [{ enabled: false }, { deletedAt: { not: null } }] },
+                },
+            },
+            select: { id: true },
         });
-        if (!policy?.appId) return;
-        const app = await appService.getExtendedForExecution(policy.appId);
-        const slot = walSlotName(policyId);
-        const sql = `SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = '${slot}' AND active_pid IS NOT NULL; SELECT count(pg_drop_replication_slot(slot_name)) FROM pg_replication_slots WHERE slot_name = '${slot}' AND NOT active`;
-        for (let attempt = 1; ; attempt++) {
-            const remaining = await postgresExecService
-                .run(app, `${sql}; SELECT count(*) FROM pg_replication_slots WHERE slot_name = '${slot}'`)
-                .catch((error: unknown) => {
-                    if (error instanceof ServiceException)
-                        throw new ServiceException("Start the database before turning off continuous Backups.");
-                    throw error;
-                });
-            if (remaining.split("\n").at(-1) === "0") return;
-            if (attempt >= SLOT_DROP_ATTEMPTS)
-                throw new ServiceException("Continuous Backups couldn't stop safely. Try again.");
-            await delay(1_000);
+        await mapConcurrent(apps, SLOT_DROP_CONCURRENCY, ({ id }) =>
+            this.dropLeftSlotsOf(id).catch((error: unknown) =>
+                console.warn("[WalStream] A database's left replication slots were not dropped; it retries.", {
+                    appId: id,
+                    error,
+                }),
+            ),
+        );
+    }
+
+    async dropLeftSlotsOf(appId: string): Promise<void> {
+        const app = await appService.getExtendedForExecution(appId);
+        const slots = await postgresExecService.run(app, "SELECT slot_name FROM pg_replication_slots");
+        for (const slot of slots.split("\n")) {
+            const [, kind, ...id] = OWN_SLOT.exec(slot) ?? [];
+            if (!kind || (await this.needsSlot(appId, id.join("-"), kind))) continue;
+            const named = `FROM pg_replication_slots WHERE slot_name = '${slot}'`;
+            await postgresExecService.run(
+                app,
+                `SELECT pg_terminate_backend(active_pid, ${SLOT_RELEASE_MS}) ${named} AND active_pid IS NOT NULL; SELECT pg_drop_replication_slot(slot_name) ${named} AND NOT active`,
+            );
         }
+    }
+
+    /** A schedule that is on needs it, as does a base Backup still running. One none of the App's schedules had stays. */
+    private async needsSlot(appId: string, policyId: string, kind: string) {
+        const policy = await dataAccess.client.backupPolicy.findFirst({
+            where: { id: policyId, appId },
+            select: { ...POLICY_SELECT, runs: { where: { activeKey: { not: null } }, take: 1, select: { id: true } } },
+        });
+        return !policy || streams(policy) || (kind === "base" && policy.runs.length > 0);
     }
 
     private async publish(serverIds: string[], environmentId: string) {
