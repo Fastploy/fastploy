@@ -9404,6 +9404,213 @@ paths:
                   - title
                   - status
                 additionalProperties: false
+  /api/v1/repositories/{owner}/{name}:
+    get:
+      summary: "Whether an Environment can follow a fastploy.yaml in this GitHub repository: its default branch, or 400 with what to do when Fastploy's GitHub App cannot reach it"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: owner
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  defaultBranch:
+                    type: string
+                required:
+                  - defaultBranch
+                additionalProperties: false
+        "400":
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "404":
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "422":
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "500":
+          description: Internal Server Error
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
   /api/v1/stacks:
     post:
       summary: Link an Environment to a fastploy.yaml in a GitHub repository
@@ -17735,6 +17942,10 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 1440
+                followed:
+                  default: false
+                  description: Cancel it once its follow route was not called for 5 minutes, so it ends with its client
+                  type: boolean
               required:
                 - command
       responses:
@@ -17751,6 +17962,406 @@ paths:
                 required:
                   - id
                 additionalProperties: false
+        "400":
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "404":
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "422":
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "500":
+          description: Internal Server Error
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+  /api/v1/apps/{appId}/runs/{runId}/follow:
+    post:
+      summary: "Keep a run started with followed going: it is cancelled 5 minutes after the last call"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+        "400":
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "404":
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "422":
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "500":
+          description: Internal Server Error
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+  /api/v1/apps/{appId}/runs/{runId}/cancel:
+    post:
+      summary: "Cancel a run of a command or of a cron job someone ran now: its Server sends the stop signal, then kills what is left after the app's grace period. The run ends FAILED; one that ended already stays as it ended"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
         "400":
           description: Bad Request
           content:

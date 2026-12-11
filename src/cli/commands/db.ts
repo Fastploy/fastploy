@@ -9,8 +9,7 @@ import { api, failure, headers } from "../api";
 import { type Command, type Input, text } from "../command";
 import { type CliContext, type Env, token } from "../context";
 import { CliError } from "../errors";
-import { linkedStack } from "../workspace";
-import { ENVIRONMENT_OPTION, linkedService } from "./logs";
+import { ENVIRONMENT_OPTION, linkedService, targetEnvironment, wantedEnvironment } from "../workspace";
 
 /** It never reaches the output. */
 type Connection = OutputOf<typeof v1Contracts.getTunnelConnection>;
@@ -175,9 +174,9 @@ export const dbCreate: Command = {
     async run(context, input) {
         const request = databaseRequest(input);
         const client = api(context);
-        const { stack } = await linkedStack(context, client, text(input, "environment"));
+        const { environment } = await targetEnvironment(context, client, wantedEnvironment(input));
         const created = await client.call(v1Contracts.createDatabase, {
-            params: { environmentId: stack.environmentId },
+            params: { environmentId: environment.id },
             body: { ...request, ...(text(input, "name") ? { name: text(input, "name") } : {}) },
         });
         const { deploymentId } = await client.call(v1Contracts.deployApp, {
@@ -187,7 +186,7 @@ export const dbCreate: Command = {
         const version = created.postgresMajor ? ` (PostgreSQL ${created.postgresMajor})` : "";
         return {
             data: { ...created, deploymentId },
-            text: `Added ${created.name}${version} to ${stack.environment.name} and started it. Follow it with fastploy logs ${created.name} --deployment.`,
+            text: `Added ${created.name}${version} to ${environment.name} and started it. Follow it with fastploy logs ${created.name} --deployment.`,
         };
     },
 };

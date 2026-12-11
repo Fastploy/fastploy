@@ -52,10 +52,40 @@ export const runContracts = {
         summary:
             "Run a command once with sh -c in a new container of the app's current Deployment, with its variables, secrets and files; returns the run's ID",
         params: z.object({ appId: z.string() }),
-        body: runCommandZodModel,
+        body: runCommandZodModel.extend({
+            followed: z
+                .boolean()
+                .default(false)
+                .describe("Cancel it once its follow route was not called for 5 minutes, so it ends with its client"),
+        }),
         response: z.object({ id: z.string() }),
         // A deploy key may run commands: it can already ship code that reads the App's secrets.
         access: { kind: "resource", resource: "app", param: "appId", level: "deploy" },
+    }),
+    followRun: defineContract({
+        surface: "v1",
+        method: "POST",
+        path: "/apps/:appId/runs/:runId/follow",
+        summary: "Keep a run started with followed going: it is cancelled 5 minutes after the last call",
+        params: runParams,
+        response: z.undefined(),
+        access: { kind: "resource", resource: "run", param: "runId", level: "deploy" },
+    }),
+    cancelRun: defineContract({
+        surface: "v1",
+        method: "POST",
+        path: "/apps/:appId/runs/:runId/cancel",
+        summary:
+            "Cancel a run of a command or of a cron job someone ran now: its Server sends the stop signal, then kills what is left after the app's grace period. The run ends FAILED; one that ended already stays as it ended",
+        params: runParams,
+        response: z.undefined(),
+        access: { kind: "resource", resource: "run", param: "runId", level: "deploy" },
+        destructive: true,
+        activity: {
+            action: "run.cancel",
+            target: ({ params }) => ({ type: "run", id: params?.runId ?? "" }),
+            summary: () => "Cancelled a run",
+        },
     }),
     getRun: defineContract({
         surface: "v1",

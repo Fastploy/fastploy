@@ -77,6 +77,14 @@ function names(items: { name: string }[]) {
     return items.map(({ name }) => name).join(", ");
 }
 
+/** Words a shell reads as they are, the ones Python's shlex.quote leaves alone. */
+const PLAIN_WORD = /^[\w@%+=:,./-]+$/;
+
+/** Nothing in it expands. */
+export function shellWord(word: string) {
+    return PLAIN_WORD.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
 /** Yes with --yes, a question for a person, exit 2 for an agent. */
 export async function confirm(context: CliContext, question: string, details: Record<string, unknown> = {}) {
     if (context.yes) return;
