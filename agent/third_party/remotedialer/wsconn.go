@@ -1,25 +1,23 @@
 package remotedialer
 
 import (
-	"context"
-	"fmt"
 	"io"
-	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
 type wsWrapper struct {
-	// Mutex is used to protect from concurrent usage of the websocket connection
-	sync.Mutex
 	// conn is the underlying websocket connection
 	conn *websocket.Conn
+	// sender is its one writer (Fastploy's change)
+	sender *sender
 }
 
 func newWSConn(conn *websocket.Conn) *wsWrapper {
 	w := &wsWrapper{
-		conn: conn,
+		conn:   conn,
+		sender: newSender(conn),
 	}
 	w.setupDeadline()
 	return w
@@ -32,40 +30,30 @@ type wsConn interface {
 	NextReader() (int, io.Reader, error)
 	// WriteControl writes a new websocket control frame, see https://datatracker.ietf.org/doc/html/rfc6455#section-5.5
 	WriteControl(messageType int, deadline time.Time, data []byte) error
-	// WriteMessage writes a new websocket data frame, see https://datatracker.ietf.org/doc/html/rfc6455#section-6
+	// WriteMessage writes a message about the session or a connection ahead of every connection's data
 	WriteMessage(messageType int, deadline time.Time, data []byte) error
+	// WriteData writes a message with a connection's data once its turn came
+	WriteData(from *connection, deadline time.Time, data []byte) error
+	// Send starts writing what the other methods take, until the function it returns is called
+	Send() (stop func())
 }
 
-func (w *wsWrapper) WriteControl(messageType int, deadline time.Time, data []byte) error {
-	w.Lock()
-	defer w.Unlock()
-
-	return w.conn.WriteControl(messageType, data, deadline)
+func (w *wsWrapper) WriteControl(messageType int, _ time.Time, data []byte) error {
+	return w.sender.sendControl(messageType, data)
 }
 
-func (w *wsWrapper) WriteMessage(messageType int, deadline time.Time, data []byte) error {
-	if deadline.IsZero() {
-		w.Lock()
-		defer w.Unlock()
-		return w.conn.WriteMessage(messageType, data)
-	}
+func (w *wsWrapper) WriteMessage(messageType int, _ time.Time, data []byte) error {
+	return w.sender.sendControl(messageType, data)
+}
 
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
+func (w *wsWrapper) WriteData(from *connection, deadline time.Time, data []byte) error {
+	return w.sender.sendData(from, deadline, data)
+}
 
-	done := make(chan error, 1)
-	go func() {
-		w.Lock()
-		defer w.Unlock()
-		done <- w.conn.WriteMessage(messageType, data)
-	}()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("i/o timeout")
-	case err := <-done:
-		return err
-	}
+// Send runs the session's sender (Fastploy's change) until the function it returns stops it.
+func (w *wsWrapper) Send() (stop func()) {
+	go w.sender.run()
+	return func() { w.sender.fail(errSessionClosed) }
 }
 
 func (w *wsWrapper) NextReader() (int, io.Reader, error) {
@@ -79,22 +67,13 @@ func (w *wsWrapper) Close() error {
 func (w *wsWrapper) setupDeadline() {
 	w.conn.SetReadDeadline(time.Now().Add(PingWaitDuration))
 	w.conn.SetPingHandler(func(string) error {
-		w.Lock()
-		err := w.conn.WriteControl(websocket.PongMessage, []byte(""), time.Now().Add(PingWaitDuration))
-		w.Unlock()
-		if err != nil {
+		if err := w.sender.sendControl(websocket.PongMessage, []byte("")); err != nil {
 			return err
 		}
-		if err := w.conn.SetReadDeadline(time.Now().Add(PingWaitDuration)); err != nil {
-			return err
-		}
-		return w.conn.SetWriteDeadline(time.Now().Add(PingWaitDuration))
+		return w.conn.SetReadDeadline(time.Now().Add(PingWaitDuration))
 	})
 	w.conn.SetPongHandler(func(string) error {
-		if err := w.conn.SetReadDeadline(time.Now().Add(PingWaitDuration)); err != nil {
-			return err
-		}
-		return w.conn.SetWriteDeadline(time.Now().Add(PingWaitDuration))
+		w.sender.answered()
+		return w.conn.SetReadDeadline(time.Now().Add(PingWaitDuration))
 	})
-
 }

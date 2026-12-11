@@ -383,10 +383,19 @@ sessions.ts` and `src/server/compute/agent-session.service.ts` (the API), the `A
    own requests are signed requests over HTTPS, which every API instance verifies. remotedialer pings every 5 seconds
    from both ends (well inside Cloudflare's 100 seconds) and drops a session that hears nothing for 60. The gateway
    also pings each session every 5 seconds itself and ends one that answered no ping for 20 (`SilentAfter`), reporting
-   it ended at once, so the failure detector hears of a Server that went away within 20 seconds, not 60. The gateway
+   it ended at once, so the failure detector hears of a Server that went away within 20 seconds, not 60. Only a pong
+   counts as an answer, never data that arrives, which a lost Server may have sent before. The gateway
    ends a session that sends a WebSocket message over 256 KiB, since remotedialer reads each one whole, and closes a
    connection through it that holds 16 MiB unread: remotedialer asks the Agent to pause once 2 MiB sit unread, and an
    Agent that keeps sending is cut off rather than growing the gateway's memory (`agent/third_party/remotedialer`).
+   A slow link never ends a healthy session (`sender.go` there). At each end one sender writes the session: pings,
+   pongs, dials and closes go before data, the streams take turns of at most 16 KiB, and no more data is under way
+   than the link drains in half a second, at least 64 KiB and at most 4 MiB. The sender learns that from a ping after
+   every 64 KiB at most, which the other end answers once it read the data before it. So beside a download or an image
+   copy, a terminal's key, a log line or a delivered work item waits about half a second in each busy direction, and
+   pongs come in time on any link that carries 4 KB a second. Heartbeats, which renew the lease, never travel
+   through the session, and the Agent downloads artifacts and releases over connections of their own, since requests
+   that share an HTTP/2 connection would wait behind them.
 6. A newer session closes the older: the gateway closes its own older session of the Server, and the API asks the
    older's gateway `DELETE /server/{serverId}/session?session=<id>&gateway=<instance>`. The older is the open one
    and one closed as `lost` in the last ten minutes, whose gateway may still hold it. Revoking a Server closes the
