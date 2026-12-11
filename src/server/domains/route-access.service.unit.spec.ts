@@ -27,7 +27,11 @@ describe("routeAccessService.signIn", () => {
         expect(destination.origin + destination.pathname).toBe("https://staging.shop.test/orders");
         expect(destination.searchParams.get("page")).toBe("2");
         expect(mocks.findApp).toHaveBeenCalledWith({
-            where: { id: "app-web", protection: "TEAM", routes: { some: { hostname: "staging.shop.test" } } },
+            where: {
+                id: "app-web",
+                protection: "TEAM",
+                domains: { some: { hostname: "staging.shop.test", unverifiedIn: "" } },
+            },
             select: { id: true, name: true, project: { select: { organizationId: true } } },
         });
         // The App's Organization decides, even when another one is active.
@@ -48,7 +52,7 @@ describe("routeAccessService.signIn", () => {
         await expect(signIn("https://evil.test/")).rejects.toThrow("This domain does not use team login.");
         expect(mocks.findApp).toHaveBeenLastCalledWith(
             expect.objectContaining({
-                where: expect.objectContaining({ routes: { some: { hostname: "evil.test" } } }),
+                where: expect.objectContaining({ domains: { some: { hostname: "evil.test", unverifiedIn: "" } } }),
             }),
         );
     });

@@ -4,6 +4,9 @@ const mocks = vi.hoisted(() => ({
     forgetSslMode: vi.fn(),
     create: vi.fn(),
     findFirst: vi.fn(),
+    holder: vi.fn(),
+    updateManyAppDomains: vi.fn(),
+    signalCompute: vi.fn(),
     findMany: vi.fn(),
     update: vi.fn(),
     cnames: vi.fn(),
@@ -22,22 +25,29 @@ const mocks = vi.hoisted(() => ({
     clearDelegation: vi.fn(),
     deleteDomain: vi.fn(),
 }));
-vi.mock("../adapters/db.client", () => ({
-    default: {
-        client: {
-            domain: {
-                create: mocks.create,
-                findFirst: mocks.findFirst,
-                findMany: mocks.findMany,
-                findUniqueOrThrow: mocks.findUniqueOrThrow,
-                update: mocks.update,
-                delete: mocks.deleteDomain,
-            },
-            appDomain: { count: mocks.domains, findMany: mocks.appsWithDomains },
-            acmeDelegation: { findUnique: mocks.delegationRecord },
+vi.mock("../adapters/db.client", () => {
+    const client = {
+        domain: {
+            create: mocks.create,
+            // Only the search for another Organization's Domain names a status.
+            findFirst: (query: { where: { status?: string } }) =>
+                query.where.status ? mocks.holder(query) : mocks.findFirst(query),
+            findMany: mocks.findMany,
+            findUniqueOrThrow: mocks.findUniqueOrThrow,
+            update: mocks.update,
+            delete: mocks.deleteDomain,
         },
-    },
-}));
+        appDomain: {
+            count: mocks.domains,
+            findMany: mocks.appsWithDomains,
+            updateMany: mocks.updateManyAppDomains,
+        },
+        acmeDelegation: { findUnique: mocks.delegationRecord },
+        $transaction: (write: (tx: unknown) => unknown) => write(client),
+    };
+    return { default: { client } };
+});
+vi.mock("../compute/security-policy.service", () => ({ signalCompute: mocks.signalCompute }));
 vi.mock("../adapters/domain-dns.adapter", () => ({
     default: { cnames: mocks.cnames, addresses: mocks.addresses, authoritativeCnames: mocks.authoritative },
 }));
@@ -350,8 +360,39 @@ describe("organization domains", () => {
         );
         await expect(domainService.verify("org-1", "domain-1")).resolves.toMatchObject({
             status: "PENDING",
-            statusMessage: expect.stringContaining("another organization"),
+            statusMessage: expect.stringContaining("Another Organization verified example.com"),
         });
+    });
+
+    it("moves a domain to the Organization DNS proves it for once the other's record is gone, and not before", async () => {
+        const holder = {
+            ...pending,
+            id: "domain-2",
+            organizationId: "org-2",
+            status: "VERIFIED",
+            computeId: "compute-2",
+        };
+        mocks.holder.mockResolvedValue(holder);
+        mocks.delegation.mockImplementation(async ({ id }) => ({ label: id }));
+        const taken = new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "test" });
+
+        mocks.cnames.mockResolvedValue(["domain-1.acme.fastploy.app", "domain-2.acme.fastploy.app"]);
+        mocks.update.mockRejectedValueOnce(taken);
+        await expect(domainService.verify("org-1", "domain-1")).resolves.toMatchObject({ status: "PENDING" });
+        expect(mocks.updateManyAppDomains).not.toHaveBeenCalled();
+
+        mocks.cnames.mockResolvedValue(["domain-1.acme.fastploy.app"]);
+        mocks.update.mockRejectedValueOnce(taken);
+        await expect(domainService.verify("org-1", "domain-1")).resolves.toMatchObject({ status: "VERIFIED" });
+        expect(mocks.update).toHaveBeenCalledWith({
+            where: { id: "domain-2" },
+            data: expect.objectContaining({ status: "PENDING", verifiedAt: null }),
+        });
+        expect(mocks.updateManyAppDomains).toHaveBeenCalledWith({
+            where: { domainId: "domain-2" },
+            data: expect.objectContaining({ unverifiedIn: "org-2", status: "PENDING_VERIFICATION" }),
+        });
+        expect(mocks.signalCompute).toHaveBeenCalledWith("compute-2");
     });
 
     it("refuses to remove a domain that still has App domains", async () => {
