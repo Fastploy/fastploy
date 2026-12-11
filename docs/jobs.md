@@ -188,7 +188,8 @@ Scheduled runs (ADR 0034, "Scheduled jobs") fire on the Agent:
   the previous one goes on, one more than five minutes late, or one the lease does not allow is recorded as
   skipped. When `Lease.Allowed` turns false, the Agent stops the job's run within G (30 seconds).
 - **Runs.** The Agent keeps its runs in `cron.json` and sends up to 200 in each heartbeat's `cronRuns`; the
-  control plane records each by its ID in the heartbeat's transaction (`appJobRunService.recordCronRuns`), so
+  control plane records each by its ID in the heartbeat's transaction (`appJobRunService.recordCronRuns`),
+  only for Apps on the Server's Compute, and changes a recorded run only for the Server that started it, so
   a run sent twice is one, an ended run never turns running again, and a skipped record gives way to a real
   run of the same due time. The Agent forgets an ended run once a heartbeat carrying it was answered. A run
   whose container is gone after the Agent restarted ends as lost; the sweep ends a scheduled run still

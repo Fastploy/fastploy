@@ -57,7 +57,13 @@ Every field is always sent. A value that is absent is `null`, never a missing ke
 whether or not a lockdown runs. `v1.Decode` refuses a
 missing field, an unknown or differently cased key, a duplicate key, `null` where the struct has no pointer, and
 anything after the value; the Zod schemas are `.strict()` at every depth and keep times as strings. Times are
-RFC 3339 (`2026-12-01T10:00:00Z`).
+RFC 3339 (`2026-12-01T10:00:00Z`), and the control plane refuses one whose year in UTC is not 1 to 9998, which its
+database's driver could write but not read back.
+
+**A report speaks for its own Server only.** Whatever a report or result names (a workload, Replica, App, Cron job
+run, snapshot) changes something only when it belongs to the Server that sent it or to its Compute; the rest is left
+out, and the Server's other content still counts. NUL characters are removed from every string, as PostgreSQL's text
+has none.
 
 ### Formats
 
@@ -878,7 +884,8 @@ the other:
 Each event sets the Replica's observed columns (phase, readiness, restarts, crashes, last exit, message, ports, `observedAt`)
 and adds the `AppEvent`s its change makes (`STARTED`, `READY`, `CHECK_FAILED`, `EXITED`, `OOM_KILLED`,
 `START_FAILED`, `PULLING`, `FAILED`, `STOPPED`, `LOST`); an event for a Replica without a row on that Server changes
-nothing. Once committed, the changed Replica IDs go out on `fastploy_replica` (at most 64, with `complete: false` when
+nothing, and a container's address outside the Server's container subnet is recorded as null, a task's as well. Once
+committed, the changed Replica IDs go out on `fastploy_replica` (at most 64, with `complete: false` when
 more changed).
 
 ### Server leases
@@ -895,8 +902,9 @@ Agent has kept contacts (`watchingMs`), each takeover-set member's last probe or
 (null for none within that time), and the highest epoch it has seen of each workload, `held` when it owns it at that
 epoch. The API takes it in the cursor's transaction (`src/server/runtime/server-lease.service.ts`): `server_lease`
 gets `renewedAt`, T0, from `clock_timestamp()`, and each contact becomes T0 less its age, which is never earlier than
-the real contact, so a member whose wall clock is skewed or stopped can only make the control plane more careful. A
-held epoch higher than the stored one (after a restore of the control plane) is adopted with its holder, except a
+the real contact, so a member whose wall clock is skewed or stopped can only make the control plane more careful.
+Only epochs of workloads of the Server's own Compute are kept, and only up to 2^30, as is a `generation`: no Compute
+moves a workload that often, and a higher one would leave no epoch to move it at. A held epoch higher than the stored one (after a restore of the control plane) is adopted with its holder, except a
 deleted Cron job's, which an Agent goes on holding, and a volume's, which a later restore elsewhere may have taken away,
 and so is the
 `generation` of the workloads document the Agent applied, when it is higher than the Server's ("The runtime"). The answer's
@@ -1083,7 +1091,8 @@ nor loses a run: a run whose container is gone after a restart ends `FAILED` wit
 runs the control plane has not recorded, each its ID, job, App, the epoch it fired under, command, `dueAt`, state
 (`RUNNING`, `SUCCEEDED`, `FAILED` or `SKIPPED`), `skipped`, its start and end, `timeoutSeconds`, exit code, whether
 the kernel killed it for memory, timed out, was fenced or was lost, and the error (why it failed or was skipped). The
-control plane records them by ID in the heartbeat's transaction; once the heartbeat is answered, the Agent forgets the
+control plane records them by ID in the heartbeat's transaction, those of Apps on the Server's Compute, and changes a
+recorded run only for the Server that started it; once the heartbeat is answered, the Agent forgets the
 ended ones and keeps running ones marked recorded until they end. A run's output is read from `tasks/{id}/logs`.
 
 **Moves.** The control plane moves a job only after its old Server applied a document without it, or by the lease

@@ -8,6 +8,7 @@ import backupPolicyUtils from "../backups/backup-policy.utils";
 import netConfigService from "../runtime/net-config.service";
 import { LEASE_MS } from "../runtime/server-loss.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
+import { eachApart } from "../utils/pass.utils";
 import { AgeSealUtils } from "./age-seal.utils";
 import computeRegistryService, { REGISTRY_IMAGE, REGISTRY_PORT } from "./compute-registry.service";
 import computeStorageService, { type ComputeStorage } from "./compute-storage.service";
@@ -238,20 +239,23 @@ class ComputeCredentialsService {
             where: { generation: { gte: 2 }, status: { not: "DECOMMISSIONING" } },
             select: { id: true, organizationId: true },
         });
-        await mapConcurrent(computes, COMPUTE_CONCURRENCY, async (compute) => {
-            const existing = await dataAccess.client.computeCredential.findMany({ where: { computeId: compute.id } });
-            const held = existing.find(({ consumer }) => consumer === "REGISTRY")?.serverId;
-            const wanted = (await wantedTargets(compute, existing, now)).find(
-                ({ consumer }) => consumer === "REGISTRY",
-            );
-            if (wanted?.serverId === held) return;
-            await this.deliver(compute.id, { now }).then(
-                (failed) => {
-                    if (failed.length) console.warn("[Credentials] Registry not moved", compute.id, failed);
-                },
-                (error: unknown) => console.warn("[Credentials] Registry not moved", compute.id, error),
-            );
-        });
+        await eachApart(
+            computes,
+            COMPUTE_CONCURRENCY,
+            ({ id }) => `[Credentials] The registry of Compute ${id} was not moved.`,
+            async (compute) => {
+                const existing = await dataAccess.client.computeCredential.findMany({
+                    where: { computeId: compute.id },
+                });
+                const held = existing.find(({ consumer }) => consumer === "REGISTRY")?.serverId;
+                const wanted = (await wantedTargets(compute, existing, now)).find(
+                    ({ consumer }) => consumer === "REGISTRY",
+                );
+                if (wanted?.serverId === held) return;
+                const failed = await this.deliver(compute.id, { now });
+                if (failed.length) console.warn("[Credentials] Registry not moved", compute.id, failed);
+            },
+        );
     }
 
     async rotate(now = new Date()): Promise<void> {

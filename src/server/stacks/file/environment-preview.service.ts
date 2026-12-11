@@ -8,6 +8,7 @@ import githubAppService from "../../connections/github-app.service";
 import { pullRequestEventSchema } from "../../deployments/preview-deployment.service";
 import environmentService from "../../projects/environment.service";
 import { liveChanges } from "../../utils/live-changes.utils";
+import { eachApart } from "../../utils/pass.utils";
 import environmentPreviewCommentService from "./environment-preview-comment.service";
 import fileApplyService from "./file-apply.service";
 import fileStackService from "./file-stack.service";
@@ -83,7 +84,12 @@ class EnvironmentPreviewService {
                 }),
             ]);
             await Promise.all([
-                mapConcurrent(unlinked, 4, ({ id }) => environmentService.deleteWithApps(id)),
+                eachApart(
+                    unlinked,
+                    4,
+                    ({ id }) => `[EnvironmentPreviews] Preview ${id} was not removed.`,
+                    ({ id }) => environmentService.deleteWithApps(id),
+                ),
                 mapConcurrent(previews, 4, async (preview) => {
                     try {
                         if (await this.isDone(preview)) await environmentService.deleteWithApps(preview.environmentId);

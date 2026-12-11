@@ -15,6 +15,7 @@ import replicaSpreadService from "@/server/runtime/replica-spread.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import volumeMoveService from "@/server/runtime/volume-move.service";
 import volumeRelocationService from "@/server/runtime/volume-relocation.service";
+import { eachApart, runSteps } from "@/server/utils/pass.utils";
 import scheduleService from "./schedule.service";
 import stackDeploymentRunner from "./stack-deployment-runner.service";
 
@@ -44,18 +45,22 @@ class RuntimeReconcilerService {
         scheduleService.scheduleJob("postgres-upgrades", "*/10 * * * * *", () =>
             postgresUpgradeService.reconcileOpen(),
         );
-        scheduleService.scheduleJob("server-loss-recoveries", "*/10 * * * * *", async () => {
-            await volumeRelocationService.reconcileOwnership();
-            await volumeRelocationService.reconcileOpen();
+        scheduleService.scheduleJob("server-loss-recoveries", "*/10 * * * * *", () => this.recoverLostServers());
+    }
+
+    async recoverLostServers() {
+        await runSteps({
+            "[Server loss] The databases' owners were not settled.": () => volumeRelocationService.reconcileOwnership(),
+            "[Server loss] The open recoveries did not advance.": () => volumeRelocationService.reconcileOpen(),
         });
     }
 
     /** Releases the Computes a control-plane restore held once every Server reported. */
     async placeCronJobs() {
-        await controlPlaneRestoreService.releaseAdopted().catch((error: unknown) => {
-            console.error("[Restore] The held Computes were not checked.", error);
+        await runSteps({
+            "[Restore] The held Computes were not checked.": () => controlPlaneRestoreService.releaseAdopted(),
+            "[Cron jobs] The jobs were not placed.": () => cronJobPlacementService.reconcileAll(),
         });
-        await cronJobPlacementService.reconcileAll();
     }
 
     /** Asked during a pass, it runs once more after it. */
@@ -102,28 +107,24 @@ class RuntimeReconcilerService {
     }
 
     async tick() {
-        const apps = await rolloutService.openApps();
-        await Promise.all(apps.map((appId) => this.follow(appId)));
-        await drainService.relocateAll();
-        await rolloutService.tidy();
-        await this.tidyPoolers();
-        await postgresWalStreamService
-            .tidy()
-            .catch((error: unknown) => console.error("[WalStream] The WAL streams were not tidied.", error));
+        await runSteps({
+            "[Rollout] The open rollouts were not followed.": async () =>
+                Promise.all((await rolloutService.openApps()).map((appId) => this.follow(appId))),
+            "[Drain] Replicas were not moved off their Servers.": () => drainService.relocateAll(),
+            "[Rollout] The rollouts were not tidied.": () => rolloutService.tidy(),
+            "[Pooler] The connection poolers were not tidied.": () => this.tidyPoolers(),
+            "[WalStream] The WAL streams were not tidied.": () => postgresWalStreamService.tidy(),
+        });
     }
 
     /** A pooled database without a pooler of the current spec beside it (its first start, a move, a release) gets one. */
     async tidyPoolers() {
-        const unplaced = await connectionPoolerService.tidy().catch((error: unknown) => {
-            console.error("[Pooler] The connection poolers were not tidied.", error);
-            return [];
-        });
-        for (const appId of unplaced) {
-            await appService
-                .getExtendedForExecution(appId)
-                .then((app) => connectionPoolerService.reconcile(app))
-                .catch((error: unknown) => console.error(`[Pooler] App ${appId}'s pooler was not started.`, error));
-        }
+        await eachApart(
+            await connectionPoolerService.tidy(),
+            1,
+            (appId) => `[Pooler] App ${appId}'s pooler was not started.`,
+            async (appId) => connectionPoolerService.reconcile(await appService.getExtendedForExecution(appId)),
+        );
     }
 
     private async passes(appId: string) {
@@ -133,7 +134,12 @@ class RuntimeReconcilerService {
                 console.error(`[Rollout] The rollout of App ${appId} did not advance.`, error);
                 return [];
             });
-            for (const deploymentId of rollBack) await deploymentCancelService.rollBackStopped(appId, deploymentId);
+            await eachApart(
+                rollBack,
+                1,
+                (deploymentId) => `[Rollout] App ${appId} was not rolled back from Deployment ${deploymentId}.`,
+                (deploymentId) => deploymentCancelService.rollBackStopped(appId, deploymentId),
+            );
         } while (this.again.has(appId));
     }
 

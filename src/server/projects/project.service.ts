@@ -2,11 +2,11 @@ import { Prisma, type Project } from "@prisma/client";
 import { type ProjectExtendedModel, projectAppSummarySelect } from "@/shared/model/project-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
-import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import dataAccess from "../adapters/db.client";
 import { appDeletionSignal } from "../signals/app-deletion.signal";
 import { liveChanges } from "../utils/live-changes.utils";
+import { eachApart } from "../utils/pass.utils";
 import environmentService from "./environment.service";
 
 class ProjectService {
@@ -54,10 +54,15 @@ class ProjectService {
             where: { deletionRequestedAt: { not: null } },
             select: { id: true },
         });
-        await mapConcurrent(projects, 4, async ({ id }) => {
-            await this.markAppsForDeletion(id, false);
-            await this.finishDeletion(id);
-        });
+        await eachApart(
+            projects,
+            4,
+            ({ id }) => `Project ${id} could not be removed.`,
+            async ({ id }) => {
+                await this.markAppsForDeletion(id, false);
+                await this.finishDeletion(id);
+            },
+        );
     }
 
     /** `retry` also restarts Apps whose deletion failed. */

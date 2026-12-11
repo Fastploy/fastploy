@@ -13,9 +13,12 @@ export async function bodyWithin(request: Request, limit: number): Promise<Uint8
     return body && new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
 }
 
+/** PostgreSQL's text holds no NUL, which a container's output may carry. */
+const withoutNul = (_key: string, value: unknown) => (typeof value === "string" ? value.replaceAll("\0", "") : value);
+
 export function jsonOf(body: Uint8Array): unknown {
     try {
-        return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+        return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body), withoutNul);
     } catch {
         return undefined;
     }

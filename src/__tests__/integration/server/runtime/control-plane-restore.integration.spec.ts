@@ -1,6 +1,6 @@
 import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
-import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
+import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import agentWorkService from "@/server/compute/agent-work.service";
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
@@ -83,6 +83,15 @@ describe("A restored control plane", () => {
         fake = await startFakeAgent({ servers: 2 });
         const [a, b] = fake.servers;
         if (!a || !b) throw new Error("two Servers");
+        const { organizationId } = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
+        const { project, environment } = await createTestProjectAndEnvironment("jobs", organizationId, fake.computeId);
+        const app = await db().app.create({
+            data: { name: "web", projectId: project.id, environmentId: environment.id },
+        });
+        const job = { appId: app.id, schedule: "0 3 * * *", command: "true" };
+        await db().appCronJob.createMany({
+            data: ["nightly", "hourly"].map((name) => ({ ...job, id: name, name })),
+        });
         const workload = "cron:nightly";
         // As of the restored backup: A owns the job at epoch 1, and both Servers ran documents of the control plane.
         await db().workloadOwnership.create({ data: { workload, serverId: a.id, epoch: 1 } });
@@ -115,7 +124,7 @@ describe("A restored control plane", () => {
         expect([...(await sentKinds(a)), ...(await sentKinds(b))]).not.toEqual(
             expect.arrayContaining([expect.stringMatching(/^(workloads\.desired|net\.config)$/)]),
         );
-        // Placement would otherwise drop the job, which no App has in this test.
+        // Placement would otherwise drop the job, whose App was never deployed.
         await cronJobPlacementService.reconcileAll();
         expect(await owner(workload)).toMatchObject({ serverId: a.id, epoch: 1 });
         expect(

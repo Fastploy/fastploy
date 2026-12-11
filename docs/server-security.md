@@ -322,14 +322,17 @@ itself looked healthy.
   not come up hands the next boot back to the fallback.
 - **A failed check goes back.** The Server stays closed to Apps and restarts into the kernel it ran before. If
   it passes there, the new kernel was the cause: Fastploy records it as failed, the step fails saying so, and
-  the Security tab and every Compute treat it as failed, so no Server boots it again. If it fails there too,
+  the Compute's Security tab treats it as failed, so none of its Servers boots it again. If it fails there too,
   the kernel is not blamed. A check that did not finish in time blames no kernel and gives the Server back to
   Apps.
 - **A kernel that did not boot is the Server's own.** A restart that came back on the fallback kernel records the
   named one as unbootable on that Server: its restarts skip it until a newer kernel is installed or someone starts
   a Restart by hand ([Maintenance](compute-maintenance.md#the-runtime-check)).
-- **Failed kernels are fleet-wide.** The `FailedKernel` table holds each failed release with why. It was seeded
-  with Ubuntu's 7.0.0-41 to -43 generic and 7.0.0-1015-oracle kernels. A Server running one shows a high
+- **A failed kernel counts for its Compute.** The `ComputeFailedKernel` table holds each release that failed on one
+  of a Compute's Servers, with why. A Server's report is one organization's word, so it never keeps another's
+  Servers off a kernel. The `FailedKernel` table holds the ones no Server boots, which only a migration adds:
+  Ubuntu's 7.0.0-41 to -43 generic and 7.0.0-1015-oracle kernels. The worker's log names each kernel that fails on a
+  Compute, so an operator sees one that fails on many. A Server running a failed one shows a high
   finding naming the kernel a restart moves it to, and a kernel no Server boots asks for no restart.
 - **Older Agents** (before 0.7.0) restart into whatever GRUB picks; their Servers are still checked, and one
   that fails stays closed to Apps.

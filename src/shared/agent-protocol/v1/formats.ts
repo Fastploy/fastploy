@@ -1,7 +1,10 @@
 import * as z from "zod";
+import { isStorableTime } from "@/shared/utils/storable-time.utils";
 
 /** Formats protocol 1 uses in more than one message. */
-export const timestampZodModel = z.iso.datetime({ offset: true });
+export const timestampZodModel = z.iso
+    .datetime({ offset: true })
+    .refine((value) => isStorableTime(new Date(value)), "The year is not one Fastploy keeps.");
 export const idZodModel = z.uuid();
 /** A Fastploy record's ID that is not a UUID, such as an App's (`app-web-fe71e7f6`). */
 export const recordIdZodModel = z.string().min(1).max(64);

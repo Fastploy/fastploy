@@ -8,6 +8,7 @@ import computeStatusService from "@/server/compute/compute-status.service";
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import deploymentLiveStatusService from "@/server/deployments/deployment-live-status.service";
 import runtimeClient from "@/server/runtime/runtime-client";
+import workloadDesiredService from "@/server/runtime/workload-desired.service";
 import { AGENT_CAPABILITIES } from "@/shared/agent-protocol/v1/capabilities";
 import type { AgentContainerStatus } from "@/shared/agent-protocol/v1/runtime";
 
@@ -277,6 +278,19 @@ describe("live status, App events and Alerts on the runtime", () => {
             expect(await resolvedAlerts(kind)).toBe(1);
         },
     );
+
+    it("leaves the Alerts of an App it can't judge as they are, and ends the check", async () => {
+        const { app, report } = await runningApp();
+        await report("r-b", crashing());
+        await runtimeAlertsService.checkReplicas();
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        vi.spyOn(workloadDesiredService, "specOf").mockRejectedValue(new Error("unreadable"));
+
+        await runtimeAlertsService.checkReplicas();
+
+        expect(await openAlerts("REPLICA_CRASH_LOOP")).toEqual([app.id]);
+        expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(app.id), new Error("unreadable"));
+    });
 
     it("opens no crash Alert for a Replica that crashed once as its Server came back from a restart, and one once it keeps crashing", async () => {
         const { app, report } = await runningApp();

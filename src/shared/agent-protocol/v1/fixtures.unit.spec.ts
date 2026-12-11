@@ -182,6 +182,28 @@ describe("the lists both sides share", () => {
     });
 });
 
+describe("a Server's times and measures", () => {
+    const stats = fixture("proxy.stats.json") as { apps: Record<string, { totals: object }> };
+
+    it("takes a time whose year in UTC has four digits, and no other", () => {
+        const at = (startedAt: string) => agentProxyStatsZodModel.safeParse({ ...stats, startedAt }).success;
+        // Go's zero time, and the last year in every time zone.
+        for (const time of ["0001-01-01T00:00:00Z", "9998-12-31T23:59:59Z"]) expect(at(time)).toBe(true);
+        for (const time of ["0000-12-31T23:59:59Z", "9999-12-31T23:59:59-14:00"]) expect(at(time)).toBe(false);
+    });
+
+    it("refuses response seconds whose sum could overflow", () => {
+        const [[id, app]] = Object.entries(stats.apps) as [[string, { totals: object }]];
+        const of = (durationSeconds: number) =>
+            agentProxyStatsZodModel.safeParse({
+                ...stats,
+                apps: { [id]: { ...app, totals: { ...app.totals, durationSeconds } } },
+            }).success;
+        expect(of(812.5)).toBe(true);
+        expect(of(1e308)).toBe(false);
+    });
+});
+
 describe("the security report", () => {
     it("requires blockedDrops, which today's report leaves out when nothing was dropped", () => {
         const report = fixture("report.security.json") as { firewall: Record<string, unknown> };

@@ -18,6 +18,7 @@ import { type GitSource, withGitSourceCredentials } from "../connections/git-sou
 import { ParamService } from "../platform/param.service";
 import { buildSignal } from "../signals/build.signal";
 import { CryptoUtils } from "../utils/crypto.utils";
+import { eachApart } from "../utils/pass.utils";
 import { buildCredentials } from "../utils/registry-credentials.utils";
 import { type BuildQueueServer, buildResources, buildServerFor } from "./build-queue.utils";
 import { BUILD_GIT_IMAGE, BUILD_TIMEOUT_MINUTES, BUILDKIT_IMAGE } from "./build-workspace.constants";
@@ -233,7 +234,12 @@ class BuildQueueService {
             where: { buildState: { in: ON_A_SERVER }, buildServerId: null },
             select: { id: true, buildAttempts: true },
         });
-        for (const orphan of orphans) await this.requeue(orphan);
+        await eachApart(
+            orphans,
+            1,
+            ({ id }) => `[Builds] The build of Deployment ${id} did not go back to the queue.`,
+            (orphan) => this.requeue(orphan),
+        );
         const expired = await dataAccess.client.appDeployment.updateManyAndReturn({
             where: { buildState: "QUEUED", buildQueuedAt: { lt: new Date(now.getTime() - TIMEOUT_MS) } },
             data: {
@@ -250,7 +256,12 @@ class BuildQueueService {
             select: { computeId: true },
             distinct: ["computeId"],
         });
-        for (const { computeId } of computes) await this.assign(computeId);
+        await eachApart(
+            computes,
+            1,
+            ({ computeId }) => `[Builds] The queued builds of Compute ${computeId} were not assigned.`,
+            ({ computeId }) => this.assign(computeId),
+        );
     }
 
     async logged() {
@@ -275,10 +286,17 @@ class BuildQueueService {
                 app: { select: { environmentId: true } },
             },
         });
-        return rows.map(({ buildPlan, ...row }) => {
-            const plan = readPlan(buildPlan ?? "");
-            const values = [...Object.values(plan.variables), plan.source.gitToken ?? ""];
-            return { ...row, values };
+        return rows.flatMap(({ buildPlan, ...row }) => {
+            try {
+                const plan = readPlan(buildPlan ?? "");
+                return [{ ...row, values: [...Object.values(plan.variables), plan.source.gitToken ?? ""] }];
+            } catch (error) {
+                console.error(
+                    `[Builds] The log of build ${row.buildJobName} can't be masked, so it isn't copied.`,
+                    error,
+                );
+                return [];
+            }
         });
     }
 

@@ -124,6 +124,36 @@ describe("Metrics history", () => {
         ]);
     });
 
+    it("rolls every App up when one App's counts add up past what their columns hold", async () => {
+        const { environmentId } = await db().app.findUniqueOrThrow({ where: { id: appId } });
+        const other = await db().app.create({ data: { name: "other", projectId, environmentId } });
+        const highest = 2 ** 31 - 1;
+        const most = { requests: highest, responses2xx: highest, blockedRequests: highest, responseP95Seconds: 0.5 };
+        for (const minute of [0, 1]) await appRow(T0 + minute * MINUTE, "MINUTE", most);
+        const usage = appUsage();
+        await db().appMetric.create({
+            data: {
+                appId: other.id,
+                resolution: "MINUTE",
+                at: new Date(T0),
+                ...usage,
+                cpuCoresMax: usage.cpuCores,
+                memoryBytesMax: usage.memoryBytes,
+            },
+        });
+
+        await metricsHistoryService.rollUp(T0 + 5 * MINUTE);
+
+        const rolled = (id: string) =>
+            db().appMetric.findFirst({ where: { appId: id, resolution: "FIVE_MINUTES", at: new Date(T0) } });
+        expect(await rolled(appId)).toMatchObject({
+            requests: highest,
+            responses2xx: highest,
+            blockedRequests: highest,
+        });
+        expect(await rolled(other.id)).toMatchObject({ requests: 60 });
+    });
+
     it("records nothing for a Compute without two samples, and goes on past one that fails", async () => {
         await db().compute.create({
             data: {

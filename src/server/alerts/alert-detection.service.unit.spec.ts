@@ -573,6 +573,15 @@ describe("Server security checks", () => {
         );
     });
 
+    it("keeps the Alerts of a Server whose report can't be read", async () => {
+        mocks.securityFindings.mockResolvedValue([{ ...server("node-1", []), findings: null }, server("node-2", [])]);
+        await alertDetectionService.checkServerSecurity(new Date(now));
+        const { problems, covers } = reconciled("SERVER_SECURITY_RISK");
+        expect(problems).toEqual([]);
+        expect(covers?.({ subjectId: "node-1" })).toBe(false);
+        expect(covers?.({ subjectId: "node-2" })).toBe(true);
+    });
+
     it("resolves every security Alert when no Server has such a finding", async () => {
         await alertDetectionService.checkServerSecurity(new Date(now));
         for (const kind of [
