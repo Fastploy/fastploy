@@ -378,9 +378,10 @@ function redisFromArguments(
         password,
         port,
         hostname,
+        // An empty user makes some clients, such as redis-cli before 8, send AUTH "" <password>, which Redis refuses.
         internalConnectionUrl:
             typeof password === "string" && password
-                ? `redis://:${encodeURIComponent(password)}@${hostname}:${port}`
+                ? `redis://default:${encodeURIComponent(password)}@${hostname}:${port}`
                 : `redis://${hostname}:${port}`,
     };
 }

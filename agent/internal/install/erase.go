@@ -36,12 +36,13 @@ func SystemErase() Erase {
 }
 
 // eraseLeftovers unmounts whatever is still mounted in Fastploy's directories, deletes its nftables tables and removes
-// the directories. With KeepAgent, the Agent's identity and its own directory stay, for FINALIZE to remove.
+// the directories. With KeepAgent, the Agent's identity and its own directory stay, for FINALIZE to remove. A mount
+// already gone is not a failure: the lazy unmount of a mount point takes the mounts below it along.
 func (r *installation) eraseLeftovers(ctx context.Context) error {
 	var failures []error
 	if mounts, err := r.Host.ReadFile(r.Erase.Mounts); err == nil {
 		for _, target := range fpruntime.MountsUnder(string(mounts), r.Erase.Directories...) {
-			if _, err := r.Host.Run(ctx, "umount", "-l", target); err != nil {
+			if _, err := r.Host.Run(ctx, "umount", "-l", target); err != nil && !strings.Contains(err.Error(), "not mounted") {
 				failures = append(failures, fmt.Errorf("unmount %s: %w", target, err))
 			}
 		}
