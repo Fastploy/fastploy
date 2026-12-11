@@ -2,7 +2,7 @@
 import type { DateFormat } from "@/shared/format/date";
 
 export function dataUpToWords({ formatDateTime }: DateFormat, at: Date): string {
-    return `Data up to ${formatDateTime(at, true)}; writes after it never reached the archive.`;
+    return `Data up to ${formatDateTime(at, true)}; its Backups could not restore the writes after it.`;
 }
 
 export function lossWindowWords(

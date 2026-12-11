@@ -192,10 +192,16 @@ func writeExecutable(t *testing.T, fileName, body string) {
 	}
 }
 
-func TestAWALGapEndsTheStreamWithItsOwnCode(t *testing.T) {
-	var failure *ExecutionError
-	if !errors.As(executionError(fmt.Errorf("stream: %w", physicalpostgres.ErrWALGap)), &failure) || failure.Code != ErrorWALGap {
-		t.Fatalf("a WAL gap ended as %#v, want %s", failure, ErrorWALGap)
+func TestWhatStopsAWALStreamOrARestoreOfItsArchiveHasItsOwnCode(t *testing.T) {
+	for cause, code := range map[error]ErrorCode{
+		physicalpostgres.ErrWALGap:          ErrorWALGap,
+		physicalpostgres.ErrWALHole:         ErrorWALArchiveHole,
+		physicalpostgres.ErrStopNotArchived: ErrorWALNotArchived,
+	} {
+		var failure *ExecutionError
+		if !errors.As(executionError(fmt.Errorf("run: %w", cause)), &failure) || failure.Code != code {
+			t.Fatalf("%v ended as %#v, want %s", cause, failure, code)
+		}
 	}
 }
 

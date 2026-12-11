@@ -31,8 +31,8 @@ export const appBackupsApiZodModel = z.object({
 
 /**
  * Where a Continuous PostgreSQL Restore to the latest data replayed to: STOP, where the Restore stopped the database,
- * with every commit until then; ARCHIVE, the newest WAL its Backups hold, when the database had not shut down cleanly
- * or its Server was lost.
+ * with every commit until then; ARCHIVE, the newest data its Backups can restore, when the database had not shut down
+ * cleanly or its Server was lost.
  */
 export const recoveredToZodModel = z.enum(["STOP", "ARCHIVE"]);
 

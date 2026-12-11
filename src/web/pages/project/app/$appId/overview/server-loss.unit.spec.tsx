@@ -27,7 +27,7 @@ const recovery = (patch: Partial<NonNullable<ServerLossModel["recovery"]>> = {})
     targetServerName: "server-b",
     dataUpTo: new Date("2026-12-07T14:04:10Z"),
     lastCommitAt: new Date("2026-12-07T14:02:11Z"),
-    lastCommit: "Data up to 7 Dec 2026, 14:02:11 UTC; writes after it never reached the archive.",
+    lastCommit: "Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it.",
     createdAt: new Date(),
     finishedAt: new Date(),
     ...patch,
@@ -99,14 +99,16 @@ it("states a relocated database's last replayed commit", async () => {
     show({ ...none, recovery: recovery() });
     expect(await screen.findByText("Automatic restore on another Server on server-b")).toBeTruthy();
     expect(
-        screen.getByText(/Data up to 7 Dec 2026, 14:02:11 UTC; writes after it never reached the archive/),
+        screen.getByText(/Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it/),
     ).toBeTruthy();
 });
 
 it("shows every time of a restore in the person's zone", async () => {
     const { container } = show({ ...none, recovery: recovery() }, false, "Asia/Kolkata");
     expect(
-        await screen.findByText("Data up to 7 Dec 2026, 19:32:11 GMT+5:30; writes after it never reached the archive."),
+        await screen.findByText(
+            "Data up to 7 Dec 2026, 19:32:11 GMT+5:30; its Backups could not restore the writes after it.",
+        ),
     ).toBeTruthy();
     expect(container.textContent).not.toContain("UTC");
 });

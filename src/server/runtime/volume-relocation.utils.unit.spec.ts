@@ -42,21 +42,19 @@ describe("archiveLagged", () => {
         expect(archiveLagged(t0, at("14:00:01"))).toBe(false);
         expect(archiveLagged(t0, at("14:06:00"))).toBe(false);
         expect(archiveLagged(t0, at("14:00:00"))).toBe(true);
-        expect(archiveLagged(t0, undefined)).toBe(true);
     });
 
-    it("says where the archive ends, or that it holds nothing", () => {
+    it("says until when its Backups restore its writes", () => {
         expect(archiveLaggedWords("web-2", t0, at("13:58:10"))).toBe(
-            "Fastploy did not restore it on another Server by itself: its archive ends at 7 Dec 2026, 13:58:10 UTC, more than 5 minutes before web-2 was lost at 7 Dec 2026, 14:05:00 UTC, so writes may be missing from it.",
+            "Fastploy did not restore it on another Server by itself: its Backups restore its writes up to 7 Dec 2026, 13:58:10 UTC, more than 5 minutes before web-2 was lost at 7 Dec 2026, 14:05:00 UTC, so later writes may be missing from them.",
         );
-        expect(archiveLaggedWords("web-2", t0, undefined)).toContain("its archive holds no WAL yet");
     });
 });
 
 describe("lastCommitWords", () => {
     it("states the last replayed commit", () => {
         expect(lastCommitWords(at("14:02:11"))).toBe(
-            "Data up to 7 Dec 2026, 14:02:11 UTC; writes after it never reached the archive.",
+            "Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it.",
         );
         expect(lastCommitWords(null)).toBe("Its last replayed commit is not known.");
     });

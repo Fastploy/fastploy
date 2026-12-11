@@ -27,6 +27,7 @@ import { targetRefusal } from "./volume-move.utils";
 import {
     archiveLagged,
     archiveLaggedWords,
+    archiveUnreadWords,
     bestTarget,
     type Candidate,
     chooseSource,
@@ -83,8 +84,8 @@ type PlannedVolume = {
     size: number;
     imageSize: number | null;
     source: { kind: RecoverySourceKind; artifactId: string | null; at: Date | null };
-    /** Only it lets the database relocate by itself. */
-    archiveEnd?: Date;
+    /** Its archive could not be read, so `at` is only its Backup's own time. */
+    archiveUnread?: boolean;
 };
 
 type Plan = {
@@ -118,7 +119,7 @@ const recoveryView = {
 
 /**
  * Nothing committed is lost silently and nothing runs twice. Only a Continuous PostgreSQL relocates by itself, under
- * the lease rule, when its archive ends less than 5 minutes before T0; everything else waits for a person. The old
+ * the lease rule, when its archive restores to less than 5 minutes before T0; everything else waits for a person. The old
  * copies are quarantined while a restore is open and for good once it swapped: the lost Server's peers answer "moved"
  * for each, and once back it drops them before starting anything. A restore that ended before its swap gives them back.
  */
@@ -256,7 +257,8 @@ class VolumeRelocationService {
         const plan = await this.plan(app.project.organizationId, appId, { t0 });
         const database = plan.volumes.find(({ source }) => source.kind === "CONTINUOUS");
         if (plan.refusal || !plan.lost || !database) return undefined;
-        const end = database.archiveEnd;
+        const end = database.source.at;
+        if (database.archiveUnread || !end) return archiveUnreadWords();
         if (archiveLagged(t0, end)) return this.recordLagged(plan, appId, server, t0, end);
         // Only a member of the takeover set, which confirmed the loss, takes the database.
         const candidates = plan.targets.filter(({ id }) => takeover.includes(id));
@@ -266,7 +268,7 @@ class VolumeRelocationService {
         return undefined;
     }
 
-    private async recordLagged(plan: Plan, appId: string, server: LostServer, t0: Date, end: Date | undefined) {
+    private async recordLagged(plan: Plan, appId: string, server: LostServer, t0: Date, end: Date) {
         const error = archiveLaggedWords(server.name, t0, end);
         await dataAccess.client.serverLossRecovery.create({
             data: {
@@ -281,7 +283,7 @@ class VolumeRelocationService {
                 phase: "FAILED",
                 error,
                 lostAt: t0,
-                dataUpTo: end ?? null,
+                dataUpTo: end,
                 finishedAt: new Date(),
             },
         });
@@ -415,14 +417,14 @@ class VolumeRelocationService {
                 size: volume.size,
                 imageSize: volume.imageSize,
                 source,
-                archiveEnd: continuous?.archiveEnd,
+                archiveUnread: continuous?.archiveUnread,
             });
         }
         return planned;
     }
 
-    /** The Backup's own time stands in when the archive cannot be read. */
-    private async continuous(appId: string): Promise<(Candidate & { archiveEnd?: Date }) | undefined> {
+    /** Its time is that of the last commit the Backup and its usable WAL restore. */
+    private async continuous(appId: string): Promise<(Candidate & { archiveUnread?: boolean }) | undefined> {
         const policy = await dataAccess.client.backupPolicy.findFirst({
             where: { appId, kind: "POSTGRES_PHYSICAL", enabled: true, deletedAt: null },
             select: {
@@ -443,20 +445,24 @@ class VolumeRelocationService {
                 run: { policyId: policy.id, status: "COMPLETED" },
             },
             orderBy: { completedAt: "desc" },
-            select: { id: true, completedAt: true },
+            select: { id: true, completedAt: true, timelineId: true, walEnd: true },
         });
         if (!tip?.completedAt) return undefined;
-        const archiveEnd = async () =>
-            backupStorageService.archiveEnd(
-                policy,
-                CryptoUtils.decrypt(policy.encryptedRecoveryKey),
-                policy.walGeneration,
-            );
-        const end = await archiveEnd().catch((error: unknown) => {
+        const { id: artifactId, completedAt, timelineId, walEnd } = tip;
+        try {
+            const recoveryKey = CryptoUtils.decrypt(policy.encryptedRecoveryKey);
+            const end =
+                timelineId && walEnd
+                    ? await backupStorageService.archiveEnd(policy, recoveryKey, policy.walGeneration, {
+                          timelineId,
+                          walEnd,
+                      })
+                    : {};
+            return { artifactId, at: end.at && end.at > completedAt ? end.at : completedAt };
+        } catch (error) {
             console.warn("[Server loss] A database's archive could not be read.", { appId, error });
-            return undefined;
-        });
-        return { artifactId: tip.id, at: end && end > tip.completedAt ? end : tip.completedAt, archiveEnd: end };
+            return { artifactId, at: completedAt, archiveUnread: true };
+        }
     }
 
     private async newestVolumeBackup(volumeId: string): Promise<Candidate | undefined> {
@@ -539,7 +545,7 @@ class VolumeRelocationService {
             lost.id,
             "RESTORE_ELSEWHERE",
             kind === "AUTOMATIC"
-                ? `${lost.name} was lost and every other Server confirmed it, so its database is restored on another Server to the end of its archive.`
+                ? `${lost.name} was lost and every other Server confirmed it, so its database is restored on another Server to the newest data its Backups can restore.`
                 : `Restore on another Server started: the Volumes on ${lost.name} are restored from their Backups, and the copies there are kept apart.`,
         );
         await netConfigService.publish(plan.computeId);

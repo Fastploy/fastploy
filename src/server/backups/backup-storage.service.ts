@@ -17,6 +17,15 @@ import objectStorageConnectionService from "../connections/object-storage-connec
 import backupPolicyUtils from "./backup-policy.utils";
 import { backupRunnerStorage } from "./backup-runner-storage.utils";
 import { RUNNER_STORAGE_TTL_SECONDS } from "./backup-task.utils";
+import {
+    type ArchivedWalFile,
+    lsnValue,
+    type MissingWal,
+    RECORD_SUFFIX,
+    tipSegment,
+    usableWal,
+    type WalTip,
+} from "./wal-archive.utils";
 
 const partsManifest = z.object({
     version: z.literal(1),
@@ -34,14 +43,27 @@ const walRecord = z.object({
     fileName: z.string(),
     timelineId: z.number().int().nonnegative(),
     endLsn: z.string().optional(),
-    receivedAt: z.string().optional(),
+    parentTimelineId: z.number().int().positive().optional(),
+    switchLsn: z.string().optional(),
+    dataUntil: z.iso.datetime().optional(),
     hmacSha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-/** The last segment, its partial upload, and one more. */
-const ARCHIVE_END_RECORDS = 3;
+/**
+ * A record says when the last commit up to its file was made, unless its stream started again and has seen none since,
+ * so the newest record usually answers it.
+ */
+const COMMIT_RECORDS = 16;
 
 type StoredBackup = { objectKey: string; metadataObjectKey: string; sha256: string; storedBytes: number };
+
+/**
+ * How far a Backup's archive restores: when the last commit in its usable WAL was made, undefined when that holds none
+ * the Backup doesn't, and the segment missing after it though WAL behind that one was archived.
+ */
+type ArchiveEnd = { at?: Date; missing?: MissingWal };
+
+type StoredObject = { key: string; at: Date };
 
 type Policy = { id: string; organizationId: string; storageConnectionId: string };
 
@@ -52,13 +74,6 @@ const runPrefix = (policy: Policy, runId: string) =>
     `organizations/${policy.organizationId}/backup-policies/${policy.id}/runs/${runId}/`;
 
 const policyPrefix = (policy: Policy) => `organizations/${policy.organizationId}/backup-policies/${policy.id}/`;
-
-export function lsnValue(lsn: string): bigint | undefined {
-    const [high, low, ...rest] = lsn.split("/");
-    if (!high || !low || rest.length > 0 || !/^[0-9A-Fa-f]{1,8}$/.test(high) || !/^[0-9A-Fa-f]{1,8}$/.test(low))
-        return undefined;
-    return (BigInt(`0x${high}`) << BigInt(32)) | BigInt(`0x${low}`);
-}
 
 /** The runner signs the record as Go's `json.Marshal` writes it with an empty signature. */
 export function walRecordSigned(body: string, signature: string, recoveryKey: string): boolean {
@@ -71,19 +86,21 @@ export function walRecordSigned(body: string, signature: string, recoveryKey: st
 /** Its segments are replayed only from a Backup of that generation and timeline. */
 const walLine = (generation: number, timelineId: number) => `${generation}/${timelineId}`;
 
-export function walReceivedAt(
-    policy: Policy,
-    generation: number,
-    key: string,
-    body: string,
-    recoveryKey: string,
-): Date | undefined {
-    const record = walRecord.safeParse(JSON.parse(body)).data;
-    if (!record?.receivedAt || !walRecordSigned(body, record.hmacSha256, recoveryKey)) return undefined;
+/** The record at key, when it is the one the policy's stream signed for it. */
+export function ownWalRecord(policy: Policy, generation: number, key: string, body: string, recoveryKey: string) {
+    const record = parseWalRecord(body);
+    if (!record || !walRecordSigned(body, record.hmacSha256, recoveryKey)) return undefined;
     const own = record.organizationId === policy.organizationId && record.policyId === policy.id;
-    if (!own || record.generation !== generation || `${record.objectKey}.wal.json` !== key) return undefined;
-    const at = new Date(record.receivedAt);
-    return Number.isNaN(at.getTime()) ? undefined : at;
+    if (!own || record.generation !== generation || `${record.objectKey}${RECORD_SUFFIX}` !== key) return undefined;
+    return record;
+}
+
+function parseWalRecord(body: string) {
+    try {
+        return walRecord.safeParse(JSON.parse(body)).data;
+    } catch {
+        return undefined;
+    }
 }
 
 function walSegmentExpired(
@@ -93,7 +110,7 @@ function walSegmentExpired(
     recoveryKey: string,
     thresholds: Map<string, bigint | undefined>,
 ): boolean {
-    const record = walRecord.safeParse(JSON.parse(body)).data;
+    const record = parseWalRecord(body);
     if (!record || !walRecordSigned(body, record.hmacSha256, recoveryKey)) return false;
     const own = record.organizationId === policy.organizationId && record.policyId === policy.id;
     if (!own || `${record.objectKey}.wal.json` !== key || record.fileName.endsWith(".history")) return false;
@@ -190,21 +207,39 @@ class BackupStorageService {
         return removed;
     }
 
-    /** WAL file names sort by timeline and position, so only the newest few records are read. */
-    async archiveEnd(policy: Policy, recoveryKey: string, generation: number): Promise<Date | undefined> {
+    /**
+     * Only WAL listed after the segment the Backup ended in is read. A file counts with its record, its parts list and
+     * its data; one whose record turns out not to be its own ends the archive as a missing one does.
+     */
+    async archiveEnd(policy: Policy, recoveryKey: string, generation: number, tip: WalTip): Promise<ArchiveEnd> {
+        const from = tipSegment(tip);
+        if (!from) return {};
         const { client, bucket } = this.client(await this.connection(policy));
         const prefix = `${policyPrefix(policy)}runs/wal/${generation}/`;
-        const records = (await this.list(client, bucket, prefix))
-            .filter((key) => key.endsWith(".wal.json") && !key.endsWith(".history.wal.json"))
-            .sort()
-            .slice(-ARCHIVE_END_RECORDS);
-        let end: Date | undefined;
-        for (const key of records) {
+        const objects = await this.listObjects(client, bucket, prefix, `${prefix}${from}`);
+        const record = async (name: string) => {
+            const key = `${prefix}${name}${RECORD_SUFFIX}`;
             const body = await this.read(client, bucket, key);
-            const at = body === undefined ? undefined : walReceivedAt(policy, generation, key, body, recoveryKey);
-            if (at && (!end || at > end)) end = at;
+            return body === undefined ? undefined : ownWalRecord(policy, generation, key, body, recoveryKey);
+        };
+        const files: ArchivedWalFile[] = [];
+        for (const { name, receivedAt } of archivedFiles(prefix, objects)) {
+            const history = name.endsWith(".history") ? await record(name) : undefined;
+            files.push({
+                name,
+                receivedAt,
+                parentTimeline: history?.parentTimelineId,
+                switchLsn: history?.switchLsn,
+            });
         }
-        return end;
+        const usable = usableWal(files, tip);
+        let { missing } = usable;
+        for (const { name, receivedAt } of usable.files.slice(-COMMIT_RECORDS).reverse()) {
+            const own = await record(name);
+            if (own?.dataUntil) return { at: new Date(own.dataUntil), missing };
+            if (!own) missing = { segment: name.replace(".partial", ""), since: receivedAt };
+        }
+        return { missing };
     }
 
     private async connection(policy: Policy): Promise<ObjectStorageConnection> {
@@ -254,16 +289,31 @@ class BackupStorageService {
     }
 
     private async list(client: S3Client, bucket: string, prefix: string): Promise<string[]> {
-        const keys: string[] = [];
+        return (await this.listObjects(client, bucket, prefix)).map(({ key }) => key);
+    }
+
+    private async listObjects(
+        client: S3Client,
+        bucket: string,
+        prefix: string,
+        after?: string,
+    ): Promise<StoredObject[]> {
+        const objects: StoredObject[] = [];
         let token: string | undefined;
         do {
             const page = await client.send(
-                new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+                new ListObjectsV2Command({
+                    Bucket: bucket,
+                    Prefix: prefix,
+                    StartAfter: after,
+                    ContinuationToken: token,
+                }),
             );
-            for (const { Key } of page.Contents ?? []) if (Key) keys.push(Key);
+            for (const { Key, LastModified } of page.Contents ?? [])
+                if (Key) objects.push({ key: Key, at: LastModified ?? new Date() });
             token = page.IsTruncated ? page.NextContinuationToken : undefined;
         } while (token);
-        return keys;
+        return objects;
     }
 
     private async deleteAll(client: S3Client, bucket: string, keys: string[]): Promise<void> {
@@ -276,6 +326,17 @@ class BackupStorageService {
                 throw new Error(`The storage kept ${result.Errors.length} objects it was asked to delete.`);
         }
     }
+}
+
+/** The WAL files whose record, parts list and data are all listed. A WAL file is one object, as it is never larger. */
+function archivedFiles(prefix: string, objects: StoredObject[]) {
+    const keys = new Set(objects.map(({ key }) => key));
+    return objects.flatMap(({ key, at }) => {
+        if (!key.endsWith(RECORD_SUFFIX)) return [];
+        const objectKey = key.slice(0, -RECORD_SUFFIX.length);
+        if (!keys.has(`${objectKey}.parts`) || !keys.has(`${objectKey}.part000001`)) return [];
+        return [{ name: objectKey.slice(prefix.length), receivedAt: at }];
+    });
 }
 
 function isNotFound(error: unknown): boolean {

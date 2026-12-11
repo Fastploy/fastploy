@@ -1,22 +1,27 @@
 import { execFile } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { promisify } from "node:util";
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3";
 import { GenericContainer, Network, type StartedNetwork, type StartedTestContainer, Wait } from "testcontainers";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createBucket, objectStorageClient, startObjectStorage, type TestObjectStorage } from "@/__tests__/minio.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
 import backupExecutionService from "@/server/backups/backup-execution.service";
+import backupVerificationService from "@/server/backups/backup-verification.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
 import postgresWalStreamService from "@/server/backups/postgres-wal-stream.service";
 import { VOLUME_TASK_PATH } from "@/server/backups/volume-backup.service";
 import volumeRestoreService, { SAVED_VOLUME_TASK_PATH } from "@/server/backups/volume-restore.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import computeCredentialsService from "@/server/compute/compute-credentials.service";
+import serverStorageService from "@/server/compute/server-storage.service";
+import type { StorageReport } from "@/server/runtime/volume.utils";
+import volumeRelocationService from "@/server/runtime/volume-relocation.service";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
@@ -43,6 +48,27 @@ const ISO = (value: string) => `to_char(${value} AT TIME ZONE 'UTC', 'YYYY-MM-DD
 /** What the restored rows are, compared with the source's: how many, and a digest of them in order. */
 const MANIFEST =
     "SELECT count(*) || ':' || coalesce(md5(string_agg(id || '/' || note, ',' ORDER BY id)), '') FROM ledger";
+
+/** A volume filesystem with room for every restore here. */
+function roomyStorage(): StorageReport {
+    const sizeBytes = 100 * 1024 ** 3;
+    return {
+        collectedAt: new Date().toISOString(),
+        filesystem: {
+            kind: "loop",
+            device: "/dev/loop0",
+            sizeBytes,
+            usedBytes: 0,
+            freeBytes: sizeBytes,
+            reflink: true,
+            directIo: true,
+        },
+        error: null,
+        volumes: [],
+        orphans: [],
+        returned: [],
+    };
+}
 
 type Work = { id: string; kind: string; payload: unknown };
 
@@ -153,8 +179,8 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
     const query = (container: StartedTestContainer, sql: string, connection = "-U app -d app") =>
         sh(container, `psql ${connection} -v ON_ERROR_STOP=1 -Atc "${sql.replaceAll('"', '\\"')}"`);
 
-    async function seed() {
-        fake = await startFakeAgent({ servers: 1 });
+    async function seed(servers = 1) {
+        fake = await startFakeAgent({ servers });
         const [server] = fake.servers;
         assert.isDefined(server);
         const compute = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
@@ -399,7 +425,11 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         const finished = await db().restoreRun.findUniqueOrThrow({ where: { id: started.id } });
         expect(finished, ran.output).toMatchObject({ status: "COMPLETED", volumePhase: "SWAPPED" });
 
-        // The restored database starts as PostgreSQL's user, from its files alone.
+        return { finished, rows: await restoredRows(runner), output: ran.output };
+    }
+
+    /** The rows of the restored database, started as PostgreSQL's user from its files alone. */
+    async function restoredRows(runner: StartedTestContainer) {
         const data = `${VOLUME_TASK_PATH}/data`;
         expect(await sh(runner, `stat -c %u:%g ${data} && ls -A ${VOLUME_TASK_PATH}`)).toBe(
             `${POSTGRES_USER}:${POSTGRES_USER}\ndata`,
@@ -418,7 +448,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
             runner,
             `setpriv --reuid=${POSTGRES_USER} --regid=${POSTGRES_USER} --clear-groups /usr/lib/postgresql/18/bin/pg_ctl -D ${data} -m fast -w stop`,
         );
-        return { finished, rows, output: ran.output };
+        return rows;
     }
 
     const atOrAfter = (lsn: string, other: string) => {
@@ -570,6 +600,175 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
         expect(fullRun).toMatchObject({ status: "COMPLETED", artifact: { walGeneration: 1 } });
         return { stream, spec, firstKey, walPrefix, fullRun };
     }
+
+    /** Rows committed together in a WAL segment of their own, which the database then finishes. */
+    async function segmentOfRows(source: StartedTestContainer, count: number) {
+        for (let row = 0; row < count; row++)
+            await query(source, "INSERT INTO ledger (note) VALUES (md5(random()::text))");
+        const [segment = "", lastAt = "", manifest = ""] = (
+            await query(
+                source,
+                `SELECT pg_walfile_name(pg_current_wal_lsn()) || '|' || (SELECT ${ISO("max(at)")} FROM ledger) || '|' || (${MANIFEST})`,
+            )
+        ).split("|");
+        await query(source, "SELECT pg_switch_wal()");
+        return { segment, lastAt: new Date(lastAt), manifest };
+    }
+
+    /** Stores the WAL records again as if the stream had stored them this much earlier, signed as it signs them. */
+    async function backdateRecords(keys: string[], byMs: number) {
+        const client = objectStorageClient(minio, endpoint);
+        for (const Key of keys) {
+            const stored = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key }));
+            const unsigned = ((await stored.Body?.transformToString()) ?? "")
+                .replace(/"receivedAt":"([^"]+)"/, (_, at: string) => {
+                    const earlier = new Date(Date.parse(at) - byMs).toISOString().replace(".000Z", "Z");
+                    return `"receivedAt":"${earlier.replace(/(\.\d*?)0+Z$/, "$1Z")}"`;
+                })
+                .replace(/"hmacSha256":"[^"]*"/, '"hmacSha256":""');
+            const signature = createHmac("sha256", "recovery-key").update(unsigned).digest("hex");
+            const Body = unsigned.replace('"hmacSha256":""', `"hmacSha256":"${signature}"`);
+            await client.send(new PutObjectCommand({ Bucket: BUCKET, Key, Body }));
+        }
+    }
+
+    /** Runs a Test restore of the Backup as the Server it is placed on runs it, and answers how it ended. */
+    async function testRestore(
+        organizationId: string,
+        runner: StartedTestContainer,
+        seen: Set<string>,
+        artifactId: string,
+    ) {
+        const { id } = await backupVerificationService.start(organizationId, artifactId);
+        const { taskId } = await db().backupVerification.findUniqueOrThrow({ where: { id } });
+        const { serverId } = await db().task.findUniqueOrThrow({ where: { id: taskId ?? "" } });
+        const server = required(required(fake).servers.find((candidate) => candidate.id === serverId));
+        const { output } = await runTask(server, await next(server, "task.run", seen), runner);
+        return { output, test: await db().backupVerification.findUniqueOrThrow({ where: { id } }) };
+    }
+
+    /** The Server stopped answering just now, and everything that watches it confirmed it is gone. */
+    async function lose(server: FakeServer) {
+        const now = new Date();
+        await db().serverLease.upsert({
+            where: { serverId: server.id },
+            create: { serverId: server.id, renewedAt: now, watchingSince: now, contacts: [], epochs: [] },
+            update: { renewedAt: now },
+        });
+        await db().computeNode.update({ where: { id: server.id }, data: { lostAt: now, lossConfirmedAt: now } });
+        await db().agentSession.updateMany({ where: { serverId: server.id }, data: { closedAt: now } });
+    }
+
+    it("restores a database whose Server was lost while WAL was missing up to the missing segment, with every commit until then", async () => {
+        const context = await seed(2);
+        const { organizationId, app, volume } = context;
+        const [lost, target] = required(fake).servers;
+        assert.isDefined(lost);
+        assert.isDefined(target);
+        for (const [index, server] of [lost, target].entries()) {
+            await db().computeNode.update({
+                where: { id: server.id },
+                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+            });
+            await serverStorageService.recordReport(server.id, roomyStorage());
+        }
+        const source = await database(app.id);
+        const runner = await runnerContainer();
+        const streamHost = await runnerContainer();
+        const seen = new Set<string>();
+        const { walPrefix, fullRun } = await streamingWithFullBackup(context, runner, streamHost, seen);
+        const backupId = required(fullRun.artifact).id;
+
+        // Three finished segments and one in progress reach the archive.
+        const reached = await segmentOfRows(source, 5);
+        const missing = await segmentOfRows(source, 5);
+        const behind = await segmentOfRows(source, 5);
+        await query(source, "INSERT INTO ledger (note) VALUES ('in progress')");
+        const recordOf = (segment: string) => `${walPrefix}/${segment}.wal.json`;
+        const isPartialBehind = (key: string) => key.endsWith(".partial.wal.json") && key > recordOf(behind.segment);
+        await waitFor("The segment in progress behind the finished ones", async () =>
+            (await uploaded(walPrefix)).some((object) => isPartialBehind(object.split("@")[0] ?? "")),
+        );
+        await waitFor("The last finished segment", async () =>
+            (await uploaded(walPrefix)).some((object) => object.startsWith(recordOf(behind.segment))),
+        );
+        // The stream ends, and one segment is not in the archive, nor an earlier upload of it while it was in progress,
+        // though the WAL behind it is.
+        await sh(streamHost, "kill -9 -$(cat /tmp/stream.pid)");
+        const ofMissing = (await uploaded(walPrefix))
+            .map((object) => object.split("@")[0] ?? "")
+            .filter((key) => key.startsWith(`${walPrefix}/${missing.segment}`));
+        expect(ofMissing.length).toBeGreaterThanOrEqual(3);
+        await objectStorageClient(minio, endpoint).send(
+            new DeleteObjectsCommand({ Bucket: BUCKET, Delete: { Objects: ofMissing.map((Key) => ({ Key })) } }),
+        );
+
+        // A time in the WAL behind the missing segment is refused before anything starts, with the latest one there is.
+        const refused = await databaseRestoreService
+            .start(organizationId, backupId, app.id, { mode: "POINT_IN_TIME", targetTime: behind.lastAt })
+            .then(
+                () => "nothing",
+                (error: Error) => error.message,
+            );
+        const [, latest = ""] = /^The latest time this Backup restores to now is (.+ UTC)\./.exec(refused) ?? [];
+        // It names whole seconds, and a row's commit ends just after its time.
+        expect(Date.parse(latest), refused).toBeGreaterThanOrEqual(Math.floor(reached.lastAt.getTime() / 1000) * 1000);
+        expect(Date.parse(latest), refused).toBeLessThan(missing.lastAt.getTime());
+        expect(await db().restoreRun.count()).toBe(0);
+
+        // While the segment may still come, a Test restore passes with what the archive restores.
+        const lagging = await testRestore(organizationId, runner, seen, backupId);
+        expect(lagging.test, lagging.output).toMatchObject({ status: "COMPLETED", restoreVerified: true });
+        expect(lagging.output).toContain(`before segment ${missing.segment}, which the archive does not hold`);
+        const isCommitOfReached = (at: Date | null) => {
+            expect(at?.getTime()).toBeGreaterThanOrEqual(reached.lastAt.getTime());
+            expect(at?.getTime()).toBeLessThan(missing.lastAt.getTime());
+        };
+        isCommitOfReached(lagging.test.recoveredAt);
+        // Once it never comes, the Test restore says what is wrong with the archive.
+        const recordsBehind = (await uploaded(walPrefix))
+            .map((object) => object.split("@")[0] ?? "")
+            .filter((key) => key.endsWith(".wal.json") && key > recordOf(missing.segment));
+        await backdateRecords(recordsBehind, 3_600_000);
+        const holed = await testRestore(organizationId, runner, seen, backupId);
+        expect(holed.test, holed.output).toMatchObject({ status: "FAILED", errorCode: "WAL_ARCHIVE_HOLE" });
+        expect(holed.test.errorMessage).toContain("WAL is missing from this database's archive");
+
+        // The Server is lost, and the missing segment with it.
+        await lose(lost);
+        const options = await volumeRelocationService.optionsFor(organizationId, app.id);
+        expect(options).toMatchObject({ refusal: null, volumes: [{ source: "CONTINUOUS" }] });
+        isCommitOfReached(options.dataUpTo);
+        const { id: recoveryId } = await volumeRelocationService.restore(organizationId, app.id, {
+            targetServerId: target.id,
+        });
+        const restoring = await db().restoreRun.findFirstOrThrow({ where: { recoveryId } });
+        await succeed(target, await next(target, "volume.create", seen), null);
+        const ran = await runTask(
+            target,
+            await next(target, "task.run", seen),
+            runner,
+            `rm -rf ${VOLUME_TASK_PATH} && mkdir -p ${VOLUME_TASK_PATH}`,
+        );
+        expect(ran.exitCode, ran.output).toBe(0);
+        await volumeRestoreService.reconcile(restoring.id);
+        await volumeRelocationService.reconcileOpen();
+
+        // Every commit until the missing segment is back, none behind it, and the recovery says up to when.
+        const rows = await restoredRows(runner);
+        expect(rows.manifest).toBe(reached.manifest);
+        expect(rows.recovering).toBe("f");
+        const recovery = await db().serverLossRecovery.findUniqueOrThrow({ where: { id: recoveryId } });
+        isCommitOfReached(recovery.lastCommitAt);
+        const restored = await db().restoreRun.findUniqueOrThrow({ where: { id: restoring.id } });
+        expect(restored).toMatchObject({ status: "COMPLETED", volumePhase: "SWAPPED", stoppedLsn: null });
+        expect(restored.recoveredAt).toEqual(recovery.lastCommitAt);
+        expect(await query(source, `SELECT pg_walfile_name('${restored.recoveredLsn}')`)).toBe(reached.segment);
+        expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+            serverId: target.id,
+            handle: restored.replacementHandle,
+        });
+    }, 900_000);
 
     it("streams WAL through a rotated and an expired credential with no gap, and restores to a recorded point and to the latest seconds", async () => {
         const context = await seed();

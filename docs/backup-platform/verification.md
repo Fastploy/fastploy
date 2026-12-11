@@ -10,7 +10,7 @@
 - [x] Schedule slots are idempotent and the latest missed slot is caught up after restart.
 - [x] Retention excludes active restore/verification artifacts and keeps at least one point.
 - [x] Physical Full and incremental command/stream integration test with reconstructed PostgreSQL manifest.
-- [x] Finalized-only WAL upload, signed metadata tamper rejection, gap rejection, timeline traversal, and range cleanup tests.
+- [x] Finalized-only WAL upload, signed metadata tamper rejection, upload in order, restores up to the first missing segment, timeline traversal, and range cleanup tests.
 - [x] Physical restore path traversal rejection, recovery-mode validation, retained-Volume cutover, and slot lifecycle tests.
 - [x] TypeScript compile, Biome lint, production build, all Go packages, and all 115 TypeScript test files (2026-07-18).
 - [x] PostgreSQL 18 backup, full-stream verification, restore, and delete through MinIO.

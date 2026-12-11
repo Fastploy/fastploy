@@ -36,13 +36,17 @@ export function chooseSource(candidates: { continuous?: Candidate; volume?: Cand
     return { kind: "EMPTY", artifactId: null, at: null };
 }
 
-export function archiveLagged(t0: Date, end: Date | undefined): boolean {
-    return !end || t0.getTime() - end.getTime() >= ARCHIVE_LAG_MS;
+/** `end` is the last commit its Backups restore, which may be older than the newest WAL they hold. */
+export function archiveLagged(t0: Date, end: Date): boolean {
+    return t0.getTime() - end.getTime() >= ARCHIVE_LAG_MS;
 }
 
-export function archiveLaggedWords(server: string, t0: Date, end: Date | undefined): string {
-    const ended = end ? `its archive ends at ${formatDateTime(end, true)}` : "its archive holds no WAL yet";
-    return `Fastploy did not restore it on another Server by itself: ${ended}, more than 5 minutes before ${server} was lost at ${formatDateTime(t0, true)}, so writes may be missing from it.`;
+export function archiveLaggedWords(server: string, t0: Date, end: Date): string {
+    return `Fastploy did not restore it on another Server by itself: its Backups restore its writes up to ${formatDateTime(end, true)}, more than 5 minutes before ${server} was lost at ${formatDateTime(t0, true)}, so later writes may be missing from them.`;
+}
+
+export function archiveUnreadWords(): string {
+    return "Fastploy can't read its continuous Backups in their storage, so it doesn't know yet which writes they hold. It tries again every minute.";
 }
 
 export function lastCommitWords(at: Date | null): string {
