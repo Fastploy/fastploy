@@ -7,6 +7,8 @@ import {
     type StartedTestContainer,
     Wait,
 } from "testcontainers";
+import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
+import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
 import {
     POOLER_PORTS,
@@ -16,6 +18,9 @@ import {
     poolerRoleSql,
     poolerSpec,
 } from "@/server/apps/connection-pooler.utils";
+import postgresExecService from "@/server/apps/postgres-exec.service";
+import { EnvVarUtils } from "@/server/utils/env-var.utils";
+import pooledDatabasesService from "@/worker/jobs/pooled-databases.service";
 
 const POSTGRES_IMAGE = "postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328";
 const APP_ID = "pooled-db";
@@ -34,6 +39,7 @@ const database = {
  * to do the same, then drops to it.
  */
 describe("a pooler's PgBouncer", () => {
+    const ctx = createPrismaTestContext("connection-pooler-pgbouncer");
     let network: StartedNetwork;
     let postgres: StartedTestContainer;
     let pooler: StartedTestContainer;
@@ -119,6 +125,93 @@ describe("a pooler's PgBouncer", () => {
         } finally {
             await client.end();
         }
+    });
+
+    /** The pooled database as the control plane knows it, running, its SQL run in the container as its Agent would. */
+    async function pooledApp() {
+        const db = ctx.getDataAccess().client;
+        const { organization, compute } = await createGenerationTwoCompute("pooled");
+        const { project, environment } = await createTestProjectAndEnvironment("Pooled", organization.id, compute.id);
+        const server = await db.computeNode.create({
+            data: {
+                computeId: compute.id,
+                name: "server-1",
+                status: "ACTIVE",
+                generation: 2,
+                identityPublicKey: "ed25519:test",
+                sealingPublicKey: "age1test",
+                roles: ["general"],
+            },
+        });
+        await db.app.create({
+            data: {
+                id: APP_ID,
+                name: "db",
+                appType: "POSTGRES",
+                connectionPooling: true,
+                projectId: project.id,
+                environmentId: environment.id,
+                encryptedVariables: EnvVarUtils.encrypt({
+                    POSTGRES_USER: database.username,
+                    POSTGRES_PASSWORD: database.password,
+                    POSTGRES_DB: database.databaseName,
+                }),
+                appPorts: { create: [{ port: 5432 }] },
+                replicaRows: {
+                    create: { id: "r-db-1", environmentId: environment.id, serverId: server.id, ready: true },
+                },
+            },
+        });
+        vi.spyOn(postgresExecService, "run").mockImplementation((_app, sql) =>
+            inPostgres('psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$0"', sql),
+        );
+        return { organizationId: organization.id, computeId: compute.id };
+    }
+
+    async function inPostgres(script: string, argument = "") {
+        const { output, exitCode } = await postgres.exec(["sh", "-ec", script, argument]);
+        if (exitCode !== 0) throw new Error(output);
+        return output.trim();
+    }
+
+    async function answersThrough(port: number) {
+        const client = connect(pooler.getMappedPort(port), database.password, pooler);
+        client.on("error", () => undefined);
+        try {
+            await client.connect();
+            const { rows } = await client.query("SELECT current_user AS who");
+            return rows[0].who as string;
+        } catch (error) {
+            return (error as Error).message;
+        } finally {
+            await client.end().catch(() => undefined);
+        }
+    }
+
+    it("lets clients in again by itself after a restore of a dump, which brings no grants back", async () => {
+        const { organizationId, computeId } = await pooledApp();
+        await pooledDatabasesService.prepareChanged();
+        for (const port of Object.values(POOLER_PORTS)) expect(await answersThrough(port)).toBe(database.username);
+
+        // As the backup runner restores one (backup-runner/internal/engine/plan.go).
+        const signIn = '-U "$POSTGRES_USER" -d "$POSTGRES_DB"';
+        await inPostgres(`pg_dump -Fc ${signIn} -f /tmp/backup`);
+        await inPostgres(
+            `psql ${signIn} -v ON_ERROR_STOP=1 -qc 'DROP SCHEMA pgbouncer CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public'`,
+        );
+        await inPostgres(
+            `pg_restore -Fc ${signIn} --clean --if-exists --no-owner --no-acl --exit-on-error /tmp/backup`,
+        );
+        for (const port of Object.values(POOLER_PORTS))
+            expect(await answersThrough(port)).toContain("bouncer config error");
+
+        await ctx.getDataAccess().client.restoreRun.create({
+            data: { organizationId, computeId, targetAppId: APP_ID, status: "COMPLETED", finishedAt: new Date() },
+        });
+        await pooledDatabasesService.prepareChanged();
+
+        for (const port of Object.values(POOLER_PORTS))
+            await expect.poll(() => answersThrough(port), { timeout: 15_000 }).toBe(database.username);
     });
 
     it("refuses a wrong password", async () => {

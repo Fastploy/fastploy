@@ -30,6 +30,14 @@ someone took. A failed snapshot never counts: its Server deletes whatever it lef
 since an Agent that stopped mid-snapshot may have made it all the same, and the Volume lists
 only its latest failed restore point, with its reason, until a later one is saved.
 
+### Connection pooling after a restore
+
+A dump is restored without grants, and any restore may bring back data older than the database's
+pooling, so PgBouncer could not sign clients in. The worker gives a pooled database its role,
+function and grants again once a restore into it ended and whenever a new Replica of it is ready,
+as after a deploy (`src/worker/jobs/pooled-databases.service.ts`, every 10 seconds; one that
+fails is tried again after a minute). A rollout never waits for it.
+
 ### Continuous PostgreSQL
 
 PostgreSQL 17 to 19 Apps get native physical protection, on by default in Production, on Agent

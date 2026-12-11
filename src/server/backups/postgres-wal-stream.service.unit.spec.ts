@@ -1,4 +1,6 @@
 const mocks = vi.hoisted(() => ({
+    appFindMany: vi.fn(),
+    policyFindFirst: vi.fn(),
     policyFindUnique: vi.fn(),
     policyFindMany: vi.fn(),
     policyUpdate: vi.fn(),
@@ -20,7 +22,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../adapters/db.client", () => {
     const client = {
+        app: { findMany: mocks.appFindMany },
         backupPolicy: {
+            findFirst: mocks.policyFindFirst,
             findUnique: mocks.policyFindUnique,
             findMany: mocks.policyFindMany,
             update: mocks.policyUpdate,
@@ -75,6 +79,7 @@ const policy = {
 };
 
 // Placing a stream, its spec, the gate after a restore and the next generation: postgres-continuous-backups.integration.spec.ts.
+// The slots in a real PostgreSQL: replication-slots.integration.spec.ts.
 describe("PostgresWalStreamService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -175,7 +180,7 @@ describe("PostgresWalStreamService", () => {
         expect(mocks.replicaDeleteMany).toHaveBeenCalledWith({ where: { id: data.id } });
     });
 
-    it("removes the stream of a policy turned off, and drops its slot once the stream let go of it", async () => {
+    it("removes the stream of a policy turned off", async () => {
         mocks.policyFindUnique.mockResolvedValueOnce({ ...policy, enabled: false });
         mocks.replicaFindMany.mockResolvedValueOnce([
             { id: "r-1", serverId: "server-1", environmentId: "environment-1" },
@@ -183,23 +188,27 @@ describe("PostgresWalStreamService", () => {
         await postgresWalStreamService.reconcile(policy.id);
         expect(mocks.replicaDeleteMany).toHaveBeenCalledWith({ where: { id: { in: ["r-1"] } } });
         expect(mocks.publish).toHaveBeenCalledWith(["server-1"]);
-
-        mocks.exec.mockResolvedValueOnce("1\n1").mockResolvedValueOnce("0\n0");
-        await postgresWalStreamService.remove(policy.id, { dropSlot: true });
-        expect(mocks.exec).toHaveBeenCalledTimes(2);
-        expect(mocks.exec.mock.calls[0][1]).toContain("pg_drop_replication_slot");
-        expect(mocks.exec.mock.calls[0][1]).toContain("fp_wal_11111111111141118111111111111111");
     });
 
-    it("asks for the database to run before its slot is dropped, and gives up on a slot that stays held", async () => {
-        mocks.exec.mockRejectedValueOnce(new ServiceException("The database is not running."));
-        await expect(postgresWalStreamService.remove(policy.id, { dropSlot: true })).rejects.toThrow(
-            "Start the database before turning off continuous Backups.",
-        );
+    it("drops the left slots of every database that answers, past one that does not", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        onTestFinished(() => warn.mockRestore());
+        mocks.appFindMany.mockResolvedValueOnce([{ id: "app-down" }, { id: "app-1" }]);
+        const failure = new ServiceException("PostgreSQL did not answer.");
+        mocks.exec
+            .mockRejectedValueOnce(failure)
+            .mockResolvedValueOnce("standby\nfp_wal_11111111111141118111111111111111");
+        mocks.policyFindFirst.mockResolvedValueOnce({ ...policy, enabled: false, runs: [] });
 
-        mocks.exec.mockResolvedValue("1\n1");
-        await expect(postgresWalStreamService.remove(policy.id, { dropSlot: true })).rejects.toThrow(
-            "Continuous Backups couldn't stop safely. Try again.",
+        await postgresWalStreamService.dropLeftSlots();
+
+        expect(warn).toHaveBeenCalledWith(expect.any(String), { appId: "app-down", error: failure });
+        expect(mocks.policyFindFirst).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: policy.id, appId: "app-1" } }),
+        );
+        expect(mocks.exec).toHaveBeenCalledTimes(3);
+        expect(mocks.exec.mock.calls[2]?.[1]).toContain(
+            "pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'fp_wal_11111111111141118111111111111111'",
         );
     });
 
