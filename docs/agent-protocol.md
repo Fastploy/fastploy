@@ -694,7 +694,9 @@ its expiry. Each new credential replaces the file by a rename, and the runner re
 rotation needs no restart and loses no WAL. While the credential is missing or within 30 seconds of its expiry, the
 runner keeps receiving WAL into the spool and uploads nothing until a fresh one arrives. It uploads the
 finished segments in order and, once none waits, every 5 seconds while it grows, the segment in progress, so a restore
-loses at most those seconds; it writes `.health` after each segment and each pass, paused or not. While the stream's Replica is `DRAIN` (the stream left on a Server
+loses at most those seconds, and once a minute it overwrites the generation's `confirmed.json` with until when the archive
+holds everything the database wrote ([Architecture](backup-platform/architecture.md)), the proof that outlives the
+Server; it writes `.health` after each segment and each pass, paused or not. While the stream's Replica is `DRAIN` (the stream left on a Server
 the database moved away from, until its handover passed), the Agent keeps an empty `/run/fastploy/storage/draining`
 beside the credential, written as the state arrives, without a restart: the runner then stops `pg_receivewal`, or
 never starts it, and only uploads its spool, so it never takes the replication slot from the database's new stream.
@@ -1585,9 +1587,10 @@ Volumes' images take on their Server. One that does not fit is refused, saying s
 **After a Server loss** (`src/server/runtime/volume-relocation.service.ts`). The control plane restores a
 lost Server's Volumes on another Server only in two ways: by itself, for a Continuous PostgreSQL database (`postgres:`
 owned by the lost Server) once `serverLossVerdict` says "move" at T0 + 10 minutes, restored to the usable end of its
-archive, and only when that end (the last commit before the first WAL segment the archive lacks, from its signed
-records, or the newest Backup's end without one; [Architecture](backup-platform/architecture.md)) is less than 5
-minutes older than T0, waiting while the storage cannot be read; and when someone confirms **Restore on another Server**, offered once
+archive, and only when the archive was confirmed to hold every commit less than 5 minutes before T0 (its stream's
+signed `confirmed.json`, checked against the WAL before the first missing segment, or the newest Backup's start without
+one; [Architecture](backup-platform/architecture.md)), however old its last commit is, waiting while the storage cannot
+be read; and when someone confirms **Restore on another Server**, offered once
 all three signals declared the Server lost (`ComputeNode.lossConfirmedAt`). Either way it records a
 `ServerLossRecovery` and, for each Volume of the App's group (every Volume its Apps keep or attach), a `RestoreRun`
 with `targetServerId`: `volume.create` makes the new image on the target and the backup runner's task, placed there,

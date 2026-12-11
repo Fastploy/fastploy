@@ -146,8 +146,8 @@ storage.
 - API keys have Full access, Deploy only, or Read only.
 - A Backup's check is a Test restore: Test passed or Test failed. A schedule keeps Backups, not
   recovery points; the copy taken before a restore is "Saved before restore", undone with "Undo
-  restore". A continuous schedule is "Restorable up to" the time its latest passed Test restore
-  replayed the WAL to; a deleted schedule's Backups are "restorable until" the day they go.
+  restore". A continuous schedule is "Restorable up to" the time until which its latest passed Test
+  restore held every write, which for an idle database is later than its last one; a deleted schedule's Backups are "restorable until" the day they go.
 - A PostgreSQL database's major changes with "Upgrade to PostgreSQL 19" in its Version settings; the copy Fastploy
   saves first is never shown as a restore point, and "Undo upgrade" brings it back for 7 days. Its steps read
   "Stopping the database", "Saving the database for Undo", "Copying the database" and "Upgrading the data".

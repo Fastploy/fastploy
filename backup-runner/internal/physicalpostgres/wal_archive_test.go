@@ -30,7 +30,14 @@ type archiveCase struct {
 		DataUntil      time.Time `json:"dataUntil"`
 		ParentTimeline uint32    `json:"parentTimeline"`
 		SwitchLSN      string    `json:"switchLsn"`
+		ReachedLSN     string    `json:"reachedLsn"`
 	} `json:"files"`
+	// Holds are places in the database's WAL, and whether a restore from the Backup replays everything before them.
+	Holds []struct {
+		TimelineID uint32 `json:"timelineId"`
+		LSN        string `json:"lsn"`
+		Held       bool   `json:"held"`
+	} `json:"holds"`
 	Usable    []string  `json:"usable"`
 	Histories []string  `json:"histories"`
 	Until     time.Time `json:"until"`
@@ -59,7 +66,7 @@ func TestTheUsableWALEndsAtTheFirstMissingSegment(t *testing.T) {
 				records = append(records, walMetadata{Version: walMetadataVersion, FileName: file.Name,
 					Partial: strings.HasSuffix(file.Name, ".partial"), TimelineID: uint32(timeline),
 					ParentTimeline: file.ParentTimeline, SwitchLSN: file.SwitchLSN,
-					ReceivedAt: file.ReceivedAt, DataUntil: file.DataUntil})
+					ReachedLSN: file.ReachedLSN, ReceivedAt: file.ReceivedAt, DataUntil: file.DataUntil})
 			}
 			usable, err := selectUsableWAL(records, archived.Tip)
 			if err != nil {
@@ -79,6 +86,15 @@ func TestTheUsableWALEndsAtTheFirstMissingSegment(t *testing.T) {
 				t.Fatalf("missing = %#v, want %#v", usable.missing, archived.Missing)
 			case usable.missing != nil && (usable.missing.name != archived.Missing.Segment || !usable.missing.since.Equal(archived.Missing.Since)):
 				t.Fatalf("missing = %#v, want %#v", usable.missing, archived.Missing)
+			}
+			for _, place := range archived.Holds {
+				lsn, err := parseLSN(place.LSN)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if held := usable.holds(archived.Tip, walPosition{timeline: place.TimelineID, lsn: lsn}); held != place.Held {
+					t.Fatalf("holds %s of timeline %d: %v, want %v", place.LSN, place.TimelineID, held, place.Held)
+				}
 			}
 		})
 	}
@@ -111,23 +127,23 @@ func TestARestoreToATimeIsRefusedBeyondTheUsableWAL(t *testing.T) {
 		// A segment without a commit in it.
 		{FileName: "000000010000000000000005"},
 	}}
-	if target, err := recoveryTarget("2026-07-18T12:00:30Z", usable); err != nil || target == nil || !target.Equal(mustTime("2026-07-18T12:00:30Z")) {
-		t.Fatalf("a time the WAL reaches: %v, %v", target, err)
+	if target, complete, err := recoveryTarget("2026-07-18T12:00:30Z", usable, time.Time{}); err != nil || target == nil || !target.Equal(mustTime("2026-07-18T12:00:30Z")) || !complete.Equal(*target) {
+		t.Fatalf("a time the WAL reaches: %v, %s, %v", target, complete, err)
 	}
 	for _, requested := range []string{"", "2026-07-18T12:01:00Z"} {
-		if target, err := recoveryTarget(requested, usable); err != nil || target != nil {
+		if target, _, err := recoveryTarget(requested, usable, time.Time{}); err != nil || target != nil {
 			t.Fatalf("recoveryTarget(%q) = %v, %v, want the end of the WAL", requested, target, err)
 		}
 	}
-	_, err := recoveryTarget("2026-07-18T12:02:00Z", usable)
+	_, _, err := recoveryTarget("2026-07-18T12:02:00Z", usable, time.Time{})
 	if err == nil || errors.Is(err, ErrWALHole) || !strings.Contains(err.Error(), "2026-07-18T12:01:00Z") {
 		t.Fatalf("a time beyond the WAL: %v, want it refused with the time it reaches", err)
 	}
 	usable.missing = &missingWAL{name: "000000010000000000000006"}
-	if _, err := recoveryTarget("2026-07-18T12:02:00Z", usable); !errors.Is(err, ErrWALHole) || !strings.Contains(err.Error(), "000000010000000000000006") {
+	if _, _, err := recoveryTarget("2026-07-18T12:02:00Z", usable, time.Time{}); !errors.Is(err, ErrWALHole) || !strings.Contains(err.Error(), "000000010000000000000006") {
 		t.Fatalf("a time beyond a hole: %v, want the missing segment", err)
 	}
-	if _, err := recoveryTarget("2026-07-18T12:02:00Z", usableWAL{}); err == nil {
+	if _, _, err := recoveryTarget("2026-07-18T12:02:00Z", usableWAL{}, time.Time{}); err == nil {
 		t.Fatal("a time after a Backup without WAL was accepted")
 	}
 }
@@ -139,9 +155,9 @@ func archivedStream(t *testing.T, names ...string) (*testStream, *walArchive) {
 	clock := newTestClock("2026-07-18T12:00:00Z")
 	stream := newTestStream(t, clock, 1)
 	stream.writeCredential(t, "key-1", clock.now().Add(time.Hour))
-	stream.uploader.lastCommit = func(_ context.Context, _, fileName string) time.Time {
+	stream.uploader.content = func(_ context.Context, _, fileName string) walContent {
 		_, number, _ := parseWALFileName(strings.TrimSuffix(fileName, ".partial"))
-		return mustTime("2026-07-18T11:00:00Z").Add(time.Duration(number) * time.Minute)
+		return walContent{lastCommit: mustTime("2026-07-18T11:00:00Z").Add(time.Duration(number) * time.Minute)}
 	}
 	for _, name := range names {
 		stream.writeSegment(t, 1, name, []byte("the WAL of "+name))
@@ -195,7 +211,7 @@ func TestARestoreReplaysTheArchiveUpToALostOrDamagedSegment(t *testing.T) {
 			stream, wal := archivedStream(t, third, fourth, fifth, "000000010000000000000006.partial")
 			lose(stream)
 			output, archive := t.TempDir(), filepath.Join(t.TempDir(), "wal")
-			usable, target, err := restoreWAL(context.Background(), wal, output, archive)
+			usable, target, _, err := restoreWAL(context.Background(), wal, output, archive)
 			if err != nil || target != nil {
 				t.Fatalf("restoreWAL = %v, %v", target, err)
 			}
@@ -226,7 +242,7 @@ func TestARestoreToATimeAfterADamagedSegmentIsRefused(t *testing.T) {
 	if err := stream.backend.PutObject(context.Background(), stream.uploader.objectKey(1, fourth)+".part000001", []byte("damaged"), ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := restoreWAL(context.Background(), wal, t.TempDir(), filepath.Join(t.TempDir(), "wal")); !errors.Is(err, ErrWALHole) {
+	if _, _, _, err := restoreWAL(context.Background(), wal, t.TempDir(), filepath.Join(t.TempDir(), "wal")); !errors.Is(err, ErrWALHole) {
 		t.Fatalf("restoreWAL = %v, want the hole before the time", err)
 	}
 }
@@ -235,7 +251,7 @@ func TestARestoreWithNoWALAfterTheBackupRecoversItAsItWasTaken(t *testing.T) {
 	t.Parallel()
 	_, wal := archivedStream(t, "000000010000000000000001", "000000010000000000000002")
 	output := t.TempDir()
-	usable, target, err := restoreWAL(context.Background(), wal, output, filepath.Join(t.TempDir(), "wal"))
+	usable, target, _, err := restoreWAL(context.Background(), wal, output, filepath.Join(t.TempDir(), "wal"))
 	if err != nil || target != nil || len(usable.segments) != 0 || usable.missing != nil {
 		t.Fatalf("restoreWAL = %#v, %v, %v", usable, target, err)
 	}
@@ -253,7 +269,7 @@ func TestAStorageErrorIsNotTakenForALostSegment(t *testing.T) {
 		t.Fatal(err)
 	}
 	wal.store = store
-	if _, _, err := restoreWAL(context.Background(), wal, t.TempDir(), filepath.Join(t.TempDir(), "wal")); !errors.Is(err, unreachable) {
+	if _, _, _, err := restoreWAL(context.Background(), wal, t.TempDir(), filepath.Join(t.TempDir(), "wal")); !errors.Is(err, unreachable) {
 		t.Fatalf("restoreWAL = %v, want the storage's error", err)
 	}
 }
@@ -271,7 +287,7 @@ func TestASegmentInProgressWhoseStreamDiedWhileReplacingItIsStillRead(t *testing
 		t.Fatal(err)
 	}
 	archive := filepath.Join(t.TempDir(), "wal")
-	usable, _, err := restoreWAL(context.Background(), wal, t.TempDir(), archive)
+	usable, _, _, err := restoreWAL(context.Background(), wal, t.TempDir(), archive)
 	if err != nil || len(usable.segments) != 1 {
 		t.Fatalf("restoreWAL = %#v, %v", usable, err)
 	}

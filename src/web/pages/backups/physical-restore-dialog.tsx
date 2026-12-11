@@ -52,10 +52,17 @@ export function PhysicalRestoreDialog({
                     </SelectTrigger>
                     <SelectContent>
                         <SelectItem value="RECOVERY_POINT">This Backup</SelectItem>
-                        <SelectItem value="LATEST">Latest backed-up data</SelectItem>
+                        <SelectItem value="LATEST" disabled={Boolean(target?.latestBlockedReason)}>
+                            Latest backed-up data
+                        </SelectItem>
                         <SelectItem value="POINT_IN_TIME">A specific time</SelectItem>
                     </SelectContent>
                 </Select>
+                {target?.latestBlockedReason && (
+                    <p className="text-copy-13 text-muted-foreground">
+                        {target.latestBlockedReason} Choose a specific time, or restore from a newer Backup.
+                    </p>
+                )}
             </div>
             {mode === "POINT_IN_TIME" && (
                 <div className="space-y-2">

@@ -3,7 +3,7 @@ import type { AppBackupsApiModel, BackupApiModel, RestoreApiModel } from "@/shar
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import dataAccess from "../adapters/db.client";
 import { parseManaged } from "../apps/app-source-ownership.service";
-import { keptUntil, restorableSchedules } from "./backup-policy.utils";
+import { keptUntil, OLDER_GENERATION, PAUSED_BACKUPS, restorableSchedules } from "./backup-policy.utils";
 
 class BackupCatalogService {
     async getAll(organizationId: string, now = new Date()) {
@@ -95,6 +95,7 @@ class BackupCatalogService {
                                   !run.artifact.sourceIdentityFingerprint
                                       ? "This Backup can't be restored. Take a new Backup."
                                       : undefined,
+                              latestBlockedReason: latestBlockedReason(policy, run.artifact),
                               sizeBytes: run.artifact.sizeBytes?.toString(),
                               rawSizeBytes: run.artifact.rawSizeBytes?.toString(),
                               completedAt: run.artifact.completedAt?.toISOString(),
@@ -110,6 +111,7 @@ class BackupCatalogService {
                                       !!restore.preRestoreArtifactId || restore.preRestoreSnapshot?.state === "READY",
                                   targetAppId: restore.targetAppId ?? undefined,
                                   recoveredAt: restore.recoveredAt?.toISOString(),
+                                  completeUntil: restore.completeUntil?.toISOString(),
                                   recoveredTo: recoveredTo(restore),
                               })),
                               verifications: run.artifact.verifications.map((verification) => ({
@@ -133,8 +135,8 @@ class BackupCatalogService {
 }
 
 /**
- * A Continuous PostgreSQL schedule's: the time of the last transaction a passed Test restore replayed its WAL to, from
- * a Backup still kept. The scheduled Test restore of the newest Backup moves it on.
+ * A Continuous PostgreSQL schedule's: the time until which a passed Test restore of a Backup still kept held every
+ * commit. The scheduled Test restore of the newest Backup moves it on, also while the database commits nothing.
  */
 async function restorableUpTo(policies: { id: string; kind: string }[]): Promise<Map<string, Date>> {
     const continuous = policies.filter(({ kind }) => kind === "POSTGRES_PHYSICAL");
@@ -144,20 +146,30 @@ async function restorableUpTo(policies: { id: string; kind: string }[]): Promise
                 where: {
                     status: "COMPLETED",
                     restoreVerified: true,
-                    recoveredAt: { not: null },
+                    completeUntil: { not: null },
                     artifact: { deletedAt: null, run: { policyId: id } },
                 },
-                orderBy: { recoveredAt: "desc" },
-                select: { recoveredAt: true },
+                orderBy: { completeUntil: "desc" },
+                select: { completeUntil: true },
             }),
         ),
     );
     return new Map(
         continuous.flatMap(({ id }, index) => {
-            const recoveredAt = tests[index]?.recoveredAt;
-            return recoveredAt ? [[id, recoveredAt] as const] : [];
+            const completeUntil = tests[index]?.completeUntil;
+            return completeUntil ? [[id, completeUntil] as const] : [];
         }),
     );
+}
+
+/** Said before someone confirms a restore to the latest data that would be refused. */
+function latestBlockedReason(
+    policy: { enabled: boolean; walGeneration: number },
+    artifact: { kind: string; walGeneration: number | null },
+) {
+    if (!artifact.kind.startsWith("POSTGRES_PHYSICAL_")) return undefined;
+    if (artifact.walGeneration !== policy.walGeneration) return OLDER_GENERATION;
+    return policy.enabled ? undefined : PAUSED_BACKUPS;
 }
 
 /** A restore to the latest data that replayed WAL reached where it stopped the database, or the archive's usable end. */
@@ -271,6 +283,7 @@ class AppBackupsService {
                 createdAt: true,
                 finishedAt: true,
                 recoveredAt: true,
+                completeUntil: true,
                 recoveredLsn: true,
                 stoppedLsn: true,
                 recoveryMode: true,
@@ -287,6 +300,7 @@ class AppBackupsService {
             createdAt: restore.createdAt,
             finishedAt: restore.finishedAt,
             recoveredAt: restore.recoveredAt,
+            completeUntil: restore.completeUntil,
             recoveredLsn: restore.recoveredLsn,
             recoveredTo: recoveredTo(restore) ?? null,
             error: restore.errorMessage,

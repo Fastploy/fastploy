@@ -18,6 +18,11 @@ export const DEFAULT_VOLUME_BACKUP = {
 /** Afterwards Fastploy Backups deletes them; an own bucket keeps its files, which Fastploy no longer lists. */
 export const DELETED_BACKUPS_KEPT_MS = 7 * 24 * 3600 * 1000;
 
+/** A new WAL generation started since, and only that one's Backups restore to the latest data. */
+export const OLDER_GENERATION =
+    "The database's data was replaced, or some of its WAL was lost, after this Backup, so it can't restore the latest data.";
+export const PAUSED_BACKUPS = "Continuous backups of this database are paused, so its latest data isn't in them.";
+
 export function restorableSchedules(now = new Date()) {
     const deletedSince = new Date(now.getTime() - DELETED_BACKUPS_KEPT_MS);
     return { OR: [{ deletedAt: null }, { deletedAt: { gt: deletedSince } }] };

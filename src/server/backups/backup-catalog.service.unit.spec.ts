@@ -22,11 +22,11 @@ const replayedTo = {
     where: {
         status: "COMPLETED",
         restoreVerified: true,
-        recoveredAt: { not: null },
+        completeUntil: { not: null },
         artifact: { deletedAt: null, run: { policyId: "POSTGRES_PHYSICAL" } },
     },
-    orderBy: { recoveredAt: "desc" },
-    select: { recoveredAt: true },
+    orderBy: { completeUntil: "desc" },
+    select: { completeUntil: true },
 };
 
 beforeEach(() => mocks.findTest.mockResolvedValue(null));
@@ -43,7 +43,7 @@ describe("Backup catalog restore availability", () => {
         );
     });
     it("says up to when a Continuous PostgreSQL schedule is restorable, from its latest Test restore that replayed WAL", async () => {
-        mocks.findTest.mockResolvedValue({ recoveredAt: new Date("2026-09-27T10:15:00Z") });
+        mocks.findTest.mockResolvedValue({ completeUntil: new Date("2026-09-27T10:15:00Z") });
 
         const rows = await backupCatalogService.getRows("organization-1");
 
@@ -76,6 +76,30 @@ describe("Backup catalog restore availability", () => {
         const rows = await backupCatalogService.getRows("organization-1");
 
         expect(rows.map((row) => row.fileStack)).toEqual([undefined, undefined, undefined]);
+    });
+    it("says which Continuous PostgreSQL Backups can't restore the latest data, and why", async () => {
+        const run = (walGeneration: number) => ({
+            createdAt: new Date(),
+            artifact: { kind: "POSTGRES_PHYSICAL_FULL", walGeneration, restoreRuns: [], verifications: [] },
+        });
+        const schedule = (enabled: boolean) => ({
+            id: `${enabled}`,
+            kind: "POSTGRES_PHYSICAL",
+            enabled,
+            walGeneration: 2,
+            storageConnection: { name: "Storage" },
+            runs: [run(2), run(1)],
+        });
+        mocks.findPolicies.mockResolvedValue([schedule(true), schedule(false)]);
+
+        const [on, paused] = await backupCatalogService.getRows("organization-1");
+
+        const reasons = (row: typeof on) => row.runs.map(({ artifact }) => artifact?.latestBlockedReason);
+        expect(reasons(on)).toEqual([undefined, expect.stringContaining("after this Backup")]);
+        expect(reasons(paused)).toEqual([
+            expect.stringContaining("are paused"),
+            expect.stringContaining("after this Backup"),
+        ]);
     });
     it("serializes runs with their live artifacts, restores and verifications", async () => {
         const created = new Date("2026-09-01T00:00:00Z");
@@ -188,6 +212,7 @@ describe("Backup catalog restore availability", () => {
                 id: "artifact-1",
                 kind: "DATABASE_LOGICAL",
                 restoreBlockedReason: undefined,
+                latestBlockedReason: undefined,
                 sizeBytes: "2048",
                 rawSizeBytes: "4096",
                 completedAt: finished.toISOString(),
@@ -341,8 +366,8 @@ describe("An App's Backups for the API", () => {
     });
 
     it("says up to when a Continuous PostgreSQL schedule is restorable", async () => {
-        const recoveredAt = new Date("2026-09-27T10:15:00Z");
-        mocks.findTest.mockResolvedValue({ recoveredAt });
+        const completeUntil = new Date("2026-09-27T10:15:00Z");
+        mocks.findTest.mockResolvedValue({ completeUntil });
         mocks.findPolicies.mockResolvedValue([
             {
                 id: "POSTGRES_PHYSICAL",
@@ -357,7 +382,7 @@ describe("An App's Backups for the API", () => {
 
         const listed = await appBackupsService.list("org-1", "app-1");
 
-        expect(listed.schedules[0].restorableUpTo).toEqual(recoveredAt);
+        expect(listed.schedules[0].restorableUpTo).toEqual(completeUntil);
         expect(mocks.findTest).toHaveBeenCalledWith(replayedTo);
     });
 
@@ -393,6 +418,7 @@ describe("An App's Backups for the API", () => {
                 createdAt,
                 finishedAt: null,
                 recoveredAt: null,
+                completeUntil: null,
                 recoveredLsn: null,
                 stoppedLsn: null,
                 recoveryMode: "RECOVERY_POINT",
@@ -408,6 +434,7 @@ describe("An App's Backups for the API", () => {
             createdAt,
             finishedAt: null,
             recoveredAt: null,
+            completeUntil: null,
             recoveredLsn: null,
             recoveredTo: null,
             error: null,

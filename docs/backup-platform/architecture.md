@@ -53,16 +53,30 @@ against `testdata/wal-archives.json`. The Backup itself holds the segment it end
 counts from the next one on, along the newest timeline that descends from the Backup's, and a
 segment in progress counts only as the last. A segment whose record, parts list or data is gone or
 damaged is missing. Each record says when the last commit up to its file was made (`dataUntil`,
-read with `pg_waldump`), so "up to when" is a commit's time, not an upload's.
+read with `pg_waldump`) and, for the segment in progress, up to where it holds WAL (`reachedLsn`).
+
+A commit's time can't say whether anything is missing: an idle database's last commit is hours old
+though its archive is whole. So once a minute the stream asks the database where its WAL ends
+(`pg_current_wal_flush_lsn()`) and, once the archive holds that position, writes the time it asked
+into the generation's `confirmed.json`: **every commit made until then is in the archive**. It is
+one signed object, overwritten each time (`physicalpostgres/wal_confirm.go`), so it needs neither
+the Server nor the control plane when it is read. A reader checks it against the usable WAL and
+drops it when that lacks the position; the control plane never takes it for later than the storage
+received it, as a Server's clock may be ahead. Two times follow, always stated apart: the last
+commit, and until when nothing is missing.
 
 - A restore replays up to the usable end, never past a gap, and its log and `recoveredLsn` say
-  where that was. A time after it is refused before anything is stopped, naming the latest time.
+  where that was. A time after both the last commit and the confirmation is refused before anything
+  is stopped, naming the latest time.
 - A segment still missing 15 minutes after WAL behind it arrived never comes: a **hole**. Until
   then a Test restore passes with what the archive restores; a hole fails it with
   `WAL_ARCHIVE_HOLE`, and a restore to the latest data of a running database is refused. A new
   Backup starts after the hole.
-- "Restorable up to" is the last transaction a passed Test restore replayed, so it never lies
-  past a gap.
+- "Restorable up to" is the time until which a passed Test restore held every commit
+  (`completeUntil`), so it never lies past a gap and an idle database doesn't look behind.
+- After a Server loss the database relocates by itself only when the confirmation is less than 5
+  minutes older than the loss, whatever its commits' times. Without one, its newest Backup's start
+  counts, as a Backup holds everything written before it.
 
 The stream uploads up to 4 segments side by side and records each once every one before it is
 recorded; at the first that fails it stops and tries again from there. So nothing ever lies
@@ -97,6 +111,21 @@ time. A database that did not shut down cleanly has no known end: its restore re
 archive's usable end, as the recovery after a Server loss does, and says so in its log and
 on the Backups page. Commits a client saw are never silently left out: when the archive does
 not reach the stop in time, the restore changes nothing and fails with `WAL_NOT_ARCHIVED`.
+
+A restore never stops an App for an outcome it could have known. Every other kind writes its new
+image first and stops the Apps only to save and swap. A restore to the latest data stops first, so
+beforehand it is refused, naming the latest time this Backup reaches, when:
+
+- its Backup is of an older WAL generation, whose archive the stream no longer writes to: the
+  message and the dialog name the newest Backup of the current one;
+- continuous backups are paused, or WAL is missing from the archive;
+- the database runs and its stream has not confirmed the archive for 5 minutes. A database that
+  doesn't run can't be asked, so it is restored without one;
+- part of the chain is gone from the storage, or the storage gives its runner no credential.
+
+Every restore of a Volume is also refused, both when it starts and again just before its Apps stop,
+while its Server could not save the Volume: less than 20% of the Volume space is free, or it keeps
+10 snapshots none of which may be deleted. Its room is checked when it starts too ("Room").
 
 ## Artifact commit protocol
 
@@ -176,7 +205,8 @@ it: the combined database shares blocks with its Backups only inside one filesys
 take twice the database instead.
 
 A restore is checked before it is created, so before any App stops: its image has to fit beside
-the Volume it replaces, and what it writes has to leave a tenth of the volume filesystem free.
+the Volume it replaces, and what it writes has to leave a fifth of the volume filesystem free, as
+it saves the Volume once it has written. One to the latest data saves first, so a tenth is enough.
 A dump restores into the database's own Volume, so a Backup whose Test restore measured more than
 that Volume holds is refused before the database is saved or emptied.
 
@@ -244,10 +274,11 @@ a real PostgreSQL server from the runner's PostgreSQL tools, waits for readiness
 `SELECT 1`, then reports its tables and extensions; as for a logical Backup, the test fails with
 `EXTENSIONS_MISSING` when it lacks an extension the Backup recorded, which every base backup does.
 A Test restore of the schedule's newest Backup, whoever starts it, also replays the WAL of its
-generation to its end, and keeps where recovery stopped (`recoveredLsn`) and the time of the
-last transaction it replayed (`recoveredAt`); an older Backup is restored as it was taken. The
+generation to its end, and keeps where recovery stopped (`recoveredLsn`), the time of the
+last transaction it replayed (`recoveredAt`) and the time until which it held every commit
+(`completeUntil`); an older Backup is restored as it was taken. The
 Backups page and `fastploy backups list` say a continuous schedule is "Restorable up to" the
-latest such time of a passed Test restore of a Backup still kept. The control plane does not
+latest `completeUntil` of a passed Test restore of a Backup still kept. The control plane does not
 list the bucket's WAL, so WAL archived since that Test restore is restorable too but not shown
 until the next one. A physical restore is a Volume restore: the runner, as root, writes the chain and
 the WAL to replay up to the chosen time into a new image on the database's Server, owned by

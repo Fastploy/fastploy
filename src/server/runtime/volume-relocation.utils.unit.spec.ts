@@ -3,12 +3,13 @@ import {
     archiveLaggedWords,
     bestTarget,
     chooseSource,
-    lastCommitWords,
     lostWindowWords,
+    newestTime,
     noTargetWords,
     oldestDataTime,
     relocationTurn,
     relocationTurnWords,
+    restoredDataWords,
 } from "@/server/runtime/volume-relocation.utils";
 
 const t0 = new Date("2026-12-07T14:05:00.000Z");
@@ -38,34 +39,65 @@ describe("chooseSource", () => {
 });
 
 describe("archiveLagged", () => {
-    it("relocates only an archive that ends less than 5 minutes before T0", () => {
-        expect(archiveLagged(t0, at("14:00:01"))).toBe(false);
-        expect(archiveLagged(t0, at("14:06:00"))).toBe(false);
-        expect(archiveLagged(t0, at("14:00:00"))).toBe(true);
+    it.each([
+        ["an idle database's, confirmed until just before the loss", "14:04:20", "13:05:00", false],
+        ["one that went on after the Server's last renewal", "14:06:00", "14:06:10", false],
+        ["one confirmed 5 minutes before the loss", "14:00:00", "13:59:00", true],
+        ["one no longer confirmed, though it holds a recent commit", "13:40:00", "14:04:59", true],
+    ])("goes by when its stream confirmed the archive: %s", (_, confirmedAt, lastCommitAt, lagged) => {
+        expect(archiveLagged(t0, { confirmedAt: at(confirmedAt), lastCommitAt: at(lastCommitAt) })).toBe(lagged);
     });
 
-    it("says until when its Backups restore its writes", () => {
-        expect(archiveLaggedWords("web-2", t0, at("13:58:10"))).toBe(
-            "Fastploy did not restore it on another Server by itself: its Backups restore its writes up to 7 Dec 2026, 13:58:10 UTC, more than 5 minutes before web-2 was lost at 7 Dec 2026, 14:05:00 UTC, so later writes may be missing from them.",
+    it("lags when nothing confirmed it", () => {
+        expect(archiveLagged(t0, { confirmedAt: null, lastCommitAt: at("14:04:59") })).toBe(true);
+    });
+
+    it("says until when its Backups were confirmed, and apart from it the last commit they hold", () => {
+        expect(archiveLaggedWords("web-2", t0, { confirmedAt: at("13:58:10"), lastCommitAt: at("13:40:00") })).toBe(
+            "Fastploy did not restore it on another Server by itself: its Backups were last confirmed to hold every write at 7 Dec 2026, 13:58:10 UTC, more than 5 minutes before web-2 was lost at 7 Dec 2026, 14:05:00 UTC, so later writes may be missing from them. The last commit they hold was made at 7 Dec 2026, 13:40:00 UTC.",
+        );
+        expect(archiveLaggedWords("web-2", t0, { confirmedAt: null, lastCommitAt: null })).toBe(
+            "Fastploy did not restore it on another Server by itself: nothing confirmed that its Backups hold every write made before web-2 was lost at 7 Dec 2026, 14:05:00 UTC, so later writes may be missing from them.",
         );
     });
 });
 
-describe("lastCommitWords", () => {
-    it("states the last replayed commit", () => {
-        expect(lastCommitWords(at("14:02:11"))).toBe(
-            "Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it.",
+describe("restoredDataWords", () => {
+    const upTo = "Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it.";
+
+    it("states until when the data is whole, and its last commit when that is older", () => {
+        const until = at("14:02:11");
+        expect(restoredDataWords({ completeUntil: until, lastCommitAt: until })).toBe(upTo);
+        expect(restoredDataWords({ completeUntil: null, lastCommitAt: until })).toBe(upTo);
+        expect(restoredDataWords({ completeUntil: until, lastCommitAt: null })).toBe(upTo);
+        expect(restoredDataWords({ completeUntil: until, lastCommitAt: at("13:05:00") })).toBe(
+            `${upTo} Its last commit was made at 7 Dec 2026, 13:05:00 UTC.`,
         );
-        expect(lastCommitWords(null)).toBe("Its last replayed commit is not known.");
+        expect(restoredDataWords({ completeUntil: null, lastCommitAt: null })).toBe(
+            "Its last replayed commit is not known.",
+        );
     });
 });
 
 describe("lostWindowWords", () => {
     it("names the writes the restore cannot bring back and warns the Server may still take writes", () => {
-        expect(lostWindowWords("web-2", t0, at("03:30:00"), false)).toBe(
+        const loss = { server: "web-2", lostAt: t0, dataUpTo: at("03:30:00"), lastCommitAt: null, empty: false };
+        expect(lostWindowWords(loss)).toBe(
             "Writes made after 7 Dec 2026, 03:30:00 UTC are not in them. web-2 was lost at 7 Dec 2026, 14:05:00 UTC; if it is only unreachable, it may still be taking writes, which are kept apart on it and never merged.",
         );
-        expect(lostWindowWords("web-2", t0, null, true)).toMatch(/^Every write to a Volume without a Backup is lost/);
+        expect(lostWindowWords({ ...loss, lastCommitAt: at("02:00:00") })).toContain(
+            "are not in them; the last one they hold was made at 7 Dec 2026, 02:00:00 UTC. web-2",
+        );
+        expect(lostWindowWords({ ...loss, dataUpTo: null, empty: true })).toMatch(
+            /^Every write to a Volume without a Backup is lost/,
+        );
+    });
+});
+
+describe("newestTime", () => {
+    it("is the latest of the times known", () => {
+        expect(newestTime([undefined, at("03:30:00"), at("05:00:00"), null])).toEqual(at("05:00:00"));
+        expect(newestTime([null, undefined])).toBeNull();
     });
 });
 

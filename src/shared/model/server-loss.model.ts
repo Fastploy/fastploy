@@ -19,8 +19,12 @@ const serverLossRecoveryZodModel = z.object({
     targetServerName: z.string().nullable(),
     /** The time the restored data reaches back to: the oldest of its Backups, or the end of a database's archive. */
     dataUpTo: z.date().nullable(),
-    /** A restored Continuous PostgreSQL's last replayed commit, and what that means for the writes after it. */
+    /**
+     * A restored Continuous PostgreSQL's last replayed commit, the time until which it holds every commit, and what
+     * they mean for the writes after them.
+     */
     lastCommitAt: z.date().nullable(),
+    completeUntil: z.date().nullable(),
     lastCommit: z.string().nullable(),
     createdAt: z.date(),
     finishedAt: z.date().nullable(),
@@ -48,7 +52,7 @@ export const serverLossZodModel = z.object({
             appName: z.string(),
             containerMountPath: z.string(),
             source: recoverySourceZodModel,
-            /** When its data is from; null when it starts empty. */
+            /** Until when its data holds every write; null when it starts empty. */
             backupAt: z.date().nullable(),
             /** Says that its image there is larger than the Volume, as its restore needs the room; null otherwise. */
             enlarged: z.string().nullable(),
@@ -56,6 +60,8 @@ export const serverLossZodModel = z.object({
     ),
     /** The oldest time the restored data reaches back to; null when a Volume starts empty. */
     dataUpTo: z.date().nullable(),
+    /** The last commit a Continuous PostgreSQL's Backups hold, when known: an idle one's is older than `dataUpTo`. */
+    lastCommitAt: z.date().nullable(),
     /** The writes the restore cannot bring back, and the warning for a Server that is only unreachable. */
     window: z.string().nullable(),
     targets: z.array(volumeTargetZodModel),

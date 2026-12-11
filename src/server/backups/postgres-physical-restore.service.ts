@@ -6,13 +6,13 @@ import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import { AppTemplateUtils } from "../apps/app-template.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
-import backupPolicyUtils from "./backup-policy.utils";
+import backupPolicyUtils, { OLDER_GENERATION, PAUSED_BACKUPS } from "./backup-policy.utils";
 import { backupRunnerDatabase, backupRunnerRestoreArtifacts } from "./backup-runner-input.utils";
 import backupStorageService from "./backup-storage.service";
 import { assertPostgresBackupIdentity } from "./postgres-backup-identity.utils";
 import postgresPhysicalChainService from "./postgres-physical-chain.service";
 import { walGenerationPrefix } from "./postgres-wal-stream.utils";
-import { isHole } from "./wal-archive.utils";
+import { CAUGHT_UP_MS, isHole } from "./wal-archive.utils";
 
 const POSTGRES_VOLUME_PATH = "/var/lib/fp-postgres";
 const POSTGRES_USER = { uid: 70, gid: 70 };
@@ -20,6 +20,8 @@ const POSTGRES_USER = { uid: 70, gid: 70 };
 const { formatDateTime } = dateFormat("UTC");
 
 export type RecoveryMode = "RECOVERY_POINT" | "LATEST" | "POINT_IN_TIME";
+type RestorePlan = { recoveryMode: RecoveryMode; recoveryTargetTime?: Date };
+type Archive = Awaited<ReturnType<typeof backupStorageService.archiveEnd>>;
 
 /**
  * The Volume is saved first and swapped in one transaction, and Undo restore brings the saved one back. Whatever
@@ -58,40 +60,90 @@ class PostgresPhysicalRestoreService {
     }
 
     /**
-     * Refuses a restore of a running database its archive cannot complete, before anything is stopped. The WAL stream
-     * still uploads what merely lags before the runner reads where the database stopped, so only a hole ends a restore to the
-     * latest data here.
+     * Refuses a restore its storage already shows can't end, before anything is stopped. One to the latest data stops
+     * its database first, and its WAL stream then archives what it wrote last: that works only from a Backup of the
+     * WAL generation the stream archives, and from a running database only while its stream keeps up.
      */
     async assertArchiveReaches(
         organizationId: string,
         artifactId: string,
-        { recoveryMode, recoveryTargetTime }: { recoveryMode: RecoveryMode; recoveryTargetTime?: Date },
+        { recoveryMode, recoveryTargetTime }: RestorePlan,
     ): Promise<void> {
         if (recoveryMode === "RECOVERY_POINT") return;
-        const { tip, policy } = await postgresPhysicalChainService.resolveWithPolicy(organizationId, artifactId);
-        if (!policy || !tip?.walGeneration || !tip.timelineId || !tip.walEnd || !tip.completedAt) return;
+        const { chain, tip, policy } = await postgresPhysicalChainService.resolveWithPolicy(organizationId, artifactId);
+        if (!policy?.appId || !tip?.walGeneration || !tip.timelineId || !tip.walEnd || !tip.completedAt) return;
         const recoveryKey = CryptoUtils.decrypt(policy.encryptedRecoveryKey);
-        const { at, missing } = await backupStorageService
-            .archiveEnd(policy, recoveryKey, tip.walGeneration, { timelineId: tip.timelineId, walEnd: tip.walEnd })
-            .catch((error: unknown) => {
-                console.warn("[Restore] A database's archive could not be read.", { artifactId, error });
-                throw new ServiceException(
-                    "The storage of this database's Backups can't be read, so nothing was stopped or changed. Try again.",
-                );
-            });
-        const end = at && at > tip.completedAt ? at : tip.completedAt;
-        const reached = formatDateTime(end, true);
-        const hole = isHole(missing, new Date());
-        if (recoveryMode === "LATEST" && hole)
+        const { timelineId, walEnd, completedAt, walGeneration } = tip;
+        const archive = await this.readable(artifactId, () =>
+            backupStorageService.archiveEnd(policy, recoveryKey, walGeneration, { timelineId, walEnd }),
+        );
+        const end = newest([completedAt, archive.at, archive.confirmedAt]);
+        if (recoveryTargetTime) return assertReached(recoveryTargetTime, end, archive);
+        const refusal =
+            (await this.streamRefusal(policy, policy.appId, walGeneration, end, archive)) ??
+            (await this.readable(artifactId, () => this.storageRefusal(policy, policy.appId ?? "", artifactId, chain)));
+        if (refusal) throw new ServiceException(`${refusal} Nothing was stopped or changed.`);
+    }
+
+    private async readable<T>(artifactId: string, read: () => Promise<T>): Promise<T> {
+        return read().catch((error: unknown) => {
+            if (error instanceof ServiceException) throw error;
+            console.warn("[Restore] A database's archive could not be read.", { artifactId, error });
             throw new ServiceException(
-                `WAL is missing from this database's archive, so this Backup restores no later than ${reached}. Restore from a newer Backup, or to a specific time up to then.`,
+                "The storage of this database's Backups can't be read, so nothing was stopped or changed. Try again.",
             );
-        if (recoveryTargetTime && recoveryTargetTime > end)
-            throw new ServiceException(
-                hole
-                    ? `WAL is missing from this database's archive, so the latest time this Backup restores to is ${reached}. Choose a time up to then, or a newer Backup.`
-                    : `The latest time this Backup restores to now is ${reached}. Choose a time up to then, or restore the latest data.`,
-            );
+        });
+    }
+
+    /** Why the database's last WAL would not reach the archive this Backup replays. */
+    private async streamRefusal(
+        policy: { id: string; enabled: boolean; walGeneration: number },
+        appId: string,
+        generation: number,
+        end: Date,
+        { missing, confirmedAt }: Archive,
+    ): Promise<string | undefined> {
+        const until = `Restore to a specific time up to ${formatDateTime(end, true)}`;
+        if (generation !== policy.walGeneration)
+            return `${OLDER_GENERATION} ${until}, or ${await this.newerBackup(policy)}.`;
+        if (!policy.enabled) return `${PAUSED_BACKUPS} ${until}.`;
+        if (isHole(missing, new Date()))
+            return `WAL is missing from this database's archive, so this Backup restores no later than ${formatDateTime(end, true)}. ${until}, or restore from a newer Backup.`;
+        if (confirmedAt && Date.now() - confirmedAt.getTime() < CAUGHT_UP_MS) return undefined;
+        // The stream confirms only while its database answers, so a stopped or crashed one is restored without it.
+        const running = await dataAccess.client.replica.count({
+            where: { appId, role: "APP", desiredState: "RUN", ready: true },
+        });
+        if (running === 0) return undefined;
+        const since = confirmedAt ? `since ${formatDateTime(confirmedAt, true)}` : "yet";
+        return `This database's Backups haven't been confirmed to hold its newest writes ${since}, so a restore to its latest data would stop it and wait for them. Try again once they catch up, usually within a few minutes. ${until} now.`;
+    }
+
+    private async newerBackup({ id, walGeneration }: { id: string; walGeneration: number }) {
+        const newer = await dataAccess.client.backupArtifact.findFirst({
+            where: {
+                walGeneration,
+                completedAt: { not: null },
+                deletedAt: null,
+                run: { policyId: id, status: "COMPLETED" },
+            },
+            orderBy: { completedAt: "desc" },
+            select: { completedAt: true },
+        });
+        if (!newer?.completedAt) return "take a new Backup and restore the latest data from that one";
+        return `restore the latest data from the Backup of ${formatDateTime(newer.completedAt, true)}`;
+    }
+
+    private async storageRefusal(
+        policy: Parameters<typeof backupStorageService.runCredentials>[0],
+        appId: string,
+        artifactId: string,
+        chain: { objectKey: string | null }[],
+    ): Promise<string | undefined> {
+        await backupStorageService.runCredentials(policy, "RESTORE", artifactId, appId);
+        const keys = chain.flatMap(({ objectKey }) => objectKey ?? []);
+        if (await backupStorageService.holds(policy, keys)) return undefined;
+        return "Part of this Backup is missing from its storage. Restore from another Backup.";
     }
 
     /** With `savedVolumePath`, the runner replays the WAL to where the database stopped, read from the copy there. */
@@ -137,6 +189,19 @@ class PostgresPhysicalRestoreService {
             },
         });
     }
+}
+
+const newest = (times: [Date, ...(Date | undefined)[]]) =>
+    times.reduce<Date>((latest, at) => (at && at > latest ? at : latest), times[0]);
+
+function assertReached(target: Date, end: Date, { missing }: Archive) {
+    if (target <= end) return;
+    const reached = formatDateTime(end, true);
+    throw new ServiceException(
+        isHole(missing, new Date())
+            ? `WAL is missing from this database's archive, so the latest time this Backup restores to is ${reached}. Choose a time up to then, or a newer Backup.`
+            : `The latest time this Backup restores to now is ${reached}. Choose a time up to then, or restore the latest data.`,
+    );
 }
 
 function validateRecoveryTarget(mode: RecoveryMode, targetTime?: Date, completedAt?: Date | null): void {

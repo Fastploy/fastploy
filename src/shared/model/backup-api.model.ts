@@ -20,7 +20,7 @@ const backupScheduleApiZodModel = z.object({
     schedule: z.string(),
     enabled: z.boolean(),
     storage: z.string(),
-    /** For a Continuous PostgreSQL schedule, the latest time a passed Test restore replayed its WAL to. */
+    /** For a Continuous PostgreSQL schedule, the time until which its latest passed Test restore held every write. */
     restorableUpTo: z.date().nullable(),
 });
 
@@ -46,6 +46,8 @@ export const restoreApiZodModel = z.object({
     finishedAt: z.date().nullable(),
     /** For a Continuous PostgreSQL Restore, the time of the last transaction the restored data holds. */
     recoveredAt: z.date().nullable(),
+    /** For a Continuous PostgreSQL Restore, the time until which the restored data holds every write. */
+    completeUntil: z.date().nullable(),
     /** For a Continuous PostgreSQL Restore, the WAL position its replay ended at. */
     recoveredLsn: z.string().nullable(),
     recoveredTo: recoveredToZodModel.nullable(),

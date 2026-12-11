@@ -26,16 +26,16 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 
 const GIB = 1024 * 1024 * 1024;
 
-/** A storage report of an empty volume filesystem of 10 GiB. */
-function report(): StorageReport {
+/** A storage report of a volume filesystem of 10 GiB, with this much free. */
+function report(freeBytes = 10 * GIB): StorageReport {
     return {
         collectedAt: new Date().toISOString(),
         filesystem: {
             kind: "loop",
             device: "/dev/loop0",
             sizeBytes: 10 * GIB,
-            usedBytes: 0,
-            freeBytes: 10 * GIB,
+            usedBytes: 10 * GIB - freeBytes,
+            freeBytes,
             reflink: true,
             directIo: true,
         },
@@ -198,6 +198,20 @@ describe("A Volume restore", () => {
         expect(await volumeService.roomOn(db(), serverId)).toBe(10 * GIB - imageBytes(1024));
     });
 
+    it("refuses Undo restore before it stops anything while its Server could not save the Volume", async () => {
+        const run = await restoring();
+        await swapped(run);
+        mocks.stopAll.mockClear();
+        await serverStorageService.recordReport(run.serverId, report(1.5 * GIB));
+
+        await expect(volumeRestoreService.undo(run.organizationId, run.restore.id)).rejects.toThrow(
+            "Only 1.5 GB of its Server's 10 GB of Volume space is free",
+        );
+
+        expect(await db().restoreRun.count()).toBe(1);
+        expect(mocks.stopAll).not.toHaveBeenCalled();
+    });
+
     it("deletes a moved Volume's kept copy early once its Server needs the room the copy takes", async () => {
         const { serverId, app } = await restoring();
         await db().volumeDeletion.create({
@@ -309,7 +323,7 @@ describe("A Volume restore", () => {
         vi.spyOn(postgresPhysicalRestoreService, "plan").mockImplementation(mocks.plan);
         vi.spyOn(postgresPhysicalRestoreService, "taskSpec").mockImplementation(mocks.taskSpec);
         vi.spyOn(postgresPhysicalRestoreService, "assertArchiveReaches").mockImplementation(mocks.reaches);
-        return { organizationId, server, app, volume, artifactId: artifact.id };
+        return { organizationId, server, app, volume, policyId: policy.id, artifactId: artifact.id };
     }
 
     async function restoringToLatest() {
@@ -388,6 +402,7 @@ describe("A Volume restore", () => {
             recoveredLsn: "0/3000028",
             stoppedLsn: "0/3000028",
             recoveredAt,
+            completeUntil: "2026-12-09T16:50:20.5Z",
             completedAt: new Date().toISOString(),
         });
         await volumeRestoreService.reconcile(restore.id);
@@ -397,6 +412,7 @@ describe("A Volume restore", () => {
             recoveredLsn: "0/3000028",
             stoppedLsn: "0/3000028",
             recoveredAt: new Date(recoveredAt),
+            completeUntil: new Date("2026-12-09T16:50:20.500Z"),
             durationMs: 4_000,
         });
         expect((await volumeOf(volume.id)).handle).toBe(restore.replacementHandle);
@@ -470,6 +486,48 @@ describe("A Volume restore", () => {
             expect.objectContaining({ recoveryMode: "LATEST" }),
         );
         expect(await db().restoreRun.count()).toBe(0);
+        expect(mocks.stopAll).not.toHaveBeenCalled();
+    });
+
+    it("never stops a database for its latest data from a Backup of an older WAL generation", async () => {
+        const { organizationId, app, policyId, artifactId } = await continuousDatabase();
+        vi.mocked(postgresPhysicalRestoreService.assertArchiveReaches).mockRestore();
+        const reached = new Date("2026-12-09T16:49:59.120Z");
+        vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({ at: reached, confirmedAt: new Date() });
+        // Its data was restored since, so its stream archives the next generation.
+        await db().backupPolicy.update({ where: { id: policyId }, data: { walGeneration: 2 } });
+
+        await expect(
+            volumeRestoreService.startPostgres(organizationId, artifactId, app.id, { mode: "LATEST" }),
+        ).rejects.toThrow("so it can't restore the latest data. Restore to a specific time up to");
+
+        expect(await db().restoreRun.count()).toBe(0);
+        expect(mocks.stopAll).not.toHaveBeenCalled();
+        expect(await db().replica.count({ where: { appId: app.id, desiredState: "RUN" } })).toBe(1);
+    });
+
+    it("stops nothing when the Volume's Server has no room to save it first", async () => {
+        const { organizationId, server, app, artifactId } = await continuousDatabase();
+        const start = () => volumeRestoreService.startPostgres(organizationId, artifactId, app.id, { mode: "LATEST" });
+        await serverStorageService.recordReport(server.id, report(1.5 * GIB));
+        await expect(start()).rejects.toThrow("Only 1.5 GB of its Server's 10 GB of Volume space is free");
+        expect(await db().restoreRun.count()).toBe(0);
+
+        // Another Volume took the room while the new image was made.
+        await serverStorageService.recordReport(server.id, report());
+        const restore = await start();
+        await serverStorageService.recordReport(server.id, report(1.5 * GIB));
+        await volumeRestoreService.recordImage(server.id, restore.replacementHandle as string, "volume.create", {
+            state: "SUCCEEDED",
+            error: null,
+        });
+
+        expect(await restoreRun(restore.id)).toMatchObject({
+            status: "FAILED",
+            errorCode: "VOLUME_SNAPSHOT_FAILED",
+            errorMessage: expect.stringMatching(/saving the Volume first needs 20%.*Nothing was changed\./),
+            appIds: [],
+        });
         expect(mocks.stopAll).not.toHaveBeenCalled();
     });
 

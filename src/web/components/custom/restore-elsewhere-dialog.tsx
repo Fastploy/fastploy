@@ -164,6 +164,7 @@ function RestorePlan({ loss }: { loss: ServerLossModel }) {
                             server: loss.lostServer.name,
                             lostAt: loss.lostServer.lostAt,
                             dataUpTo: loss.dataUpTo,
+                            lastCommitAt: loss.lastCommitAt,
                             empty: loss.volumes.some(({ source }) => source === "EMPTY"),
                         })}
                     </AlertDescription>

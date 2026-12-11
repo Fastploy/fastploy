@@ -7,8 +7,10 @@ import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 
 export type PhysicalRestoreMode = "RECOVERY_POINT" | "LATEST" | "POINT_IN_TIME";
-export type PhysicalRestoreTarget = { policy: BackupPolicyRow; artifactId: string };
+export type PhysicalRestoreTarget = { policy: BackupPolicyRow; artifactId: string; latestBlockedReason?: string };
 export type DatabaseRestoreTarget = { policy: BackupPolicyRow; artifactId: string };
+
+type RestorableBackup = { id: string; latestBlockedReason?: string };
 
 const cancellations = {
     backup: { noun: "Backup", stopped: "Backup stopped" },
@@ -112,9 +114,10 @@ export function useBackupActions() {
     };
 
     /** A logical Backup restores into a database the person picks; the others only into their own. */
-    const restore = async (policy: BackupPolicyRow, artifactId: string) => {
+    const restore = async (policy: BackupPolicyRow, { id: artifactId, latestBlockedReason }: RestorableBackup) => {
         if (policy.kind === "DATABASE_LOGICAL") setDatabaseRestore({ policy, artifactId });
-        else if (policy.kind === "POSTGRES_PHYSICAL" && policy.appId) setPhysicalRestore({ policy, artifactId });
+        else if (policy.kind === "POSTGRES_PHYSICAL" && policy.appId)
+            setPhysicalRestore({ policy, artifactId, latestBlockedReason });
         else if (policy.volumeId) await restoreVolume(policy, artifactId, policy.volumeId);
     };
 

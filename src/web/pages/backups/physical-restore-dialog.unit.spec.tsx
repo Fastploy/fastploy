@@ -60,6 +60,16 @@ it("asks which of the two moments is meant when the clocks went back", async () 
     expect(restoreButton().disabled).toBe(true);
 });
 
+it("offers no latest data where the Backup can't restore it, and says why", async () => {
+    const blocked = { ...target, latestBlockedReason: "Continuous backups of this database are paused." };
+    render(<PhysicalRestoreDialog target={blocked} busy={false} onClose={vi.fn()} onRestore={vi.fn()} />);
+
+    expect(screen.getByText(/^Continuous backups of this database are paused\. Choose a specific time/)).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Restore to" }), { key: "ArrowDown" });
+    const latest = await screen.findByRole("option", { name: "Latest backed-up data" });
+    expect(latest.getAttribute("aria-disabled")).toBe("true");
+});
+
 it("refuses a time the clocks skipped", async () => {
     const onRestore = await pick("Europe/Berlin", "2026-03-29T02:30");
     expect(screen.getByRole("alert").textContent).toBe("The clocks skipped this time. Choose another.");

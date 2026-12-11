@@ -370,6 +370,15 @@ describe("Backup recovery actions", () => {
         expect(screen.getByText(new RegExp(`data as of .+, ${words}$`))).toBeTruthy();
     });
 
+    it("says until when an idle database's restore holds every write, and when the last one was", () => {
+        const [restore] = completedRun.artifact?.restores ?? [];
+        const idle = { ...restore, completeUntil: "2026-09-11T11:30:00Z" } as typeof restore;
+        render(
+            <BackupsTable databases={databases} data={[withRun({}, { artifact: artifact({ restores: [idle] }) })]} />,
+        );
+        expect(screen.getByText(/data as of 11 Sep 2026, .+, last written 11 Sep 2026, /)).toBeTruthy();
+    });
+
     it("rolls back a completed restore after confirmation", async () => {
         mocks.confirm.mockResolvedValue(true);
         render(<BackupsTable databases={databases} data={[withRun({}, {})]} />);

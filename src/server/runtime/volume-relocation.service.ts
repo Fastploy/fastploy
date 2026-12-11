@@ -28,6 +28,7 @@ import { imageBytes, restoredMegabytes } from "./volume.utils";
 import volumeMoveService from "./volume-move.service";
 import { targetRefusal } from "./volume-move.utils";
 import {
+    type ArchiveEvidence,
     archiveLagged,
     archiveLaggedWords,
     archiveUnreadWords,
@@ -36,8 +37,8 @@ import {
     chooseSource,
     DEPLOY_WAIT_MS,
     hasSwapped,
-    lastCommitWords,
     lostWindowWords,
+    newestTime,
     noTargetWords,
     OPEN_PHASES,
     oldestDataTime,
@@ -46,6 +47,7 @@ import {
     type RecoverySourceKind,
     relocationTurn,
     relocationTurnWords,
+    restoredDataWords,
     SWAPPED_PHASES,
 } from "./volume-relocation.utils";
 import workloadDesiredService from "./workload-desired.service";
@@ -89,8 +91,8 @@ type PlannedVolume = {
     /** The size in MB of its image on its new Server, larger than the Volume when its restore needs the room. */
     restoredSize: number;
     source: { kind: RecoverySourceKind; artifactId: string | null; at: Date | null };
-    /** Its archive could not be read, so `at` is only its Backup's own time. */
-    archiveUnread?: boolean;
+    /** A Continuous PostgreSQL's; undefined while its archive can't be read. */
+    archive?: ArchiveEvidence;
 };
 
 type Plan = {
@@ -124,6 +126,7 @@ const recoveryView = {
     targetServerId: true,
     dataUpTo: true,
     lastCommitAt: true,
+    completeUntil: true,
     createdAt: true,
     finishedAt: true,
     restores: { select: { volumePhase: true } },
@@ -131,8 +134,8 @@ const recoveryView = {
 
 /**
  * Nothing committed is lost silently and nothing runs twice. Only a Continuous PostgreSQL relocates by itself, under
- * the lease rule, when its archive restores to less than 5 minutes before T0; everything else waits for a person. The old
- * copies are quarantined while a restore is open and for good once it swapped: the lost Server's peers answer "moved"
+ * the lease rule, when its archive was confirmed whole less than 5 minutes before T0; everything else waits for a person.
+ * The old copies are quarantined while a restore is open and for good once it swapped: the lost Server's peers answer "moved"
  * for each, and once back it drops them before starting anything. A restore that ended before its swap gives them back.
  */
 class VolumeRelocationService {
@@ -153,6 +156,7 @@ class VolumeRelocationService {
             : null;
         const dataUpTo = oldestDataTime(plan.volumes.map(({ source }) => source.at));
         const empty = plan.volumes.some(({ source }) => source.kind === "EMPTY");
+        const lastCommitAt = newestTime(plan.volumes.map(({ archive }) => archive?.lastCommitAt));
         return {
             lostServer: plan.lost && { id: plan.lost.id, name: plan.lost.name, lostAt: plan.lost.t0 },
             refusal: plan.refusal,
@@ -166,7 +170,10 @@ class VolumeRelocationService {
                 enlarged: volume.restoredSize > megabytesOf(volume) ? enlargedOf(volume, volume.restoredSize) : null,
             })),
             dataUpTo,
-            window: plan.lost ? lostWindowWords(plan.lost.name, plan.lost.t0, dataUpTo, empty) : null,
+            lastCommitAt,
+            window: plan.lost
+                ? lostWindowWords({ server: plan.lost.name, lostAt: plan.lost.t0, dataUpTo, lastCommitAt, empty })
+                : null,
             targets: plan.targets,
             recovery: recovery && {
                 ...recovery,
@@ -175,7 +182,7 @@ class VolumeRelocationService {
                 swapped: hasSwapped(recovery),
                 // A database that did not relocate by itself has no target.
                 targetServerName: recovery.targetServerId === recovery.lostServerId ? null : (target?.name ?? null),
-                lastCommit: recovery.lastCommitAt ? lastCommitWords(recovery.lastCommitAt) : null,
+                lastCommit: recovery.lastCommitAt || recovery.completeUntil ? restoredDataWords(recovery) : null,
             },
         };
     }
@@ -270,9 +277,10 @@ class VolumeRelocationService {
         const plan = await this.plan(app.project.organizationId, appId, { t0 });
         const database = plan.volumes.find(({ source }) => source.kind === "CONTINUOUS");
         if (plan.refusal || !plan.lost || !database) return undefined;
-        const end = database.source.at;
-        if (database.archiveUnread || !end) return archiveUnreadWords();
-        if (archiveLagged(t0, end)) return this.recordLagged(plan, appId, server, t0, end);
+        const { archive, source } = database;
+        if (!archive) return archiveUnreadWords();
+        if (archiveLagged(t0, archive))
+            return this.recordLagged(plan, appId, server, t0, source.at, archiveLaggedWords(server.name, t0, archive));
         // Only a member of the takeover set, which confirmed the loss, takes the database.
         const candidates = plan.targets.filter(({ id }) => takeover.includes(id));
         const target = bestTarget(candidates);
@@ -281,8 +289,14 @@ class VolumeRelocationService {
         return undefined;
     }
 
-    private async recordLagged(plan: Plan, appId: string, server: LostServer, t0: Date, end: Date) {
-        const error = archiveLaggedWords(server.name, t0, end);
+    private async recordLagged(
+        plan: Plan,
+        appId: string,
+        server: LostServer,
+        t0: Date,
+        dataUpTo: Date | null,
+        error: string,
+    ) {
         await dataAccess.client.serverLossRecovery.create({
             data: {
                 organizationId: plan.organizationId,
@@ -296,7 +310,7 @@ class VolumeRelocationService {
                 phase: "FAILED",
                 error,
                 lostAt: t0,
-                dataUpTo: end,
+                dataUpTo,
                 finishedAt: new Date(),
             },
         });
@@ -432,7 +446,7 @@ class VolumeRelocationService {
                 imageSize: volume.imageSize,
                 restoredSize: megabytesOf(volume),
                 source,
-                archiveUnread: continuous?.archiveUnread,
+                archive: continuous?.archive,
             });
         }
         return planned;
@@ -459,12 +473,15 @@ class VolumeRelocationService {
             volume.restoredSize = (await restoreRoomService.ofBackup(organizationId, source, volume)).imageSize;
         } catch (error) {
             console.warn("[Server loss] The room a Volume's restore needs is unknown.", { volumeId: volume.id, error });
-            volume.archiveUnread = kind === "CONTINUOUS";
+            volume.archive = undefined;
         }
     }
 
-    /** Its time is that of the last commit the Backup and its usable WAL restore. */
-    private async continuous(appId: string): Promise<(Candidate & { archiveUnread?: boolean }) | undefined> {
+    /**
+     * Its time is until when the Backup and its usable WAL hold every commit: WAL holds what was written before its last
+     * commit, and what its stream confirmed. A Backup itself confirms only what was written before it started.
+     */
+    private async continuous(appId: string): Promise<(Candidate & { archive?: ArchiveEvidence }) | undefined> {
         const policy = await dataAccess.client.backupPolicy.findFirst({
             where: { appId, kind: "POSTGRES_PHYSICAL", enabled: true, deletedAt: null },
             select: {
@@ -485,10 +502,16 @@ class VolumeRelocationService {
                 run: { policyId: policy.id, status: "COMPLETED" },
             },
             orderBy: { completedAt: "desc" },
-            select: { id: true, completedAt: true, timelineId: true, walEnd: true },
+            select: {
+                id: true,
+                completedAt: true,
+                timelineId: true,
+                walEnd: true,
+                run: { select: { startedAt: true } },
+            },
         });
         if (!tip?.completedAt) return undefined;
-        const { id: artifactId, completedAt, timelineId, walEnd } = tip;
+        const { id: artifactId, completedAt, timelineId, walEnd, run } = tip;
         try {
             const recoveryKey = CryptoUtils.decrypt(policy.encryptedRecoveryKey);
             const end =
@@ -497,11 +520,16 @@ class VolumeRelocationService {
                           timelineId,
                           walEnd,
                       })
-                    : {};
-            return { artifactId, at: end.at && end.at > completedAt ? end.at : completedAt };
+                    : ({} as Awaited<ReturnType<typeof backupStorageService.archiveEnd>>);
+            const { at: lastCommitAt = null, confirmedAt } = end;
+            return {
+                artifactId,
+                at: newestTime([completedAt, lastCommitAt, confirmedAt]) ?? completedAt,
+                archive: { lastCommitAt, confirmedAt: newestTime([confirmedAt, run.startedAt]) },
+            };
         } catch (error) {
             console.warn("[Server loss] A database's archive could not be read.", { appId, error });
-            return { artifactId, at: completedAt, archiveUnread: true };
+            return { artifactId, at: completedAt };
         }
     }
 
@@ -719,6 +747,7 @@ class VolumeRelocationService {
                             replacementHandle: true,
                             imageSize: true,
                             recoveredAt: true,
+                            completeUntil: true,
                             targetVolume: {
                                 select: {
                                     id: true,
@@ -737,7 +766,10 @@ class VolumeRelocationService {
                 data: { phase: "DEPLOYING" },
             });
             if (claimed.count !== 1) return undefined;
-            let lastCommitAt: Date | null = null;
+            const restored = {
+                lastCommitAt: newestTime(recovery.restores.map(({ recoveredAt }) => recoveredAt)),
+                completeUntil: newestTime(recovery.restores.map(({ completeUntil }) => completeUntil)),
+            };
             for (const restore of recovery.restores) {
                 const volume = restore.targetVolume;
                 if (!volume || !restore.replacementHandle) continue;
@@ -757,11 +789,10 @@ class VolumeRelocationService {
                     },
                 });
                 await startWalGeneration(tx, volume.appId, now);
-                if (restore.recoveredAt) lastCommitAt = restore.recoveredAt;
             }
             for (const appId of recovery.appIds) await this.moveOwnership(tx, appId, recovery, now);
-            await tx.serverLossRecovery.update({ where: { id: recoveryId }, data: { lastCommitAt } });
-            return { ...recovery, lastCommitAt };
+            await tx.serverLossRecovery.update({ where: { id: recoveryId }, data: restored });
+            return { ...recovery, ...restored };
         });
         if (!swapped) return;
         for (const restore of swapped.restores) restoreRunChanged(restore.id);
@@ -769,9 +800,7 @@ class VolumeRelocationService {
             where: { id: swapped.targetServerId },
             select: { name: true },
         });
-        const commit = swapped.restores.some(({ recoveredAt }) => recoveredAt)
-            ? ` ${lastCommitWords(swapped.lastCommitAt)}`
-            : "";
+        const data = swapped.lastCommitAt || swapped.completeUntil ? ` ${restoredDataWords(swapped)}` : "";
         const enlarged = swapped.restores.flatMap(({ targetVolume, ...restore }) => {
             if (!targetVolume) return [];
             const restoredSize = restoredMegabytes(restore, targetVolume);
@@ -781,7 +810,7 @@ class VolumeRelocationService {
             swapped.appIds,
             swapped.targetServerId,
             "RESTORED_ELSEWHERE",
-            `Restored on ${target?.name ?? "another Server"}; it starts there.${commit}${enlarged.join("")} The copy on ${swapped.lostServerName} is kept apart, never started again.`,
+            `Restored on ${target?.name ?? "another Server"}; it starts there.${data}${enlarged.join("")} The copy on ${swapped.lostServerName} is kept apart, never started again.`,
         );
         await workloadDesiredService.publish([swapped.lostServerId, swapped.targetServerId]);
         await netConfigService.publish(swapped.computeId);

@@ -10,7 +10,7 @@ import rolloutService from "../runtime/rollout.service";
 import { startAppsAgain } from "../runtime/start-apps-again.utils";
 import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
-import { imageBytes, restoredMegabytes } from "../runtime/volume.utils";
+import { imageBytes, RESTORE_RESERVE, restoredMegabytes, SNAPSHOT_RESERVE } from "../runtime/volume.utils";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
@@ -74,9 +74,10 @@ type RestoreSource =
     | { sourceSnapshotId: string };
 
 /**
- * Until the swap transaction nothing about the Volume changed, and a failure deletes the new image. Once the new image
- * is written, the Volume's Apps stop before the snapshot Undo restore brings back is taken, so every write they made
- * is in that snapshot; they start again once the restore ended, swapped or not.
+ * Until the swap transaction nothing about the Volume changed, and a failure deletes the new image. Whatever can be
+ * known to make a restore fail refuses it before the Volume's Apps stop. Once the new image is written, they stop
+ * before the snapshot Undo restore brings back is taken, so every write they made is in that snapshot; they start
+ * again once the restore ended, swapped or not.
  *
  * Each step follows the Agent's report that allows it, and the worker's minute job takes the steps whose signal was
  * lost. One step of a restore runs at a time, across the API and the worker, so none is taken twice.
@@ -166,6 +167,8 @@ class VolumeRestoreService {
         if (!volume.serverId || !MADE.includes(volume.state))
             throw new ServiceException("This Volume has not been made on a Server yet. Deploy its App first.");
         const imageSize = await this.roomFor(organizationId, volume.serverId, volume, source);
+        const refusal = await volumeSnapshotService.saveRefusal(volumeId);
+        if (refusal) throw new ServiceException(refusal);
         const appIds = [...new Set([volume.appId, ...volume.sharedVolumes.map(({ appId }) => appId)])].sort();
         const restore = await appDeploymentService.inTransactionHolding(appIds, async (tx) => {
             const unchanged = await tx.appVolume.count({
@@ -212,11 +215,15 @@ class VolumeRestoreService {
             "artifactId" in source
                 ? await restoreRoomService.ofBackup(organizationId, source, volume)
                 : await restoreRoomService.ofSnapshot(source.sourceSnapshotId, volume);
+        // One to the latest data saves the Volume before it writes, the others after.
+        const reserve =
+            "recoveryMode" in source && source.recoveryMode === "LATEST" ? RESTORE_RESERVE : SNAPSHOT_RESERVE;
         const short = await volumeService.restoreShortage(dataAccess.client, serverId, {
             imageBytes: imageBytes(imageSize),
             writtenBytes,
+            reserve,
         });
-        if (short) throw new ServiceException(noRoomToRestoreWords(short.server, short.roomBytes, short.neededBytes));
+        if (short) throw new ServiceException(noRoomToRestoreWords(short.server, { ...short, reserve }));
         return imageSize;
     }
 
@@ -530,6 +537,7 @@ class VolumeRestoreService {
                 data: {
                     recoveredLsn: result.recoveredLsn,
                     recoveredAt: result.recoveredAt ?? null,
+                    completeUntil: result.completeUntil ?? null,
                     stoppedLsn: result.stoppedLsn ?? null,
                 },
             });
@@ -546,12 +554,23 @@ class VolumeRestoreService {
         if (await this.stopApps(restore.id, "RESTORING", result.durationMs)) await this.reconcileNow(restore.id);
     }
 
-    /** Every App that mounts the Volume: its own and those it is attached to. */
+    /**
+     * Every App that mounts the Volume: its own and those it is attached to. None stops for a save its Server refuses,
+     * as when the new image took the room it needs.
+     */
     private async stopApps(restoreId: string, phase: Phase, durationMs?: number) {
-        const { targetVolume } = await dataAccess.client.restoreRun.findUniqueOrThrow({
+        const { targetVolumeId, targetVolume } = await dataAccess.client.restoreRun.findUniqueOrThrow({
             where: { id: restoreId },
-            select: { targetVolume: { select: { appId: true, sharedVolumes: { select: { appId: true } } } } },
+            select: {
+                targetVolumeId: true,
+                targetVolume: { select: { appId: true, sharedVolumes: { select: { appId: true } } } },
+            },
         });
+        const refusal = targetVolumeId && (await volumeSnapshotService.saveRefusal(targetVolumeId));
+        if (refusal) {
+            await this.fail(restoreId, "VOLUME_SNAPSHOT_FAILED", `${refusal} ${NOTHING_CHANGED}`);
+            return false;
+        }
         const appIds = targetVolume
             ? [...new Set([targetVolume.appId, ...targetVolume.sharedVolumes.map(({ appId }) => appId)])]
             : [];

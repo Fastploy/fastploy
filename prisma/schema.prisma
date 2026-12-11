@@ -2065,8 +2065,9 @@ model ServerLossRecovery {
   /// The newest point the restored data was known to reach when it started: the Backup's time, or the end of a
   /// Continuous PostgreSQL archive. Null when a Volume had no Backup and started empty.
   dataUpTo           DateTime?
-  /// The last commit a restored Continuous PostgreSQL replayed.
+  /// The last commit a restored Continuous PostgreSQL replayed, and the time until which it holds every commit.
   lastCommitAt       DateTime?
+  completeUntil      DateTime?
   /// A logical database Backup restored into the new database once it runs, and that restore.
   databaseArtifactId String?
   databaseRestoreId  String?
@@ -2661,9 +2662,11 @@ model BackupVerification {
   reportJson        Json?
   restoreVerified   Boolean        @default(false)
   /// A Continuous PostgreSQL Test restore that replayed its WAL: the WAL position recovery stopped at, and the time of
-  /// the last transaction it replayed, so its schedule is restorable up to then.
+  /// the last transaction it replayed, and the time until which it held every commit, so its schedule is restorable up
+  /// to then. An idle database commits nothing between the two.
   recoveredLsn      String?
   recoveredAt       DateTime?
+  completeUntil     DateTime?
   /// The throwaway image a Test restore fills, until it ended and the image was queued for deletion (null again then).
   /// It has its size and its Server once a Server has the room; until then the Test restore waits without either.
   volumeHandle      String?        @unique
@@ -2730,9 +2733,10 @@ model RestoreRun {
   recoveryId            String?
   recovery              ServerLossRecovery? @relation(fields: [recoveryId], references: [id], onDelete: Cascade)
   /// A Continuous PostgreSQL restore: the WAL position recovery stopped at, and the time of the last transaction it
-  /// replayed.
+  /// replayed, and the time until which it holds every commit.
   recoveredLsn          String?
   recoveredAt           DateTime?
+  completeUntil         DateTime?
   /// A restore to the latest data: where the database stopped, which it replayed to. Null when it replayed to the
   /// newest WAL in the archive, as when the database did not shut down cleanly or its Server is lost.
   stoppedLsn            String?

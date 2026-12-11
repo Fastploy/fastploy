@@ -122,6 +122,7 @@ describe("restoring a database from one of its Backups", () => {
             createdAt: new Date("2026-10-06T10:00:00Z"),
             finishedAt: null,
             recoveredAt: null,
+            completeUntil: null,
             recoveredLsn: null,
             recoveredTo: null,
             error: null,
