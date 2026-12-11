@@ -417,16 +417,20 @@ function ServerMetricCharts({ resources }: { resources?: ServerResourceModel }) 
     );
 }
 
-/** Memory, disk and process pressure, and containers that stopped answering, as one word: OK, or what is wrong. */
+/**
+ * OK, or what is wrong. Containers start only while the firewall works, so when neither does, the firewall is named as
+ * the cause.
+ */
 function healthLabel(
     server: Pick<ComputeServerModel, "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy" | "firewallOk">,
 ) {
     const problems = [
-        !server.firewallOk && "Firewall not working",
+        !server.firewallOk &&
+            (server.runtimeHealthy === false ? "Firewall not working (its Apps are down)" : "Firewall not working"),
         !server.memoryOk && "Low memory",
         !server.diskOk && "Low disk",
         !server.pidOk && "Too many processes",
-        server.runtimeHealthy === false && "Containers not answering",
+        server.firewallOk && server.runtimeHealthy === false && "Containers not answering",
     ].filter(Boolean);
     return problems.length ? problems.join(", ") : "OK";
 }

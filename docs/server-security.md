@@ -144,7 +144,10 @@ plane forgets the revision the Server applied and sends it again. A Server whose
 - takes no App while it is being set up: it becomes active only once its firewall is known to work ([Agent
   protocol](agent-protocol.md#messages));
 - stays active and keeps serving when it was active before, since stopping its Apps protects nothing;
-- shows "Firewall not working" in the Compute's Servers, a critical finding on the Security tab, and an Alert.
+- starts no App after a restart of the Server until the rules are live, and starts them all by itself then ([Compute
+  firewall](compute-firewall.md#units));
+- shows "Firewall not working" in the Compute's Servers, a critical finding on the Security tab, and an Alert. While its
+  Apps wait for the firewall, the Servers list and the Server unhealthy Alert say that they are down because of it.
 
 A rule opens a TCP or UDP port or range, to anyone or to one IPv4 or IPv6 address or range, on every Server
 or on one. No rule exists until someone adds one, so SSH (22) is closed to the internet on a new Compute;

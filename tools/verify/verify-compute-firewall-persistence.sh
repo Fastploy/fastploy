@@ -95,7 +95,7 @@ fastploy-agent firewall install
 protected
 cmp /tmp/first.nft /etc/fastploy/firewall.nft
 no_restarts
-printf '[Unit]\nDescription=Disposable proof unit\nRequires=fastploy-firewall.service\n[Service]\nExecStart=/usr/bin/true\n' \
+printf '[Unit]\nDescription=Disposable proof unit\nWants=fastploy-firewall.service\n[Service]\nExecStart=/usr/bin/true\n' \
   > /etc/systemd/system/fastploy-containerd.service
 systemd-analyze verify --man=no nftables.service fastploy-firewall.service fastploy-containerd.service
 python3 - <<'PY'

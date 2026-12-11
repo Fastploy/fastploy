@@ -1,6 +1,7 @@
 import type { AlertKind, Prisma } from "@prisma/client";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
+import { FIREWALL_EVIDENCE, firewallWorks } from "../compute/server-firewall.utils";
 import { type RolloutFacts, replicaProblems } from "../runtime/rollout-decide.utils";
 import serverLeaseService from "../runtime/server-lease.service";
 import type { FenceableKind, LossEvidence } from "../runtime/server-loss.utils";
@@ -163,14 +164,29 @@ class RuntimeAlertsService {
                 serverAlert(server, "SERVER_OFFLINE", offlineDetail(server.lastSeenAt, othersOnline(server))),
             ),
         );
+        const unprotected = await this.unprotected(
+            online.flatMap(({ id, eventCursor }) => (eventCursor?.runtimeHealthy === false ? [id] : [])),
+        );
         const problems = online.flatMap((server) => {
-            const detail = server.eventCursor && serverHealthDetail(server.eventCursor);
+            const detail =
+                server.eventCursor &&
+                serverHealthDetail({ ...server.eventCursor, firewallWorks: !unprotected.has(server.id) });
             return detail ? [serverAlert(server, "SERVER_UNHEALTHY", detail)] : [];
         });
         // An offline Server's own Alert says enough; its unhealthy one closes without a "Resolved" message.
         const wentOffline = new Set(offline.map(({ id }) => id));
         const superseded = (alert: { subjectId: string }) => wentOffline.has(alert.subjectId);
         await alertService.reconcile("SERVER_UNHEALTHY", problems, () => true, superseded);
+    }
+
+    /** Those of the Servers whose firewall does not work. */
+    private async unprotected(serverIds: string[]): Promise<Set<string>> {
+        if (serverIds.length === 0) return new Set();
+        const servers = await dataAccess.client.computeNode.findMany({
+            where: { id: { in: serverIds } },
+            select: { id: true, ...FIREWALL_EVIDENCE },
+        });
+        return new Set(servers.filter((server) => firewallWorks(server) === false).map(({ id }) => id));
     }
 
     /**

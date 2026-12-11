@@ -37,7 +37,6 @@ type fakeServer struct {
 	// noDirectIO is a root that cannot serve direct I/O: losetup attaches without it and does not say so.
 	noDirectIO bool
 	busy       bool
-	failed     bool
 	// directories are those that exist: a file is made only in one of them.
 	directories map[string]bool
 	// immutable are the directories with the immutable attribute, which nothing may write in.
@@ -311,9 +310,11 @@ func (h *fakeServer) Run(_ context.Context, name string, args ...string) ([]byte
 		delete(h.enabled, UnitName)
 		delete(h.active, UnitName)
 	case command == "systemctl is-enabled "+UnitName && !h.enabled[UnitName],
-		command == "systemctl is-active "+UnitName && !h.active[UnitName],
-		strings.HasPrefix(command, "systemctl is-failed") && !h.failed:
+		command == "systemctl is-active "+UnitName && !h.active[UnitName]:
 		return nil, errors.New("exit status 1")
+	// systemd's own lines about the unit, which follow the program's, come with --unit alone.
+	case name == "journalctl" && slices.Contains(args, "--unit"):
+		return []byte("fastploy-volumes.service: Scheduled restart job, restart counter is at 3.\n"), nil
 	case name == "journalctl":
 		return []byte("volume filesystem not mounted: /dev/loop3 over /var/lib/fastploy/volumes.img: direct I/O is off\n"), nil
 	}
