@@ -41,7 +41,7 @@ const APP_LOCK_DEADLINE_MS = 10 * 60_000;
 export const RESERVATION_TRANSACTION = { timeout: 60_000 };
 const RECENT_REQUESTS = 20;
 
-const OPEN = ["PENDING", "BUILDING", "DEPLOYING"];
+export const OPEN_DEPLOYMENTS = ["PENDING", "BUILDING", "DEPLOYING"];
 /** A run may still be working on them. */
 const UNSTARTED = ["PENDING", "BUILDING"];
 const KEPT_SNAPSHOTS = 20;
@@ -186,7 +186,7 @@ export class AppDeploymentService {
         // Only an App's latest request ever runs. Older ones still open, even a rollout under way, say so now
         // instead of reading as queued or deploying until the new one is live.
         await tx.appDeployment.updateMany({
-            where: { appId, sequence: { lt: created.sequence }, status: { in: OPEN } },
+            where: { appId, sequence: { lt: created.sequence }, status: { in: OPEN_DEPLOYMENTS } },
             data: { status: "SUPERSEDED", errorMessage: null },
         });
         return created;
@@ -365,7 +365,7 @@ export class AppDeploymentService {
                 await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
                 await this.assertNotHeld(appId, tx);
                 await tx.appDeployment.updateMany({
-                    where: { appId, status: { in: OPEN } },
+                    where: { appId, status: { in: OPEN_DEPLOYMENTS } },
                     data: { status: "SUPERSEDED", errorMessage: null },
                 });
             }, RESERVATION_TRANSACTION);
@@ -445,7 +445,7 @@ export class AppDeploymentService {
                     FROM "AppDeployment"
                 ) ranked
                 WHERE newest > ${KEPT_SNAPSHOTS} AND "encryptedApp" IS NOT NULL
-                    AND status NOT IN (${Prisma.join([...OPEN, "APPLIED"])})
+                    AND status NOT IN (${Prisma.join([...OPEN_DEPLOYMENTS, "APPLIED"])})
             )`;
     }
 

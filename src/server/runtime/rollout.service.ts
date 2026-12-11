@@ -317,10 +317,9 @@ class RolloutService {
         if (replicas === 0) return;
         const computeId = await computeOf(appId);
         const refused = await placementService.withPlacement(computeId, async (tx, state) => {
-            const servers = await sealedServers(tx, deploymentId, state.servers);
             const others = state.replicas.filter((replica) => replica.appId !== appId);
-            const request = await placementService.requestFor(tx, appId, state);
-            const result = placeAll(Array(replicas).fill(request), servers, others, String);
+            const request = await placementService.requestFor(tx, appId, state, deploymentId);
+            const result = placeAll(Array(replicas).fill(request), state.servers, others, String);
             return "refused" in result ? result.refused : undefined;
         });
         if (refused && !refused.waits) throw new DeploymentFailedException(refused.detail, "ROLLOUT");
@@ -460,8 +459,8 @@ class RolloutService {
     /** A Replica that fits nowhere waits for capacity until the progress deadline; the log says so once. */
     private async place(tx: Transaction, rollout: OpenRollout, count: number, state: PlacementStateLike) {
         const touched: string[] = [];
-        const servers = await sealedServers(tx, rollout.deploymentId, state.servers);
-        let request = await placementService.requestFor(tx, rollout.appId, state);
+        const { servers } = state;
+        let request = await placementService.requestFor(tx, rollout.appId, state, rollout.deploymentId);
         for (let index = 0; index < count; index++) {
             const placement = place(request, servers, state.replicas);
             if ("refused" in placement) {
@@ -609,9 +608,8 @@ class RolloutService {
     private async restore(replica: Prisma.ReplicaGetPayload<{ select: typeof YIELDED }>) {
         const computeId = await computeOf(replica.appId);
         const serverId = await placementService.withPlacement(computeId, async (tx, state) => {
-            const servers = await sealedServers(tx, replica.deploymentId ?? "", state.servers);
-            const request = await placementService.requestFor(tx, replica.appId, state);
-            const placement = place(request, servers, state.replicas);
+            const request = await placementService.requestFor(tx, replica.appId, state, replica.deploymentId);
+            const placement = place(request, state.servers, state.replicas);
             if ("refused" in placement || placement.moves.length > 0 || placement.stops.length > 0) return undefined;
             if (request.newVolumeBytes) await volumeService.assign(tx, replica.appId, placement.serverId);
             await tx.replica.delete({ where: { id: replica.id } });
@@ -729,13 +727,6 @@ export async function makeRoom(
         touched.push(move.to);
     }
     return touched;
-}
-
-/** Only they can open its variables. */
-async function sealedServers(tx: Transaction, deploymentId: string, servers: PlacementServer[]) {
-    const sealed = await tx.sealedArtifact.findMany({ where: { deploymentId }, select: { serverId: true } });
-    const ids = new Set(sealed.map(({ serverId }) => serverId));
-    return servers.filter(({ id }) => ids.has(id));
 }
 
 async function computeOf(appId: string) {

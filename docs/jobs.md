@@ -156,7 +156,8 @@ Scheduled runs (ADR 0034, "Scheduled jobs") fire on the Agent:
 
 - **Placement.** Each job is a fenceable workload `cron:<job ID>` in `workload_ownership`, owned by one
   Apps Server of its Compute: connected, open to new Replicas, running tasks and holding the App's current
-  Deployment's sealed bundle (`job-assignment.utils.ts`, carried out by `cron-job-placement.service.ts`,
+  Deployment's sealed bundle, which a Server that joins gets too (`job-assignment.utils.ts`, carried out by
+  `cron-job-placement.service.ts`,
   which the worker runs every 10 seconds and a job's or an App's change runs at once). A job stays on its
   Server until that Server is drained, removed, loses the Apps role or no longer holds the Deployment;
   when open Servers' counts differ by more than one, one job a pass moves to the emptiest.

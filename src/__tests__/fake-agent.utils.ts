@@ -562,7 +562,7 @@ function jsonOf(text: string): unknown {
 /**
  * Starts a FakeAgent for `servers` Servers of one new generation 2 Compute (or `computeId`): each enrolled through
  * the real enrollment, holding a session on the fake gateway whose hello names `capabilities` (every one unless
- * given). Needs FP_AGENT_GATEWAY_KEY, FP_PLATFORM_DOMAIN and BETTER_AUTH_SECRET set, and a Prisma test context.
+ * given); `join` adds one more. Needs FP_AGENT_GATEWAY_KEY, FP_PLATFORM_DOMAIN and BETTER_AUTH_SECRET set, and a Prisma test context.
  */
 export async function startFakeAgent(
     options: { servers?: number; computeId?: string; capabilities?: readonly AgentCapability[] } = {},
@@ -570,10 +570,13 @@ export async function startFakeAgent(
     const computeId = options.computeId ?? (await createGenerationTwoCompute("fake-agent")).compute.id;
     const gateway = await startFakeGateway();
     const servers: FakeServer[] = [];
-    for (let index = 0; index < (options.servers ?? 1); index++) {
-        const { serverId, identity } = await enrollTestServer(computeId, `fake-server-${index + 1}`);
+    const join = async () => {
+        const { serverId, identity } = await enrollTestServer(computeId, `fake-server-${servers.length + 1}`);
         await openTestSession(serverId, identity, gateway.url, options.capabilities ?? AGENT_CAPABILITIES);
-        servers.push(gateway.add(new FakeServer(serverId, identity)));
-    }
-    return { computeId, gatewayUrl: gateway.url, servers, close: gateway.close };
+        const server = gateway.add(new FakeServer(serverId, identity));
+        servers.push(server);
+        return server;
+    };
+    for (let index = 0; index < (options.servers ?? 1); index++) await join();
+    return { computeId, gatewayUrl: gateway.url, servers, join, close: gateway.close };
 }

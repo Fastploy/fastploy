@@ -13,6 +13,7 @@ import {
     offlineDetail,
     type ReplicaProblem,
     replicaAlertKinds,
+    type StaysBecause,
     serverAlert,
     serverHealthDetail,
     stuckOnLostServerDetail,
@@ -94,6 +95,9 @@ export type LostServer = {
     /** On the database's clock. */
     observingSince: Date;
 };
+
+/** An App without data of its own that no other Server took, and why (placement.utils.ts). */
+export type UnplacedApp = { appId: string; server: string; lostAt: Date; detail: string };
 
 /** The fenceable workloads `workload_ownership` names: a Cron job by its ID, a Continuous PostgreSQL by its App's. */
 const FENCEABLE: Record<FenceableKind, { prefix: string; words: "cron job" | "database" }> = {
@@ -191,23 +195,45 @@ class RuntimeAlertsService {
 
     /**
      * A volume App's or database's data never moves by itself; a Cron job or database stays when no Server that could
-     * take it over could confirm the loss. `waits` says, by App, why a database that relocates by itself has not yet.
-     * Computes not `judged` this time keep their Alerts as they are.
+     * take it over could confirm the loss; any other App stays only while no Server takes it. `waits` says, by App, why
+     * a database that relocates by itself has not yet. Computes not `judged` this time keep their Alerts as they are.
      */
     async checkLostServers(
         lost: LostServer[],
         judged: ReadonlySet<string>,
         waits: ReadonlyMap<string, string>,
+        unplaced: readonly UnplacedApp[] = [],
     ): Promise<void> {
-        const alerts: AlertInput[] = [];
+        const alerts = await this.unplaced(unplaced);
         for (const server of lost) {
             alerts.push(...(await this.stuckData(server, waits)), ...(await this.blockedMoves(server)));
         }
+        // An App has one Alert: its Replicas' reason comes before its Cron jobs'.
+        const bySubject = new Map(alerts.toReversed().map((alert) => [alert.subjectId, alert]));
         await alertService.reconcile(
             "STUCK_ON_LOST_SERVER",
-            alerts,
+            [...bySubject.values()],
             (alert) => !!alert.computeId && judged.has(alert.computeId),
         );
+    }
+
+    /** A preview's loss is its pull request's to show. */
+    private async unplaced(unplaced: readonly UnplacedApp[]): Promise<AlertInput[]> {
+        if (unplaced.length === 0) return [];
+        const apps = await dataAccess.client.app.findMany({
+            where: {
+                id: { in: unplaced.map(({ appId }) => appId) },
+                previewSourceAppId: null,
+                environment: { type: { not: "PREVIEW" } },
+            },
+            select: alertAppSelect,
+        });
+        return apps.flatMap((app) => {
+            const found = unplaced.find(({ appId }) => appId === app.id);
+            if (!found) return [];
+            const detail = stuckOnLostServerDetail({ ...found, app: app.name, why: "UNPLACED" });
+            return [appAlert(app, "STUCK_ON_LOST_SERVER", detail, "overview")];
+        });
     }
 
     /**
@@ -274,34 +300,35 @@ class RuntimeAlertsService {
                 workload.startsWith(FENCEABLE[kind].prefix) ? [workload.slice(FENCEABLE[kind].prefix.length)] : [],
             );
             if (ids.length === 0) continue;
-            const verdict = await serverLeaseService.verdict(server.id, {
-                kind,
-                signals: server.signals,
-                disturbed: server.disturbed,
-                observingSince: server.observingSince,
-            });
-            if (verdict.decision !== "blocked") continue;
-            const peer = verdict.serverId
-                ? (
-                      await dataAccess.client.computeNode.findUnique({
-                          where: { id: verdict.serverId },
-                          select: { name: true },
-                      })
-                  )?.name
-                : undefined;
+            const stays = await this.staysBecause(server, kind);
+            if (!stays) continue;
             for (const app of await this.appsOf(kind, ids)) {
                 const detail = stuckOnLostServerDetail({
                     app: app.name,
                     server: server.name,
                     lostAt: server.lostAt,
-                    why: verdict.reason,
                     workload: FENCEABLE[kind].words,
-                    peer,
+                    ...stays,
                 });
                 alerts.push(appAlert(app, "STUCK_ON_LOST_SERVER", detail, "overview"));
             }
         }
         return alerts;
+    }
+
+    /** Undefined while the lease rule still waits, and for a database it lets go: its relocation says why it waits. */
+    private async staysBecause(
+        { id, signals, disturbed, observingSince }: LostServer,
+        kind: FenceableKind,
+    ): Promise<{ why: StaysBecause; peer?: string } | undefined> {
+        const verdict = await serverLeaseService.verdict(id, { kind, signals, disturbed, observingSince });
+        if (verdict.decision === "move" && kind === "cron") return { why: "NOBODY_TAKES_IT" };
+        if (verdict.decision !== "blocked") return undefined;
+        const peer = await dataAccess.client.computeNode.findFirst({
+            where: { id: verdict.serverId ?? "" },
+            select: { name: true },
+        });
+        return { why: verdict.reason, peer: peer?.name };
     }
 
     private async appsOf(kind: FenceableKind, ids: string[]): Promise<AlertApp[]> {

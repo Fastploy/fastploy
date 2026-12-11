@@ -110,8 +110,13 @@ export function notRunningDetail(ready: number, wanted: number, since: Date, cau
     return `${count} ${cause ?? "Check the App's logs."}`;
 }
 
-const BLOCKED_WORDS: Record<LossBlock, (peer: string) => string> = {
+/** NOBODY_TAKES_IT: the loss is confirmed, but the Servers that confirmed it are closed or lack its App's variables. */
+export type StaysBecause = LossBlock | "NOBODY_TAKES_IT";
+
+const BLOCKED_WORDS: Record<StaysBecause, (peer: string) => string> = {
     NO_TAKEOVER_SET: () => "no other Server of the Compute runs Apps to take it",
+    NOBODY_TAKES_IT: () =>
+        "none of them can run it yet: a Server takes it once it is open to Apps and holds the App's variables",
     DISTURBED: () =>
         "Fastploy's own view of the Servers was disturbed since then (its gateway restarted, or most Servers went quiet at once)",
     MEMBER_SILENT: (peer) => `${peer} has not reported since, so it can't confirm the lost Server is gone`,
@@ -128,12 +133,15 @@ export function stuckOnLostServerDetail(
     stuck: { app: string; server: string; lostAt: Date } & (
         | { why: "DATA"; note?: string }
         | { why: "RESTORING"; target: string }
-        | { why: LossBlock; workload: "cron job" | "database"; peer?: string }
+        | { why: "UNPLACED"; detail: string }
+        | { why: StaysBecause; workload: "cron job" | "database"; peer?: string }
     ),
 ) {
     const lost = `${stuck.server}, which Fastploy lost at ${formatDateTime(stuck.lostAt)}`;
     if (stuck.why === "RESTORING")
         return `${stuck.app} ran on ${lost}. Fastploy is restoring it on ${stuck.target}, where it starts next.`;
+    if (stuck.why === "UNPLACED")
+        return `${stuck.app} ran on ${lost}, and can't start on another Server yet. ${stuck.detail} Fastploy keeps trying, and it runs again when ${stuck.server} is back.`;
     const back = `It runs again when ${stuck.server} is back.`;
     if (stuck.why === "DATA") {
         const why = stuck.note ?? "Fastploy never moves data by itself, as the Server may still be running it.";

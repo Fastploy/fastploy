@@ -260,6 +260,31 @@ describe("place", () => {
     });
 });
 
+describe("a Deployment sealed to some Servers", () => {
+    const sealed = (...ids: string[]) => ({ servers: new Set(ids), error: null });
+
+    it("starts only there, and waits while a Server that joined does not hold its variables yet", () => {
+        const servers = [server("a"), server("joined")];
+        expect(serverOf(place(request({ sealed: sealed("a") }), servers, []))).toBe("a");
+        expect(place(request({ sealed: sealed() }), servers, [])).toMatchObject({
+            refused: { reasons: { UNSEALED: 2 }, waits: true },
+        });
+    });
+
+    it("gets no room by moving a Replica to a Server that can't open that Replica's variables", () => {
+        const servers = [server("a", { memoryBytes: 4 * GB }), server("joined", { memoryBytes: 2 * GB })];
+        const big = request({ claim: { cpuMillis: 500, memoryBytes: 3 * GB }, sealed: sealed("a") });
+        const small = (to: ReturnType<typeof sealed>) => [
+            replica("small", "a", { claim: { cpuMillis: 500, memoryBytes: 2 * GB }, sealed: to }),
+        ];
+        expect(place(big, servers, small(sealed("a")))).toHaveProperty("refused");
+        expect(place(big, servers, small(sealed("a", "joined")))).toMatchObject({
+            serverId: "a",
+            moves: [{ replicaId: "small", from: "a", to: "joined" }],
+        });
+    });
+});
+
 describe("placeAll", () => {
     it("keeps every Replica of an App with new Volumes on the Server the first one went to", () => {
         const servers = [server("a"), server("b")];
@@ -459,11 +484,10 @@ describe("taskServers", () => {
 describe("relocations", () => {
     const none = { all: new Set<string>(), entrance: new Set<string>() };
     const servers = [server("a"), server("b"), server("c", { roles: ["general", "ingress"] })];
-    const everywhere = () => servers;
 
     it("moves every Replica off a Server it must leave, to the Server that fits it best", () => {
         const replicas = [replica("r1", "a"), replica("r2", "a"), replica("r3", "b")];
-        const { moves, stuck } = relocations(replicas, { ...none, all: new Set(["a"]) }, everywhere, new Set());
+        const { moves, stuck } = relocations(replicas, { ...none, all: new Set(["a"]) }, servers, new Set());
         expect(stuck).toEqual([]);
         expect(moves.map(({ replicaId, from }) => [replicaId, from])).toEqual([
             ["r1", "a"],
@@ -475,27 +499,37 @@ describe("relocations", () => {
 
     it("moves only Replicas keeping the client's address off a Server that lost Web traffic, and only to an entrance", () => {
         const replicas = [replica("kept", "a", { entrance: true }), replica("plain", "a")];
-        const { moves } = relocations(replicas, { ...none, entrance: new Set(["a"]) }, everywhere, new Set());
+        const { moves } = relocations(replicas, { ...none, entrance: new Set(["a"]) }, servers, new Set());
         expect(moves).toEqual([{ replicaId: "kept", from: "a", to: "c" }]);
     });
 
-    it("leaves a Replica whose replacement already starts, and one only the sealed Servers would take", () => {
-        const replicas = [replica("moving", "a"), replica("sealed", "a")];
-        const { moves, stuck } = relocations(
-            replicas,
-            { ...none, all: new Set(["a"]) },
-            () => [servers[0] as PlacementServer],
-            new Set(["moving"]),
-        );
+    it("leaves a Replica whose replacement already starts, and one whose variables no other Server holds yet", () => {
+        const sealed = { servers: new Set(["a"]), error: null };
+        const replicas = [replica("moving", "a"), replica("sealed", "a", { sealed })];
+        const { moves, stuck } = relocations(replicas, { ...none, all: new Set(["a"]) }, servers, new Set(["moving"]));
         expect(moves).toEqual([]);
         expect(stuck).toEqual([
             {
                 replicaId: "sealed",
                 appId: "app-of-sealed",
                 pinned: false,
-                detail: "No Server can take a new Replica of this App. Add a Server to the Compute.",
+                detail: "No Server can take a new Replica of this App: Servers b and c don't hold the App's variables yet. Fastploy hands them over by itself and then tries again.",
             },
         ]);
+    });
+
+    it("moves a Replica only to a Server its Deployment is sealed to, however full, and says why it is not sealed", () => {
+        const sealed = { servers: new Set(["a", "c"]), error: "Zeeli Vault could not be reached." };
+        const own = replica("web", "a", { sealed });
+        const full = replica("big", "c", { claim: { cpuMillis: 500, memoryBytes: 6 * GB } });
+        const leave = { ...none, all: new Set(["a"]) };
+        expect(relocations([own, full], leave, servers, new Set()).moves).toEqual([
+            { replicaId: "web", from: "a", to: "c" },
+        ]);
+        const closed = servers.map((each) => (each.id === "c" ? { ...each, schedulable: false } : each));
+        expect(relocations([own], leave, closed, new Set()).stuck[0]?.detail).toContain(
+            "Server b doesn't hold the App's variables yet. A cordoned Server takes Replicas again once its update or restart is done. Zeeli Vault could not be reached.",
+        );
     });
 
     it("keeps a volume App or a database where its data is, and says why a Replica fits nowhere", () => {
@@ -503,7 +537,7 @@ describe("relocations", () => {
             replica("db", "a", { movable: false }),
             replica("big", "a", { claim: { cpuMillis: 500, memoryBytes: 9 * GB } }),
         ];
-        const { moves, stuck } = relocations(replicas, { ...none, all: new Set(["a"]) }, everywhere, new Set());
+        const { moves, stuck } = relocations(replicas, { ...none, all: new Set(["a"]) }, servers, new Set());
         expect(moves).toEqual([]);
         expect(stuck.map(({ replicaId, pinned }) => [replicaId, pinned])).toEqual([
             ["db", true],

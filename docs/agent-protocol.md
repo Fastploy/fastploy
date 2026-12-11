@@ -755,8 +755,11 @@ still being issued."
 **Sealed bundles.** A spec's `sealed` names the SHA-256 of its Deployment's sealed bundle (`sealed-bundle.json`: the
 variables in order, the file mounts with path, mode and base64 content, and the registry credential), which the control
 plane seals to each Server's X25519 key when the Deployment is made (`src/server/runtime/sealed-artifact.service.ts`,
-`src/server/compute/age-seal.utils.ts`, held to `vectors/sealed.json` with the Agent) and keeps as sealed (`SealedArtifact`). Before the
-Agent keeps a document, it downloads every bundle the document names that it lacks (`GET /v1/artifacts/sealed.<hash>`),
+`src/server/compute/age-seal.utils.ts`, held to `vectors/sealed.json` with the Agent) and keeps as sealed
+(`SealedArtifact`). A Server that joins later gets a bundle of every Deployment that still runs in its Compute
+(`src/server/deployments/deployment-sealing.service.ts`): the worker seals them as soon as its first session opens, and
+looks for missing ones every 10 seconds, from the settings saved with the Deployment, never the App's later ones. No
+Replica starts there before that, and nothing already sealed changes. Before the Agent keeps a document, it downloads every bundle the document names that it lacks (`GET /v1/artifacts/sealed.<hash>`),
 checks the bytes against the hash, opens it once to check it, and keeps it as it arrived in
 `/var/lib/fastploy/artifacts/<hash>.age` (0600); a bundle it cannot get or open fails the document, and bundles no
 Replica names are deleted after it. So a reboot with the control plane away starts every App from disk. When a container

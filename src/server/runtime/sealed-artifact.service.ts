@@ -18,9 +18,10 @@ const isUniqueViolation = (error: unknown) =>
  * Cloudflare nor the gateway sees them in plain text.
  */
 class SealedArtifactService {
+    /** One that joins later gets its own from `DeploymentSealingService`. */
     async sealDeployment(deploymentId: string, computeId: string, bundle: SealedBundle) {
         const servers = await dataAccess.client.computeNode.findMany({
-            where: { computeId, sealingPublicKey: { not: null } },
+            where: { computeId, sealingPublicKey: { not: null }, revokedAt: null },
             select: { id: true },
         });
         const hashes = new Map<string, string>();

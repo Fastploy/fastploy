@@ -16,7 +16,9 @@ const mocks = vi.hoisted(() => ({
     moves: { appsStopped: vi.fn(), serverConnected: vi.fn() },
     restores: { appsStopped: vi.fn(), serverConnected: vi.fn() },
     upgrades: { appsStopped: vi.fn() },
+    sealMissing: vi.fn(),
 }));
+vi.mock("@/server/deployments/deployment-sealing.service", () => ({ default: { sealMissing: mocks.sealMissing } }));
 vi.mock("@/server/runtime/volume-move.service", () => ({
     default: { reconcileOpen: mocks.reconcileMoves, ...mocks.moves },
 }));
@@ -154,11 +156,11 @@ describe("the runtime reconciler", () => {
         expect(followed()).toEqual(["app-a", "app-a"]);
     });
 
-    it("starts the Apps an ended restore or move stopped once their Server's Agent is back", async () => {
+    it("seals running Deployments to a Server that connects, and starts the Apps a restore or move stopped there", async () => {
         await runtimeReconcilerService.serverConnected("server-1");
 
-        for (const { serverConnected } of [mocks.restores, mocks.moves])
-            expect(serverConnected).toHaveBeenCalledExactlyOnceWith("server-1");
+        for (const connected of [mocks.sealMissing, mocks.restores.serverConnected, mocks.moves.serverConnected])
+            expect(connected).toHaveBeenCalledExactlyOnceWith("server-1");
     });
 
     it("follows every open rollout on a tick, moves Replicas off Servers they must leave, then tidies", async () => {

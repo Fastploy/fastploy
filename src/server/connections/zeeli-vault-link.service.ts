@@ -124,6 +124,25 @@ class ZeeliVaultLinkService {
         return values;
     }
 
+    /** Exactly the values a Deployment delivered, read again; undefined if it delivered none. */
+    async deliveredValues(
+        app: AppExecutionModel,
+        delivered: { vaultVersion: number | null; vaultEnvironmentId: string | null; vaultDigest: string | null },
+    ): Promise<EnvVariables | undefined> {
+        if (!delivered.vaultDigest) return undefined;
+        const link = await dataAccess.client.zeeliVaultLink.findUnique({ where: { environmentId: app.environmentId } });
+        if (!link || link.vaultEnvironmentId !== delivered.vaultEnvironmentId)
+            throw new DeploymentFailedException(
+                "This Deployment's variables came from a Zeeli Vault environment that is no longer connected.",
+            );
+        const { values } = await this.readValues(link, app, delivered.vaultVersion ?? undefined);
+        if (zeeliVaultValuesDigest(values) !== delivered.vaultDigest)
+            throw new DeploymentFailedException(
+                "Zeeli Vault no longer returns the variables this Deployment delivered.",
+            );
+        return values;
+    }
+
     private async readValues(
         link: StoredLink,
         app: AppExecutionModel,

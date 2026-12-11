@@ -121,7 +121,8 @@ best match pulls. A file image service also clears the App's own registry creden
 - Saving signs in first (`test`), and a registry the control plane cannot reach is saved untested
   (`lastTestedAt` null).
 - New credentials reach the Servers of an App that pulls with the connection with its next Deployment, whose
-  sealed bundle carries them; until then its Servers keep the credentials of the Deployment they run.
+  sealed bundle carries them; until then its Servers keep the credentials of the Deployment they run. A Server that
+  joins gets the current ones with that Deployment's bundle.
 - Deleting is refused while an App pulls with the connection and no other connection covers its image.
 
 ## Tests

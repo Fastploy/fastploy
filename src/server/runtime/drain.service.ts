@@ -8,14 +8,7 @@ import controlPlaneRestoreService from "./control-plane-restore.service";
 import cronJobPlacementService from "./cron-job-placement.service";
 import { type DrainLeft, drained, drainFailure, drainWords, keptDataWords, volumeTarget } from "./drain.utils";
 import placementService from "./placement.service";
-import {
-    type Leaving,
-    type Move,
-    type PlacedReplica,
-    type PlacementServer,
-    relocations,
-    type Stuck,
-} from "./placement.utils";
+import { type Leaving, type Move, relocations, type Stuck } from "./placement.utils";
 import { makeRoom } from "./rollout.service";
 import volumeMoveService from "./volume-move.service";
 import workloadDesiredService from "./workload-desired.service";
@@ -81,33 +74,16 @@ export type LostReplicas = {
     stuck: (Stuck & { serverId: string })[];
 };
 
-/** The Servers a Deployment's bundle was sealed to are the only ones that can open its variables. */
-async function placementFacts(tx: Transaction, state: { servers: PlacementServer[]; replicas: PlacedReplica[] }) {
-    const rows = await tx.replica.findMany({
-        where: { id: { in: state.replicas.map(({ id }) => id) } },
-        select: {
-            id: true,
-            appId: true,
-            serverId: true,
-            environmentId: true,
-            desiredState: true,
-            deploymentId: true,
-            rolloutId: true,
-            replacesId: true,
-        },
-    });
-    const sealed = await tx.sealedArtifact.findMany({
-        where: { deploymentId: { in: rows.flatMap(({ deploymentId }) => deploymentId ?? []) } },
-        select: { deploymentId: true, serverId: true },
-    });
-    const deploymentOf = new Map(rows.map(({ id, deploymentId }) => [id, deploymentId]));
-    const sealedTo = (replica: PlacedReplica) => {
-        const deploymentId = deploymentOf.get(replica.id);
-        const ids = new Set(sealed.filter((row) => row.deploymentId === deploymentId).map((row) => row.serverId));
-        return state.servers.filter(({ id }) => ids.has(id));
-    };
-    return { rows, sealedTo };
-}
+const ROW = {
+    id: true,
+    appId: true,
+    serverId: true,
+    environmentId: true,
+    desiredState: true,
+    deploymentId: true,
+    rolloutId: true,
+    replacesId: true,
+} satisfies Prisma.ReplicaSelect;
 
 async function startReplacements(
     tx: Transaction,
@@ -177,16 +153,18 @@ class DrainService {
         if (leaving.all.size === 0 && leaving.entrance.size === 0) return [];
         if (await controlPlaneRestoreService.held(computeId)) return [];
         const { touched, stuck } = await placementService.withPlacement(computeId, async (tx, state) => {
-            const { rows, sealedTo } = await placementFacts(tx, state);
-            const replacing = await tx.replica.findMany({
-                where: { replacesId: { not: null } },
-                select: { replacesId: true },
+            const ids = state.replicas.map(({ id }) => id);
+            const busy = await tx.replica.findMany({
+                where: { OR: [{ replacesId: { not: null } }, { id: { in: ids }, desiredState: { not: "RUN" } }] },
+                select: { id: true, replacesId: true, desiredState: true },
             });
-            const skip = new Set([
-                ...replacing.flatMap(({ replacesId }) => replacesId ?? []),
-                ...rows.filter(({ desiredState }) => desiredState !== "RUN").map(({ id }) => id),
-            ]);
-            const plan = relocations(state.replicas, leaving, sealedTo, skip);
+            const skip = new Set(
+                busy.flatMap(({ id, replacesId, desiredState }) => [
+                    ...(replacesId ? [replacesId] : []),
+                    ...(desiredState === "RUN" ? [] : [id]),
+                ]),
+            );
+            const plan = relocations(state.replicas, leaving, state.servers, skip);
             const serverOf = new Map(state.replicas.map(({ id, serverId }) => [id, serverId]));
             return {
                 touched: await makeRoom(tx, { moves: plan.moves, stops: [] }, state),
@@ -203,8 +181,10 @@ class DrainService {
      */
     async replaceLost(computeId: string, lost: ReadonlySet<string>): Promise<LostReplicas> {
         const result = await placementService.withPlacement(computeId, async (tx, state) => {
-            const { rows, sealedTo } = await placementFacts(tx, state);
-            const onLost = rows.filter(({ serverId }) => lost.has(serverId));
+            const onLost = await tx.replica.findMany({
+                where: { id: { in: state.replicas.map(({ id }) => id) }, serverId: { in: [...lost] } },
+                select: ROW,
+            });
             if (onLost.length === 0) return { replaced: [], stopped: [], stuck: [], touched: [] };
             const [replacing, open] = await Promise.all([
                 tx.replica.findMany({
@@ -223,7 +203,7 @@ class DrainService {
                     row.desiredState !== "RUN" || !!row.replacesId || replaced.has(row.id) || rolling.has(row.appId),
             );
             const skip = new Set(stopOnly.map(({ id }) => id));
-            const plan = relocations(state.replicas, { all: lost, entrance: new Set() }, sealedTo, skip);
+            const plan = relocations(state.replicas, { all: lost, entrance: new Set() }, state.servers, skip);
             const byId = new Map(onLost.map((row) => [row.id, row]));
             const started = await startReplacements(tx, plan.moves, byId);
             const stopped = [...stopOnly.map(({ id }) => id), ...plan.moves.map(({ replicaId }) => replicaId)];
