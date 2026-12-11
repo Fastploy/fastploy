@@ -462,6 +462,18 @@ A desired state the Compute
 returns to (a revision applied before, a step's phase entered again) is a new item, `<source>#<n>`; an item its source
 no longer wants (a newer revision, a removal that expired) is retired, and still takes a late result.
 
+**A document the Server lost.** The Agent keeps each of those documents on disk, written to a temporary file, synced and
+renamed, with the folder synced after it (`agent/internal/statefile`). When a disk error damages one all the same, the
+Agent goes on without it, as before the first: the firewall with a lockdown of its own ([Compute
+firewall](compute-firewall.md#a-damaged-state)), `wg0` with its key and no peers, the containers as they are. It names
+the kind in the hello's `lostDocuments`. It checks its files every 5 seconds and closes the session when it lost one
+its last hello did not name, so the next hello does. The control plane then counts that document as not applied and
+makes its item at once, an empty document too, since the Server may still run what an earlier one asked for. The
+Agent's own files recover as well: a damaged `wg0` key comes back from the running `wg0`, or is made again and named in
+the next hello; after a damaged lease, workloads another Server may hold wait for the next renewal; Cron jobs go on with
+their next due time and run none twice; a damaged update's state is forgotten. Only the Agent's identity cannot be made
+again: without its keys the Server has to be installed again.
+
 **Capabilities.** An item is made only for a Server whose Agent named, in its last session's hello, every capability it
 needs (`requiredCapabilities`: its kind's, and those its payload uses). Otherwise it is made `FAILED` at once, never
 sent, with `This Server's Agent cannot do this: it lacks the "<capability>" capability. Update the Agent on this Server,
@@ -1409,6 +1421,13 @@ made again empty under its volumes, and moving it to another device needs an uni
 erases the target the record names and says what it erased (or that nothing was). A kept loop file installed again
 with the Builds role newly chosen is refused while the root has less free than that role's reserve.
 
+**A damaged record** is put together again from the install's choices (`/var/lib/fastploy/agent/install.json`), or from
+the loop file where those cannot be read either, and counts as `made`: nothing is formatted, and a target that does not
+hold the filesystem is refused. The boot writes the record again once the filesystem is mounted. Repair reads its
+choices from the record in turn when `install.json` is the damaged one, and writes them again. With both damaged and no
+loop file, nothing on the Server names the device: repair asks to run the install's command again with
+`--volume-device`, which keeps the volumes.
+
 **At boot.** `fastploy-volumes.service` (oneshot, `fastploy-agent boot volumes`, `Before=fastploy-agent.service
 fastploy-containerd.service`, which require nothing of it, so a storage fault stops only volume Apps and the hello
 reports it) waits up to 90 seconds for a named device's link, fills any hole a trim punched in the loop file
@@ -1416,7 +1435,10 @@ reports it) waits up to 90 seconds for a named device's link, fills any hole a t
 attaches it, turns its discards off and mounts the filesystem. It never formats anything. Step 6 writes this unit and
 nothing else outside its record; uninstall removes it, unmounts the filesystem and detaches its loop device, and erases
 it only with `--erase-data`. A boot that could not mount it tries again every 10 seconds, as `fastploy-mesh.service` does
-for `wg0`, and the volume Apps start at their next retry, within 5 minutes.
+for `wg0`. The Agent waits on the kernel's mount table (`poll` on `/proc/self/mountinfo`, `Images.Watch`): as soon as
+the filesystem is mounted, every Replica with a Volume whose start failed is started at once, whatever its wait had
+grown to, and a storage report follows. It also reads the table every 5 seconds, since some kernels raise no event for
+some of the mounts made outside the Agent's own mount namespace.
 
 **Growth.** `volumes.grow` runs `fastploy-agent volumes grow [--size <bytes>]` outside the sandbox in a transient
 unit `fastploy-volumes-grow-<work ID>`, so a second delivery waits for the first to end rather than run beside it: a

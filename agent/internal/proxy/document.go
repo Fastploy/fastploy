@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 // Desired is the proxy document the Agent accepted: the control plane's revision and payload, the keys still
@@ -34,7 +35,7 @@ func LoadDesired(path string) (*Desired, error) {
 	}
 	var desired Desired
 	if err := json.Unmarshal(data, &desired); err != nil {
-		return nil, fmt.Errorf("the kept proxy document %s: %w", path, err)
+		return nil, statefile.Damaged(path, err)
 	}
 	return &desired, nil
 }

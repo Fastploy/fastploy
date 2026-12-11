@@ -265,9 +265,6 @@ func TestFencingKeepsTheSecurityStateAndANewSecurityStateKeepsTheFence(t *testin
 }
 
 func TestBootLoadsTheTableFromTheStateItKept(t *testing.T) {
-	if err := Boot(ctx, ubuntu()); err == nil || !strings.Contains(err.Error(), "not installed") {
-		t.Fatalf("booted without a state: %v", err)
-	}
 	host := installed(t)
 	if err := ApplySecurity(ctx, host, *standard()); err != nil {
 		t.Fatal(err)
@@ -279,10 +276,6 @@ func TestBootLoadsTheTableFromTheStateItKept(t *testing.T) {
 	}
 	if want := Render(State{Security: standard()}); host.live != want || host.files[tableFile] != want {
 		t.Fatalf("booted:\n%s", host.live)
-	}
-	host.files[stateFile] = `{"security":{"revision":"r","lockdown":"PARANOID"}}`
-	if err := Boot(ctx, host); err == nil {
-		t.Fatal("booted from a state it would not have written")
 	}
 }
 

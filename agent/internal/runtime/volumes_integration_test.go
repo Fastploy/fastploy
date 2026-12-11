@@ -38,6 +38,8 @@ func (s storeVolumes) Unstage(ctx context.Context, volume string) error {
 
 func (s storeVolumes) Staged(context.Context) ([]string, error) { return s.store.Staged() }
 
+func (storeVolumes) Opened() <-chan struct{} { return nil }
+
 func mustRun(t *testing.T, name string, args ...string) string {
 	t.Helper()
 	output, err := exec.Command(name, args...).CombinedOutput()

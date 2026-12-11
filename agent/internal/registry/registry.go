@@ -19,6 +19,7 @@ import (
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	fpruntime "github.com/fastploy/fastploy/agent/internal/runtime"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -172,7 +173,7 @@ func (r *Registry) writeFiles(run *fpruntime.RegistryRun) error {
 		return nil
 	}
 	path := filepath.Join(r.configDirectory(), "credential.json")
-	if err := writeAtomic(path, credential, 0o400); err != nil {
+	if err := statefile.Write(path, credential, 0o400); err != nil {
 		return err
 	}
 	if err := os.Chown(path, uid, uid); err != nil && !errors.Is(err, os.ErrPermission) {
@@ -395,17 +396,5 @@ func writeIfChanged(path string, content []byte, mode os.FileMode) error {
 	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, content) {
 		return nil
 	}
-	return writeAtomic(path, content, mode)
-}
-
-// writeAtomic replaces path with content: the container sees the old file or the new one, never half of one.
-func writeAtomic(path string, content []byte, mode os.FileMode) error {
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, content, mode); err != nil {
-		return err
-	}
-	if err := os.Chmod(temporary, mode); err != nil {
-		return err
-	}
-	return os.Rename(temporary, path)
+	return statefile.Write(path, content, mode)
 }

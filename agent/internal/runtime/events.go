@@ -18,6 +18,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 const (
@@ -141,7 +142,7 @@ func writeHeader(path string, header journalHeader) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data)
+	return statefile.Write(path, data, 0o600)
 }
 
 // readEvents reads the events after the acknowledged sequence, in order. A line a crash cut short ends the file, and
@@ -227,7 +228,7 @@ func (j *Journal) rewrite() error {
 		data.Write(line)
 		data.WriteByte('\n')
 	}
-	if err := writeFileAtomic(j.eventsPath(), data.Bytes()); err != nil {
+	if err := statefile.Write(j.eventsPath(), data.Bytes(), 0o600); err != nil {
 		return err
 	}
 	j.lines = len(j.events)

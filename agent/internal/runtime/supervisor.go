@@ -144,10 +144,14 @@ func (s *supervisor) run(parent context.Context) {
 	for ctx.Err() == nil {
 		if exit != nil {
 			crashes = nextCrashes(crashes, ran)
-			if !s.backoff(ctx, *exit, crashes) {
+			opened := s.volumesOpened()
+			if !s.backoff(ctx, *exit, crashes, opened) {
 				return
 			}
+			crashes = s.crashesOnceOpened(opened, crashes)
 		}
+		// Taken before the start, so volumes that open while it fails are not missed.
+		opened := s.volumesOpened()
 		pid, err := s.start(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -160,15 +164,36 @@ func (s *supervisor) run(parent context.Context) {
 				status.Message = text(fmt.Sprintf("%s; Fastploy tries again in %s.", err, delay))
 			})
 			slog.Warn("a container did not start", "replica", s.id, "error", err)
-			if !sleep(ctx, delay) {
+			if !sleepUntil(ctx, delay, opened) {
 				return
 			}
-			exit = nil
+			exit, crashes = nil, s.crashesOnceOpened(opened, crashes)
 			continue
 		}
 		started := s.r.Now()
 		exit = s.watch(ctx, pid)
 		ran = s.r.Now().Sub(started)
+	}
+}
+
+// volumesOpened closes when this Replica's volumes can be staged again (Volumes.Opened); nil, which never closes, for
+// one without volumes.
+func (s *supervisor) volumesOpened() <-chan struct{} {
+	if s.r.Volumes == nil || len(s.spec().Volumes) == 0 {
+		return nil
+	}
+	return s.r.Volumes.Opened()
+}
+
+// crashesOnceOpened is the count the next start goes on from: none once the volumes opened, since what failed before
+// says nothing about a start with them.
+func (s *supervisor) crashesOnceOpened(opened <-chan struct{}, crashes int) int {
+	select {
+	case <-opened:
+		s.set(func(status *v1.ContainerStatus) { status.Crashes = 0 })
+		return 0
+	default:
+		return crashes
 	}
 }
 
@@ -387,8 +412,8 @@ func (s *supervisor) failStartup(ctx context.Context, probe v1.Probe, err error)
 	}
 }
 
-// backoff records the exit and waits before the next start; false when ctx ended first.
-func (s *supervisor) backoff(ctx context.Context, exit Exit, crashes int) bool {
+// backoff records the exit and waits before the next start, or until its volumes opened; false when ctx ended first.
+func (s *supervisor) backoff(ctx context.Context, exit Exit, crashes int, opened <-chan struct{}) bool {
 	delay := s.r.Backoff(crashes)
 	output := s.r.Logs.CrashOutput(s.id)
 	s.mu.Lock()
@@ -403,7 +428,7 @@ func (s *supervisor) backoff(ctx context.Context, exit Exit, crashes int) bool {
 	})
 	slog.Info("a container exited", "replica", s.id, "code", exit.Code, "oomKilled", exit.OOMKilled,
 		"restartIn", delay)
-	return sleep(ctx, delay)
+	return sleepUntil(ctx, delay, opened)
 }
 
 // exitReason says in words why a container's run ended.

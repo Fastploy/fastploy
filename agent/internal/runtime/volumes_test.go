@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 )
@@ -18,10 +19,12 @@ type fakeVolumes struct {
 	owners map[string]*v1.ContainerUser
 	calls  []string
 	fail   string
+	opened chan struct{}
 }
 
 func newFakeVolumes(staged ...string) *fakeVolumes {
-	volumes := &fakeVolumes{staged: map[string]bool{}, owners: map[string]*v1.ContainerUser{}}
+	volumes := &fakeVolumes{staged: map[string]bool{}, owners: map[string]*v1.ContainerUser{},
+		opened: make(chan struct{})}
 	for _, volume := range staged {
 		volumes.staged[volume] = true
 	}
@@ -70,6 +73,21 @@ func (f *fakeVolumes) Staged(context.Context) ([]string, error) {
 	}
 	slices.Sort(staged)
 	return staged, nil
+}
+
+func (f *fakeVolumes) Opened() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.opened
+}
+
+// open has every volume stage from here on, as once the volume filesystem is mounted.
+func (f *fakeVolumes) open() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail = ""
+	close(f.opened)
+	f.opened = make(chan struct{})
 }
 
 func (f *fakeVolumes) took() []string {
@@ -218,4 +236,31 @@ func TestTheDocumentRefusesBadVolumes(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+}
+
+// A Replica whose volumes cannot be staged, as after a boot that could not mount their filesystem, starts as soon as
+// they open and counts its crashes from there, however long the wait for its next try has grown.
+func TestAReplicaStartsAsSoonAsItsVolumesOpen(t *testing.T) {
+	fake, volumes := newFakeRuntime(), newFakeVolumes()
+	volumes.fail = "vol-data"
+	r := newTestReconciler(t, fake)
+	r.Volumes = volumes
+	r.Backoff = func(int) time.Duration { return time.Hour }
+	runReconciler(t, r)
+	bound := testReplica("r-a")
+	bound.Spec.Volumes = []v1.VolumeMount{{Volume: "vol-data", Path: "/data"}}
+	apply(t, r, "1", bound)
+	eventually(t, "it waits", func() bool { return phaseOf(r, "r-a") == v1.PhaseBackoff })
+	if status := statusOf(r, "r-a"); status.Crashes != 1 {
+		t.Fatalf("status %+v", status)
+	}
+	volumes.open()
+	eventually(t, "it runs", func() bool { return phaseOf(r, "r-a") == v1.PhaseRunning })
+	if status := statusOf(r, "r-a"); status.Crashes != 0 {
+		t.Fatalf("status %+v", status)
+	}
+	fake.exitTask("r-a", 1, false)
+	eventually(t, "it waits after an exit", func() bool { return phaseOf(r, "r-a") == v1.PhaseBackoff })
+	volumes.open()
+	eventually(t, "it runs again", func() bool { return phaseOf(r, "r-a") == v1.PhaseRunning })
 }

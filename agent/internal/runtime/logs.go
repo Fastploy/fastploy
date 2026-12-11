@@ -16,6 +16,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 // Each container's log is JSON lines (v1.LogEntry) in its own directory: current.log, rotated at 10 MiB to
@@ -92,7 +93,7 @@ func (l Logs) Own(id, environment string) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(l.dir(id), replicaMeta), data)
+	return statefile.Write(filepath.Join(l.dir(id), replicaMeta), data, 0o600)
 }
 
 // owner is the Environment Own recorded for a Replica's log.

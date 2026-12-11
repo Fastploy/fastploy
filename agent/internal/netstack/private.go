@@ -15,6 +15,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
 
@@ -63,7 +64,8 @@ func SystemPrivate(stack *Stack) *Private {
 		List: ListTables(""), Forget: ForgetUDP("")}
 }
 
-func (p *Private) path() string { return filepath.Join(p.Directory, "config.json") }
+// Path is the document's file.
+func (p *Private) Path() string { return filepath.Join(p.Directory, "config.json") }
 
 // ValidateNet refuses a document the Agent cannot apply as written: a private address outside 10.43.0.0/16 or given
 // twice, an endpoint outside the container network, a name that is not a DNS label, a name given twice in one
@@ -258,7 +260,7 @@ func (p *Private) Execute(ctx context.Context, item v1.Work, payload any) work.O
 	if err := os.MkdirAll(p.Directory, 0o700); err != nil {
 		return work.Failed(err)
 	}
-	if err := writeFileAtomic(p.path(), data); err != nil {
+	if err := statefile.Write(p.Path(), data, 0o600); err != nil {
 		return work.Failed(fmt.Errorf("the network document was not kept: %w", err))
 	}
 	// The kept copy, which shares nothing with the payload.
@@ -386,8 +388,8 @@ func (p *Private) localMembers() []v1.Member {
 	return out
 }
 
-// LoadKept applies the document on disk, unless one was applied already. A missing one leaves none loaded; one that
-// cannot be read is an error, and leaves none loaded either.
+// LoadKept applies the document on disk, unless one was applied already. A missing one leaves none loaded, and so does
+// a damaged one, with statefile.ErrDamaged.
 func (p *Private) LoadKept(ctx context.Context) error {
 	p.mu.Lock()
 	loaded := p.applied != nil
@@ -395,30 +397,39 @@ func (p *Private) LoadKept(ctx context.Context) error {
 	if loaded {
 		return nil
 	}
-	data, err := os.ReadFile(p.path())
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	case err != nil:
+	kept, err := p.Kept()
+	if err != nil || kept == nil {
 		return err
 	}
-	var applied AppliedNet
-	if err := v1.Decode(data, &applied); err != nil {
-		return fmt.Errorf("%s is not valid: %w", p.path(), err)
-	}
-	if err := ValidateNet(applied.Document); err != nil {
-		return fmt.Errorf("%s is not valid: %w", p.path(), err)
-	}
-	if err := p.apply(ctx, applied); err != nil {
+	if err := p.apply(ctx, *kept); err != nil {
 		slog.Warn("the kept network document was not applied", "error", err)
 	}
 	return nil
 }
 
-// Run applies the document on disk (LoadKept), then keeps its tables loaded (keep) until ctx ends. The tables stay when
-// it returns.
+// Kept is the document on disk, nil before the first one. One it cannot read is statefile.ErrDamaged.
+func (p *Private) Kept() (*AppliedNet, error) {
+	data, err := os.ReadFile(p.Path())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var applied AppliedNet
+	if err := v1.Decode(data, &applied); err != nil {
+		return nil, statefile.Damaged(p.Path(), err)
+	}
+	if err := ValidateNet(applied.Document); err != nil {
+		return nil, statefile.Damaged(p.Path(), err)
+	}
+	return &applied, nil
+}
+
+// Run applies the document on disk (LoadKept), then keeps its tables loaded (keep) until ctx ends, also those of a
+// document that arrives later. The tables stay when it returns.
 func (p *Private) Run(ctx context.Context, every time.Duration) error {
-	if err := p.LoadKept(ctx); err != nil {
+	if err := p.LoadKept(ctx); err != nil && !errors.Is(err, statefile.ErrDamaged) {
 		return err
 	}
 	ticker := time.NewTicker(every)
@@ -462,25 +473,4 @@ func (p *Private) Revision() string {
 		return ""
 	}
 	return p.applied.Revision
-}
-
-// writeFileAtomic replaces path with data, 0600: a temporary file beside it, synced, then renamed into place.
-func writeFileAtomic(path string, data []byte) error {
-	temporary, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(temporary.Name()) }()
-	if _, err := temporary.Write(data); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporary.Name(), path)
 }

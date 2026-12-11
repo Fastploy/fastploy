@@ -163,9 +163,14 @@ func (s *Server) buildHandler(httpPort, httpsPort int) http.Handler {
 }
 
 // restore applies the saved document as it was, every target healthy, with the control plane reachable or not.
-// Without one, as on a first boot, it serves nothing and trusts the compiled-in Cloudflare ranges.
+// Without one, as on a first boot, or with a damaged one, it serves nothing and trusts the compiled-in Cloudflare
+// ranges until the Agent, which compares revisions, sends its document.
 func (s *Server) restore() error {
 	doc, err := config.Load(s.config.StatePath)
+	if errors.Is(err, config.ErrDamaged) {
+		slog.Error("The saved state is damaged; waiting for the Agent's document", "error", err)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

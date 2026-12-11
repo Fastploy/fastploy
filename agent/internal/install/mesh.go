@@ -10,6 +10,7 @@ import (
 	"github.com/fastploy/fastploy/agent/internal/facts"
 	"github.com/fastploy/fastploy/agent/internal/mesh"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 const (
@@ -62,10 +63,13 @@ func (r *installation) meshUp(ctx context.Context) (bool, error) {
 		}
 	}
 	state, err := mesh.LoadState(r.Mesh.Paths)
+	if errors.Is(err, statefile.ErrDamaged) {
+		return false, nil
+	}
 	return state != nil, err
 }
 
-// bringUpMesh makes wg0's key (never replacing one), writes and starts the unit, which brings wg0 up from the
+// bringUpMesh makes wg0's key (replacing only a damaged one), writes and starts the unit, which brings wg0 up from the
 // document on disk, tells the control plane wg0's public key in a facts report, and waits for the Agent to apply the
 // mesh document the control plane then plans. Repair runs it again: the key and a document applied stay as they are.
 func (r *installation) bringUpMesh(ctx context.Context) (Result, error) {
@@ -120,13 +124,13 @@ func (r *installation) reportFacts(ctx context.Context) error {
 
 // waitForMesh waits until the Agent applied a mesh document, for as long as step 8 waits for the Server bundle: the
 // Agent runs its work one item at a time, and the bundle's download, sent when the session opened, may hold the
-// document back on a slow link.
+// document back on a slow link. A damaged document counts as none: the Agent asks for it again.
 func (r *installation) waitForMesh(ctx context.Context) (*mesh.State, error) {
 	timeout := max(r.SessionTimeout, r.Runtime.BundleTimeout)
 	deadline := r.Clock.Now().Add(timeout)
 	for {
 		state, err := mesh.LoadState(r.Mesh.Paths)
-		if err != nil || state != nil {
+		if err != nil && !errors.Is(err, statefile.ErrDamaged) || state != nil {
 			return state, err
 		}
 		if r.Clock.Now().After(deadline) {

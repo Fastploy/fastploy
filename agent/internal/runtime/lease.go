@@ -15,6 +15,7 @@ import (
 	"time"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 // The lease's numbers (the one place they are defined). H, the heartbeat that renews the lease, is heartbeatEvery.
@@ -119,13 +120,21 @@ func (l *Lease) timesPath() string { return filepath.Join(l.Directory, "lease-ti
 // Load reads what an earlier Agent kept. Times of another boot are void: the lease counts as expired, no member as
 // heard from, and the contacts start afresh. Within the boot the contacts are kept, but the watch starts again now:
 // the times are written every P, so a contact in the last P before the restart may be missing, and the control plane
-// must not take this Server's word for a time it may not have seen.
+// must not take this Server's word for a time it may not have seen. While lease.json is damaged, what was fenced and
+// which workloads moved away is unknown, so the times are void too: nothing a move could have taken runs before the
+// Server heard again who holds it.
 func (l *Lease) Load() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.kept = leaseKept{Seen: map[string]int64{}, Held: map[string]int64{}, Fenced: map[string]string{}}
-	if err := readJSON(l.keptPath(), &l.kept); err != nil {
+	err := readJSON(l.keptPath(), &l.kept)
+	damaged := errors.Is(err, statefile.ErrDamaged)
+	if err != nil && !damaged {
 		return err
+	}
+	if damaged {
+		slog.Error("the lease's state is damaged: workloads another Server may hold wait until this one heard", "error", err)
+		l.kept = leaseKept{}
 	}
 	for _, m := range []*map[string]int64{&l.kept.Seen, &l.kept.Held} {
 		if *m == nil {
@@ -139,7 +148,7 @@ func (l *Lease) Load() error {
 	if err := readJSON(l.timesPath(), &times); err != nil {
 		slog.Warn("the lease's times are void", "error", err)
 	}
-	if times.Boot == l.Boot && times.Contacts != nil {
+	if times.Boot == l.Boot && times.Contacts != nil && !damaged {
 		l.times = times
 		l.times.Watching = l.Clock()
 		return nil
@@ -156,7 +165,10 @@ func readJSON(path string, into any) error {
 	if err != nil {
 		return err
 	}
-	return v1.Decode(data, into)
+	if err := v1.Decode(data, into); err != nil {
+		return statefile.Damaged(path, err)
+	}
+	return nil
 }
 
 // members is the takeover set: every Server of the network document with the Apps role but this one, and false while
@@ -522,5 +534,5 @@ func (l *Lease) write(path string, value any) error {
 	if err := os.MkdirAll(l.Directory, 0o700); err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data)
+	return statefile.Write(path, data, 0o600)
 }

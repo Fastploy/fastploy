@@ -235,6 +235,21 @@ describe("Agent sessions", () => {
         expect(await revisions()).toEqual(Object.fromEntries(Object.keys(applied).map((key) => [key, null])));
     });
 
+    it("opens the session of an Agent that names no lost documents, as one that waits for its update", async () => {
+        const { serverId, request } = await enrolledServer();
+        await agentSessionService.open(request());
+        await db().computeNode.update({ where: { id: serverId }, data: { meshAppliedRevision: "sha256:mesh" } });
+        expect(await outcome(agentSessionService.open(request({ helloChanges: { lostDocuments: undefined } })))).toBe(
+            "opened",
+        );
+        expect(
+            await outcome(agentSessionService.open(request({ helloChanges: { lostDocuments: ["task.run"] } }))),
+        ).toBe("hello");
+        expect(await db().computeNode.findUniqueOrThrow({ where: { id: serverId } })).toMatchObject({
+            meshAppliedRevision: "sha256:mesh",
+        });
+    });
+
     it("refuses each invalid session for its reason, and writes nothing for it", async () => {
         const { serverId, identity, request } = await enrolledServer();
         const other = testServerIdentity();

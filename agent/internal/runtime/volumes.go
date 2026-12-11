@@ -28,6 +28,8 @@ type Volumes interface {
 	Unstage(ctx context.Context, volume string) error
 	// Staged lists the staged volumes.
 	Staged(ctx context.Context) ([]string, error)
+	// Opened closes when volumes can next be staged again, such as once a filesystem boot could not mount is mounted.
+	Opened() <-chan struct{}
 }
 
 // errNoVolumes is a spec with volumes on a Server whose Agent cannot stage them.

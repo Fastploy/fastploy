@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -484,4 +485,29 @@ func freePort(t *testing.T) int {
 	require.NoError(t, err)
 	defer listener.Close()
 	return listener.Addr().(*net.TCPAddr).Port
+}
+
+// A damaged state starts the proxy as a first boot does: it serves nothing until the Agent, which sees that it has no
+// revision, sends its document.
+func TestServer_StartsWithADamagedStateAndTakesTheNextDocument(t *testing.T) {
+	for name, damaged := range map[string]string{"empty": "", "truncated": `{"revision":"r1","rou`,
+		"garbage": strings.Repeat("\x00", 64)} {
+		t.Run(name, func(t *testing.T) {
+			p := startTestProxy(t)
+			p.server.Shutdown()
+			require.NoError(t, os.WriteFile(p.config.StatePath, []byte(damaged), 0o600))
+
+			cfg := p.config
+			cfg.ControlSocket = shortSocketPath(t)
+			restarted := startTestProxyWithConfig(t, cfg, p.certDir)
+			assert.Equal(t, "", restarted.status().Revision)
+
+			_, web := backend(t, "web")
+			doc := document("r1", route("web", "app.example.com", web))
+			doc.Certificates = []config.Certificate{restarted.cert("c1", "app.example.com")}
+			restarted.mustApply(doc)
+			resp, _ := restarted.get("https://app.example.com/")
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+		})
+	}
 }

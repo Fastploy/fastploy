@@ -16,6 +16,7 @@ import (
 
 	"github.com/fastploy/fastploy/agent/internal/initproc"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 // MaxSealedBytes bounds a sealed bundle as downloaded: its variables, file mounts and registry credential.
@@ -71,7 +72,7 @@ func (a *Artifacts) Ensure(ctx context.Context, hashes []string) error {
 		if err := os.MkdirAll(a.Directory, 0o700); err != nil {
 			return err
 		}
-		if err := writeFileAtomic(a.path(hash), sealed); err != nil {
+		if err := statefile.Write(a.path(hash), sealed, 0o600); err != nil {
 			return fmt.Errorf("the sealed bundle %s was not kept: %w", short(hash), err)
 		}
 	}

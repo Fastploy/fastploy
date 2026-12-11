@@ -33,13 +33,16 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 	const serverID = "4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12"
 	bundleVersion := "0.62.0"
 	encoded, err := Hello(context.Background(), *fakeFacts(t), id, serverID, "0.62.0", "0000000", &bundleVersion,
-		Capabilities(true, false, false, false))
+		Capabilities(true, false, false, false), []v1.Kind{v1.KindMeshConfig})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var hello v1.Hello
 	if err := v1.Decode(encoded, &hello); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(hello.LostDocuments, []v1.Kind{v1.KindMeshConfig}) {
+		t.Errorf("lost documents %v", hello.LostDocuments)
 	}
 	if hello.Protocol != v1.Protocol || hello.MinProtocol != v1.MinProtocol || hello.Agent.Version != "0.62.0" ||
 		hello.Server != (v1.ServerKeys{ID: serverID, IdentityKey: id.IdentityKey(), SealingKey: id.SealingKey()}) ||

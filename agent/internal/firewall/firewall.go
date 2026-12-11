@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/fastploy/fastploy/agent/internal/hostpolicy"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 )
 
 const (
@@ -106,12 +108,15 @@ func Boot(ctx context.Context, host hostpolicy.Host) error {
 }
 
 func boot(ctx context.Context, host hostpolicy.Host) error {
-	state, installed, err := readState(host)
+	state, installed, err := usableState(ctx, host)
+	if err == nil && !installed {
+		// The install writes the state before the unit that runs this, so a Server without one lost it.
+		slog.Error("the firewall's state is missing: every port but SSH and the mesh's is closed until Fastploy sends " +
+			"the rules again")
+		state, err = rebuildState(ctx, host)
+	}
 	if err != nil {
 		return err
-	}
-	if !installed {
-		return fmt.Errorf("Fastploy's firewall is not installed: %s is missing", stateFile)
 	}
 	return loadTable(ctx, host, state)
 }
@@ -144,7 +149,7 @@ func Fence(ctx context.Context, host hostpolicy.Host) error {
 
 func change(ctx context.Context, host hostpolicy.Host, update func(*State)) error {
 	return locked(func() error {
-		state, _, err := readState(host)
+		state, _, err := usableState(ctx, host)
 		if err != nil {
 			return err
 		}
@@ -225,6 +230,8 @@ func loadTable(ctx context.Context, host hostpolicy.Host, state State) error {
 	return host.WriteFile(liveFile, live, 0o600)
 }
 
+// readState is the Server's state, and false before the install's firewall step. One it would not have written is
+// statefile.ErrDamaged.
 func readState(host hostpolicy.Host) (State, bool, error) {
 	content, err := host.ReadFile(stateFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -235,15 +242,15 @@ func readState(host hostpolicy.Host) (State, bool, error) {
 	}
 	var state State
 	if err := json.Unmarshal(content, &state); err != nil {
-		return State{}, false, fmt.Errorf("%s is not valid: %w", stateFile, err)
+		return State{}, false, statefile.Damaged(stateFile, err)
 	}
 	if state.Security != nil {
 		if err := state.Security.Validate(); err != nil {
-			return State{}, false, fmt.Errorf("%s: %w", stateFile, err)
+			return State{}, false, statefile.Damaged(stateFile, err)
 		}
 	}
 	if err := state.Network.Validate(); err != nil {
-		return State{}, false, fmt.Errorf("%s: %w", stateFile, err)
+		return State{}, false, statefile.Damaged(stateFile, err)
 	}
 	return state, true, nil
 }

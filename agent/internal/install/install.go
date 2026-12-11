@@ -26,6 +26,7 @@ import (
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	"github.com/fastploy/fastploy/agent/internal/proxy"
 	fpruntime "github.com/fastploy/fastploy/agent/internal/runtime"
+	"github.com/fastploy/fastploy/agent/internal/statefile"
 	"github.com/fastploy/fastploy/agent/internal/volumes"
 	"github.com/fastploy/fastploy/agent/internal/work"
 )
@@ -277,8 +278,12 @@ func RunInstall(ctx context.Context, config Config) error {
 	case err == nil:
 		// A Server installed before keeps its own state, ports and volume filesystem, the choices it was installed
 		// with, and its code is spent: it reports as itself from the first step.
-		if run.Options, err = config.loadOptions(); err != nil {
+		kept, err := config.loadOptions()
+		if err != nil && (!errors.Is(err, statefile.ErrDamaged) || config.Options.VolumeDevice == "") {
 			return err
+		}
+		if err == nil {
+			run.Options = kept
 		}
 		run.Options.Installed = true
 		run.reporter.enrolled(id, server.ServerID)
@@ -320,11 +325,14 @@ func RunRepair(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	options, err := config.loadOptions()
-	if err != nil {
+	if config.Options, err = config.loadOptions(); err != nil {
 		return err
 	}
-	config.Options, config.Options.Installed = options, true
+	// Written again where they came from the volume filesystem's record.
+	if err := config.saveOptions(); err != nil {
+		return err
+	}
+	config.Options.Installed = true
 	client, err := identity.NewClient(server.AgentsURL, config.SignedHost)
 	if err != nil {
 		return err
@@ -404,6 +412,9 @@ var errNotInstalled = errors.New("this Server is not installed: run the command 
 
 func (c Config) optionsFile() string { return c.Paths.Agent + "/install.json" }
 
+// loadOptions are the choices install kept. While their file is damaged, the volume filesystem's record still holds
+// them, the device and the Builds role; with both damaged, a loop file says that no device was named, and without one
+// only the person installing knows the device.
 func (c Config) loadOptions() (preflight.Options, error) {
 	var options preflight.Options
 	data, err := c.Host.ReadFile(c.optionsFile())
@@ -413,7 +424,19 @@ func (c Config) loadOptions() (preflight.Options, error) {
 	if err != nil {
 		return options, err
 	}
-	return options, json.Unmarshal(data, &options)
+	damaged := json.Unmarshal(data, &options)
+	if damaged == nil {
+		return options, nil
+	}
+	record, err := c.Host.ReadFile(volumes.SystemPaths().State)
+	if choice, readable := volumes.ChoiceOf(record); err == nil && readable {
+		return preflight.Options{Builds: choice.Builds, VolumeDevice: choice.Device}, nil
+	}
+	if _, err := c.Host.Stat(volumes.SystemPaths().LoopFile); err == nil {
+		return preflight.Options{}, nil
+	}
+	return preflight.Options{}, fmt.Errorf("%w; run the command that installed this Server again, with --volume-device "+
+		"naming the device that holds its volumes: they are kept", statefile.Damaged(c.optionsFile(), damaged))
 }
 
 // saveOptions keeps the install's choices for repair, writing only when they changed.

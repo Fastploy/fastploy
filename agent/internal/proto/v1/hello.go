@@ -10,6 +10,9 @@ type Hello struct {
 	Server       ServerKeys   `json:"server"`
 	Capabilities []Capability `json:"capabilities"`
 	Facts        Facts        `json:"facts"`
+	// LostDocuments are the kinds of the documents the Server applied and can no longer read, such as after a disk
+	// error: the control plane sends each again at once.
+	LostDocuments []Kind `json:"lostDocuments"`
 }
 
 // AgentBuild is the running Agent's version and commit, and the Server bundle it installed, null before the

@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
 import type { Prisma } from "@prisma/client";
-import { type AgentHello, agentHelloZodModel } from "@/shared/agent-protocol/v1/hello";
+import { type AGENT_KEPT_DOCUMENTS, type AgentHello, agentHelloZodModel } from "@/shared/agent-protocol/v1/hello";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
@@ -103,6 +103,21 @@ const FORGET_APPLIED_DOCUMENTS = {
     proxyAppliedRevision: null,
     storageAppliedRevision: null,
 } satisfies Prisma.ComputeNodeUpdateInput;
+
+const APPLIED_REVISION = {
+    "security.desired": "securityAppliedRevision",
+    "mesh.config": "meshAppliedRevision",
+    "workloads.desired": "workloadsAppliedRevision",
+    "net.config": "netAppliedRevision",
+    "proxy.config": "proxyAppliedRevision",
+    "storage.credentials": "storageAppliedRevision",
+} as const satisfies Record<(typeof AGENT_KEPT_DOCUMENTS)[number], keyof typeof FORGET_APPLIED_DOCUMENTS>;
+
+/**
+ * What a document the Server lost counts as applied at: no revision a document has, so even an empty one is sent again,
+ * which a Server that never applied any does not get.
+ */
+const LOST_REVISION = "lost";
 
 const sameCapabilities = (recorded: string[], named: string[]) =>
     recorded.length === named.length && named.every((capability) => recorded.includes(capability));
@@ -323,6 +338,7 @@ class AgentSessionService {
                     // Forgetting the SHA-256 sends the Server the desired bundle again.
                     ...(hello.agent.bundle === server.bundleVersion ? {} : { bundleSha256: null }),
                     ...(sameCapabilities(server.capabilities, hello.capabilities) ? {} : FORGET_APPLIED_DOCUMENTS),
+                    ...Object.fromEntries(hello.lostDocuments.map((kind) => [APPLIED_REVISION[kind], LOST_REVISION])),
                     ...reported,
                     cpuMillis: hello.facts.cpus * 1000,
                     memoryBytes: BigInt(hello.facts.memoryBytes),
