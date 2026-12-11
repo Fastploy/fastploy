@@ -68,8 +68,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const publicKey = await generateKeyPair(path.resolve(file));
     console.log(
         [
-            `Wrote the private key to ${file}. Store it as the RELEASE_SIGNING_KEY repository secret, then delete the file:`,
-            `  gh secret set RELEASE_SIGNING_KEY --repo Fastploy/fastploy < ${file}`,
+            `Wrote the private key to ${file}. Store it as the RELEASE_SIGNING_KEY secret of the environment release, then delete the file:`,
+            `  gh secret set RELEASE_SIGNING_KEY --repo Fastploy/fastploy --env release < ${file}`,
             "",
             "Add this public key to the trusted list in each of these files:",
             ...PUBLIC_KEY_FILES.map((name) => `  ${name}`),
