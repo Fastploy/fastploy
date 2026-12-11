@@ -93,10 +93,59 @@ func TestPsqlReadsTheDumpsTextAsOnlySQL(t *testing.T) {
 		{kind: "DEFAULT ACL", definition: "$$\"$$ \\! touch /tmp/ran"},
 		{kind: "FUNCTION", owner: "reader", drop: "DROP FUNCTION public.f() \\! touch /tmp/ran;"},
 		{kind: "TABLE", schema: "public", tag: "t\n\\! touch", owner: `o"r`},
+		// psql reads :name as its variable, whose text, such as the last error, it reads again as typed.
+		{kind: "ACL", definition: "GRANT SELECT ON TABLE public.t TO :LAST_ERROR_MESSAGE;"},
+		{kind: "ACL", definition: "GRANT SELECT ON TABLE public.t TO :'LAST_ERROR_MESSAGE';"},
+		// psql ends a line at a zero byte and would read the rest of the script with its quotes the other way round.
+		{kind: "ACL", definition: "GRANT SELECT ON TABLE public.\"t\x00\" TO reader;"},
+		{kind: "TABLE", schema: "public", tag: "t", owner: "o\x00"},
+		{kind: "TABLE", schema: "public\x00", tag: "t", owner: "o"},
+		{kind: "BLOB", tag: "1 OWNER TO x; \\! touch /tmp/ran", owner: "o"},
+		{kind: "FUNCTION", owner: "reader", drop: "DROP FUNCTION public.f(a integer DEFAULT 1::integer);"},
 	}
 	want := "ALTER TABLE \"public\".\"t\n\\! touch\" OWNER TO \"o\"\"r\";\n" + grant + "\n"
 	if script := permissionsScript(entries); script != want {
 		t.Fatalf("got %s, want %s", script, want)
+	}
+}
+
+// A role's name is any text in a crafted dump, and the database's own role may turn standard_conforming_strings off, with
+// which psql would read a plain string's backslash as escaping its end.
+func TestTheRolesMadeForPoliciesAreNamedOnlyInSQL(t *testing.T) {
+	read := filepath.Join(t.TempDir(), "read.sql")
+	psql := filepath.Join(t.TempDir(), "psql")
+	if err := os.WriteFile(psql, []byte("#!/bin/sh\ncat >>\""+read+"\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	permissions := &Permissions{Command: pipeline.Command{Binary: psql}, entries: []archiveEntry{{
+		kind: "POLICY", definition: `CREATE POLICY p ON public.t TO "x\'; \! touch /tmp/ran #", "a""\! b", "nul` + "\x00" + `";`,
+	}}}
+	if err := permissions.MakeRoles(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := permissions.DropRoles(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile(read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := []string{}
+	for line := range strings.Lines(string(script)) {
+		if !strings.HasPrefix(line, "\\restrict ") {
+			statements = append(statements, strings.TrimSuffix(line, "\n"))
+		}
+	}
+	want := []string{
+		`SELECT 1 FROM pg_roles WHERE rolname = E'x\\''; \\! touch /tmp/ran #';`,
+		`CREATE ROLE "x\'; \! touch /tmp/ran #" NOLOGIN;`,
+		`SELECT 1 FROM pg_roles WHERE rolname = E'a"\\! b';`,
+		`CREATE ROLE "a""\! b" NOLOGIN;`,
+		`DROP OWNED BY "x\'; \! touch /tmp/ran #";`, `DROP ROLE "x\'; \! touch /tmp/ran #";`,
+		`DROP OWNED BY "a""\! b";`, `DROP ROLE "a""\! b";`,
+	}
+	if !slices.Equal(statements, want) {
+		t.Fatalf("psql read:\n%s\nwant:\n%s", strings.Join(statements, "\n"), strings.Join(want, "\n"))
 	}
 }
 

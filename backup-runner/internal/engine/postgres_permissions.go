@@ -47,7 +47,7 @@ func (p *Permissions) MakeRoles(ctx context.Context) error {
 	named := []string{}
 	for _, entry := range p.entries {
 		for _, role := range namedRoles(entry) {
-			if !slices.Contains(named, role) {
+			if !slices.Contains(named, role) && !strings.ContainsRune(role, 0) {
 				named = append(named, role)
 			}
 		}
@@ -148,8 +148,8 @@ func permissionsScript(entries []archiveEntry) string {
 			target = &sequences
 		}
 		for _, object := range ownedObjects(entry) {
-			if isOnlySQL(object) {
-				target.WriteString("ALTER " + object + " OWNER TO " + quoteIdentifier(entry.owner) + ";\n")
+			if statement := "ALTER " + object + " OWNER TO " + quoteIdentifier(entry.owner) + ";"; isOnlySQL(statement) {
+				target.WriteString(statement + "\n")
 			}
 		}
 	}
@@ -158,11 +158,16 @@ func permissionsScript(entries []archiveEntry) string {
 
 // isOnlySQL says whether psql reads text from a dump as SQL and no command of its own, which starts with a backslash and
 // may run a program in the runner. pg_dump writes these statements with names alone, quoted where they need it, so
-// a string, a comment or a dollar quote, inside which a quote would mean nothing, is not from it.
+// a string, a comment or a dollar quote, inside which a quote would mean nothing, is not from it. Nor is a colon:
+// psql reads :name as its variable, and reads that variable's text as typed, such as the last error, which may quote a
+// name from the dump. psql ends a line at a zero byte, which no PostgreSQL text has, and so would read on unquoted.
 func isOnlySQL(text string) bool {
+	if strings.ContainsRune(text, 0) {
+		return false
+	}
 	parts := strings.Split(text, `"`)
 	for index := 0; index < len(parts); index += 2 {
-		if strings.ContainsAny(parts[index], `\'$`) || strings.Contains(parts[index], "--") || strings.Contains(parts[index], "/*") {
+		if strings.ContainsAny(parts[index], `\'$:`) || strings.Contains(parts[index], "--") || strings.Contains(parts[index], "/*") {
 			return false
 		}
 	}
@@ -284,6 +289,8 @@ func unquoteIdentifier(name string) string {
 	return name
 }
 
+// quoteLiteral writes an escape string, which psql and PostgreSQL read alike whatever standard_conforming_strings is: the
+// database's own role may turn it off, and psql would then read a plain string's backslash as escaping its end.
 func quoteLiteral(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+	return "E'" + strings.NewReplacer(`\`, `\\`, "'", "''").Replace(value) + "'"
 }
