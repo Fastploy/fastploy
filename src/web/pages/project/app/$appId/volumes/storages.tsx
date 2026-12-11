@@ -143,8 +143,14 @@ function useVolumeUsage(appId: string) {
 
 function withUsage(volume: AppVolume, usedBytes: number | undefined): AppVolumeWithCapacity {
     if (usedBytes === undefined) return volume;
-    const capacityBytes = SizeConverter.fromMegabytesToBytes(volume.size);
+    const capacityBytes = SizeConverter.fromMegabytesToBytes(Math.max(volume.size, volume.imageSize ?? 0));
     return { ...volume, usedBytes, capacityBytes, usedPercentage: Math.round((usedBytes / capacityBytes) * 100) };
+}
+
+/** A restore that needs more room than the Volume has leaves it larger than its size. */
+function sizeLabel({ size, imageSize }: AppVolume) {
+    if (!imageSize || imageSize <= size) return formatMegabytes(size);
+    return `${formatMegabytes(imageSize)}, enlarged from ${formatMegabytes(size)} by a restore`;
 }
 
 /** One Volume: its path and sharing on top, size, type and who mounts it underneath, usage and actions on the right. */
@@ -173,7 +179,7 @@ function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; childr
                     <VolumeState volume={volume} />
                 </div>
                 <p className="truncate text-copy-13 text-muted-foreground">
-                    {formatMegabytes(volume.size)} ·{" "}
+                    {sizeLabel(volume)} ·{" "}
                     {volume.usedPercentage !== undefined && <span className="@3xl:hidden">{usedWords(volume)} · </span>}
                     {mountedByLabel(volume)}
                 </p>

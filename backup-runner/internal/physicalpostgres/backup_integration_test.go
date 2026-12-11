@@ -34,7 +34,7 @@ func TestPhysicalBackupRunsFullThenIncrementalAgainstPostgreSQLTools(t *testing.
 	}
 	writeExecutable(t, filepath.Join(binDir, "psql"), `#!/bin/sh
 case "$*" in
-  *current_setting*) printf 'on|0|7398123456789012345|f\n' ;;
+  *current_setting*) printf 'on|0|7398123456789012345|f|31457280\n' ;;
 esac
 `)
 	writeExecutable(t, filepath.Join(binDir, "pg_basebackup"), `#!/bin/sh
@@ -55,6 +55,9 @@ printf 'pg_basebackup: write-ahead log end point: 0/3000220\n' >&2
 	}
 	if fullResult.TimelineID != "1" || fullResult.WalStart != "0/3000060" || fullResult.WalEnd != "0/3000220" {
 		t.Fatalf("unexpected FULL coordinates: %#v", fullResult)
+	}
+	if fullResult.DatabaseBytes != 31457280 {
+		t.Fatalf("the backup says its database is %d bytes", fullResult.DatabaseBytes)
 	}
 	assertStoredManifest(t, store, full)
 

@@ -197,3 +197,17 @@ func TestASocketFailsTheBackupRatherThanBeingLeftOut(t *testing.T) {
 		t.Fatalf("archived a socket: %v", err)
 	}
 }
+
+func TestFilesThatShareBlocksSayWhatTheyTakeBeyondTheirVolume(t *testing.T) {
+	const mib = 1 << 20
+	for name, test := range map[string]struct{ taken, capacity, free, want int64 }{
+		"nothing shared on a full Volume":     {taken: 940 * mib, capacity: 1000 * mib, free: 10 * mib, want: 0},
+		"shared, and fitting apart":           {taken: 900 * mib, capacity: 1000 * mib, free: 500 * mib, want: 0},
+		"shared, and not fitting apart":       {taken: 1400 * mib, capacity: 1000 * mib, free: 200 * mib, want: 500 * mib},
+		"shared, fitting but for the records": {taken: 990 * mib, capacity: 1000 * mib, free: 400 * mib, want: 90 * mib},
+	} {
+		if got := excess(test.taken, test.capacity, test.free); got != test.want {
+			t.Errorf("%s: %d MiB beyond the Volume, want %d", name, got/mib, test.want/mib)
+		}
+	}
+}

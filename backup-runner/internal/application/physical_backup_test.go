@@ -28,7 +28,7 @@ func TestAContinuousBackupRecordsTheDatabasesExtensionsAsALogicalOneDoes(t *test
 	writeExecutable(t, filepath.Join(binDir, "psql"), `#!/bin/sh
 case "$*" in
   *pg_extension*) printf 'pgcrypto,vector\n' ;;
-  *current_setting*) printf 'on|0|7398123456789012345|f\n' ;;
+  *current_setting*) printf 'on|0|7398123456789012345|f|31457280\n' ;;
 esac
 `)
 	writeExecutable(t, filepath.Join(binDir, "pg_basebackup"), `#!/bin/sh

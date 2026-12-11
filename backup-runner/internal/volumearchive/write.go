@@ -50,6 +50,11 @@ func Write(ctx context.Context, root string, w io.Writer) (Summary, error) {
 	if err := archive.Close(); err != nil {
 		return Summary{}, err
 	}
+	capacity, free, err := filesystemRoom(root)
+	if err != nil {
+		return Summary{}, fmt.Errorf("reading the size of the Volume: %w", err)
+	}
+	writer.summary.Excess = excess(writer.taken, capacity, free)
 	return writer.summary, nil
 }
 
@@ -59,6 +64,17 @@ type treeWriter struct {
 	inodes  map[inode]string
 	entries []Entry
 	summary Summary
+	// taken is what the regular files take, each with blocks of its own.
+	taken int64
+}
+
+// excess is how much of what the files take apart has no place on a filesystem of this capacity, where they take no
+// more than what is used: nothing unless they share blocks. A small filesystem keeps a tenth for its own records.
+func excess(taken, capacity, free int64) int64 {
+	if taken <= capacity-free {
+		return 0
+	}
+	return max(0, taken-capacity/10*9)
 }
 
 func (w *treeWriter) add(path string) error {
@@ -109,6 +125,7 @@ func (w *treeWriter) describe(path string, info fs.FileInfo, header *tar.Header,
 			return nil
 		}
 		entry.Kind, entry.Size = kindFile, info.Size()
+		w.taken += blockBytes(info)
 	case info.IsDir():
 		entry.Kind = kindDirectory
 	case info.Mode()&fs.ModeSymlink != 0:

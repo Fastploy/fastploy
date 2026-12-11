@@ -34,6 +34,7 @@ func (e Executor) volume(ctx context.Context, spec run.Spec, store *blob.Store, 
 		result.StoredBytes, result.RawBytes = stored.StoredBytes, stored.RawBytes
 		result.SHA256, result.ObjectCount = stored.SHA256, stored.Objects
 		result.FileCount, result.RestoredSize = summary.Files, summary.Bytes
+		result.ExcessBytes = summary.Excess
 		if err := e.commitMetadata(ctx, spec, &result, pipeline.CodecZstd); err != nil {
 			cleanup := context.WithoutCancel(ctx)
 			_ = store.Delete(cleanup, spec.ObjectKey)

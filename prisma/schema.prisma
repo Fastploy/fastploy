@@ -2619,9 +2619,12 @@ model BackupArtifact {
   /// passes only when the restored database has each of them.
   databaseExtensions        String[]             @default([])
   /// A Volume Backup's files and their bytes, as the runner listed them in its manifest: a Test restore passes only
-  /// when it restores as many.
+  /// when it restores as many. A Continuous PostgreSQL Backup has only bytes: the database's size as it was taken.
   fileCount                 Int?
   fileBytes                 BigInt?
+  /// What a Volume Backup's files take beyond the Volume they came from: files that shared blocks there are restored
+  /// as files of their own.
+  excessBytes               BigInt?
   deletedAt                 DateTime?
   verifications             BackupVerification[]
   restoreRuns               RestoreRun[]         @relation("RestoreSourceArtifact")
@@ -2697,6 +2700,8 @@ model RestoreRun {
   preRestoreSnapshot    VolumeSnapshot?     @relation("RestorePreRestoreSnapshot", fields: [preRestoreSnapshotId], references: [id], onDelete: SetNull)
   /// The new image a Volume restore writes, which replaces the Volume's in one transaction.
   replacementHandle     String?             @unique
+  /// That image's size in MB: the Volume's, or more when the restore needs the room. The Volume keeps it.
+  imageSize             Int?
   /// Where a Volume restore is: CREATING | RESTORING | CLONING | STOPPING (its Apps stop) | SAVING | RESTORED (a
   /// recovery's, written) | SWAPPED.
   volumePhase           String?

@@ -10,7 +10,7 @@ import rolloutService from "../runtime/rollout.service";
 import { startAppsAgain } from "../runtime/start-apps-again.utils";
 import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
-import { imageBytes } from "../runtime/volume.utils";
+import { imageBytes, restoredMegabytes } from "../runtime/volume.utils";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
@@ -24,16 +24,10 @@ import {
     runnerOutcome,
     unstartableRunnerReason,
 } from "./backup-task.utils";
-import postgresPhysicalChainService from "./postgres-physical-chain.service";
 import postgresPhysicalRestoreService, { type RecoveryMode } from "./postgres-physical-restore.service";
 import { withRestoreLock } from "./restore-execution.utils";
-import {
-    chainLeastBytes,
-    chainRestoreBytes,
-    noRoomToRestoreWords,
-    tooLargeForVolumeWords,
-    volumeRestoreBytes,
-} from "./restore-room.utils";
+import restoreRoomService from "./restore-room.service";
+import { enlargedWords, noRoomToRestoreWords } from "./restore-room.utils";
 import { VOLUME_TASK_PATH } from "./volume-backup.service";
 import { startWalGeneration } from "./wal-generation.utils";
 
@@ -171,12 +165,7 @@ class VolumeRestoreService {
             throw new ServiceException("A Volume Backup restores only in its original Environment.");
         if (!volume.serverId || !MADE.includes(volume.state))
             throw new ServiceException("This Volume has not been made on a Server yet. Deploy its App first.");
-        await this.assertRoom(
-            organizationId,
-            volume.serverId,
-            imageBytes(Math.max(volume.size, volume.imageSize ?? 0)),
-            source,
-        );
+        const imageSize = await this.roomFor(organizationId, volume.serverId, volume, source);
         const appIds = [...new Set([volume.appId, ...volume.sharedVolumes.map(({ appId }) => appId)])].sort();
         const restore = await appDeploymentService.inTransactionHolding(appIds, async (tx) => {
             const unchanged = await tx.appVolume.count({
@@ -199,6 +188,7 @@ class VolumeRestoreService {
                     status: "RUNNING",
                     startedAt: new Date(),
                     replacementHandle: randomUUID(),
+                    imageSize,
                     volumePhase: "artifactId" in source ? "CREATING" : "CLONING",
                 },
             });
@@ -208,40 +198,26 @@ class VolumeRestoreService {
         return restore;
     }
 
-    /** Before any App stops: what the restore writes fits its new Volume, and that fits its Server. */
-    private async assertRoom(organizationId: string, serverId: string, volumeBytes: number, source: RestoreSource) {
-        const writtenBytes = "artifactId" in source ? await this.writtenBytes(organizationId, source, volumeBytes) : 0;
+    /**
+     * The new image's size in MB, once it is certain, before any App stops, that its Server has room for it and for
+     * what the restore writes.
+     */
+    private async roomFor(
+        organizationId: string,
+        serverId: string,
+        volume: { size: number; imageSize: number | null },
+        source: RestoreSource,
+    ) {
+        const { imageSize, writtenBytes } =
+            "artifactId" in source
+                ? await restoreRoomService.ofBackup(organizationId, source, volume)
+                : await restoreRoomService.ofSnapshot(source.sourceSnapshotId, volume);
         const short = await volumeService.restoreShortage(dataAccess.client, serverId, {
-            imageBytes: volumeBytes,
+            imageBytes: imageBytes(imageSize),
             writtenBytes,
         });
         if (short) throw new ServiceException(noRoomToRestoreWords(short.server, short.roomBytes, short.neededBytes));
-    }
-
-    /** A restore point's copy shares its blocks and writes none; a Volume's own files fit the Volume they came from. */
-    private async writtenBytes(
-        organizationId: string,
-        { artifactId, recoveryMode }: Extract<RestoreSource, { artifactId: string }>,
-        volumeBytes: number,
-    ) {
-        if (!recoveryMode) {
-            const backup = await dataAccess.client.backupArtifact.findUniqueOrThrow({
-                where: { id: artifactId },
-                select: { fileBytes: true, fileCount: true },
-            });
-            return volumeRestoreBytes(backup, volumeBytes);
-        }
-        const { chain, tip, policy } = await postgresPhysicalChainService.resolveWithPolicy(organizationId, artifactId);
-        const restored = {
-            chainBytes: chain.map(({ rawSizeBytes }) => Number(rawSizeBytes ?? 0)),
-            walBytes:
-                recoveryMode !== "RECOVERY_POINT" && policy && tip
-                    ? await backupStorageService.walBytesAfter(policy, tip)
-                    : 0,
-        };
-        const least = chainLeastBytes(restored);
-        if (least > volumeBytes) throw new ServiceException(tooLargeForVolumeWords(least, volumeBytes));
-        return Math.min(chainRestoreBytes(restored, volumeBytes), volumeBytes);
+        return imageSize;
     }
 
     /** The Agent counts an image queued for deletion until it is gone, so while its room is needed they wait for it. */
@@ -258,8 +234,9 @@ class VolumeRestoreService {
                 errorMessage: true,
                 replacementHandle: true,
                 volumePhase: true,
+                imageSize: true,
                 targetVolume: { select: { size: true, imageSize: true } },
-                sourceSnapshot: { select: { name: true, sizeBytes: true } },
+                sourceSnapshot: { select: { name: true } },
             },
         });
         const waiting = restores.map(({ id, errorMessage }) => ({
@@ -268,9 +245,9 @@ class VolumeRestoreService {
         }));
         if (await volumeService.holdsBack(serverId, IMAGE, waiting)) return [];
         return restores.flatMap(
-            ({ replacementHandle, volumePhase, targetVolume, sourceSnapshot }): RestoreImageWork[] => {
+            ({ replacementHandle, volumePhase, imageSize, targetVolume, sourceSnapshot }): RestoreImageWork[] => {
                 if (!replacementHandle || !targetVolume) return [];
-                const sizeBytes = Math.max(targetVolume.imageSize ?? targetVolume.size, targetVolume.size) * MIB;
+                const sizeBytes = restoredMegabytes({ imageSize }, targetVolume) * MIB;
                 if (volumePhase === "CREATING")
                     return [
                         {
@@ -287,7 +264,7 @@ class VolumeRestoreService {
                         payload: {
                             volume: replacementHandle,
                             snapshot: sourceSnapshot.name,
-                            sizeBytes: Math.max(sizeBytes, Number(sourceSnapshot.sizeBytes ?? 0)),
+                            sizeBytes,
                         },
                     },
                 ];
@@ -667,6 +644,7 @@ class VolumeRestoreService {
                     size: true,
                     imageSize: true,
                     appId: true,
+                    containerMountPath: true,
                 },
             });
             const claimed = await tx.restoreRun.updateMany({
@@ -682,15 +660,30 @@ class VolumeRestoreService {
                 },
             });
             if (claimed.count !== 1 || !volume.serverId) return undefined;
-            const imageSize = Math.max(volume.size, volume.imageSize ?? 0);
+            const replacedSize = Math.max(volume.size, volume.imageSize ?? 0);
+            const imageSize = restoredMegabytes(restore, volume);
             await startWalGeneration(tx, volume.appId, finishedAt);
             await tx.appVolume.update({
                 where: { id: restore.targetVolumeId },
                 data: { handle: restore.replacementHandle, state: "READY", stateError: null, imageSize },
             });
             await tx.volumeDeletion.create({
-                data: { handle: volume.handle, serverId: volume.serverId, sizeBytes: BigInt(imageBytes(imageSize)) },
+                data: {
+                    handle: volume.handle,
+                    serverId: volume.serverId,
+                    sizeBytes: BigInt(imageBytes(replacedSize)),
+                },
             });
+            if (imageSize > replacedSize)
+                await tx.appEvent.create({
+                    data: {
+                        appId: volume.appId,
+                        serverId: volume.serverId,
+                        reason: "VOLUME_ENLARGED",
+                        message: enlargedWords(volume.containerMountPath, imageSize, replacedSize),
+                        at: finishedAt,
+                    },
+                });
             return volume.serverId;
         });
         if (!swapped) return;
@@ -743,6 +736,7 @@ class VolumeRestoreService {
                 select: {
                     status: true,
                     replacementHandle: true,
+                    imageSize: true,
                     targetServerId: true,
                     targetVolume: { select: { serverId: true, size: true, imageSize: true } },
                 },
@@ -754,7 +748,7 @@ class VolumeRestoreService {
             const serverId = restore?.targetServerId ?? restore?.targetVolume?.serverId;
             if (claimed.count !== 1 || !restore?.replacementHandle || !restore.targetVolume || !serverId)
                 return undefined;
-            const size = Math.max(restore.targetVolume.size, restore.targetVolume.imageSize ?? 0);
+            const size = restoredMegabytes(restore, restore.targetVolume);
             await tx.volumeDeletion.create({
                 data: { handle: restore.replacementHandle, serverId, sizeBytes: BigInt(imageBytes(size)) },
             });

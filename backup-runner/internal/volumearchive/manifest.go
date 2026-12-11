@@ -52,6 +52,9 @@ type Entry struct {
 type Summary struct {
 	Files, Directories, Links int
 	Bytes                     int64
+	// Excess is what the files take beyond the filesystem Write read them from: files that share blocks there, as
+	// copies made by reflink do, are restored as files of their own.
+	Excess int64
 }
 
 func (s *Summary) add(entry Entry) {

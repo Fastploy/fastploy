@@ -6,11 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { DeleteObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { extract } from "tar";
-import { GenericContainer, Network, type StartedNetwork, type StartedTestContainer } from "testcontainers";
+import { Network, type StartedNetwork, type StartedTestContainer } from "testcontainers";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createBucket, objectStorageClient, startObjectStorage, type TestObjectStorage } from "@/__tests__/minio.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
+import { containerWithVolumes, mountVolume } from "@/__tests__/volume-image.utils";
 import alertDetectionService from "@/server/alerts/alert-detection.service";
 import appDeletionService from "@/server/apps/app-deletion.service";
 import backupOperationCancellationService from "@/server/backups/backup-operation-cancellation.service";
@@ -21,16 +22,16 @@ import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import volumeService from "@/server/runtime/volume.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
+import volumeRelocationService from "@/server/runtime/volume-relocation.service";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import type { AgentWorkItem } from "@/shared/agent-protocol/v1/index";
 import { type AgentTaskRun, taskRunZodModel } from "@/shared/agent-protocol/v1/runtime";
+import { required } from "@/shared/utils/required.utils";
 import backupTasksService from "@/worker/jobs/backup-tasks.service";
 
 const execFileAsync = promisify(execFile);
 
-/** A small image the runner runs in, as root, as a Volume's task runs it. */
-const IMAGE = "postgres:18.7-trixie@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20";
 const BUCKET = "backups";
 const ROLE = "arn:minio:iam:::role/fastploy";
 const RUNNER = "/usr/local/bin/fastploy-backup-runner";
@@ -101,7 +102,7 @@ describe("Volume Backups on tasks of the backup runner", () => {
         endpoint = minio.endpoint.replace("localhost", "127.0.0.1");
         await createBucket(minio, BUCKET, endpoint);
         await build;
-        runner = await new GenericContainer(IMAGE)
+        runner = await (await containerWithVolumes())
             .withNetwork(network)
             .withCopyFilesToContainer([{ source: path.join(binaries, "runner"), target: RUNNER, mode: 0o755 }])
             .withEntrypoint(["sh", "-c"])
@@ -383,6 +384,82 @@ describe("Volume Backups on tasks of the backup runner", () => {
         expect(
             await db().volumeDeletion.findUnique({ where: { handle: restore.replacementHandle ?? "" } }),
         ).not.toBeNull();
+    }, 600_000);
+
+    /** Fills the Volume in the runner's container with a file this large, and as many copies that share its blocks. */
+    async function fillVolume(megabytes: number, copies: number) {
+        onTestFinished(async () => void (await emptyVolume()));
+        const { output, exitCode } = await runner.exec([
+            "sh",
+            "-c",
+            [
+                mountVolume(1024 ** 3, VOLUME_PATH),
+                `yes "a note that is kept" | head -c ${megabytes}M > ${VOLUME_PATH}/notes`,
+                `for copy in $(seq ${copies}); do cp --reflink=always ${VOLUME_PATH}/notes ${VOLUME_PATH}/copy-$copy; done`,
+                `sync && df --output=pcent ${VOLUME_PATH} | tail -1`,
+            ].join(" && "),
+        ]);
+        expect(exitCode, output).toBe(0);
+        return Number.parseInt(output, 10);
+    }
+    const emptyVolume = () => runner.exec(["umount", VOLUME_PATH]);
+
+    it("restores a nearly full Volume into an image of its size", async () => {
+        const { organizationId, server, volume, policy } = await seed();
+        const seen = new Set<string>();
+        expect(await fillVolume(820, 0)).toBeGreaterThanOrEqual(90);
+        const { run, output } = await backUp(server, seen, organizationId, policy.id);
+        expect(run.artifact, output).toMatchObject({ fileCount: 1, excessBytes: BigInt(0) });
+        await emptyVolume();
+
+        await volumeRestoreService.start(organizationId, run.artifact?.id ?? "", volume.id);
+        const created = await next(server, "volume.create", seen);
+        expect(created.payload).toMatchObject({ sizeBytes: 1024 ** 3 });
+        await succeed(server, created);
+        const task = await next(server, "task.run", seen);
+        const restored = await runTask(server, task, mountVolume(1024 ** 3, VOLUME_PATH));
+
+        expect(restored.exitCode, restored.output).toBe(0);
+    }, 600_000);
+
+    it("restores files that shared blocks on a lost Server into an image with room for each", async () => {
+        const { organizationId, server: lost, volume, policy, app } = await seed(2);
+        const [target] = required(fake).servers;
+        assert.isDefined(target);
+        for (const [index, { id }] of [lost, target].entries())
+            await db().computeNode.update({
+                where: { id },
+                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+            });
+        const seen = new Set<string>();
+        expect(await fillVolume(600, 1)).toBeLessThan(80);
+        const { run, output } = await backUp(lost, seen, organizationId, policy.id);
+        expect(run.artifact, output).toMatchObject({ fileCount: 2 });
+        await emptyVolume();
+        const now = new Date();
+        await db().serverLease.create({
+            data: { serverId: lost.id, renewedAt: now, watchingSince: now, contacts: [], epochs: [] },
+        });
+        await db().computeNode.update({ where: { id: lost.id }, data: { lostAt: now, lossConfirmedAt: now } });
+        await db().agentSession.updateMany({ where: { serverId: lost.id }, data: { closedAt: now } });
+
+        const { id } = await volumeRelocationService.restore(organizationId, app.id, { targetServerId: target.id });
+        const created = await next(target, "volume.create", seen);
+        const { sizeBytes } = created.payload as { sizeBytes: number };
+        await succeed(target, created);
+        const task = await next(target, "task.run", seen);
+        const restored = await runTask(target, task, mountVolume(sizeBytes, VOLUME_PATH));
+        expect(restored.exitCode, restored.output).toBe(0);
+        const { id: restoreId } = await db().restoreRun.findFirstOrThrow({ where: { recoveryId: id } });
+        await volumeRestoreService.reconcile(restoreId);
+        await volumeRelocationService.reconcileOpen();
+
+        expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+            serverId: target.id,
+            size: 1024,
+            imageSize: sizeBytes / 1024 ** 2,
+        });
+        expect(sizeBytes).toBeLessThan(1.5 * 1024 ** 3);
     }, 600_000);
 
     it("fails a Volume Backup the storage does not hold as the runner reported, deletes what it wrote, and its snapshot", async () => {

@@ -33,8 +33,11 @@ var (
 )
 
 type Result struct {
-	StoredBytes       int64
-	RawBytes          int64
+	StoredBytes int64
+	RawBytes    int64
+	// DatabaseBytes is the size of every database of the server as the backup started: what its restore rebuilds,
+	// whatever the backup itself holds.
+	DatabaseBytes     int64
 	SHA256            string
 	ObjectCount       int
 	ManifestObjectKey string
@@ -44,7 +47,8 @@ type Result struct {
 }
 
 type preflightResult struct {
-	SystemID uint64
+	SystemID      uint64
+	DatabaseBytes int64
 }
 
 // Backup takes a base backup of the database into store; an incremental one reads its parent's manifest from parent.
@@ -164,6 +168,7 @@ func Backup(ctx context.Context, spec run.Spec, store, parent *blob.Store, toolR
 	return Result{
 		StoredBytes:       backupResult.StoredBytes,
 		RawBytes:          backupResult.RawBytes,
+		DatabaseBytes:     preflight.DatabaseBytes,
 		SHA256:            backupResult.SHA256,
 		ObjectCount:       backupResult.Objects,
 		ManifestObjectKey: spec.Physical.ManifestObjectKey,
@@ -212,7 +217,7 @@ func basebackupCommand(
 }
 
 func preflight(ctx context.Context, psqlBinary, pgpassPath string, spec run.Spec) (preflightResult, error) {
-	query := "SELECT current_setting('summarize_wal'), (SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default','pg_global')), system_identifier, pg_is_in_recovery() FROM pg_control_system()"
+	query := "SELECT current_setting('summarize_wal'), (SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default','pg_global')), system_identifier, pg_is_in_recovery(), (SELECT sum(pg_database_size(oid)) FROM pg_database) FROM pg_control_system()"
 	command := exec.CommandContext(
 		ctx,
 		psqlBinary,
@@ -235,7 +240,7 @@ func preflight(ctx context.Context, psqlBinary, pgpassPath string, spec run.Spec
 		return preflightResult{}, fmt.Errorf("physical backup preflight failed: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	parts := strings.Split(strings.TrimSpace(string(output)), "|")
-	if len(parts) != 4 {
+	if len(parts) != 5 {
 		return preflightResult{}, errors.New("physical backup preflight returned an invalid response")
 	}
 	if parts[3] != "f" {
@@ -251,7 +256,11 @@ func preflight(ctx context.Context, psqlBinary, pgpassPath string, spec run.Spec
 	if err != nil || systemID == 0 {
 		return preflightResult{}, errors.New("physical backup preflight returned an invalid system identifier")
 	}
-	return preflightResult{SystemID: systemID}, nil
+	databaseBytes, err := strconv.ParseInt(parts[4], 10, 64)
+	if err != nil || databaseBytes <= 0 {
+		return preflightResult{}, errors.New("physical backup preflight returned an invalid database size")
+	}
+	return preflightResult{SystemID: systemID, DatabaseBytes: databaseBytes}, nil
 }
 
 func withBackupSlot(

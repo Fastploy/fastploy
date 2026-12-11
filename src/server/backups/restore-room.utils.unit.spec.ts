@@ -1,8 +1,8 @@
 import {
-    chainLeastBytes,
     chainRestoreBytes,
     chooseTestServer,
     dumpRestoreBytes,
+    emptyDatabaseBytes,
     volumeRestoreBytes,
     walBytesFrom,
 } from "./restore-room.utils";
@@ -29,28 +29,58 @@ describe("the room a restore needs", () => {
         expect(dumpRestoreBytes({ dumpBytes: GIB, volume: null, measuredBytes: null })).toBe(10 * GIB);
     });
 
-    it("unpacks one full PostgreSQL Backup into its own size and a gigabyte", () => {
-        expect(chainRestoreBytes({ chainBytes: [10 * GIB], walBytes: 0 }, 50 * GIB)).toBe(11.5 * GIB);
+    const step = (rawGib: number, databaseGib: number | null) => ({
+        rawSizeBytes: BigInt(rawGib * GIB),
+        fileBytes: databaseGib === null ? null : BigInt(databaseGib * GIB),
     });
 
-    it("holds the database and its largest incremental Backup, never the whole chain twice", () => {
-        const chain = { chainBytes: [20 * GIB, 4 * GIB, 10 * GIB, 6 * GIB], walBytes: 0 };
-        expect(chainRestoreBytes(chain, 100 * GIB)).toBe(53.5 * GIB);
-        expect(chainRestoreBytes(chain, 30 * GIB)).toBe(43 * GIB);
-        expect(chainLeastBytes(chain)).toBe(30 * GIB);
+    it("unpacks one full PostgreSQL Backup into its own size and a little more", () => {
+        expect(chainRestoreBytes({ chain: [step(10, 10)], walBytes: 0 }, 50 * GIB)).toBe(10.75 * GIB);
     });
 
-    it("holds the WAL it replays and as much of what that changes", () => {
-        const chain = { chainBytes: [20 * GIB, 4 * GIB], walBytes: 8 * GIB };
-        expect(chainRestoreBytes(chain, 20 * GIB)).toBeCloseTo(36 * 1.05 * GIB + GIB, -7);
-        expect(chainLeastBytes(chain)).toBe(28 * GIB);
+    it("holds the database and one incremental Backup at a time, never the whole chain", () => {
+        const chain = [step(20, 20), step(4, 22), step(10, 24), step(6, 24)];
+        expect(chainRestoreBytes({ chain, walBytes: 0 }, 100 * GIB)).toBeCloseTo(33.85 * GIB, -7);
+    });
+
+    it("takes the chain for a database whose size was not recorded, and never more than its Volume", () => {
+        const chain = [step(20, null), step(4, null), step(10, null)];
+        expect(chainRestoreBytes({ chain, walBytes: 0 }, 100 * GIB)).toBeCloseTo(35.95 * GIB, -7);
+        expect(chainRestoreBytes({ chain, walBytes: 0 }, 22 * GIB)).toBeCloseTo(33.85 * GIB, -7);
+        expect(chainRestoreBytes({ chain, walBytes: 0 }, null)).toBeCloseTo(35.95 * GIB, -7);
+    });
+
+    it("holds the WAL it replays beside what that grows the database to, no larger than its Volume", () => {
+        const chain = [step(20, 20), step(4, 20)];
+        expect(chainRestoreBytes({ chain, walBytes: 8 * GIB }, 100 * GIB)).toBeCloseTo(38.05 * GIB, -7);
+        expect(chainRestoreBytes({ chain, walBytes: 8 * GIB }, 22 * GIB)).toBeCloseTo(31.75 * GIB, -7);
+    });
+
+    it("gives an empty database room for its dump, the WAL that writes and MySQL's log of every row", () => {
+        const volume = { allocatedBytes: 9 * GIB, imageBytes: 10 * GIB };
+        expect(emptyDatabaseBytes({ dumpBytes: 3 * GIB, engine: "POSTGRESQL" }, volume)).toBeCloseTo(11.9 * GIB, -7);
+        expect(emptyDatabaseBytes({ dumpBytes: 3 * GIB, engine: "MYSQL" }, volume)).toBeCloseTo(14.9 * GIB, -7);
+        expect(
+            emptyDatabaseBytes({ dumpBytes: 0, engine: "POSTGRESQL" }, { allocatedBytes: null, imageBytes: GIB }),
+        ).toBe(2 * GIB);
     });
 
     it("gives a Volume's files their blocks, and never more than the Volume they came from", () => {
-        expect(volumeRestoreBytes({ fileBytes: BigInt(0), fileCount: 0 }, 100 * GIB)).toBe(512 * MIB);
-        expect(volumeRestoreBytes({ fileBytes: BigInt(0), fileCount: 131_072 }, 100 * GIB)).toBe(1536 * MIB);
-        expect(volumeRestoreBytes({ fileBytes: BigInt(90 * GIB), fileCount: 1 }, 90 * GIB)).toBe(90 * GIB);
-        expect(volumeRestoreBytes({ fileBytes: null, fileCount: null }, 90 * GIB)).toBe(90 * GIB);
+        expect(volumeRestoreBytes({ fileBytes: BigInt(0), fileCount: 0, excessBytes: null }, 100 * GIB)).toBe(
+            512 * MIB,
+        );
+        expect(volumeRestoreBytes({ fileBytes: BigInt(0), fileCount: 131_072, excessBytes: null }, 100 * GIB)).toBe(
+            1536 * MIB,
+        );
+        expect(volumeRestoreBytes({ fileBytes: BigInt(90 * GIB), fileCount: 1, excessBytes: null }, 90 * GIB)).toBe(
+            90 * GIB,
+        );
+        expect(volumeRestoreBytes({ fileBytes: null, fileCount: null, excessBytes: null }, 90 * GIB)).toBe(90 * GIB);
+    });
+
+    it("gives files that shared blocks on their Volume blocks of their own", () => {
+        const shared = { fileBytes: BigInt(14 * GIB), fileCount: 2, excessBytes: BigInt(4 * GIB) };
+        expect(volumeRestoreBytes(shared, 10 * GIB)).toBeCloseTo(14.2 * GIB, -7);
     });
 
     it("counts each WAL segment from a Backup's end on once, partial or finished, on every timeline", () => {

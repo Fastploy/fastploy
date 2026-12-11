@@ -75,15 +75,18 @@ type Result struct {
 	SHA256          string     `json:"sha256,omitempty"`
 	ObjectCount     int        `json:"objectCount,omitempty"`
 	RestoreVerified bool       `json:"restoreVerified,omitempty"`
-	RestoredSize    int64      `json:"restoredSizeBytes,omitempty"`
-	TableCount      int        `json:"tableCount,omitempty"`
-	FileCount       int        `json:"fileCount,omitempty"`
-	SchemaCount     int        `json:"schemaCount,omitempty"`
-	Extensions      []string   `json:"extensions,omitempty"`
-	ManifestKey     string     `json:"manifestObjectKey,omitempty"`
-	TimelineID      string     `json:"timelineId,omitempty"`
-	WalStart        string     `json:"walStart,omitempty"`
-	WalEnd          string     `json:"walEnd,omitempty"`
+	// RestoredSize is the size of what was restored, or of what a Volume's or a physical Backup restores to.
+	RestoredSize int64 `json:"restoredSizeBytes,omitempty"`
+	// ExcessBytes is what a Volume Backup's files take beyond the Volume they came from (volumearchive.Summary).
+	ExcessBytes int64    `json:"excessBytes,omitempty"`
+	TableCount  int      `json:"tableCount,omitempty"`
+	FileCount   int      `json:"fileCount,omitempty"`
+	SchemaCount int      `json:"schemaCount,omitempty"`
+	Extensions  []string `json:"extensions,omitempty"`
+	ManifestKey string   `json:"manifestObjectKey,omitempty"`
+	TimelineID  string   `json:"timelineId,omitempty"`
+	WalStart    string   `json:"walStart,omitempty"`
+	WalEnd      string   `json:"walEnd,omitempty"`
 	// RecoveredLSN is where a physical restore's replay ended, and RecoveredAt the time of the last transaction it
 	// replayed: the point the restored database holds.
 	RecoveredLSN string     `json:"recoveredLsn,omitempty"`
@@ -177,6 +180,7 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 		result.MetadataKey = metadataObjectKey(spec.ObjectKey)
 		result.StoredBytes = physicalResult.StoredBytes
 		result.RawBytes = physicalResult.RawBytes
+		result.RestoredSize = physicalResult.DatabaseBytes
 		result.SHA256 = physicalResult.SHA256
 		result.ObjectCount = physicalResult.ObjectCount
 		result.ManifestKey = physicalResult.ManifestObjectKey

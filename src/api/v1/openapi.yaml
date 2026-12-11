@@ -19912,12 +19912,17 @@ paths:
                             - type: string
                               format: date-time
                             - type: "null"
+                        enlarged:
+                          type:
+                            - string
+                            - "null"
                       required:
                         - id
                         - appName
                         - containerMountPath
                         - source
                         - backupAt
+                        - enlarged
                       additionalProperties: false
                   dataUpTo:
                     anyOf:

@@ -11,6 +11,7 @@ import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createBucket, objectStorageClient, startObjectStorage, type TestObjectStorage } from "@/__tests__/minio.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
+import { containerWithVolumes, mountVolume, POSTGRES_IMAGE } from "@/__tests__/volume-image.utils";
 import backupExecutionService from "@/server/backups/backup-execution.service";
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
@@ -20,6 +21,7 @@ import volumeRestoreService, { SAVED_VOLUME_TASK_PATH } from "@/server/backups/v
 import agentWorkService from "@/server/compute/agent-work.service";
 import computeCredentialsService from "@/server/compute/compute-credentials.service";
 import serverStorageService from "@/server/compute/server-storage.service";
+import serverLeaseService from "@/server/runtime/server-lease.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
 import volumeRelocationService from "@/server/runtime/volume-relocation.service";
 import { closeListenConnection } from "@/server/signals/notify";
@@ -34,12 +36,11 @@ import backupTasksService from "@/worker/jobs/backup-tasks.service";
 
 const execFileAsync = promisify(execFile);
 
-/** The PostgreSQL image the runner image takes its tools from (backup-runner/Dockerfile), and the database's. */
-const POSTGRES = "postgres:18.7-trixie@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20";
 const BUCKET = "backups";
 const ROLE = "arn:minio:iam:::role/fastploy";
 const RUNNER = "/usr/local/bin/fastploy-backup-runner";
 const PASSWORD = "app-password";
+const MIB = 1024 ** 2;
 /** The runner image's user, as whom a WAL stream runs, and the database's, who owns its restored files. */
 const RUNNER_USER = 65_532;
 const POSTGRES_USER = 70;
@@ -130,8 +131,9 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
     });
 
     /** A container with the runner and PostgreSQL 18's programs, laid out as the runner image has them. */
-    async function runnerContainer() {
-        const container = await new GenericContainer(POSTGRES)
+    async function runnerContainer(volumes = false) {
+        const base = volumes ? await containerWithVolumes() : new GenericContainer(POSTGRES_IMAGE);
+        const container = await base
             .withNetwork(network)
             .withCopyFilesToContainer([{ source: path.join(binaries, "runner"), target: RUNNER, mode: 0o755 }])
             .withEntrypoint(["sh", "-c"])
@@ -148,14 +150,16 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
      * The database, as Fastploy's PostgreSQL template runs it, reachable on the test network by its private name. Its
      * container outlives PostgreSQL, so a restore can stop it cleanly and save its files, as the Server does.
      */
-    async function database(appId: string) {
-        const container = await new GenericContainer(POSTGRES)
+    async function database(appId: string, volume?: { sizeBytes: number; settings: string }) {
+        const base = volume ? await containerWithVolumes() : new GenericContainer(POSTGRES_IMAGE);
+        const mount = volume ? `${mountVolume(volume.sizeBytes, "/var/lib/postgresql")} && ` : "";
+        const container = await base
             .withNetwork(network)
             .withNetworkAliases(ResourceNameUtils.toPrivateDomain(appId))
             .withEnvironment({ POSTGRES_DB: "app", POSTGRES_USER: "app", POSTGRES_PASSWORD: PASSWORD })
             .withEntrypoint(["sh", "-c"])
             .withCommand([
-                'trap "exit 0" TERM; docker-entrypoint.sh postgres -c wal_level=replica -c summarize_wal=on -c max_wal_senders=10 -c max_replication_slots=10 & wait; sleep infinity & wait',
+                `trap "exit 0" TERM; ${mount}docker-entrypoint.sh postgres -c wal_level=replica -c summarize_wal=on -c max_wal_senders=10 -c max_replication_slots=10 ${volume?.settings ?? ""} & wait; sleep infinity & wait`,
             ])
             .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
             .withLabels(testContainerOwnerLabels())
@@ -208,7 +212,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
                 appType: "POSTGRES",
                 projectId: project.id,
                 environmentId: environment.id,
-                containerImageSource: POSTGRES.split("@")[0],
+                containerImageSource: POSTGRES_IMAGE.split("@")[0],
                 encryptedVariables: EnvVarUtils.encrypt({
                     POSTGRES_DB: "app",
                     POSTGRES_USER: "app",
@@ -667,16 +671,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
     it("restores a database whose Server was lost while WAL was missing up to the missing segment, with every commit until then", async () => {
         const context = await seed(2);
         const { organizationId, app, volume } = context;
-        const [lost, target] = required(fake).servers;
-        assert.isDefined(lost);
-        assert.isDefined(target);
-        for (const [index, server] of [lost, target].entries()) {
-            await db().computeNode.update({
-                where: { id: server.id },
-                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
-            });
-            await serverStorageService.recordReport(server.id, roomyStorage());
-        }
+        const { lost, target } = await twoServers(app.id);
         const source = await database(app.id);
         const runner = await runnerContainer();
         const streamHost = await runnerContainer();
@@ -774,6 +769,141 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
             handle: restored.replacementHandle,
         });
     }, 900_000);
+
+    /** Two Servers that can take the database from each other, the first its home. */
+    async function twoServers(appId: string) {
+        const [lost, target] = required(fake).servers;
+        assert.isDefined(lost);
+        assert.isDefined(target);
+        for (const [index, server] of [lost, target].entries()) {
+            await db().computeNode.update({
+                where: { id: server.id },
+                data: { roles: ["general"], meshAddress: `10.192.38.${index + 4}/24`, schedulable: true },
+            });
+            await serverStorageService.recordReport(server.id, roomyStorage());
+        }
+        await db().workloadOwnership.create({
+            data: { workload: `postgres:${appId}`, serverId: lost.id, epoch: 1, since: new Date() },
+        });
+        return { lost, target };
+    }
+
+    /** The database is relocated by itself to the Server that confirmed the loss. */
+    async function relocate(lost: FakeServer, target: FakeServer) {
+        await db().computeNode.update({ where: { id: lost.id }, data: { netTakeover: [target.id] } });
+        // When it may is the lease rule's, which has its own specs.
+        const verdict = vi.spyOn(serverLeaseService, "verdict").mockResolvedValue({ decision: "move" } as never);
+        onTestFinished(() => verdict.mockRestore());
+        const { renewedAt } = await db().serverLease.findUniqueOrThrow({ where: { serverId: lost.id } });
+        const waits = await volumeRelocationService.relocateLost([
+            {
+                id: lost.id,
+                name: "fake-server-1",
+                lostAt: renewedAt,
+                signals: { noSession: true, noHandshake: true, outsideProbeFails: true },
+                disturbed: false,
+                observingSince: new Date(renewedAt.getTime() - 3_600_000),
+            },
+        ]);
+        expect([...waits]).toEqual([]);
+    }
+
+    it.each([
+        ["by itself", relocate],
+        [
+            "by a person",
+            async (_lost: FakeServer, { id }: FakeServer, organizationId: string, appId: string) => {
+                await volumeRelocationService.restore(organizationId, appId, { targetServerId: id });
+            },
+        ],
+    ] as const)(
+        "brings a database whose Volume was nearly full back on another Server, restored %s",
+        async (_by, restoreElsewhere) => {
+            const context = await seed(2);
+            const { organizationId, app, volume, policy } = context;
+            const { lost, target } = await twoServers(app.id);
+            const source = await database(app.id, {
+                sizeBytes: volume.size * MIB,
+                settings: "-c max_wal_size=96MB -c min_wal_size=32MB -c autovacuum=off",
+            });
+            // Text no page compresses, though a Backup does.
+            await query(
+                source,
+                "CREATE TABLE filler (id int PRIMARY KEY, n int NOT NULL DEFAULT 0, body text NOT NULL) WITH (fillfactor = 75)",
+            );
+            await query(
+                source,
+                "INSERT INTO filler (id, body) SELECT id, repeat(md5(id::text), 25) FROM generate_series(1, 480000) id",
+            );
+            await query(source, "VACUUM FREEZE filler");
+            const runner = await runnerContainer(true);
+            const streamHost = await runnerContainer();
+            const seen = new Set<string>();
+            const { walPrefix } = await streamingWithFullBackup(context, runner, streamHost, seen);
+            // The WAL of each tenth reaches the archive before the next, so the database's own never fills its Volume.
+            const changeAFifth = async (part: number) => {
+                let last: Awaited<ReturnType<typeof segmentOfRows>> | undefined;
+                for (const tenth of [2 * part, 2 * part + 1]) {
+                    await query(source, `UPDATE filler SET n = n + 1 WHERE id / 48000 = ${tenth}`);
+                    const written = await segmentOfRows(source, 1);
+                    await waitFor("The WAL of a change", async () =>
+                        (await uploaded(walPrefix)).some((object) =>
+                            object.startsWith(`${walPrefix}/${written.segment}.wal.json`),
+                        ),
+                    );
+                    await query(source, "CHECKPOINT");
+                    await query(source, "VACUUM filler");
+                    last = await segmentOfRows(source, 1);
+                }
+                return required(last);
+            };
+            for (const part of [0, 1, 2]) {
+                await changeAFifth(part);
+                await backupExecutionService.startManual(organizationId, policy.id);
+                const incremental = await runTask(lost, await next(lost, "task.run", seen), runner);
+                expect(incremental.exitCode, incremental.output).toBe(0);
+                expect(incremental.spec.physical).toMatchObject({ type: "INCREMENTAL" });
+            }
+            const last = await changeAFifth(3);
+            await waitFor("The last segment", async () =>
+                (await uploaded(walPrefix)).some((object) =>
+                    object.startsWith(`${walPrefix}/${last.segment}.wal.json`),
+                ),
+            );
+            await sh(streamHost, "kill -9 -$(cat /tmp/stream.pid)");
+            const used = Number.parseInt(await sh(source, "df --output=pcent /var/lib/postgresql | tail -1"), 10);
+            expect(used).toBeGreaterThanOrEqual(80);
+
+            await lose(lost);
+            await restoreElsewhere(lost, target, organizationId, app.id);
+            const restoring = await db().restoreRun.findFirstOrThrow({ where: { recoveryId: { not: null } } });
+            const created = await next(target, "volume.create", seen);
+            const { sizeBytes } = created.payload as { sizeBytes: number };
+            await succeed(target, created, null);
+            const ran = await runTask(
+                target,
+                await next(target, "task.run", seen),
+                runner,
+                mountVolume(sizeBytes, VOLUME_TASK_PATH),
+            );
+            expect(ran.exitCode, ran.output).toBe(0);
+            await volumeRestoreService.reconcile(restoring.id);
+            await volumeRelocationService.reconcileOpen();
+
+            const rows = await restoredRows(runner);
+            expect(rows.manifest).toBe(last.manifest);
+            // The Volume keeps the room its restore took, and the App's events say so.
+            expect(sizeBytes).toBeGreaterThan(volume.size * MIB);
+            expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
+                serverId: target.id,
+                size: volume.size,
+                imageSize: sizeBytes / MIB,
+            });
+            const event = await db().appEvent.findFirstOrThrow({ where: { reason: "RESTORED_ELSEWHERE" } });
+            expect(event.message).toMatch(/The Volume at \/var\/lib\/fp-postgres takes 1\.\d+ GB instead of 1 GB/);
+        },
+        900_000,
+    );
 
     it("streams WAL through a rotated and an expired credential with no gap, and restores to a recorded point and to the latest seconds", async () => {
         const context = await seed();

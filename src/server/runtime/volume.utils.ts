@@ -10,6 +10,12 @@ const MIN_IMAGE_BYTES = 300 * MIB;
 
 export const imageBytes = (sizeMegabytes: number) => Math.max(sizeMegabytes * MIB, MIN_IMAGE_BYTES);
 
+/** The size in MB of the image a restore makes, which the Volume then has. */
+export const restoredMegabytes = (
+    restore: { imageSize: number | null },
+    volume: { size: number; imageSize: number | null },
+) => restore.imageSize ?? Math.max(volume.size, volume.imageSize ?? 0);
+
 /** What the Agent says when it refuses an image for room (`ErrNoRoom`, agent/internal/volumes/image/store.go). */
 export const NO_ROOM = "does not fit";
 

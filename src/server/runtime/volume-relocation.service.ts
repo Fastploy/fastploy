@@ -10,6 +10,8 @@ import { restoreRunChanged } from "../backups/backup-live.utils";
 import backupStorageService from "../backups/backup-storage.service";
 import databaseRestoreService from "../backups/database-restore.service";
 import postgresPhysicalRestoreService from "../backups/postgres-physical-restore.service";
+import restoreRoomService from "../backups/restore-room.service";
+import { enlargedWords } from "../backups/restore-room.utils";
 import volumeRestoreService from "../backups/volume-restore.service";
 import { startWalGeneration } from "../backups/wal-generation.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
@@ -21,7 +23,8 @@ import { liveChanges } from "../utils/live-changes.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import netConfigService from "./net-config.service";
 import serverLeaseService from "./server-lease.service";
-import { imageBytes } from "./volume.utils";
+import volumeService from "./volume.service";
+import { imageBytes, restoredMegabytes } from "./volume.utils";
 import volumeMoveService from "./volume-move.service";
 import { targetRefusal } from "./volume-move.utils";
 import {
@@ -83,6 +86,8 @@ type PlannedVolume = {
     handle: string;
     size: number;
     imageSize: number | null;
+    /** The size in MB of its image on its new Server, larger than the Volume when its restore needs the room. */
+    restoredSize: number;
     source: { kind: RecoverySourceKind; artifactId: string | null; at: Date | null };
     /** Its archive could not be read, so `at` is only its Backup's own time. */
     archiveUnread?: boolean;
@@ -100,6 +105,13 @@ type Plan = {
     /** What the group's Volumes take on a Server. */
     neededBytes: number;
 };
+
+const megabytesOf = ({ size, imageSize }: { size: number; imageSize: number | null }) => Math.max(size, imageSize ?? 0);
+
+const enlargedOf = (
+    volume: { containerMountPath: string; size: number; imageSize: number | null },
+    restoredSize: number,
+) => enlargedWords(volume.containerMountPath, restoredSize, megabytesOf(volume));
 
 const recoveryView = {
     id: true,
@@ -145,12 +157,13 @@ class VolumeRelocationService {
             lostServer: plan.lost && { id: plan.lost.id, name: plan.lost.name, lostAt: plan.lost.t0 },
             refusal: plan.refusal,
             apps: plan.apps,
-            volumes: plan.volumes.map(({ id, appName, containerMountPath, source }) => ({
-                id,
-                appName,
-                containerMountPath,
-                source: source.kind,
-                backupAt: source.at,
+            volumes: plan.volumes.map((volume) => ({
+                id: volume.id,
+                appName: volume.appName,
+                containerMountPath: volume.containerMountPath,
+                source: volume.source.kind,
+                backupAt: volume.source.at,
+                enlarged: volume.restoredSize > megabytesOf(volume) ? enlargedOf(volume, volume.restoredSize) : null,
             })),
             dataUpTo,
             window: plan.lost ? lostWindowWords(plan.lost.name, plan.lost.t0, dataUpTo, empty) : null,
@@ -331,8 +344,9 @@ class VolumeRelocationService {
             orderBy: { name: "asc" },
         });
         const volumes = await this.sources(apps, groupVolumes);
+        if (lost) await Promise.all(volumes.map((volume) => this.makeRoom(organizationId, volume)));
         const servers = await volumeMoveService.serversOf(computeId);
-        const neededBytes = volumeMoveService.neededBytes(groupVolumes);
+        const neededBytes = volumes.reduce((sum, { restoredSize }) => sum + imageBytes(restoredSize), 0);
         const targets = servers
             .filter(({ id }) => id !== sourceServerId)
             .map((server) => ({
@@ -416,11 +430,37 @@ class VolumeRelocationService {
                 handle: volume.handle,
                 size: volume.size,
                 imageSize: volume.imageSize,
+                restoredSize: megabytesOf(volume),
                 source,
                 archiveUnread: continuous?.archiveUnread,
             });
         }
         return planned;
+    }
+
+    /**
+     * Its image on the new Server gets the room its restore needs, so a Volume that was nearly full comes back too. An
+     * archive that cannot be listed leaves that unknown, so a database relocating by itself waits for it.
+     */
+    private async makeRoom(organizationId: string, volume: PlannedVolume) {
+        const { kind, artifactId } = volume.source;
+        if (!artifactId || kind === "EMPTY") return;
+        try {
+            if (kind === "DATABASE_BACKUP") {
+                const data = await volumeService.dataVolumeOf(volume.appId);
+                const allocatedBytes = data?.allocatedBytes ?? null;
+                volume.restoredSize = await restoreRoomService.ofEmptyDatabase(artifactId, {
+                    ...volume,
+                    allocatedBytes,
+                });
+                return;
+            }
+            const source = { artifactId, recoveryMode: kind === "CONTINUOUS" ? ("LATEST" as const) : undefined };
+            volume.restoredSize = (await restoreRoomService.ofBackup(organizationId, source, volume)).imageSize;
+        } catch (error) {
+            console.warn("[Server loss] The room a Volume's restore needs is unknown.", { volumeId: volume.id, error });
+            volume.archiveUnread = kind === "CONTINUOUS";
+        }
     }
 
     /** Its time is that of the last commit the Backup and its usable WAL restore. */
@@ -588,6 +628,7 @@ class VolumeRelocationService {
                 status: "RUNNING",
                 startedAt: new Date(),
                 replacementHandle: randomUUID(),
+                imageSize: volume.restoredSize,
                 volumePhase: "CREATING",
                 targetServerId,
                 recoveryId,
@@ -676,8 +717,17 @@ class VolumeRelocationService {
                         select: {
                             id: true,
                             replacementHandle: true,
+                            imageSize: true,
                             recoveredAt: true,
-                            targetVolume: { select: { id: true, appId: true, size: true, imageSize: true } },
+                            targetVolume: {
+                                select: {
+                                    id: true,
+                                    appId: true,
+                                    containerMountPath: true,
+                                    size: true,
+                                    imageSize: true,
+                                },
+                            },
                         },
                     },
                 },
@@ -703,7 +753,7 @@ class VolumeRelocationService {
                         serverId: recovery.targetServerId,
                         state: "READY",
                         stateError: null,
-                        imageSize: Math.max(volume.size, volume.imageSize ?? 0),
+                        imageSize: restoredMegabytes(restore, volume),
                     },
                 });
                 await startWalGeneration(tx, volume.appId, now);
@@ -722,11 +772,16 @@ class VolumeRelocationService {
         const commit = swapped.restores.some(({ recoveredAt }) => recoveredAt)
             ? ` ${lastCommitWords(swapped.lastCommitAt)}`
             : "";
+        const enlarged = swapped.restores.flatMap(({ targetVolume, ...restore }) => {
+            if (!targetVolume) return [];
+            const restoredSize = restoredMegabytes(restore, targetVolume);
+            return restoredSize > megabytesOf(targetVolume) ? [` ${enlargedOf(targetVolume, restoredSize)}`] : [];
+        });
         await this.recordEvents(
             swapped.appIds,
             swapped.targetServerId,
             "RESTORED_ELSEWHERE",
-            `Restored on ${target?.name ?? "another Server"}; it starts there.${commit} The copy on ${swapped.lostServerName} is kept apart, never started again.`,
+            `Restored on ${target?.name ?? "another Server"}; it starts there.${commit}${enlarged.join("")} The copy on ${swapped.lostServerName} is kept apart, never started again.`,
         );
         await workloadDesiredService.publish([swapped.lostServerId, swapped.targetServerId]);
         await netConfigService.publish(swapped.computeId);
