@@ -3,6 +3,8 @@ const mocks = vi.hoisted(() => ({
     appAccess: vi.fn(),
     authorize: vi.fn(),
     runCommand: vi.fn(),
+    cancelRun: vi.fn(),
+    follow: vi.fn(),
     getRun: vi.fn(),
     getRunLogs: vi.fn(),
     listRunsOf: vi.fn(),
@@ -17,6 +19,7 @@ vi.mock("@/api/authorize", () => ({ authorize: mocks.authorize, requireOperator:
 vi.mock("@/server/jobs/app-job.service", () => ({
     default: {
         runCommand: mocks.runCommand,
+        cancelRun: mocks.cancelRun,
         getRun: mocks.getRun,
         getRunLogs: mocks.getRunLogs,
         listRunsOf: mocks.listRunsOf,
@@ -24,6 +27,7 @@ vi.mock("@/server/jobs/app-job.service", () => ({
         runNowByName: mocks.runNowByName,
     },
 }));
+vi.mock("@/server/jobs/app-job-run.service", () => ({ default: { follow: mocks.follow } }));
 vi.mock("@/server/platform/param.service", () => ({
     default: { getBoolean: vi.fn() },
     ParamService: { API_OPEN_API_SPEC_ENABLED: "apiOpenApiSpecEnabled" },
@@ -65,9 +69,24 @@ it("starts a command with deploy access and the time limit it asks for", async (
 
     await expect(response.json()).resolves.toEqual({ id: "6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d" });
     expect(mocks.authorize).toHaveBeenCalledWith(identity, expect.objectContaining({ level: "deploy" }), {});
-    expect(mocks.runCommand).toHaveBeenCalledWith("app-web", "yarn db:migrate", 5);
+    expect(mocks.runCommand).toHaveBeenCalledWith("app-web", "yarn db:migrate", 5, false);
     expect((await call("POST", "/apps/app-web/runs", { command: "ls", timeoutMinutes: 0 })).status).toBe(422);
     expect((await call("POST", "/apps/app-web/runs", { command: "" })).status).toBe(422);
+});
+
+it("keeps a followed run going and cancels one, with deploy access", async () => {
+    await call("POST", "/apps/app-web/runs", { command: "ls", followed: true });
+    expect(mocks.runCommand).toHaveBeenCalledWith("app-web", "ls", undefined, true);
+
+    for (const [action, service] of [
+        ["follow", mocks.follow],
+        ["cancel", mocks.cancelRun],
+    ] as const) {
+        const response = await call("POST", `/apps/app-web/runs/${run.id}/${action}`);
+        expect(response.ok).toBe(true);
+        expect(service).toHaveBeenCalledWith("app-web", run.id);
+        expect(mocks.authorize).toHaveBeenLastCalledWith(identity, expect.objectContaining({ level: "deploy" }), {});
+    }
 });
 
 it("refuses a database, a requester without access, and an unknown key", async () => {

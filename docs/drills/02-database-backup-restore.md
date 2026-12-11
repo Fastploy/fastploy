@@ -33,7 +33,7 @@ the results file.
 
 ## Part B: on the drill Compute
 
-1. In the drill Project, create one database of each engine from its template. Write a marker row into each with `fastploy db connect SERVICE -- psql "$DATABASE_URL" -c "…"` or the engine's client.
+1. In the drill Project, create one database of each engine from its template. Write a marker row into each with `fastploy db connect SERVICE -- psql "$DATABASE_URL" -c "…"` or the engine's client; the Project needs no repository, so link an empty folder to it first with `fastploy link --project P --environment E`.
 2. For each: `fastploy backups run SERVICE --json`. Pass: exit 0, and `fastploy backups list SERVICE --json` shows the Backup with its size.
 3. Delete the marker row, then `fastploy backups restore SERVICE --backup ID --json`. Pass: exit 0, and the marker row is back.
 4. **Retention vs restore.**

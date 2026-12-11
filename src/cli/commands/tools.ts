@@ -22,14 +22,16 @@ import { bundledSkillDir, installSkill, refreshSkill, SKILL_NAME, type Step, sam
 import { installRelease, latestRelease, newerVersion, signedLatestRelease } from "../update";
 import {
     DEFAULT_FILE,
+    ENVIRONMENT_OPTION,
     environmentFlag,
     git,
     githubRepository,
     linkedStack,
     readLink,
-    readLinkedStack,
     readText,
     repositoryRoot,
+    targetEnvironment,
+    wantedEnvironment,
 } from "../workspace";
 import { issueText } from "./file";
 
@@ -244,8 +246,8 @@ function repositoryCheck(root: string): Check {
         return {
             name: "repository",
             status: "fail",
-            message: "This checkout has no GitHub remote named origin; Fastploy deploys from GitHub.",
-            fix: "Create the repository on GitHub, add it as origin, and push",
+            message: "This checkout has no GitHub remote named origin; Fastploy deploys a fastploy.yaml from GitHub.",
+            fix: "Create the repository on GitHub, add it as origin, and push; without a fastploy.yaml, only fastploy link",
         };
     const at = `${repository.owner}/${repository.name}`;
     const changed = git(root, ["status", "--porcelain"])?.split("\n").filter(Boolean).length ?? 0;
@@ -280,14 +282,23 @@ async function linkCheck(context: CliContext, root: string, loggedIn: boolean) {
             check: {
                 name: "link",
                 status: "fail",
-                message: "This repository is not linked.",
+                message: "This folder is not linked.",
                 fix: "fastploy link",
             } as Check,
         };
     if (!loggedIn)
         return { check: { name: "link", status: "warn", message: "Linked; log in to check the link." } as Check };
     try {
-        const stack = await readLinkedStack(api(context), link.stackId);
+        const { stack, environment } = await targetEnvironment(context, api(context));
+        if (!stack)
+            return {
+                folderOnly: true,
+                check: {
+                    name: "link",
+                    status: "ok",
+                    message: `Linked to ${environment.name}, which does not follow a fastploy.yaml.`,
+                } as Check,
+            };
         const { owner, name, branch, path: file } = stack.repository;
         const repository = githubRepository(root);
         const mismatch =
@@ -486,22 +497,18 @@ function alertChecks(stack: FileStackSummary, environment: string): Check[] {
     }));
 }
 
+/** With --project or --environment another one than the linked. */
 async function environmentChecks(context: CliContext, input: Input, linked?: FileStackSummary): Promise<Check[]> {
     const client = api(context);
-    const wanted = text(input, "environment");
-    const stack = wanted ? (await linkedStack(context, client, wanted).catch(() => undefined))?.stack : linked;
-    if (!stack)
-        return wanted
-            ? [
-                  {
-                      name: "environment",
-                      status: "fail",
-                      message: `${wanted} does not follow this repository's fastploy.yaml.`,
-                      fix: `fastploy link --environment ${wanted}`,
-                  },
-              ]
-            : [];
-    const environment = environmentFlag(input, stack);
+    const wanted = wantedEnvironment(input);
+    const another = wanted.project ?? wanted.environment;
+    const found = another
+        ? await linkedStack(context, client, wanted).catch((error: Error) => error)
+        : { stack: linked };
+    if (found instanceof Error) return [{ name: "environment", status: "fail", message: found.message }];
+    const { stack } = found;
+    if (!stack) return [];
+    const environment = environmentFlag(wanted, stack);
     return [
         ...(await planChecks(client, stack, environment)),
         deploymentCheck(stack, environment),
@@ -515,8 +522,7 @@ export const doctor: Command = {
     changes: false,
     summary:
         "Check the CLI and where it is installed, login, repository, link, file and skill, then the linked Environment: what deploying would run into, its latest deployment, its addresses and its services' open Alerts; names the fix for each problem",
-    options: { environment: { type: "string" } },
-    help: { environment: "Check another Environment of the linked Project" },
+    ...ENVIRONMENT_OPTION,
     async run(context, input) {
         const root = repositoryRoot(context.cwd);
         const [cli, install, login] = await Promise.all([
@@ -525,14 +531,15 @@ export const doctor: Command = {
             CLI_VERSION.includes("-") ? undefined : installCheck(context),
             loginCheck(context),
         ]);
-        const { check: link, stack } = await linkCheck(context, root, login.status === "ok");
+        const { check: link, stack, folderOnly } = await linkCheck(context, root, login.status === "ok");
         const checks = [
             cli,
             ...(install ? [install] : []),
             login,
-            repositoryCheck(root),
+            // Nothing deploys from a folder linked without a file.
+            ...(folderOnly ? [] : [repositoryCheck(root)]),
             link,
-            await fileCheck(root, stack?.repository.path ?? DEFAULT_FILE),
+            ...(folderOnly ? [] : [await fileCheck(root, stack?.repository.path ?? DEFAULT_FILE)]),
             await skillCheck(context, root),
             ...(login.status === "ok" ? await environmentChecks(context, input, stack) : []),
         ];

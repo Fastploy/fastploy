@@ -2167,6 +2167,8 @@ model AppJobRun {
   dueAt           DateTime? // the schedule's time for the run, for runs the schedule started
   startedAt       DateTime
   finishedAt      DateTime?
+  /// For a run its client follows: it is cancelled once this passed, unless the client said meanwhile that it still does.
+  followedUntil   DateTime?
   output          String? // the end of its output, read once it ended
   outputTruncated Boolean      @default(false)
 

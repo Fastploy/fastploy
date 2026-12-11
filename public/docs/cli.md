@@ -46,7 +46,7 @@ fastploy doctor
 
 Checks the CLI version, the login, the repository, the link, the file and the skill, and names the fix for each problem. The repository check warns about changes that are not committed or pushed, since Fastploy deploys what GitHub has.
 
-Once the repository is linked, `doctor` checks the Environment too: what deploying now would run into (a file on GitHub that is invalid, a change Fastploy refuses, an image no Server could pull, a secret without a value, a registry it cannot reach), how the latest deployment ended, and each address that is not live yet, with what it waits for, including a public TCP port the outside scan found blocked before it reaches a Server, which almost always means the hosting provider's firewall. Planning for the check changes nothing. `--environment staging` checks another Environment of the Project.
+Once the repository is linked, `doctor` checks the Environment too: what deploying now would run into (a file on GitHub that is invalid, a change Fastploy refuses, an image no Server could pull, a secret without a value, a registry it cannot reach), how the latest deployment ended, and each address that is not live yet, with what it waits for, including a public TCP port the outside scan found blocked before it reaches a Server, which almost always means the hosting provider's firewall. Planning for the check changes nothing. `--environment staging` checks another Environment of the Project. In a folder linked without a repository, it skips the repository and file checks.
 
 ## Start a file
 
@@ -59,7 +59,7 @@ fastploy validate
 
 `init` writes a first `fastploy.yaml` from what the repository uses: one web service, and the databases its packages point to. `pull` writes the file from an Environment as it runs today, so Apps made in the dashboard move onto the file; it lists what it left out. `--pr` opens a pull request that adds the file to the repository's default branch instead of writing it here, and `--force` replaces an existing file. `validate` checks the file offline, exactly as Fastploy does, and exits 1 with each error and its line. `fastploy schema` prints the file's JSON Schema, and `--markdown` every key. See [fastploy.yaml](fastploy-yaml.md).
 
-## Link a repository
+## Link a folder
 
 ```sh
 fastploy link --project "My project" --environment Production
@@ -67,15 +67,30 @@ fastploy link --project "My project" --environment Production
 
 Links the repository's GitHub `origin` to an Environment, which then follows `fastploy.yaml` on the repository's default branch. `link` never assumes a Project or Environment, even when you have only one: name both, or pick them when it asks. `--branch` follows another branch and `--path` finds the file elsewhere. The link is saved in `.fastploy/link.json`, which holds only IDs: commit it so teammates and agents use it too. The Fastploy GitHub App must be installed on the repository.
 
+A repository is not required. In a folder without a GitHub `origin`, or with `--no-file`, `link` links only the folder: nothing about the Environment changes, and every command that works on services acts on it. Use it for a Project you made in the dashboard, with Apps from images or databases:
+
+```sh
+fastploy link --project "My project" --environment Production --no-file
+fastploy status
+fastploy db connect db -- psql
+```
+
+Or link nothing, and name the Project and Environment in the command:
+
+```sh
+fastploy db connect db --project "My project" --environment Production
+fastploy run web --project "My project" --environment Production -- yarn db:seed
+```
+
 A push to the branch deploys by itself when its plan is safe, except in Production, which deploys only on request. `--no-auto-deploy` makes an Environment deploy only on request, so a pipeline that runs `fastploy deploy` does not deploy each push twice; `--auto-deploy` turns deploying on push back on. Both also change an Environment that is already linked.
 
 `--previews` gives each pull request into the branch an Environment Preview, named after the pull request (`PR #12`): the whole file at the pull request's head commit, with empty databases and each service's Preview variables, deleted when the pull request closes. Pull requests from forks never get one. `--no-previews` turns them off and deletes the open ones. See [Pull request previews](fastploy-yaml.md#pull-request-previews).
 
-`fastploy unlink` stops the Environment from following the file. Its services keep running, and so do their private domains; you manage them in the dashboard again. Linking the Environment again, even to another repository, takes them over.
+`fastploy unlink` stops the Environment from following the file, or forgets the link of a folder without one. Its services keep running, and so do their private domains; you manage them in the dashboard again. Linking the Environment again, even to another repository, takes them over.
 
-Most commands act on the linked Environment. `--environment NAME` acts on another Environment of the same Project, such as `--environment staging`, when that Environment follows the file too. Link it with `fastploy link --project "My project" --environment Staging`, and `--create` to make it: `.fastploy/link.json` keeps naming the first Environment, which stays the default. To make another Environment the default, delete `.fastploy/link.json` and link again.
+Most commands act on the linked Environment. `--environment NAME` acts on another Environment of the same Project, such as `--environment staging`, and `--project NAME` on another Project. `plan`, `promote` and `deploy` without a service need an Environment that follows the file. Link a second one with `fastploy link --project "My project" --environment Staging`, and `--create` to make it: `.fastploy/link.json` keeps naming the first Environment, which stays the default. To make another Environment the default, delete `.fastploy/link.json` and link again.
 
-When the Project or Environment does not exist, `link` says so and suggests `--create`. When Fastploy's GitHub App cannot reach the repository, install it on the repository in Settings, Integrations, then link again.
+When the Project or Environment does not exist, `link` says so and suggests `--create`. When Fastploy's GitHub App cannot reach the repository, install it on the repository in Settings, Integrations, then link again: `--create` checks this before it creates anything.
 
 ## Plan and deploy
 
@@ -83,11 +98,14 @@ When the Project or Environment does not exist, `link` says so and suggests `--c
 fastploy plan
 fastploy plan --local
 fastploy deploy
+fastploy deploy web
 ```
 
 `plan` shows what deploying would change, for the file on GitHub. `plan --local` previews the file in your checkout before you push it; that plan cannot be applied.
 
 `deploy` plans, shows the plan and asks before it changes a service, applies it, and follows the Deployment until every service runs. It deploys the file and code on GitHub, not your checkout, and says so when your checkout is at another commit. Builds use the commit the plan read. A service built from the repository builds it only when the commit changed a file its build reads: its `build.root`, or for a Dockerfile build the Dockerfile's folder and `build.context`. Otherwise it keeps running the commit it runs, and the plan and `deploy` say so, as in `runs 1a2b3c4, no changes in apps/web`. It builds anyway when its settings or variables changed since it deployed, and when Fastploy cannot compare the two commits on GitHub. Deploying only a new image tag, or a commit that changes only a README, builds nothing.
+
+`deploy web` deploys only `web`, with its saved changes, and waits until it runs. It does not read `fastploy.yaml`, so it also deploys a service that the file does not name, or one of an Environment without a file.
 
 - `--image web=TAG` deploys the image CI built for `web`: a tag, a digest (`@sha256:…`) or a whole reference of the repository its `image` names. Repeat it for several services. A new tag alone needs no confirmation, and the service keeps it until another deploy names one. See [Deploy images from CI](deploy-images-from-ci.md).
 - `--image-tag TAG` deploys one tag or `@sha256:` digest to every service that runs an image, so none runs another version. `--image` wins for a service it names.
@@ -202,6 +220,8 @@ fastploy run web -- sh -c 'psql "$DATABASE_URL" -c "select 1"'
 
 Options go before `--`, and everything after it is the command. Its words run as given, without a shell: `$NAME`, `*`, pipes and `&&` mean nothing until you wrap them in `sh -c '…'`, which needs a shell in the image. The container mounts only the Volumes every Replica can mount at once. Databases do not run commands.
 
+Ctrl+C cancels the run: its Server sends it the stop signal and kills what is left after the App's grace period. So does closing the terminal. The CLI waits up to a minute for that and exits 130; press Ctrl+C again to leave at once. When the CLI loses its connection, the run goes on for five minutes: the CLI picks it up again if the connection returns, and otherwise Fastploy cancels the run within about a minute after that. So a run never outlives the terminal, job or agent that started it. For work that should go on by itself, use a [cron job](fastploy-yaml.md) and `fastploy cron run`.
+
 A command stops after 60 minutes; `--timeout` sets up to 1440. A run that Fastploy stopped at that limit, or that could not start, exits 1 with the code `run_failed` and the reason. With `--json`, `run` prints nothing as it goes and one document at the end: `service`, `run` (its name), `status` (`SUCCEEDED` or `FAILED`), `exitCode`, `output` (every line it printed), `startedAt`, `finishedAt`, and `failureReason` and `failure` when it failed. Fastploy keeps each run and its output 7 days: `fastploy cron runs web` lists them, and the Cron jobs section of the App's Settings shows them.
 
 ## Cron jobs
@@ -238,7 +258,7 @@ fastploy env set NAME --service web --build
 fastploy env build NAME --service web [--off]
 ```
 
-Without `--service`, they act on the Environment's shared variables. No command prints a value or takes one as an argument. See [Variables and secrets](secrets.md).
+Without `--service`, they act on the Environment's shared variables. `--service` takes the name of any service of the Environment, also one that `fastploy.yaml` does not name; a wrong name fails with the list of names. No command prints a value or takes one as an argument. See [Variables and secrets](secrets.md).
 
 `--build` marks a variable Used at build, so the service's build reads it too, and `--no-build` unmarks it; `env build` marks names without setting a value, such as a Zeeli Vault key, and `--off` unmarks them. `env list` shows which variables the build reads, `(used at build)` or `(used at build, automatic)` for names such as `NEXT_PUBLIC_*`, and with `--json` gives each variable `build` and `automatic`. `env unset` stops the build reading the variable too. See [Variables the build reads](builds.md#variables-the-build-reads).
 

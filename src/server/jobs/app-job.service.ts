@@ -8,7 +8,7 @@ import {
     JOB_RUN_RETENTION_DAYS,
     MAX_RUNS_LISTED,
 } from "@/shared/model/app-job.model";
-import { ServiceException } from "@/shared/model/service.exception.model";
+import { ConflictException, ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appSourceOwnershipService, { type WriteSource } from "../apps/app-source-ownership.service";
 import appDeploymentService from "../deployments/app-deployment.service";
@@ -18,7 +18,7 @@ import taskService from "../runtime/task.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { liveChanges } from "../utils/live-changes.utils";
-import appJobRunService from "./app-job-run.service";
+import appJobRunService, { followedUntil } from "./app-job-run.service";
 
 type Db = Prisma.TransactionClient;
 
@@ -50,6 +50,9 @@ const NOT_DEPLOYED = "Deploy this App first. Jobs run its current Deployment.";
 const RUNNING = "This cron job is running. Wait for it to finish.";
 const NOT_PLACED =
     "No Server of this Compute can run this cron job: none with the Apps role is connected, open to new Replicas, runs tasks and holds the App's current Deployment.";
+const SCHEDULED_RUN =
+    "The schedule started this run, so Fastploy cannot cancel it. Its time limit stops it, and so does deleting the cron job.";
+const STARTING = "This run is still starting. Try again in a moment.";
 /** Run now of one Cron job, one at a time in this process. */
 const runsNow = new KeyedQueue();
 const DAY_MS = 24 * 60 * 60_000;
@@ -77,6 +80,7 @@ const MOVING = "This cron job is moving to another Server. Try again in a minute
 type RunInput = {
     command: string;
     timeoutMinutes: number;
+    followed?: boolean;
     cronJob?: { id: string; name: string; serverId: string };
 };
 
@@ -184,8 +188,20 @@ class AppJobService {
         );
     }
 
-    async runCommand(appId: string, command: string, timeoutMinutes = DEFAULT_JOB_TIMEOUT_MINUTES) {
-        return this.startRun(appId, { command, timeoutMinutes });
+    /** A `followed` run ends with the client that follows it (app-job-run.service.ts `stopUnfollowed`). */
+    async runCommand(appId: string, command: string, timeoutMinutes = DEFAULT_JOB_TIMEOUT_MINUTES, followed = false) {
+        return this.startRun(appId, { command, timeoutMinutes, followed });
+    }
+
+    /** Its Server then says how it ended. A run that ended stays as it ended. */
+    async cancelRun(appId: string, runId: string) {
+        const run = await dataAccess.client.appJobRun.findFirstOrThrow({
+            where: { id: runId, appId },
+            select: { status: true, trigger: true },
+        });
+        if (run.status !== "RUNNING") return;
+        if (run.trigger === "SCHEDULE") throw new ServiceException(SCHEDULED_RUN);
+        if (!(await appJobRunService.stop(runId))) throw new ConflictException(STARTING);
     }
 
     /** None for another App's run or one older than seven days. */
@@ -241,7 +257,7 @@ class AppJobService {
     }
 
     /** A run whose task cannot start is not kept, and says why. */
-    private async startRun(appId: string, { command, timeoutMinutes, cronJob }: RunInput) {
+    private async startRun(appId: string, { command, timeoutMinutes, followed, cronJob }: RunInput) {
         const app = await dataAccess.client.app.findUniqueOrThrow({ where: { id: appId }, select: { appType: true } });
         assertRunsJobs(app);
         await appDeploymentService.assertNotHeld(appId);
@@ -255,6 +271,7 @@ class AppJobService {
                 command,
                 status: "RUNNING",
                 startedAt: new Date(),
+                followedUntil: followed ? followedUntil() : null,
                 cronJobId: cronJob?.id ?? null,
                 cronJobName: cronJob?.name ?? null,
             },

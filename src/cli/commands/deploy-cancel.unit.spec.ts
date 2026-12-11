@@ -3,7 +3,7 @@ import { deployCancel } from "./deploy-cancel";
 
 function setup(routes: Record<string, unknown>) {
     const repository = tempRepository(LINK);
-    const server = fakeApi({ "GET /api/v1/stacks/stack": stackSummary(), ...routes });
+    const server = fakeApi({ "GET /api/v1/environments/environment/stack": stackSummary(), ...routes });
     return { server, context: testContext({ cwd: repository.root, fetch: server.fetch }) };
 }
 

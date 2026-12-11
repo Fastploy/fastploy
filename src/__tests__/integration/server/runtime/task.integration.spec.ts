@@ -21,6 +21,7 @@ import agentWorkService from "@/server/compute/agent-work.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import appJobService from "@/server/jobs/app-job.service";
+import appJobRunService from "@/server/jobs/app-job-run.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import taskService from "@/server/runtime/task.service";
 import { closeListenConnection } from "@/server/signals/notify";
@@ -183,6 +184,8 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
         data: { address, exitCode: null, oomKilled: false, timedOut: false, cancelled: false, fenced: false },
     });
 
+    const cancels = (server: FakeServer) => server.operations("task.cancel").map(({ payload }) => payload);
+
     const deployment = (id: string) => db().appDeployment.findUniqueOrThrow({ where: { id } });
 
     it("runs the pre-deploy step once, as a task that reaches what the App reaches, before the new version starts", async () => {
@@ -302,14 +305,39 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
 
         const cancelled = await appJobService.runCommand(appId, "sleep 600", 15);
         const running = await nextTask(servers, new Set([item.id]));
-        const task = await db().task.findUniqueOrThrow({ where: { id: running.item.payload.id } });
-        await taskService.cancel(task.id);
+        await appJobService.cancelRun(appId, cancelled);
         await agentWorkService.deliver(running.server.id);
-        expect(running.server.operations("task.cancel").map(({ payload }) => payload)).toEqual([{ id: task.id }]);
+        expect(cancels(running.server)).toEqual([{ id: running.item.payload.id }]);
         await running.server.runTask(running.item, { exitCode: 143, cancelled: true });
-        expect(await appJobService.getRun(appId, cancelled)).toMatchObject({
-            status: "FAILED",
-            failure: "it was cancelled.",
-        });
+        const end = { status: "FAILED", failure: "it was cancelled." };
+        expect(await appJobService.getRun(appId, cancelled)).toMatchObject(end);
+        // Again, as after a lost answer.
+        await appJobService.cancelRun(appId, cancelled);
+        expect(await appJobService.getRun(appId, cancelled)).toMatchObject(end);
+    });
+
+    it("stops a run on its Server once the client that followed it is silent, and no other run", async () => {
+        const { appId, servers } = await seed();
+        await appService.buildAndDeploy(appId);
+        await settle(appId);
+        const followed = await appJobService.runCommand(appId, "sleep 600", 15, true);
+        const first = await nextTask(servers);
+        await appJobService.runCommand(appId, "sleep 600", 15);
+        await nextTask(servers, new Set([first.item.id]));
+        const sentCancels = async () => {
+            for (const server of servers) await agentWorkService.deliver(server.id);
+            return servers.flatMap(cancels);
+        };
+
+        await appJobRunService.sweep(new Date(Date.now() + 4 * 60_000));
+        expect(await sentCancels()).toEqual([]);
+
+        const { followedUntil: before } = await db().appJobRun.findUniqueOrThrow({ where: { id: followed } });
+        await appJobRunService.follow(appId, followed);
+        const { followedUntil: after } = await db().appJobRun.findUniqueOrThrow({ where: { id: followed } });
+        expect(after?.getTime()).toBeGreaterThan(before?.getTime() ?? Number.POSITIVE_INFINITY);
+
+        await appJobRunService.sweep(new Date(Date.now() + 6 * 60_000));
+        expect(await sentCancels()).toEqual([{ id: first.item.payload.id }]);
     });
 });

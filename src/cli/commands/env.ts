@@ -1,63 +1,68 @@
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { v1Contracts } from "@/shared/contracts/v1";
-import type { FileStackSummary } from "@/shared/model/stack-api.model";
 import type { VariableRequestStatusModel } from "@/shared/model/variable-request.model";
 import { automaticBuildReason, isBuildVariable } from "@/shared/utils/build-variables.utils";
 import { type Api, api } from "../api";
 import { type Command, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
-import { linkedStack, readText } from "../workspace";
+import {
+    ENVIRONMENT_OPTION,
+    environmentFlag,
+    pickService,
+    readText,
+    type Target,
+    targetEnvironment,
+    wantedEnvironment,
+} from "../workspace";
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const targetOptions = {
     service: { type: "string" },
-    environment: { type: "string" },
+    ...ENVIRONMENT_OPTION.options,
     preview: { type: "boolean" },
 } as const;
 const targetHelp = {
     service: "The service's variables; without it, the Environment's shared variables",
-    environment: "Another Environment of the linked Project",
+    ...ENVIRONMENT_OPTION.help,
     preview: "The service's Preview variables",
 };
 
-type Target = {
+type Variables = {
     label: string;
     body: { appId?: string; environmentId?: string; preview: boolean };
     apply: string;
 };
 
-function serviceApp(stack: FileStackSummary, name: string) {
-    const service = stack.services.find((item) => item.name === name);
-    const known = stack.services.map((item) => item.name).join(", ") || "none yet";
-    if (!service)
-        throw new CliError(
-            `${stack.environment.name} has no service ${name} yet; its services: ${known}. Run fastploy deploy first: it creates the services in fastploy.yaml and stops to wait for their secrets, which you then set with --service.`,
-            "not_found",
-        );
-    return service.appId;
+/** `fastploy deploy` without a service deploys only what the file names. */
+function applyHint({ stack }: Target, flag: string, service?: { appId: string; name: string }) {
+    const inFile = stack?.services.some(({ appId }) => appId === service?.appId);
+    if (inFile || (stack && !service)) return `Run fastploy deploy${flag} to apply it.`;
+    if (service) return `Run fastploy deploy ${service.name}${flag} to apply it.`;
+    return `Run fastploy deploy SERVICE${flag} for each service that uses it to apply it.`;
 }
 
-async function target(context: CliContext, client: Api, input: Input): Promise<Target> {
-    const { stack } = await linkedStack(context, client, text(input, "environment"));
-    const service = text(input, "service");
+async function target(context: CliContext, client: Api, input: Input): Promise<Variables> {
+    const named = text(input, "service");
     const preview = flag(input, "preview");
-    if (preview && !service) throw new CliError("--preview needs --service: only services have Preview variables.");
-    const environment = text(input, "environment");
+    if (preview && !named) throw new CliError("--preview needs --service: only services have Preview variables.");
+    const wanted = wantedEnvironment(input);
+    const found = await targetEnvironment(context, client, wanted);
+    const { environment } = found;
+    const service = named ? await pickService(context, client, found, named) : undefined;
     const apply = preview
         ? "Environment Previews read it from their next deployment."
-        : `Run fastploy deploy${environment ? ` --environment ${environment}` : ""} to apply it.`;
+        : applyHint(found, environmentFlag(wanted, found), service);
     if (!service)
         return {
-            label: `${stack.environment.name} (shared)`,
-            body: { environmentId: stack.environmentId, preview: false },
+            label: `${environment.name} (shared)`,
+            body: { environmentId: environment.id, preview: false },
             apply,
         };
-    const appId = serviceApp(stack, service);
     return {
-        label: `${service}${preview ? " (Preview)" : ""} in ${stack.environment.name}`,
-        body: { appId, preview },
+        label: `${service.name}${preview ? " (Preview)" : ""} in ${environment.name}`,
+        body: { appId: service.appId, preview },
         apply,
     };
 }
@@ -79,12 +84,12 @@ function names(input: Input, min = 1) {
 /** A service's Preview variables are its own with `preview=true`. */
 const previewQuery = (preview: boolean) => (preview ? { preview: "true" as const } : {});
 
-async function read(client: Api, { appId, environmentId = "", preview }: Target["body"]) {
+async function read(client: Api, { appId, environmentId = "", preview }: Variables["body"]) {
     if (!appId) return client.call(v1Contracts.listEnvironmentVariables, { params: { environmentId } });
     return client.call(v1Contracts.listAppVariables, { params: { appId }, query: previewQuery(preview) });
 }
 
-async function write(client: Api, where: Target, variables: Record<string, string | null>) {
+async function write(client: Api, where: Variables, variables: Record<string, string | null>) {
     const { appId, environmentId = "", preview } = where.body;
     if (!appId)
         return client.call(v1Contracts.setEnvironmentVariables, { params: { environmentId }, body: { variables } });
@@ -107,12 +112,12 @@ function vaultLine({
     return vaultKeys.length ? `Zeeli Vault: ${vaultKeys.join(", ")}` : undefined;
 }
 
-function buildingApp(where: Target) {
+function buildingApp(where: Variables) {
     if (where.body.appId) return where.body.appId;
     throw new CliError("Only a service builds: name it with --service to mark what its build reads.", "usage");
 }
 
-async function markBuild(client: Api, where: Target, build: Record<string, boolean>) {
+async function markBuild(client: Api, where: Variables, build: Record<string, boolean>) {
     return client.call(v1Contracts.markBuildVariables, { params: { appId: buildingApp(where) }, body: { build } });
 }
 
@@ -328,7 +333,7 @@ export const envRequest: Command = {
         const done = await waitForValues(context, client, created, Number(text(input, "timeout") ?? 60));
         return {
             data: done,
-            text: `${requested.join(", ")} ${requested.length === 1 ? "is" : "are"} set. Run fastploy deploy.`,
+            text: `${requested.join(", ")} ${requested.length === 1 ? "is" : "are"} set. ${where.apply}`,
         };
     },
 };

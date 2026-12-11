@@ -1,20 +1,26 @@
 import path from "node:path";
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
+import { createEnvironmentModel } from "@/shared/model/environment.model";
+import { repositoryPathZodModel } from "@/shared/model/stack.model";
 import type { FileStackSummary } from "@/shared/model/stack-api.model";
 import { type Api, api } from "../api";
-import { type Command, choose, confirm, flag, type Input, text } from "../command";
+import { type Command, choose, confirm, flag, type Input, type Result, text } from "../command";
+import type { CliContext } from "../context";
 import { CliError } from "../errors";
 import {
     DEFAULT_FILE,
+    ENVIRONMENT_OPTION,
+    environmentStack,
     githubRepository,
-    linkedStack,
     pickEnvironment,
     readLink,
-    readLinkedStack,
     readText,
     removeLink,
     repositoryRoot,
+    type Target,
+    targetEnvironment,
+    wantedEnvironment,
     writeLink,
 } from "../workspace";
 
@@ -35,54 +41,88 @@ function environmentType(name: string) {
     return "CUSTOM";
 }
 
-/** So an agent can start from an empty Organization. A new Project runs on the given Compute, or the only one. */
-async function createMissing(
-    context: Parameters<Command["run"]>[0],
-    client: Api,
-    input: Parameters<Command["run"]>[1],
-) {
+type Repository = { owner: string; name: string };
+
+/** What only an Environment that follows a file takes. */
+const FILE_OPTIONS = ["branch", "path", "auto-deploy", "no-auto-deploy", "previews", "no-previews"];
+
+/** None links only the folder. Anything wrong with the options is refused before the first request. */
+function repositoryToFollow(root: string, input: Input): Repository | undefined {
+    const asked = FILE_OPTIONS.filter((name) => input.values[name] !== undefined);
+    if (flag(input, "no-file")) {
+        if (!asked.length) return undefined;
+        throw new CliError(
+            `--no-file links only this folder, so it does not go with --${asked.join(" or --")}.`,
+            "usage",
+        );
+    }
+    toggle(input, "auto-deploy");
+    toggle(input, "previews");
+    const path = repositoryPathZodModel.optional().safeParse(text(input, "path"));
+    if (!path.success) throw new CliError(`--path: ${path.error.issues[0]?.message}`, "usage");
+    const repository = githubRepository(root);
+    if (!repository && asked.length)
+        throw new CliError(
+            `--${asked[0]} is for an Environment that follows a fastploy.yaml, and this folder has no GitHub remote named origin. Push it to GitHub first, or leave the option out to link only this folder.`,
+            "no_repository",
+        );
+    return repository;
+}
+
+async function chosenCompute(context: CliContext, client: Api, input: Input) {
+    const computes = await client.call(v1Contracts.listComputes);
+    if (!computes.length)
+        throw new CliError(
+            "This Organization has no Compute to run on yet. A person connects a Server in the dashboard, under Compute, Add Compute; then run this again.",
+            "no_compute",
+        );
+    const wanted = text(input, "compute");
+    return (await choose(context, computes, { what: "Compute", how: "with --compute", wanted })).id;
+}
+
+/**
+ * So an agent can start from an empty Organization. A new Project runs on the given Compute, or the only one.
+ * Everything that can refuse the link is checked before the first thing is made. Answers what it made.
+ */
+async function createMissing(context: CliContext, client: Api, input: Input, repository?: Repository) {
     const projectName = text(input, "project");
-    const environmentName = text(input, "environment");
-    if (!projectName || !environmentName)
+    const name = text(input, "environment");
+    if (!projectName || !name)
         throw new CliError(
             "--create needs the names of the Project and the Environment, with --project and --environment.",
         );
-    const compute = async () => {
-        const computes = await client.call(v1Contracts.listComputes);
-        if (!computes.length)
-            throw new CliError(
-                "This Organization has no Compute to run on yet. A person connects a Server in the dashboard, under Compute, Add Compute; then run this again.",
-                "no_compute",
-            );
-        return choose(context, computes, { what: "Compute", how: "with --compute", wanted: text(input, "compute") });
-    };
+    const environmentsOf = (projectId: string) => client.call(v1Contracts.listEnvironments, { query: { projectId } });
+    const isWanted = (item: Named) => [item.id, item.name, item.slug].includes(name);
     const projects = await client.call(v1Contracts.listProjects);
+    const existing = projects.find((item) => [item.id, item.name].includes(projectName));
+    const before = existing ? await environmentsOf(existing.id) : [];
+    if (before.some(isWanted)) return undefined;
+    const type = environmentType(name);
+    const valid = createEnvironmentModel.shape.name.safeParse(name);
+    if (!valid.success) throw new CliError(`--environment: ${valid.error.issues[0]?.message}`, "usage");
+    const beside = text(input, "compute") ? undefined : before[0]?.computeId;
+    const computeId = beside ?? (await chosenCompute(context, client, input));
+    if (repository) await client.call(v1Contracts.getRepository, { query: repository });
+
     const project =
-        projects.find((item) => [item.id, item.name].includes(projectName)) ??
-        (await client.call(v1Contracts.saveProject, {
-            body: { name: projectName, computeId: (await compute()).id },
-        }));
-    const environments = await client.call(v1Contracts.listEnvironments, { query: { projectId: project.id } });
-    if (environments.some((item) => [item.id, item.name, item.slug].includes(environmentName))) return;
-    await client.call(v1Contracts.createEnvironment, {
-        body: {
-            projectId: project.id,
-            name: environmentName,
-            type: environmentType(environmentName),
-            computeId: text(input, "compute") || !environments[0] ? (await compute()).id : environments[0].computeId,
-        },
-    });
+        existing ?? (await client.call(v1Contracts.saveProject, { body: { name: projectName, computeId } }));
+    // A new Project comes with its Production Environment.
+    if (existing || !(await environmentsOf(project.id)).some(isWanted))
+        await client.call(v1Contracts.createEnvironment, { body: { projectId: project.id, name, type, computeId } });
+    return existing ? `The Environment ${name}` : `The Project ${projectName}`;
 }
 
 export const link: Command = {
     name: "link",
     changes: true,
-    summary: "Deploy this repository's fastploy.yaml to an Environment",
+    summary:
+        "Link this folder to an Environment, so commands act on it; in a GitHub repository, the Environment also follows its fastploy.yaml",
     options: {
         project: { type: "string" },
         environment: { type: "string" },
         branch: { type: "string" },
         path: { type: "string" },
+        "no-file": { type: "boolean" },
         create: { type: "boolean" },
         compute: { type: "string" },
         "auto-deploy": { type: "boolean" },
@@ -93,6 +133,8 @@ export const link: Command = {
     help: {
         project: "Project name or ID",
         environment: "Environment name, slug or ID",
+        "no-file":
+            "Link only this folder: the Environment does not follow a fastploy.yaml, as in a folder without a GitHub remote",
         create: "Create the Project and Environment when they do not exist yet",
         compute: "The Compute a new Project or Environment runs on (the only one when there is one)",
         branch: "The branch it follows (the repository's default branch)",
@@ -106,43 +148,65 @@ export const link: Command = {
     },
     async run(context, input) {
         const root = repositoryRoot(context.cwd);
-        const repository = githubRepository(root);
-        if (!repository)
-            throw new CliError(
-                "This checkout has no GitHub remote named origin. Push it to GitHub first.",
-                "no_repository",
-            );
+        const repository = repositoryToFollow(root, input);
         const client = api(context);
-        if (flag(input, "create")) await createMissing(context, client, input);
-        const { project, environment } = await pickEnvironment(context, client, {
-            project: text(input, "project"),
-            environment: text(input, "environment"),
-            explicit: true,
-        }).catch((error: unknown) => Promise.reject(withCreateHint(error, input)));
-        const [stack, kept] = await Promise.all([
-            followFile(client, environment, repository, input),
-            keptLink(client, root, project.id, environment.id),
-        ]);
-        if (!kept) await writeLink(root, { projectId: project.id, environmentId: environment.id, stackId: stack.id });
-        const vault = await linkZeeliVault(client, root, environment.id);
-        const other = kept ? ` --environment ${environment.slug}` : "";
-        return {
-            data: { ...stack, linkFile: kept ? "kept" : "written", ...(vault && { zeeliVault: vault }) },
-            text: [
-                `Linked ${repository.owner}/${repository.name}@${stack.repository.branch} to ${project.name} / ${environment.name}.`,
-                stack.autoDeploy
-                    ? `A push to ${stack.repository.branch} deploys by itself when its plan is safe.`
-                    : "It deploys only on request.",
-                ...(stack.previews ? ["Each pull request into it gets an Environment Preview."] : []),
-                kept
-                    ? `.fastploy/link.json still names ${kept.environment.name}: add${other} to act on ${environment.name}, or delete .fastploy/link.json and link again to make ${environment.name} the default.`
-                    : "Wrote .fastploy/link.json; commit it so teammates and agents share the link.",
-                ...(vault ? [zeeliVaultLine(vault)] : []),
-                `Next: fastploy deploy${other}.`,
-            ].join(" "),
-        };
+        const created = flag(input, "create") ? await createMissing(context, client, input, repository) : undefined;
+        return linkTo(context, client, root, repository, input).catch((error: unknown) => {
+            if (!created || !(error instanceof CliError)) throw error;
+            const message = `${error.message} ${created} was created; run the same command again to link it.`;
+            throw new CliError(message, error.code, error.exitCode, error.details);
+        });
     },
 };
+
+async function linkTo(
+    context: CliContext,
+    client: Api,
+    root: string,
+    repository: Repository | undefined,
+    input: Input,
+): Promise<Result> {
+    const { project, environment } = await pickEnvironment(context, client, {
+        project: text(input, "project"),
+        environment: text(input, "environment"),
+        explicit: true,
+    }).catch((error: unknown) => Promise.reject(withCreateHint(error, input)));
+    const named = { projectId: project.id, environmentId: environment.id };
+    if (!repository) {
+        await writeLink(root, named);
+        return {
+            data: {
+                ...named,
+                project: project.name,
+                environment: { name: environment.name, slug: environment.slug },
+                linkFile: "written",
+            },
+            text: `Linked this folder to ${project.name} / ${environment.name}, in .fastploy/link.json. Commands run here act on it: fastploy status lists its services.`,
+        };
+    }
+    const [stack, kept] = await Promise.all([
+        followFile(client, environment, repository, input),
+        keptLink(client, root, project.id, environment.id),
+    ]);
+    if (!kept) await writeLink(root, named);
+    const vault = await linkZeeliVault(client, root, environment.id);
+    const other = kept ? ` --environment ${environment.slug}` : "";
+    return {
+        data: { ...stack, linkFile: kept ? "kept" : "written", ...(vault && { zeeliVault: vault }) },
+        text: [
+            `Linked ${repository.owner}/${repository.name}@${stack.repository.branch} to ${project.name} / ${environment.name}.`,
+            stack.autoDeploy
+                ? `A push to ${stack.repository.branch} deploys by itself when its plan is safe.`
+                : "It deploys only on request.",
+            ...(stack.previews ? ["Each pull request into it gets an Environment Preview."] : []),
+            kept
+                ? `.fastploy/link.json still names ${kept.environment.name}: add${other} to act on ${environment.name}, or delete .fastploy/link.json and link again to make ${environment.name} the default.`
+                : "Wrote .fastploy/link.json; commit it so teammates and agents share the link.",
+            ...(vault ? [zeeliVaultLine(vault)] : []),
+            `Next: fastploy deploy${other}.`,
+        ].join(" "),
+    };
+}
 
 function withCreateHint(error: unknown, input: Input) {
     if (!(error instanceof CliError) || error.code !== "not_found" || flag(input, "create")) return error;
@@ -185,14 +249,10 @@ async function followFile(
     input: Input,
 ): Promise<FileStackSummary> {
     const autoDeploy = toggle(input, "auto-deploy");
-    const existing = await client
-        .call(v1Contracts.getEnvironmentStack, { params: { environmentId: environment.id } })
-        .catch((error) =>
-            error instanceof CliError && error.code === "not_found" ? undefined : Promise.reject(error),
-        );
+    const existing = await environmentStack(client, environment.id);
     if (existing && !sameRepository(existing, repository))
         throw new CliError(
-            `${environment.name} already follows ${existing.repository.owner}/${existing.repository.name}. Unlink it in the dashboard first.`,
+            `${environment.name} already follows ${existing.repository.owner}/${existing.repository.name}. Unlink it in the dashboard first, or link only this folder with --no-file.`,
             "linked_elsewhere",
         );
     const stack =
@@ -213,31 +273,44 @@ async function followFile(
 async function keptLink(client: Api, root: string, projectId: string, environmentId: string) {
     const current = await readLink(root);
     if (current?.projectId !== projectId || current.environmentId === environmentId) return undefined;
-    return readLinkedStack(client, current.stackId).catch((error: unknown) =>
-        error instanceof CliError && error.code === "not_linked" ? undefined : Promise.reject(error),
-    );
+    return environmentStack(client, current.environmentId);
 }
 
 export const unlink: Command = {
     name: "unlink",
     changes: true,
-    summary: "Stop an Environment from following this repository's fastploy.yaml; its services keep running",
-    options: { environment: { type: "string" } },
-    help: { environment: "Another Environment of the linked Project" },
+    summary:
+        "Stop an Environment from following this repository's fastploy.yaml, and forget the folder's link to it; its services keep running",
+    ...ENVIRONMENT_OPTION,
     async run(context, input) {
         const client = api(context);
-        const { root, stack } = await linkedStack(context, client, text(input, "environment"));
+        const target = await targetEnvironment(context, client, wantedEnvironment(input));
+        const { root, stack, environment } = target;
+        const linked = (await readLink(root))?.environmentId === environment.id;
+        if (!stack) return unlinkFolder(target, linked);
         const source = `${stack.repository.owner}/${stack.repository.name}`;
         await confirm(context, `Stop ${stack.environment.name} from following ${source}? Its services keep running.`);
         await client.call(v1Contracts.unlinkStack, { params: { stackId: stack.id } });
-        const removed = (await readLink(root))?.stackId === stack.id;
-        if (removed) await removeLink(root);
+        if (linked) await removeLink(root);
         return {
-            data: { stackId: stack.id, environment: stack.environment, removedLink: removed },
-            text: `${stack.environment.name} no longer follows ${source}; its services keep running.${removed ? " Removed .fastploy/link.json; commit that." : ""}`,
+            data: { stackId: stack.id, environment: stack.environment, removedLink: linked },
+            text: `${stack.environment.name} no longer follows ${source}; its services keep running.${linked ? " Removed .fastploy/link.json; commit that." : ""}`,
         };
     },
 };
+
+async function unlinkFolder({ root, environment: { name, slug } }: Target, linked: boolean) {
+    if (!linked)
+        throw new CliError(
+            `${name} does not follow a fastploy.yaml and this folder is not linked to it.`,
+            "not_linked",
+        );
+    await removeLink(root);
+    return {
+        data: { environment: { name, slug }, removedLink: true },
+        text: `This folder is no longer linked to ${name}; its services keep running.`,
+    };
+}
 
 type ZeeliVaultOutcome = OutputOf<typeof v1Contracts.linkZeeliVault> | { problem: string };
 

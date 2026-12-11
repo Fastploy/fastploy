@@ -13,8 +13,7 @@ import { isMetricRange, METRIC_RANGE_KEYS } from "@/shared/model/metrics.model";
 import type { Api } from "../api";
 import { type Command, flag, type Input, text } from "../command";
 import { CliError } from "../errors";
-import { environmentFlag } from "../workspace";
-import { ENVIRONMENT_OPTION, linkedService } from "./logs";
+import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
 import { named } from "./service";
 
 /** A time in UTC, to the minute: 2026-10-23 14:02 UTC. */
@@ -153,7 +152,7 @@ export const metrics: Command = {
     },
     async run(context, input) {
         const range = rangeOf(input);
-        const { client, stack, service } = await linkedService(context, input);
+        const { client, service, environment } = await linkedService(context, input);
         const wanted = text(input, "deployment");
         const around = wanted && (await deploymentId(client, service.appId, service.name, wanted));
         const report = await client.call(v1Contracts.getAppMetrics, {
@@ -163,7 +162,7 @@ export const metrics: Command = {
         const { points, name: _, ...rest } = report;
         return {
             data: { service: service.name, ...rest, ...(flag(input, "points") && { points }) },
-            text: reportText(report, service.name, environmentFlag(input, stack)),
+            text: reportText(report, service.name, environment),
         };
     },
 };

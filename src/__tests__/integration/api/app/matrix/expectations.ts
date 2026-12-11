@@ -229,6 +229,7 @@ const IN_HANDLER: Record<string, Decide> = {
     saveApp: (c) => passIf(c.writeApp && keyReaches(c, "FULL", true)),
     "saveApp:create": (c) => passIf(c.createApps && keyReaches(c, "FULL", true)),
     createVariableRequest: (c) => passIf(c.writeApp && keyReaches(c, "DEPLOY", true)),
+    getRepository: (c) => passIf(c.admin && (c.key?.role ?? "FULL") === "FULL"),
     linkStack: stackWrite,
     exportEnvironmentPullRequest: stackWrite,
     listBackups: (c) => backups(c, "read"),

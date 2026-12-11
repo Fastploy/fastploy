@@ -29,7 +29,7 @@ const volume = {
 
 function setup(routes: Record<string, unknown>) {
     const repository = tempRepository(LINK);
-    const server = fakeApi({ "GET /api/v1/stacks/stack": stack, ...routes });
+    const server = fakeApi({ "GET /api/v1/environments/environment/stack": stack, ...routes });
     return { server, context: testContext({ cwd: repository.root, fetch: server.fetch }) };
 }
 

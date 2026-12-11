@@ -8,7 +8,19 @@ import { type Api, api } from "../api";
 import { type Command, confirm, flag, type Input, text, texts } from "../command";
 import type { CliContext } from "../context";
 import { CliError, stageExitCode } from "../errors";
-import { environmentFlag, git, linkedStack, readText } from "../workspace";
+import { deployService } from "../service-deployment";
+import {
+    appsOutsideTheFile,
+    ENVIRONMENT_OPTION,
+    environmentFlag,
+    git,
+    linkedStack,
+    readText,
+    type Target,
+    targetEnvironment,
+    wantedEnvironment,
+    withStack,
+} from "../workspace";
 import { issueText } from "./file";
 
 /** A preview of this checkout's file has no ID or commit. */
@@ -115,15 +127,15 @@ export const plan: Command = {
     name: "plan",
     changes: false,
     summary: "Show what deploying fastploy.yaml would change",
-    options: { environment: { type: "string" }, local: { type: "boolean" }, ...IMAGE_OPTION.options },
+    options: { ...ENVIRONMENT_OPTION.options, local: { type: "boolean" }, ...IMAGE_OPTION.options },
     help: {
-        environment: "Another Environment of the linked Project",
+        ...ENVIRONMENT_OPTION.help,
         local: "Plan the file in this checkout instead of the one on GitHub; it cannot be applied",
         ...IMAGE_OPTION.help,
     },
     async run(context, input) {
         const client = api(context);
-        const { root, stack } = await linkedStack(context, client, text(input, "environment"));
+        const { root, stack } = await linkedStack(context, client, wantedEnvironment(input));
         let body: PlanRequest & { file?: string } = planImages(input);
         if (flag(input, "local")) {
             const file = await readText(path.join(root, stack.repository.path));
@@ -135,7 +147,7 @@ export const plan: Command = {
         const source = result.commitSha ? `${stack.repository.branch} at ${short(result.commitSha)}` : "this checkout";
         return {
             data: result,
-            text: `Plan for ${stack.environment.name} from ${source}:\n${planText(result, environmentFlag(input, stack))}`,
+            text: `Plan for ${stack.environment.name} from ${source}:\n${planText(result, environmentFlag(wantedEnvironment(input), stack))}`,
             exitCode: planFailure(result) ? 1 : 0,
         };
     },
@@ -405,23 +417,26 @@ const WAIT_OPTIONS = {
 export const deploy: Command = {
     name: "deploy",
     changes: true,
-    summary: "Plan, apply and deploy fastploy.yaml, then wait until every service runs",
+    summary:
+        "Plan, apply and deploy fastploy.yaml, then wait until every service runs; or with a service, deploy that one with its saved changes, also one no fastploy.yaml names",
+    usage: "[service]",
     options: {
-        environment: { type: "string" },
+        ...ENVIRONMENT_OPTION.options,
         ...IMAGE_OPTION.options,
         "confirm-delete": { type: "string", multiple: true },
         ...WAIT_OPTIONS.options,
     },
     help: {
-        environment: "Another Environment of the linked Project",
+        ...ENVIRONMENT_OPTION.help,
         ...IMAGE_OPTION.help,
         "confirm-delete": "Delete this service, which is no longer in the file, with its data; repeat for each",
         ...WAIT_OPTIONS.help,
     },
     async run(context, input) {
+        if (input.positionals[0]) return deployService(context, input);
         const client = api(context);
-        const { root, stack } = await linkedStack(context, client, text(input, "environment"));
-        const target = { stack, environment: environmentFlag(input, stack) };
+        const { root, stack } = await linkedStack(context, client, wantedEnvironment(input));
+        const target = { stack, environment: environmentFlag(wantedEnvironment(input), stack) };
         const key = text(input, "idempotency-key");
         const started = key && (await startedWith(client, stack, key));
         if (started) return rejoin(context, client, target, input, started.id);
@@ -484,12 +499,14 @@ export const promote: Command = {
     summary:
         "Deploy what another Environment of the Project runs: its commit, and every image service at the exact digest it runs, with this Environment's own settings and secrets",
     options: {
+        project: ENVIRONMENT_OPTION.options.project,
         from: { type: "string" },
         to: { type: "string" },
         "dry-run": { type: "boolean" },
         ...WAIT_OPTIONS.options,
     },
     help: {
+        project: ENVIRONMENT_OPTION.help.project,
         from: "The Environment to promote, such as staging",
         to: "The Environment to deploy it to (the linked one)",
         "dry-run": "Name the commit and each service's image digest it would deploy, and change nothing",
@@ -499,16 +516,16 @@ export const promote: Command = {
         const from = text(input, "from");
         if (!from) throw new CliError("--from names the Environment to promote, such as --from staging.", "usage");
         const client = api(context);
-        const to = text(input, "to");
+        const [project, to] = [text(input, "project"), text(input, "to")];
         const [{ stack }, { stack: source }] = await Promise.all([
-            linkedStack(context, client, to),
-            linkedStack(context, client, from),
+            linkedStack(context, client, { project, environment: to }),
+            linkedStack(context, client, { project, environment: from }),
         ]);
         if (source.id === stack.id) throw new CliError(`--from and --to both name ${stack.environment.name}.`, "usage");
         const release = await running(client, source);
         if (!release)
             throw new CliError(`${source.environment.name} has no finished deployment to promote.`, "not_found");
-        const target = { stack, environment: to ? ` --environment ${stack.environment.slug}` : "" };
+        const target = { stack, environment: environmentFlag({ project, environment: to }, stack) };
         if (flag(input, "dry-run")) return promotion(client, target, source, release);
         context.log(
             `Promoting ${short(release.commitSha)} from ${source.environment.name} to ${stack.environment.name}.`,
@@ -594,7 +611,8 @@ async function waitForCommit(
     for (let first = true; ; first = false) {
         const [deployment] = await deploymentsOf(client, stack, sha);
         const left = Math.max((deadline - context.now()) / 60_000, 0);
-        if (deployment) return follow(context, client, deployment.id, left, environmentFlag(input, stack));
+        if (deployment)
+            return follow(context, client, deployment.id, left, environmentFlag(wantedEnvironment(input), stack));
         const runs = await serviceRuns(client, stack, sha);
         if (runs.length > 0 && runs.every(({ status }) => RUN_ENDED.has(status))) return runs;
         if (first && !stack.autoDeploy && runs.length === 0)
@@ -621,27 +639,41 @@ function notDeployedHint(stack: FileStackSummary, environment: string) {
         : `${stack.environment.name} applies plans on request: fastploy deploy${environment} deploys the head of ${stack.repository.branch}.`;
 }
 
+async function servicesWithoutFile(client: Api, target: Target) {
+    const services = (await appsOutsideTheFile(client, target)).map(({ id: _, ...service }) => service);
+    const { name, slug } = target.environment;
+    return {
+        data: { projectId: target.projectId, environment: { name, slug }, services },
+        text: [
+            `${name} does not follow a fastploy.yaml.`,
+            ...services.map((service) => `  ${service.name.padEnd(20)} ${service.urls.join(" ")}`.trimEnd()),
+        ].join("\n"),
+    };
+}
+
 export const status: Command = {
     name: "status",
     changes: false,
     summary: "Show the services, their addresses and the latest deployment; with --commit, whether it runs",
     options: {
-        environment: { type: "string" },
+        ...ENVIRONMENT_OPTION.options,
         commit: { type: "string" },
         wait: { type: "boolean" },
         timeout: { type: "string" },
     },
     help: {
-        environment: "Another Environment of the linked Project",
+        ...ENVIRONMENT_OPTION.help,
         commit: "A commit SHA, or HEAD; exits 0 only when it runs everywhere",
         wait: "Wait until the commit is deployed or fails",
         timeout: "Minutes to wait (30)",
     },
     async run(context, input) {
         const client = api(context);
-        const { root, stack } = await linkedStack(context, client, text(input, "environment"));
         const commit = text(input, "commit");
-        const environment = environmentFlag(input, stack);
+        const target = await targetEnvironment(context, client, wantedEnvironment(input));
+        if (!target.stack && !commit) return servicesWithoutFile(client, target);
+        const { root, stack } = withStack(target);
+        const environment = environmentFlag(wantedEnvironment(input), stack);
         if (!commit) return { data: stack, text: summaryText(stack, environment) };
         const sha = commit === "HEAD" ? git(root, ["rev-parse", "HEAD"]) : commit.toLowerCase();
         if (!sha || !/^[0-9a-f]{7,40}$/.test(sha)) throw new CliError("--commit takes a commit SHA or HEAD.");

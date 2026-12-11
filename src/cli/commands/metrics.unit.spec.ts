@@ -56,7 +56,7 @@ const report: AppMetricsResponse = {
 function setup(routes: Record<string, unknown> = {}) {
     const repository = tempRepository(LINK);
     const server = fakeApi({
-        "GET /api/v1/stacks/stack": stackSummary(),
+        "GET /api/v1/environments/environment/stack": stackSummary(),
         "GET /api/v1/apps/app-web/deploy": [
             {
                 deploymentId: "deploy-2",

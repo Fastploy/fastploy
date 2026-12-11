@@ -4,14 +4,17 @@ import net from "node:net";
 import { type WebSocket, WebSocketServer } from "ws";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import {
+    DASHBOARD_PROJECT,
     fakeApi,
     LINK,
     memoryKeychain,
     run,
     stackService,
     stackSummary,
+    tempFolder,
     tempRepository,
     testContext,
+    WITHOUT_REPOSITORY,
 } from "../cli-test.fixture";
 import { parse } from "../main";
 import { dbConnect, dbCreate, tunnelVariables } from "./db";
@@ -76,7 +79,7 @@ const apps = [
 function setup(origin: string) {
     const repository = tempRepository(LINK);
     const server = fakeApi({
-        "GET /api/v1/stacks/stack": stack,
+        "GET /api/v1/environments/environment/stack": stack,
         "GET /api/v1/apps/app-db/tunnel/connection": connection,
         "GET /api/v1/apps/app-pg/tunnel/connection": connection,
         "GET /api/v1/apps?projectId=project": apps,
@@ -188,8 +191,30 @@ describe("db connect", () => {
             expect(result.exitCode).toBe(5);
             expect(fastploy.requests[0].url).toBe("/api/database-tunnel/app-pg");
             await expect(run(dbConnect, context, "staging-db")).rejects.toThrow(
-                "No service named staging-db. Choose one of: web, db, pg18.",
+                "Production has no service staging-db yet; its services: web, db, pg18.",
             );
+        } finally {
+            fastploy.close();
+        }
+    });
+
+    it.each(WITHOUT_REPOSITORY)("reaches a database without a repository, by $how", async ({ link, flags }) => {
+        const fastploy = await controlPlane();
+        try {
+            const server = fakeApi({
+                ...DASHBOARD_PROJECT,
+                "GET /api/v1/apps/app-db/tunnel/connection": connection,
+            });
+            const context = testContext({
+                cwd: tempFolder(link),
+                fetch: server.fetch,
+                origin: fastploy.origin,
+                keychain: memoryKeychain({ [fastploy.origin]: "fp_test_key" }),
+            });
+            const script = `const socket = require("node:net").connect(Number(process.env.PGPORT), "127.0.0.1"); socket.write("x"); socket.on("data", () => process.exit(5));`;
+            const result = await run(dbConnect, context, "db", ...flags, "--", process.execPath, "-e", script);
+            expect(result.exitCode).toBe(5);
+            expect(fastploy.requests[0].url).toBe("/api/database-tunnel/app-db");
         } finally {
             fastploy.close();
         }
@@ -232,7 +257,7 @@ describe("db create", () => {
     function created(origin: string) {
         const repository = tempRepository(LINK);
         const server = fakeApi({
-            "GET /api/v1/stacks/stack": stack,
+            "GET /api/v1/environments/environment/stack": stack,
             "POST /api/v1/environments/environment/databases": {
                 appId: "app-pg",
                 name: "PostgreSQL",
