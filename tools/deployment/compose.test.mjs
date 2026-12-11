@@ -38,6 +38,8 @@ test("the worker reaches Compute through the API's Agent gateway, and never star
     const worker = services["fastploy-worker"];
     assert.deepEqual(api.networks.default.aliases, ["fastploy-agent-gateway"]);
     assert.equal(api.environment.FP_GATEWAY_INTERNAL_LISTEN_ADDRESS, "0.0.0.0:3901");
+    // Each session records this address, and the worker delivers through it: never the API container's loopback.
+    assert.equal(api.environment.FP_AGENT_GATEWAY_INTERNAL_URL, "http://fastploy-agent-gateway:3901");
     // cloudflared's connections arrive through the published port; only they, and Cloudflare, set CF-Connecting-IP.
     assert.equal(api.environment.FP_AGENT_GATEWAY_TRUSTED_PROXIES, "default-gateway,127.0.0.1/32");
     assert.deepEqual(api.ports, ["127.0.0.1:3850:3850"]);
