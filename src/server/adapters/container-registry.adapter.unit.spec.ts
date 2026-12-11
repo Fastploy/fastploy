@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { fakeAbortTimeouts } from "@/__tests__/abort-timeout.utils";
 import {
     type FakeRegistryState,
     fakeImageDigest,
@@ -162,6 +164,25 @@ describe("reader", () => {
         const chunks: Uint8Array[] = [];
         for await (const chunk of blob) chunks.push(chunk);
         expect(Buffer.concat(chunks).toString()).toBe("base layer");
+    });
+
+    it("goes on with a layer that takes hours to read", async () => {
+        const layer = "layer ".repeat(1_000_000);
+        const state = registries();
+        state.hosts["ghcr.io"] = { repositories: { "fastploy/large": { tags: { "1": { layers: [layer] } } } } };
+        setFakeRegistry(state);
+        const reader = containerRegistryAdapter.reader("ghcr.io/fastploy/large:1");
+        fakeAbortTimeouts();
+        try {
+            const blob = await reader.blob(`sha256:${createHash("sha256").update(layer).digest("hex")}`);
+            // Nothing reads it meanwhile, so most of it still waits in the registry.
+            await vi.advanceTimersByTimeAsync(3 * 60 * 60_000);
+            const chunks: Uint8Array[] = [];
+            for await (const chunk of blob) chunks.push(chunk);
+            expect(Buffer.concat(chunks).byteLength).toBe(layer.length);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("says when the registry holds no manifest of the digest", async () => {

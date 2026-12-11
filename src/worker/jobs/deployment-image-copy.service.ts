@@ -65,7 +65,7 @@ class DeploymentImageCopyService {
         if (request.imageStorageBusySince) await appDeploymentService.imageStorageBusy(appId, deploymentId, null);
         await dlog(
             deploymentId,
-            "Copying the PostgreSQL image to your Compute. After a PostgreSQL update this takes a few minutes; the deploy goes on once it is there.",
+            "Copying the PostgreSQL image to your Compute. After a PostgreSQL update this takes a few minutes, longer on a slow connection; the deploy goes on once it is there.",
         );
         try {
             await postgresImageMirrorService.ensure(computeId, await deploymentService.postgresImagesOf(app));

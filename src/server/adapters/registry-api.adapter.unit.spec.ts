@@ -1,4 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
+import { ReadableStream } from "node:stream/web";
+import { fakeAbortTimeouts } from "@/__tests__/abort-timeout.utils";
 import { RegistryApiAdapter } from "./registry-api.adapter";
 
 /** A request as the registry Server's Agent receives it: its path under agent:80/v1/system/registry/. */
@@ -217,6 +219,58 @@ describe("RegistryApiAdapter", () => {
         await expect(adapter.deleteImages("app", ["build-2"])).resolves.toBe(0);
         await expect(adapter.deleteImages("app", ["build-3"])).rejects.toThrow("(503)");
         expect(send).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("RegistryApiAdapter.uploadBlob", () => {
+    const MINUTE = 60_000;
+    const LOCATION = { location: "/v2/app/blobs/uploads/1?_state=1" };
+
+    /** A registry that takes an upload's chunks as they come, and answers once it has the last. */
+    function takeUploads() {
+        vi.mocked(globalThis.fetch).mockImplementation(async (_input, init) => {
+            if (init?.method === "POST") return new Response(null, { status: 202, headers: LOCATION });
+            if (init?.method === "PUT") return new Response(null, { status: 201 });
+            const aborted = new Promise<never>((_, reject) =>
+                init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+            );
+            const reader = (init?.body as unknown as ReadableStream<Uint8Array>).getReader();
+            while (!(await Promise.race([reader.read(), aborted])).done);
+            return new Response(null, { status: 202, headers: LOCATION });
+        });
+    }
+
+    /** A layer that brings a chunk every minute, for `minutes`, and then nothing or its end. */
+    function layer(minutes: number, ends: boolean) {
+        let sent = 0;
+        return new ReadableStream<Uint8Array>({
+            async pull(controller) {
+                if (sent === minutes) return ends ? controller.close() : new Promise<void>(() => undefined);
+                await new Promise((resolve) => setTimeout(resolve, MINUTE));
+                sent += 1;
+                controller.enqueue(new Uint8Array(1));
+            },
+        });
+    }
+
+    beforeEach(() => {
+        fakeAbortTimeouts();
+        takeUploads();
+    });
+    afterEach(() => void vi.useRealTimers());
+
+    it("uploads a layer however long it takes while its bytes keep moving", async () => {
+        const upload = new RegistryApiAdapter(ENDPOINT).uploadBlob("app", "sha256:layer", layer(180, true));
+        const uploaded = expect(upload).resolves.toBeUndefined();
+        await vi.advanceTimersByTimeAsync(181 * MINUTE);
+        await uploaded;
+    });
+
+    it("gives an upload up once no byte moved for five minutes", async () => {
+        const upload = new RegistryApiAdapter(ENDPOINT).uploadBlob("app", "sha256:layer", layer(20, false));
+        const failed = expect(upload).rejects.toThrow("The layer's upload stood still for 5 minutes.");
+        await vi.advanceTimersByTimeAsync(26 * MINUTE);
+        await failed;
     });
 });
 

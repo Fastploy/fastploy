@@ -2,6 +2,7 @@ const mocks = vi.hoisted(() => ({
     computeOf: vi.fn(),
     registryServer: vi.fn(),
     building: vi.fn(),
+    copying: vi.fn(),
     collected: vi.fn(),
     desiredStateFor: vi.fn(),
     recordResultFor: vi.fn(),
@@ -68,7 +69,12 @@ vi.mock("../adapters/db.client", () => ({
     },
 }));
 vi.mock("./compute-registry.service", () => ({
-    default: { server: mocks.registryServer, building: mocks.building, collected: mocks.collected },
+    default: {
+        server: mocks.registryServer,
+        building: mocks.building,
+        copying: mocks.copying,
+        collected: mocks.collected,
+    },
 }));
 vi.mock("./server-mesh.service", () => ({
     default: { desiredFor: mocks.meshDesiredFor, recordApplied: mocks.recordMeshApplied },
@@ -646,6 +652,7 @@ describe("the sources of protocol 1's work", () => {
             mocks.computeOf.mockResolvedValue({ registryCollectRequestedAt: requested });
             mocks.registryServer.mockResolvedValue({ id: server.id, gatewayUrl: null });
             mocks.building.mockResolvedValue(false);
+            mocks.copying.mockResolvedValue(false);
         });
 
         it("asks the registry's Server to collect once per request, with the time it may take", async () => {
@@ -664,8 +671,10 @@ describe("the sources of protocol 1's work", () => {
             });
         });
 
-        it("asks nothing while a build runs, of another Server, of an Agent without the registry, or unasked", async () => {
+        it("asks nothing while a build or copy runs, of another Server, of an Agent without the registry, or unasked", async () => {
             mocks.building.mockResolvedValueOnce(true);
+            expect(await source?.pending(server, context)).toEqual([]);
+            mocks.copying.mockResolvedValueOnce(true);
             expect(await source?.pending(server, context)).toEqual([]);
             mocks.registryServer.mockResolvedValueOnce({ id: "another-server", gatewayUrl: null });
             expect(await source?.pending(server, context)).toEqual([]);

@@ -1,12 +1,15 @@
-import type { ReadableStream } from "node:stream/web";
+import { type ReadableStream, TransformStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 
 const REGISTRY_CONCURRENCY = 4;
 /** One registry request; a manifest or a blob mount answers in well under a second. */
 const REQUEST_TIMEOUT_MS = 60_000;
-/** One layer's upload, streamed through the gateway: a PostgreSQL base's largest is about 100 MB. */
-const UPLOAD_TIMEOUT_MS = 10 * 60_000;
+/**
+ * How long a layer's upload may go without taking another byte. Its whole time has no limit: a large layer takes hours
+ * on a slow link. It also covers the answer after the last byte, which the registry gives once its storage holds all.
+ */
+const UPLOAD_STALL_MS = 5 * 60_000;
 /** The header the Agent's auth proxy reads the admin credential from; the gateway keeps `Authorization` for itself. */
 const REGISTRY_ADMIN_HEADER = "x-fastploy-registry-authorization";
 export const MANIFEST_ACCEPT = [
@@ -56,6 +59,28 @@ function uploadPath(location: string | null) {
     return `${url.pathname.slice(1)}${url.search}`;
 }
 
+/** `content` as it is, with a signal that aborts once `ms` pass without a chunk taken from it, until `stop`. */
+function watchStalls(content: ReadableStream<Uint8Array>, ms: number) {
+    const stalled = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => clearTimeout(timer);
+    const restart = () => {
+        stop();
+        timer = setTimeout(
+            () => stalled.abort(new Error(`The layer's upload stood still for ${ms / 60_000} minutes.`)),
+            ms,
+        );
+    };
+    restart();
+    const watched = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            restart();
+            controller.enqueue(chunk);
+        },
+    });
+    return { body: content.pipeThrough(watched), signal: stalled.signal, stop };
+}
+
 /**
  * Where the control plane reaches a Compute's registry: agent:80/v1/system/registry/ on the registry's
  * Server, through the gateway holding its session, with the gateway key and the registry's admin credential.
@@ -71,12 +96,12 @@ export class RegistryApiAdapter {
         accept?: string;
         contentType?: string;
         body?: ArrayBuffer | Buffer | ReadableStream<Uint8Array>;
-        timeoutMs?: number;
+        signal?: AbortSignal;
     }) {
         return fetch(`${this.endpoint.url}${input.path}`, {
             method: input.method ?? "GET",
             redirect: "error",
-            signal: AbortSignal.timeout(input.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: input.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             // A stream goes as it is read, never held whole.
             ...(input.body ? { body: input.body, duplex: "half" } : {}),
             headers: {
@@ -111,13 +136,14 @@ export class RegistryApiAdapter {
      */
     async uploadBlob(repository: string, digest: string, content: ReadableStream<Uint8Array>) {
         const started = await this.request({ path: `v2/${repository}/blobs/uploads/`, method: "POST" });
+        const { body, signal, stop } = watchStalls(content, UPLOAD_STALL_MS);
         const sent = await this.request({
             path: uploadPath(started.headers.get("location")),
             method: "PATCH",
             contentType: "application/octet-stream",
-            body: content,
-            timeoutMs: UPLOAD_TIMEOUT_MS,
-        });
+            body,
+            signal,
+        }).finally(stop);
         const done = new URL(uploadPath(sent.headers.get("location")), "http://registry/");
         done.searchParams.set("digest", digest);
         await this.request({ path: `${done.pathname.slice(1)}${done.search}`, method: "PUT" });

@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import dataAccess from "../adapters/db.client";
 import { CryptoUtils } from "../utils/crypto.utils";
+import { tryWithSessionLock } from "../utils/pg-lock.utils";
 import { privateGatewayUrl } from "./gateway-url.utils";
 import { signalNodeWork } from "./node-work-signal.utils";
 
@@ -8,6 +10,10 @@ import { signalNodeWork } from "./node-work-signal.utils";
 export const REGISTRY_IMAGE =
     "docker.io/library/registry:3.1.2@sha256:ddf754342cfc8acc51a56d5d0ab6af06826461864460636d8bd5c546dab2a7b8";
 export const REGISTRY_PORT = 5000;
+
+/** Between two looks at another copy into the same registry, which takes hours on a slow link. */
+const COPY_POLL_MS = 5_000;
+const copyLock = (computeId: string) => `fastploy:registry-copy:${computeId}`;
 
 type RegistryServer = { id: string; gatewayUrl: string | null };
 
@@ -63,6 +69,16 @@ class ComputeRegistryService {
             select: { registryCollectRequestedAt: true },
         });
         return !!compute?.registryCollectRequestedAt;
+    }
+
+    /** One copy into a Compute's registry at a time, apart from its turns: a build starts while a copy runs. */
+    async whileCopying(computeId: string, copy: (lost: AbortSignal) => Promise<void>): Promise<void> {
+        while (!(await tryWithSessionLock(copyLock(computeId), copy)).held) await delay(COPY_POLL_MS);
+    }
+
+    /** What a running copy uploads is named by no manifest yet. */
+    async copying(computeId: string): Promise<boolean> {
+        return !(await tryWithSessionLock(copyLock(computeId), async () => undefined)).held;
     }
 
     async requestCollection(computeId: string, now = new Date()): Promise<boolean> {
