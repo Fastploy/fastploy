@@ -15,8 +15,6 @@ type GitHubInstallation = {
     html_url?: string;
 };
 
-type GitHubMembership = { state: string; role: string; organization: { id: number } };
-
 type GitHubRepository = {
     id: number;
     name: string;
@@ -489,19 +487,38 @@ class GitHubAppAdapter {
      * that list proves nothing. `/user/memberships/orgs` needs no permission of the GitHub App, unlike a single
      * organization's membership, which needs Members.
      */
-    async userOwnsAccount(userToken: string, account: GitHubInstallation["account"]): Promise<boolean> {
+    /**
+     * A person owns their own account. An organization's installation is theirs when they administer every repository
+     * it grants: GitHub tells an App user token who administers a repository, but not who owns an organization unless
+     * the App may read its members, which Fastploy's App does not ask for.
+     */
+    async userOwnsAccount(
+        userToken: string,
+        installation: Pick<GitHubInstallation, "id" | "account">,
+    ): Promise<boolean> {
+        const { account } = installation;
         if (account.type === "User") return (await this.request<{ id: number }>("/user", userToken)).id === account.id;
         if (account.type !== "Organization") return false;
+        const granted = await this.listRepositories(String(installation.id));
+        const theirs = await this.repositoriesOfUser(userToken, installation.id).catch((error: unknown) => {
+            if (error instanceof GitHubRequestError && error.status < 500) return [];
+            throw error;
+        });
+        const administered = new Set(theirs.filter(({ permissions }) => permissions?.admin).map(({ id }) => id));
+        return granted.length > 0 && granted.every(({ id }) => administered.has(id));
+    }
+
+    private async repositoriesOfUser(userToken: string, installationId: number) {
+        const repositories: Array<{ id: number; permissions?: { admin?: boolean } }> = [];
         for (let page = 1; page <= 100; page += 1) {
-            const memberships = await this.request<GitHubMembership[]>(
-                `/user/memberships/orgs?state=active&per_page=100&page=${page}`,
+            const response = await this.request<{ repositories: typeof repositories }>(
+                `/user/installations/${installationId}/repositories?per_page=100&page=${page}`,
                 userToken,
             );
-            const membership = memberships.find(({ organization }) => organization.id === account.id);
-            if (membership) return membership.state === "active" && membership.role === "admin";
-            if (memberships.length < 100) return false;
+            repositories.push(...response.repositories);
+            if (response.repositories.length < 100) break;
         }
-        return false;
+        return repositories;
     }
 
     private async appRequest<T>(path: string, init?: RequestInit): Promise<T> {

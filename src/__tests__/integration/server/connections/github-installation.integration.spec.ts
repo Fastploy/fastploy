@@ -109,45 +109,58 @@ describe("GitHub installation lifecycle persistence", () => {
         );
     });
 
+    const repository = (id: number, admin: boolean) => ({ id, permissions: { admin, push: admin, pull: true } });
     it.each([
-        ["an owner of the organization", "admin", true],
-        ["a member of the organization", "member", false],
-        ["someone outside it who can read a repository", undefined, false],
-    ])("links an organization's installation to its owners only: %s", async (_who, role, links) => {
-        const { organization } = await createTestOrganizationAndCompute("github-owner");
-        const db = ctx.getDataAccess().client;
-        const user = await db.user.create({ data: { id: crypto.randomUUID(), email: "ada@example.com", name: "Ada" } });
-        await db.member.create({
-            data: { id: crypto.randomUUID(), organizationId: organization.id, userId: user.id, createdAt: new Date() },
-        });
-        vi.spyOn(adapter, "isConfigured").mockReturnValue(true);
-        vi.spyOn(adapter, "getAppSlug").mockReturnValue("fastploy");
-        vi.spyOn(adapter, "exchangeUserCode").mockResolvedValue("user-token");
-        vi.spyOn(adapter, "getInstallation").mockResolvedValue({
-            id: 456,
-            account: { id: 900, login: "acme", type: "Organization" },
-            repository_selection: "all",
-            permissions: {},
-            suspended_at: null,
-        });
-        // GitHub lists the installation for all three of them.
-        const answers: Record<string, unknown> = {
-            "/user/installations": { installations: [{ id: 456 }] },
-            "/user/memberships/orgs": role ? [{ role, state: "active", organization: { id: 900 } }] : [],
-        };
-        vi.stubGlobal("fetch", async (url: string) => Response.json(answers[new URL(url).pathname]));
-        const state = new URL(await githubAppService.createInstallUrl(organization.id, user.id)).searchParams.get(
-            "state",
-        );
-        const linked = githubAppService.completeInstallation({
-            state: state ?? "",
-            code: "code",
-            installationId: "456",
-            userId: user.id,
-            redirectUri: "https://x.test/cb",
-        });
-        if (links) await expect(linked).resolves.toMatchObject({ accountLogin: "acme" });
-        else await expect(linked).rejects.toMatchObject({ outcome: "not-yours" });
-        expect(await db.gitHubAppInstallation.count()).toBe(links ? 1 : 0);
-    });
+        ["an owner of the organization", [repository(1, true), repository(2, true)], true],
+        ["a member who pushes to its repositories", [repository(1, false), repository(2, false)], false],
+        ["an admin of one of its repositories", [repository(1, true)], false],
+        ["someone outside it who can read a repository", [repository(2, false)], false],
+    ])(
+        "links an organization's installation only to who administers all it shares: %s",
+        async (_who, theirs, links) => {
+            const { organization } = await createTestOrganizationAndCompute("github-owner");
+            const db = ctx.getDataAccess().client;
+            const user = await db.user.create({
+                data: { id: crypto.randomUUID(), email: "ada@example.com", name: "Ada" },
+            });
+            await db.member.create({
+                data: {
+                    id: crypto.randomUUID(),
+                    organizationId: organization.id,
+                    userId: user.id,
+                    createdAt: new Date(),
+                },
+            });
+            vi.spyOn(adapter, "isConfigured").mockReturnValue(true);
+            vi.spyOn(adapter, "getAppSlug").mockReturnValue("fastploy");
+            vi.spyOn(adapter, "exchangeUserCode").mockResolvedValue("user-token");
+            vi.spyOn(adapter, "getInstallation").mockResolvedValue({
+                id: 456,
+                account: { id: 900, login: "acme", type: "Organization" },
+                repository_selection: "all",
+                permissions: {},
+                suspended_at: null,
+            });
+            vi.spyOn(adapter, "createInstallationToken").mockResolvedValue("installation-token");
+            // The installation shares two repositories; GitHub lists what the person may do in each.
+            const answers: Record<string, unknown> = {
+                "/installation/repositories": { repositories: [{ id: 1 }, { id: 2 }] },
+                "/user/installations/456/repositories": { repositories: theirs },
+            };
+            vi.stubGlobal("fetch", async (url: string) => Response.json(answers[new URL(url).pathname]));
+            const state = new URL(await githubAppService.createInstallUrl(organization.id, user.id)).searchParams.get(
+                "state",
+            );
+            const linked = githubAppService.completeInstallation({
+                state: state ?? "",
+                code: "code",
+                installationId: "456",
+                userId: user.id,
+                redirectUri: "https://x.test/cb",
+            });
+            if (links) await expect(linked).resolves.toMatchObject({ accountLogin: "acme" });
+            else await expect(linked).rejects.toMatchObject({ outcome: "not-yours" });
+            expect(await db.gitHubAppInstallation.count()).toBe(links ? 1 : 0);
+        },
+    );
 });
