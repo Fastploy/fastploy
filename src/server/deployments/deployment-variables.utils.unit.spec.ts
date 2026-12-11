@@ -133,6 +133,21 @@ describe("reference variables", () => {
         ]);
     });
 
+    it("resolves a reference typed as the App is called, and reports one no App answers", () => {
+        const apps = appsByReferenceName([{ id: "app-postgre-sql-08565487", name: "PostgreSQL" }]);
+        expect(apps.get("PostgreSQL")?.name).toBe("PostgreSQL");
+        expect(referenceVariables([ref("PostgreSQL.DATABASE_URL")])).toEqual([
+            { service: "PostgreSQL", name: "DATABASE_URL" },
+        ]);
+        const { variables, unresolved } = resolveDeploymentVariables({
+            app: { DATABASE_URL: ref("PostgreSQL.DATABASE_URL"), OTHER: ref("Postgres.DATABASE_URL") },
+            shared: {},
+            services: { PostgreSQL: { DATABASE_URL: "postgresql://db" } },
+        });
+        expect(variables).toEqual({ DATABASE_URL: "postgresql://db", OTHER: "" });
+        expect(unresolved).toEqual(["Postgres.DATABASE_URL"]);
+    });
+
     it("fails a Deployment with unresolved references and names them", () => {
         expect(() => assertReferencesResolved({ unresolved: [] })).not.toThrow();
         expect(() => assertReferencesResolved({ unresolved: ["db.X", "cache.URL"] })).toThrow(
