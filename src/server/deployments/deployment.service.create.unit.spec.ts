@@ -20,7 +20,7 @@ vi.mock("./pre-deploy.service", () => ({ default: { run: mocks.preDeploy } }));
 vi.mock("@/server/apps/database-password.service", () => ({ default: { follow: mocks.followPassword } }));
 vi.mock("@/server/builds/registry.service", () => ({
     default: {
-        createImmutableContainerRegistryUrlForAppId: mocks.registryUrl,
+        imageOf: mocks.registryUrl,
         pullCredential: async () => ({ host: "registry.fastploy.internal", username: "pull", password: "p" }),
     },
 }));
@@ -67,7 +67,7 @@ describe("DeploymentService.createDeployment", () => {
 
     it("keeps the running version when the pre-deploy step fails", async () => {
         const app = createTestApp({ sourceType: "GITHUB", preDeployCommand: "migrate" });
-        mocks.registryUrl.mockResolvedValue(BUILT);
+        mocks.registryUrl.mockReturnValue(BUILT);
         mocks.preDeploy.mockRejectedValue(new DeploymentFailedException("Pre-deploy step failed: exit 1"));
 
         await expect(deploymentService.createDeployment("deployment-1", app, "build-1")).rejects.toThrow(

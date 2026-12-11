@@ -41,7 +41,7 @@ Build variables reach BuildKit only as secrets:
 - A build step that prints a variable, as Railpack's steps can since each reads every build variable from
   its environment, does not show it either: the worker copies the build's log from its Server into the
   Deployment log (`build-runner.service.ts`) and writes `***` for each line of a value, and of the Git
-  token, that has 8 or more characters. Shorter values, such as `true`, stay readable, and so does a value
+  token, and of the build's registry credential, that has 8 or more characters. Shorter values, such as `true`, stay readable, and so does a value
   the build prints encoded. The Agent's own log of the build is kept on its Server only.
 - The plan, and with it the values, is cleared once the Deployment heard how its build ended. The tmpfs
   goes with the build's containers.
@@ -91,7 +91,10 @@ A build's fingerprint is a keyed hash (HMAC-SHA256 with Fastploy's encryption ke
 (the GitHub repository ID, otherwise the Git URL without scheme, user or `.git`), build settings, the
 names marked Used at build and the build variables' values; without the key it reveals nothing about the
 values. It names no App. Each App Deployment records the fingerprint of the build it runs
-(`AppDeployment.buildFingerprint`). `BuildService.buildApp` reuses the image of the newest earlier
+(`AppDeployment.buildFingerprint`) and the digest of the image it made, which its Agent reported
+(`AppDeployment.buildDigest`). An image is only ever found, copied and run by that digest: its tag, the build's name, keeps
+it in the registry and proves nothing about what it holds, so a tag that names anything else counts as an image that is
+gone (`registryService.holdsBuild`). `BuildService.buildApp` reuses the image of the newest earlier
 Deployment of the App with the same commit and fingerprint whose build finished, while the registry still
 has that image, however long ago its build ended; a forced build never reuses one.
 
@@ -99,11 +102,11 @@ Without one, it looks for the same build by another App of the Organization whos
 the same Compute, since each Compute's registry holds only its own Apps' images: Staging's image when
 promoting to Production, or an Environment Preview's. `RegistryApiAdapter.copyImage` copies that image
 into the App's own repository under a new build name, in the Compute's registry turn: it fetches the
-manifest by tag with the OCI and Docker media types, copies each manifest an index lists first (every
+manifest by the recorded digest, checks that its bytes have that digest, copies each manifest an index lists first (every
 platform and BuildKit's attestations, by digest), mounts every config and layer blob from the other
 repository (`POST /v2/<app>/blobs/uploads/?mount=<digest>&from=<other app>`, which must answer 201), then
 puts the manifest's bytes unchanged, so the copy has the same digest. The Deployment records the new build
-name and fingerprint before the turn ends, and its log says `Reused the image web in Staging built for
+name, the digest and the fingerprint before the turn ends, and its log says `Reused the image web in Staging built for
 abc1234 12 minutes ago; no build.` If anything fails, the log says so and the commit builds; reuse never
 fails a Deployment. The copy is an ordinary tag of the App's repository, so cleanup, roll backs and
 deleting either App treat each image as their own: the blobs are shared, and garbage collection keeps a
@@ -126,8 +129,8 @@ of its own is waited for, so two never wait for each other; a forced build never
 
 A roll back restores the earlier variables and Zeeli Vault version and runs the image its Deployment
 ran: `reserveRetryInTransaction` copies that Deployment's `buildJobName`, the image's tag in the
-registry, and `BuildService.buildApp` deploys that tag while the registry has it, however long ago its
-build ended. The open request names the tag, so the registry cleanup below keeps it until the roll back
+registry, and its `buildDigest`, and `BuildService.buildApp` deploys that digest while the registry has it, however long
+ago its build ended. The open request names the tag, so the registry cleanup below keeps it until the roll back
 ran. A roll back never builds because the Deployment it goes back to was forced to, as every push to a
 branch is. When the image is gone, it builds the commit again, and its log says
 `The image of build ... is no longer in the registry, so commit ... builds again.` A retry is the same
@@ -191,41 +194,49 @@ storage** in the Platform console makes the registry's container anew; **Delete 
 every repository and asks for a collection.
 
 A build whose log says `no space left on device` means the build Server's disk: `buildLogReason` in
-`src/worker/jobs/build-runner.service.ts` says so, also names a missing Dockerfile, and otherwise quotes
-BuildKit's last `failed to solve` error.
+`src/worker/jobs/build-runner.service.ts` says so, also names a missing Dockerfile, a link that leaves the
+repository and a Dockerfile syntax no build may run, and otherwise quotes BuildKit's last `failed to solve` error.
 
 ## How a build runs
 
 Builds run on the Compute's own Servers:
 
 - **The queue.** `BuildService.buildApp` queues the Deployment's build on its row (`AppDeployment.buildState`
-  `QUEUED`) with its plan: the commit, where it is cloned from, the script BuildKit runs
-  (`build-script.utils.ts`) and the build variables, encrypted. `build-queue.service.ts` hands the oldest
+  `QUEUED`) with its plan: the commit, where it is cloned from, the scripts that prepare and build it
+  (`build-script.utils.ts`) and the build variables, encrypted. The control plane first clones the commit itself,
+  without its history, its files over 1 MiB or a checkout, to read the commit and find the Dockerfile
+  (`git.service.ts`); a clone larger than 1 GiB stops there and the Deployment says so. `build-queue.service.ts` hands the oldest
   queued build of the Compute to a Server with a free slot (`ASSIGNED`), the Compute's row locked meanwhile so
   two turns never fill one slot twice. The Server runs it as a `build.run` item (`RUNNING` once its clone
   started) and its result ends it `SUCCEEDED`, `FAILED` or `CANCELLED`.
 - **Where.** The Compute's Build Server setting (`BUILD_SERVER`) decides: a Server's name runs every build
   there, one at a time; Automatic runs one build at a time on the Server open to Apps with the most memory
   its Replicas leave free; unset, each Server with the Build role runs one build at a time, and a Compute
-  without one builds as Automatic does. Only an active, connected Server whose Agent builds and has a
-  sealing key takes a build. The build memory and CPU settings limit a build beside Apps; on a Build Server
+  without one builds as Automatic does. Only an active, connected Server whose Agent names `builds.scoped` and has a
+  sealing key takes a build, and only while the Agent of the Server that runs the Compute's registry names it too: that
+  one checks the build's credential. Until both are updated the Compute's builds wait in the queue. The build memory and CPU settings limit a build beside Apps; on a Build Server
   it gets the whole Server, with the CPU reservation only.
 - **On the Server.** The Agent clones the commit with `alpine/git` into the build's workspace
-  (`/var/lib/fastploy/builds/<id>`), the Git credential mounted in that container only, then runs the script
-  in a new rootless BuildKit container (`moby/buildkit:*-rootless`, `--oci-worker-no-process-sandbox`),
-  which never sees the Git credential. BuildKit pushes the image and its layer cache to the Compute's
-  registry and writes the digest to its metadata file, which the Agent reports. The workspace and the
-  build's containers are removed when it ends.
+  (`/var/lib/fastploy/builds/<id>`), the Git credential mounted in that container only. An automatic build is then
+  prepared by Railpack in a container of its own, which reads the repository's files and holds no registry credential.
+  A new rootless BuildKit container (`moby/buildkit:*-rootless`) then runs the build's script and never sees the Git
+  credential; each step runs in its own process namespace. BuildKit pushes the image and its layer cache to the Compute's
+  registry and writes the digest to its metadata file, which the Agent reports. The Agent ends the build's registry
+  credential, and the workspace and the build's containers are removed.
 - **The log.** The worker follows each running build's log on its Server and copies it into the
-  Deployment log, masked as above, from where it stopped after a restart. Once the build ended and its log
+  Deployment log, masked as above, from where it stopped after a restart. It keeps the first 8 MiB of a build's output
+  as it comes and, once the build ended, the last 2 MiB, where an error is, and says between the two how much it left
+  out; the build goes on meanwhile. Once the build ended and its log
   was copied, or after 30 seconds, the worker hands it to its Deployment (`AppService.completeBuild` or
   `failBuild`). The control plane keeps the log of each App's latest 30 Deployments, of any Deployment from
   the last 30 days, and of one that is still open, running, or offered by Roll back; the worker deletes the
   others' logs every minute (`deploymentLogService.deleteLogsPastRetention`) and keeps the Deployments, whose
   log the dashboard and the CLI then say is no longer kept.
 - **Losing a Server.** A build whose Agent stopped while it ran, or never took it, goes back to the queue,
-  three attempts in all. A build whose Server was removed goes back too. A build that waited four hours
-  in the queue fails, and a running build stops at the four-hour limit less its wait.
+  three attempts in all. A build whose Server was removed goes back too. An image the lost attempt pushed is taken off
+  the build's tag first, since a build makes its tag once; the build stays queued while the registry can't be
+  reached. The next attempt gets a registry credential of its own, so it works although the lost one's has ended. A
+  build that waited four hours in the queue fails, and a running build stops at the four-hour limit less its wait.
 - **Cancelling.** A queued build ends at once; one on a Server gets a `build.cancel` item, and its own result
   then says it was cancelled. Cancelling or deleting the App cancels its builds.
 
@@ -235,12 +246,21 @@ A build runs the repository's code and every dependency it installs, so its cont
 the Server and the Compute as they need:
 
 - They hold no control-plane credential. The Git credential is in the clone's container only.
-- Its registry login reaches its own App's repository only: a credential that pushes and pulls that
-  repository, caches included, mounts blobs only from it, and expires 15 minutes after the build's four-hour
-  limit. The Agent's auth proxy in front of the registry checks it on every request; another App's images,
-  its `buildcache` and the catalog answer 403. Servers pull with a credential that reads every repository and
+- The registry login is in BuildKit's container only, where no step and no file of the repository reaches it: Railpack
+  runs without it, and a step runs in its own process and mount namespaces.
+- Its registry login reaches its own App's repository only: a credential that pulls that repository, makes the one tag
+  named after the build, once, and writes the layer caches, `buildcache` and its fingerprint's. It can't change or
+  delete another build's image, mounts blobs only from that repository, stops working when the build ends, and expires
+  15 minutes after the build's four-hour limit. The Agent's auth proxy in front of the registry checks it on every
+  request; another App's images, its `buildcache` and the catalog answer 403. Servers pull with a credential that reads every repository and
   writes none, and the control plane works through the registry Server's Agent with its own. See
   [ADR 0026](adr/0026-registry-credentials.md).
+- A build reads only the repository's own files. Links between them work; a build context, root directory or Dockerfile
+  path behind a link that leads out of the repository fails the build, and so does any such link in a repository
+  Railpack builds, since Railpack follows every link it reads. Submodules are not cloned.
+- BuildKit runs the Dockerfile and Railpack frontends only (`buildkitd.toml`, which the Agent writes). A
+  `# syntax=` line may name a version of `docker/dockerfile`; another frontend, which would run beside the registry
+  login, is refused.
 - The Traffic rules give build containers (role `BUILD`) their own chain, `build_out`: they admit nothing and
   reach the Server's DNS, the Compute's registry, and public addresses for Git, base images and packages.
   Private, shared (CGNAT), link-local and other reserved ranges are excluded as in an App's Internet egress,

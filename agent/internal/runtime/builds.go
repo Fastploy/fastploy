@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,6 +39,8 @@ const (
 	buildHome         = "/home/user"
 	// buildGitPath holds the Git credential, read-only on tmpfs, in the clone's container only.
 	buildGitPath = "/fastploy/git"
+	// BuildCredentialPath is where the registry's proxy ends a build's credential on DELETE.
+	BuildCredentialPath = "/v1/build-credential"
 )
 
 const (
@@ -53,9 +56,20 @@ const (
 	buildMeta = "build.json"
 	// buildPasswd names the build's user for the clone, as SSH needs.
 	buildPasswd = "root:x:0:0:root:/root:/bin/sh\nuser:x:1000:1000:user:/tmp:/bin/sh\n"
-	// maxScriptBytes bounds the script a build runs.
+	// maxScriptBytes bounds each script a build runs.
 	maxScriptBytes = 256 << 10
+	// endCredentialWait is how long the registry has to end a build's credential, which expires by itself otherwise.
+	endCredentialWait = 10 * time.Second
 )
+
+// buildkitConfig is BuildKit's configuration for the registry's address. A frontend of the repository's choice
+// (`# syntax=`) could import a layer cache of its own making, which the App's later builds would then run, so BuildKit
+// runs only Docker's and Railpack's.
+const buildkitConfig = `[registry.%q]
+  http = true
+[frontend."gateway.v0"]
+  allowedRepositories = ["docker.io/docker/dockerfile", "docker.io/docker/dockerfile-upstream", "ghcr.io/railwayapp/railpack-frontend"]
+`
 
 var (
 	buildID     = regexp.MustCompile(`^b[0-9a-f]{12}$`)
@@ -102,11 +116,12 @@ rm -rf "$source/.git"
 `
 
 // Builds runs build.run's builds: for each, the Agent clones the repository in a container of its own, holding the Git
-// credential, then runs the control plane's script in a fresh rootless BuildKit container, holding the build variables
-// and the registry credential, both with the build's identity in the Traffic rules (the internet and the Compute's
-// registry only). Its executor hands each item over to a goroutine of its own and finishes it with Finish. A build does
-// not outlive the Agent: an Agent that stops leaves the item to fail as interrupted, which the control plane's queue
-// builds again, and the next Agent removes what it left (Resume).
+// credential, prepares an automatic build in another, holding the build variables, then runs the control plane's script
+// in a fresh rootless BuildKit container, holding the build variables and the registry credential, all with the build's
+// identity in the Traffic rules (the internet and the Compute's registry only). Its executor hands each item over to a
+// goroutine of its own and finishes it with Finish. A build does not outlive the Agent: an Agent that stops leaves the
+// item to fail as interrupted, which the control plane's queue builds again, and the next Agent removes what it left
+// (Resume).
 type Builds struct {
 	Reconciler *Reconciler
 	// Directory holds each build's workspace and BuildKit's state, /var/lib/fastploy/builds/<id>.
@@ -118,6 +133,8 @@ type Builds struct {
 	Progress func(workID string, data any) error
 	// AppArmor gives BuildKit's container the profile its user namespace needs where AppArmor restricts them.
 	AppArmor AppArmor
+	// Registry reaches the Compute's registry to end a build's credential; http.DefaultTransport when nil.
+	Registry http.RoundTripper
 
 	mu     sync.Mutex
 	builds map[string]*runningBuild
@@ -172,6 +189,8 @@ func ValidateBuild(run v1.BuildRun) error {
 		{gitCommit.MatchString(run.Git.Commit), fmt.Sprintf("%q is not a commit", run.Git.Commit)},
 		{byDigest.MatchString(run.Image) && byDigest.MatchString(run.GitImage), "a build's images are pinned to digests"},
 		{run.Script != "" && len(run.Script) <= maxScriptBytes, "a build's script is 1 byte to 256 KiB"},
+		{run.Prepare == nil || (*run.Prepare != "" && len(*run.Prepare) <= maxScriptBytes),
+			"a build's prepare script is 1 byte to 256 KiB"},
 		{registryAt.MatchString(run.Registry), fmt.Sprintf("%q is not the registry's address and port", run.Registry)},
 		{run.TimeoutSeconds >= 1 && run.TimeoutSeconds <= maxBuildSeconds,
 			fmt.Sprintf("the timeout %d is not 1 to %d seconds", run.TimeoutSeconds, maxBuildSeconds)},
@@ -251,7 +270,8 @@ func (b *Builds) build(current *runningBuild) {
 	b.finish(current, outcome)
 }
 
-// steps prepares the build, clones and builds: the outcome once a step ended, or an error when one could not run.
+// steps makes the build's files, clones, prepares and builds: the outcome once a step ended, or an error when one could
+// not run.
 func (b *Builds) steps(current *runningBuild, deadline time.Time) (work.Outcome, error) {
 	run := current.run
 	secrets, err := b.openSecrets(run.Sealed)
@@ -275,10 +295,24 @@ func (b *Builds) steps(current *runningBuild, deadline time.Time) (work.Outcome,
 	if outcome, failed := b.failed(current, v1.BuildStepClone, end); failed {
 		return outcome, nil
 	}
+	if run.Prepare != nil {
+		end, err = b.step(current, b.prepareContainer(run), deadline)
+		if err != nil {
+			return work.Outcome{}, fmt.Errorf("the build's preparation: %w", err)
+		}
+		if outcome, failed := b.failed(current, v1.BuildStepBuild, end); failed {
+			return outcome, nil
+		}
+		// Only BuildKit says what it pushed.
+		if err := os.RemoveAll(b.metadataFile(run.ID)); err != nil {
+			return work.Outcome{}, fmt.Errorf("the workspace: %w", err)
+		}
+	}
 	profile, err := b.AppArmor.BuildProfile()
 	if err != nil {
 		return work.Outcome{}, fmt.Errorf("BuildKit: %w", err)
 	}
+	defer b.endCredential(run, secrets.Registry)
 	end, err = b.step(current, b.buildContainer(run, profile), deadline)
 	if err != nil {
 		return work.Outcome{}, fmt.Errorf("BuildKit: %w", err)
@@ -293,6 +327,27 @@ func (b *Builds) steps(current *runningBuild, deadline time.Time) (work.Outcome,
 	step, code := v1.BuildStepBuild, 0
 	return work.Outcome{State: v1.ResultSucceeded, Data: v1.BuildResult{Digest: &digest, Step: &step, ExitCode: &code}},
 		nil
+}
+
+// endCredential asks the registry to end the credential BuildKit signed in with. An Agent that stops leaves it to expire.
+func (b *Builds) endCredential(run v1.BuildRun, credential v1.RegistryCredential) {
+	ctx, cancel := context.WithTimeout(context.Background(), endCredentialWait)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodDelete, "http://"+run.Registry+BuildCredentialPath, nil)
+	if err != nil {
+		slog.Warn("a build's registry credential is left to expire", "build", run.ID, "error", err)
+		return
+	}
+	request.SetBasicAuth(credential.Username, credential.Password)
+	answer, err := (&http.Client{Transport: b.Registry}).Do(request)
+	if err != nil {
+		slog.Warn("a build's registry credential is left to expire", "build", run.ID, "error", err)
+		return
+	}
+	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusNoContent {
+		slog.Warn("a build's registry credential is left to expire", "build", run.ID, "status", answer.StatusCode)
+	}
 }
 
 // started tells the control plane the build runs, so it follows its log.
@@ -386,7 +441,7 @@ func (b *Builds) prepare(run v1.BuildRun, secrets v1.BuildSecrets) error {
 	}
 	files := map[string][]byte{
 		"docker/config.json":      dockerConfig(secrets.Registry, run.Registry),
-		"buildkit/buildkitd.toml": fmt.Appendf(nil, "[registry.%q]\n  http = true\n", run.Registry),
+		"buildkit/buildkitd.toml": fmt.Appendf(nil, buildkitConfig, run.Registry),
 	}
 	for _, variable := range secrets.Variables {
 		files["variables/"+variable.Name] = []byte(variable.Value)
@@ -478,6 +533,19 @@ func (b *Builds) cloneContainer(run v1.BuildRun, secrets v1.BuildSecrets) Create
 			Resources: buildResources(run.Resources)}}
 }
 
+// prepareContainer runs the control plane's prepare script, which follows the repository's files, with the variables and
+// the workspace only: the registry login is nowhere in it.
+func (b *Builds) prepareContainer(run v1.BuildRun) Create {
+	return Create{ID: run.ID, Priority: v1.PriorityBuild, Labels: b.labels(run),
+		Mounts: []Mount{
+			{Source: filepath.Join(b.workspace(run.ID), "workspace"), Destination: BuildWorkspacePath, Volume: true},
+			{Source: filepath.Join(b.tmpfs(run.ID), "variables"), Destination: BuildVariablesPath},
+		},
+		Env: []string{"HOME=" + buildHome},
+		Spec: v1.RuntimeSpec{Image: run.Image, Command: &[]string{"sh", "-c", *run.Prepare},
+			User: &v1.ContainerUser{UID: buildUID, GID: buildUID}, Resources: buildResources(run.Resources)}}
+}
+
 // buildContainer runs the control plane's script in a fresh rootless BuildKit, with the variables, the registry login
 // and its configuration read-only, and the workspace and its state written.
 func (b *Builds) buildContainer(run v1.BuildRun, appArmorProfile string) Create {
@@ -567,9 +635,13 @@ func (b *Builds) stopStep(ctx context.Context, id string, exits <-chan Exit) *Ex
 	return nil
 }
 
+func (b *Builds) metadataFile(id string) string {
+	return filepath.Join(b.workspace(id), "workspace", BuildMetadataFile)
+}
+
 // digest is the pushed image's digest, from the metadata file BuildKit wrote in the workspace.
 func (b *Builds) digest(id string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(b.workspace(id), "workspace", BuildMetadataFile))
+	data, err := os.ReadFile(b.metadataFile(id))
 	if err != nil {
 		return "", fmt.Errorf("BuildKit wrote no metadata file, so the image's digest is unknown: %w", err)
 	}

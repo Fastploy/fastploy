@@ -1112,32 +1112,39 @@ jobs).
 
 `agent/internal/runtime/builds.go` builds Apps' images on the Server (ADR 0034), each build a `build.run`
 item from the Compute's build queue (`src/server/builds/build-queue.service.ts`, "How a build runs" in
-[Builds and deployments](builds-and-deployments.md)), capability `builds`.
+[Builds and deployments](builds-and-deployments.md)), capability `builds.scoped`. The queue also requires the capability of
+the Server that runs the Compute's registry, whose proxy checks the build's credential.
 
 **The item.** `build.run`'s payload (`work.build.run.json`) is the build's ID (`b` and 12 hex digits; it names the
 build's containers, its log and its workspace, and is the image's tag), its App and Environment, the Git URL, branch and
 full commit to clone, the clone's image (`alpine/git`) and BuildKit's (`moby/buildkit:*-rootless`), both by digest, the
-script BuildKit runs (at most 256 KiB, `src/server/builds/build-script.utils.ts`), the Compute's registry
+script BuildKit runs and the one that prepares an automatic build, null for a Dockerfile (`script` and `prepare`, at
+most 256 KiB each, `src/server/builds/build-script.utils.ts`), the Compute's registry
 (`address:port` on wg0), the build's resources (CPU limit and reservation, memory limit; null for none), its timeout
 (1 second to 4 hours: what the four-hour limit leaves after the build's wait in the queue) and `sealed`: the build's
 secrets sealed to the Server's key (`build-secrets.json`): the build variables, the Git credential (a user and token, or
-a deploy key and the known hosts), and a registry credential for the App's own repository that ends 15 minutes after
-the build must have. The Agent refuses a build it cannot run as written, and one whose ID a running build has. Its
+a deploy key and the known hosts), and a registry credential for this build alone ("The registry") that ends 15 minutes
+after the build must have. The Agent refuses a build it cannot run as written, and one whose ID a running build has. Its
 executor hands the item over (`RUNNING`, "Where work comes from"): a build runs beside the Agent's other work.
 
 **The build.** The Agent opens the secrets, makes the workspace (`/var/lib/fastploy/builds/<id>`, owned by uid 1000),
 and writes the variables, the Git credential and BuildKit's registry login to the build's tmpfs. It then sends a
 `RUNNING` result with empty data (`work.Runner.Progress`), and the control plane follows the build's log from then on.
-Two containers run in turn, both labelled `fastploy.com/build` and with the role `BUILD`, so the Traffic rules give them
+Up to three containers run in turn, each labelled `fastploy.com/build` and with the role `BUILD`, so the Traffic rules give them
 the `build_out` chain: DNS, the Compute's registry and the internet, nothing private ("Isolation and Traffic rules"):
 
 - The clone, as uid 1000, with the Git credential mounted read-only from tmpfs: a shallow clone of the branch, then the
   commit itself when the branch moved on, checked out detached, `.git` removed so every build of the commit has the same
   context. The URL, branch and commit reach it as environment variables, never script text; a token through
   `GIT_ASKPASS`, a deploy key with `StrictHostKeyChecking=yes` against the known hosts given.
-- BuildKit, rootless, with the workspace, the variables read-only at `/build-variables` and its registry login. It runs
-  `sh -c` with the script, which starts `buildkitd` with `--oci-worker-no-process-sandbox`, builds, pushes the image and
-  the App's layer cache, and writes `/workspace/metadata.json`. Rootless BuildKit needs user namespaces: its container
+- The preparation, when the item has a `prepare` script: Railpack reads the repository's files and writes its plan beside
+  them, as uid 1000 in a container confined as any Replica's, with the variables and without the registry login. What it
+  leaves at `/workspace/metadata.json` is removed.
+- BuildKit, rootless, with the workspace, the variables read-only at `/build-variables`, its registry login, and a
+  `buildkitd.toml` that allows Docker's and Railpack's frontends only. It runs `sh -c` with the script, which starts
+  `buildkitd`, builds, pushes the image and the App's layer cache, and writes `/workspace/metadata.json`. BuildKit gives
+  each step a process namespace with its own `/proc`, which the kernel allows only where nothing of the container's own
+  `/proc` is hidden, so this container alone has no masked or read-only paths. Rootless BuildKit needs user namespaces: its container
   runs with seccomp unconfined and may gain privileges (for `newuidmap`), and `XDG_RUNTIME_DIR` is `/tmp/run`, which
   its user may write. Its runc needs the cgroup v2 hierarchy on `/sys/fs/cgroup`, which every
   container has, to run a `RUN` step. Where AppArmor restricts unprivileged user namespaces
@@ -1150,9 +1157,10 @@ it: SIGTERM, then SIGKILL after 10 seconds. `build.cancel` answers `SUCCEEDED` a
 that the Server does not know. The final result is `SUCCEEDED` with the image's digest from the metadata file, or
 `FAILED` with the reason as the error ("The clone exited with code 128.", "The build ran out of memory (exit code
 137).", "The build ran past its 2 hours and was stopped.", "The build was cancelled.", or why it never ran); its data
-(`result.build.run.json`) is the digest, the step that ended it (`clone` or `build`), that step's exit code and whether
+(`result.build.run.json`) is the digest, the step that ended it (`clone` or `build`, the preparation included), that step's exit code and whether
 the kernel killed it for memory, it timed out or it was cancelled. The result carries no output: the log may hold
-values the control plane masks when it copies it. The workspace, the tmpfs and the containers go; the log stays, read
+values the control plane masks when it copies it. Before it reports a build, the Agent ends its registry credential with
+`DELETE http://<registry>/v1/build-credential`, signed in with it. The workspace, the tmpfs and the containers go; the log stays, read
 through `builds/{id}/logs` ("Streams"), with `build.json` beside it (the App, Environment and end, no secret), and is
 deleted a day after its last write.
 
@@ -1160,7 +1168,7 @@ deleted a day after its last write.
 containers, tmpfs and workspace it left (`Builds.Resume`), and the control plane's queue hands the build out again, three
 attempts in all.
 
-Proven by `builds_test.go` (T0: the payload checks, the containers each step makes, secrets on tmpfs, cancels, timeouts,
+Proven by `builds_test.go` (T0: the payload checks, the containers each step makes and the secrets each gets, cancels, timeouts,
 the digest and the clean-up) and `builds_integration_test.go` (T1: a real rootless BuildKit under containerd clones over
 SSH from a local Git server, pushes to a local registry, logs no secret, removes its workspace, and its second build
 reads the first's cache).
@@ -1723,9 +1731,16 @@ Agent reaches. A block that changes the configuration replaces the container; a 
 | Username | Password | May |
 | --- | --- | --- |
 | `pull` | HMAC-SHA256 of the username under the registry key | read any repository |
-| `build/<appId>/<expiry>` | the same | read and write its App's repository until the expiry |
+| `build/<appId>/<build>/<attempt>/<fingerprint>/<expiry>` | the same | until the expiry or the build's end, in its App's repository: read, upload blobs, make the tag `<build>` once, and write the tags `buildcache` and `buildcache-<fingerprint>` |
 | `admin` | the same | anything, through `agent:80` only |
 | none, or any of the above | | read (`GET`, `HEAD`) the manifests and blobs of the shared repositories, `fastploy/…` |
+
+A build's tag is made once: the proxy asks Distribution whether the tag exists before it passes the push on, takes one
+push of a tag at a time, and answers `403` ("This build pushed another image already.") unless the manifest is the one
+already there, so a push that lost its answer can be repeated. It reads a manifest into memory for that, at most 4 MiB
+(`413` above). A build deletes nothing. The end of a build's credential ends that attempt's only: a build that runs
+again, as after its Agent crashed, keeps its tag and gets the next attempt's. A layer whose push was cut is sent again by
+BuildKit, with the credential the attempt already has.
 
 The shared repositories hold Fastploy's own images, which every Server pulls without a credential and only the control
 plane pushes: `fastploy/postgres` holds the release's PostgreSQL bases and extension images, copied from ghcr.io by

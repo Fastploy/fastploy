@@ -12,6 +12,7 @@ import { DEFAULT_FILE_PATH } from "@/shared/model/fastploy-file.model";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
+import type { BuiltImage } from "../builds/registry.service";
 import githubDeploymentService from "../connections/github-deployment.service";
 import notificationService from "../platform/notification.service";
 import { recordedErrorMessage } from "../utils/api-response.utils";
@@ -147,6 +148,7 @@ export class AppDeploymentService {
                 imageDigest: previous.imageDigest,
                 // An open request's build keeps its image in the registry until the roll back ran it.
                 buildJobName: rollback ? previous.buildJobName : undefined,
+                buildDigest: rollback ? previous.buildDigest : undefined,
                 buildFingerprint: rollback ? previous.buildFingerprint : undefined,
                 vaultVersion: previous.vaultVersion,
                 vaultEnvironmentId: previous.vaultEnvironmentId,
@@ -382,10 +384,10 @@ export class AppDeploymentService {
     }
 
     /** `buildFingerprint` is undefined when the Deployment already has it, such as a roll back's. */
-    async recordBuild(id: string, buildJobName: string, buildFingerprint?: string) {
+    async recordBuild(id: string, { tag, digest }: BuiltImage, buildFingerprint?: string) {
         await dataAccess.client.appDeployment.updateMany({
             where: { id },
-            data: { buildJobName, buildFingerprint, buildWaitsForId: null },
+            data: { buildJobName: tag, buildDigest: digest, buildFingerprint, buildWaitsForId: null },
         });
     }
 
@@ -393,7 +395,7 @@ export class AppDeploymentService {
     async waitForBuild(id: string, sourceId: string) {
         await dataAccess.client.appDeployment.update({
             where: { id },
-            data: { buildWaitsForId: sourceId, buildJobName: null },
+            data: { buildWaitsForId: sourceId, buildJobName: null, buildDigest: null },
         });
     }
 

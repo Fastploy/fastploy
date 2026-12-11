@@ -327,17 +327,40 @@ describe("the Compute's registry on Distribution and MinIO", () => {
             headers: { "content-type": OCI_INDEX },
             body: index,
         });
+        const digest = digestOf(index);
+        // Whatever its tag names by then, the image recorded is the one copied.
+        await fetch(`${upstream}/v2/${staging.app.id}/manifests/build-1`, {
+            method: "PUT",
+            headers: { "content-type": OCI_INDEX },
+            body: index.trim().replace("\n", "\n\n"),
+        });
+        expect(await registryService.holdsBuild(computeId, staging.app.id, { tag: "build-1", digest })).toBe(false);
 
         await registryService.copyImage(
             computeId,
-            { appId: staging.app.id, tag: "build-1" },
+            { appId: staging.app.id, digest },
             { appId: production.app.id, tag: "build-2" },
         );
 
-        expect(await registryService.doesImageExist(computeId, production.app.id, "build-2")).toBe(true);
-        await expect(
-            registryService.createImmutableContainerRegistryUrlForAppId(computeId, production.app.id, "build-2"),
-        ).resolves.toBe(`registry.fastploy.internal/${production.app.id}@${digestOf(index)}`);
+        expect(await registryService.holdsBuild(computeId, production.app.id, { tag: "build-2", digest })).toBe(true);
+    });
+
+    it("takes a lost attempt's tag off its image, which other tags still name", async () => {
+        const { app } = await seedApp("retried");
+        const { digest } = await image(app.id, "build-1");
+        const stored = await fetch(`${upstream}/v2/${app.id}/manifests/build-1`, { headers: { accept: OCI_MANIFEST } });
+        await fetch(`${upstream}/v2/${app.id}/manifests/build-2`, {
+            method: "PUT",
+            headers: { "content-type": OCI_MANIFEST },
+            body: await stored.text(),
+        });
+
+        await registryService.forgetAttempt(computeId, app.id, "build-1");
+        // Most lost attempts pushed nothing.
+        await registryService.forgetAttempt(computeId, app.id, "build-3");
+
+        expect(await tags(app.id)).toEqual(["build-2"]);
+        expect(await registryService.holdsBuild(computeId, app.id, { tag: "build-2", digest })).toBe(true);
     });
 
     it("copies the release's PostgreSQL images from ghcr.io into its shared repository, which cleanups leave", async () => {

@@ -24,9 +24,9 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { appBuildConfigFingerprint } from "./app-build-config.utils";
 import buildQueueService from "./build-queue.service";
-import { buildScript } from "./build-script.utils";
+import { buildScript, prepareScript } from "./build-script.utils";
 import gitService from "./git.service";
-import registryService from "./registry.service";
+import registryService, { type BuiltImage } from "./registry.service";
 
 /** Names its containers on its Server and tags its image. */
 const newBuildName = () => `b${randomBytes(6).toString("hex")}`;
@@ -40,10 +40,11 @@ const LISTED_BUILDS = 200;
 const buildStarts = new KeyedQueue("fastploy:build-start");
 
 /**
- * No fingerprint when the Deployment already recorded it, or runs a roll back's image. The name is null while the
- * Deployment waits for another App's build of the same image.
+ * The build's name, the commit and its message, the image's digest once there is one, and the fingerprint. The name is
+ * null while the Deployment waits for another App's build of the same image, and there is no fingerprint when the
+ * Deployment already recorded it, or runs a roll back's image.
  */
-type BuildOutcome = [string | null, string, string, boolean, string?];
+type BuildOutcome = [string | null, string, string, string | null, string?];
 
 /** The Compute's registry holds their images too. */
 function otherAppsOnCompute(app: AppExecutionModel) {
@@ -64,15 +65,23 @@ function builtByLabel({ app }: Prisma.AppDeploymentGetPayload<{ select: typeof b
     return `${app.name} in ${environmentLabel(app.environment.name)}`;
 }
 
-/** One still building, or failed at it, has no image. */
+/** One still building, or failed at it, has no image, and one without a recorded digest can't be told from another. */
 function finishedBuild(commit: string, fingerprint: string) {
     return {
         gitCommitHash: commit,
         buildFingerprint: fingerprint,
         buildJobName: { not: null },
+        buildDigest: { not: null },
         status: { notIn: ["PENDING", "BUILDING"] },
         OR: [{ failedStage: null }, { failedStage: { not: "BUILD" } }],
     } satisfies Prisma.AppDeploymentWhereInput;
+}
+
+function builtImageOf(
+    build: { buildJobName?: string | null; buildDigest?: string | null } | null | undefined,
+): BuiltImage | undefined {
+    if (!build?.buildJobName || !build.buildDigest) return undefined;
+    return { tag: build.buildJobName, digest: build.buildDigest };
 }
 
 /** By name only: never a value. */
@@ -97,6 +106,7 @@ class BuildService {
             gitCommitHash: string | null;
             gitCommitMessage: string | null;
             buildJobName?: string | null;
+            buildDigest?: string | null;
             pin: (hash: string, message: string) => Promise<void>;
         },
     ): Promise<BuildOutcome> {
@@ -154,7 +164,7 @@ class BuildService {
                 ? undefined
                 : await this.existingBuild(deploymentId, app, latestRemoteGitHash, fingerprint);
             if (reused)
-                return [reused.buildName, latestRemoteGitHash, latestRemoteGitCommitMessage, reused.ready, fingerprint];
+                return [reused.tag, latestRemoteGitHash, latestRemoteGitCommitMessage, reused.digest, fingerprint];
             return this.queueBuild(deploymentId, app, latestRemoteGitHash, latestRemoteGitCommitMessage, {
                 variables,
                 fingerprint,
@@ -165,8 +175,8 @@ class BuildService {
         const image =
             (await this.reusableBuild(deploymentId, app, commit, fingerprint)) ??
             (await this.copiedBuild(deploymentId, app, commit, fingerprint));
-        if (image) return { buildName: image, ready: true };
-        if (await this.awaitedBuild(deploymentId, app, commit, fingerprint)) return { buildName: null, ready: false };
+        if (image) return image;
+        if (await this.awaitedBuild(deploymentId, app, commit, fingerprint)) return { tag: null, digest: null };
         return undefined;
     }
     /**
@@ -195,52 +205,62 @@ class BuildService {
         return true;
     }
     /** However long ago its Job ended; Deployments whose build never finished are skipped. */
-    private async reusableBuild(deploymentId: string, app: AppExecutionModel, commit: string, fingerprint: string) {
+    private async reusableBuild(
+        deploymentId: string,
+        app: AppExecutionModel,
+        commit: string,
+        fingerprint: string,
+    ): Promise<BuiltImage | undefined> {
         const earlier = await dataAccess.client.appDeployment.findFirst({
             where: { appId: app.id, id: { not: deploymentId }, ...finishedBuild(commit, fingerprint) },
             orderBy: { sequence: "desc" },
-            select: { buildJobName: true },
+            select: { buildJobName: true, buildDigest: true },
         });
-        const buildName = earlier?.buildJobName;
-        if (!buildName) return undefined;
-        if (!(await registryService.doesImageExist(app.environment.computeId, app.id, buildName))) {
-            await dlog(deploymentId, `The image from ${buildName} is no longer in the registry.`);
+        const image = builtImageOf(earlier);
+        if (!image) return undefined;
+        if (!(await registryService.holdsBuild(app.environment.computeId, app.id, image))) {
+            await dlog(deploymentId, `The image from ${image.tag} is no longer in the registry.`);
             return undefined;
         }
         await dlog(
             deploymentId,
-            `Commit ${commit.slice(0, 7)} was already built by ${buildName} with the same build settings and build variables. Reusing its image.`,
+            `Commit ${commit.slice(0, 7)} was already built by ${image.tag} with the same build settings and build variables. Reusing its image.`,
         );
-        return buildName;
+        return image;
     }
     /**
      * A Compute's registry holds only its own Apps' images, and the fingerprint covers the repository, so equal inputs
      * built the same image. A failed copy only means building.
      */
-    private async copiedBuild(deploymentId: string, app: AppExecutionModel, commit: string, fingerprint: string) {
+    private async copiedBuild(
+        deploymentId: string,
+        app: AppExecutionModel,
+        commit: string,
+        fingerprint: string,
+    ): Promise<BuiltImage | undefined> {
         const source = await dataAccess.client.appDeployment.findFirst({
             where: { ...otherAppsOnCompute(app), ...finishedBuild(commit, fingerprint) },
             orderBy: { sequence: "desc" },
-            select: { appId: true, buildJobName: true, createdAt: true, ...buildOwnerSelect },
+            select: { appId: true, buildJobName: true, buildDigest: true, createdAt: true, ...buildOwnerSelect },
         });
-        const sourceTag = source?.buildJobName;
-        if (!sourceTag) return undefined;
+        const image = builtImageOf(source);
+        if (!source || !image) return undefined;
         const { computeId } = app.environment;
-        if (!(await registryService.doesImageExist(computeId, source.appId, sourceTag))) return undefined;
-        const buildName = newBuildName();
+        if (!(await registryService.holdsBuild(computeId, source.appId, image))) return undefined;
+        const copy = { tag: newBuildName(), digest: image.digest };
         const builtBy = builtByLabel(source);
         try {
             await registryService.takeTurn(computeId, async () => {
                 await registryService.copyImage(
                     computeId,
-                    { appId: source.appId, tag: sourceTag },
-                    { appId: app.id, tag: buildName },
+                    { appId: source.appId, digest: image.digest },
+                    { appId: app.id, tag: copy.tag },
                 );
                 // Before the turn ends: registry cleanup keeps a tag only while a Deployment names it.
-                await appDeploymentService.recordBuild(deploymentId, buildName, fingerprint);
+                await appDeploymentService.recordBuild(deploymentId, copy, fingerprint);
             });
         } catch (error) {
-            console.warn(`[Build] Copying the image ${sourceTag} of App ${source.appId} failed.`, error);
+            console.warn(`[Build] Copying the image ${image.tag} of App ${source.appId} failed.`, error);
             await dlog(deploymentId, `Could not copy the image ${builtBy} built for this commit. Building it.`);
             return undefined;
         }
@@ -248,14 +268,19 @@ class BuildService {
             deploymentId,
             `Reused the image ${builtBy} built for ${commit.slice(0, 7)} ${formatRelativeTime(source.createdAt)}; no build.`,
         );
-        return buildName;
+        return copy;
     }
     /** Without that image, the commit builds again and the log says so. */
     private async ownBuild(
         deploymentId: string,
         app: AppExecutionModel,
         buildsForApp: BuildJobModel[],
-        revision?: { gitCommitHash: string | null; gitCommitMessage: string | null; buildJobName?: string | null },
+        revision?: {
+            gitCommitHash: string | null;
+            gitCommitMessage: string | null;
+            buildJobName?: string | null;
+            buildDigest?: string | null;
+        },
     ): Promise<BuildOutcome | undefined> {
         const existing = buildsForApp.find((job) => job.deploymentId === deploymentId);
         if (existing) {
@@ -268,17 +293,18 @@ class BuildService {
                 existing.name,
                 existing.gitCommit,
                 existing.gitCommitMessage ?? "",
-                existing.status === "SUCCEEDED",
+                existing.status === "SUCCEEDED" ? (revision?.buildDigest ?? null) : null,
             ];
         }
         const { buildJobName, gitCommitHash } = revision ?? {};
         if (!buildJobName || !gitCommitHash) return undefined;
-        if (await registryService.doesImageExist(app.environment.computeId, app.id, buildJobName)) {
+        const image = builtImageOf(revision);
+        if (image && (await registryService.holdsBuild(app.environment.computeId, app.id, image))) {
             await dlog(
                 deploymentId,
                 `Running the image of build ${buildJobName} (commit ${gitCommitHash.slice(0, 7)}).`,
             );
-            return [buildJobName, gitCommitHash, revision?.gitCommitMessage ?? "", true];
+            return [image.tag, gitCommitHash, revision?.gitCommitMessage ?? "", image.digest];
         }
         await dlog(
             deploymentId,
@@ -299,14 +325,14 @@ class BuildService {
         await this.assertBuildServer(deploymentId, computeId);
         await dlog(deploymentId, buildPlanLog(buildMethod, app));
         await dlog(deploymentId, buildVariablesLog(Object.keys(variables)));
-        const script = buildScript({
+        const scripted = {
             app,
             method: buildMethod,
             buildName,
             registryHost: await registryService.registryHostOf(computeId),
             fingerprint,
             variableNames: Object.keys(variables),
-        });
+        };
         await buildQueueService.enqueue(deploymentId, computeId, {
             name: buildName,
             method: buildMethod,
@@ -325,13 +351,14 @@ class BuildService {
                     githubRepositoryOwner: app.githubRepositoryOwner,
                     githubRepositoryName: app.githubRepositoryName,
                 },
-                script,
+                prepare: prepareScript(scripted),
+                script: buildScript(scripted),
                 variables,
             },
         });
         liveChanges.publish({ topic: "build", id: buildName, appId: app.id });
         await dlog(deploymentId, `Build ${buildName} queued.`);
-        return [buildName, latestRemoteGitHash, latestRemoteGitCommitMessage, false, fingerprint];
+        return [buildName, latestRemoteGitHash, latestRemoteGitCommitMessage, null, fingerprint];
     }
     private getBuildMethod(app: AppExtendedModel): AppBuildMethod {
         return toBuildMethod(app.buildMethod);

@@ -406,8 +406,10 @@ func containerOpts(config ocispec.Image, create Create) []oci.SpecOpts {
 		withOOMScoreAdj(oomScoreAdj[create.Priority]),
 	}
 	if create.Unconfined {
-		// containerd's default spec sets no_new_privs, which keeps rootless BuildKit's newuidmap from its file caps.
-		opts = append(opts, oci.WithNewPrivileges)
+		// containerd's default spec sets no_new_privs, which keeps rootless BuildKit's newuidmap from its file caps, and
+		// hides parts of /proc, without which the kernel refuses BuildKit the /proc of its own that keeps each build
+		// step's processes apart.
+		opts = append(opts, oci.WithNewPrivileges, oci.WithMaskedPaths(nil), oci.WithReadonlyPaths(nil))
 	} else {
 		opts = append(opts, oci.WithNoNewPrivileges, seccomp.WithDefaultProfile())
 	}

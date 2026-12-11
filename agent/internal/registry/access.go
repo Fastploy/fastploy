@@ -34,15 +34,21 @@ const repositoryPattern = `[a-z0-9]+(?:[._-][a-z0-9]+)*`
 // repository is in it: an App's is its ID, one path segment.
 const SharedNamespace = "fastploy"
 
+// sharedCache is the tag of an App's layer cache; a build whose steps read variables caches under its fingerprint too
+// (src/server/builds/build-script.utils.ts).
+const sharedCache = "buildcache"
+
 var (
-	// buildUser is `build/<appId>/<expiry>`: one build, for its own App's repository until the expiry in Unix seconds.
-	buildUser      = regexp.MustCompile(`^build/(` + repositoryPattern + `)/([0-9]{1,12})$`)
+	// buildUser is `build/<appId>/<build>/<attempt>/<fingerprint>/<expiry>`: one attempt of one build, which makes the
+	// build's tag and writes its App's layer caches until the expiry in Unix seconds.
+	buildUser      = regexp.MustCompile(`^build/(` + repositoryPattern + `)/(b[0-9a-f]{12})/[1-9][0-9]{0,2}/([0-9a-f]{64})/([0-9]{1,12})$`)
 	repositoryPath = regexp.MustCompile(`^/v2/((?:` + SharedNamespace + `/)?` + repositoryPattern + `)/(manifests/` +
 		`[A-Za-z0-9_.:-]+|blobs/[a-z0-9]+:[A-Za-z0-9=_-]+|blobs/uploads/[A-Za-z0-9=_.-]*|tags/list|` +
 		`referrers/[a-z0-9]+:[A-Za-z0-9=_-]+)$`)
-	readsPath = regexp.MustCompile(`^(manifests/|blobs/[a-z0-9]+:)`)
-	reads     = []string{"GET", "HEAD"}
-	writes    = []string{"GET", "HEAD", "POST", "PUT", "PATCH"}
+	readsPath      = regexp.MustCompile(`^(manifests/|blobs/[a-z0-9]+:)`)
+	digestManifest = regexp.MustCompile(`^manifests/sha256:[0-9a-f]{64}$`)
+	reads          = []string{"GET", "HEAD"}
+	uploads        = []string{"GET", "HEAD", "POST", "PUT", "PATCH"}
 )
 
 // Password is username's password under key.
@@ -62,10 +68,16 @@ const (
 	KindBuild Kind = "build"
 )
 
-// Role is a credential that verified: its kind and, for a build, its App's repository.
+// Role is a credential that verified: its kind and, for a build, its username, which no other attempt of the build has,
+// its App's repository, the tag of the image it makes, the layer cache of its fingerprint, and when the credential
+// expires.
 type Role struct {
 	Kind       Kind
+	Username   string
 	Repository string
+	Tag        string
+	Cache      string
+	Expires    time.Time
 }
 
 // RoleOf is the role a Basic authorization proves under key at now, or nil for none: a missing, malformed, forged or
@@ -88,11 +100,12 @@ func RoleOf(key []byte, authorization string, now time.Time) *Role {
 	if build == nil {
 		return nil
 	}
-	expiry, err := strconv.ParseInt(build[2], 10, 64)
+	expiry, err := strconv.ParseInt(build[4], 10, 64)
 	if err != nil || expiry < now.Unix() {
 		return nil
 	}
-	return &Role{Kind: KindBuild, Repository: build[1]}
+	return &Role{Kind: KindBuild, Username: username, Repository: build[1], Tag: build[2],
+		Cache: sharedCache + "-" + build[3], Expires: time.Unix(expiry, 0)}
 }
 
 func basic(authorization string) (string, string, bool) {
@@ -135,8 +148,10 @@ type Request struct {
 //   - Through agent:80, only admin, which may do anything there; everything else comes over wg0, where admin may
 //     not.
 //   - pull reads manifests and blobs of any repository.
-//   - build/<appId>/<expiry> reads and writes only the repository appId until the expiry, and mounts a blob only from
-//     that same repository: mounting from another would copy that App's layers.
+//   - build/<appId>/<build>/<attempt>/<fingerprint>/<expiry> reads only the repository appId until the expiry, uploads
+//     blobs to it, and mounts a blob only from that same repository: mounting from another would copy that App's layers. It
+//     writes two kinds of tag: its own, which the proxy lets it make once (Proxy.makeTag), and its App's layer caches.
+//     Every other build's image stays what that build pushed.
 //   - The shared namespace (`fastploy/…`) holds Fastploy's own images, public on ghcr.io too: over wg0 anyone reads
 //     their manifests and blobs, with or without a credential, so every Server's containerd pulls a database's base
 //     and its extension images without one. Only admin writes there: a build's repository is its App's, outside it.
@@ -175,7 +190,7 @@ func repositoryAccess(request Request, role *Role) Decision {
 	if role.Kind == KindPull {
 		return allowedIf(readsPath.MatchString(match[2]) && slices.Contains(reads, request.Method))
 	}
-	if match[1] != role.Repository || !slices.Contains(writes, request.Method) {
+	if match[1] != role.Repository || !buildMay(request.Method, match[2], role) {
 		return Denied
 	}
 	if _, mounts := request.Query["mount"]; mounts {
@@ -183,6 +198,21 @@ func repositoryAccess(request Request, role *Role) Decision {
 		return allowedIf(len(request.Query["mount"]) == 1 && len(from) == 1 && from[0] == role.Repository)
 	}
 	return Allowed
+}
+
+// buildMay says whether a build may send method to path, below its own repository.
+func buildMay(method, path string, role *Role) bool {
+	switch {
+	case slices.Contains(reads, method):
+		return true
+	case strings.HasPrefix(path, "blobs/uploads/"):
+		return slices.Contains(uploads, method)
+	case method != "PUT":
+		return false
+	}
+	// A manifest pushed by its digest, such as one platform's, can only be what its digest says.
+	return digestManifest.MatchString(path) ||
+		slices.Contains([]string{role.Tag, sharedCache, role.Cache}, strings.TrimPrefix(path, "manifests/"))
 }
 
 // sharedRead says whether the request reads a manifest or a blob of the shared namespace, at a clean path.

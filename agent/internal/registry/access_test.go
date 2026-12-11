@@ -26,8 +26,21 @@ func basicOf(username, password string) string {
 
 func signed(username string) string { return basicOf(username, Password(testKey, username)) }
 
+// buildName and buildPrint are the build's name, which is its image's tag, and its fingerprint.
+var (
+	buildName  = "b0123456789ab"
+	buildPrint = strings.Repeat("f", 64)
+)
+
+func buildUsername(appID string, expires time.Time) string { return attemptUsername(appID, 1, expires) }
+
+func attemptUsername(appID string, attempt int, expires time.Time) string {
+	return "build/" + appID + "/" + buildName + "/" + strconv.Itoa(attempt) + "/" + buildPrint + "/" +
+		strconv.FormatInt(expires.Unix(), 10)
+}
+
 func buildOf(appID string, expiresIn time.Duration) string {
-	return signed("build/" + appID + "/" + strconv.FormatInt(now.Add(expiresIn).Unix(), 10))
+	return signed(buildUsername(appID, now.Add(expiresIn)))
 }
 
 var (
@@ -133,11 +146,15 @@ func TestLetsServersReadAnyAppsImagesAndChangeNone(t *testing.T) {
 	)
 }
 
-func TestLetsABuildPushAndPullItsOwnAppsRepositoryCachesIncluded(t *testing.T) {
+func TestLetsABuildPullItsAppsImagesAndPushItsOwnImageAndTheAppsCaches(t *testing.T) {
 	expect(t, Allowed,
 		check{path: "/v2/", authorization: buildA},
 		check{path: "/v2/app-a/manifests/buildcache", authorization: buildA},
-		check{method: "PUT", path: "/v2/app-a/manifests/buildcache-f1", authorization: buildA},
+		check{method: "PUT", path: "/v2/app-a/manifests/" + buildName, authorization: buildA},
+		// One platform's manifest of its image, which its digest decides.
+		check{method: "PUT", path: "/v2/app-a/manifests/" + digest, authorization: buildA},
+		check{method: "PUT", path: "/v2/app-a/manifests/buildcache", authorization: buildA},
+		check{method: "PUT", path: "/v2/app-a/manifests/buildcache-" + buildPrint, authorization: buildA},
 		check{method: "HEAD", path: "/v2/app-a/blobs/" + digest, authorization: buildA},
 		check{method: "POST", path: "/v2/app-a/blobs/uploads/", authorization: buildA},
 		check{method: "PATCH", path: "/v2/app-a/blobs/uploads/123e4567-e89b-12d3-a456-426614174000",
@@ -146,6 +163,21 @@ func TestLetsABuildPushAndPullItsOwnAppsRepositoryCachesIncluded(t *testing.T) {
 		// A layer it pushed before, such as from its cache, mounts from its own repository.
 		check{method: "POST", path: "/v2/app-a/blobs/uploads/", query: url.Values{"mount": {digest}, "from": {"app-a"}},
 			authorization: buildA},
+	)
+}
+
+func TestKeepsABuildFromEveryOtherBuildsImage(t *testing.T) {
+	manifests := "/v2/app-a/manifests/"
+	expect(t, Denied,
+		check{method: "PUT", path: manifests + "b0123456789ac", authorization: buildA},
+		check{method: "PUT", path: manifests + "latest", authorization: buildA},
+		check{method: "PUT", path: manifests + buildName + "x", authorization: buildA},
+		check{method: "PUT", path: manifests + "buildcache-" + strings.Repeat("e", 64), authorization: buildA},
+		check{method: "PUT", path: manifests + "sha512:" + strings.Repeat("b", 128), authorization: buildA},
+		check{method: "POST", path: manifests + buildName, authorization: buildA},
+		check{method: "DELETE", path: manifests + buildName, authorization: buildA},
+		check{method: "DELETE", path: "/v2/app-a/blobs/" + digest, authorization: buildA},
+		check{method: "PUT", path: "/v2/app-a/blobs/" + digest, authorization: buildA},
 	)
 }
 
@@ -207,13 +239,15 @@ func TestLetsEveryServerPullTheSharedImagesAndOnlyTheControlPlanePushThem(t *tes
 
 func TestRefusesABuildCredentialThatExpiredOrWasChanged(t *testing.T) {
 	expect(t, Unauthenticated, check{path: "/v2/app-a/manifests/x", authorization: buildOf("app-a", -time.Second)})
-	username := "build/app-a/" + strconv.FormatInt(now.Add(time.Minute).Unix(), 10)
+	username := buildUsername("app-a", now.Add(time.Minute))
 	password := Password(testKey, username)
-	other := "build/app-b/" + strconv.FormatInt(now.Add(time.Minute).Unix(), 10)
+	other := buildUsername("app-b", now.Add(time.Minute))
 	expect(t, Unauthenticated,
 		check{path: "/v2/app-b/manifests/x", authorization: basicOf(other, password)},
 		check{path: "/v2/app-a/manifests/x", authorization: basicOf(username, Password([]byte("another-key"), username))},
-		check{path: "/v2/App/manifests/x", authorization: signed("build/App/" + strconv.FormatInt(now.Unix()+60, 10))},
+		check{path: "/v2/App/manifests/x", authorization: buildOf("App", time.Minute)},
+		// A credential names the one build it is for.
+		check{path: "/v2/app-a/manifests/x", authorization: signed("build/app-a/" + strconv.FormatInt(now.Unix()+60, 10))},
 	)
 }
 

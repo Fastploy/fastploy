@@ -31,6 +31,8 @@ import { AppDeploymentService } from "@/server/deployments/app-deployment.servic
 import deploymentService from "@/server/deployments/deployment.service";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 
+const digest = `sha256:${"d".repeat(64)}`;
+
 describe("durable App deployment ordering", () => {
     const ctx = createPrismaTestContext("app-deployment");
     let app: AppExecutionModel;
@@ -281,14 +283,15 @@ describe("durable App deployment ordering", () => {
         expect(order).toEqual(["old applied", "new reserved"]);
     });
 
-    it("records the fingerprint of the build a Deployment runs, which a roll back keeps and a retry builds again", async () => {
+    it("records the image and fingerprint of the build a Deployment runs, which a roll back keeps and a retry builds again", async () => {
         const record = (id: string) => ctx.getDataAccess().client.appDeployment.findUniqueOrThrow({ where: { id } });
         const built = randomUUID();
         await reserve(built);
-        await service.recordBuild(built, "build-a", "fingerprint-a");
-        expect(await record(built)).toMatchObject({ buildJobName: "build-a", buildFingerprint: "fingerprint-a" });
+        const ran = { buildJobName: "build-a", buildDigest: digest, buildFingerprint: "fingerprint-a" };
+        await service.recordBuild(built, { tag: "build-a", digest }, "fingerprint-a");
+        expect(await record(built)).toMatchObject(ran);
         // A Deployment that already recorded its build keeps the fingerprint when it records the build again.
-        await service.recordBuild(built, "build-a");
+        await service.recordBuild(built, { tag: "build-a", digest });
         expect((await record(built)).buildFingerprint).toBe("fingerprint-a");
 
         const client = ctx.getDataAccess().client;
@@ -300,8 +303,8 @@ describe("durable App deployment ordering", () => {
         await client.$transaction((tx) =>
             service.reserveRetryInTransaction(tx, app.id, built, retry, { trigger: "redeploy", triggeredBy: null }),
         );
-        expect(await record(rollback)).toMatchObject({ buildJobName: "build-a", buildFingerprint: "fingerprint-a" });
-        expect(await record(retry)).toMatchObject({ buildJobName: null, buildFingerprint: null });
+        expect(await record(rollback)).toMatchObject(ran);
+        expect(await record(retry)).toMatchObject({ buildJobName: null, buildDigest: null, buildFingerprint: null });
     });
 
     it("applies build completions from immutable input and fences them after direct image deployment", async () => {
@@ -310,7 +313,7 @@ describe("durable App deployment ordering", () => {
         app.variables = { CONFIG: "original" };
         await reserve(buildId);
         await service.pinRevision(buildId, "commit-a", "original");
-        await service.recordBuild(buildId, "build-a");
+        await service.recordBuild(buildId, { tag: "build-a", digest });
         app.variables = { CONFIG: "edited" };
         await appService.completeBuild(app.id, buildId, "wrong-job", "commit-a");
         expect(deploymentService.createDeployment).not.toHaveBeenCalled();
@@ -318,7 +321,7 @@ describe("durable App deployment ordering", () => {
         expect(deploymentService.createDeployment).toHaveBeenCalledWith(
             buildId,
             expect.objectContaining({ variables: { CONFIG: "original" } }),
-            "build-a",
+            digest,
         );
         const directId = randomUUID();
         app.sourceType = "CONTAINER";
