@@ -76,6 +76,10 @@ new cron job starts with, 60 minutes. `fastploy run --timeout <minutes>` and `ti
 `POST /api/v1/apps/:appId/runs` set another, from 1 minute to 24 hours. **Run now** on a cron job
 starts its command the same way, with its time limit.
 
+A run that `fastploy run` started ends with it. Ctrl+C, SIGTERM and a closed terminal cancel it; when the CLI
+is killed or loses its connection, Fastploy cancels it after five minutes without a word from the CLI, plus up to a
+minute. A run started from the dashboard, with **Run now** or with `fastploy cron run` goes on by itself.
+
 Do not put secrets in commands: people who can read the App see commands in the Cron jobs section. Put them in
 the App's variables and refer to them, as in `psql "$DATABASE_URL" -c 'select 1'`.
 
@@ -95,7 +99,7 @@ and ended, its status and exit code, and, for a failed run, the reason:
 | `TIMED_OUT` | It ran longer than its time limit |
 | `COULD_NOT_START` | Its Server could not create or start its container, or did not start it within 15 minutes |
 | `IMAGE_PULL` | Its image could not be downloaded |
-| `UNKNOWN` | It was cancelled, as when its App was deleted; its Server stopped it because the job may have moved to another Server; or the Server lost it before Fastploy saw how it ended |
+| `UNKNOWN` | It was cancelled, as with Ctrl+C in `fastploy run` or when its App was deleted; its Server stopped it because the job may have moved to another Server; or the Server lost it before Fastploy saw how it ended |
 
 A skipped run has the status **Skipped** and says why: the previous run still went on, it could not
 start within five minutes, or its Server could not confirm it still owned the job.
@@ -113,6 +117,7 @@ From the CLI and the REST API:
 | Runs, scheduled and manual | `fastploy cron runs web [job] --since 7d` | `GET /api/v1/apps/:appId/runs?job=&since=&limit=` |
 | One run's output | `fastploy logs web --run <id>` | `GET /api/v1/apps/:appId/runs/:runId/logs` |
 | Run a cron job now and wait | `fastploy cron run web <job>` | `POST /api/v1/apps/:appId/cron-jobs/:name/runs` |
+| Cancel a command or a **Run now** run | Ctrl+C in `fastploy run` | `POST /api/v1/apps/:appId/runs/:runId/cancel` |
 
 `fastploy cron run` exits with the run's exit code, like `fastploy run`.
 
@@ -124,7 +129,8 @@ or deploy the App add, edit, suspend and delete cron jobs, run them now and run 
 ## Limits
 
 - Commands and schedules run only where `/bin/sh` exists.
-- A run cannot be stopped from the Cron jobs section before its time limit.
+- A run cannot be stopped from the Cron jobs section before its time limit. The REST API cancels one that its
+  schedule did not start.
 - A scheduled run's output is read when its Server reports that it ended; while it runs, **Logs** reads it
   live from its Server.
 - Runs and their output stay seven days. Fastploy keeps the last 512 KB of a run's output; while it runs,
@@ -145,8 +151,12 @@ Fastploy stores cron jobs (`AppCronJob`) and records their runs (`AppJobRun`); e
   it; its final result ends the task and the run, with its exit code, whether the kernel killed it for
   memory, timed out or was cancelled, and the end of its log, read from the Server (which keeps a task's
   log a day), or the 16 KiB tail its result carried when the Server cannot be read.
-- Cancelling a task (deleting its App) sends `task.cancel`; the task's own result then says it was
-  cancelled.
+- Cancelling a task (the run's cancel route, or deleting its App) sends `task.cancel`: the Agent sends the stop
+  signal, then kills what is left after the grace period, and the task's own result says it was cancelled.
+- `fastploy run` starts its run with `followed`, which sets `followedUntil` five minutes ahead
+  (`FOLLOWED_RUN_SILENCE_MS`), and renews it every 30 seconds through `POST /apps/:appId/runs/:runId/follow`.
+  The sweep below cancels a run whose `followedUntil` passed. Five minutes outlast an update of the control plane,
+  during which the CLI keeps trying.
 - Every minute (`job-runs` in `alert-monitor.service.ts`, `appJobRunService.sweep`) runs and tasks older
   than seven days are deleted, and the **Cron job failed** Alerts are reconciled.
 - The pre-deploy step is a task too, with the source `pre-deploy-<Deployment ID>`, so a retried deploy

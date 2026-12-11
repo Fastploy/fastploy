@@ -2,7 +2,7 @@ import { v1Contracts } from "@/shared/contracts/v1";
 import type { StagedChange } from "@/shared/model/staged-change.model";
 import { type Command, confirm, flag, texts } from "../command";
 import { CliError } from "../errors";
-import { ENVIRONMENT_OPTION, linkedService } from "./logs";
+import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
 
 /** "CPU cap: 0.5 cores → 1 cores (setting:cpuLimit)", or what happened when the values stay hidden. */
 function line({ key, label, kind, before, after }: StagedChange) {

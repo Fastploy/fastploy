@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { vi } from "vitest";
+import { createTestApp } from "@/__tests__/app-test.utils";
 import { type Contract, surfacePrefix } from "@/shared/api/contract";
 import { mapDateSchemaToStringDate } from "@/shared/api/dates";
 import { v1Contracts } from "@/shared/contracts/v1";
@@ -173,14 +174,25 @@ function repositoryTemplate() {
     return template;
 }
 
-export function tempRepository(link?: { projectId: string; environmentId: string; stackId: string }) {
+type Link = { projectId: string; environmentId: string };
+
+function writeLink(root: string, link: Link) {
+    mkdirSync(path.join(root, ".fastploy"));
+    writeFileSync(path.join(root, ".fastploy", "link.json"), JSON.stringify(link));
+}
+
+/** Outside any Git repository. */
+export function tempFolder(link?: Link) {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "fastploy-folder-")));
+    if (link) writeLink(root, link);
+    return root;
+}
+
+export function tempRepository(link?: Link) {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), "fastploy-repo-")));
     cpSync(repositoryTemplate().root, root, { recursive: true });
     const git = gitIn(root);
-    if (link) {
-        mkdirSync(path.join(root, ".fastploy"));
-        writeFileSync(path.join(root, ".fastploy", "link.json"), JSON.stringify(link));
-    }
+    if (link) writeLink(root, link);
     return { root, head: repositoryTemplate().head, git };
 }
 
@@ -193,7 +205,7 @@ export function run(command: Command, context: CliContext, ...args: string[]) {
 /** Dates as the ISO strings the API sent. */
 export const asJson = (data: unknown): unknown => JSON.parse(JSON.stringify(data));
 
-export const LINK = { projectId: "project", environmentId: "environment", stackId: "stack" };
+export const LINK = { projectId: "project", environmentId: "environment" };
 
 const CREATED_AT = "2026-09-26T07:00:00.000Z";
 
@@ -255,6 +267,28 @@ export function stackSummary(patch: object = {}) {
         ...patch,
     };
 }
+
+/** A Project made in the dashboard, with Apps `web` and `db` in an Environment that follows no file. */
+export const DASHBOARD_PROJECT = {
+    "GET /api/v1/projects": [project()],
+    "GET /api/v1/environments?projectId=project": [environment()],
+    "GET /api/v1/apps?projectId=project": [
+        createTestApp({ id: "app-web", name: "web", projectId: "project", environmentId: "environment" }),
+        createTestApp({
+            id: "app-db",
+            name: "db",
+            appType: "POSTGRES",
+            projectId: "project",
+            environmentId: "environment",
+        }),
+    ],
+};
+
+/** The two ways to name an Environment without a repository: the folder's link, or flags alone. */
+export const WITHOUT_REPOSITORY = [
+    { how: "a linked folder", link: LINK, flags: [] },
+    { how: "flags", link: undefined, flags: ["--project", "Shop", "--environment", "production"] },
+];
 
 export function deployedService(patch: object = {}) {
     return {

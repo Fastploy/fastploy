@@ -6,7 +6,7 @@ import { api } from "../api";
 import { type Command, confirm, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
-import { ENVIRONMENT_OPTION, linkedService } from "./logs";
+import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
 
 type StorageConnection = OutputOf<typeof v1Contracts.listStorageConnections>[number];
 

@@ -34,6 +34,12 @@ export type RunCommandModel = z.infer<typeof runCommandZodModel>;
 /** A one-off command gets the same limit a new Cron job starts with. */
 export const DEFAULT_JOB_TIMEOUT_MINUTES = 60;
 
+/**
+ * A followed run is cancelled once its client was silent this long. Longer than an update of the control plane takes,
+ * which must not stop the runs people follow meanwhile.
+ */
+export const FOLLOWED_RUN_SILENCE_MS = 5 * 60_000;
+
 /** SKIPPED: a due time its Server did not fire, as when the run before it was still running. */
 export const APP_JOB_RUN_STATUSES = ["RUNNING", "SUCCEEDED", "FAILED", "SKIPPED"] as const;
 export type AppJobRunStatus = (typeof APP_JOB_RUN_STATUSES)[number];

@@ -265,7 +265,7 @@ describe("Replica logs from the Agent", () => {
             },
             () => web1.current.push(entry("2026-12-08T10:00:04Z", "ready")),
         ];
-        const { root } = tempRepository({ projectId: project.id, environmentId: environment.id, stackId: stack.id });
+        const { root } = tempRepository({ projectId: project.id, environmentId: environment.id });
         const context = testContext({
             cwd: root,
             origin: ORIGIN,
@@ -342,7 +342,7 @@ describe("Replica logs from the Agent", () => {
                 await db().removedReplica.updateMany({ data: { removedAt: new Date(Date.now() - 11 * 60_000) } });
             },
         ];
-        const { root } = tempRepository({ projectId: project.id, environmentId: environment.id, stackId: stack.id });
+        const { root } = tempRepository({ projectId: project.id, environmentId: environment.id });
         const context = testContext({
             cwd: root,
             origin: ORIGIN,

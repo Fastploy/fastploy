@@ -1,9 +1,8 @@
 import { v1Contracts } from "@/shared/contracts/v1";
 import { api } from "../api";
-import { type Command, text } from "../command";
+import type { Command } from "../command";
 import { CliError } from "../errors";
-import { linkedStack } from "../workspace";
-import { ENVIRONMENT_OPTION, linkedService } from "./logs";
+import { ENVIRONMENT_OPTION, linkedService, linkedStack, wantedEnvironment } from "../workspace";
 
 const OPEN = new Set(["PENDING", "BUILDING", "DEPLOYING"]);
 
@@ -30,7 +29,7 @@ export const deployCancel: Command = {
             };
         }
         const client = api(context);
-        const { stack } = await linkedStack(context, client, text(input, "environment"));
+        const { stack } = await linkedStack(context, client, wantedEnvironment(input));
         const { stackDeploymentId } = await client.call(v1Contracts.cancelStackDeployment, {
             params: { stackId: stack.id },
         });

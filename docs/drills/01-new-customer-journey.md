@@ -9,7 +9,7 @@
 ### CLI, as an agent would
 1. In a fresh shell: `curl -fsSL https://app.fastploy.com/cli/install.sh | sh`, then `fastploy login`, then `fastploy doctor --json`. Pass: every check `ok`.
 2. In the lab checkout, on a new branch `super-test`:
-   1. Run `fastploy link --project "Super test YYYY-MM-DD" --environment Production --json`; create the Project on the drill Compute when asked.
+   1. Run `fastploy link --project "Super test YYYY-MM-DD" --environment Production --json`; create the Project on the drill Compute with `--create`. Before that, run it once with a Project name that does not exist from a checkout whose `origin` the GitHub App cannot reach. Pass: it is refused, and no new Project is in the dashboard.
    2. Run `fastploy validate --json`.
    3. Commit and push.
 3. `fastploy deploy --json`. Pass: exit code 0. Every service reports `running` with its `urls`.
@@ -22,8 +22,9 @@
 ### Dashboard, as a person would
 9. In the drill Project, add an App from a public image (`nginxdemos/hello`), give it port 80. Pass: it gets a generated domain and answers on it within two minutes.
 10. Add a PostgreSQL database from its template and connect the App with `${{postgresql.DATABASE_URL}}` (the template names its App PostgreSQL, so the reference uses `postgresql`). Deploy. Pass: the App's Variables tab resolves the reference; Pending changes clears after the deploy.
-11. Change the database's password variable. Pass: the App shows a pending **Variables** change until it is deployed again.
-12. Delete the whoami App. Pass: it is gone from the canvas, its generated domain answers 404, and on each Server `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls 'labels."fastploy.com/app"==APP_ID'` lists nothing.
+11. In an empty folder, without Git: `fastploy db connect postgresql --project "Super test YYYY-MM-DD" --environment Production -- psql -c 'select 1'`, with the names the dashboard shows. Then `fastploy link --project "Super test YYYY-MM-DD" --environment Production --json`, `fastploy status --json`, `printf x | fastploy env set DRILL_CHECK --service APP` for the App of step 9 and `fastploy deploy APP --json`. Pass: each exits 0, and `env set` with a wrong name lists every App of the Environment.
+12. Change the database's password variable. Pass: the App shows a pending **Variables** change until it is deployed again.
+13. Delete the whoami App. Pass: it is gone from the canvas, its generated domain answers 404, and on each Server `ctr -a /run/fastploy/containerd.sock -n fastploy containers ls 'labels."fastploy.com/app"==APP_ID'` lists nothing.
 
 ## Evidence
 - The JSON of `fastploy deploy` and `fastploy status --commit`.

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     getPlan: vi.fn(),
     apply: vi.fn(),
     deployments: vi.fn(),
+    findRepository: vi.fn(),
 }));
 /** The tenancy checks find every row a spec names in the requester's Organization. */
 const { sameOrganization } = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ vi.mock("@/server/stacks/file/file-stack.service", () => ({
         deployments: mocks.deployments,
     },
 }));
+vi.mock("@/server/connections/github-app.service", () => ({ default: { findRepository: mocks.findRepository } }));
 vi.mock("@/server/platform/param.service", () => ({
     default: { getBoolean: vi.fn() },
     ParamService: { API_OPEN_API_SPEC_ENABLED: "apiOpenApiSpecEnabled" },
@@ -85,6 +87,20 @@ describe("Stack routes", () => {
         vi.clearAllMocks();
         mocks.identity.mockResolvedValue(key("FULL"));
         mocks.getStack.mockImplementation(async (_organizationId: string, id: string) => stacks[id]);
+    });
+
+    it("says whether an Environment can follow a file in a repository, to who may create the Environment", async () => {
+        const ask = () => request("GET", "/repository?owner=acme&name=shop");
+        mocks.findRepository.mockResolvedValueOnce({ defaultBranch: "main", githubRepositoryId: "42" });
+        await expect((await ask()).json()).resolves.toEqual({ defaultBranch: "main" });
+
+        mocks.findRepository.mockResolvedValueOnce(undefined);
+        const refused = await ask();
+        expect(refused.status).toBe(400);
+        expect((await refused.json()).detail).toContain("Fastploy's GitHub App cannot reach acme/shop.");
+
+        mocks.identity.mockResolvedValue(key("DEPLOY"));
+        expect((await ask()).status).toBe(403);
     });
 
     it("turns deploying on push on or off with a full key, and refuses a deploy key", async () => {
