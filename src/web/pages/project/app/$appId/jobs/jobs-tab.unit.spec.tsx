@@ -194,7 +194,7 @@ it("cancels a run its schedule started once confirmed, shows it as Cancelling, t
     expect(within(dialog).queryByText(/Failed because/)).toBeNull();
 });
 
-it("cancels a run from its dialog, unless the reader may not change the App", async () => {
+it("cancels a run from its dialog beside its output, unless the reader may not change the App", async () => {
     const open = async () => {
         await row("Nightly cleanup");
         fireEvent.click(screen.getAllByRole("button", { name: "Logs" })[0] as HTMLElement);
@@ -202,6 +202,7 @@ it("cancels a run from its dialog, unless the reader may not change the App", as
     };
     renderTab();
     const dialog = await open();
+    expect(await dialog.findByText(/output of the failed run/)).toBeTruthy();
     confirm.mockResolvedValueOnce(true);
     await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Cancel run of Nightly cleanup" })));
     expect(cancelRun).toHaveBeenCalledWith("web", "a0000000-0000-4000-8000-000000000003");
