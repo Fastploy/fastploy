@@ -78,6 +78,7 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 	// The runtime's documents only once install step 8 put Fastploy's containerd in place.
 	if slices.Contains(want, v1.CapabilityWorkloads) || slices.Contains(want, v1.CapabilityNet) ||
 		slices.Contains(want, v1.CapabilityStorageCredentials) || slices.Contains(want, v1.CapabilityTasks) ||
+		slices.Contains(want, v1.CapabilityTasksSidecarVolumes) ||
 		slices.Contains(want, v1.CapabilityTasksSidecars) || slices.Contains(want, v1.CapabilityBuilds) ||
 		slices.Contains(want, v1.CapabilityRegistry) || slices.Contains(want, v1.CapabilityVolumeSnapshots) ||
 		slices.Contains(want, v1.CapabilityRuntimeCheck) {
@@ -87,9 +88,10 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 	runs := Capabilities(true, false, false, true)
 	if !slices.Contains(runs, v1.CapabilityWorkloads) || !slices.Contains(runs, v1.CapabilityNet) ||
 		!slices.Contains(runs, v1.CapabilityStorageCredentials) || !slices.Contains(runs, v1.CapabilityTasks) ||
+		!slices.Contains(runs, v1.CapabilityTasksSidecarVolumes) ||
 		!slices.Contains(runs, v1.CapabilityTasksSidecars) || !slices.Contains(runs, v1.CapabilityBuilds) ||
 		!slices.Contains(runs, v1.CapabilityRegistry) || !slices.Contains(runs, v1.CapabilityVolumeSnapshots) ||
-		!slices.Contains(runs, v1.CapabilityRuntimeCheck) || !slices.IsSorted(runs) || len(runs) != len(want)+10 {
+		!slices.Contains(runs, v1.CapabilityRuntimeCheck) || !slices.IsSorted(runs) || len(runs) != len(want)+11 {
 		t.Fatalf("a runtime Server's capabilities %v", runs)
 	}
 }

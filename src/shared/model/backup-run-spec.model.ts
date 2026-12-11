@@ -44,8 +44,9 @@ const backupRunSpecBaseModel = z.object({
         })
         .optional(),
     /**
-     * A Volume Backup's files: the snapshot a Backup reads, or the new Volume a restore writes; also the
-     * new Volume a Continuous PostgreSQL restore writes its data directory into.
+     * A Volume Backup's files: the snapshot a Backup reads, or the new Volume a restore writes; also the new Volume a
+     * Continuous PostgreSQL restore writes its data directory into. A database dump's Test restore names the Volume its
+     * throwaway database fills, which the runner only watches.
      */
     volume: z
         .object({
@@ -100,7 +101,7 @@ const backupRunSpecBaseModel = z.object({
              * replays the WAL to where it stopped, once the archive holds it.
              */
             savedVolumePath: z.string().startsWith("/").optional(),
-            /** A Test restore: recovered in the runner's own directory and inspected there, then thrown away. */
+            /** A Test restore: its Volume is thrown away once the runner looked at the recovered database. */
             verify: z.boolean().optional(),
             /** The database's user, who owns the restored files and runs recovery. */
             ownerUid: z.number().int().min(1),
@@ -131,8 +132,8 @@ const refinements: SpecRefinement[] = [
     },
     (spec, context) => {
         if (spec.engine !== "VOLUME") {
-            if (spec.volume && spec.action !== "PHYSICAL_RESTORE")
-                issue(context, "volume", "A Volume is only valid for a Volume Backup or a PostgreSQL restore.");
+            if (Boolean(spec.volume) !== ["PHYSICAL_RESTORE", "VERIFY"].includes(spec.action))
+                issue(context, "volume", "A physical restore and a Test restore name the Volume they fill.");
             return;
         }
         if (!spec.volume) issue(context, "volume", "The Volume's path is required.");
@@ -173,11 +174,6 @@ const refinements: SpecRefinement[] = [
     (spec, context) => {
         if (spec.action !== "WAL_STREAM" && spec.wal)
             issue(context, "wal", "WAL settings are not valid for this action.");
-    },
-    (spec, context) => {
-        if (spec.physicalRestore && Boolean(spec.physicalRestore.verify) === Boolean(spec.volume)) {
-            issue(context, "physicalRestore", "A restore writes a new Volume, and a Test restore none.");
-        }
     },
     (spec, context) => {
         if (spec.physicalRestore?.includeWal && !spec.physicalRestore.walObjectPrefix) {

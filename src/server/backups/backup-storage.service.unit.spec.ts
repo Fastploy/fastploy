@@ -447,6 +447,19 @@ describe("BackupStorageService", () => {
         });
     });
 
+    it("sizes the WAL a restore to the latest data replays, from its Backup's end in its generation on", async () => {
+        for (const name of ["000000020000000000000006", "000000020000000000000007", "000000020000000000000008.partial"])
+            streamedWal({ name, receivedAt: "2026-12-07T14:01:00Z" });
+        streamedWal({ name: "000000010000000000000009", receivedAt: "2026-12-07T14:09:00Z" }, { generation: 1 });
+
+        await expect(
+            backupStorageService.walBytesAfter(policy, { walGeneration: 2, walEnd: "0/7000028" }),
+        ).resolves.toBe(2 * 16 * 1024 ** 2);
+        await expect(backupStorageService.walBytesAfter(policy, { walGeneration: null, walEnd: null })).resolves.toBe(
+            0,
+        );
+    });
+
     describe("the end of an archive", () => {
         const tip = { timelineId: "1", walEnd: "0/03000120" };
         const segment = (number: number) => `0000000100000000${number.toString(16).toUpperCase().padStart(8, "0")}`;

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
     enforceRetention: vi.fn(),
     findPolicy: vi.fn(),
     findRestore: vi.fn(),
+    place: vi.fn(),
+    isBelowFree: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -31,6 +33,8 @@ vi.mock("../adapters/db.client", () => ({
 }));
 
 vi.mock("../runtime/task.service", () => ({ default: { cancel: mocks.cancelTask } }));
+vi.mock("../runtime/volume.service", () => ({ default: { isBelowFree: mocks.isBelowFree } }));
+vi.mock("./backup-verification.service", () => ({ default: { place: mocks.place } }));
 vi.mock("./backup-retention.service", () => ({ default: { enforce: mocks.enforceRetention } }));
 
 import backupVerificationReconcilerService from "./backup-verification-reconciler.service";
@@ -457,6 +461,7 @@ describe("BackupVerificationReconcilerService", () => {
                     status: "PENDING",
                     taskId: null,
                     volumeHandle: "throwaway-1",
+                    serverId: "server-1",
                     updatedAt: new Date(Date.now() - minutes * 60_000),
                 });
             mocks.findVerificationUnique.mockResolvedValue(making(30));
@@ -471,14 +476,49 @@ describe("BackupVerificationReconcilerService", () => {
         });
     });
 
-    it("fails a Test restore that never got its task, once it has been quiet a while", async () => {
-        mocks.findVerificationUnique.mockResolvedValue(verification({ taskId: null }));
+    it("looks again each time for a Server with the room a waiting Test restore needs, for a day", async () => {
+        const waiting = (hours: number) =>
+            verification({
+                status: "PENDING",
+                taskId: null,
+                serverId: null,
+                createdAt: new Date(Date.now() - hours * 3_600_000),
+                updatedAt: new Date(Date.now() - hours * 3_600_000),
+            });
+        mocks.findVerificationUnique.mockResolvedValue(waiting(23));
+        await backupVerificationReconcilerService.reconcile("verification-1");
+        expect(mocks.place).toHaveBeenCalledExactlyOnceWith("verification-1");
+        expect(mocks.verificationUpdateMany).not.toHaveBeenCalled();
+        expect(mocks.enforceRetention).not.toHaveBeenCalled();
+
+        mocks.place.mockResolvedValueOnce("It fits nowhere.");
+        await backupVerificationReconcilerService.reconcile("verification-1");
+        expect(mocks.enforceRetention).toHaveBeenCalledWith("policy-1");
+
+        mocks.findVerificationUnique.mockResolvedValue(waiting(25));
+        await backupVerificationReconcilerService.reconcile("verification-1");
+        expect(mocks.place).toHaveBeenCalledTimes(2);
+        failedWith("NO_ROOM_TO_TEST", expect.stringContaining("for a day"));
+    });
+
+    it("stops a running Test restore once its Server has less than a tenth of its Volume space free", async () => {
+        mocks.findVerificationUnique.mockResolvedValue(verification());
+        mocks.findTask.mockResolvedValue({ id: "task-1", serverId: "server-1", finishedAt: null });
+        mocks.isBelowFree.mockResolvedValue(true);
+
+        await backupVerificationReconcilerService.reconcile("verification-1");
+
+        expect(mocks.isBelowFree).toHaveBeenCalledWith("server-1", 0.1);
+        failedWith("SERVER_LOW_ON_SPACE", expect.stringContaining("The Backup wasn't tested."));
+        expect(mocks.cancelTask).toHaveBeenCalledExactlyOnceWith("task-1");
+    });
+
+    it("fails a Test restore whose task is gone, once it has been quiet a while", async () => {
+        mocks.findVerificationUnique.mockResolvedValue(verification());
         await backupVerificationReconcilerService.reconcile("verification-1");
         expect(mocks.verificationUpdateMany).not.toHaveBeenCalled();
 
-        mocks.findVerificationUnique.mockResolvedValue(
-            verification({ taskId: null, updatedAt: new Date(Date.now() - 11 * 60_000) }),
-        );
+        mocks.findVerificationUnique.mockResolvedValue(verification({ updatedAt: new Date(Date.now() - 11 * 60_000) }));
         await backupVerificationReconcilerService.reconcile("verification-1");
         failedWith("RUNNER_MISSING");
     });

@@ -7,6 +7,7 @@ import type { SecurityFinding } from "@/shared/utils/server-security-findings.ut
 import dataAccess from "../adapters/db.client";
 import backupRunReconcilerService from "../backups/backup-run-reconciler.service";
 import { RUNNER_TIMEOUT_SECONDS } from "../backups/backup-task.utils";
+import { isUntested } from "../backups/restore-room.utils";
 import serverSecurityService from "../compute/server-security.service";
 import acmeDelegationService from "../domains/acme-delegation.service";
 import { coveredByDomainCertificate } from "../domains/certificate-name.utils";
@@ -359,10 +360,9 @@ class AlertDetectionService {
             ...untested
                 .filter(({ schedule }) => !failed.some(({ policy }) => policy.id === schedule.id))
                 .map(({ schedule, errorCode, errorMessage }) => {
-                    const ended =
-                        errorCode === "DISK_FULL"
-                            ? "The latest Backup could not be tested."
-                            : "The latest Backup failed its Test restore.";
+                    const ended = isUntested(errorCode)
+                        ? "The latest Backup could not be tested."
+                        : "The latest Backup failed its Test restore.";
                     return backupAlert(schedule, "BACKUP_FAILED", `${ended} ${errorMessage ?? ""}`);
                 }),
         ]);

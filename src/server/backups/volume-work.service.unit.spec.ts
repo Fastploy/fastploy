@@ -43,7 +43,7 @@ vi.mock("./volume-restore.service", () => ({
     default: { workFor: mocks.restoreWorkFor, recordImage: mocks.recordImage, reconcile: mocks.reconcileRestore },
 }));
 vi.mock("./volume-backup.service", () => ({ default: { snapshotTaken: mocks.snapshotTaken } }));
-vi.mock("./volume-verification.service", () => ({
+vi.mock("./backup-verification.service", () => ({
     default: {
         workFor: mocks.testRestoreWorkFor,
         isImage: mocks.isTestRestoreImage,

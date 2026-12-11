@@ -17,6 +17,7 @@ import objectStorageConnectionService from "../connections/object-storage-connec
 import backupPolicyUtils from "./backup-policy.utils";
 import { backupRunnerStorage } from "./backup-runner-storage.utils";
 import { RUNNER_STORAGE_TTL_SECONDS } from "./backup-task.utils";
+import { walBytesFrom } from "./restore-room.utils";
 import {
     type ArchivedWalFile,
     lsnValue,
@@ -177,6 +178,19 @@ class BackupStorageService {
     async removeRun(policy: Policy, runId: string): Promise<void> {
         const { client, bucket } = this.client(await this.connection(policy));
         await this.deleteAll(client, bucket, await this.list(client, bucket, runPrefix(policy, runId)));
+    }
+
+    /** The WAL a restore of a Backup to its schedule's latest data replays. */
+    async walBytesAfter(
+        policy: Policy,
+        { walGeneration, walEnd }: { walGeneration: number | null; walEnd: string | null },
+    ): Promise<number> {
+        if (!walGeneration || !walEnd) return 0;
+        const { client, bucket } = this.client(await this.connection(policy));
+        return walBytesFrom(
+            await this.list(client, bucket, `${policyPrefix(policy)}runs/wal/${walGeneration}/`),
+            walEnd,
+        );
     }
 
     /** A record whose signature does not hold is left, so nothing written by another hand is deleted. */

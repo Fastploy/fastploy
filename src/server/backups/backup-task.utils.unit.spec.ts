@@ -50,6 +50,16 @@ describe("the runner's container", () => {
         });
     });
 
+    it.each([
+        ["reads a Volume's snapshot", { readOnly: true, snapshot: "point" }, 0],
+        ["writes a Volume", { readOnly: false, snapshot: null }, 0],
+        ["only watches its database fill a Volume", { readOnly: true, snapshot: null }, 65_532],
+    ])("is root only where it needs every file's owner: it %s", (_what, mount, uid) => {
+        vi.stubEnv("FP_BACKUP_RUNNER_IMAGE", IMAGE);
+        const volumes = [{ volume: "image", path: "/fastploy/volume", ...mount }];
+        expect(runnerContainer({ runId: "run-1" } as never, volumes).spec.user).toEqual({ uid, gid: uid });
+    });
+
     it.each([undefined, "ghcr.io/fastploy/backup-runner:latest"])(
         "refuses a runner image %s not pinned by digest",
         (image) => {

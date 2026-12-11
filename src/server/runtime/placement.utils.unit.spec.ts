@@ -12,7 +12,7 @@ import {
     type ReplicaRequest,
     rebalanceMove,
     relocations,
-    taskServer,
+    taskServers,
 } from "./placement.utils";
 
 const GB = 1_000_000_000;
@@ -423,7 +423,7 @@ describe("placement properties", () => {
     });
 });
 
-describe("taskServer", () => {
+describe("taskServers", () => {
     const tasks = (id: string, overrides: Partial<PlacementServer> = {}) =>
         server(id, { capabilities: ["workloads", "tasks"], ...overrides });
 
@@ -437,9 +437,9 @@ describe("taskServer", () => {
             replica("r5", "c"),
         ];
         const all = new Set(["a", "b", "c"]);
-        expect(taskServer("web", servers, replicas, all)?.id).toBe("c");
-        expect(taskServer("api", servers, replicas, all)?.id).toBe("b");
-        expect(taskServer("api", [tasks("b"), tasks("a")], [], all)?.id).toBe("a");
+        expect(taskServers("web", servers, replicas, all)[0]?.id).toBe("c");
+        expect(taskServers("api", servers, replicas, all)[0]?.id).toBe("b");
+        expect(taskServers("api", [tasks("b"), tasks("a")], [], all)[0]?.id).toBe("a");
     });
 
     it("takes only an open Server that runs tasks and holds the Deployment's sealed bundle", () => {
@@ -451,8 +451,8 @@ describe("taskServer", () => {
             tasks("ok"),
         ];
         const sealed = new Set(["closed", "away", "old", "ok"]);
-        expect(taskServer("web", servers, [], sealed)?.id).toBe("ok");
-        expect(taskServer("web", servers.slice(0, 4), [], sealed)).toBeUndefined();
+        expect(taskServers("web", servers, [], sealed)[0]?.id).toBe("ok");
+        expect(taskServers("web", servers.slice(0, 4), [], sealed)).toEqual([]);
     });
 });
 

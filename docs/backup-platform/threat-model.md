@@ -13,9 +13,10 @@
 - Organization is required on every user-facing query and mutation.
 - Compute, Environment, App, Volume, Storage Connection, policy, and run ownership must
   resolve to the same Organization before execution.
-- Runner tasks run as the runner image's non-root user with resource limits, no Volume and
-  no inbound port; a restore test's throwaway database shares only the task's network
-  namespace.
+- Runner tasks have resource limits and no inbound port, and bind no Volume but the one they
+  read or fill. They run as the runner image's non-root user, or as root where they read or
+  write a Volume's files. A restore test's throwaway database shares only the task's network
+  namespace and its throwaway Volume, which the runner binds read-only.
 - Storage credentials and recovery keys live only in the run's spec, sealed to its Server's
   key and opened into tmpfs, never in task payloads or logs.
 - The Fastploy Backups parent key and Storage Connection keys never leave the control plane

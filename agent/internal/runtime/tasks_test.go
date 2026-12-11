@@ -494,6 +494,39 @@ func TestATaskStartsItsSidecarsInItsNetworkNamespaceAndRemovesThemWhenItEnds(t *
 	}
 }
 
+func TestATaskAndItsSidecarShareAVolumeThatGoesWithBoth(t *testing.T) {
+	fake := newFakeRuntime()
+	tasks, recorder, ctx := newTestTasks(t, fake)
+	volumes := newFakeVolumes()
+	tasks.Reconciler.Volumes = volumes
+	run := withDatabase(testTask("t1", 60))
+	run.Spec.Volumes = []v1.VolumeMount{{Volume: "vol-test", Path: "/fastploy/volume", ReadOnly: true}}
+	run.Sidecars[0].Spec.Volumes = []v1.VolumeMount{{Volume: "vol-test", Path: "/var/lib/postgresql"}}
+	startTask(t, ctx, tasks, taskWork, run)
+	waitRunning(t, fake, recorder, "t1", taskWork)
+	eventually(t, "the sidecar runs", func() bool {
+		c, ok := fake.container("t1-database")
+		return ok && c.task == TaskRunning
+	})
+	for id, want := range map[string]Mount{
+		"t1":          {Source: "/run/fastploy/volumes/vol-test", Destination: "/fastploy/volume", Volume: true, ReadOnly: true},
+		"t1-database": {Source: "/run/fastploy/volumes/vol-test", Destination: "/var/lib/postgresql", Volume: true},
+	} {
+		if c, _ := fake.container(id); !slices.Contains(c.create.Mounts, want) {
+			t.Errorf("%s mounts %v, want %v", id, c.create.Mounts, want)
+		}
+	}
+	fake.exitTask("t1", 0, false)
+	if outcome := waitOutcome(t, recorder, taskWork); outcome.State != v1.ResultSucceeded {
+		t.Fatalf("%+v", outcome)
+	}
+	took := volumes.took()
+	if unmounts := strings.Count(strings.Join(took, ", "), "unmount vol-test"); unmounts != 1 ||
+		took[len(took)-1] != "unmount vol-test" {
+		t.Fatalf("volumes %v", took)
+	}
+}
+
 func TestATaskWhoseSidecarCannotStartFailsAndLeavesNothing(t *testing.T) {
 	fake := newFakeRuntime()
 	fake.failPulls = map[string]bool{sidecarImage: true}
@@ -515,8 +548,9 @@ func TestATasksSidecarsAreCheckedAsWritten(t *testing.T) {
 	twice.Sidecars = append(twice.Sidecars, twice.Sidecars[0])
 	badName := withDatabase(testTask("t1", 60))
 	badName.Sidecars[0].Name = "Database"
-	withVolume := withDatabase(testTask("t1", 60))
-	withVolume.Sidecars[0].Spec.Volumes = []v1.VolumeMount{{Volume: "vol-data", Path: "/data"}}
+	saved := "vol-data.saved"
+	withSnapshot := withDatabase(testTask("t1", 60))
+	withSnapshot.Sidecars[0].Spec.Volumes = []v1.VolumeMount{{Volume: "vol-data", Path: "/data", Snapshot: &saved}}
 	withCheck := withDatabase(testTask("t1", 60))
 	withCheck.Sidecars[0].Spec.Startup = &v1.Probe{TCP: &v1.TCPProbe{Port: 5432}, PeriodSeconds: 1, TimeoutSeconds: 1,
 		FailureThreshold: 1, SuccessThreshold: 1}
@@ -527,7 +561,7 @@ func TestATasksSidecarsAreCheckedAsWritten(t *testing.T) {
 		many.Sidecars = append(many.Sidecars, v1.TaskSidecar{Name: fmt.Sprintf("s%d", i),
 			Spec: v1.RuntimeSpec{Image: sidecarImage}})
 	}
-	for name, run := range map[string]v1.TaskRun{"twice": twice, "name": badName, "volume": withVolume,
+	for name, run := range map[string]v1.TaskRun{"twice": twice, "name": badName, "snapshot": withSnapshot,
 		"check": withCheck, "tag": byTag, "many": many} {
 		if outcome := startTask(t, ctx, tasks, taskWork, run); outcome.State != v1.ResultFailed || outcome.Error == "" {
 			t.Errorf("%s: %+v", name, outcome)

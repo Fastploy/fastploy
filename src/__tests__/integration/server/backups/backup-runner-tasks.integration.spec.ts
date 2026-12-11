@@ -11,7 +11,9 @@ import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__te
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
 import backupExecutionService from "@/server/backups/backup-execution.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
+import { VOLUME_TASK_PATH } from "@/server/backups/volume-backup.service";
 import agentWorkService from "@/server/compute/agent-work.service";
+import serverStorageService from "@/server/compute/server-storage.service";
 import workloadDesiredService from "@/server/runtime/workload-desired.service";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
@@ -29,6 +31,7 @@ const POSTGRES = {
 } as const;
 type Major = keyof typeof POSTGRES;
 const BUCKET = "backups";
+const GIB = 1024 ** 3;
 const ROLE = "arn:minio:iam:::role/fastploy";
 const RUNNER = "/usr/local/bin/fastploy-backup-runner";
 const PASSWORD = "app-password";
@@ -197,6 +200,22 @@ describe("database Backups on tasks of the backup runner", () => {
         };
         const [server] = fake.servers;
         assert.isDefined(server);
+        await serverStorageService.recordReport(server.id, {
+            collectedAt: new Date().toISOString(),
+            filesystem: {
+                kind: "loop",
+                device: "/dev/loop0",
+                sizeBytes: 100 * GIB,
+                usedBytes: 0,
+                freeBytes: 100 * GIB,
+                reflink: true,
+                directIo: true,
+            },
+            error: null,
+            volumes: [],
+            orphans: [],
+            returned: [],
+        });
         return { organizationId: compute.organizationId, server, app };
     }
 
@@ -285,6 +304,16 @@ describe("database Backups on tasks of the backup runner", () => {
             source.appId,
             "CREATE EXTENSION citext; CREATE TABLE notes (id int PRIMARY KEY, body citext); INSERT INTO notes SELECT n, 'note ' || n FROM generate_series(1, 500) n;",
         );
+        await db().appVolume.create({
+            data: {
+                appId: source.appId,
+                containerMountPath: "/var/lib/postgresql",
+                size: 1024,
+                imageSize: 1024,
+                serverId: server.id,
+                state: "READY",
+            },
+        });
         // The Test restore runs the database App's current Deployment beside the runner, with a database of its own.
         const deployment = await db().appDeployment.create({
             data: { id: "deployment-1", appId: source.appId, status: "APPLIED", forceBuild: false, trigger: "MANUAL" },
@@ -318,16 +347,40 @@ describe("database Backups on tasks of the backup runner", () => {
         expect(run.artifact?.sizeBytes).toBeGreaterThan(BigInt(0));
         expect(await query(container, "SELECT count(*) FROM notes")).toBe("500");
 
-        // After the Backup, its Test restore: a task on any Server with the throwaway database as its sidecar.
-        const verify = await nextTask(server, seen);
+        // After the Backup, its Test restore: first a throwaway Volume with room for the database and 2 GiB beside it,
+        // then a task with the throwaway database as its sidecar, whose data goes into that Volume.
+        await agentWorkService.deliver(server.id);
+        const [image] = server.operations("volume.create");
+        assert.isDefined(image);
         const verification = await db().backupVerification.findFirstOrThrow({
             where: { artifactId: run.artifact?.id },
         });
+        expect(image.payload).toMatchObject({ volume: verification.volumeHandle });
+        expect((image.payload as { sizeBytes: number }).sizeBytes).toBeGreaterThanOrEqual(3 * GIB);
+        await server.sendResult({
+            workId: image.id,
+            attempt: 1,
+            state: "SUCCEEDED",
+            output: null,
+            error: null,
+            data: null,
+        });
+        const verify = await nextTask(server, seen);
         expect(verify.source).toBe(`verify-${verification.id}`);
         expect(workloadDesiredService.specOf).toHaveBeenCalledWith(deployment.id);
         const [sidecar] = verify.payload.sidecars;
         assert.isDefined(sidecar);
-        expect(sidecar.spec).toMatchObject({ user: null, readiness: null, volumes: [], image: POSTGRES[18] });
+        expect(sidecar.spec).toMatchObject({
+            user: null,
+            readiness: null,
+            volumes: [
+                { volume: verification.volumeHandle, path: "/var/lib/postgresql", readOnly: false, snapshot: null },
+            ],
+            image: POSTGRES[18],
+        });
+        expect(verify.payload.spec.volumes).toEqual([
+            { volume: verification.volumeHandle, path: VOLUME_TASK_PATH, readOnly: true, snapshot: null },
+        ]);
         const sidecarBundle = await opened(server, sidecar.spec.sealed ?? "");
         const variables = Object.fromEntries(sidecarBundle.variables.map(({ name, value }) => [name, value]));
         expect(variables).toMatchObject({ POSTGRES_DB: "fastploy_verify", POSTGRES_USER: "fastploy_verify" });
@@ -340,6 +393,7 @@ describe("database Backups on tasks of the backup runner", () => {
         started.push(throwaway);
         // The runner shares the throwaway database's network namespace, as a task's sidecar shares the task's.
         const beside = await toolsContainer(18, { besides: throwaway.getId() });
+        await beside.exec(["mkdir", "-p", VOLUME_TASK_PATH]);
 
         const checked = await runTask(server, verify, beside);
 

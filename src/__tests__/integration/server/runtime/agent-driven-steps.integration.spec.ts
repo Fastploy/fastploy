@@ -250,7 +250,15 @@ describe("A step that waits for the Agent", () => {
                 policyId: policy.id,
                 status: "COMPLETED",
                 artifact: {
-                    create: { kind: "POSTGRES_PHYSICAL_FULL", objectKey: "runs/full", completedAt: new Date() },
+                    create: {
+                        kind: "POSTGRES_PHYSICAL_FULL",
+                        objectKey: "runs/full",
+                        completedAt: new Date(),
+                        timelineId: "1",
+                        walEnd: "0/3000000",
+                        codec: "ZSTD",
+                        rawSizeBytes: BigInt(64 * 1024 ** 2),
+                    },
                 },
             },
             include: { artifact: true },

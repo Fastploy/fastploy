@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
     startBackup: vi.fn(),
     updateRestore: vi.fn(),
     artifactLock: vi.fn(),
+    measured: vi.fn(),
+    dataVolume: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -30,6 +32,7 @@ vi.mock("../adapters/db.client", () => ({
                 }),
             backupArtifact: { findFirst: mocks.findArtifact },
             backupPolicy: { findFirst: mocks.findPolicy },
+            backupVerification: { findFirst: mocks.measured },
             restoreRun: {
                 create: mocks.createRestore,
                 findFirst: mocks.findRestore,
@@ -45,6 +48,7 @@ vi.mock("../deployments/app-deployment.service", () => ({
 vi.mock("../apps/app.service", () => ({ default: { getExtendedForExecution: mocks.getApp } }));
 vi.mock("./backup-execution.service", () => ({ default: { startSafety: mocks.startBackup } }));
 vi.mock("../runtime/task.service", () => ({ default: { startOwn: mocks.startOwn, cancel: mocks.cancelTask } }));
+vi.mock("../runtime/volume.service", () => ({ default: { dataVolumeOf: mocks.dataVolume } }));
 vi.mock("../apps/postgres-extension.service", () => ({ default: { mountForRestore: mocks.mountForRestore } }));
 vi.mock("./backup-live.utils", () => ({ restoreRunChanged: vi.fn() }));
 vi.mock("./backup-storage.service", () => ({ default: { runCredentials: mocks.runCredentials } }));
@@ -165,6 +169,21 @@ describe("DatabaseRestoreService", () => {
 
         await expect(databaseRestoreService.start("organization-1", artifact.id, "app-1")).rejects.toThrow(
             "The key of Offsite reaches its whole bucket, so only Production Environments back up to it and restore from it.",
+        );
+        expect(mocks.createRestore).not.toHaveBeenCalled();
+        expect(mocks.startBackup).not.toHaveBeenCalled();
+    });
+
+    it("refuses, before saving anything, a Backup that measured larger than the database's Volume", async () => {
+        mocks.measured.mockResolvedValueOnce({ restoredSizeBytes: BigInt(12 * 1024 ** 3) });
+        mocks.dataVolume.mockResolvedValueOnce({
+            imageBytes: 10 * 1024 ** 3,
+            allocatedBytes: null,
+            mountPath: "/data",
+        });
+
+        await expect(databaseRestoreService.start("organization-1", artifact.id, "app-1")).rejects.toThrow(
+            "Restoring this Backup takes at least 12 GB, and the Volume holds 10 GB. Nothing was changed. Make the Volume larger, then restore again.",
         );
         expect(mocks.createRestore).not.toHaveBeenCalled();
         expect(mocks.startBackup).not.toHaveBeenCalled();
