@@ -285,6 +285,33 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
         expect(serving.map(({ deploymentId }) => deploymentId)).toEqual([second]);
     });
 
+    it("fails the deploy or the run whose task its Server lost, starts neither again, and the old version serves", async () => {
+        const { appId, servers } = await seed();
+        const first = await appService.buildAndDeploy(appId);
+        await settle(appId);
+        await appService.save({ id: appId, preDeployCommand: "yarn db:migrate" });
+        setFakeRegistry(registry(4));
+        const failing = appService.buildAndDeploy(appId);
+        const step = await nextTask(servers);
+        await step.server.runTask(step.item, { exitCode: null, lost: true });
+        await expect(failing).rejects.toThrow("Pre-deploy step failed: its Server restarted or lost it");
+        const serving = await db().replica.findMany({ where: { appId, desiredState: "RUN", ready: true } });
+        expect(serving.map(({ deploymentId }) => deploymentId)).toEqual([first]);
+
+        const runId = await appJobService.runCommand(appId, "./seed.sh", 15);
+        const command = await nextTask(servers, new Set([step.item.id]));
+        await command.server.runTask(command.item, { exitCode: null, lost: true });
+        expect(await appJobService.getRun(appId, runId)).toMatchObject({
+            status: "FAILED",
+            failureReason: "UNKNOWN",
+            failure: expect.stringContaining("so Fastploy does not run it again by itself"),
+        });
+
+        for (const server of servers) await agentWorkService.deliver(server.id);
+        const delivered = servers.flatMap((server) => server.operations("task.run").map(({ id }) => id));
+        expect(new Set(delivered)).toEqual(new Set([step.item.id, command.item.id]));
+    });
+
     it("runs a command with its exit code and output, and cancels one", async () => {
         const { appId, servers } = await seed();
         await appService.buildAndDeploy(appId);

@@ -113,7 +113,10 @@ and ended, its status and exit code, and, for a failed run, the reason:
 | `TIMED_OUT` | It ran longer than its time limit |
 | `COULD_NOT_START` | Its Server could not create or start its container, or did not start it within 15 minutes |
 | `IMAGE_PULL` | Its image could not be downloaded |
-| `UNKNOWN` | Its Server stopped it because the job may have moved to another Server, or the Server lost it before Fastploy saw how it ended |
+| `UNKNOWN` | Its Server stopped it because the job may have moved to another Server, or the Server restarted or lost it before Fastploy saw how it ended |
+
+A run never starts twice by itself. One whose Server restarted while it ran fails as `UNKNOWN`, because it may have done
+part of its work: check that before you run it again.
 
 A run someone cancelled has the status **Cancelled** (`CANCELLED`) and no reason, also one that Ctrl+C in `fastploy run`
 or deleting its cron job cancelled; until it ended, `cancelRequestedAt` says when that was asked.

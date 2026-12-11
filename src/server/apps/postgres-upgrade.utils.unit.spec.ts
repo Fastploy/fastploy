@@ -45,7 +45,7 @@ describe("upgradeFailureReason", () => {
             "",
             "fastploy-upgrade-postgres: pg_upgrade failed",
         ].join("\n");
-        expect(upgradeFailureReason({ error: "The command exited with code 1.", output })).toBe(
+        expect(upgradeFailureReason({ error: "The command exited with code 1.", output, lost: false })).toBe(
             "Your installation references loadable libraries that are missing from the new installation. pg_upgrade failed",
         );
     });
@@ -56,16 +56,22 @@ describe("upgradeFailureReason", () => {
             "STATEMENT:  CREATE EXTENSION vector",
             "fastploy-upgrade-postgres: PostgreSQL 18 did not start",
         ].join("\n");
-        expect(upgradeFailureReason({ error: null, output })).toBe(
+        expect(upgradeFailureReason({ error: null, output, lost: false })).toBe(
             'FATAL:  could not access file "vector": No such file or directory. PostgreSQL 18 did not start',
         );
     });
 
     it("falls back to the task's error, then to a plain sentence", () => {
-        expect(upgradeFailureReason({ error: "The image could not be pulled.", output: "starting\n" })).toBe(
+        expect(upgradeFailureReason({ error: "The image could not be pulled.", output: "starting\n", lost: false })).toBe(
             "The image could not be pulled.",
         );
-        expect(upgradeFailureReason({ error: null, output: null })).toBe("The upgrade stopped without saying why.");
+        expect(upgradeFailureReason({ error: null, output: null, lost: false })).toBe("The upgrade stopped without saying why.");
+    });
+
+    it("says that the Server restarted, whatever the upgrade printed until then", () => {
+        expect(upgradeFailureReason({ error: "Lost.", output: "Failure, exiting\n", lost: true })).toBe(
+            "The Server restarted or lost the upgrade while it ran.",
+        );
     });
 });
 

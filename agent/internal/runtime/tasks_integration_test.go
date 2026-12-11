@@ -4,9 +4,12 @@ package runtime
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	containerd "github.com/containerd/containerd/v2/client"
 
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
 	"github.com/fastploy/fastploy/agent/internal/work"
@@ -57,6 +60,58 @@ func TestARealTaskRunsOnceWithItsExitCodeOutputAndTimeout(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A Server's restart ends every process and keeps every container. The task that ran is reported lost, and its command
+// does not run a second time.
+func TestARealTaskWhoseProcessIsGoneIsReportedLostAndNotRunAgain(t *testing.T) {
+	reconciler := realReconciler(t, Store{Directory: t.TempDir()})
+	recorder := newTaskRecorder(nil)
+	first := &Tasks{Reconciler: reconciler, Items: recorder}
+	ctx, stop := context.WithCancel(context.Background())
+	run := testTask("t-integration-lost", 600)
+	run.Spec.Image, run.Spec.Command = busybox, &[]string{"sh", "-c", "echo migrating; exec sleep 600"}
+	if outcome := startTask(t, ctx, first, taskWork, run); outcome.State != v1.ResultRunning {
+		t.Fatalf("%+v", outcome)
+	}
+	lines := func() int { return len(read(t, reconciler.Logs, run.ID, LogQuery{Tail: -1})) }
+	within(t, 3*time.Minute, "the task runs", func() bool { return recorder.address(taskWork) != "" && lines() == 1 })
+	stop()
+	first.Wait()
+	endProcess(t, run.ID)
+
+	recorder = newTaskRecorder(nil)
+	second := &Tasks{Reconciler: reconciler, Items: recorder}
+	ctx, stop = context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	second.Resume(ctx, []work.Entry{launchedEntry(run)})
+	outcome := waitOutcomeWithin(t, recorder, taskWork)
+	if data := outcome.Data.(v1.TaskResult); outcome.State != v1.ResultFailed || !data.Lost || data.ExitCode != nil {
+		t.Fatalf("%+v %+v", outcome, data)
+	}
+	if lines() != 1 {
+		t.Fatal("the command ran again")
+	}
+	containers, err := integrationRuntime.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(containers, func(container Container) bool { return container.ID == run.ID }) {
+		t.Fatal("the task's container was kept")
+	}
+}
+
+// endProcess kills a container's process and deletes its containerd task, which a Server's restart leaves none of.
+func endProcess(t *testing.T, id string) {
+	t.Helper()
+	ctx := context.Background()
+	task, err := integrationRuntime.task(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := task.Delete(ctx, containerd.WithProcessKill); err != nil {
+		t.Fatal(err)
 	}
 }
 

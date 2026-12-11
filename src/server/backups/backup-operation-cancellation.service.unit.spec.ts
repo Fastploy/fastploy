@@ -46,7 +46,7 @@ describe("BackupOperationCancellationService", () => {
         mocks.updateBackupRun.mockResolvedValue({ count: 1 });
         mocks.cancelTask.mockResolvedValue(undefined);
         mocks.removeRun.mockResolvedValue(undefined);
-        mocks.findTask.mockResolvedValue({ id: "task-restore", finishedAt: new Date() });
+        mocks.findTask.mockResolvedValue({ id: "task-restore", finishedAt: new Date(), exitCode: null, lost: false });
         mocks.findBackupRun.mockResolvedValue({
             id: "run-1",
             organizationId: "organization-1",
@@ -130,7 +130,13 @@ describe("BackupOperationCancellationService", () => {
 
     it("puts the saved copy back when the Restore it stopped had emptied the database", async () => {
         mocks.findRestoreRun.mockResolvedValue({ id: "restore-1", taskId: "task-restore", status: "RUNNING" });
-        mocks.findTask.mockResolvedValue({ id: "task-restore", startedAt: new Date(), finishedAt: new Date() });
+        mocks.findTask.mockResolvedValue({
+            id: "task-restore",
+            startedAt: new Date(),
+            finishedAt: new Date(),
+            exitCode: 137,
+            lost: false,
+        });
 
         await backupOperationCancellationService.cancelRestore("organization-1", "restore-1");
 

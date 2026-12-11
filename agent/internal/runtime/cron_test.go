@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -467,6 +469,28 @@ func TestARestartedAgentNeitherRepeatsNorLosesARun(t *testing.T) {
 	c.restart()
 	run := c.ended("run-2")
 	if !run.Lost || run.State != v1.CronRunFailed || *run.Error != lostError {
+		t.Fatalf("%+v", run)
+	}
+}
+
+// A Run that could start without a record of it would start again after a restart.
+func TestARunThatCannotBeKeptOnDiskWaits(t *testing.T) {
+	c := newCronTest(t)
+	directory := c.cron.Directory
+	// A directory under a file cannot be written to, as a full disk cannot.
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.cron.Directory = filepath.Join(blocked, "cron")
+	c.at(0)
+	if calls := c.fake.called(); len(calls) != 0 || len(c.runs()) != 0 {
+		t.Fatalf("a Run nobody could remember started: %v %+v", calls, c.runs())
+	}
+	c.cron.Directory = directory
+	c.at(2 * time.Second)
+	c.running("run-2")
+	if run := c.runs()[0]; !run.DueAt.Equal(cronStart.Add(30 * time.Second)) {
 		t.Fatalf("%+v", run)
 	}
 }
