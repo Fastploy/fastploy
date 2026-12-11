@@ -123,6 +123,23 @@ describe("CI jobs", () => {
         });
     });
 
+    it("read each release secret only in the jobs whose environment holds it", () => {
+        const readers = (secret) =>
+            readdirSync(new URL("../.github/workflows", import.meta.url))
+                .filter((name) => name.endsWith(".yml"))
+                .flatMap((name) =>
+                    Object.entries(workflow(name).jobs)
+                        .filter(([, job]) => JSON.stringify(job).includes(`secrets.${secret}`))
+                        .map(([job, { environment }]) => `${name} ${job}: ${environment}`),
+                );
+
+        expect(readers("RELEASE_SIGNING_KEY")).toEqual(["build-release.yml build: release"]);
+        expect(readers("RELEASE_APP_PRIVATE_KEY")).toEqual([
+            "build-release.yml prepare: production",
+            "merge.yml merge: merge",
+        ]);
+    });
+
     it("run every job on GitHub-hosted runners", () => {
         const names = readdirSync(new URL("../.github/workflows", import.meta.url)).filter((name) =>
             name.endsWith(".yml"),

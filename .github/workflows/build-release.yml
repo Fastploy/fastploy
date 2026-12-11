@@ -60,7 +60,8 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Names the environment the Zeeli Vault trust rule expects in the job's OIDC token.
+    # Names the environment the Zeeli Vault trust rule expects in the job's OIDC token, and holds the release App's
+    # key, for runs on main only.
     environment: production
     permissions:
       contents: read
@@ -191,6 +192,8 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # Holds the release's signing key, for runs on main only.
+    environment: release
     permissions:
       contents: read
       packages: write
@@ -248,7 +251,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$RELEASE_SIGNING_KEY" ]; then
-            echo "::error::The RELEASE_SIGNING_KEY secret is missing, so this release cannot be signed. See docs/release-workflow.md#release-signing."
+            echo "::error::The RELEASE_SIGNING_KEY secret of the environment release is missing, so this release cannot be signed. See docs/release-workflow.md#release-signing."
             exit 1
           fi
           # Only the bake file: by default bake also reads the development compose.yml.

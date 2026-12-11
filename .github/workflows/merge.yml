@@ -20,6 +20,8 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Holds the App's key, for runs on main only.
+    environment: merge
     permissions:
       contents: read
       pull-requests: read

@@ -13,9 +13,9 @@ every Server a backdoored Agent and every customer workflow a backdoored CLI, wi
 ## Decision
 
 **The Release workflow signs each release with an Ed25519 key that never reaches the control plane.** The private
-key is the `RELEASE_SIGNING_KEY` GitHub Actions repository secret. Only the `build` job's image build step reads
-it, as a BuildKit secret that no layer, cache entry or attestation keeps; the `ship` job, Zeeli Vault and the
-production host never see it. The build signs two files, and the image carries each signature beside its file:
+key is the `RELEASE_SIGNING_KEY` secret of the GitHub environment `release`, which admits only runs on `main`. Only the
+`build` job's image build step reads it, as a BuildKit secret that no layer, cache entry or attestation keeps; the
+`ship` job, Zeeli Vault and the production host never see it. The build signs two files, and the image carries each signature beside its file:
 
 - `release.json`, which already pins the version, architecture, SHA-256 and size of all six Server binaries
   (`/app/release/release.json.sig`). It also pins the Fastploy OS manifest by checksum.
