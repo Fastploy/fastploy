@@ -13,7 +13,7 @@ func (v Volumes) unitFile() string { return v.Paths.Units + "/" + UnitName }
 
 // unitContent is fastploy-volumes.service. It runs before the Agent, which stages volumes into containers, and
 // before containerd, but neither requires it: a storage fault stops only volume Apps from starting, and the hello
-// reports it.
+// reports it. systemd tries again until the filesystem is mounted, and the volume Apps start then.
 func (v Volumes) unitContent() string {
 	return `[Unit]
 Description=Fastploy volume filesystem
@@ -24,9 +24,16 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=` + v.Paths.Binary + ` boot volumes
 TimeoutStartSec=10min
+Restart=on-failure
+RestartSec=10
 [Install]
 WantedBy=multi-user.target
 `
+}
+
+// UnitFiles is the unit install step 6 writes, by path.
+func (v Volumes) UnitFiles() map[string]string {
+	return map[string]string{v.unitFile(): v.unitContent()}
 }
 
 // Install is install step 6 and its repair: the filesystem made or kept (Make), its unit written, and the unit

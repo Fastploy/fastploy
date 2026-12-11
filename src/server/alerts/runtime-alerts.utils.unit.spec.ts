@@ -7,7 +7,13 @@ import {
     stuckOnLostServerDetail,
 } from "./runtime-alerts.utils";
 
-const healthy = { runtimeHealthy: true, memoryPressure: false, diskPressure: false, pidPressure: false };
+const healthy = {
+    runtimeHealthy: true,
+    firewallWorks: true,
+    memoryPressure: false,
+    diskPressure: false,
+    pidPressure: false,
+};
 const since = new Date("2026-12-07T10:00:00Z");
 
 describe("serverAlert", () => {
@@ -50,6 +56,7 @@ describe("serverHealthDetail", () => {
     it("names every problem, the runtime first, without the runtime's own names", () => {
         const detail = serverHealthDetail({
             runtimeHealthy: false,
+            firewallWorks: null,
             memoryPressure: true,
             diskPressure: true,
             pidPressure: true,
@@ -59,6 +66,14 @@ describe("serverHealthDetail", () => {
         expect(detail).toContain("low on disk space");
         expect(detail).toContain("too many processes");
         expect(detail).not.toMatch(/containerd|node/i);
+    });
+
+    it("names the firewall as why a Server's Apps are down, and only then", () => {
+        const detail = serverHealthDetail({ ...healthy, runtimeHealthy: false, firewallWorks: false });
+        expect(detail).toMatch(/^This Server's Apps are down because its firewall isn't working/);
+        expect(detail).not.toContain("stopped responding");
+        // Apps that run go on; the firewall has its own Alert.
+        expect(serverHealthDetail({ ...healthy, firewallWorks: false })).toBeUndefined();
     });
 });
 

@@ -307,9 +307,7 @@ it("names the roles, one health line and the containers in the Server details", 
     fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]);
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByText("Builds · Web traffic")).toBeTruthy();
-    expect(
-        within(sheet).getByText("Firewall not working, Low memory, Low disk, Containers not answering"),
-    ).toBeTruthy();
+    expect(within(sheet).getByText("Firewall not working (its Apps are down), Low memory, Low disk")).toBeTruthy();
     expect(within(sheet).getByText("containerd v2.4.3")).toBeTruthy();
     expect(within(sheet).getByText("Connected")).toBeTruthy();
     expect(within(sheet).getByText("2 cores")).toBeTruthy();
@@ -337,6 +335,23 @@ it("names the roles, one health line and the containers in the Server details", 
     const details = await screen.findByRole("dialog");
     expect(within(details).getByText("Not set up yet")).toBeTruthy();
     expect(within(details).getAllByText("Not reported yet")).toHaveLength(2);
+});
+
+it("tells a firewall that does not work from containers that do not answer", () => {
+    render(
+        <ComputeServers
+            computeId="compute-1"
+            servers={
+                [
+                    fullServer({ name: "app-1", firewallOk: false }),
+                    fullServer({ name: "app-2", runtimeHealthy: false }),
+                ] as never
+            }
+            lifecycleNodes={[]}
+        />,
+    );
+    expect(screen.getByText("Firewall not working")).toBeTruthy();
+    expect(screen.getByText("Containers not answering")).toBeTruthy();
 });
 
 it("says a lost Server's Apps run on other Servers until it is back", async () => {

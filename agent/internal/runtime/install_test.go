@@ -62,8 +62,8 @@ func (h *fakeHost) Run(_ context.Context, name string, args ...string) ([]byte, 
 }
 
 func testInstallPaths(t *testing.T) InstallPaths {
-	return InstallPaths{Binaries: "/usr/local/lib/fastploy/bin", Config: "/etc/fastploy/containerd/config.toml",
-		Unit: "/etc/systemd/system/" + Unit, Root: "/var/lib/fastploy/containerd", State: "/run/fastploy/containerd",
+	return InstallPaths{Agent: SystemInstallPaths().Agent, Binaries: "/usr/local/lib/fastploy/bin",
+		Config: "/etc/fastploy/containerd/config.toml", Unit: "/etc/systemd/system/" + Unit, Root: "/var/lib/fastploy/containerd", State: "/run/fastploy/containerd",
 		Socket: "/run/fastploy/containerd.sock", Cgroups: t.TempDir(), Runc: "/run/fastploy/runc",
 		Kept: SystemInstallPaths().Kept}
 }
@@ -112,6 +112,22 @@ func TestInstallPutsTheBundlesProgramsInPlaceAndUpgradeReplacesThem(t *testing.T
 		!slices.Contains(h.ran, "systemctl restart "+Unit) ||
 		slices.Contains(h.ran, "write /usr/local/lib/fastploy/bin/runc") {
 		t.Fatalf("ran %v", h.ran)
+	}
+}
+
+// A unit that required the firewall's would stay down after a boot whose firewall failed once, and stop with it
+// (testBootRecovery, package install, on a real systemd).
+func TestContainerdStartsOnlyWhileTheFirewallsRulesAreLive(t *testing.T) {
+	unit := SystemInstallPaths().unit()
+	for _, setting := range []string{"Requires=", "Requisite=", "BindsTo=", "PartOf="} {
+		if strings.Contains(unit, setting) {
+			t.Fatalf("the unit follows another's failures (%s):\n%s", setting, unit)
+		}
+	}
+	// Without a "-", a check that fails keeps containerd from starting.
+	check := strings.Index(unit, "ExecStartPre=/usr/local/bin/fastploy-agent firewall check\n")
+	if check < 0 || check > strings.Index(unit, "ExecStart=") || !strings.Contains(unit, "Restart=always\n") {
+		t.Fatalf("the unit does not check the firewall until it works:\n%s", unit)
 	}
 }
 

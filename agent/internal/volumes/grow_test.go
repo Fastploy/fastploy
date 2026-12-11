@@ -142,7 +142,8 @@ func TestTheHelloReportsTheVolumeFilesystem(t *testing.T) {
 	if facts := volumes.Facts(ctx); facts.Error == nil || *facts.Error != "The volume filesystem is not mounted." {
 		t.Fatalf("facts %+v", facts)
 	}
-	server.failed = true
+	// systemd has the failed unit try again, so it is not "failed" for long.
+	delete(server.active, UnitName)
 	if facts := volumes.Facts(ctx); facts.Error == nil || !strings.HasPrefix(*facts.Error, UnitName+" failed: volume "+
 		"filesystem not mounted: /dev/loop3 over /var/lib/fastploy/volumes.img: direct I/O is off") {
 		t.Fatalf("facts %+v", facts)

@@ -28,7 +28,8 @@ func (r *installation) meshUnitPath() string {
 }
 
 // meshUnitContent is fastploy-mesh.service: `boot mesh` brings wg0 up from the document on disk after the firewall
-// and before the runtime's containerd and the Agent, with the control plane unreachable.
+// and before the runtime's containerd and the Agent, with the control plane unreachable. Neither waits for it once it
+// failed, and systemd tries again until wg0 is up.
 func (r *installation) meshUnitContent() string {
 	return `[Unit]
 Description=Fastploy mesh (wg0)
@@ -39,6 +40,8 @@ Before=fastploy-containerd.service fastploy-agent.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=` + r.Paths.Binary + ` boot mesh
+Restart=on-failure
+RestartSec=10
 [Install]
 WantedBy=multi-user.target
 `

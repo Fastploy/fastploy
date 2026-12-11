@@ -104,6 +104,7 @@ FakeAgent where a Server is involved), T3 multi-Server drills, T4 the bare Serve
 | 54 | A Server's security report lists the runtime's own programs by product name. | `agent/internal/hostsecurity` report tests |
 | 55 | A Server becomes active and takes Apps only once its firewall is known to work. A firewall that is gone or failed to apply comes back without anyone acting, and shows as a critical finding and an Alert until it does; a Server that was active keeps serving. | T0 install order, check and repair; T1 flushed rules; FakeAgent `firewall.integration.spec.ts` |
 | 56 | A Server whose install failed or stopped says so on the Compute page and in the Security tab, with the step, the reason and the command that continues the install, and can be removed. | `progress.integration.spec.ts`; `compute-servers` and `server-security-details` specs |
+| 57 | A Server whose firewall, private network or volume filesystem fails at boot recovers with nobody acting once the cause is gone. No App starts before the firewall works, and the Server and an Alert say that its Apps are down because of it. | T1 `testBootRecovery` on real systemd; FakeAgent `firewall.integration.spec.ts` |
 
 ## Product language
 

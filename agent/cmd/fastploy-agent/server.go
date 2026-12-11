@@ -29,7 +29,14 @@ var serverModes = map[string]func(){
 	// fastploy-firewall.service, before the network and Fastploy's containerd.
 	"boot firewall": func() { onHost("firewall not loaded", firewall.Boot) },
 	// nftables.service's start and reload, which load the system's configuration with Fastploy's table.
-	"boot nftables":      func() { onHost("nftables not loaded", firewall.LoadSystem) },
+	"boot nftables": func() { onHost("nftables not loaded", firewall.LoadSystem) },
+	// fastploy-containerd.service, which starts no container before the firewall's rules are live.
+	"firewall check": func() {
+		onHost("the Apps wait for the firewall", func(ctx context.Context, host hostpolicy.Host) error {
+			_, err := firewall.Check(ctx, host)
+			return err
+		})
+	},
 	"firewall install":   func() { onHost("firewall not installed", firewall.Install) },
 	"firewall uninstall": func() { onHost("firewall not uninstalled", firewall.Uninstall) },
 	firewall.FenceMode:   func() { onHost("firewall not fenced", firewall.Fence) },

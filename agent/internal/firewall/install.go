@@ -24,19 +24,23 @@ const (
 )
 
 // containerdUnit is Fastploy's containerd, which must never start without the table: the firewall's unit
-// orders itself before it, and containerd's own unit requires the firewall's.
+// orders itself before it, and containerd's own unit checks that the rules are live.
 const containerdUnit = "fastploy-containerd.service"
 
+// The Agent, the proxy and containerd wait for this unit at boot, so an nft that hangs may hold them up for a minute
+// at most. Each try of containerd's starts this unit again while it is not active, so systemd counts no starts.
 const unitContent = `[Unit]
 Description=Fastploy firewall
 DefaultDependencies=no
 Before=network-pre.target ` + containerdUnit + `
 Wants=network-pre.target
 After=local-fs.target nftables.service
+StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=` + agentBinary + ` boot firewall
+TimeoutStartSec=1min
 [Install]
 WantedBy=multi-user.target
 `
@@ -48,6 +52,11 @@ ExecReload=
 ExecReload=` + agentBinary + ` boot nftables
 ExecStop=
 `
+
+// UnitFiles are the units the install's firewall step writes, by path.
+func UnitFiles() map[string]string {
+	return map[string]string{unitFile: unitContent, nftablesDropIn: nftablesDropInContent}
+}
 
 // Install puts the table on the Server and keeps it there (the install's firewall step). It is safe to run again: a
 // second run changes nothing, and a repair renders the table again from the state it keeps. It refuses a system
@@ -65,7 +74,8 @@ func Install(ctx context.Context, host hostpolicy.Host) error {
 // enabled, and the control plane's lockdown live. Repair renders the table again; this only decides whether install
 // has anything to do.
 func Installed(ctx context.Context, host hostpolicy.Host) (bool, error) {
-	files := map[string]string{unitFile: unitContent, nftablesDropIn: nftablesDropInContent, combinedFile: combinedContent}
+	files := UnitFiles()
+	files[combinedFile] = combinedContent
 	for path, content := range files {
 		current, err := host.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -111,7 +121,7 @@ func install(ctx context.Context, host hostpolicy.Host) error {
 	if _, err := host.Run(ctx, nft, "-c", "-f", combinedFile); err != nil {
 		return fmt.Errorf("the system's nftables configuration and Fastploy's table do not load together: %w", err)
 	}
-	for path, content := range map[string]string{unitFile: unitContent, nftablesDropIn: nftablesDropInContent} {
+	for path, content := range UnitFiles() {
 		if err := host.WriteFile(path, []byte(content), 0o644); err != nil {
 			return err
 		}

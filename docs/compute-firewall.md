@@ -86,9 +86,15 @@ it works again after that, the Agent sends a security report at once, so the con
 ## Units
 
 - `fastploy-firewall.service`, a oneshot ordered `Before=network-pre.target fastploy-containerd.service`, runs
-  `fastploy-agent boot firewall`, which loads the table from the state with the control plane unreachable. Fastploy's
-  containerd never starts before the port protection, and its own unit `Requires=` the firewall's, so a table
-  that does not load leaves containerd stopped. The install writes no drop-in into any other unit.
+  `fastploy-agent boot firewall`, which loads the table from the state with the control plane unreachable. A load that
+  hangs fails after a minute, so it does not hold up the Agent and the proxy, which start after it. The install writes
+  no drop-in into any other unit.
+- Fastploy's containerd never starts without the port protection: its unit first runs `fastploy-agent firewall check`,
+  which fails unless the live table is the one the Agent loaded last, and systemd tries again every 5 seconds. Each try
+  starts the firewall's unit again while it is not active. So a boot whose load failed starts no App until the rules are
+  live, loaded by that unit or by the Agent, and every App then, with nobody acting. The unit does not `Requires=` the
+  firewall's: systemd never starts a unit again whose requirement failed at boot, and stops it with its requirement. A
+  firewall unit that restarts, stops or fails later leaves containerd and the Apps running.
 - `fastploy-agent firewall install` is what install step 5 and its repair run first: it is safe to run again, and a
   second run changes nothing. Its table has no lockdown until the Agent applies the control plane's, so the step ends only once
   the live rules hold it. `fastploy-agent firewall uninstall` reverses it; stop Fastploy's containerd first.
@@ -133,7 +139,9 @@ intact.
 - **T1** (`go test -tags integration`, the go-integration job): the rendered table loaded into network namespaces
   with real traffic: a container subnet address
   from the internet not trusted, the lockdown and App public ports, the fenced profile, the probe's datagram, a
-  load into an empty kernel, and rules flushed or changed by hand that the Agent puts back.
+  load into an empty kernel, and rules flushed or changed by hand that the Agent puts back. Package `install`'s test
+  starts the real units under systemd while the firewall, the mesh and the volume filesystem cannot load: containerd
+  waits, and all of them recover; then it restarts, fails and stops the firewall's unit under a running containerd.
 - **The container proof**: `bash tools/verify/verify-compute-firewall-persistence.sh` with Docker and Go. It builds the
   Agent for Linux and drives its subcommands in one disposable container from the official Ubuntu 26.04 image, pinned
   by digest: install and repair, the lockdown through `--apply-security`, the fenced profile, no unit restarted by a
