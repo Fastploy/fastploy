@@ -243,11 +243,11 @@ describe("what a Server may report", () => {
         expect(await db().appJobRun.count()).toBe(0);
     });
 
-    it("keeps a run's output without the NUL characters PostgreSQL's text can't hold", async () => {
+    it("keeps what a Server reports without the NUL characters PostgreSQL's text can't hold", async () => {
         const own = await organization("own");
-        const failed = run(own, { error: "exit\0ed" });
-        await heartbeat(own.server, {}, [failed]);
-        expect(await db().appJobRun.findUnique({ where: { id: failed.id } })).toMatchObject({ status: "FAILED" });
+        const reported = run(own, { command: "echo\0 hi" });
+        await heartbeat(own.server, {}, [reported]);
+        expect(await db().appJobRun.findUnique({ where: { id: reported.id } })).toMatchObject({ command: "echo hi" });
     });
 
     it("keeps a kernel that failed on a Compute off its own Servers, and one a migration names off every Server", async () => {
