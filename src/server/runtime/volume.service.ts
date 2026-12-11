@@ -151,24 +151,79 @@ class VolumeService {
     }
 
     /**
+     * What each Server can still be filled with by a restore or a Volume move: the room of `roomsOn` is what its images
+     * are promised, and says nothing of what its restore points and its other files take.
+     */
+    async sparesOn(client: Client, serverIds: string[]): Promise<Map<string, number | null>> {
+        const [servers, tests, moves, deletions] = await Promise.all([
+            client.computeNode.findMany({
+                where: { id: { in: serverIds } },
+                select: { id: true, storageReport: true },
+            }),
+            this.testImagesOn(client, serverIds),
+            this.movingTo(client, serverIds),
+            this.leavingOn(client, serverIds),
+        ]);
+        return new Map(
+            servers.map(({ id, storageReport }) => [
+                id,
+                spareRoom(storageReport as StorageReport | null, {
+                    reserve: RESTORE_RESERVE,
+                    leaving: new Set(deletions.filter(({ serverId }) => serverId === id).map(({ handle }) => handle)),
+                    filling: [...tests, ...moves].filter(({ serverId }) => serverId === id),
+                }),
+            ]),
+        );
+    }
+
+    /** The copies of the open moves to these Servers, each as large as the files it copies. */
+    private async movingTo(client: Client, serverIds: string[]) {
+        const copies = await client.volumeMoveCopy.findMany({
+            where: { move: { phase: { in: ["STOPPING", "COPYING"] }, targetServerId: { in: serverIds } } },
+            select: {
+                targetHandle: true,
+                sourceHandle: true,
+                sizeBytes: true,
+                move: { select: { sourceServerId: true, targetServerId: true } },
+            },
+        });
+        const written = await this.allocatedOn(
+            client,
+            copies.map(({ move }) => move.sourceServerId),
+        );
+        return copies.map(({ targetHandle, sourceHandle, sizeBytes, move }) => ({
+            serverId: move.targetServerId,
+            handle: targetHandle,
+            bytes: written.get(sourceHandle) ?? Number(sizeBytes),
+        }));
+    }
+
+    /** What each image on these Servers takes of their volume filesystems, by their last storage reports. */
+    async allocatedOn(client: Client, serverIds: string[]): Promise<Map<string, number>> {
+        const servers = await client.computeNode.findMany({
+            where: { id: { in: serverIds } },
+            select: { storageReport: true },
+        });
+        return new Map(
+            servers.flatMap(({ storageReport }) =>
+                ((storageReport as StorageReport | null)?.volumes ?? []).map(
+                    ({ id, allocatedBytes }) => [id, allocatedBytes] as const,
+                ),
+            ),
+        );
+    }
+
+    /**
      * What keeps a restore's new image, or what it writes, from fitting beside the Volume it replaces. Nothing while
      * the Server has not reported its room: its Agent refuses an image that does not fit.
      */
     async restoreShortage(client: Client, serverId: string, needed: { imageBytes: number; writtenBytes: number }) {
-        const [room, server, tests, deletions] = await Promise.all([
+        const [room, spares, server] = await Promise.all([
             this.roomOn(client, serverId),
-            client.computeNode.findUniqueOrThrow({
-                where: { id: serverId },
-                select: { name: true, storageReport: true },
-            }),
-            this.testImagesOn(client, [serverId]),
-            this.leavingOn(client, [serverId]),
+            this.sparesOn(client, [serverId]),
+            client.computeNode.findUniqueOrThrow({ where: { id: serverId }, select: { name: true } }),
         ]);
-        const spare = spareRoom(server.storageReport as StorageReport | null, {
-            reserve: RESTORE_RESERVE,
-            leaving: new Set(deletions.map(({ handle }) => handle)),
-            filling: tests,
-        });
+        const spare = spares.get(serverId) ?? null;
         if (room === null || spare === null) return undefined;
         if (room < needed.imageBytes)
             return { server: server.name, roomBytes: Math.max(room, 0), neededBytes: needed.imageBytes };

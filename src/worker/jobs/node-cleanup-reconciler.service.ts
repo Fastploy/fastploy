@@ -11,6 +11,9 @@ class NodeCleanupReconcilerService {
             .advanceDrains()
             .catch((error) => console.error("Drains of Servers being removed did not advance:", error));
         await computeDecommissionService
+            .deliverWaiting()
+            .catch((error) => console.error("Cleanups of Servers were not sent:", error));
+        await computeDecommissionService
             .reconcileCompletedTasks()
             .catch((error) => console.error("Completed Server cleanup reconciliation failed:", error));
     }

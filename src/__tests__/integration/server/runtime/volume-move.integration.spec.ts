@@ -316,6 +316,35 @@ describe("A Volume move", () => {
         expect(await db().volumeMove.count()).toBe(0);
     });
 
+    it("refuses a target whose free space the Volume's files would fill, before the Apps stop", async () => {
+        const { source, target, organizationId, volume, computeId } = await setup();
+        const used = (allocatedBytes: number) => ({
+            ...report(100 * GIB),
+            volumes: [{ id: volume.handle, sizeBytes: GIB, allocatedBytes, snapshots: 0, mounted: true }],
+        });
+        await serverStorageService.recordReport(source.id, used(GIB / 2));
+        // Its images leave room for the Volume, but restore points and other files fill the filesystem.
+        const full = report(100 * GIB);
+        if (full.filesystem) full.filesystem.freeBytes = 10 * GIB + GIB / 8;
+        await serverStorageService.recordReport(target.id, full);
+        const words =
+            /^fake-server-2 has 128 MB of Volume space to spare, with a tenth kept free, and the files of this move take 512 MB\./;
+
+        await expect(volumeMoveService.start(organizationId, volume.id, target.id)).rejects.toThrow(words);
+        expect(await volumeMoveService.optionsFor(organizationId, volume.id)).toMatchObject({
+            targets: [{ id: target.id, refusal: expect.stringMatching(words) }],
+        });
+        expect(mocks.stopAll).not.toHaveBeenCalled();
+        expect(await db().volumeMove.count()).toBe(0);
+
+        // What the Volume holds counts, not its size.
+        await serverStorageService.recordReport(source.id, used(GIB / 16));
+        await volumeMoveService.start(organizationId, volume.id, target.id);
+        expect(await db().volumeMove.count({ where: { computeId } })).toBe(1);
+        // The next move to it counts what this one will write.
+        expect((await volumeService.sparesOn(db(), [target.id])).get(target.id)).toBe(GIB / 16);
+    });
+
     it("stops the Apps first, goes on after a restart of the control plane, and fails back if they never stop", async () => {
         const setupped = await setup();
         const { app, source, volume, organizationId, target } = setupped;

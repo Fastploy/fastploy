@@ -3,6 +3,7 @@ import serverMeshService from "@/server/compute/server-mesh.service";
 import serverReachabilityService from "@/server/compute/server-reachability.service";
 import serverSecurityService from "@/server/compute/server-security.service";
 import serverStorageService from "@/server/compute/server-storage.service";
+import { signalRestartOf } from "@/server/compute/system-update-signal.utils";
 import runtimeReportService from "@/server/runtime/runtime-report.service";
 import {
     agentFactsReportZodModel,
@@ -33,6 +34,7 @@ const REPORTS: Record<string, Report> = {
         async store(server, report) {
             if (!agentSecurityReportZodModel.safeParse(report).success) return false;
             await serverSecurityService.storeReport(server, serverSecurityReportZodModel.parse(report));
+            await signalRestartOf(server.id);
             return true;
         },
     },
@@ -90,6 +92,7 @@ export async function runtimeReport(request: Request): Promise<Response> {
     if (!parsed.success) return refuse(400, "The report is invalid.");
     const outcome = await runtimeReportService.record(server.id, parsed.data);
     if (outcome.status !== 200) return refuse(outcome.status, outcome.error);
+    await signalRestartOf(server.id);
     const { sequence, snapshot, lease } = outcome;
     return answer(agentRuntimeRecordedZodModel.parse({ sequence, snapshot, lease }));
 }
