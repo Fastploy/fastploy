@@ -16,6 +16,7 @@ import {
     RESTORE_RESERVE,
     refusedForRoom,
     refusedInUse,
+    restoredMegabytes,
     type StorageReport,
     spareRoom,
     TEST_RESTORE_RESERVE,
@@ -578,6 +579,7 @@ class VolumeService {
                 },
                 select: {
                     replacementHandle: true,
+                    imageSize: true,
                     targetServerId: true,
                     targetVolume: { select: { serverId: true, size: true, imageSize: true } },
                 },
@@ -596,10 +598,10 @@ class VolumeService {
             this.testImagesOn(client, serverIds),
         ]);
         return [
-            ...restores.map(({ replacementHandle, targetServerId, targetVolume }) => ({
+            ...restores.map(({ replacementHandle, imageSize, targetServerId, targetVolume }) => ({
                 serverId: targetServerId ?? targetVolume?.serverId,
                 handle: replacementHandle as string,
-                bytes: heldBytes({ size: targetVolume?.size ?? 0, imageSize: targetVolume?.imageSize ?? null }),
+                bytes: imageBytes(restoredMegabytes({ imageSize }, targetVolume ?? { size: 0, imageSize: null })),
             })),
             ...moves.map(({ targetHandle, sizeBytes, move }) => ({
                 serverId: move.targetServerId,

@@ -63,10 +63,10 @@ const openWindow = vi.fn();
 let api = createTestApi();
 const render = (ui: ReactElement) => renderUi(ui, { wrapper: api.wrapper });
 
-function renderList(readonly = false) {
+function renderList(readonly = false, app = createApp()) {
     render(
         <TooltipProvider>
-            <StorageList app={createApp()} readonly={readonly} />
+            <StorageList app={app} readonly={readonly} />
         </TooltipProvider>,
     );
 }
@@ -114,6 +114,12 @@ it("shows usage, sharing and the actions each Volume allows", async () => {
     expect(within(attached).queryByRole("button", { name: "Download /shared" })).toBeNull();
     expect((within(attached).getByRole("button", { name: "Edit /shared" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(attached).getByRole("button", { name: "Detach /shared" })).toBeTruthy();
+});
+
+it("shows the size a restore enlarged a Volume to, and its usage of that size", async () => {
+    renderList(false, createTestApp({ appVolumes: [volume({ imageSize: 125 })] }));
+    expect(await screen.findByText("25 MB used (20%)")).toBeTruthy();
+    expect(screen.getByText(/125 MB, enlarged from 100 MB by a restore/)).toBeTruthy();
 });
 
 it("only offers downloads to readers", async () => {

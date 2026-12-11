@@ -31,7 +31,8 @@ import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import type { AgentWorkItem } from "@/shared/agent-protocol/v1";
 import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
 
-const GIB = 1024 * 1024 * 1024;
+const MIB = 1024 * 1024;
+const GIB = 1024 * MIB;
 const SHA = "c".repeat(64);
 const LOST = { noSession: true, noHandshake: true, outsideProbeFails: true };
 const RUNNER_IMAGE = `ghcr.io/fastploy/backup-runner@sha256:${"a".repeat(64)}`;
@@ -196,7 +197,12 @@ describe("A Server loss", () => {
                 kind: kind === "POSTGRES_PHYSICAL" ? "POSTGRES_PHYSICAL_FULL" : kind,
                 objectKey: `organizations/${organizationId}/backup-policies/${policy.id}/runs/${run.id}/artifact.data`,
                 completedAt: new Date(at.getTime() + 60_000),
-                ...(kind === "POSTGRES_PHYSICAL" && { walGeneration: 1, timelineId: "1", walEnd: "0/3000120" }),
+                ...(kind === "POSTGRES_PHYSICAL" && {
+                    walGeneration: 1,
+                    timelineId: "1",
+                    walEnd: "0/3000120",
+                    codec: "ZSTD",
+                }),
             },
         });
         return { policy, artifact };
@@ -521,6 +527,34 @@ describe("A Server loss", () => {
         });
     });
 
+    it("starts a nearly full database empty in a larger Volume, with room for what its dump writes", async () => {
+        const setupState = await setup("POSTGRES", "/var/lib/postgresql");
+        const { organizationId, app, volume, source, target } = setupState;
+        const full = report(100 * GIB, [volume.handle]);
+        for (const image of full.volumes) image.allocatedBytes = 0.85 * GIB;
+        await serverStorageService.recordReport(source.id, full);
+        const { artifact } = await backup(setupState, "DATABASE_LOGICAL", new Date(Date.now() - 3_600_000));
+        await db().backupArtifact.update({ where: { id: artifact.id }, data: { rawSizeBytes: BigInt(GIB / 8) } });
+        await lose(source, true);
+
+        // A Server with room for the Volume alone cannot take it.
+        await serverStorageService.recordReport(target.id, report(1.5 * GIB));
+        const tight = await volumeRelocationService.optionsFor(organizationId, app.id);
+        expect(tight.targets).toMatchObject([
+            { refusal: expect.stringMatching(/has room for 1\.5 GB more of Volumes, and this move needs 1\.8\d? GB/) },
+        ]);
+        expect(tight.volumes).toMatchObject([
+            { enlarged: expect.stringMatching(/takes 1\.8\d? GB instead of 1 GB: its restore needs the room/) },
+        ]);
+
+        await serverStorageService.recordReport(target.id, report(100 * GIB));
+        await volumeRelocationService.restore(organizationId, app.id, {});
+        const created = await next(target, "volume.create", new Set());
+        const { sizeBytes } = created.payload as { sizeBytes: number };
+        expect(sizeBytes).toBeGreaterThan(1.8 * GIB);
+        expect(sizeBytes).toBeLessThan(2 * GIB);
+    });
+
     describe("a Continuous PostgreSQL database", () => {
         /** A database owned by its Server, which went quiet at T0, with a member that heard nothing from it since. */
         async function lostDatabase(archiveLagMs: number) {
@@ -556,6 +590,7 @@ describe("A Server loss", () => {
                     generation: 0,
                 }),
             );
+            vi.spyOn(backupStorageService, "walBytesAfter").mockResolvedValue(0);
             vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({
                 at: new Date(t0.getTime() - archiveLagMs),
             });
@@ -792,6 +827,19 @@ describe("A Server loss", () => {
             expect(await db().serverLossRecovery.findFirstOrThrow()).toMatchObject({ phase: "RESTORING" });
         });
 
+        it("waits while the WAL its restore needs room for cannot be listed", async () => {
+            const { app, lost } = await lostDatabase(0);
+            vi.mocked(backupStorageService.walBytesAfter).mockRejectedValue(new Error("The storage did not answer."));
+            const monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
+            await volumeRelocationService.relocateLost([lost]);
+            monotonic.mockReturnValue(MOVE_WAIT_MS.postgres);
+
+            const waits = await volumeRelocationService.relocateLost([lost]);
+
+            expect(waits.get(app.id)).toContain("can't read its continuous Backups");
+            expect(await db().serverLossRecovery.count()).toBe(0);
+        });
+
         it("drops a database's ownership once it no longer streams WAL", async () => {
             const { app, policy } = await lostDatabase(0);
             await db().computeNode.updateMany({ data: { lostAt: null, lossConfirmedAt: null } });
@@ -917,6 +965,7 @@ describe("A Server loss", () => {
                     }),
                 );
             }
+            vi.spyOn(backupStorageService, "walBytesAfter").mockResolvedValue(0);
             vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({ at: new Date(t0.getTime() + 30_000) });
             vi.spyOn(postgresPhysicalRestoreService, "plan").mockResolvedValue({
                 volumeId: databases[0]?.volume.id ?? "",
@@ -973,6 +1022,29 @@ describe("A Server loss", () => {
                 phase: "RESTORING",
                 targetServerId: b.id,
             });
+        });
+
+        it("takes a nearly full database only where its restore has room, not just its Volume", async () => {
+            const { b, c, databases, lost } = await lostDatabases([1024], { b: 1.5 * GIB, c: 1.6 * GIB });
+            const [database] = databases;
+            assert.isDefined(database);
+            await db().backupArtifact.updateMany({
+                data: { rawSizeBytes: BigInt(900 * MIB), fileBytes: BigInt(880 * MIB) },
+            });
+            vi.mocked(backupStorageService.walBytesAfter).mockResolvedValue(512 * MIB);
+
+            const waits = await volumeRelocationService.relocateLost([lost]);
+            expect(waits.get(database.app.id)).toMatch(
+                /has room for its 1\.8\d? GB of Volumes \(the most room is 1\.6 GB, on fake-server-3\)/,
+            );
+            expect(await db().serverLossRecovery.count()).toBe(0);
+
+            await serverStorageService.recordReport(b.id, report(3 * GIB));
+            expect((await volumeRelocationService.relocateLost([lost])).size).toBe(0);
+            const created = await next(b, "volume.create", new Set());
+            // The database no larger than its Volume, its WAL beside it, a twentieth and 256 MiB.
+            expect(created.payload).toMatchObject({ sizeBytes: Math.ceil(1536 * 1.05 + 256) * MIB });
+            expect(c.operations("volume.create")).toEqual([]);
         });
 
         it("holds a restored Volume back while its Server deletes the images whose room it was promised", async () => {

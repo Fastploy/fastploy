@@ -45,6 +45,7 @@ const loss = (patch: Partial<ServerLossModel> = {}): ServerLossModel => ({
             containerMountPath: "/data",
             source: "VOLUME_BACKUP",
             backupAt: new Date("2026-12-07T03:30:00Z"),
+            enlarged: null,
         },
     ],
     dataUpTo: new Date("2026-12-07T03:30:00Z"),
@@ -118,13 +119,29 @@ it("names the Apps restored together and a Volume that starts empty", async () =
                 { id: "app-2", name: "worker" },
             ],
             volumes: [
-                { id: "volume-2", appName: "worker", containerMountPath: "/cache", source: "EMPTY", backupAt: null },
+                {
+                    id: "volume-2",
+                    appName: "worker",
+                    containerMountPath: "/cache",
+                    source: "EMPTY",
+                    backupAt: null,
+                    enlarged: null,
+                },
             ],
         }),
     );
     open();
     expect(await screen.findByText(/shop, worker start on the new Server together/)).toBeTruthy();
     expect(screen.getByText(/it has no Backup and starts empty/)).toBeTruthy();
+});
+
+it("says that a Volume gets larger when its restore needs more room than it has", async () => {
+    const enlarged = "The Volume at /data takes 1.4 GB instead of 1 GB: its restore needs the room.";
+    const [volume] = loss().volumes;
+    assert.isDefined(volume);
+    api.answer(appContracts.getServerLoss, () => loss({ volumes: [{ ...volume, enlarged }] }));
+    open();
+    expect(await screen.findByText(enlarged)).toBeTruthy();
 });
 
 it("says why the App cannot be restored now, and offers no Server", async () => {

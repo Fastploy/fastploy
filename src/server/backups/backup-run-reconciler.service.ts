@@ -63,9 +63,12 @@ export function failureMessage(errorCode: string, log: string) {
     return "The Backup failed on your Compute. Back it up again.";
 }
 
-function volumeFiles(kind: string, result: RunnerResult) {
+/** What says how much the Backup restores to. */
+function restoredFiles(kind: string, result: RunnerResult) {
+    const fileBytes = BigInt(result.restoredSizeBytes ?? 0);
+    if (kind.startsWith("POSTGRES_PHYSICAL_")) return { fileBytes };
     if (kind !== "VOLUME") return {};
-    return { fileCount: result.fileCount ?? 0, fileBytes: BigInt(result.restoredSizeBytes ?? 0) };
+    return { fileCount: result.fileCount ?? 0, fileBytes, excessBytes: BigInt(result.excessBytes ?? 0) };
 }
 
 /**
@@ -242,7 +245,7 @@ class BackupRunReconcilerService {
                     walStart: result.walStart,
                     walEnd: result.walEnd,
                     databaseExtensions: result.extensions ?? [],
-                    ...volumeFiles(artifact.kind, result),
+                    ...restoredFiles(artifact.kind, result),
                 },
             });
             return true;

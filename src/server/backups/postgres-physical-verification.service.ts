@@ -28,9 +28,8 @@ class PostgresPhysicalVerificationService implements TestRestoreKind {
             volumeService.dataVolumeOf(policy.appId),
             includeWal ? backupStorageService.walBytesAfter(policy, tip) : 0,
         ]);
-        const chainBytes = chain.map(({ rawSizeBytes }) => Number(rawSizeBytes ?? 0));
         return {
-            neededBytes: chainRestoreBytes({ chainBytes, walBytes }, volume?.imageBytes ?? null),
+            neededBytes: chainRestoreBytes({ chain, walBytes }, volume?.imageBytes ?? null),
             needs: [],
         };
     }

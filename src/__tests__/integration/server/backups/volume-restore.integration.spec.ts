@@ -404,6 +404,56 @@ describe("A Volume restore", () => {
         expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeRestore", expect.any(Date));
     });
 
+    it("keeps the room a nearly full database's restore took, and says so in its App's events", async () => {
+        const database = await continuousDatabase();
+        const { organizationId, server, app, volume, artifactId } = database;
+        const megabytes = 1024 ** 2;
+        await db().backupArtifact.update({
+            where: { id: artifactId },
+            data: {
+                rawSizeBytes: BigInt(volume.size * 0.875 * megabytes),
+                fileBytes: BigInt(volume.size * 0.875 * megabytes),
+            },
+        });
+        vi.mocked(backupStorageService.walBytesAfter).mockResolvedValue(volume.size * 0.5 * megabytes);
+        const restore = await volumeRestoreService.startPostgres(organizationId, artifactId, app.id, {
+            mode: "LATEST",
+        });
+        const imageSize = Math.ceil(volume.size * 1.5 * 1.05 + 256);
+        expect(await volumeRestoreService.workFor(server.id)).toMatchObject([
+            { kind: "volume.create", payload: { sizeBytes: imageSize * megabytes } },
+        ]);
+        await volumeRestoreService.recordImage(server.id, restore.replacementHandle as string, "volume.create", {
+            state: "SUCCEEDED",
+            error: null,
+        });
+        const { task } = await savedAndRestoring({ serverId: server.id, app, volume, artifactId, restore });
+
+        await runnerEnded(task.id, "SUCCEEDED", {
+            action: "PHYSICAL_RESTORE",
+            status: "COMPLETED",
+            runId: restore.id,
+            artifactId,
+            durationMs: 4_000,
+            recoveredLsn: "0/3000028",
+            completedAt: new Date().toISOString(),
+        });
+        await volumeRestoreService.reconcile(restore.id);
+
+        expect(await volumeOf(volume.id)).toMatchObject({
+            handle: restore.replacementHandle,
+            size: volume.size,
+            imageSize,
+        });
+        expect(await db().appEvent.findFirstOrThrow({ where: { appId: app.id } })).toMatchObject({
+            reason: "VOLUME_ENLARGED",
+            message: expect.stringMatching(/takes \S+ GB instead of \S+ GB: its restore needs the room/),
+        });
+        // The image it replaced gives back what it took, not what the new one takes.
+        const replaced = await db().volumeDeletion.findUniqueOrThrow({ where: { handle: volume.handle } });
+        expect(replaced.sizeBytes).toBe(BigInt(volume.size * megabytes));
+    });
+
     it("stops nothing when the archive does not reach what the restore asks for", async () => {
         const { organizationId, app, artifactId } = await continuousDatabase();
         mocks.reaches.mockRejectedValue(

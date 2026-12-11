@@ -25,3 +25,22 @@ func (w *treeWriter) hardLink(info fs.FileInfo, name string) (string, bool) {
 	w.inodes[key] = name
 	return "", false
 }
+
+// blockBytes is what a file takes on its filesystem, holes excluded and blocks it shares with other files included.
+func blockBytes(info fs.FileInfo) int64 {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return info.Size()
+	}
+	return stat.Blocks * 512
+}
+
+// filesystemRoom is the size of the filesystem that holds path, and what is free of it.
+func filesystemRoom(path string) (capacity, free int64, err error) {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(path, &stat); err != nil {
+		return 0, 0, err
+	}
+	block := int64(stat.Bsize)
+	return int64(stat.Blocks) * block, int64(stat.Bfree) * block, nil
+}

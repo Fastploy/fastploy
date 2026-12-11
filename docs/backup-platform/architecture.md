@@ -158,17 +158,27 @@ and which the Agent refuses when the images already there leave too little. The 
 
 | Restored | Room |
 | --- | --- |
-| Volume Backup | its files' bytes and 5% more, 8 KiB for each file and 512 MiB, at most the Volume's size |
-| Continuous PostgreSQL | the chain's uncompressed bytes, at most the Volume's size, with the largest incremental Backup or twice the WAL it replays, whichever is larger, then 5% and 1 GiB more |
-| Database dump | what the database's Volume takes and 10% more, at most the Volume's size, with 2 GiB more for its WAL or journal and the indexes it sorts |
+| Volume Backup | its files' bytes and 5% more, 8 KiB for each file and 512 MiB, at most the Volume's size; when files that share blocks (copies made by reflink) take more apart than the Volume holds, the Volume's size and that excess |
+| Continuous PostgreSQL | the most it holds at once: the database as each incremental Backup was taken with that Backup beside it, or the database with the WAL it replays and what that grows it to, at most the Volume's size; then 5% and 256 MiB more |
+| Database dump, tested | what the database's Volume takes and 10% more, at most the Volume's size, with 2 GiB more for its WAL or journal and the indexes it sorts |
+| Database dump, on another Server | what the database's Volume takes and 10% more, at most the Volume's size, as much again for its WAL and the indexes it sorts, 2 GiB at most, and for MySQL the dump's size for its binary log |
 
-A 10 GiB database's Full Backup takes 11.5 GiB, for example.
+A 10 GiB database's Full Backup takes 10.75 GiB, for example. Every base backup records the
+database's size (`BackupArtifact.fileBytes`) and every Volume Backup the excess (`excessBytes`).
+
+A restore's new image is as large as its Volume, or larger when the restore needs the room
+(`restore-room.service.ts`): a nearly full database comes back with nobody there to enlarge its
+Volume first, above all after its Server is lost. A restore on another Server looks for that room
+when it chooses the Server. An image never shrinks, so the Volume keeps the size
+(`AppVolume.imageSize`, over the `size` asked for): the dialog of "Restore on another Server", the
+App's events and its Volumes tab say so. A throwaway second Volume for the chain would not avoid
+it: the combined database shares blocks with its Backups only inside one filesystem, so it would
+take twice the database instead.
 
 A restore is checked before it is created, so before any App stops: its image has to fit beside
 the Volume it replaces, and what it writes has to leave a tenth of the volume filesystem free.
-A Backup that can't fit its Volume at all is refused with both sizes. A dump restores into the
-database's own Volume, so a Backup whose Test restore measured more than that Volume holds is
-refused before the database is saved or emptied.
+A dump restores into the database's own Volume, so a Backup whose Test restore measured more than
+that Volume holds is refused before the database is saved or emptied.
 
 A Test restore leaves a fifth free, since below that its Server can take no snapshot. It runs on
 the first Server with room, the Volume's or the database's own first. While only other Test

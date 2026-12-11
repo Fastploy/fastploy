@@ -50,6 +50,8 @@ export const serverLossZodModel = z.object({
             source: recoverySourceZodModel,
             /** When its data is from; null when it starts empty. */
             backupAt: z.date().nullable(),
+            /** Says that its image there is larger than the Volume, as its restore needs the room; null otherwise. */
+            enlarged: z.string().nullable(),
         }),
     ),
     /** The oldest time the restored data reaches back to; null when a Volume starts empty. */

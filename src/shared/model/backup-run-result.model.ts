@@ -12,7 +12,10 @@ export const backupRunResultModel = z.object({
     rawBytes: z.number().int().nonnegative().optional(),
     durationMs: z.number().int().nonnegative(),
     restoreVerified: z.boolean().optional(),
+    /** The size of what was restored, or of what a Volume's or a Continuous PostgreSQL Backup restores to. */
     restoredSizeBytes: z.number().int().nonnegative().optional(),
+    /** What a Volume Backup's files take beyond the Volume they came from. */
+    excessBytes: z.number().int().nonnegative().optional(),
     tableCount: z.number().int().nonnegative().optional(),
     /** The files a Volume Backup holds, each checked against its manifest. */
     fileCount: z.number().int().nonnegative().optional(),

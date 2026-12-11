@@ -142,11 +142,12 @@ function RestorePlan({ loss }: { loss: ServerLossModel }) {
                 </p>
             )}
             <ul className="list-disc space-y-1 pl-6">
-                {loss.volumes.map(({ id, appName, containerMountPath, source, backupAt }) => (
+                {loss.volumes.map(({ id, appName, containerMountPath, source, backupAt, enlarged }) => (
                     <li key={id}>
                         <span className="font-mono">{containerMountPath}</span> of {appName}, from{" "}
                         {SOURCE_WORDS[source]}
                         {backupAt && ` (${formatDateTime(backupAt, true)})`}
+                        {enlarged && <p className="text-muted-foreground">{enlarged}</p>}
                     </li>
                 ))}
             </ul>

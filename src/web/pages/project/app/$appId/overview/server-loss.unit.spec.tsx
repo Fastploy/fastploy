@@ -72,6 +72,7 @@ it("says a Continuous PostgreSQL database may be restored elsewhere by itself, a
                 containerMountPath: "/var/lib/postgresql",
                 source: "CONTINUOUS",
                 backupAt: lostAt,
+                enlarged: null,
             },
         ],
         recovery: recovery({ ...beforeSwap, error: "The copy failed." }),

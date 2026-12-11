@@ -43,6 +43,7 @@ describe("Continuous PostgreSQL Test restores", () => {
         walGeneration: 3,
         completedAt: new Date("2026-01-01"),
         rawSizeBytes: BigInt(10 * GIB),
+        fileBytes: BigInt(10 * GIB),
         run: { policyId: "policy" },
     };
     const test = {
@@ -85,12 +86,12 @@ describe("Continuous PostgreSQL Test restores", () => {
 
     it("needs room for the chain and the WAL it replays", async () => {
         const { neededBytes, needs } = await service.plan(test);
-        expect(neededBytes).toBeCloseTo(12 * 1.05 * GIB + GIB, -7);
+        expect(neededBytes).toBeCloseTo((12 * 1.05 + 0.25) * GIB, -7);
         expect(needs).toEqual([]);
         expect(mocks.walBytesAfter).toHaveBeenCalledWith(expect.objectContaining({ id: "policy" }), full);
 
         mocks.newest.mockResolvedValue({ id: "22222222-2222-4222-8222-222222222222" });
-        expect((await service.plan(test)).neededBytes).toBe(11.5 * GIB);
+        expect((await service.plan(test)).neededBytes).toBe(10.75 * GIB);
         expect(mocks.walBytesAfter).toHaveBeenCalledOnce();
     });
 

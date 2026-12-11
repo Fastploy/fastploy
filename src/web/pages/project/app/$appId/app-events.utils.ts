@@ -27,6 +27,7 @@ const titles: Record<string, Title> = {
     SCALED_DOWN: "Replicas removed",
     SCALE_WAITING: "Waiting for room to add Replicas",
     SCALE_UNREAD: "No CPU reading for autoscaling",
+    VOLUME_ENLARGED: "Volume enlarged by its restore",
     RESTORE_ELSEWHERE: "Restoring on another Server",
     RESTORED_ELSEWHERE: "Restored on another Server",
     RESTORE_ELSEWHERE_FAILED: (note) =>

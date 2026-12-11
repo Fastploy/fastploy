@@ -11,6 +11,7 @@ import volumeRestoreService from "@/server/backups/volume-restore.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
 import rolloutService from "@/server/runtime/rollout.service";
+import volumeService from "@/server/runtime/volume.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
@@ -299,11 +300,11 @@ describe("The room of a restore", () => {
         expect(mocks.stopAll).not.toHaveBeenCalled();
     });
 
-    it.each([
-        ["to its latest data", "LATEST"],
-        ["to a chosen time", "POINT_IN_TIME"],
-    ] as const)("counts the WAL a database's restore %s replays", async (_to, recoveryMode) => {
-        const { organizationId, volume, policyId } = await setup(90);
+    /** The App is a database with one full Backup of 15 GiB, and 8 GiB of WAL after it. */
+    async function continuousDatabase(
+        { organizationId, volume, policyId }: Awaited<ReturnType<typeof setup>>,
+        recoveryMode: "RECOVERY_POINT" | "LATEST" | "POINT_IN_TIME",
+    ) {
         const { appId, app } = await db().appVolume.findUniqueOrThrow({
             where: { id: volume.id },
             include: { app: true },
@@ -328,6 +329,7 @@ describe("The room of a restore", () => {
                         walEnd: "0/3000000",
                         codec: "ZSTD",
                         rawSizeBytes: BigInt(15 * GIB),
+                        fileBytes: BigInt(15 * GIB),
                     },
                 },
             },
@@ -340,11 +342,43 @@ describe("The room of a restore", () => {
             environmentId: app.environmentId,
             recoveryMode,
         } as never);
+        const artifactId = artifact?.id ?? "";
+        return () => volumeRestoreService.startPostgres(organizationId, artifactId, appId, { mode: recoveryMode });
+    }
 
-        await expect(
-            volumeRestoreService.startPostgres(organizationId, artifact?.id ?? "", appId, { mode: recoveryMode }),
-        ).rejects.toThrow(
-            "Restoring this Backup takes at least 23 GB, and the Volume holds 20 GB. Nothing was changed.",
+    it.each([
+        ["to its latest data", "LATEST"],
+        ["to a chosen time", "POINT_IN_TIME"],
+    ] as const)(
+        "gives a database's restore %s room for the WAL it replays, however full its Volume is",
+        async (_to, recoveryMode) => {
+            const context = await setup(90);
+            const start = await continuousDatabase(context, recoveryMode);
+
+            const { id } = await start();
+
+            const { imageSize } = await db().restoreRun.findUniqueOrThrow({ where: { id } });
+            expect(imageSize).toBeGreaterThan(28 * 1024);
+            expect(imageSize).toBeLessThan(30 * 1024);
+            // The Server's other images find no room there meanwhile.
+            const room = await volumeService.roomOn(db(), context.servers[0]?.id ?? "");
+            expect(room).toBe(100 * GIB - 20 * GIB - (imageSize ?? 0) * 1024 ** 2);
+        },
+    );
+
+    it("keeps a restored database's Volume at its size when that has room", async () => {
+        const start = await continuousDatabase(await setup(90), "RECOVERY_POINT");
+
+        const { id } = await start();
+
+        expect((await db().restoreRun.findUniqueOrThrow({ where: { id } })).imageSize).toBe(20 * 1024);
+    });
+
+    it("refuses a larger image its Server has no room for before any App stops, with the sizes", async () => {
+        const start = await continuousDatabase(await setup(35), "LATEST");
+
+        await expect(start()).rejects.toThrow(
+            /^\S+ has 25 GB of Volume space to spare, with a tenth kept free, and this restore needs 29(\.\d+)? GB beside the current Volume\. Nothing was changed\./,
         );
 
         expect(await db().restoreRun.count()).toBe(0);
