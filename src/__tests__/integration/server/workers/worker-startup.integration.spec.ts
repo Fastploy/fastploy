@@ -50,6 +50,7 @@ const SCHEDULES = [
     "queued-pushes",
     "rate-limit-buckets",
     "registry-cleanup",
+    "replica-spread",
     "runtime-deployments",
     "runtime-rollouts",
     "server-exposure-scan",

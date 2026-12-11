@@ -47,6 +47,8 @@ export interface PlacedReplica {
     /** Its App keeps the client's address on a public port, so it moves only to another entrance. */
     entrance?: boolean;
     sealed?: Sealed;
+    /** Its App's setting; unset spreads, as the default does. */
+    spread?: Spread;
 }
 
 export interface ReplicaRequest {
@@ -384,13 +386,26 @@ export function capacityPool(servers: readonly PlacementServer[], replicas: read
     };
 }
 
-/** The caller starts the Replica there before it stops the old one, and asks again after. */
+/** The Replicas on it reserve more than it has, as while one of them moves away to make room. */
+export function isOverbooked(
+    serverId: string,
+    servers: readonly PlacementServer[],
+    replicas: readonly PlacedReplica[],
+): boolean {
+    const server = servers.find(({ id }) => id === serverId);
+    return !!server && !!shortOf({ cpuMillis: 0, memoryBytes: 0 }, freeOn(server, usage(replicas)));
+}
+
+/**
+ * The caller starts the Replica there before it stops the old one, and asks again after. An App whose setting is
+ * "Standard" asked for no spread, so it stays as it was placed.
+ */
 export function rebalanceMove(
     servers: readonly PlacementServer[],
     replicas: readonly PlacedReplica[],
 ): Move | undefined {
     const apps = Map.groupBy(
-        replicas.filter(({ movable }) => movable),
+        replicas.filter(({ movable, spread }) => movable && spread !== "STANDARD"),
         ({ appId }) => appId,
     );
     for (const [appId, own] of [...apps].sort(([a], [b]) => a.localeCompare(b))) {

@@ -19,6 +19,12 @@ describe("eventTitle", () => {
         ["FAILED", "The Server cannot run it.", "Its Server can't run it"],
         ["STOPPED", "The container was stopped and removed.", "Stopped"],
         ["LOST", "Its Server no longer reports it: the container is gone.", "Gone from its Server"],
+        [
+            "REBALANCED",
+            "Moves from web-1 to web-2, so the App's Replicas spread over the Compute's Servers.",
+            "Moving to another Server",
+        ],
+        ["REBALANCED", "Stays on web-1: its replacement was not ready within 10 minutes.", "Stays on its Server"],
         ["SCALED_UP", "2 → 4 Replicas: CPU use was 140% of the CPU reserved, above the 70% target.", "Replicas added"],
         ["SCALED_DOWN", "4 → 2 Replicas: CPU use stayed below the 70% target for 5 minutes.", "Replicas removed"],
         [

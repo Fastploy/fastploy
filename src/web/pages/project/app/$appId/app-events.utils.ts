@@ -8,8 +8,8 @@ function checkTitle(note: string) {
 }
 
 /**
- * The Agent's event kinds (`runtime-report.utils.ts`), the autoscaler's (`autoscale.utils.ts`) and a restore on
- * another Server's in product words; a kind not listed here shows as it is.
+ * The Agent's event kinds (`runtime-report.utils.ts`), the autoscaler's (`autoscale.utils.ts`), a rebalancing's and a
+ * restore on another Server's in product words; a kind not listed here shows as it is.
  */
 const titles: Record<string, Title> = {
     PULLING: "Downloading image",
@@ -23,6 +23,7 @@ const titles: Record<string, Title> = {
     STOPPED: "Stopped",
     LOST: "Gone from its Server",
     SERVER_LOST: "Its Server was lost",
+    REBALANCED: (note) => (/^stays/i.test(note) ? "Stays on its Server" : "Moving to another Server"),
     SCALED_UP: "Replicas added",
     SCALED_DOWN: "Replicas removed",
     SCALE_WAITING: "Waiting for room to add Replicas",

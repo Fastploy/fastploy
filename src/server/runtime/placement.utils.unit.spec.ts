@@ -2,6 +2,7 @@ import fc from "fast-check";
 import {
     capacityPool,
     claimOf,
+    isOverbooked,
     MEMORY_FLOOR_BYTES,
     NO_VOLUME_SERVER,
     type PlacedReplica,
@@ -349,6 +350,34 @@ describe("rebalanceMove", () => {
         const volume = lopsided.map((placed) => ({ ...placed, movable: false }));
         expect(rebalanceMove(servers, volume)).toBeUndefined();
         expect(rebalanceMove([server("a"), server("b", { memoryBytes: 0 })], lopsided)).toBeUndefined();
+        const standard = lopsided.map((placed) => ({ ...placed, spread: "STANDARD" as const }));
+        expect(rebalanceMove(servers, standard)).toBeUndefined();
+    });
+
+    it("ends at a spread that asks for no further move, whatever the Apps and Servers", () => {
+        const apps = fc.array(fc.constantFrom("web", "api", "worker"), { minLength: 2, maxLength: 12 });
+        fc.assert(
+            fc.property(apps, (appIds) => {
+                const servers = [server("a"), server("b"), server("c", { memoryBytes: 2 * GB })];
+                let replicas = appIds.map((appId, index) =>
+                    replica(`${appId}-${index}`, "a", { appId, claim: { cpuMillis: 0, memoryBytes: GB / 2 } }),
+                );
+                const seen = new Set<string>();
+                for (let move = rebalanceMove(servers, replicas); move; move = rebalanceMove(servers, replicas)) {
+                    const { replicaId, to } = move;
+                    expect(seen.has(replicaId)).toBe(false);
+                    seen.add(replicaId);
+                    replicas = replicas.map((each) => (each.id === replicaId ? { ...each, serverId: to } : each));
+                }
+            }),
+        );
+    });
+
+    it("calls a Server overbooked while a Replica that moves away to make room still counts there", () => {
+        const large = (id: string) => replica(id, "a", { claim: { cpuMillis: 0, memoryBytes: 5 * GB } });
+        expect(isOverbooked("a", [server("a")], [large("one")])).toBe(false);
+        expect(isOverbooked("a", [server("a")], [large("one"), large("two")])).toBe(true);
+        expect(isOverbooked("gone", [server("a")], [large("one"), large("two")])).toBe(false);
     });
 });
 

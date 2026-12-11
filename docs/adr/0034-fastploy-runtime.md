@@ -196,7 +196,10 @@ Go structs and Zod schemas are checked against the same JSON fixtures in both su
   Server; a deploy whose Replicas do not fit is refused before it starts, with what is missing (decision 37).
 - **Rebalancing** runs when a Server joins, returns from maintenance, or the spread is lopsided: it moves one Replica
   at a time, start before stop, and only for Apps with at least two Replicas; volume Apps and databases never move by
-  themselves (decision 36).
+  themselves (decision 36). It moves only where the target runs at least two fewer of the App's Replicas, so no move is
+  ever taken back, and only after the Compute has been calm for five minutes: no Server drained, updated or away, no
+  rollout and no other move. A replacement not ready within ten minutes is stopped, and that version stays where it is
+  (`src/server/runtime/replica-spread.service.ts`). An App set to "Standard" availability asked for no spread.
 - **Rollouts** are a pure `step` and a pure `decide` over rows, driven by a worker loop woken by reports. Rolling
   update with a surge of one and nothing unavailable; Recreate for an App with an unshared volume, as today. A worker
   restart resumes open rollouts from their rows.

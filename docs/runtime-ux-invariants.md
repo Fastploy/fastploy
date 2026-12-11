@@ -106,6 +106,7 @@ FakeAgent where a Server is involved), T3 multi-Server drills, T4 the bare Serve
 | 56 | A Server whose install failed or stopped says so on the Compute page and in the Security tab, with the step, the reason and the command that continues the install, and can be removed. | `progress.integration.spec.ts`; `compute-servers` and `server-security-details` specs |
 | 57 | A Server whose firewall, private network or volume filesystem fails at boot recovers with nobody acting once the cause is gone. No App starts before the firewall works, and the Server and an Alert say that its Apps are down because of it. | T1 `testBootRecovery` on real systemd; FakeAgent `firewall.integration.spec.ts` |
 | 58 | A Server that joins can take every App, Cron job and command of its Compute without a redeploy, with the settings each App's running Deployment has, never later ones, and no Replica restarts for it. An App that can't leave a lost Server opens an Alert with the reason. | FakeAgent `server-join.integration.spec.ts` |
+| 59 | An App with two or more Replicas spreads over its Compute's Servers again by itself after a Server joins or comes back: one Replica at a time once the Compute was calm for five minutes, without fewer Replicas serving, and never back and forth. An App that keeps data never moves this way. | `placement` property tests; FakeAgent `server-join.integration.spec.ts` |
 
 ## Product language
 
