@@ -91,6 +91,8 @@ type Result struct {
 	// replayed: the point the restored database holds.
 	RecoveredLSN string     `json:"recoveredLsn,omitempty"`
 	RecoveredAt  *time.Time `json:"recoveredAt,omitempty"`
+	// CompleteUntil is the time until which a restored physical database holds every commit.
+	CompleteUntil *time.Time `json:"completeUntil,omitempty"`
 	// StoppedLSN is where the database stopped, for a restore to the latest data that replayed to there.
 	StoppedLSN  string    `json:"stoppedLsn,omitempty"`
 	CompletedAt time.Time `json:"completedAt"`
@@ -319,6 +321,9 @@ func (e Executor) physicalRestore(ctx context.Context, spec run.Spec, store *blo
 	result.TimelineID = recovered.RecoveredTimeline
 	if !recovered.RecoveredAt.IsZero() {
 		result.RecoveredAt = &recovered.RecoveredAt
+	}
+	if !recovered.CompleteUntil.IsZero() {
+		result.CompleteUntil = &recovered.CompleteUntil
 	}
 	return result, nil
 }

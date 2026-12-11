@@ -270,7 +270,12 @@ func TestWALRecordFixtureIsWhatTheRunnerSigns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := filepath.Join("testdata", "wal-record.golden")
+	wantFixture(t, "wal-record.golden", body)
+}
+
+func wantFixture(t *testing.T, name string, body []byte) {
+	t.Helper()
+	fixture := filepath.Join("testdata", name)
 	if os.Getenv("FP_UPDATE_FIXTURES") == "1" {
 		if err := os.WriteFile(fixture, body, 0o644); err != nil {
 			t.Fatal(err)
@@ -281,7 +286,7 @@ func TestWALRecordFixtureIsWhatTheRunnerSigns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(kept) != string(body) {
-		t.Fatalf("the WAL record fixture is not what the runner signs:\n%s\n%s", kept, body)
+		t.Fatalf("the fixture %s is not what the runner signs:\n%s\n%s", name, kept, body)
 	}
 }
 

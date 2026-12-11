@@ -290,10 +290,10 @@ describe("The room of a restore", () => {
     });
 
     it("refuses a restore its Server has no room for before any App stops, with the sizes", async () => {
-        const { organizationId, volume, backup } = await setup(15);
+        const { organizationId, volume, backup } = await setup(25);
 
         await expect(volumeRestoreService.start(organizationId, backup, volume.id)).rejects.toThrow(
-            /^\S+ has 5 GB of Volume space to spare, with a tenth kept free, and this restore needs 11(\.\d+)? GB beside the current Volume\. Nothing was changed\./,
+            /^\S+ has 5 GB of Volume space to spare, with 20% kept free, and this restore needs 11(\.\d+)? GB beside the current Volume\. Nothing was changed\./,
         );
 
         expect(await db().restoreRun.count()).toBe(0);
@@ -378,15 +378,15 @@ describe("The room of a restore", () => {
         const start = await continuousDatabase(await setup(35), "LATEST");
 
         await expect(start()).rejects.toThrow(
-            /^\S+ has 25 GB of Volume space to spare, with a tenth kept free, and this restore needs 29(\.\d+)? GB beside the current Volume\. Nothing was changed\./,
+            /^\S+ has 25 GB of Volume space to spare, with 10% kept free, and this restore needs 29(\.\d+)? GB beside the current Volume\. Nothing was changed\./,
         );
 
         expect(await db().restoreRun.count()).toBe(0);
         expect(mocks.stopAll).not.toHaveBeenCalled();
     });
 
-    it("starts a restore that leaves its Server a tenth free", async () => {
-        const { organizationId, volume, backup } = await setup(25);
+    it("starts a restore that leaves its Server the fifth that saving the Volume needs", async () => {
+        const { organizationId, volume, backup } = await setup(35);
 
         const restore = await volumeRestoreService.start(organizationId, backup, volume.id);
 

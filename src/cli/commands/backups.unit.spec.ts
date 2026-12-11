@@ -213,6 +213,7 @@ describe("backups restore", () => {
         createdAt: "2026-10-06T10:00:00.000Z",
         finishedAt: "2026-10-06T10:05:00.000Z",
         recoveredAt: null,
+        completeUntil: null,
         recoveredLsn: null,
         recoveredTo: null,
         error: null,
@@ -254,6 +255,7 @@ describe("backups restore", () => {
                 status: "COMPLETED",
                 safetyBackupId: "run-safety",
                 recoveredAt: null,
+                completeUntil: null,
                 recoveredLsn: null,
                 recoveredTo: null,
                 error: null,
@@ -274,7 +276,8 @@ describe("backups restore", () => {
             "POST /api/v1/apps/app-db/backups/run-1/restore": { restoreId: "restore-1" },
             "GET /api/v1/apps/app-db/restores/restore-1": restore({
                 safetyBackupId: null,
-                recoveredAt: "2026-12-08T09:29:59.812Z",
+                recoveredAt: "2026-12-08T08:15:00.000Z",
+                completeUntil: "2026-12-08T09:30:00.000Z",
                 recoveredLsn: "0/3A0001F8",
             }),
         });
@@ -289,7 +292,7 @@ describe("backups restore", () => {
             "--yes",
         );
         expect(restored.text).toBe(
-            "Restored db from Backup run-1. Its data is as of 2026-12-08T09:29:59.812Z, WAL 0/3A0001F8; Undo restore on the Backups page brings back the data it replaced.",
+            "Restored db from Backup run-1. Its data is as of 2026-12-08T09:30:00.000Z, WAL 0/3A0001F8, last written 2026-12-08T08:15:00.000Z; Undo restore on the Backups page brings back the data it replaced.",
         );
         expect(server.calls.find(({ method }) => method === "POST")?.body).toEqual({ to: "2026-12-08T09:30:00Z" });
     });

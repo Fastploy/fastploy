@@ -556,8 +556,11 @@ describe("A Server loss", () => {
     });
 
     describe("a Continuous PostgreSQL database", () => {
-        /** A database owned by its Server, which went quiet at T0, with a member that heard nothing from it since. */
-        async function lostDatabase(archiveLagMs: number) {
+        /**
+         * A database owned by its Server, which went quiet at T0, with a member that heard nothing from it since. Its
+         * stream last confirmed its archive, and the database last committed, this long before T0.
+         */
+        async function lostDatabase(confirmedLagMs: number, commitLagMs = confirmedLagMs) {
             const setupState = await setup("POSTGRES", "/var/lib/fp-postgres");
             const { app, source, target } = setupState;
             const { policy, artifact } = await backup(
@@ -592,7 +595,8 @@ describe("A Server loss", () => {
             );
             vi.spyOn(backupStorageService, "walBytesAfter").mockResolvedValue(0);
             vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({
-                at: new Date(t0.getTime() - archiveLagMs),
+                at: new Date(t0.getTime() - commitLagMs),
+                confirmedAt: new Date(t0.getTime() - confirmedLagMs),
             });
             vi.spyOn(postgresPhysicalRestoreService, "plan").mockResolvedValue({
                 volumeId: setupState.volume.id,
@@ -635,10 +639,12 @@ describe("A Server loss", () => {
             await succeed(target, await next(target, "volume.create", seen), { sizeBytes: GIB });
             await volumeRestoreService.reconcile(restore?.id ?? "");
             const lastCommit = new Date(lost.lostAt.getTime() + 25_000);
+            const confirmed = new Date(lost.lostAt.getTime() + 30_000);
             await runnerEnded(restore?.id ?? "", {
                 action: "PHYSICAL_RESTORE",
                 recoveredLsn: "0/3000060",
                 recoveredAt: lastCommit.toISOString(),
+                completeUntil: confirmed.toISOString(),
             });
             await volumeRelocationService.reconcileOpen();
 
@@ -649,6 +655,7 @@ describe("A Server loss", () => {
             expect(await db().serverLossRecovery.findUniqueOrThrow({ where: { id: recovery.id } })).toMatchObject({
                 phase: "DEPLOYING",
                 lastCommitAt: lastCommit,
+                completeUntil: confirmed,
             });
             // A new timeline archives under a new WAL prefix.
             expect((await db().backupPolicy.findUniqueOrThrow({ where: { id: policy.id } })).walGeneration).toBe(2);
@@ -661,6 +668,7 @@ describe("A Server loss", () => {
             });
             expect(event.message).toContain("Data up to");
             expect(event.message).toContain("its Backups could not restore the writes after it");
+            expect(event.message).toContain("Its last commit was made at");
         });
 
         async function streamsOf(policyId: string) {
@@ -761,8 +769,29 @@ describe("A Server loss", () => {
             expect(await streamStates(source.id)).toEqual([]);
         });
 
-        it("does not relocate when its archive ends more than 5 minutes before T0, and says why", async () => {
-            const { app, policy, lost } = await lostDatabase(6 * 60_000);
+        it("relocates by itself after an hour without commits, as its stream confirmed the archive until the loss", async () => {
+            const { organizationId, app, target, t0, lost } = await lostDatabase(40_000, 45 * 60_000);
+            const monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
+            await volumeRelocationService.relocateLost([lost]);
+            monotonic.mockReturnValue(MOVE_WAIT_MS.postgres);
+
+            expect((await volumeRelocationService.relocateLost([lost])).size).toBe(0);
+
+            expect(await db().serverLossRecovery.findFirstOrThrow()).toMatchObject({
+                kind: "AUTOMATIC",
+                phase: "RESTORING",
+                targetServerId: target.id,
+                dataUpTo: new Date(t0.getTime() - 40_000),
+            });
+            // The idle time is stated as what it is: no writes, not missing ones.
+            expect(await volumeRelocationService.optionsFor(organizationId, app.id)).toMatchObject({
+                dataUpTo: new Date(t0.getTime() - 40_000),
+                lastCommitAt: new Date(t0.getTime() - 45 * 60_000),
+            });
+        });
+
+        it("does not relocate when its stream stopped confirming the archive, however recent its commits, and says why", async () => {
+            const { app, policy, lost } = await lostDatabase(6 * 60_000, 1_000);
             const monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
             await volumeRelocationService.relocateLost([lost]);
             monotonic.mockReturnValue(MOVE_WAIT_MS.postgres);
@@ -771,8 +800,9 @@ describe("A Server loss", () => {
 
             const recovery = await db().serverLossRecovery.findFirstOrThrow({ include: { restores: true } });
             expect(recovery).toMatchObject({ kind: "AUTOMATIC", phase: "FAILED", restores: [] });
+            expect(recovery.error).toContain("were last confirmed to hold every write at");
             expect(recovery.error).toContain("more than 5 minutes before");
-            expect(recovery.dataUpTo).toEqual(new Date(lost.lostAt.getTime() - 6 * 60_000));
+            expect(recovery.dataUpTo).toEqual(new Date(lost.lostAt.getTime() - 1_000));
             expect(await db().restoreRun.count()).toBe(0);
             expect(await db().returnedVolume.count()).toBe(0);
             expect(await db().appEvent.count({ where: { appId: app.id, reason: "RESTORE_ELSEWHERE_FAILED" } })).toBe(1);
@@ -789,12 +819,15 @@ describe("A Server loss", () => {
             );
         });
 
-        it("relocates to its newest Backup when the archive holds no commit after it and the loss came soon after", async () => {
+        it("relocates to its newest Backup when nothing confirmed the archive since and the loss came soon after it", async () => {
             const { artifact, target, t0, lost } = await lostDatabase(0);
             vi.mocked(backupStorageService.archiveEnd).mockResolvedValue({});
             await db().backupArtifact.update({
                 where: { id: artifact.id },
-                data: { completedAt: new Date(t0.getTime() - 2 * 60_000) },
+                data: {
+                    completedAt: new Date(t0.getTime() - 2 * 60_000),
+                    run: { update: { startedAt: new Date(t0.getTime() - 3 * 60_000) } },
+                },
             });
             const monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
             await volumeRelocationService.relocateLost([lost]);
@@ -822,7 +855,7 @@ describe("A Server loss", () => {
             expect(waits.get(app.id)).toContain("can't read its continuous Backups");
             expect(await db().serverLossRecovery.count()).toBe(0);
 
-            vi.mocked(backupStorageService.archiveEnd).mockResolvedValue({ at: t0 });
+            vi.mocked(backupStorageService.archiveEnd).mockResolvedValue({ at: t0, confirmedAt: t0 });
             expect((await volumeRelocationService.relocateLost([lost])).size).toBe(0);
             expect(await db().serverLossRecovery.findFirstOrThrow()).toMatchObject({ phase: "RESTORING" });
         });
@@ -966,7 +999,8 @@ describe("A Server loss", () => {
                 );
             }
             vi.spyOn(backupStorageService, "walBytesAfter").mockResolvedValue(0);
-            vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({ at: new Date(t0.getTime() + 30_000) });
+            const confirmedAt = new Date(t0.getTime() + 30_000);
+            vi.spyOn(backupStorageService, "archiveEnd").mockResolvedValue({ at: confirmedAt, confirmedAt });
             vi.spyOn(postgresPhysicalRestoreService, "plan").mockResolvedValue({
                 volumeId: databases[0]?.volume.id ?? "",
                 environmentId: environment.id,
@@ -1346,7 +1380,7 @@ describe("A Server loss", () => {
                 vi.mocked(backupStorageService.archiveEnd).mockImplementationOnce(async () => {
                     await connectAgain(source);
                     await back(source);
-                    return { at: new Date() };
+                    return { at: new Date(), confirmedAt: new Date() };
                 });
                 const told = vi.spyOn(console, "error").mockImplementation(() => undefined);
 

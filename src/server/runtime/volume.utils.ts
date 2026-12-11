@@ -79,9 +79,10 @@ export function spareRoom(
     return Math.max(Math.floor(freeBytes + freed - promised - sizeBytes * reserve), 0);
 }
 
-/** The share of a Server's volume filesystem a restore leaves free, and a Test restore, which can wait. */
+/** The share of a Server's volume filesystem a Volume move leaves free, and a restore that saved its Volume first. */
 export const RESTORE_RESERVE = 0.1;
-export const TEST_RESTORE_RESERVE = 0.2;
+/** Below it the Agent takes no snapshot, so a restore that saves its Volume last leaves it free, and a Test restore. */
+export const SNAPSHOT_RESERVE = 0.2;
 
 export const unknownImages = (report: StorageReport, known: ReadonlySet<string>) =>
     report.volumes.map(({ id }) => id).filter((id) => !known.has(id));
@@ -93,6 +94,13 @@ export const noRoomWords = (server: string, room: number, needed: number) =>
 
 /** Below this share of a Server's volume filesystem free, it is low on Volume space. */
 export const VOLUME_SPACE_LOW_BELOW = 0.25;
+
+/** Why the Agent refuses a snapshot (`snapshotRoom`, agent/internal/volumes/image/size.go), as its Server last reported. */
+export function snapshotRefusal(report: StorageReport | null): string | undefined {
+    const filesystem = report?.filesystem;
+    if (!filesystem || filesystem.freeBytes * 5 >= filesystem.sizeBytes) return undefined;
+    return `Only ${readable(filesystem.freeBytes)} of its Server's ${readable(filesystem.sizeBytes)} of Volume space is free, and saving the Volume first needs 20%. Delete Volumes or restore points on that Server, then try again.`;
+}
 
 export function volumeSpaceWords(filesystem: { sizeBytes: number; freeBytes: number }) {
     const percent = Math.floor((filesystem.freeBytes / filesystem.sizeBytes) * 100);

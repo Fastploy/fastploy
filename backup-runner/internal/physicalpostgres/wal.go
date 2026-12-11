@@ -83,8 +83,10 @@ type walMetadata struct {
 	SHA256         string    `json:"sha256"`
 	ReceivedAt     time.Time `json:"receivedAt"`
 	// DataUntil is when the last commit the archive holds with this file was made, left out while it is not known.
-	DataUntil  time.Time `json:"dataUntil,omitzero"`
-	HMACSHA256 string    `json:"hmacSha256"`
+	DataUntil time.Time `json:"dataUntil,omitzero"`
+	// ReachedLSN is how far the WAL in a partial segment goes, left out when that is not known.
+	ReachedLSN string `json:"reachedLsn,omitempty"`
+	HMACSHA256 string `json:"hmacSha256"`
 }
 
 // StreamWAL streams the database's WAL into its spool with pg_receivewal and uploads it from there, until ctx ends.
@@ -119,18 +121,19 @@ func StreamWAL(ctx context.Context, spec run.Spec, newBackend BackendFactory, to
 		return err
 	}
 
+	marker := filepath.Join(filepath.Dir(spec.WAL.CredentialFile), walDrainingFile)
 	uploadCtx, cancelUploads := context.WithCancel(ctx)
 	var uploads sync.WaitGroup
 	uploads.Add(1)
 	go func() {
 		defer uploads.Done()
 		uploader := newWALUploader(spec, newWALStorage(spec, newBackend, time.Now), walQueueRoot, time.Now)
-		uploader.lastCommit = lastCommitIn(filepath.Join(binDir, "pg_waldump"), credentialDir)
+		uploader.content = contentOf(filepath.Join(binDir, "pg_waldump"), credentialDir)
+		uploader.confirmer.position = walEndOf(filepath.Join(binDir, "psql"), pgpassPath, spec.Database, marker)
 		uploader.run(uploadCtx)
 	}()
 	defer func() { cancelUploads(); uploads.Wait() }()
 
-	marker := filepath.Join(filepath.Dir(spec.WAL.CredentialFile), walDrainingFile)
 	return untilDraining(ctx, marker, walDrainPoll, func(ctx context.Context) error {
 		if err := waitForPrimary(ctx, filepath.Join(binDir, "psql"), pgpassPath, spec.Database); err != nil {
 			return nil

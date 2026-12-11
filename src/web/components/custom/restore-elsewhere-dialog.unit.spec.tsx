@@ -49,6 +49,7 @@ const loss = (patch: Partial<ServerLossModel> = {}): ServerLossModel => ({
         },
     ],
     dataUpTo: new Date("2026-12-07T03:30:00Z"),
+    lastCommitAt: null,
     window: "Writes made after 7 Dec 2026, 03:30:00 UTC are not in them. server-a was lost at 7 Dec 2026, 14:05:00 UTC; if it is only unreachable, it may still be taking writes, which are kept apart on it and never merged.",
     targets: [
         { id: "server-b", name: "server-b", roomBytes: 40 * GIB, refusal: null },

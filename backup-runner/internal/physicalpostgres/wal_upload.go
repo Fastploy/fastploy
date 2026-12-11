@@ -111,11 +111,13 @@ func (w *walStorage) current() (*blob.Store, error) {
 	return store, nil
 }
 
-// partialUpload is the last upload of a generation's segment in progress: its file and when it was last changed.
+// partialUpload is the last upload of a generation's segment in progress: its file, when it was last changed, and how
+// far its WAL went.
 type partialUpload struct {
 	name     string
 	modified time.Time
 	at       time.Time
+	reached  uint64
 }
 
 // walUploader uploads the spool: each generation's finished segments and timeline histories, oldest first, and once
@@ -130,15 +132,17 @@ type walUploader struct {
 	partials map[int]partialUpload
 	// until is, by generation, when the last commit its archive holds was made.
 	until map[int]time.Time
-	// lastCommit answers when the last transaction in a WAL file of the spool ended, zero without one.
-	lastCommit func(ctx context.Context, queue, fileName string) time.Time
-	paused     string
+	// content reads a WAL file of the spool.
+	content   func(ctx context.Context, queue, fileName string) walContent
+	confirmer *walConfirmer
+	paused    string
 }
 
 func newWALUploader(spec run.Spec, storage *walStorage, root string, now func() time.Time) *walUploader {
 	return &walUploader{spec: spec, storage: storage, root: root, now: now, partials: map[int]partialUpload{},
-		until:      map[int]time.Time{},
-		lastCommit: func(context.Context, string, string) time.Time { return time.Time{} }}
+		until:     map[int]time.Time{},
+		content:   func(context.Context, string, string) walContent { return walContent{} },
+		confirmer: newWALConfirmer(spec, now)}
 }
 
 func (u *walUploader) run(ctx context.Context) {
@@ -174,6 +178,7 @@ func (u *walUploader) pass(ctx context.Context) error {
 		fmt.Fprintln(os.Stderr, "WAL uploads resumed")
 		u.paused = ""
 	}
+	u.confirmer.ask(ctx)
 	var uploadErrors []error
 	for _, generation := range u.generations() {
 		if generation > u.spec.WAL.Generation {
@@ -189,11 +194,15 @@ func (u *walUploader) pass(ctx context.Context) error {
 			uploadErrors = append(uploadErrors, err)
 			continue
 		}
-		if ended {
-			_ = os.RemoveAll(queue)
-			delete(u.partials, generation)
-			delete(u.until, generation)
+		if !ended {
+			if err := u.confirmer.confirm(ctx, store, u.partials[generation].name != ""); err != nil {
+				uploadErrors = append(uploadErrors, err)
+			}
+			continue
 		}
+		_ = os.RemoveAll(queue)
+		delete(u.partials, generation)
+		delete(u.until, generation)
 	}
 	if len(uploadErrors) > 0 {
 		return errors.Join(uploadErrors...)
@@ -281,8 +290,15 @@ func (u *walUploader) uploadFinished(ctx context.Context, store *blob.Store, gen
 		}
 		_ = os.Remove(filepath.Join(queue, name))
 		_ = os.Remove(filepath.Join(queue, "archive_status", name+".done"))
-		// A pass over a full spool outlasts what the readiness check allows between two signs of health.
+		// A pass over a full spool outlasts what the readiness check allows between two signs of health, and the time
+		// between two confirmations.
 		u.healthy()
+		if generation == u.spec.WAL.Generation {
+			u.confirmer.ask(ctx)
+			if err := u.confirmer.confirm(ctx, store, true); err != nil {
+				return err
+			}
+		}
 		if next := index + walUploadsAtOnce; next < len(names) {
 			start(next)
 		}
@@ -294,14 +310,15 @@ func (u *walUploader) uploadFinished(ctx context.Context, store *blob.Store, gen
 func (u *walUploader) store(ctx context.Context, store *blob.Store, generation int, queue, name string) (walMetadata, error) {
 	metadata, err := u.upload(ctx, store, generation, queue, name)
 	if err == nil && !strings.HasSuffix(name, ".history") {
-		metadata.DataUntil = u.lastCommit(ctx, queue, name)
+		metadata.DataUntil = u.content(ctx, queue, name).lastCommit
 	}
 	return metadata, err
 }
 
 // uploadPartial uploads the segment pg_receivewal is writing, as it stands, when it changed since its last upload and
 // that was walPartialInterval ago; ended uploads it at once, as the last of its generation. It leaves it while a
-// finished segment waits, as that one goes first.
+// finished segment waits, as that one goes first. One that looks unchanged is read again while the database is ahead of
+// the archive, as WAL written right after an upload can leave the file's time as it was.
 func (u *walUploader) uploadPartial(ctx context.Context, store *blob.Store, generation int, queue string, ended bool) error {
 	name, err := partialWAL(queue)
 	if err != nil || name == "" {
@@ -316,14 +333,19 @@ func (u *walUploader) uploadPartial(ctx context.Context, store *blob.Store, gene
 		return err
 	}
 	last := u.partials[generation]
-	if last.name == name && !info.ModTime().After(last.modified) {
+	changed := last.name != name || info.ModTime().After(last.modified)
+	if !changed && (ended || !u.confirmer.behind()) {
 		return nil
 	}
 	if !ended && last.name == name && u.now().Sub(last.at) < walPartialInterval {
 		return nil
 	}
 	// Read before the segment is: a commit that arrives in between is uploaded without being counted.
-	lastCommit := u.lastCommit(ctx, queue, name)
+	content := u.content(ctx, queue, name)
+	if !changed && content.reached <= last.reached {
+		u.partials[generation] = partialUpload{name: name, modified: last.modified, at: u.now(), reached: last.reached}
+		return nil
+	}
 	if waiting, err := finishedWAL(queue); err != nil || len(waiting) > 0 {
 		return err
 	}
@@ -334,12 +356,15 @@ func (u *walUploader) uploadPartial(ctx context.Context, store *blob.Store, gene
 	if err != nil {
 		return err
 	}
-	u.until[generation] = later(u.until[generation], lastCommit)
+	u.until[generation] = later(u.until[generation], content.lastCommit)
 	metadata.DataUntil = u.until[generation]
+	if content.reached > 0 {
+		metadata.ReachedLSN = formatLSN(content.reached)
+	}
 	if err := u.record(ctx, store, metadata); err != nil {
 		return err
 	}
-	u.partials[generation] = partialUpload{name: name, modified: info.ModTime(), at: u.now()}
+	u.partials[generation] = partialUpload{name: name, modified: info.ModTime(), at: u.now(), reached: content.reached}
 	return nil
 }
 
@@ -384,6 +409,9 @@ func (u *walUploader) record(ctx context.Context, store *blob.Store, metadata wa
 	signed, err := signWALMetadata(metadata, u.spec.RecoveryKey)
 	if err != nil || store.PutSmall(ctx, metadata.ObjectKey+walMetadataSuffix, signed, "application/json") != nil {
 		return errors.New("commit WAL metadata")
+	}
+	if metadata.Generation == u.spec.WAL.Generation {
+		u.confirmer.record(metadata)
 	}
 	return nil
 }

@@ -40,7 +40,7 @@ function shown(recovery: Recovery) {
 function lostDetail({ volumes }: ServerLossModel, appName: string, server: string) {
     const back = `It runs again when ${server} is back, or restore it on another Server from its latest Backups now.`;
     if (volumes.some(({ source }) => source === "CONTINUOUS"))
-        return `${appName} keeps its data there. Fastploy restores it on another Server by itself only once the other Servers confirm ${server} is gone, and only if its archive ends less than 5 minutes before the loss. ${back}`;
+        return `${appName} keeps its data there. Fastploy restores it on another Server by itself only once the other Servers confirm ${server} is gone, and only if its Backups were confirmed to hold every write less than 5 minutes before the loss. ${back}`;
     return `${appName} keeps its data there, which Fastploy never moves by itself, as the Server may still be running it. ${back}`;
 }
 
@@ -99,7 +99,7 @@ function RecoveryState({ recovery, away }: { recovery: Recovery; away: boolean }
                         !unchanged &&
                         ` The restored data reaches ${formatDateTime(recovery.dataUpTo, true)}.`}
                 </p>
-                {recovery.lastCommitAt && <p>{dataUpToWords(format, recovery.lastCommitAt)}</p>}
+                {recovery.lastCommit && <p>{dataUpToWords(format, recovery)}</p>}
                 {recovery.error && <p>{recovery.error}</p>}
                 {unchanged && (
                     <p>

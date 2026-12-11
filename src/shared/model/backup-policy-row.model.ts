@@ -12,6 +12,8 @@ const restoreRowZodModel = z.object({
     targetAppId: z.string().optional(),
     /** A Continuous PostgreSQL restore: the time of the last transaction the restored database holds. */
     recoveredAt: z.string().optional(),
+    /** A Continuous PostgreSQL restore: the time until which the restored database holds every write. */
+    completeUntil: z.string().optional(),
     /** A Continuous PostgreSQL restore: the WAL position its replay ended at. */
     recoveredTo: recoveredToZodModel.optional(),
 });
@@ -46,6 +48,8 @@ const runRowZodModel = z.object({
             id: z.string(),
             kind: z.string(),
             restoreBlockedReason: z.string().optional(),
+            /** Why a Continuous PostgreSQL's Backup can't restore the latest data, though it restores to a time. */
+            latestBlockedReason: z.string().optional(),
             sizeBytes: z.string().optional(),
             rawSizeBytes: z.string().optional(),
             completedAt: z.string().optional(),
@@ -83,7 +87,7 @@ export const backupPolicyRowZodModel = z.object({
     databaseEngine: z.string().optional(),
     /** A deleted schedule's Backups are restorable until then; live schedules have none. */
     keptUntil: z.string().optional(),
-    /** A Continuous PostgreSQL schedule: the latest time a passed Test restore replayed its WAL to. */
+    /** A Continuous PostgreSQL schedule: the time until which its latest passed Test restore held every write. */
     restorableUpTo: z.string().optional(),
     storageName: z.string(),
     runs: z.array(runRowZodModel),

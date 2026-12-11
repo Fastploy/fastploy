@@ -128,5 +128,8 @@ export const enlargedWords = (path: string, megabytes: number, size: number) =>
 export const tooLargeForVolumeWords = (leastBytes: number, volumeBytes: number) =>
     `Restoring this Backup takes at least ${readable(leastBytes)}, and the Volume holds ${readable(volumeBytes)}. Nothing was changed. Make the Volume larger, then restore again.`;
 
-export const noRoomToRestoreWords = (server: string, roomBytes: number, neededBytes: number) =>
-    `${server} has ${readable(roomBytes)} of Volume space to spare, with a tenth kept free, and this restore needs ${readable(neededBytes)} beside the current Volume. Nothing was changed. Delete Volumes or restore points on that Server, then restore again.`;
+export const noRoomToRestoreWords = (
+    server: string,
+    { roomBytes, neededBytes, reserve }: { roomBytes: number; neededBytes: number; reserve: number },
+) =>
+    `${server} has ${readable(roomBytes)} of Volume space to spare, with ${Math.round(reserve * 100)}% kept free, and this restore needs ${readable(neededBytes)} beside the current Volume. Nothing was changed. Delete Volumes or restore points on that Server, then restore again.`;

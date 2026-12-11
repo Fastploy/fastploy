@@ -12,6 +12,7 @@ const none: ServerLossModel = {
     apps: [],
     volumes: [],
     dataUpTo: null,
+    lastCommitAt: null,
     window: null,
     targets: [],
     recovery: null,
@@ -27,6 +28,7 @@ const recovery = (patch: Partial<NonNullable<ServerLossModel["recovery"]>> = {})
     targetServerName: "server-b",
     dataUpTo: new Date("2026-12-07T14:04:10Z"),
     lastCommitAt: new Date("2026-12-07T14:02:11Z"),
+    completeUntil: new Date("2026-12-07T14:02:11Z"),
     lastCommit: "Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it.",
     createdAt: new Date(),
     finishedAt: new Date(),
@@ -51,7 +53,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** A restore that failed before its swap replayed no commit anyone uses. */
-const beforeSwap = { phase: "FAILED", swapped: false, lastCommit: null, lastCommitAt: null } as const;
+const beforeSwap = {
+    phase: "FAILED",
+    swapped: false,
+    lastCommit: null,
+    lastCommitAt: null,
+    completeUntil: null,
+} as const;
 
 it("offers Restore on another Server once the loss is confirmed", async () => {
     show({ ...none, lostServer: { id: "server-a", name: "server-a", lostAt }, refusal: null });
@@ -101,6 +109,15 @@ it("states a relocated database's last replayed commit", async () => {
     expect(await screen.findByText("Automatic restore on another Server on server-b")).toBeTruthy();
     expect(
         screen.getByText(/Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it/),
+    ).toBeTruthy();
+});
+
+it("states apart until when an idle database's data is whole and when its last commit was made", async () => {
+    show({ ...none, recovery: recovery({ lastCommitAt: new Date("2026-12-07T13:05:00Z") }) });
+    expect(
+        await screen.findByText(
+            "Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it. Its last commit was made at 7 Dec 2026, 13:05:00 UTC.",
+        ),
     ).toBeTruthy();
 });
 

@@ -17,6 +17,7 @@ const restore = {
     status: "COMPLETED",
     safetyBackupId: null,
     recoveredAt: null,
+    completeUntil: null,
     recoveredLsn: null,
     recoveredTo: null,
     error: null,
