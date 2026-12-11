@@ -219,6 +219,8 @@ func (s *Session) stopPings() {
 }
 
 func (s *Session) Serve(ctx context.Context) (int, error) {
+	// Fastploy's change: one sender writes every message (sender.go).
+	defer s.conn.Send()()
 	if s.client {
 		s.startPings(ctx)
 	}

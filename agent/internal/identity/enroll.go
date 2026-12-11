@@ -46,7 +46,10 @@ func SetupCodeHash(code string) string {
 
 // Client reaches the control plane at agents.<platform domain>, over https only.
 type Client struct {
-	http      *http.Client
+	http *http.Client
+	// downloads has connections of its own: over HTTP/2 every request to a host shares one, and a heartbeat's answer
+	// would wait behind a large artifact's.
+	downloads *http.Client
 	agentsURL string
 	// host is what signed requests are bound to (RequestHost).
 	host string
@@ -66,12 +69,14 @@ func NewClient(agentsURL, signedHost string) (*Client, error) {
 	if signedHost != "" {
 		host = strings.ToLower(signedHost)
 	}
-	return &Client{http: newHTTPClient(), agentsURL: strings.TrimSuffix(agentsURL, "/"), host: host}, nil
+	return &Client{http: newHTTPClient(requestDeadline), downloads: newHTTPClient(0),
+		agentsURL: strings.TrimSuffix(agentsURL, "/"), host: host}, nil
 }
 
 // newHTTPClient: IPv4 only, so the address Cloudflare reports for the Agent is the one the outside probe may test;
-// https only, on every request; no proxy from the environment; no redirects; 30 seconds.
-func newHTTPClient() *http.Client {
+// https only, on every request; no proxy from the environment; no redirects; each request given deadline, or as
+// long as its context allows when 0.
+func newHTTPClient(deadline time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
@@ -80,7 +85,7 @@ func newHTTPClient() *http.Client {
 	}
 	return &http.Client{
 		Transport:     httpsOnly{transport},
-		Timeout:       requestDeadline,
+		Timeout:       deadline,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
@@ -177,11 +182,9 @@ func (c *Client) SignedGet(ctx context.Context, id *Identity, serverID, target s
 	return c.signed(ctx, c.http, id, serverID, http.MethodGet, target, nil, limit)
 }
 
-// SignedDownload is SignedGet for a large artifact: only ctx bounds how long it takes.
+// SignedDownload is SignedGet for a large artifact, beside every other request: only ctx bounds how long it takes.
 func (c *Client) SignedDownload(ctx context.Context, id *Identity, serverID, target string, limit int64) ([]byte, error) {
-	download := *c.http
-	download.Timeout = 0
-	return c.signed(ctx, &download, id, serverID, http.MethodGet, target, nil, limit)
+	return c.signed(ctx, c.downloads, id, serverID, http.MethodGet, target, nil, limit)
 }
 
 // PostWithSetupCode sends body to target under the agents URL with the setup code as its bearer, as the installer

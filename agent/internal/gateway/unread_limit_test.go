@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,8 +46,28 @@ func readHeader(message []byte) (connID, kind int64) {
 // makes it send, pause or not.
 func sessionWithPeer(t *testing.T) (*agentSession, *websocket.Conn) {
 	t.Helper()
+	return sessionOver(t, func(conn net.Conn) net.Conn { return conn })
+}
+
+// wrappedListener gives the server wrap's connection for each one it accepts.
+type wrappedListener struct {
+	net.Listener
+	wrap func(net.Conn) net.Conn
+}
+
+func (l wrappedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return l.wrap(conn), nil
+}
+
+// sessionOver is sessionWithPeer with the gateway's connection wrapped.
+func sessionOver(t *testing.T, wrap func(net.Conn) net.Conn) (*agentSession, *websocket.Conn) {
+	t.Helper()
 	gatewaySide := make(chan *websocket.Conn, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		ws, err := (&websocket.Upgrader{}).Upgrade(response, request, nil)
 		if err != nil {
 			t.Error(err)
@@ -54,6 +75,8 @@ func sessionWithPeer(t *testing.T) (*agentSession, *websocket.Conn) {
 		}
 		gatewaySide <- ws
 	}))
+	server.Listener = wrappedListener{server.Listener, wrap}
+	server.Start()
 	t.Cleanup(server.Close)
 	peer, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	if err != nil {

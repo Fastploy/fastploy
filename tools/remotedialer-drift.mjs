@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * agent/third_party/remotedialer is remotedialer v0.6.2 with one change, the bounded read buffer in readbuffer.go
+ * agent/third_party/remotedialer is remotedialer v0.6.2 with two changes, the bounded read buffer and the sender
  * (its README.md). This checks the copy against the published module, which `go mod download` fetches: every other
- * file is the upstream one byte for byte, and the copy holds nothing upstream does not but its README. Run it after
- * a change to the copy, and when a dependency update raises remotedialer in agent/go.mod, whose replace directive
- * keeps the copy in use until it is dropped.
+ * file is the upstream one byte for byte, and the copy holds nothing upstream does not but its README and the
+ * sender. Run it after a change to the copy, and when a dependency update raises remotedialer in agent/go.mod, whose
+ * replace directive keeps the copy in use until it is dropped.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -13,10 +13,15 @@ import { fileURLToPath } from "node:url";
 
 const UPSTREAM = "github.com/rancher/remotedialer@v0.6.2";
 const COPY = "agent/third_party/remotedialer";
-/** The one file the copy changes, and what the change adds. */
-const CHANGED = { file: "readbuffer.go", marker: "ErrUnreadLimit" };
+/** The files the copy changes, and what each change adds. */
+const CHANGED = new Map([
+    ["readbuffer.go", "ErrUnreadLimit"],
+    ["connection.go", "WriteData("],
+    ["session.go", "s.conn.Send()"],
+    ["wsconn.go", "newSender("],
+]);
 /** Files of the copy that upstream does not have. */
-const OWN = ["README.md"];
+const OWN = ["README.md", "sender.go"];
 
 /** The files of the module the copy keeps: its non-test Go sources at the root and in metrics/, go.mod and LICENSE. */
 function moduleFiles(directory) {
@@ -32,11 +37,12 @@ function fileDrift(upstreamDirectory, copyDirectory, file) {
     const copied = path.join(copyDirectory, file);
     if (!existsSync(copied)) return `${file} is missing from the copy.`;
     const same = readFileSync(copied).equals(readFileSync(path.join(upstreamDirectory, file)));
-    if (file !== CHANGED.file) return same ? undefined : `${file} differs from upstream.`;
+    const marker = CHANGED.get(file);
+    if (!marker) return same ? undefined : `${file} differs from upstream.`;
     if (same) return `${file} lost its change: it is upstream's.`;
-    return readFileSync(copied, "utf8").includes(CHANGED.marker)
+    return readFileSync(copied, "utf8").includes(marker)
         ? undefined
-        : `${file} differs from upstream without ${CHANGED.marker}.`;
+        : `${file} differs from upstream without ${marker}.`;
 }
 
 /** What differs between the copy and the upstream module, as sentences; none when the copy is as it should be. */
@@ -46,9 +52,9 @@ export function driftOf(upstreamDirectory, copyDirectory) {
     return [
         ...upstream.map((file) => fileDrift(upstreamDirectory, copyDirectory, file)),
         ...moduleFiles(copyDirectory)
-            .filter((file) => !upstream.includes(file))
+            .filter((file) => !upstream.includes(file) && !OWN.includes(file))
             .map((file) => `${file} is in the copy only.`),
-        ...OWN.filter((file) => !own(file)).map((file) => `${file}, which says what the copy changes, is missing.`),
+        ...OWN.filter((file) => !own(file)).map((file) => `${file}, which is the copy's own, is missing.`),
     ].filter((finding) => finding !== undefined);
 }
 
@@ -60,7 +66,7 @@ function main() {
     const findings = driftOf(download.Dir, path.join(root, COPY));
     for (const finding of findings) console.error(finding);
     if (findings.length > 0) process.exit(1);
-    console.log(`${COPY} is ${UPSTREAM} with its one change.`);
+    console.log(`${COPY} is ${UPSTREAM} with its two changes.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

@@ -200,6 +200,37 @@ func TestSignedGetSignsTheTargetAndBoundsTheAnswer(t *testing.T) {
 	}
 }
 
+// Over HTTP/2 every request to a host shares one connection, so a heartbeat's answer would wait behind a large
+// artifact's on a slow link.
+func TestADownloadHasAConnectionOfItsOwn(t *testing.T) {
+	id, _ := Generate()
+	connections := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		connections[r.URL.Path] = r.RemoteAddr
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const serverID = "4b7c2a10-8d3e-4f6a-9b21-5c0d7e8f9a12"
+	for _, target := range []string{"/v1/reports/runtime", "/v1/reports/storage"} {
+		if _, err := client.SignedPost(context.Background(), id, serverID, target, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := client.SignedDownload(context.Background(), id, serverID, "/v1/releases/bundle", 64); err != nil {
+		t.Fatal(err)
+	}
+	if connections["/v1/reports/runtime"] != connections["/v1/reports/storage"] {
+		t.Fatalf("the reports did not share a connection: %v", connections)
+	}
+	if connections["/v1/releases/bundle"] == connections["/v1/reports/runtime"] {
+		t.Fatalf("the download shared the reports' connection: %v", connections)
+	}
+}
+
 func TestLoadServerRefusesAnIncompleteRecord(t *testing.T) {
 	directory := t.TempDir()
 	if _, err := LoadServer(directory); !errors.Is(err, ErrNoIdentity) {
@@ -223,12 +254,12 @@ func TestReachesTheControlPlaneOnlyOverHTTPSAndNeverThroughAProxy(t *testing.T) 
 		}
 	}
 	// Every request, not only the agents URL: a redirect target or a later URL is held to the same rule.
-	if _, err := newHTTPClient().Get("http://agents.fastploy.app/v1/releases"); err == nil || !strings.Contains(err.Error(), "https") {
+	if _, err := newHTTPClient(requestDeadline).Get("http://agents.fastploy.app/v1/releases"); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("got %v", err)
 	}
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
-	if newHTTPClient().Transport.(httpsOnly).next.(*http.Transport).Proxy != nil {
+	if newHTTPClient(requestDeadline).Transport.(httpsOnly).next.(*http.Transport).Proxy != nil {
 		t.Fatal("the Agent's client reads the proxy environment")
 	}
 }

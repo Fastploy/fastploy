@@ -44,7 +44,7 @@ const (
 	maxAPIAnswer  = 64 << 10
 	// maxReportAnswer bounds a report's answer: up to reportChunk closed sessions of 39 bytes each.
 	maxReportAnswer = 1 << 20
-	// maxMessageBytes bounds one WebSocket message of a session: remotedialer's data messages carry at most 32 KiB,
+	// maxMessageBytes bounds one WebSocket message of a session: remotedialer's data messages carry at most 16 KiB,
 	// and a list of 8,000 open connections is 64 KiB.
 	maxMessageBytes = 256 << 10
 )
@@ -92,7 +92,7 @@ type agentSession struct {
 }
 
 func newAgentSession(id, serverID string, ws *websocket.Conn) *agentSession {
-	// remotedialer reads a whole message into memory; an Agent sends at most 32 KiB of data in one, so a larger one
+	// remotedialer reads a whole message into memory; an Agent sends at most 16 KiB of data in one, so a larger one
 	// ends the session rather than the gateway's memory.
 	ws.SetReadLimit(maxMessageBytes)
 	// The gateway refuses every dial the Agent asks for (agentAddress).
@@ -122,7 +122,9 @@ func newAgentSession(id, serverID string, ws *websocket.Conn) *agentSession {
 // watch pings the Agent every quarter of silentAfter and ends the session once it has not answered for silentAfter,
 // until done closes. A Server that lost power or its network answers nothing, and remotedialer alone would hold its
 // session for 60 seconds; ending it here tells the API at once (Run), so the failure detector sees the Server go
-// quiet within silentAfter.
+// quiet within silentAfter. Only a pong counts, never data that arrives: what a lost Server had under way may still
+// come in. A pong of a Server that is only slow comes in time, since it goes ahead of the data and no more data is
+// under way than the link drains in half a second (third_party/remotedialer/sender.go).
 func (a *agentSession) watch(silentAfter time.Duration, done <-chan struct{}) {
 	ticker := time.NewTicker(silentAfter / 4)
 	defer ticker.Stop()
@@ -137,8 +139,8 @@ func (a *agentSession) watch(silentAfter time.Duration, done <-chan struct{}) {
 				a.close()
 				return
 			}
-			// WriteControl may run beside the tunnel's own writes; a failed ping shows as silence.
-			_ = a.ws.WriteControl(websocket.PingMessage, nil, now.Add(silentAfter/4))
+			// Ahead of the session's data; a ping that fails shows as silence.
+			_ = a.tunnel.Ping()
 		}
 	}
 }
