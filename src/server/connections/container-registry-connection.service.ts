@@ -1,5 +1,6 @@
 import type { ContainerRegistryConnection } from "@prisma/client";
 import type { ContainerRegistryConnectionEditModel } from "@/shared/model/container-registry-connection-edit.model";
+import { FormValidationException } from "@/shared/model/form-validation-exception.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import {
     normalizeRegistryHost,
@@ -125,6 +126,12 @@ class ContainerRegistryConnectionService {
      */
     async save(organizationId: string, item: ContainerRegistryConnectionEditModel) {
         const stored = item.id ? await this.findStored(organizationId, item.id) : undefined;
+        const hostOf = (registryHost: string) => normalizeRegistryHost(registryHost).split("/")[0];
+        // The saved password is never sent to a registry it wasn't given for.
+        if (stored?.encryptedPassword && !item.password && hostOf(stored.registryHost) !== hostOf(item.registryHost))
+            throw new FormValidationException("Correct the highlighted fields.", {
+                password: ["The registry changed, so enter a token or password for it."],
+            });
         const account = {
             provider: item.provider,
             registryHost: normalizeRegistryHost(item.registryHost),
@@ -157,7 +164,7 @@ class ContainerRegistryConnectionService {
     private async findStored(organizationId: string, id: string) {
         const stored = await dataAccess.client.containerRegistryConnection.findFirst({
             where: { id, organizationId },
-            select: { id: true, username: true, registryHost: true },
+            select: { id: true, registryHost: true, encryptedPassword: true },
         });
         if (!stored) throw new ServiceException("Container Registry not found.");
         return stored;

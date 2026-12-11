@@ -80,6 +80,8 @@ export const backupPolicyRowZodModel = z.object({
     volumeId: z.string().optional(),
     /** The Stack whose fastploy.yaml sets this schedule; a change here lasts until the file applies again. */
     fileStack: z.string().optional(),
+    /** Its App's Project; none once the App is deleted. */
+    projectId: z.string().optional(),
     appName: z.string(),
     /** Its App's Server was lost, as all three signals confirmed: Restore on another Server is offered. */
     serverLost: z.boolean().optional(),

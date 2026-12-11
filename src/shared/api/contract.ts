@@ -41,6 +41,7 @@ export type ResourceKind =
     | "recoveryPoint"
     | "restoreRun"
     | "backupRun"
+    | "backupVerification"
     | "notificationWebhook"
     | "gitConnection"
     | "registryConnection"

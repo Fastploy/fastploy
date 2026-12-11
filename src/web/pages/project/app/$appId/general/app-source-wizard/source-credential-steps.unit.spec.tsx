@@ -127,6 +127,7 @@ describe("ContainerImageStep", () => {
                 showCredentials={showCredentials}
                 showPassword
                 setShowPassword={setShow}
+                asksPassword
                 onChange={onChange}
             />,
             { wrapper: api.wrapper },
@@ -203,6 +204,7 @@ describe("ContainerImageStep", () => {
         expect(onChange).toHaveBeenCalledWith({ containerRegistryUsername: "me" });
         fireEvent.change(password(), { target: { value: "secret" } });
         expect(onChange).toHaveBeenCalledWith({ containerRegistryPassword: "secret" });
+        expect(screen.getByText("Enter one for this registry, or clear the username.")).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: "Hide secret" }));
         expect(setShow).toHaveBeenCalledWith(false);
         expect(registryActions.inspectImage).not.toHaveBeenCalled();

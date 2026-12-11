@@ -83,6 +83,7 @@ test("configuration rejects missing, malformed, injectable and incomplete values
         { PUBLIC_URL: "http://local" },
         { FP_EMAIL_FROM: "secret\nINJECT=value" },
         { FP_EMAIL_FROM: "$EXPANSION" },
+        { FP_EMAIL_FROM: "`expansion`" },
         { FP_CHECKPOINT_KEY: "bad-key" },
         { GITHUB_APP_ID: "123" },
         { FP_SMTP_URL: 123 },

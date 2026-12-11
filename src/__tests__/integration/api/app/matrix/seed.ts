@@ -272,6 +272,7 @@ export async function seedGroups(db: PrismaClient, ids: OrganizationIds) {
         roleAppPermissions: { create: [{ appId: ids.appId, permission: "READ" }] },
     });
     const backupsGroup = await group("Backups", true, { projectId: ids.projectId, readApps: true, writeApps: true });
+    const backupsReader = await group("Backup readers", true, { projectId: ids.projectId, readApps: true });
     const appManager = await group("App managers", false, {
         projectId: ids.projectId,
         readApps: true,
@@ -285,6 +286,7 @@ export async function seedGroups(db: PrismaClient, ids: OrganizationIds) {
         otherProjectReader: otherProjectReader.id,
         oneAppReader: oneAppReader.id,
         backupsGroup: backupsGroup.id,
+        backupsReader: backupsReader.id,
         appManager: appManager.id,
     };
 }

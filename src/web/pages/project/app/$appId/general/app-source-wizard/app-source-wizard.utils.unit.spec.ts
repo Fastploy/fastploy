@@ -7,6 +7,7 @@ import {
     getStepDescription,
     getStepTitle,
     isNextDisabled,
+    needsPassword,
     registryChoice,
     resetForSourceType,
     toSourceInput,
@@ -64,6 +65,22 @@ describe("source wizard steps", () => {
         ["container-image", { containerImageSource: "nginx" }, undefined, false],
     ])("disables Continue on %s with %o: %s", (step, patch, publicKey, expected) => {
         expect(isNextDisabled(step, source(patch), publicKey, [false, false])).toBe(expected);
+    });
+
+    it("asks for a password with a username on another host than the saved one", () => {
+        const saved = { gitUrl: "https://git.example.com/shop.git", containerImageSource: "ghcr.io/acme/shop" };
+        const git = (patch: Partial<AppSourceInfoInputModel>) =>
+            needsPassword("git-url", source({ gitUrl: "https://git.example.org/shop.git", ...patch }), saved);
+        expect(git({ gitUsername: "ci" })).toBe(true);
+        expect(git({ gitUsername: "ci", gitToken: "typed" })).toBe(false);
+        expect(git({ gitUsername: "ci", gitUrl: "https://git.example.com/blog.git" })).toBe(false);
+        expect(git({ gitUsername: "" })).toBe(false);
+        const image = (patch: Partial<AppSourceInfoInputModel>) =>
+            needsPassword("container-image", source({ containerRegistryUsername: "ci", ...patch }), saved);
+        expect(image({ containerImageSource: "quay.io/acme/shop" })).toBe(true);
+        expect(image({ containerImageSource: "quay.io/acme/shop", containerRegistryPassword: "typed" })).toBe(false);
+        expect(image({ containerImageSource: "ghcr.io/acme/blog" })).toBe(false);
+        expect(needsPassword("summary", source({ gitUsername: "ci" }), saved)).toBe(false);
     });
 
     it("disables Continue while a lookup runs", () => {

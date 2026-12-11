@@ -166,6 +166,27 @@ func TestBuildMySQLRestoreUsesDefaultsFileAndZstd(t *testing.T) {
 	}
 }
 
+func TestTheMySQLClientsReadADumpAsOnlySQL(t *testing.T) {
+	for engine, version := range map[run.Engine]string{run.EngineMySQL: "8.4", run.EngineMariaDB: "11.4"} {
+		database := testDatabase()
+		database.Version = version
+		plan, err := Build(t.TempDir(), "/tools", run.ActionRestore, engine, database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, command := range []pipeline.Command{plan.Command, plan.ReportCommand, plan.SizeCommand, plan.EmptyCommand} {
+			defaults, err := os.ReadFile(strings.TrimPrefix(command.Args[0], "--defaults-file="))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, client, _ := strings.Cut(string(defaults), "\n[mysql]\n"); client != "binary-mode\nlocal-infile=0\n" {
+				t.Fatalf("%s: the client must run no commands of its own and send no files, got %q", engine, client)
+			}
+		}
+		_ = plan.Cleanup()
+	}
+}
+
 func TestBuildMariaDBBackupSelectsModernClient(t *testing.T) {
 	for version, client := range map[string]string{"10.1": "10.6", "10.11": "12.3", "11.4": "12.3", "12.3": "12.3", "13.0": "13.0"} {
 		database := testDatabase()
