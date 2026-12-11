@@ -1591,7 +1591,8 @@ so while the room a Server has left is smaller than its queued deletions, it get
 Images are sparse, so that room says nothing of how full the filesystem is: restore points and other files take room
 beside them. A restore and a Volume move therefore also need the bytes they write free beyond a tenth of the
 filesystem (`sparesOn`), less what Test restores and other moves to the Server still write. A move writes what its
-Volumes' images take on their Server. One that does not fit is refused, saying so, before any App stops.
+Volumes' images take on their Server. One that does not fit is refused, saying so, before any App stops, and so is a
+PostgreSQL upgrade whose Server has no room for the snapshot it takes first or for its copy of the Volume.
 
 **After a Server loss** (`src/server/runtime/volume-relocation.service.ts`). The control plane restores a
 lost Server's Volumes on another Server only in two ways: by itself, for a Continuous PostgreSQL database (`postgres:`

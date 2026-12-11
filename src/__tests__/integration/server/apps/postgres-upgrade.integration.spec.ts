@@ -73,15 +73,15 @@ type Work = { id: string; kind: string; payload: unknown };
 const GIB = 1024 ** 3;
 
 /** A storage report of a 100 GiB volume filesystem holding these 1 GiB images. */
-function storageReport(images: string[]): StorageReport {
+function storageReport(images: string[], freeBytes = 100 * GIB): StorageReport {
     return {
         collectedAt: new Date().toISOString(),
         filesystem: {
             kind: "loop",
             device: "/dev/loop0",
             sizeBytes: 100 * GIB,
-            usedBytes: 0,
-            freeBytes: 100 * GIB,
+            usedBytes: 100 * GIB - freeBytes,
+            freeBytes,
             reflink: true,
             directIo: true,
         },
@@ -148,7 +148,7 @@ describe("PostgreSQL major upgrades", () => {
             data: {
                 cpuMillis: 4000,
                 memoryBytes: BigInt(8 * 1024 ** 3),
-                storageReport: { filesystem: { sizeBytes: 100 * 1024 ** 3 }, volumes: [], orphans: [] },
+                storageReport: storageReport([]),
             },
         });
         const compute = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
@@ -500,6 +500,48 @@ describe("PostgreSQL major upgrades", () => {
             undo: null,
         });
     }, 90_000);
+
+    it("starts 18 again when its Server can't save the Volume after the stop", async () => {
+        const { appId, server, volume } = await seed();
+        const upgrade = await postgresUpgradeService.start(appId, 19, null);
+        await agentApplies(server);
+        await postgresUpgradeService.reconcile(upgrade.id);
+        const save = await next(server, "volume.snapshot", new Set());
+        const error = "a snapshot needs 20% of the filesystem free";
+        await server.sendResult({ workId: save.id, attempt: 1, state: "FAILED", output: null, error, data: null });
+        await postgresUpgradeService.reconcile(upgrade.id);
+
+        expect(await db().postgresUpgrade.findUniqueOrThrow({ where: { id: upgrade.id } })).toMatchObject({
+            status: "FAILED",
+            activeAppId: null,
+            error: expect.stringMatching(/^Saving the Volume failed: .*The database runs PostgreSQL 18 again/),
+        });
+        await settle(appId, server);
+        const running = (await agentApplies(server)).find(({ app, state }) => app === appId && state === "RUN");
+        expect(running?.spec.image).toBe(copyOf(baseImage(18)));
+        expect(running?.spec.volumes[0]?.volume).toBe(volume.handle);
+    }, 60_000);
+
+    it("refuses an upgrade its Server has no room to save or to copy, with the database still running", async () => {
+        const { appId, server, volume } = await seed();
+        const refuses = async (report: StorageReport, words: string) => {
+            await db().computeNode.update({ where: { id: server.id }, data: { storageReport: report } });
+            await expect(postgresUpgradeService.start(appId, 19, null)).rejects.toThrow(words);
+            expect(await db().postgresUpgrade.count({ where: { appId } })).toBe(0);
+            const replicas = (await agentApplies(server)).filter(({ app }) => app === appId);
+            expect(replicas.map(({ state }) => state)).toEqual(["RUN"]);
+        };
+        await refuses(storageReport([volume.handle], 19 * GIB), "saving the Volume first needs 20%");
+        const others = Array.from({ length: 100 }, (_, index) => `other-${index}`);
+        await refuses(storageReport([volume.handle, ...others]), "the upgrade runs on a copy of the database's");
+
+        // Room again, and the same upgrade starts.
+        await db().computeNode.update({
+            where: { id: server.id },
+            data: { storageReport: storageReport([volume.handle]) },
+        });
+        await expect(postgresUpgradeService.start(appId, 19, null)).resolves.toMatchObject({ phase: "STOPPING" });
+    }, 60_000);
 
     it("refuses an upgrade to anything but the next major, and a second one while one runs, as every other change", async () => {
         const { appId, server } = await seed();

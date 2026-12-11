@@ -69,9 +69,17 @@ though its archive is whole. So once a minute the stream asks the database where
 into the generation's `confirmed.json`: **every commit made until then is in the archive**. It is
 one signed object, overwritten each time (`physicalpostgres/wal_confirm.go`), so it needs neither
 the Server nor the control plane when it is read. A reader checks it against the usable WAL and
-drops it when that lacks the position; the control plane never takes it for later than the storage
-received it, as a Server's clock may be ahead. Two times follow, always stated apart: the last
-commit, and until when nothing is missing.
+drops it when that lacks the position. Two times follow, always stated apart: the last commit, and
+until when nothing is missing.
+
+A Server's clock may be wrong, and one that is ahead would make a stalled stream look like one that
+keeps up, so whether a confirmation is recent is never judged by the time it states. It also says
+how long after asking the storage received it at most (`storedWithinMs`, a duration the runner
+measures, with its upload given up after 20 seconds), so one stored late never looks new. The
+control plane counts back from now: by the object's age, which is the storage's `Date` less its
+`Last-Modified`, both the storage's own clock, and by that duration. A confirmation from the
+storage's future, or one whose age the storage doesn't say, counts as none. The time it states is
+what recovery targets and the commits' times are compared with, as those are the Server's clock too.
 
 - A restore replays up to the usable end, never past a gap, and its log and `recoveredLsn` say
   where that was. A time after both the last commit and the confirmation is refused before anything

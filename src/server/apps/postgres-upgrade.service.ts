@@ -28,7 +28,13 @@ import { AppTemplateUtils } from "./app-template.utils";
 import { postgresUpgradeContainer, postgresUpgradeImages } from "./managed-postgres.utils";
 import postgresImageMirrorService from "./postgres-image-mirror.service";
 import { isManagedPostgresImage, postgresBaseImage } from "./postgres-images";
-import { DEFAULT_PGDATA, dataVolumeOf, upgradeFailureReason, upgradeTaskSource } from "./postgres-upgrade.utils";
+import {
+    DEFAULT_PGDATA,
+    dataVolumeOf,
+    noRoomToUpgradeWords,
+    upgradeFailureReason,
+    upgradeTaskSource,
+} from "./postgres-upgrade.utils";
 
 /** An Undo starts at CLONING. */
 type Phase = "STOPPING" | "SAVING" | "CLONING" | "UPGRADING" | "SWAPPED";
@@ -195,6 +201,22 @@ class PostgresUpgradeService {
         if (!rollouts.some(({ acceptedAt }) => acceptedAt)) throw new ServiceException("Deploy the database first.");
     }
 
+    /**
+     * Refuses an upgrade whose Server can't take the Volume's snapshot or its clone. Checked under the App's locks,
+     * with nothing left to wait for before the database stops, so one that can't be made never stops it.
+     */
+    private async assertRoom(client: Prisma.TransactionClient, volumeId: string) {
+        const refusal = await volumeSnapshotService.saveRefusal(volumeId, client);
+        if (refusal) throw new ServiceException(refusal);
+        const { serverId, size, imageSize } = await client.appVolume.findUniqueOrThrow({
+            where: { id: volumeId },
+            select: { serverId: true, size: true, imageSize: true },
+        });
+        const needed = { imageBytes: imageBytes(Math.max(imageSize ?? 0, size)), writtenBytes: 0, reserve: 0 };
+        const short = serverId && (await volumeService.restoreShortage(client, serverId, needed));
+        if (short) throw new ServiceException(noRoomToUpgradeWords(short.server, short));
+    }
+
     private async create(
         appId: string,
         data: Omit<Prisma.PostgresUpgradeUncheckedCreateInput, "appId" | "activeAppId" | "replacementHandle">,
@@ -204,6 +226,7 @@ class PostgresUpgradeService {
                 dataAccess.client.$transaction(async (tx) => {
                     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
                     await appDeploymentService.assertNotHeld(appId, tx);
+                    if (data.kind === "UPGRADE") await this.assertRoom(tx, data.volumeId);
                     await tx.appDeployment.updateMany({
                         where: { appId, status: { in: ["PENDING", "BUILDING"] } },
                         data: { status: "SUPERSEDED" },

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fastploy/fastploy/backup-runner/internal/blob"
 	"github.com/fastploy/fastploy/backup-runner/internal/run"
 )
 
@@ -101,8 +102,42 @@ func TestAnArchiveIsNotConfirmedWhileTheDatabaseIsAheadOfIt(t *testing.T) {
 	clock.advance(30 * time.Second)
 	stream.pass(t)
 	stream.wantConfirmed(t, "0/04000900", "2026-07-18T12:10:00Z")
+	// It was asked for 30 seconds before it is stored, which must not make it look newer than it is.
+	body, _ := stream.backend.Object(stream.uploader.objectKey(1, walConfirmationName))
+	if late, _ := verifyWALConfirmation(body, stream.spec.RecoveryKey); late.StoredWithinMS != (30*time.Second + walConfirmTimeout).Milliseconds() {
+		t.Fatalf("the confirmation says it was stored within %d ms", late.StoredWithinMS)
+	}
 	if record := stream.record(t, 1, partial); record.ReachedLSN != "0/04000900" {
 		t.Fatalf("the segment in progress is recorded up to %q", record.ReachedLSN)
+	}
+}
+
+// deadlineBackend keeps the deadline of the last upload.
+type deadlineBackend struct {
+	blob.Backend
+	deadline time.Time
+}
+
+func (b *deadlineBackend) PutObject(ctx context.Context, _ string, _ []byte, _ string) error {
+	b.deadline, _ = ctx.Deadline()
+	return nil
+}
+
+func TestAConfirmationIsGivenUpOnceItTookLongerToStoreThanItSays(t *testing.T) {
+	t.Parallel()
+	confirmer := newWALConfirmer(physicalTestSpec(), time.Now)
+	confirmer.archived = walPosition{timeline: 1, lsn: 0x4000200}
+	confirmer.ends = []walEnd{{walPosition: confirmer.archived, at: time.Now()}}
+	backend := &deadlineBackend{}
+	store, err := blob.NewStore(backend, blob.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := confirmer.confirm(context.Background(), store, true); err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(backend.deadline); left <= 0 || left > walConfirmTimeout {
+		t.Fatalf("its upload may take %s, want at most %s", left, walConfirmTimeout)
 	}
 }
 
@@ -261,7 +296,7 @@ func TestARestoreIsCompleteUntilItsArchiveWasConfirmed(t *testing.T) {
 
 func TestAChangedConfirmationIsNotUsed(t *testing.T) {
 	t.Parallel()
-	body, err := signWALConfirmation(walConfirmation{Version: 1, LSN: "0/04000000", ConfirmedAt: mustTime("2026-07-18T11:58:00Z")}, "recovery-key")
+	body, err := signWALConfirmation(walConfirmation{Version: walConfirmationVersion, LSN: "0/04000000", ConfirmedAt: mustTime("2026-07-18T11:58:00Z")}, "recovery-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +316,7 @@ func TestTheConfirmationFixtureIsWhatTheRunnerSigns(t *testing.T) {
 	spec := physicalTestSpec()
 	body, err := signWALConfirmation(walConfirmation{Version: walConfirmationVersion, OrganizationID: spec.OrganizationID,
 		PolicyID: spec.PolicyID, Generation: 1, TimelineID: 1, LSN: "0/04000200",
-		ConfirmedAt: mustTime("2026-07-18T12:00:00.25Z")}, spec.RecoveryKey)
+		ConfirmedAt: mustTime("2026-07-18T12:00:00.25Z"), StoredWithinMS: 20_000}, spec.RecoveryKey)
 	if err != nil {
 		t.Fatal(err)
 	}

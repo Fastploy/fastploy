@@ -961,13 +961,14 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
 
         const recovery = await db().serverLossRecovery.findFirstOrThrow({ where: { appId: app.id } });
         expect(recovery).toMatchObject({ kind: "AUTOMATIC", phase: "RESTORING" });
-        // The storage's own time of the confirmation, in whole seconds, bounds the one it states.
-        const wholeSecond = new Date(Math.floor(confirmedAt.getTime() / 1000) * 1000);
-        expect([confirmedAt, wholeSecond]).toContainEqual(recovery.dataUpTo);
-        expect(await volumeRelocationService.optionsFor(organizationId, app.id)).toMatchObject({
-            dataUpTo: recovery.dataUpTo,
-            lastCommitAt: expect.any(Date),
-        });
+        // Counted back from the storage's own time of the confirmation, in whole seconds, by the 20 seconds its upload
+        // may take: no later than the database was asked, and not much earlier.
+        const countedBack = confirmedAt.getTime() - required(recovery.dataUpTo).getTime();
+        expect(countedBack).toBeGreaterThan(-2_000);
+        expect(countedBack).toBeLessThan(25_000);
+        const offered = await volumeRelocationService.optionsFor(organizationId, app.id);
+        expect(offered).toMatchObject({ dataUpTo: expect.any(Date), lastCommitAt: expect.any(Date) });
+        expect(Math.abs(Number(offered?.dataUpTo) - Number(recovery.dataUpTo))).toBeLessThan(2_000);
         const restoring = await db().restoreRun.findFirstOrThrow({ where: { recoveryId: recovery.id } });
         await succeed(target, await next(target, "volume.create", seen), null);
         const prepare = `rm -rf ${VOLUME_TASK_PATH} && mkdir -p ${VOLUME_TASK_PATH}`;
