@@ -2189,7 +2189,7 @@ model Task {
   app               App?             @relation(fields: [appId], references: [id], onDelete: SetNull)
   environmentId     String
   /// What it is for, one task each: pre-deploy-<deploymentId>, run-<runId>, or a backup operation's
-  /// (backup-<runId>-<attempt>, verify-<verificationId>, restore-<restoreId>).
+  /// (backup-<runId>-<attempt>, verify-<verificationId>, restore-<restoreId>, restore-<restoreId>-<attempt>).
   source            String           @unique
   serverId          String
   server            ComputeNode      @relation(fields: [serverId], references: [id], onDelete: Cascade)
@@ -2622,7 +2622,7 @@ model BackupArtifact {
   /// passes only when the restored database has each of them.
   databaseExtensions        String[]             @default([])
   /// A Volume Backup's files and their bytes, as the runner listed them in its manifest: a Test restore passes only
-  /// when it restores as many. A Continuous PostgreSQL Backup has only bytes: the database's size as it was taken.
+  /// when it restores as many. A database's Backup has only bytes: the database's size as it was taken.
   fileCount                 Int?
   fileBytes                 BigInt?
   /// What a Volume Backup's files take beyond the Volume they came from: files that shared blocks there are restored
@@ -2705,7 +2705,8 @@ model RestoreRun {
   preRestoreSnapshot    VolumeSnapshot?     @relation("RestorePreRestoreSnapshot", fields: [preRestoreSnapshotId], references: [id], onDelete: SetNull)
   /// The new image a Volume restore writes, which replaces the Volume's in one transaction.
   replacementHandle     String?             @unique
-  /// That image's size in MB: the Volume's, or more when the restore needs the room. The Volume keeps it.
+  /// That image's size in MB: the Volume's, or more when the restore needs the room. The Volume keeps it. For a
+  /// database's dump, what its Volume has to grow to before the restore's next task starts.
   imageSize             Int?
   /// Where a Volume restore is: CREATING | RESTORING | CLONING | STOPPING (its Apps stop) | SAVING | RESTORED (a
   /// recovery's, written) | SWAPPED.
@@ -2727,8 +2728,15 @@ model RestoreRun {
   recoveryMode          String              @default("RECOVERY_POINT") // RECOVERY_POINT | LATEST | POINT_IN_TIME
   recoveryTargetTime    DateTime?
   status                String              @default("PENDING") // PREPARING | PENDING | RUNNING | FINALIZING | CANCELLING | COMPLETED | FAILED | CANCELLED
-  /// A restore's task (restore-<id>), on the target's Server.
+  /// A restore's task (restore-<id>, then restore-<id>-<attempt>), on the target's Server. Null while a running
+  /// dump's restore waits for its Volume to grow, or for its next task.
   taskId                String?
+  attempt               Int                 @default(1)
+  /// It loads the copy saved before the restore (`preRestoreArtifact`): the restore failed after it emptied the
+  /// database, or it is the Undo restore of one that did.
+  puttingBack           Boolean             @default(false)
+  /// It emptied the database, and neither it nor a later restore filled it again: Undo restore puts the copy back.
+  databaseEmptied       Boolean             @default(false)
   /// A Volume restored on another Server than its own, lost: its new image is made there, nothing is
   /// saved first, and its recovery swaps it with the rest of its group (phase RESTORED until then).
   targetServerId        String?

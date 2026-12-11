@@ -106,9 +106,7 @@ class BackupCatalogService {
                                   errorMessage: restore.errorMessage,
                                   createdAt: restore.createdAt.toISOString(),
                                   preRestoreArtifactId: restore.preRestoreArtifactId ?? undefined,
-                                  // While its Server keeps the copy it saved first.
-                                  undoable:
-                                      !!restore.preRestoreArtifactId || restore.preRestoreSnapshot?.state === "READY",
+                                  undoable: undoable(restore),
                                   targetAppId: restore.targetAppId ?? undefined,
                                   recoveredAt: restore.recoveredAt?.toISOString(),
                                   completeUntil: restore.completeUntil?.toISOString(),
@@ -132,6 +130,16 @@ class BackupCatalogService {
             })),
         }));
     }
+}
+
+/** While the copy saved first is kept; a restore that failed has something to undo only when it left the database empty. */
+function undoable(
+    restore: Pick<RestoreRun, "status" | "databaseEmptied" | "preRestoreArtifactId"> & {
+        preRestoreSnapshot: { state: string } | null;
+    },
+) {
+    if (restore.status !== "COMPLETED" && !restore.databaseEmptied) return false;
+    return !!restore.preRestoreArtifactId || restore.preRestoreSnapshot?.state === "READY";
 }
 
 /**

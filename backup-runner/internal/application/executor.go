@@ -46,13 +46,20 @@ const (
 	ErrorWALNotArchived ErrorCode = "WAL_NOT_ARCHIVED"
 	// ErrorDiskFull is a disk without room: the Volume a restore writes, the database's own or the runner's.
 	ErrorDiskFull ErrorCode = "DISK_FULL"
+	// ErrorVolumeTooSmall is a restore into a running database that changed nothing, as the database's Volume lacks the
+	// room for it; ShortBytes says how much.
+	ErrorVolumeTooSmall ErrorCode = "VOLUME_TOO_SMALL"
 	// ErrorWALArchiveHole is a restore or a Test restore that needs WAL past a segment its archive lost.
 	ErrorWALArchiveHole ErrorCode = "WAL_ARCHIVE_HOLE"
 )
 
 type ExecutionError struct {
-	Code  ErrorCode
-	cause error
+	Code ErrorCode
+	// Emptied is a restore that failed after it emptied the database it writes.
+	Emptied bool
+	// ShortBytes is how much larger the database's Volume has to be for the restore to run again.
+	ShortBytes int64
+	cause      error
 }
 
 func (e *ExecutionError) Error() string {
@@ -75,7 +82,7 @@ type Result struct {
 	SHA256          string     `json:"sha256,omitempty"`
 	ObjectCount     int        `json:"objectCount,omitempty"`
 	RestoreVerified bool       `json:"restoreVerified,omitempty"`
-	// RestoredSize is the size of what was restored, or of what a Volume's or a physical Backup restores to.
+	// RestoredSize is the size of what was restored, or of what a Backup was taken of.
 	RestoredSize int64 `json:"restoredSizeBytes,omitempty"`
 	// ExcessBytes is what a Volume Backup's files take beyond the Volume they came from (volumearchive.Summary).
 	ExcessBytes int64    `json:"excessBytes,omitempty"`
@@ -110,6 +117,8 @@ type Executor struct {
 	Now                      func() time.Time
 	DatabaseReadinessTimeout time.Duration
 	DatabaseReadinessRetry   time.Duration
+	// RoomSettle is how long an emptied database's Volume may give back no more room before the load starts.
+	RoomSettle time.Duration
 }
 
 func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, err error) {
@@ -151,15 +160,8 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 	// Physical restore reads only object storage and must remain usable when the
 	// protected PostgreSQL instance is unavailable or destroyed.
 	if spec.Action != run.ActionPhysicalRestore {
-		if err := waitForDatabase(
-			ctx,
-			spec.Database.Host,
-			spec.Database.Port,
-			readinessProbe(spec.Action, spec.Engine, spec.Database.Username, spec.Database.Name),
-			e.DatabaseReadinessTimeout,
-			e.DatabaseReadinessRetry,
-		); err != nil {
-			return Result{}, &ExecutionError{Code: ErrorDatabaseCommand, cause: err}
+		if err := e.awaitDatabase(ctx, spec); err != nil {
+			return Result{}, err
 		}
 	}
 	if spec.Action == run.ActionPhysicalBackup {
@@ -212,6 +214,10 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 			return Result{}, &ExecutionError{Code: ErrorDatabaseCommand, cause: extensionsErr}
 		}
 		result.Extensions = extensions
+		// A restore of a Backup without a size reckons it from the dump.
+		if size, sizeErr := databaseSize(ctx, spec, plan); sizeErr == nil {
+			result.RestoredSize = size.DataBytes
+		}
 		backupResult, backupErr := pipeline.Backup(ctx, pipeline.BackupInput{
 			ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
 			ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store,
@@ -234,7 +240,7 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 		return result, nil
 	}
 	if spec.Action == run.ActionVerify {
-		if err := whileRoom(ctx, spec.Volume.Path, func(ctx context.Context) error {
+		if err := whileRoom(ctx, guardOf(spec.Volume.Path, fullBytes), func(ctx context.Context) error {
 			return pipeline.Restore(ctx, pipeline.RestoreInput{
 				ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
 				ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store,
@@ -258,23 +264,8 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 		return result, nil
 	}
 
-	emptyDatabase := func(ctx context.Context) error {
-		if spec.Engine == run.EngineMongoDB {
-			if err := dropMongoDBDatabase(ctx, spec.Database); err != nil {
-				return &ExecutionError{Code: ErrorDatabaseCommand, cause: err}
-			}
-			return nil
-		}
-		if err := engine.EmptyDatabase(ctx, plan.EmptyCommand); err != nil {
-			return &ExecutionError{Code: ErrorDatabaseCommand, cause: err}
-		}
-		return nil
-	}
-	if err := pipeline.Restore(ctx, pipeline.RestoreInput{
-		ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
-		ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store, Prepare: emptyDatabase,
-	}); err != nil {
-		return Result{}, executionError(err)
+	if err := e.restoreDatabase(ctx, spec, plan, store); err != nil {
+		return Result{}, err
 	}
 	return result, nil
 }
@@ -416,7 +407,7 @@ func backupKind(spec run.Spec) string {
 
 func metadataObjectKey(objectKey string) string { return objectKey + ".metadata.json" }
 
-func executionError(err error) error {
+func executionError(err error) *ExecutionError {
 	if failure := (*ExecutionError)(nil); errors.As(err, &failure) {
 		return failure
 	}

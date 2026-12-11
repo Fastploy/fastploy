@@ -7,6 +7,13 @@ import backupStorageService from "./backup-storage.service";
 import { lsnValue } from "./wal-archive.utils";
 
 const DELETION_CONCURRENCY = 4;
+/** One that left its database empty can still be undone, from its Backup's row with the copy saved first. */
+const RESTORES_IN_NEED = {
+    where: {
+        OR: [{ status: { in: ACTIVE_RESTORE_STATUSES } }, { databaseEmptied: true, targetAppId: { not: null } }],
+    },
+    select: { id: true },
+};
 
 /** No Server ever holds a credential that deletes a Backup: only the control plane's key does. */
 class BackupRetentionService {
@@ -23,8 +30,8 @@ class BackupRetentionService {
                 run: { policyId, status: "COMPLETED" },
             },
             include: {
-                restoreRuns: { where: { status: { in: ACTIVE_RESTORE_STATUSES } }, select: { id: true } },
-                safetyForRestores: { where: { status: { in: ACTIVE_RESTORE_STATUSES } }, select: { id: true } },
+                restoreRuns: RESTORES_IN_NEED,
+                safetyForRestores: RESTORES_IN_NEED,
                 verifications: { where: { activeKey: { not: null } }, select: { id: true } },
             },
             orderBy: { completedAt: "desc" },

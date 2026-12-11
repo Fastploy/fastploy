@@ -23,10 +23,15 @@ export async function withFreeRestoreLock<T>(
     return result.value;
 }
 
-export async function failRestoreRun(restoreId: string, errorCode: string, errorMessage: string): Promise<void> {
+export async function failRestoreRun(
+    restoreId: string,
+    errorCode: string,
+    errorMessage: string,
+    left: { databaseEmptied?: true } = {},
+): Promise<void> {
     await dataAccess.client.restoreRun.updateMany({
         where: { id: restoreId, status: { in: ["PREPARING", "RUNNING"] } },
-        data: { activeTargetKey: null, errorCode, errorMessage, finishedAt: new Date(), status: "FAILED" },
+        data: { activeTargetKey: null, errorCode, errorMessage, finishedAt: new Date(), status: "FAILED", ...left },
     });
     restoreRunChanged(restoreId);
 }

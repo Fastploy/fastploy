@@ -61,7 +61,8 @@ var withoutDependencyChecks = url.Values{
 	"check_referential_table_dependencies": {"0"},
 }
 
-// empty creates a database, or drops everything in it: materialized views first, so no dropped table feeds one.
+// empty creates a database, or drops everything in it: materialized views first, so no dropped table feeds one. SYNC
+// gives their room back at once; without it ClickHouse keeps a dropped table's files for eight minutes.
 func empty(ctx context.Context, client Client, database string) error {
 	if err := client.Exec(ctx, "CREATE DATABASE IF NOT EXISTS "+quote(database), nil); err != nil {
 		return fmt.Errorf("create database %s: %w", database, err)
@@ -75,7 +76,7 @@ func empty(ctx context.Context, client Client, database string) error {
 		if item.Engine == "Dictionary" {
 			kind = "DICTIONARY"
 		}
-		if err := client.Exec(ctx, "DROP "+kind+" IF EXISTS "+qualified(database, item.Name), withoutDependencyChecks); err != nil {
+		if err := client.Exec(ctx, "DROP "+kind+" IF EXISTS "+qualified(database, item.Name)+" SYNC", withoutDependencyChecks); err != nil {
 			return fmt.Errorf("drop %s.%s: %w", database, item.Name, err)
 		}
 	}
@@ -175,7 +176,16 @@ func (c *chunks) Read(buffer []byte) (int, error) {
 // Report prints what a server holds outside its system databases: databases with tables, tables (not counting
 // those materialized views keep their rows in), and bytes, separated by tabs.
 func Report(ctx context.Context, client Client, output io.Writer) error {
-	body, err := client.Query(ctx, "SELECT count(DISTINCT database), countIf(NOT startsWith(name, '.inner')), toUInt64(ifNull(sum(total_bytes), 0)) FROM system.tables WHERE database IN ("+userDatabases+") AND NOT is_temporary FORMAT TabSeparated", nil, nil, nil)
+	return printRow(ctx, client, output, "count(DISTINCT database), countIf(NOT startsWith(name, '.inner')), toUInt64(ifNull(sum(total_bytes), 0))")
+}
+
+// Size prints the bytes a server holds outside its system databases, and 0 for the log it does not write.
+func Size(ctx context.Context, client Client, output io.Writer) error {
+	return printRow(ctx, client, output, "toUInt64(ifNull(sum(total_bytes), 0)), 0")
+}
+
+func printRow(ctx context.Context, client Client, output io.Writer, columns string) error {
+	body, err := client.Query(ctx, "SELECT "+columns+" FROM system.tables WHERE database IN ("+userDatabases+") AND NOT is_temporary FORMAT TabSeparated", nil, nil, nil)
 	if err != nil {
 		return err
 	}

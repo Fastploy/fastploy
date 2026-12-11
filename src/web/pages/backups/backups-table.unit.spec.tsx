@@ -166,6 +166,21 @@ const artifact = (overrides: Partial<NonNullable<BackupPolicyRow["runs"][number]
     ...overrides,
 });
 
+describe("a restore that failed", () => {
+    afterEach(cleanup);
+    it.each([true, false])("offers Undo restore when it left the database empty: %s", (undoable) => {
+        const restore = { id: "r", status: "FAILED", createdAt: "", targetAppId: "app-1", undoable };
+        render(
+            <BackupsTable
+                databases={databases}
+                data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({ restores: [restore] }) })]}
+            />,
+        );
+        openMenu("More Backup actions");
+        expect(screen.queryByRole("menuitem", { name: "Undo restore" }) !== null).toBe(undoable);
+    });
+});
+
 describe("Backup recovery actions", () => {
     beforeEach(() => vi.clearAllMocks());
     afterEach(cleanup);

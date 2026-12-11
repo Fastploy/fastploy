@@ -23,13 +23,16 @@ import (
 func main() {
 	if err := execute(); err != nil {
 		failure := struct {
-			Version   int                   `json:"version"`
-			Status    string                `json:"status"`
-			ErrorCode application.ErrorCode `json:"errorCode"`
+			Version         int                   `json:"version"`
+			Status          string                `json:"status"`
+			ErrorCode       application.ErrorCode `json:"errorCode"`
+			DatabaseEmptied bool                  `json:"databaseEmptied,omitempty"`
+			ShortBytes      int64                 `json:"shortBytes,omitempty"`
 		}{Version: application.ResultVersion, Status: "FAILED", ErrorCode: application.ErrorInternal}
 		var executionErr *application.ExecutionError
 		if errors.As(err, &executionErr) {
-			failure.ErrorCode = executionErr.Code
+			failure.ErrorCode, failure.DatabaseEmptied = executionErr.Code, executionErr.Emptied
+			failure.ShortBytes = executionErr.ShortBytes
 		}
 		_ = json.NewEncoder(os.Stderr).Encode(failure)
 		os.Exit(1)

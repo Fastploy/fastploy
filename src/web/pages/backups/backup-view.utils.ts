@@ -98,7 +98,7 @@ export function recoveryPointActions(
             activeRestore && !["FINALIZING", "CANCELLING"].includes(activeRestore.status) ? activeRestore : undefined,
         recovering,
         restoreDisabled: recovering || Boolean(artifact.restoreBlockedReason),
-        rollback: artifact.restores.find((item) => item.status === "COMPLETED" && item.undoable && item.targetAppId),
+        rollback: artifact.restores.find((item) => !isActiveStatus(item.status) && item.undoable && item.targetAppId),
         // A deleted database's logical Backups restore into another database; its other kinds need their own.
         restorable: policy.kind === "DATABASE_LOGICAL" || Boolean(policy.appId),
         // A Volume Backup is tested on its Volume's Server, so only while the Volume is there.
