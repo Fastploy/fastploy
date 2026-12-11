@@ -33,7 +33,9 @@ is written only after the table loaded, and the file only holds what is live.
 - **The container subnet set**, `container_subnets`, holds the Compute's container network, `10.42.0.0/16`, in which
   every Server's container subnet is allocated. Containers are trusted, in `protect_ports` and in `inbound`, only from
   that set and only on their own routed veths, whose host ends the Agent names `fpc<id>` (`iifname "fpc*" ip saddr
-  @container_subnets accept`): a packet from the internet with a container's address is any visitor's.
+  @container_subnets accept`): a packet from the internet with a container's address is any visitor's. `inbound`
+  trusts them only to the Server's own address in that network (`ip daddr @container_subnets` too), where its resolver
+  and registry listen; to the Server's public address a container is a visitor, and the lockdown's rules decide.
 - **`protect_containers`**, `prerouting` priority -300, before connection tracking: a packet from a container's veth
   whose source the routing table would not send back out of that veth (`fib saddr . iif oif missing`) is spoofed and
   dropped, so a container sends only from its own address; IPv6 from a container is dropped too.
@@ -161,7 +163,8 @@ intact.
   check, load and keep order, idempotent install, uninstall and the include check.
 - **T1** (`go test -tags integration`, the go-integration job): the rendered table loaded into network namespaces
   with real traffic: a container subnet address
-  from the internet not trusted, the lockdown and App public ports, the fenced profile, the probe's datagram, a
+  from the internet not trusted, the lockdown and App public ports, the lockdown for the Server's own containers, the
+  fenced profile, the probe's datagram, a
   load into an empty kernel, and rules flushed or changed by hand that the Agent puts back. Package `install`'s test
   starts the real units under systemd while the firewall, the mesh and the volume filesystem cannot load: containerd
   waits, and all of them recover; then it restarts, fails and stops the firewall's unit under a running containerd.
