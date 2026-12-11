@@ -20,6 +20,7 @@ import {
 } from "@/shared/utils/server-security-findings.utils";
 import dataAccess from "../adapters/db.client";
 import { liveChanges } from "../utils/live-changes.utils";
+import { failedKernelsByCompute } from "./failed-kernel.utils";
 import { signalNodeWork } from "./node-work-signal.utils";
 import { privateNetworkPort } from "./private-network.utils";
 import { agentSupportsSecurity } from "./security-agent.utils";
@@ -227,9 +228,8 @@ async function securityContexts(computeIds: string[]) {
             where: { computeId: { in: ids }, cloudflareOnly: true },
             select: { computeId: true },
         }),
-        dataAccess.client.failedKernel.findMany({ select: { release: true, reason: true } }),
+        failedKernelsByCompute(ids),
     ]);
-    const failed = new Map(failedKernels.map(({ release, reason }) => [release, reason]));
     return (computeId: string): SecurityContext => {
         // A Compute that never chose uses the defaults: Standard, automatic updates, restarts Sundays at 03:00 UTC.
         const policy = policies.find((candidate) => candidate.computeId === computeId) ?? DEFAULT_POLICY;
@@ -250,7 +250,7 @@ async function securityContexts(computeIds: string[]) {
             restartWindow: policy.automaticRestarts
                 ? describeWindow({ day: policy.restartDay, hour: policy.restartHour, timeZone: policy.timeZone })
                 : null,
-            failedKernels: failed,
+            failedKernels: failedKernels(computeId),
             exposures: exposures
                 .filter((exposure) => exposure.computeId === computeId && !restricted.has(exposure.publicPort))
                 .map(({ publicPort, app }) => ({ port: publicPort, appName: app.name })),

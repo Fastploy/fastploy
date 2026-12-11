@@ -23,6 +23,7 @@ import { configuredPublicOrigin } from "../utils/public-origin.utils";
 import { isAtLeast } from "./agent-version.utils";
 import computeServerService from "./compute-server.service";
 import entranceService from "./entrance.service";
+import { failedKernels, recordFailedKernel } from "./failed-kernel.utils";
 import maintenanceService from "./maintenance.service";
 import { signalNodeWork } from "./node-work-signal.utils";
 import { restartCheck } from "./restart-check.utils";
@@ -64,6 +65,7 @@ const stepSelect = {
     phaseStartedAt: true,
     node: {
         select: {
+            computeId: true,
             name: true,
             status: true,
             lastSeenAt: true,
@@ -239,7 +241,7 @@ class SystemUpdateService {
 
     private async startStep(run: RunRef, step: Step, now: Date, timedOut: boolean) {
         const report = readReport(step);
-        const failed = skippedKernels(await failedKernels(), step.node.unbootableKernel);
+        const failed = skippedKernels(await failedKernels(run.computeId), step.node.unbootableKernel);
         if (!stepNeeded(step, report, failed)) return updateStep(step.id, { state: "SKIPPED", finishedAt: now });
         const { waiting, drain, cannot } = await this.startCheck(run.computeId, step, now);
         if (cannot) return this.failStep(run, step, cannot);
@@ -332,7 +334,7 @@ class SystemUpdateService {
         const running = readReport(step)?.kernel.running;
         if (step.rollbackReason) {
             // Back on its earlier kernel the Server passes, so the kernel it tried was the cause.
-            await recordFailedKernel(step.kernelTarget, step.rollbackReason);
+            await recordFailedKernel(run.computeId, step.kernelTarget, step.rollbackReason);
         } else if (running && running === step.kernelTarget && running !== step.kernelBefore && choosesKernel(step)) {
             await updateStep(step.id, { state: "COMMITTING", phaseStartedAt: new Date() });
             signalNodeWork(step.nodeId);
@@ -345,7 +347,7 @@ class SystemUpdateService {
     private async checkFailed(run: RunRef, step: Step, result: { reason: string }, now: Date) {
         const report = readReport(step);
         const running = report?.kernel.running;
-        if (canGoBack(step, running, await failedKernels())) {
+        if (canGoBack(step, running, await failedKernels(run.computeId))) {
             await updateStep(step.id, {
                 state: "RUNNING",
                 rollbackReason: `Kernel ${running} failed Fastploy's check after the restart. ${result.reason}`,
@@ -387,7 +389,7 @@ class SystemUpdateService {
             return this.failStep(
                 run,
                 step,
-                `${step.rollbackReason} The Server went back to kernel ${step.kernelBefore}, and no Server will boot ${step.kernelTarget} again.`,
+                `${step.rollbackReason} The Server went back to kernel ${step.kernelBefore}, and no Server of this Compute will boot ${step.kernelTarget} again.`,
             );
         }
         await updateStep(step.id, { state: "DONE", finishedAt: new Date() });
@@ -428,7 +430,7 @@ class SystemUpdateService {
             select: { name: true, unbootableKernel: true, securityReport: { select: { facts: true } } },
         });
         const [only] = nodes;
-        const skipped = skippedKernels(await failedKernels(), only?.unbootableKernel);
+        const skipped = skippedKernels(await failedKernels(policy.computeId), only?.unbootableKernel);
         if (nodes.length !== 1 || !needsRestart(parseReport(only.securityReport?.facts), skipped)) return;
         await sendNotice(policy, only.name, next);
         await dataAccess.client.computeSecurityPolicy.update({
@@ -569,7 +571,7 @@ class SystemUpdateService {
                 select: { id: true, name: true, unbootableKernel: true, securityReport: { select: { facts: true } } },
                 orderBy: { name: "asc" },
             }),
-            failedKernels(),
+            failedKernels(computeId),
         ]);
         const roles = new Map(
             (await computeServerService.getServerInfo(computeId)).map(({ name, roles }) => [name, roles]),
@@ -674,7 +676,7 @@ async function restartBoot(step: Step): Promise<{ kernel?: string; fallbackKerne
     if (!choosesKernel(step) || !step.kernelTarget) return {};
     if (step.rollbackReason && step.kernelBefore)
         return { kernel: step.kernelBefore, fallbackKernel: step.kernelBefore };
-    const usable = step.kernelBefore && !(await failedKernels()).has(step.kernelBefore);
+    const usable = step.kernelBefore && !(await failedKernels(step.node.computeId)).has(step.kernelBefore);
     return { kernel: step.kernelTarget, fallbackKernel: usable ? (step.kernelBefore as string) : step.kernelTarget };
 }
 
@@ -689,16 +691,6 @@ function isRestart(action: string) {
 
 function choosesKernel(step: Step) {
     return isAtLeast(step.node.agentVersion ?? undefined, KERNEL_CHOICE_AGENT);
-}
-
-async function failedKernels() {
-    const rows = await dataAccess.client.failedKernel.findMany({ select: { release: true } });
-    return new Set(rows.map(({ release }) => release));
-}
-
-async function recordFailedKernel(release: string | null, reason: string) {
-    if (!release) return;
-    await dataAccess.client.failedKernel.createMany({ data: [{ release, reason }], skipDuplicates: true });
 }
 
 /** A failure only leaves DNS as it was; the minute's publish corrects it. */

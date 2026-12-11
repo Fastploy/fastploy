@@ -63,7 +63,7 @@ describe("taskService records", () => {
 
     it("records a started task's address and publishes the Compute's network", async () => {
         mocks.db.task.updateMany.mockResolvedValue({ count: 1 });
-        mocks.db.task.findUnique.mockResolvedValue({ server: { computeId: "c1" } });
+        mocks.db.task.findUnique.mockResolvedValue({ server: { containerSubnet: "10.42.0.0/23", computeId: "c1" } });
         await taskService.recordStarted("t1", data);
         expect(mocks.db.task.updateMany).toHaveBeenCalledWith({
             where: { id: "t1", finishedAt: null },

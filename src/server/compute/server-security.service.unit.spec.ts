@@ -34,6 +34,7 @@ vi.mock("../adapters/db.client", () => ({
             compute: { findMany: mocks.computeFindMany },
             computeTrafficBlocking: { findMany: mocks.trafficBlockingFindMany },
             failedKernel: { findMany: async () => [] },
+            computeFailedKernel: { findMany: async () => [] },
         },
     },
 }));

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import { failedKernels, recordFailedKernel } from "@/server/compute/failed-kernel.utils";
 import taskService from "@/server/runtime/task.service";
 import volumeRelocationService from "@/server/runtime/volume-relocation.service";
 import workloadDesiredService from "@/server/runtime/workload-desired.service";
@@ -229,6 +230,19 @@ describe("what a Server may report", () => {
 
         await heartbeat(own.server, {}, [{ ...beside, ...ended }]);
         expect(await db().appJobRun.findUnique({ where: { id: beside.id } })).toMatchObject({ status: "FAILED" });
+    });
+
+    it("keeps a kernel that failed on a Compute off its own Servers, and one a migration names off every Server", async () => {
+        const own = await organization("own");
+        const other = await organization("other");
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+        for (const reason of ["It failed the check.", "It failed again."])
+            await recordFailedKernel(own.computeId, "7.0.0-99-generic", reason);
+
+        expect(await failedKernels(own.computeId)).toContain("7.0.0-99-generic");
+        expect(await failedKernels(other.computeId)).not.toContain("7.0.0-99-generic");
+        for (const { computeId } of [own, other]) expect(await failedKernels(computeId)).toContain("7.0.0-42-generic");
     });
 
     it("gives a task no address outside its Server's container subnet", async () => {
