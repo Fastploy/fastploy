@@ -13,6 +13,7 @@ import workloadDesiredService from "../runtime/workload-desired.service";
 import { newReplicaId } from "../runtime/workload-plan.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
+import { eachApart, runSteps } from "../utils/pass.utils";
 import backupExecutionService from "./backup-execution.service";
 import backupPolicyUtils from "./backup-policy.utils";
 import { backupRunnerDatabase } from "./backup-runner-input.utils";
@@ -133,7 +134,9 @@ class PostgresWalStreamService {
     }
 
     async tidy(now = new Date()): Promise<void> {
-        await this.startGapGenerations();
+        await runSteps({
+            "[WalStream] The WAL generations after a gap did not start.": () => this.startGapGenerations(),
+        });
         const [policies, rows] = await Promise.all([
             dataAccess.client.backupPolicy.findMany({
                 where: {
@@ -159,7 +162,12 @@ class PostgresWalStreamService {
         ]);
         const wanted = new Set(policies.map(({ id }) => id));
         const abandoned = new Set(rows.flatMap(({ backupPolicyId }) => (backupPolicyId ? [backupPolicyId] : [])));
-        for (const policyId of abandoned) if (!wanted.has(policyId)) await this.remove(policyId);
+        await eachApart(
+            [...abandoned].filter((policyId) => !wanted.has(policyId)),
+            1,
+            (policyId) => `[WalStream] The stream of the deleted or disabled schedule ${policyId} was not removed.`,
+            (policyId) => this.remove(policyId),
+        );
         const handedOver = rows.filter(
             ({ desiredState, drainingAt }) =>
                 desiredState !== "RUN" &&
@@ -167,11 +175,16 @@ class PostgresWalStreamService {
         );
         if (handedOver.length > 0) {
             await dataAccess.client.replica.deleteMany({ where: { id: { in: handedOver.map(({ id }) => id) } } });
-            for (const environmentId of new Set(handedOver.map(({ environmentId }) => environmentId)))
-                await this.publish(
-                    handedOver.filter((row) => row.environmentId === environmentId).map(({ serverId }) => serverId),
-                    environmentId,
-                );
+            await eachApart(
+                [...new Set(handedOver.map(({ environmentId }) => environmentId))],
+                1,
+                (environmentId) => `[WalStream] Environment ${environmentId} was not published after a handover.`,
+                (environmentId) =>
+                    this.publish(
+                        handedOver.filter((row) => row.environmentId === environmentId).map(({ serverId }) => serverId),
+                        environmentId,
+                    ),
+            );
         }
         for (const { id } of policies)
             await this.reconcile(id).catch((error: unknown) =>
@@ -189,8 +202,8 @@ class PostgresWalStreamService {
             where: { ...BACKUP, desiredState: "RUN", lastExitOutput: { contains: WAL_GAP } },
             select: { id: true, backupPolicyId: true },
         });
-        for (const { id, backupPolicyId: policyId } of gapped) {
-            if (!policyId) continue;
+        const startNext = async ({ id, backupPolicyId: policyId }: (typeof gapped)[number]) => {
+            if (!policyId) return;
             await turns.run(policyId, () =>
                 dataAccess.client.$transaction(async (tx) => {
                     const { count } = await tx.replica.updateMany({
@@ -208,7 +221,13 @@ class PostgresWalStreamService {
                     );
                 }),
             );
-        }
+        };
+        await eachApart(
+            gapped,
+            1,
+            ({ id }) => `[WalStream] The WAL generation after the gap of stream ${id} did not start.`,
+            startNext,
+        );
     }
 
     /** Until one completes, the generation has nothing to restore from. */

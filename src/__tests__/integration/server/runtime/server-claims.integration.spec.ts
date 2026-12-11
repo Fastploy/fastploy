@@ -254,6 +254,8 @@ describe("what a Server may report", () => {
         const own = await organization("own");
         const other = await organization("other");
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        // As a migration writes it.
+        await db().failedKernel.create({ data: { release: "7.0.0-42-generic", reason: "It can't mount a Volume." } });
 
         for (const reason of ["It failed the check.", "It failed again."])
             await recordFailedKernel(own.computeId, "7.0.0-99-generic", reason);
