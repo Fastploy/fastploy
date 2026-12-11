@@ -7,6 +7,7 @@ import { type AgentTaskRun, type AgentTaskRunResult, taskRunResultZodModel } fro
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { taskRole } from "../backups/backup-task.utils";
+import { ContainerCidrUtils } from "../compute/container-cidr.utils";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import netConfigService from "./net-config.service";
 import placementService from "./placement.service";
@@ -281,7 +282,12 @@ class TaskService {
     }
 
     async recordStarted(taskId: string, data: unknown) {
-        const { address } = taskRunResultZodModel.parse(data);
+        const reported = taskRunResultZodModel.parse(data).address;
+        const task = await dataAccess.client.task.findUnique({
+            where: { id: taskId },
+            select: { server: { select: { containerSubnet: true } } },
+        });
+        const address = ContainerCidrUtils.ownAddress(task?.server.containerSubnet ?? null, reported);
         const { count } = await dataAccess.client.task.updateMany({
             where: { id: taskId, finishedAt: null },
             data: { state: "RUNNING", address, startedAt: new Date() },

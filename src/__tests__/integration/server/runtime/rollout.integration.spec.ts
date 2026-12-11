@@ -56,25 +56,12 @@ type Replica = ReturnType<typeof workloadsDesiredZodModel.parse>["replicas"][num
 type Behaviour = (replica: Replica) => Partial<AgentContainerStatus>;
 
 const MINUTE_AGO = () => new Date(Date.now() - 60_000).toISOString();
-/**
- * Each Replica keeps the address it first got, and no two share one, as on a Server: a test that asks whether an
- * entrance still balances over a Replica's address must never find another Replica's there.
- */
-const addresses = new Map<string, string>();
-function addressOf(replicaId: string) {
-    const known = addresses.get(replicaId);
-    if (known) return known;
-    const address = `10.42.${Math.floor(addresses.size / 250)}.${(addresses.size % 250) + 2}`;
-    addresses.set(replicaId, address);
-    return address;
-}
-/** A container that started and passed its checks a minute ago, at an address of its own. */
-const healthy: Behaviour = (replica) => ({
+/** A container that started and passed its checks a minute ago. */
+const healthy: Behaviour = () => ({
     phase: "RUNNING",
     ready: true,
     startedAt: MINUTE_AGO(),
     readySince: MINUTE_AGO(),
-    address: addressOf(replica.id),
 });
 const crashing: Behaviour = () => ({
     phase: "BACKOFF",
@@ -171,7 +158,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             server.journal.revision = document.revision;
             const changes: { replica: string; container: AgentContainerStatus | null }[] = replicas.map((replica) => ({
                 replica: replica.id,
-                container: container(replica, behave),
+                container: container(server, replica, behave),
             }));
             for (const id of server.journal.containers.keys())
                 if (!replicas.some((replica) => replica.id === id)) changes.push({ replica: id, container: null });
@@ -181,7 +168,15 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         }
     }
 
-    function container(replica: Replica, behave: (replica: Replica) => Behaviour): AgentContainerStatus {
+    /**
+     * A test that asks whether an entrance still balances over a Replica's address must never find another Replica's
+     * there.
+     */
+    function container(
+        server: FakeServer,
+        replica: Replica,
+        behave: (replica: Replica) => Behaviour,
+    ): AgentContainerStatus {
         const base: AgentContainerStatus = {
             id: replica.id,
             app: replica.app,
@@ -197,7 +192,9 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             ports: [3000],
             address: null,
         };
-        return replica.state === "STOP" ? base : { ...base, ...behave(replica)(replica) };
+        if (replica.state === "STOP") return base;
+        const status = { ...base, ...behave(replica)(replica) };
+        return { ...status, address: status.ready ? server.addressOf(replica.id) : null };
     }
 
     /** The drain time passes for every Replica out of rotation. */

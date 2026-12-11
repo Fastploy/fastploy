@@ -44,10 +44,14 @@ class RuntimeReconcilerService {
         scheduleService.scheduleJob("postgres-upgrades", "*/10 * * * * *", () =>
             postgresUpgradeService.reconcileOpen(),
         );
-        scheduleService.scheduleJob("server-loss-recoveries", "*/10 * * * * *", async () => {
-            await volumeRelocationService.reconcileOwnership();
-            await volumeRelocationService.reconcileOpen();
+        scheduleService.scheduleJob("server-loss-recoveries", "*/10 * * * * *", () => this.recoverLostServers());
+    }
+
+    async recoverLostServers() {
+        await volumeRelocationService.reconcileOwnership().catch((error: unknown) => {
+            console.error("[Server loss] The databases' owners were not settled.", error);
         });
+        await volumeRelocationService.reconcileOpen();
     }
 
     /** Releases the Computes a control-plane restore held once every Server reported. */

@@ -162,17 +162,23 @@ class AppJobRunService {
     /**
      * In the heartbeat's transaction, so the Agent forgets only what is kept; by ID, so a run sent twice is one. A run
      * never goes back from ended to running. One due time is one record: a skipped record gives way to a run of the
-     * same due time, such as one the job's new Server fired after a move.
+     * same due time, such as one the job's new Server fired after a move. A Server reports runs of its own Compute's
+     * Apps, and ends only the ones it started.
      */
     async recordCronRuns(tx: Prisma.TransactionClient, serverId: string, runs: AgentCronRun[]): Promise<RecordedRun[]> {
         if (runs.length === 0) return [];
+        const { computeId } = await tx.computeNode.findUniqueOrThrow({
+            where: { id: serverId },
+            select: { computeId: true },
+        });
+        const ofCompute = { environment: { computeId } };
         const [apps, jobs] = await Promise.all([
             tx.app.findMany({
-                where: { id: { in: runs.map(({ app }) => app) } },
+                where: { id: { in: runs.map(({ app }) => app) }, ...ofCompute },
                 select: { id: true, environmentId: true },
             }),
             tx.appCronJob.findMany({
-                where: { id: { in: runs.map(({ job }) => job) } },
+                where: { id: { in: runs.map(({ job }) => job) }, app: ofCompute },
                 select: { id: true, name: true, appId: true },
             }),
         ]);
@@ -204,6 +210,12 @@ class AppJobRunService {
         cronJobId: string | null,
         cronJobName: string | null,
     ): Promise<boolean> {
+        const stored = await tx.appJobRun.findUnique({
+            where: { id: run.id },
+            select: { status: true, serverId: true, appId: true },
+        });
+        if (stored && (stored.serverId !== serverId || stored.appId !== run.app)) return false;
+        if (stored && stored.status !== "RUNNING" && run.state === "RUNNING") return false;
         const dueAt = new Date(run.dueAt);
         if (cronJobId && run.state === "SKIPPED") {
             // A run of the due time, or another Server's skipped record of it (both skip it across a move), is kept.
@@ -212,8 +224,6 @@ class AppJobRunService {
         } else if (cronJobId) {
             await tx.appJobRun.deleteMany({ where: { cronJobId, dueAt, status: "SKIPPED", id: { not: run.id } } });
         }
-        const stored = await tx.appJobRun.findUnique({ where: { id: run.id }, select: { status: true } });
-        if (stored && stored.status !== "RUNNING" && run.state === "RUNNING") return false;
         const columns = {
             ...cronRunEnd(run),
             exitCode: run.exitCode,

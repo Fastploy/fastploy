@@ -6,13 +6,19 @@ export const postgresWorkload = (appId: string) => `postgres:${appId}`;
 
 export const volumeWorkload = (handle: string) => `volume:${handle}`;
 
+/**
+ * An Agent's epoch or generation above it is ignored. Each is an `integer` column the control plane raises by one a
+ * move, so however high an Agent reports one, a billion moves are left.
+ */
+export const HIGHEST_REPORTED = 2 ** 30;
+
 async function highestEpoch(tx: Transaction, workload: string): Promise<number> {
     const [row] = await tx.$queryRaw<{ epoch: number | null }[]>`
         SELECT GREATEST(
             (SELECT max("epoch") FROM "workload_ownership" WHERE "workload" = ${workload}),
             (SELECT max("epoch") FROM "ReturnedVolume" WHERE ${volumeWorkload("")} || "handle" = ${workload}),
-            (SELECT max((entry->>'epoch')::int) FROM "server_lease", jsonb_array_elements("epochs") AS entry
-                WHERE entry->>'workload' = ${workload})
+            (SELECT max(LEAST((entry->>'epoch')::numeric, ${HIGHEST_REPORTED})::int)
+                FROM "server_lease", jsonb_array_elements("epochs") AS entry WHERE entry->>'workload' = ${workload})
         ) AS "epoch"`;
     return row?.epoch ?? 0;
 }
