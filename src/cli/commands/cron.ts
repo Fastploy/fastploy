@@ -3,7 +3,8 @@ import { v1Contracts } from "@/shared/contracts/v1";
 import { type Command, type Input, text } from "../command";
 import { CliError } from "../errors";
 import type { Run } from "../runs";
-import { ENVIRONMENT_OPTION, linkedService, sinceOf } from "./logs";
+import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
+import { sinceOf } from "./logs";
 import { follow, runResult } from "./run";
 
 type CronJob = OutputOf<typeof v1Contracts.listCronJobs>[number];

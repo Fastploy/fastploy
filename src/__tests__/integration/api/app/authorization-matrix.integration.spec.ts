@@ -270,6 +270,8 @@ describe("the authorization matrix", () => {
             ["cancelDeployment", { params: { ...app, deploymentId: other.deploymentId } }],
             ["getRun", { params: { ...app, runId: other.runId } }],
             ["getRunLogs", { params: { ...app, runId: other.runId } }],
+            ["followRun", { params: { ...app, runId: other.runId } }],
+            ["cancelRun", { params: { ...app, runId: other.runId } }],
             ["runCronJob", { params: { ...app, name: other.jobName } }],
         ];
         const statuses: string[] = [];

@@ -34,7 +34,7 @@ import { startFakeRegistry } from "@/__tests__/fake-registry.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { startCliLogin as deviceCode, pollCliLogin as deviceToken } from "@/api/raw/cli-device";
 import { handleApiV1Request } from "@/api/v1/api-index";
-import { memoryKeychain, run, tempRepository, testContext } from "@/cli/cli-test.fixture";
+import { memoryKeychain, run, tempFolder, tempRepository, testContext } from "@/cli/cli-test.fixture";
 import type { Command } from "@/cli/command";
 import { login, whoami } from "@/cli/commands/auth";
 import { deploy, plan, status } from "@/cli/commands/deploy";
@@ -43,6 +43,7 @@ import { pull, validate } from "@/cli/commands/file";
 import { link } from "@/cli/commands/link";
 import { metrics } from "@/cli/commands/metrics";
 import type { CliContext } from "@/cli/context";
+import appService from "@/server/apps/app.service";
 import cliDeviceAuthorizationService from "@/server/auth/cli-device-authorization.service";
 import restApiKeyService from "@/server/auth/rest-api-key.service";
 import userService from "@/server/auth/user.service";
@@ -189,6 +190,25 @@ describe("the fastploy CLI against Fastploy", () => {
             data: { status: "DEPLOYED" },
         });
 
+        // In a folder without a repository: the Apps of the same Environment, by flags and then by its own link.
+        const folder = tempFolder();
+        context = { ...context, cwd: folder };
+        const named = ["--project", project.name, "--environment", environment.name];
+        await appService.save({
+            name: "worker",
+            projectId: project.id,
+            environmentId: environment.id,
+            sourceType: "CONTAINER",
+            containerImageSource: "acme/whoami:v1.11.0",
+            replicas: 1,
+        });
+        await cli(envSet, "QUEUE", "--service", "worker", ...named);
+        await expect(cli(envSet, "QUEUE", "--service", "wroker", ...named)).rejects.toThrow("api, worker");
+        expect((await cli(link, ...named)).text).toContain(`Linked this folder to ${project.name}`);
+        expect((await cli(envList, "--service", "worker")).data).toMatchObject({ names: ["QUEUE"] });
+        expect(await readFile(path.join(folder, ".fastploy", "link.json"), "utf8")).toContain(environment.id);
+        context = { ...context, cwd: root };
+
         // A key that may only read is refused with the exit code that means "not allowed".
         role = "READ";
         await cli(login, "--no-browser");
@@ -290,7 +310,7 @@ describe("the fastploy CLI against Fastploy", () => {
             role: "DEPLOY",
             projectIds: [project.id],
         });
-        const { root } = tempRepository({ projectId: project.id, environmentId: staging.id, stackId: stagingStack.id });
+        const { root } = tempRepository({ projectId: project.id, environmentId: staging.id });
         const context = testContext({ cwd: root, origin: ORIGIN, fetch: fastploy, env: { FASTPLOY_TOKEN: key } });
         const cli = (command: Command, ...args: string[]) => run(command, context, ...args);
         // The runner is mocked: finish each deployment as it would.

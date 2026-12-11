@@ -1,23 +1,14 @@
-import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
-import type { FileStackSummary, StackDeploymentStatus } from "@/shared/model/stack-api.model";
-import { type Api, api } from "../api";
+import type { StackDeploymentStatus } from "@/shared/model/stack-api.model";
+import { api } from "../api";
 import { type Command, confirm, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
-import { CliError, stageExitCode } from "../errors";
-import { environmentFlag, linkedStack } from "../workspace";
+import { CliError } from "../errors";
+import { type Deployment, failed, follow, WAIT_OPTIONS, waitMinutes } from "../service-deployment";
+import { ENVIRONMENT_OPTION, environmentFlag, linkedService, linkedStack, wantedEnvironment } from "../workspace";
 import { deployed, planAndApply } from "./deploy";
-import { ENVIRONMENT_OPTION, linkedService } from "./logs";
-
-type Deployment = OutputOf<typeof v1Contracts.getDeployment>;
-type DeploymentParams = { appId: string; deploymentId: string };
 
 const RAN = new Set(["DEPLOYED", "SHUTDOWN"]);
-/** A restart of a stopped service ends at once, with nothing to start. */
-const FINISHED = new Set(["DEPLOYED", "ERROR", "SHUTDOWN", "CANCELLED"]);
-const POLL_MS = 3_000;
-/** How long a Deployment just started may answer 404 before following it fails: its start may still be on its way. */
-const NOT_FOUND_GRACE_MS = 30_000;
 
 function describe(item: Deployment) {
     return `${item.image ?? item.gitCommit?.slice(0, 7) ?? item.deploymentId} from ${item.createdAt.toISOString()}`;
@@ -63,50 +54,6 @@ function rollbackTarget(name: string, history: Deployment[], wanted?: string) {
     );
 }
 
-async function follow(
-    context: CliContext,
-    client: Api,
-    what: string,
-    params: DeploymentParams,
-    minutes: number,
-    logs: string,
-) {
-    const started = context.now();
-    const deadline = started + minutes * 60_000;
-    for (;;) {
-        const deployment = await client.call(v1Contracts.getDeployment, { params }).catch((error: unknown) => {
-            if (error instanceof CliError && error.code === "not_found" && context.now() - started < NOT_FOUND_GRACE_MS)
-                return undefined;
-            throw error;
-        });
-        if (deployment && FINISHED.has(deployment.status)) return deployment;
-        if (context.now() > deadline)
-            throw new CliError(`${what} did not finish within ${minutes} minutes. Follow it with ${logs}.`, "timeout");
-        await context.sleep(POLL_MS);
-    }
-}
-
-function waitMinutes(input: Input) {
-    const minutes = Number(text(input, "timeout") ?? 15);
-    if (!(minutes > 0)) throw new CliError("--timeout takes a number of minutes.");
-    return minutes;
-}
-
-async function failed(client: Api, params: DeploymentParams, deployment: Deployment, what: string, data: object) {
-    const { logs } = await client.call(v1Contracts.getDeploymentLogs, { params, query: { tailLines: 30 } });
-    const { status, errorMessage, failedStage } = deployment;
-    return {
-        data: { ...data, status, errorMessage, failedStage, log: logs.split("\n").filter(Boolean) },
-        text: `${what} failed${errorMessage ? `: ${errorMessage}` : "."}\n${logs}`,
-        exitCode: stageExitCode(failedStage),
-    };
-}
-
-const WAIT_OPTIONS = {
-    options: { "no-wait": { type: "boolean" }, timeout: { type: "string" } },
-    help: { timeout: "Minutes to wait (15)" },
-} satisfies Pick<Command, "options" | "help">;
-
 const releaseName = ({ commitSha, id }: StackDeploymentStatus) => commitSha?.slice(0, 7) ?? id;
 
 /** Otherwise the newest finished one of another commit than the one that runs now. */
@@ -133,7 +80,7 @@ function environmentTarget(name: string, history: StackDeploymentStatus[], wante
 /** Every image service at the digest it ran then. Variables stay as they are now. */
 async function rollbackEnvironment(context: CliContext, input: Input) {
     const client = api(context);
-    const { stack } = await linkedStack(context, client, text(input, "environment"));
+    const { stack } = await linkedStack(context, client, wantedEnvironment(input));
     const history = await client.call(v1Contracts.listStackDeployments, {
         params: { stackId: stack.id },
         query: { limit: 50 },
@@ -144,7 +91,7 @@ async function rollbackEnvironment(context: CliContext, input: Input) {
             data: { environment: stack.environment.name, rollBackTo: release.id, commit: release.commitSha },
             text: `fastploy rollback would deploy ${releaseName(release)} to ${stack.environment.name} again.`,
         };
-    const target = { stack, environment: environmentFlag(input, stack) };
+    const target = { stack, environment: environmentFlag(wantedEnvironment(input), stack) };
     context.log(`Rolling ${stack.environment.name} back to ${releaseName(release)}.`);
     const outcome = await planAndApply(context, client, target, input, {
         release: { stackDeploymentId: release.id },
@@ -174,7 +121,7 @@ export const rollback: Command = {
     },
     async run(context, input) {
         if (!input.positionals[0]) return rollbackEnvironment(context, input);
-        const { client, stack, service } = await linkedService(context, input);
+        const { client, service, environment } = await linkedService(context, input);
         const minutes = waitMinutes(input);
         const history = await client.call(v1Contracts.listDeployments, { params: { appId: service.appId } });
         const target = rollbackTarget(service.name, history, text(input, "to"));
@@ -202,7 +149,7 @@ export const rollback: Command = {
             return { data, text: `Rolling ${service.name} back to ${describe(target)}: ${deploymentId}` };
         const params = { appId: service.appId, deploymentId };
         const what = `The rollback of ${service.name}`;
-        const logs = `fastploy logs ${service.name} --deployment${environmentFlag(input, stack)}`;
+        const logs = `fastploy logs ${service.name} --deployment${environment}`;
         const ended = await follow(context, client, what, params, minutes, logs);
         if (ended.status === "DEPLOYED")
             return { data: { ...data, status: ended.status }, text: `${service.name} runs ${describe(target)} again.` };
@@ -218,12 +165,12 @@ export const restart: Command = {
     options: { ...ENVIRONMENT_OPTION.options, ...WAIT_OPTIONS.options },
     help: { ...ENVIRONMENT_OPTION.help, "no-wait": "Return once the restart has begun", ...WAIT_OPTIONS.help },
     async run(context, input) {
-        const { client, stack, service } = await linkedService(context, input);
+        const { client, service, environment } = await linkedService(context, input);
         const minutes = waitMinutes(input);
         // The restart rolls the running Deployment out again; its status says how that ends.
         const { deploymentId } = await client.call(v1Contracts.restartApp, { params: { appId: service.appId } });
         const data = { service: service.name, deploymentId };
-        const logs = `fastploy logs ${service.name} --deployment${environmentFlag(input, stack)}`;
+        const logs = `fastploy logs ${service.name} --deployment${environment}`;
         if (flag(input, "no-wait"))
             return { data, text: `Restarting ${service.name}. ${logs} shows how the new replicas start.` };
         const params = { appId: service.appId, deploymentId };
@@ -241,9 +188,9 @@ export const restart: Command = {
     },
 };
 
-function storeCommand(input: Input, stack: FileStackSummary, name: string, rotate: boolean) {
+function storeCommand(environment: string, name: string, rotate: boolean) {
     const secret = `FASTPLOY_DEPLOY_HOOK_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
-    const options = `${environmentFlag(input, stack)}${rotate ? " --rotate" : ""}`;
+    const options = `${environment}${rotate ? " --rotate" : ""}`;
     return `fastploy deploy-hook ${name}${options} --print | gh secret set ${secret}`;
 }
 
@@ -264,12 +211,12 @@ export const deployHook: Command = {
         // A failure with --json prints its JSON on standard output, which a pipe would store as the secret.
         if (print && context.json)
             throw new CliError("--print prints only the URL, for a pipe; run it without --json.");
-        const { client, stack, service } = await linkedService(context, input);
+        const { client, service, environment } = await linkedService(context, input);
         const rotate = flag(input, "rotate");
         const params = { appId: service.appId };
         if (!print && !rotate) {
             const { exists } = await client.call(v1Contracts.getDeployHook, { params });
-            const store = storeCommand(input, stack, service.name, exists);
+            const store = storeCommand(environment, service.name, exists);
             const text = exists
                 ? `${service.name} has a Deploy hook URL. Fastploy shows a URL only when it makes it; to store a new one as a CI secret, which stops the current one: ${store}`
                 : `${service.name} has no Deploy hook URL yet. Make one and store it as a CI secret without printing it: ${store}`;
@@ -281,7 +228,7 @@ export const deployHook: Command = {
             params,
             query: rotate ? { rotate: "true" } : {},
         });
-        const replace = storeCommand(input, stack, service.name, true);
+        const replace = storeCommand(environment, service.name, true);
         if (!print)
             return {
                 data: { service: service.name, rotated: true, store: replace },

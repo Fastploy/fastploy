@@ -42,7 +42,8 @@ fastploy doctor [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Check another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy init
 
@@ -81,7 +82,7 @@ fastploy pull [options]
 
 ## fastploy link
 
-Deploy this repository's fastploy.yaml to an Environment.
+Link this folder to an Environment, so commands act on it; in a GitHub repository, the Environment also follows its fastploy.yaml.
 
 ```sh
 fastploy link [options]
@@ -93,6 +94,7 @@ fastploy link [options]
 | `--environment <value>` | Environment name, slug or ID |
 | `--branch <value>` | The branch it follows (the repository's default branch) |
 | `--path <value>` | Where the file is (fastploy.yaml) |
+| `--no-file` | Link only this folder: the Environment does not follow a fastploy.yaml, as in a folder without a GitHub remote |
 | `--create` | Create the Project and Environment when they do not exist yet |
 | `--compute <value>` | The Compute a new Project or Environment runs on (the only one when there is one) |
 | `--auto-deploy` | Deploy every push to the branch whose plan is safe (the default) |
@@ -102,7 +104,7 @@ fastploy link [options]
 
 ## fastploy unlink
 
-Stop an Environment from following this repository's fastploy.yaml; its services keep running.
+Stop an Environment from following this repository's fastploy.yaml, and forget the folder's link to it; its services keep running.
 
 ```sh
 fastploy unlink [options]
@@ -110,7 +112,8 @@ fastploy unlink [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy plan
 
@@ -122,22 +125,24 @@ fastploy plan [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--local` | Plan the file in this checkout instead of the one on GitHub; it cannot be applied |
 | `--image <value>` | Deploy the image CI built for a service, as SERVICE=TAG, SERVICE=@sha256:DIGEST or SERVICE=REFERENCE of the repository its image names; repeat for each |
 | `--image-tag <value>` | Deploy this tag or @sha256:DIGEST for every service that runs an image, so none runs another version; --image wins for a service it names |
 
 ## fastploy deploy
 
-Plan, apply and deploy fastploy.yaml, then wait until every service runs.
+Plan, apply and deploy fastploy.yaml, then wait until every service runs; or with a service, deploy that one with its saved changes, also one no fastploy.yaml names.
 
 ```sh
-fastploy deploy [options]
+fastploy deploy [service] [options]
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--image <value>` | Deploy the image CI built for a service, as SERVICE=TAG, SERVICE=@sha256:DIGEST or SERVICE=REFERENCE of the repository its image names; repeat for each |
 | `--image-tag <value>` | Deploy this tag or @sha256:DIGEST for every service that runs an image, so none runs another version; --image wins for a service it names |
 | `--confirm-delete <value>` | Delete this service, which is no longer in the file, with its data; repeat for each |
@@ -155,7 +160,8 @@ fastploy deploy cancel [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy status
 
@@ -167,7 +173,8 @@ fastploy status [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--commit <value>` | A commit SHA, or HEAD; exits 0 only when it runs everywhere |
 | `--wait` | Wait until the commit is deployed or fails |
 | `--timeout <value>` | Minutes to wait (30) |
@@ -182,7 +189,8 @@ fastploy changes [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy changes discard
 
@@ -194,7 +202,8 @@ fastploy changes discard [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--key <value>` | A change's key, as `fastploy changes` lists it; repeat it for several |
 | `--all` | Every change that can be put back |
 
@@ -208,6 +217,7 @@ fastploy promote [options]
 
 | Option | Meaning |
 | --- | --- |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
 | `--from <value>` | The Environment to promote, such as staging |
 | `--to <value>` | The Environment to deploy it to (the linked one) |
 | `--dry-run` | Name the commit and each service's image digest it would deploy, and change nothing |
@@ -225,7 +235,8 @@ fastploy rollback [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--to <value>` | What to go back to: for the Environment, a deployment's ID or commit; for a service, a Deployment ID, commit or image tag. Otherwise the one before the latest |
 | `--dry-run` | Name what it would go back to, and change nothing |
 | `--no-wait` | Return once the rollback starts |
@@ -241,7 +252,8 @@ fastploy restart [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--no-wait` | Return once the restart has begun |
 | `--timeout <value>` | Minutes to wait (15) |
 
@@ -255,13 +267,14 @@ fastploy deploy-hook [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--rotate` | Replace the URL; the current one stops deploying |
 | `--print` | Make the URL and print only it, for a pipe into a secret store such as gh secret set; not with --json |
 
 ## fastploy run
 
-Run a command once in a new container of a service's current Deployment, with its variables, secrets and files, print its output as it comes and exit with its exit code. Options go before --; the words after it run as given, without a shell: use sh -c '…' for pipes, && or $VARIABLES.
+Run a command once in a new container of a service's current Deployment, with its variables, secrets and files, print its output as it comes and exit with its exit code. Ctrl+C cancels it, and so do 5 minutes without a connection. Options go before --; the words after it run as given, without a shell: use sh -c '…' for pipes, && or $VARIABLES.
 
 ```sh
 fastploy run [service] [options] -- <command...>
@@ -269,7 +282,8 @@ fastploy run [service] [options] -- <command...>
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--timeout <value>` | Minutes the command may run before Fastploy stops it, up to 1440 (60) |
 
 ## fastploy cron
@@ -282,7 +296,8 @@ fastploy cron [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy cron runs
 
@@ -294,7 +309,8 @@ fastploy cron runs [service] [job] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--since <value>` | Only runs that started since then: 10m, 2h, 1d, or a date and time (7d) |
 | `--limit <value>` | At most this many runs, up to 500 (50) |
 
@@ -308,7 +324,8 @@ fastploy cron run <service> <job> [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy logs
 
@@ -320,7 +337,8 @@ fastploy logs [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--lines <value>` | How many recent lines (200) |
 | `--since <value>` | Only lines since then: 10m, 2h, 1d, or a date and time |
 | `--follow`, `-f` | Keep printing new lines until interrupted; with --json, one JSON document per line |
@@ -338,7 +356,8 @@ fastploy metrics [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--range <value>` | live, 1h, 6h, 24h, 7d, 30d (1h); live is the last 15 minutes |
 | `--deployment <value>` | Compare the hour before a Deployment with the hour after it: latest, or a Deployment ID, commit or image tag |
 | `--points` | With --json, also every point the dashboard charts |
@@ -353,7 +372,8 @@ fastploy open [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy env list
 
@@ -366,7 +386,8 @@ fastploy env list [options]
 | Option | Meaning |
 | --- | --- |
 | `--service <value>` | The service's variables; without it, the Environment's shared variables |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--preview` | The service's Preview variables |
 
 ## fastploy env set
@@ -380,7 +401,8 @@ fastploy env set NAME [options]
 | Option | Meaning |
 | --- | --- |
 | `--service <value>` | The service's variables; without it, the Environment's shared variables |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--preview` | The service's Preview variables |
 | `--build` | Mark it Used at build: the service's build reads it too |
 | `--no-build` | Unmark it: only the running service reads it |
@@ -396,7 +418,8 @@ fastploy env unset NAME... [options]
 | Option | Meaning |
 | --- | --- |
 | `--service <value>` | The service's variables; without it, the Environment's shared variables |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--preview` | The service's Preview variables |
 
 ## fastploy env build
@@ -410,7 +433,8 @@ fastploy env build NAME... [options]
 | Option | Meaning |
 | --- | --- |
 | `--service <value>` | The service's variables; without it, the Environment's shared variables |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--preview` | The service's Preview variables |
 | `--off` | Unmark them: the build stops reading them |
 
@@ -425,7 +449,8 @@ fastploy env import FILE [options]
 | Option | Meaning |
 | --- | --- |
 | `--service <value>` | The service's variables; without it, the Environment's shared variables |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--preview` | The service's Preview variables |
 
 ## fastploy env request
@@ -439,7 +464,8 @@ fastploy env request NAME... [options]
 | Option | Meaning |
 | --- | --- |
 | `--service <value>` | The service's variables; without it, the Environment's shared variables |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--preview` | The service's Preview variables |
 | `--note <value>` | A line for the person, such as where to find the values |
 | `--wait` | Wait until every value is set |
@@ -455,7 +481,8 @@ fastploy backups list [service] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 
 ## fastploy backups run
 
@@ -467,7 +494,8 @@ fastploy backups run <service> [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--no-wait` | Return once the Backup starts |
 | `--timeout <value>` | Minutes to wait (60) |
 
@@ -481,7 +509,8 @@ fastploy backups restore <service> --backup <id> [--to latest|<time>] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--backup <value>` | The Backup to restore, by the ID fastploy backups list shows |
 | `--to <value>` | For a Continuous PostgreSQL Backup: latest, or a time after the Backup such as 2026-12-08T09:30:00Z, to restore to |
 | `--no-wait` | Return once the Restore starts |
@@ -505,7 +534,8 @@ fastploy db connect <service> [-- <command...>] [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--port <value>` | The local port to listen on (any free one) |
 
 ## fastploy db create
@@ -518,7 +548,8 @@ fastploy db create <postgres|mysql|mariadb|mongodb|clickhouse|redis> [options]
 
 | Option | Meaning |
 | --- | --- |
-| `--environment <value>` | Another Environment of the linked Project |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--name <value>` | The service's name (the engine's, numbered when taken) |
 | `--version <value>` | PostgreSQL's major version: 18 or 19 (the newest settled one when left out) |
 

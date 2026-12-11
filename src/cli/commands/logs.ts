@@ -1,59 +1,23 @@
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
-import type { FileStackSummary } from "@/shared/model/stack-api.model";
-import { stackPath } from "@/shared/utils/dashboard-paths.utils";
+import { environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { ReplicaLogCursor } from "@/shared/utils/replica-log-cursor";
 import { type Api, api } from "../api";
-import { type Command, choose, flag, type Input, text } from "../command";
+import { type Command, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
 import { runLog } from "../runs";
-import { environmentFlag, linkedStack } from "../workspace";
+import {
+    ENVIRONMENT_OPTION,
+    linkedService,
+    pickService,
+    type Target,
+    targetEnvironment,
+    wantedEnvironment,
+} from "../workspace";
 
 type Logs = OutputOf<typeof v1Contracts.getAppLogs>;
 type LogQuery = { lines: number; since?: string };
-
-export const ENVIRONMENT_OPTION = {
-    options: { environment: { type: "string" } },
-    help: { environment: "Another Environment of the linked Project" },
-} satisfies Pick<Command, "options" | "help">;
-
-export async function linkedService(context: CliContext, input: Input) {
-    const client = api(context);
-    const { stack } = await linkedStack(context, client, text(input, "environment"));
-    return { client, stack, service: await pickService(context, client, stack, input.positionals[0]) };
-}
-
-/**
- * A name the file does not have may be an App of the Environment made outside the file, such as by `db create` or in
- * the dashboard, which commands reach too.
- */
-async function pickService(context: CliContext, client: Api, stack: FileStackSummary, wanted?: string) {
-    const services = stack.services.map((item) => ({ ...item, id: item.appId }));
-    const named = !wanted || services.some((item) => item.id === wanted || item.name === wanted);
-    const outside = named ? [] : await appsOutsideTheFile(client, stack);
-    return choose(context, [...services, ...outside], {
-        what: "service",
-        how: "by its name as the first argument",
-        wanted,
-    });
-}
-
-async function appsOutsideTheFile(client: Api, stack: FileStackSummary) {
-    const inFile = new Set(stack.services.map(({ appId }) => appId));
-    const apps = await client.call(v1Contracts.listApps, { query: { projectId: stack.projectId } });
-    return apps
-        .filter((app) => app.environmentId === stack.environmentId && !inFile.has(app.id))
-        .map((app) => ({
-            id: app.id,
-            appId: app.id,
-            name: app.name,
-            appType: app.appType,
-            urls: [],
-            addresses: [],
-            alerts: [],
-        }));
-}
 
 /** Replicas come and go, and a line says which one printed it. */
 function lines({ logs }: Logs) {
@@ -135,7 +99,7 @@ export const logs: Command = {
         run: "The whole output of one run of a cron job or command, by the ID fastploy cron runs lists; kept 7 days",
     },
     async run(context, input) {
-        const { client, stack, service: picked } = await linkedService(context, input);
+        const { client, service: picked, environment } = await linkedService(context, input);
         const count = lineCount(input);
         const run = text(input, "run");
         if (run) return runLog(client, picked.name, picked.appId, run);
@@ -147,7 +111,7 @@ export const logs: Command = {
         if (flag(input, "follow")) return followLogs(context, client, { name: picked.name, params }, recent);
         const result = await client.call(v1Contracts.getAppLogs, { params, query: recent });
         const printed = lines(result);
-        const quiet = printed.length ? undefined : silence(picked.name, result, environmentFlag(input, stack));
+        const quiet = printed.length ? undefined : silence(picked.name, result, environment);
         return { data: { service: picked.name, lines: printed }, text: quiet ?? printed.join("\n") };
     },
 };
@@ -203,6 +167,13 @@ function resumeAt(cursors: Map<string, ReplicaLogCursor>) {
     return JSON.stringify(after);
 }
 
+function dashboardPath({ projectId, environment, stack }: Target) {
+    const environmentId = environment.id;
+    return stack
+        ? stackPath({ projectId, environmentId, stackId: stack.id })
+        : environmentPath({ projectId, environmentId });
+}
+
 export const open: Command = {
     name: "open",
     changes: false,
@@ -211,10 +182,10 @@ export const open: Command = {
     ...ENVIRONMENT_OPTION,
     async run(context, input) {
         const client = api(context);
-        const { stack } = await linkedStack(context, client, text(input, "environment"));
+        const target = await targetEnvironment(context, client, wantedEnvironment(input));
         const name = input.positionals[0];
-        const service = name ? await pickService(context, client, stack, name) : undefined;
-        const url = service ? service.urls[0] : `${context.origin}${stackPath({ ...stack, stackId: stack.id })}`;
+        const service = name ? await pickService(context, client, target, name) : undefined;
+        const url = service ? service.urls[0] : `${context.origin}${dashboardPath(target)}`;
         if (!url)
             throw new CliError(
                 service?.appType === "APP"

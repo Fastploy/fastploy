@@ -36,6 +36,19 @@ const writeApp = { kind: "resource", resource: "app", param: "appId", level: "wr
 const readEnvironment = { kind: "resource", resource: "environment", param: "environmentId", level: "read" } as const;
 
 export const stackContracts = {
+    getRepository: defineContract({
+        surface: "v1",
+        method: "GET",
+        path: "/repository",
+        summary:
+            "Whether an Environment can follow a fastploy.yaml in this GitHub repository: its default branch, or 400 with what to do when Fastploy's GitHub App cannot reach it",
+        query: z.object({ owner: z.string().min(1), name: z.string().min(1) }),
+        response: z.object({ defaultBranch: z.string() }),
+        access: {
+            kind: "inHandler",
+            reason: "Organization admins with a full-role key, as for creating the Environment that will follow it.",
+        },
+    }),
     linkStack: defineContract({
         surface: "v1",
         method: "POST",

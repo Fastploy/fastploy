@@ -6,6 +6,7 @@ import {
     type AppJobRunFailureReason,
     type AppJobRunStatus,
     type AppJobRunTrigger,
+    FOLLOWED_RUN_SILENCE_MS,
     JOB_RUN_RETENTION_DAYS,
 } from "@/shared/model/app-job.model";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
@@ -55,6 +56,8 @@ function fromStoredRun(run: StoredRun): AppJobRun {
     };
 }
 
+export const followedUntil = (now = Date.now()) => new Date(now + FOLLOWED_RUN_SILENCE_MS);
+
 type RecordedRun = { id: string; appId: string; environmentId: string; ended: boolean; output: boolean };
 
 function cronRunEnd(run: AgentCronRun) {
@@ -72,12 +75,37 @@ function cronRunEnd(run: AgentCronRun) {
  */
 class AppJobRunService {
     async sweep(now = new Date()) {
+        await this.stopUnfollowed(now);
         const before = new Date(now.getTime() - JOB_RUN_RETENTION_DAYS * DAY_MS);
         await dataAccess.client.appJobRun.deleteMany({ where: { startedAt: { lt: before } } });
         await taskService.prune(before);
         await this.endLost(now);
         await this.readMissedOutput(now);
         await this.checkFailures(now);
+    }
+
+    /** Only a run started to be followed. */
+    async follow(appId: string, runId: string) {
+        await dataAccess.client.appJobRun.updateMany({
+            where: { id: runId, appId, status: "RUNNING", followedUntil: { not: null } },
+            data: { followedUntil: followedUntil() },
+        });
+    }
+
+    /** Their client lost its connection or was killed, and no one is left to stop them. */
+    private async stopUnfollowed(now: Date) {
+        const left = await dataAccess.client.appJobRun.findMany({
+            where: { status: "RUNNING", followedUntil: { lt: now } },
+            select: { id: true },
+        });
+        for (const { id } of left) await this.stop(id);
+    }
+
+    /** False for a run without a task: its schedule started it, or its task is not made yet. */
+    async stop(runId: string) {
+        const task = await taskService.find(this.taskSource(runId));
+        if (task) await taskService.cancel(task.id);
+        return !!task;
     }
 
     /**

@@ -7,7 +7,12 @@ import environmentPreviewService from "@/server/stacks/file/environment-preview.
 import fileExportService from "@/server/stacks/file/file-export.service";
 import fileProposalService from "@/server/stacks/file/file-proposal.service";
 import fileStackService from "@/server/stacks/file/file-stack.service";
-import type { KeyRole, RequesterIdentity } from "@/server/utils/shared-authorization.utils";
+import {
+    ensureKeyScope,
+    ensureOrgAdmin,
+    type KeyRole,
+    type RequesterIdentity,
+} from "@/server/utils/shared-authorization.utils";
 import { stackContracts } from "@/shared/contracts/v1/stack";
 import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 
@@ -54,6 +59,13 @@ async function requireRepository(
 const REASON_TRIGGERS = { rollback: "ROLLBACK", promote: "PROMOTE" } as const;
 
 export const stackRoutes = [
+    bind(stackContracts.getRepository, async ({ query, identity }) => {
+        ensureOrgAdmin(identity);
+        ensureKeyScope(identity, "FULL");
+        const { organizationId } = identity.session;
+        const { defaultBranch } = await requireRepository(organizationId, query, ", then link again");
+        return { defaultBranch };
+    }),
     bind(stackContracts.linkStack, async ({ body, identity }) => {
         const organizationId = identity.session.organizationId;
         const environment = await environmentService.getByIdForOrganization(organizationId, body.environmentId);
