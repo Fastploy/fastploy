@@ -278,6 +278,7 @@ describe("adding services to an Environment", () => {
             createAppFromQuickSource(projectId, environmentId, {
                 kind: "image",
                 containerImageSource: "ghcr.io/acme/web:1.2",
+                port: 3000,
             }),
         ).resolves.toMatchObject({ status: "success", message: "web added" });
         await expect(createAppFromQuickSource(projectId, environmentId, { kind: "empty" })).resolves.toMatchObject({
@@ -289,7 +290,7 @@ describe("adding services to an Environment", () => {
         ]);
     });
 
-    it("gives a public address only to images that look like web services", async () => {
+    it("gives a public address only to images that look like web services, and no port to one that exposes none", async () => {
         const add = (containerImageSource: string, port?: number) =>
             createAppFromQuickSource(projectId, environmentId, { kind: "image", containerImageSource, port });
 
@@ -297,6 +298,7 @@ describe("adding services to an Environment", () => {
             expect((await add(image)).status, image).toBe("success");
         expect((await add("ghcr.io/acme/db:1", 5432)).status).toBe("success");
         expect((await add("ghcr.io/acme/api:1", 8080)).status).toBe("success");
+        expect((await add("ghcr.io/acme/worker:1")).status).toBe("success");
 
         expect(
             (await apps()).map(({ name, appPorts, domains }) => [
@@ -310,6 +312,7 @@ describe("adding services to an Environment", () => {
             ["rabbitmq", [4369], 0],
             ["db", [5432], 0],
             ["api", [8080], 1],
+            ["worker", [], 0],
         ]);
     });
 

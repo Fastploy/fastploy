@@ -240,13 +240,17 @@ describe("adding Apps", () => {
         });
     });
 
-    it("listens where the image says when the page gave no port, else on 80", async () => {
+    it("listens where the image says when the page gave no port, and gives one that exposes none no port or address", async () => {
         mocks.inspect.mockResolvedValueOnce({ ports: [3000, 9090] }).mockResolvedValueOnce({ ports: [] });
         await image({});
         expect(mocks.inspect).toHaveBeenCalledWith("org-1", "ghcr.io/acme/web:1", null);
         expect(mocks.savePort).toHaveBeenLastCalledWith({ appId: "app-1", port: 3000 });
+        expect(mocks.hostname).toHaveBeenCalledTimes(1);
+        mocks.savePort.mockClear();
+        mocks.hostname.mockClear();
         await image({});
-        expect(mocks.savePort).toHaveBeenLastCalledWith({ appId: "app-1", port: 80 });
+        expect(mocks.savePort).not.toHaveBeenCalled();
+        expect(mocks.hostname).not.toHaveBeenCalled();
     });
 
     it("adds a template's Apps, backs them up, gives the last an address, and survives that failing", async () => {

@@ -20,7 +20,10 @@ const NON_HTTP_PORTS = new Set([
     22, 25, 465, 587, 53,
 ]);
 
-/** An image that exposes no port gets one too (its App listens on 80); `redis:7`, exposing only 6379, gets none. */
+/**
+ * An image that exposes no port gets no address: a port it may not listen on would hold its rollout until it fails;
+ * `redis:7`, exposing only 6379, gets none either.
+ */
 export function looksLikeWebService(ports: number[]) {
-    return ports.length === 0 || ports.some((port) => !NON_HTTP_PORTS.has(port));
+    return ports.some((port) => !NON_HTTP_PORTS.has(port));
 }

@@ -50,7 +50,7 @@ function fakeSocket() {
 }
 
 function Watch({ queryKey }: { queryKey: unknown[] }) {
-    useQuery({ queryKey, queryFn: () => null });
+    useQuery({ queryKey });
     return null;
 }
 function Live({ socket }: { socket: ReturnType<typeof fakeSocket> }) {
@@ -61,7 +61,7 @@ function Live({ socket }: { socket: ReturnType<typeof fakeSocket> }) {
 let queryClient: QueryClient;
 let socket: ReturnType<typeof fakeSocket>;
 beforeEach(() => {
-    queryClient = new QueryClient();
+    queryClient = new QueryClient({ defaultOptions: { queries: { queryFn: () => null } } });
     socket = fakeSocket();
     resetLiveRooms();
 });
@@ -137,6 +137,25 @@ describe("useLiveChanges", () => {
         );
         expect(socket.emitted.at(-1)).toEqual(["unsubscribe", { topic: "app", id: appId }]);
         view.unmount();
+    });
+
+    it("joins the rooms of the Apps a canvas lists, and reads the canvas again when one of them changes", async () => {
+        const canvasKey = ["app", "projects", "p-1", "canvas", {}];
+        queryClient.setQueryDefaults(canvasKey, { queryFn: () => ({ apps: [{ id: appId }] }) });
+        mount([canvasKey]);
+        await vi.waitFor(() => expect(socket.emitted).toContainEqual(["subscribe", { topic: "app", id: appId }]));
+        useFakeClock();
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+        socket.deliver("changed", { topic: "app", id: appId });
+        socket.deliver("changed", { topic: "app", id: "app-other-170e0559" });
+        act(() => {
+            vi.advanceTimersByTime(300);
+        });
+        expect(invalidate.mock.calls.map(([filters]) => filters)).toEqual([
+            { queryKey: ["app", "apps", appId] },
+            { queryKey: ["app", "projects", "p-1", "canvas"] },
+            { queryKey: ["app", "apps", "app-other-170e0559"] },
+        ]);
     });
 
     it("turns a burst of changes into one invalidation per key", () => {
