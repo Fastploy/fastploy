@@ -1,7 +1,7 @@
 import type { DefaultEventsMap, Socket } from "socket.io";
 import * as z from "zod";
 import type { AgentExecExit } from "@/shared/agent-protocol/v1/runtime";
-import { CatchUtils } from "@/shared/utils/catch.utils";
+import { terminalInputZodModel } from "@/shared/model/server-terminal.model";
 import type { UserSession } from "../../shared/model/sim-session.model";
 import { type TerminalSetupInfoModel, terminalSetupInfoZodModel } from "../../shared/model/terminal-setup-info.model";
 import { StreamUtils } from "../../shared/utils/stream.utils";
@@ -10,12 +10,13 @@ import userSessionService from "../auth/user-session.service";
 import runtimeClient, { type RuntimeExec } from "../runtime/runtime-client";
 import { toWebHeaders } from "../utils/http-headers.utils";
 import { ensureWriteApp } from "../utils/shared-authorization.utils";
+import { recheckTerminalAccess } from "../utils/stream-access.utils";
 
 interface TerminalStrean {
     terminalSessionKey: string;
     exec?: RuntimeExec;
     inputEvent?: string;
-    inputListener?: (data: string) => void;
+    inputListener?: (data: unknown) => void;
     resizeEvent?: string;
     resizeListener?: (size: unknown) => void;
     socket?: Socket;
@@ -25,7 +26,8 @@ interface TerminalStrean {
 
 type TerminalOpenResult = { status: "success" } | { status: "error"; message: string };
 
-const MAX_QUEUED_INPUT_BYTES = 64 * 1024;
+/** What a shell may leave unread before its client, which floods it, loses the socket. */
+const MAX_UNREAD_INPUT_BYTES = 1024 * 1024;
 const terminalSizeZodModel = z.object({
     columns: z.number().int().min(1).max(1000),
     rows: z.number().int().min(1).max(1000),
@@ -39,80 +41,45 @@ function exitMessage(exit: AgentExecExit) {
     return `\r\n[INFO] The shell exited with code ${exit.code}${signal}\r\n`;
 }
 
-/** A flooding client loses the socket. */
-function createInputListener(stream: TerminalStrean, authorize: () => Promise<unknown>, revoke: () => void) {
-    let pendingInput = Promise.resolve();
-    let queuedBytes = 0;
-    return (data: string) => {
-        if (typeof data !== "string" || data.length > MAX_QUEUED_INPUT_BYTES) return;
-        queuedBytes += data.length;
-        if (queuedBytes > MAX_QUEUED_INPUT_BYTES) {
-            revoke();
-            return;
-        }
-        pendingInput = pendingInput
-            .then(async () => {
-                await authorize();
-                queuedBytes -= data.length;
-                if (!stream.closed) stream.exec?.write(data);
-            })
-            .catch(revoke);
-    };
-}
-
 export class TerminalService {
     streamTerminal(
         socket: Socket<DefaultEventsMap, DefaultEventsMap, DefaultEventsMap, { userSession?: UserSession }>,
     ) {
         console.log("[NEW] Client connected:", socket.id);
 
-        const streamsOfSocket: TerminalStrean[] = [];
-
-        let disconnected = false;
         const original = socket.data.userSession;
+        if (!original) {
+            socket.disconnect(true);
+            return;
+        }
+        const streamsOfSocket: TerminalStrean[] = [];
+        let disconnected = false;
         const headers = toWebHeaders(socket.request.headers);
-        const refresh = async (appId?: string) => {
+        const currentSession = async () => {
             const session = await userSessionService.getFromHeaders(headers, { recheck: true });
-            if (
-                disconnected ||
-                !session ||
-                session.userId !== original?.userId ||
-                session.organizationId !== original.organizationId
-            ) {
+            if (session?.userId !== original.userId || session.organizationId !== original.organizationId)
                 throw new Error("Unauthorized");
-            }
-            if (appId) await ensureWriteApp({ type: "session", session }, appId);
             return session;
         };
-        let checking = false;
-        const revoke = () => {
+        const end = () => {
             disconnected = true;
-            clearInterval(recheck);
-            for (const item of streamsOfSocket) this.cleanupLogStream(item);
+            stopRecheck();
+            for (const stream of streamsOfSocket) this.cleanupLogStream(stream);
+        };
+        const revoke = () => {
+            end();
             socket.disconnect(true);
         };
-        const recheckAccess = async () => {
-            if (checking) return;
-            checking = true;
-            try {
-                const session = await refresh();
-                for (const item of streamsOfSocket)
-                    if (!item.closed && item.appId) await ensureWriteApp({ type: "session", session }, item.appId);
-            } catch {
-                revoke();
-            } finally {
-                checking = false;
-            }
-        };
-        const recheck = setInterval(
-            () =>
-                CatchUtils.detach(
-                    recheckAccess(),
-                    `[Terminal] Closing socket ${socket.id} after it lost access failed`,
-                ),
-            5_000,
+        const stopRecheck = recheckTerminalAccess(
+            headers,
+            original,
+            async (session) => {
+                for (const { closed, appId } of streamsOfSocket)
+                    if (!closed && appId) await ensureWriteApp({ type: "session", session }, appId);
+                return true;
+            },
+            revoke,
         );
-        if (typeof recheck === "object") recheck.unref();
 
         socket.on("openTerminal", async (podInfo, acknowledge?: (result: TerminalOpenResult) => void) => {
             if (typeof acknowledge !== "function") acknowledge = undefined;
@@ -125,8 +92,8 @@ export class TerminalService {
                 const streamInputKey = StreamUtils.getInputStreamName(terminalInfo);
                 const outputKey = StreamUtils.getOutputStreamName(terminalInfo);
                 streamOutputKey = outputKey;
-                const session = await refresh();
-                const target = await this.resolveTerminalTarget(terminalInfo, session);
+                const target = await this.resolveTerminalTarget(terminalInfo, await currentSession());
+                if (disconnected) throw new Error("Access ended while the terminal was opening.");
                 const appId = target.appId;
                 const socketStreamInfo: TerminalStrean = {
                     terminalSessionKey: terminalInfo.terminalSessionKey ?? "",
@@ -153,7 +120,12 @@ export class TerminalService {
                     if (!socketStreamInfo.closed) socket.emit(outputKey, exitMessage(exit));
                     this.cleanupLogStream(socketStreamInfo);
                 });
-                socketStreamInfo.inputListener = createInputListener(socketStreamInfo, () => refresh(appId), revoke);
+                socketStreamInfo.inputListener = (data) => {
+                    const input = terminalInputZodModel.safeParse(data);
+                    if (!input.success || socketStreamInfo.closed) return;
+                    if (exec.unsentBytes() > MAX_UNREAD_INPUT_BYTES) revoke();
+                    else exec.write(input.data);
+                };
                 socket.on(streamInputKey, socketStreamInfo.inputListener);
                 socketStreamInfo.resizeListener = (size) => {
                     const parsed = terminalSizeZodModel.safeParse(size);
@@ -187,13 +159,7 @@ export class TerminalService {
             }
         });
 
-        socket.on("disconnecting", () => {
-            disconnected = true;
-            clearInterval(recheck);
-            for (const stream of streamsOfSocket) {
-                this.cleanupLogStream(stream);
-            }
-        });
+        socket.on("disconnecting", end);
     }
 
     private async resolveTerminalTarget(terminalInfo: TerminalSetupInfoModel, session: UserSession) {

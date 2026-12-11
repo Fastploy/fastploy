@@ -10,6 +10,7 @@ vi.mock("./server-terminal.service", () => ({
 }));
 vi.mock("../auth/user-session.service", () => ({ default: { getFromHeaders: mocks.getFromHeaders } }));
 
+import { recheckTerminals } from "../utils/stream-access.utils";
 import serverTerminalBridge from "./server-terminal-bridge";
 
 const user = { userId: "user-1", email: "admin@example.com", organizationId: "org-1", organizationRole: "admin" };
@@ -190,14 +191,14 @@ describe("ServerTerminalBridge", () => {
         );
     });
 
-    it("ends when the owner signs out or stops being an owner or admin", async () => {
+    it("ends within 5 seconds of the owner signing out, and at once when their role changed", async () => {
         const signedOut = await pair();
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(5_000);
         expect(mocks.getFromHeaders).toHaveBeenCalledWith(expect.any(Headers), { recheck: true });
         expect(mocks.finish).not.toHaveBeenCalled();
 
         mocks.getFromHeaders.mockResolvedValue(undefined);
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(5_000);
         expect(mocks.finish).toHaveBeenCalledWith(
             signedOut.sessionId,
             "Your access to this Organization changed.",
@@ -206,7 +207,8 @@ describe("ServerTerminalBridge", () => {
 
         mocks.getFromHeaders.mockResolvedValue({ ...user, organizationRole: "member" });
         const demoted = await pair();
-        await vi.advanceTimersByTimeAsync(30_000);
+        recheckTerminals("org-1");
+        await vi.advanceTimersByTimeAsync(0);
         expect(mocks.finish).toHaveBeenLastCalledWith(
             demoted.sessionId,
             "Your access to this Organization changed.",

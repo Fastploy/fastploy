@@ -7,6 +7,9 @@ import (
 	"io"
 )
 
+// Type is the TERM of every terminal: what the dashboard's terminal, xterm.js, emulates.
+const Type = "xterm-256color"
+
 // Shell is the interactive program behind a terminal session.
 type Shell interface {
 	io.ReadWriter
@@ -25,7 +28,7 @@ func Command(sessionID string) []string {
 		"systemd-run", "--pty", "--quiet", "--collect",
 		"--unit", Unit(sessionID),
 		"--property", "RuntimeMaxSec=14400",
-		"--setenv", "TERM=xterm-256color",
+		"--setenv", "TERM=" + Type,
 		"--working-directory", "/root",
 		"/bin/bash", "-l",
 	}

@@ -64,6 +64,7 @@ vi.mock("@/web/lib/sockets/sockets", () => ({
     },
 }));
 
+import { terminalInputZodModel } from "@/shared/model/server-terminal.model";
 import TerminalStreamed from "./terminal-streamed";
 
 describe("TerminalStreamed resource cleanup", () => {
@@ -115,6 +116,11 @@ describe("TerminalStreamed resource cleanup", () => {
         act(() => mocks.once.mock.calls.find(([event]) => event === "connect")?.[1]());
         mocks.input("echo hello\n");
         expect(mocks.emit).toHaveBeenCalledWith(expect.stringContaining("_input"), "echo hello\n");
+        const pasted = "INSERT INTO t VALUES (1);\r".repeat(10_000);
+        mocks.emit.mockClear();
+        mocks.input(pasted);
+        const inputs = mocks.emit.mock.calls.map(([, data]) => terminalInputZodModel.parse(data));
+        expect(inputs.join("")).toBe(pasted);
         const disconnect = mocks.on.mock.calls.find(([event]) => event === "disconnect")?.[1];
         if (typeof disconnect !== "function") throw new Error("Missing disconnect handler");
         mocks.connected = false;

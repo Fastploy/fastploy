@@ -28,7 +28,15 @@ export type ServerTerminalView = {
     sessions: ServerTerminalSessionView[];
 };
 
-export const terminalInputZodModel = z.string().max(64 * 1024);
+/** In UTF-8 always less than the 64 KiB the Agent reads as one frame. */
+const MAX_INPUT_LENGTH = 16 * 1024;
+export const terminalInputZodModel = z.string().max(MAX_INPUT_LENGTH);
+
+/** A paste of any size as inputs `terminalInputZodModel` takes, never cut inside a character. */
+export function terminalInputParts(data: string): string[] {
+    return data.match(/[\s\S]{1,8192}/gu) ?? [];
+}
+
 export const terminalResizeZodModel = z.object({
     cols: z.number().int().min(1).max(1000),
     rows: z.number().int().min(1).max(1000),

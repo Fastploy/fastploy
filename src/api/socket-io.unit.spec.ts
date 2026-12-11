@@ -7,8 +7,14 @@ import { required } from "@/shared/utils/required.utils";
 
 vi.mock("@/server/apps/terminal.service", () => ({ default: { streamTerminal: vi.fn() } }));
 vi.mock("@/server/auth/user-session.service", () => ({ default: { getFromHeaders: vi.fn() } }));
+vi.mock("@/server/utils/stream-access.utils", () => ({
+    recheckStreamAccess: vi.fn(() => () => undefined),
+    recheckTerminals: vi.fn(),
+}));
 vi.mock("@/server/compute/server-terminal-bridge", () => ({ default: { attach: vi.fn(), serveBrowser: vi.fn() } }));
 
+import { liveChanges } from "@/server/utils/live-changes.utils";
+import { recheckTerminals } from "@/server/utils/stream-access.utils";
 import socketIoServer from "./socket-io";
 
 describe("Socket.IO shutdown", () => {
@@ -33,6 +39,25 @@ describe("Socket.IO shutdown", () => {
         await expect(reader.read()).rejects.toThrow();
         vi.unstubAllEnvs();
     });
+});
+
+it("checks an Organization's open terminals when it changes, and all of them after changes were lost", () => {
+    const subscribe = vi.spyOn(liveChanges, "subscribe").mockReturnValue(() => undefined);
+    vi.stubEnv("PUBLIC_URL", "https://fastploy.example.com");
+    onTestFinished(() => {
+        socketIoServer.shutdown();
+        subscribe.mockRestore();
+        vi.unstubAllEnvs();
+    });
+    socketIoServer.initialize(createServer());
+    const [changed, reconnected] = subscribe.mock.calls[0] ?? [];
+
+    changed?.({ topic: "app", id: "app-1" });
+    expect(recheckTerminals).not.toHaveBeenCalled();
+    changed?.({ topic: "organization", id: "org-1", kind: "members" });
+    expect(recheckTerminals).toHaveBeenLastCalledWith("org-1");
+    reconnected?.();
+    expect(recheckTerminals).toHaveBeenLastCalledWith();
 });
 
 describe("Socket.IO handshake", () => {

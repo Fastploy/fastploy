@@ -2,16 +2,15 @@ import type { DefaultEventsMap, Socket } from "socket.io";
 import type { RawData, WebSocket } from "ws";
 import { terminalInputZodModel, terminalResizeZodModel } from "@/shared/model/server-terminal.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
-import userSessionService from "../auth/user-session.service";
+import { UserGroupUtils } from "@/shared/utils/role.utils";
 import { toWebHeaders } from "../utils/http-headers.utils";
-import { ensureOrgAdmin } from "../utils/shared-authorization.utils";
+import { recheckTerminalAccess } from "../utils/stream-access.utils";
 import serverTerminalService from "./server-terminal.service";
 import { TerminalRecording } from "./server-terminal-recording.utils";
 
 const IDLE_MS = 15 * 60_000;
 const MAX_MS = 4 * 3_600_000;
 const PAIR_MS = 60_000;
-const RECHECK_MS = 30_000;
 
 type BrowserSocket = Socket<DefaultEventsMap, DefaultEventsMap, DefaultEventsMap, { userSession?: UserSession }>;
 
@@ -22,6 +21,7 @@ type Session = {
     user?: UserSession;
     recording: TerminalRecording;
     timers: ReturnType<typeof setTimeout>[];
+    stopRecheck?: () => void;
     idle?: ReturnType<typeof setTimeout>;
     ended: boolean;
 };
@@ -86,12 +86,15 @@ class ServerTerminalBridge {
     }
 
     private startWhenPaired(session: Session) {
-        if (!session.browser || !session.agent) return;
+        if (!session.browser || !session.agent || !session.user) return;
         for (const timer of session.timers) clearTimeout(timer);
-        session.timers = [
-            setTimeout(() => void this.end(session, "The session reached its four-hour limit."), MAX_MS),
-            setInterval(() => void this.recheck(session), RECHECK_MS),
-        ];
+        session.timers = [setTimeout(() => void this.end(session, "The session reached its four-hour limit."), MAX_MS)];
+        session.stopRecheck = recheckTerminalAccess(
+            toWebHeaders(session.browser.request.headers),
+            session.user,
+            (current) => UserGroupUtils.isAdmin(current),
+            () => void this.end(session, "Your access to this Organization changed."),
+        );
         this.touch(session);
         session.browser.emit("connected");
     }
@@ -121,28 +124,13 @@ class ServerTerminalBridge {
         session.agent.send(JSON.stringify({ type: "resize", ...parsed.data }));
     }
 
-    private async recheck(session: Session) {
-        const user = session.user;
-        if (!user || !session.browser) return;
-        try {
-            const current = await userSessionService.getFromHeaders(toWebHeaders(session.browser.request.headers), {
-                recheck: true,
-            });
-            if (!current || current.userId !== user.userId || current.organizationId !== user.organizationId) {
-                throw new Error("Signed out");
-            }
-            ensureOrgAdmin({ type: "session", session: current });
-        } catch {
-            await this.end(session, "Your access to this Organization changed.");
-        }
-    }
-
     async end(session: Session, reason: string) {
         if (session.ended) return;
         session.ended = true;
         this.sessions.delete(session.id);
         for (const timer of session.timers) clearTimeout(timer);
         if (session.idle) clearTimeout(session.idle);
+        session.stopRecheck?.();
         session.browser?.emit("ended", reason);
         session.browser?.disconnect(true);
         session.agent?.close(1000, "Session ended");
