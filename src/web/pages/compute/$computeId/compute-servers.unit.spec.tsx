@@ -354,6 +354,17 @@ it("tells a firewall that does not work from containers that do not answer", () 
     expect(screen.getByText("Containers not answering")).toBeTruthy();
 });
 
+it("says nothing of containers on a Server whose install has not set them up yet", () => {
+    render(
+        <ComputeServers
+            computeId="compute-1"
+            servers={[fullServer({ name: "new-1", containerdVersion: null, runtimeHealthy: false })] as never}
+            lifecycleNodes={[]}
+        />,
+    );
+    expect(screen.queryByText("Containers not answering")).toBeNull();
+});
+
 it("says a lost Server's Apps run on other Servers until it is back", async () => {
     render(
         <ComputeServers
