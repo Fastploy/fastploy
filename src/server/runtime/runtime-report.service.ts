@@ -57,9 +57,14 @@ class Changes {
 
     constructor(
         private readonly serverId: string,
+        private readonly subnet: string | null,
         rows: ReplicaRow[],
     ) {
         for (const row of rows) this.rows.set(row.id, row);
+    }
+
+    observeContainer(id: string, container: AgentContainerStatus | null, at: Date) {
+        this.observe(id, (previous) => observedColumns(container, previous, this.subnet), at);
     }
 
     /** A Replica without a row is not this Server's. */
@@ -83,9 +88,6 @@ class Changes {
         if (this.events.length) await transaction.appEvent.createMany({ data: this.events });
     }
 }
-
-const containerColumns = (container: AgentContainerStatus | null) => (previous: ObservedReplica) =>
-    observedColumns(container, previous);
 
 function inconsistency(report: AgentRuntimeReport): string | undefined {
     const { kind, events, containers, sequence, lease } = report;
@@ -166,26 +168,22 @@ class RuntimeReportService {
             // Sent again after its answer was lost: it changes nothing.
             return { outcome: this.answer(stored, cursor.snapshotWanted), changed: [] };
         }
-        const changes = new Changes(
+        const changes = await this.changesOf(
+            transaction,
             serverId,
-            await this.rows(
-                transaction,
-                serverId,
-                fresh.map((event) => event.replica),
-            ),
+            fresh.map((event) => event.replica),
         );
-        for (const event of fresh)
-            changes.observe(event.replica, containerColumns(event.container), new Date(event.at));
+        for (const event of fresh) changes.observeContainer(event.replica, event.container, new Date(event.at));
         await changes.write(transaction);
         await this.saveCursor(transaction, serverId, report, { sequence: report.sequence, digest: report.digest });
         return { outcome: this.answer(report.sequence, cursor.snapshotWanted), changed: [...changes.changed.keys()] };
     }
 
     private async snapshot(transaction: Transaction, serverId: string, report: AgentRuntimeReport) {
-        const changes = new Changes(serverId, await this.rows(transaction, serverId));
+        const changes = await this.changesOf(transaction, serverId);
         const at = new Date(report.sentAt);
         const held = new Set(report.containers.map((container) => container.id));
-        for (const container of report.containers) changes.observe(container.id, containerColumns(container), at);
+        for (const container of report.containers) changes.observeContainer(container.id, container, at);
         for (const row of changes.rows.values()) {
             if (!held.has(row.id) && !NOT_OBSERVED.includes(row.phase)) changes.observe(row.id, lostColumns, at);
         }
@@ -220,11 +218,16 @@ class RuntimeReportService {
         return { status: 200, sequence, snapshot, lease: null };
     }
 
-    private async rows(transaction: Transaction, serverId: string, ids?: string[]): Promise<ReplicaRow[]> {
-        return transaction.replica.findMany({
+    private async changesOf(transaction: Transaction, serverId: string, ids?: string[]): Promise<Changes> {
+        const { containerSubnet } = await transaction.computeNode.findUniqueOrThrow({
+            where: { id: serverId },
+            select: { containerSubnet: true },
+        });
+        const rows = await transaction.replica.findMany({
             where: { serverId, ...(ids ? { id: { in: [...new Set(ids)] } } : {}) },
             select: OBSERVED,
         });
+        return new Changes(serverId, containerSubnet, rows);
     }
 
     private async saveCursor(

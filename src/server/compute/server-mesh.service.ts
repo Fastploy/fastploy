@@ -5,6 +5,7 @@ import type { agentMeshReportZodModel } from "@/shared/agent-protocol/v1/reports
 import { meshConfigResultZodModel, meshConfigZodModel } from "@/shared/agent-protocol/v1/work";
 import dataAccess from "../adapters/db.client";
 import { databaseNow } from "../utils/database-now.utils";
+import { eachApart } from "../utils/pass.utils";
 import {
     type AppliedDocument,
     FAILED_PATH_MS,
@@ -278,7 +279,12 @@ class ServerMeshService {
             select: { id: true },
         });
         const computes = new Set([...stepping.map(({ computeId }) => computeId), ...changingHub.map(({ id }) => id)]);
-        for (const computeId of computes) await this.replan(computeId, now);
+        await eachApart(
+            [...computes],
+            1,
+            (computeId) => `[Mesh] The paths of Compute ${computeId} did not advance.`,
+            (computeId) => this.replan(computeId, now),
+        );
     }
 
     /** A fenced hub is replaced at once. */

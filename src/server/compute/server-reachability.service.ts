@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { databaseNow } from "../utils/database-now.utils";
+import { eachApart } from "../utils/pass.utils";
 import agentWorkService from "./agent-work.service";
 import { isProbeable, parseAllowed } from "./reachability-address.utils";
 import serverMeshService, { endpointsOf } from "./server-mesh.service";
@@ -248,20 +249,25 @@ class ServerReachabilityService {
                 endpoints: true,
             },
         });
-        for (const server of stale) {
-            const misses = server.reachabilityMisses + 1;
-            const demote = server.reachability !== "PUBLIC" || misses >= MISSES_TO_NAT;
-            const changes = demote
-                ? { reachability: "NAT", endpoints: { ...endpointsOf(server.endpoints), public: null } }
-                : {};
-            const judged = await dataAccess.client.computeNode.updateMany({
-                where: { id: server.id, reachabilityRoundAt: server.reachabilityRoundAt },
-                data: { reachabilityMisses: misses, reachabilityRoundAt: null, ...changes },
-            });
-            if (judged.count === 1 && demote && server.reachability !== "NAT") {
-                await serverMeshService.replan(server.computeId, now);
-            }
-        }
+        await eachApart(
+            stale,
+            1,
+            ({ id }) => `[Reachability] Server ${id}'s round was not judged.`,
+            async (server) => {
+                const misses = server.reachabilityMisses + 1;
+                const demote = server.reachability !== "PUBLIC" || misses >= MISSES_TO_NAT;
+                const changes = demote
+                    ? { reachability: "NAT", endpoints: { ...endpointsOf(server.endpoints), public: null } }
+                    : {};
+                const judged = await dataAccess.client.computeNode.updateMany({
+                    where: { id: server.id, reachabilityRoundAt: server.reachabilityRoundAt },
+                    data: { reachabilityMisses: misses, reachabilityRoundAt: null, ...changes },
+                });
+                if (judged.count === 1 && demote && server.reachability !== "NAT") {
+                    await serverMeshService.replan(server.computeId, now);
+                }
+            },
+        );
     }
 
     private async classify(serverId: string, answered: string[], now: Date, nothingToProbe: boolean) {

@@ -13,8 +13,8 @@ import {
     serverLossVerdict,
 } from "./server-loss.utils";
 import workloadDesiredService from "./workload-desired.service";
-import { postgresWorkload, volumeWorkload } from "./workload-ownership.utils";
-import { isEmptyWorkloads } from "./workload-plan.utils";
+import { HIGHEST_REPORTED, postgresWorkload, volumeWorkload } from "./workload-ownership.utils";
+import { cronWorkload, isEmptyWorkloads } from "./workload-plan.utils";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -74,6 +74,7 @@ class ServerLeaseService {
             return false;
         }
         this.stale.delete(serverId);
+        const epochs = await ownEpochs(transaction, serverId, lease.epochs);
         const data = {
             renewedAt: clock.now,
             sentAt,
@@ -82,10 +83,10 @@ class ServerLeaseService {
                 server,
                 at: ageMs === null ? null : new Date(now - ageMs).toISOString(),
             })),
-            epochs: lease.epochs,
+            epochs,
         };
         await transaction.serverLease.upsert({ where: { serverId }, create: { serverId, ...data }, update: data });
-        await this.adoptEpochs(transaction, serverId, lease.epochs);
+        await this.adoptEpochs(transaction, serverId, epochs);
         await this.adoptGeneration(transaction, serverId, lease.generation);
         return true;
     }
@@ -164,6 +165,7 @@ class ServerLeaseService {
      * Compute held.
      */
     private async adoptGeneration(transaction: Transaction, serverId: string, generation: number) {
+        if (generation > HIGHEST_REPORTED) return;
         const behind = await transaction.computeNode.updateMany({
             where: { id: serverId, workloadsGeneration: { lt: generation } },
             data: { workloadsGeneration: generation, workloadsContent: null },
@@ -183,9 +185,9 @@ class ServerLeaseService {
             select: { workload: true, serverId: true, epoch: true, movedFrom: true },
         });
         const stored = new Map(rows.map((row) => [row.workload, row]));
-        // An Agent keeps the epochs it held: a deleted Cron job's or database's would come back each heartbeat, then be
+        // An Agent keeps the epochs it held: a database's that stopped streaming would come back each heartbeat, then be
         // dropped, and the Server's document would change each time.
-        const gone = await goneWorkloads(
+        const gone = await goneDatabases(
             transaction,
             epochs.filter(({ workload }) => !stored.has(workload)).map(({ workload }) => workload),
         );
@@ -205,26 +207,51 @@ class ServerLeaseService {
     }
 }
 
-async function goneWorkloads(transaction: Transaction, workloads: string[]): Promise<Set<string>> {
-    const cron = await goneCronJobs(transaction, workloads);
-    return new Set([...cron, ...(await goneDatabases(transaction, workloads))]);
-}
-
-async function goneCronJobs(transaction: Transaction, workloads: string[]): Promise<string[]> {
-    const cron = workloads.filter((workload) => workload.startsWith("cron:"));
-    if (cron.length === 0) return [];
-    const jobs = await transaction.appCronJob.findMany({
-        where: { id: { in: cron.map((workload) => workload.slice("cron:".length)) } },
-        select: { id: true },
+/**
+ * A Server speaks only for the Cron jobs, databases and Volumes of its own Compute, the only ones its Agent is ever
+ * given. An Agent keeps the epochs of those deleted since, which are nobody's.
+ */
+async function ownEpochs(transaction: Transaction, serverId: string, reported: AgentLeaseReport["epochs"]) {
+    const epochs = reported.filter(({ epoch }) => epoch <= HIGHEST_REPORTED);
+    if (epochs.length === 0) return [];
+    const { computeId } = await transaction.computeNode.findUniqueOrThrow({
+        where: { id: serverId },
+        select: { computeId: true },
     });
-    const existing = new Set(jobs.map(({ id }) => `cron:${id}`));
-    return cron.filter((workload) => !existing.has(workload));
+    const named = (prefix: string) =>
+        epochs.flatMap(({ workload }) => (workload.startsWith(prefix) ? [workload.slice(prefix.length)] : []));
+    const ofCompute = { environment: { computeId } };
+    const handles = named(volumeWorkload(""));
+    const [jobs, databases, volumes, returned] = await Promise.all([
+        transaction.appCronJob.findMany({
+            where: { id: { in: named(cronWorkload("")) }, app: ofCompute },
+            select: { id: true },
+        }),
+        transaction.app.findMany({
+            where: { id: { in: named(postgresWorkload("")) }, ...ofCompute },
+            select: { id: true },
+        }),
+        transaction.appVolume.findMany({
+            where: { handle: { in: handles }, app: ofCompute },
+            select: { handle: true },
+        }),
+        transaction.returnedVolume.findMany({
+            where: { handle: { in: handles }, server: { computeId } },
+            select: { handle: true },
+        }),
+    ]);
+    const own = new Set([
+        ...jobs.map(({ id }) => cronWorkload(id)),
+        ...databases.map(({ id }) => postgresWorkload(id)),
+        ...[...volumes, ...returned].map(({ handle }) => volumeWorkload(handle)),
+    ]);
+    return epochs.filter(({ workload }) => own.has(workload));
 }
 
 /** As volume-relocation.service.ts `reconcileOwnership` keeps them: a PostgreSQL App on a Continuous schedule. */
-async function goneDatabases(transaction: Transaction, workloads: string[]): Promise<string[]> {
+async function goneDatabases(transaction: Transaction, workloads: string[]): Promise<Set<string>> {
     const databases = workloads.filter((workload) => workload.startsWith(postgresWorkload("")));
-    if (databases.length === 0) return [];
+    if (databases.length === 0) return new Set();
     const apps = await transaction.app.findMany({
         where: {
             id: { in: databases.map((workload) => workload.slice(postgresWorkload("").length)) },
@@ -235,7 +262,7 @@ async function goneDatabases(transaction: Transaction, workloads: string[]): Pro
         select: { id: true },
     });
     const streaming = new Set(apps.map(({ id }) => postgresWorkload(id)));
-    return databases.filter((workload) => !streaming.has(workload));
+    return new Set(databases.filter((workload) => !streaming.has(workload)));
 }
 
 const serverLeaseService = new ServerLeaseService();

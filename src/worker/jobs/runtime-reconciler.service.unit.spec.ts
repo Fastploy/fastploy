@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
     relocateAll: vi.fn(),
     placeCronJobs: vi.fn(),
     reconcileMoves: vi.fn(),
+    reconcileOwnership: vi.fn(),
+    reconcileRecoveries: vi.fn(),
     moves: { appsStopped: vi.fn(), serverConnected: vi.fn() },
     restores: { appsStopped: vi.fn(), serverConnected: vi.fn() },
     upgrades: { appsStopped: vi.fn() },
@@ -21,6 +23,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/server/deployments/deployment-sealing.service", () => ({ default: { sealMissing: mocks.sealMissing } }));
 vi.mock("@/server/runtime/volume-move.service", () => ({
     default: { reconcileOpen: mocks.reconcileMoves, ...mocks.moves },
+}));
+vi.mock("@/server/runtime/volume-relocation.service", () => ({
+    default: { reconcileOwnership: mocks.reconcileOwnership, reconcileOpen: mocks.reconcileRecoveries },
 }));
 vi.mock("@/server/backups/volume-restore.service", () => ({ default: mocks.restores }));
 vi.mock("@/server/apps/postgres-upgrade.service", () => ({ default: mocks.upgrades }));
@@ -177,6 +182,32 @@ describe("the runtime reconciler", () => {
         expect(mocks.tidy.mock.invocationCallOrder[0]).toBeGreaterThan(
             mocks.relocateAll.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
         );
+    });
+
+    it("tidies after a tick's earlier steps failed, and recovers lost Servers after their owners did", async () => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const failure = new Error("database unavailable");
+        mocks.openApps.mockRejectedValue(failure);
+        mocks.relocateAll.mockRejectedValueOnce(failure);
+        mocks.reconcileOwnership.mockRejectedValueOnce(failure);
+
+        await runtimeReconcilerService.tick();
+        await runtimeReconcilerService.recoverLostServers();
+
+        expect(mocks.tidy).toHaveBeenCalledOnce();
+        expect(mocks.reconcileRecoveries).toHaveBeenCalledOnce();
+        for (const what of ["rollouts were not followed", "Replicas were not moved", "owners were not settled"])
+            expect(logged).toHaveBeenCalledWith(expect.stringContaining(what), failure);
+    });
+
+    it("rolls back the other Deployments a pass stopped past one that fails", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        mocks.follow.mockResolvedValueOnce(["d-1", "d-2"]);
+        mocks.rollBackStopped.mockRejectedValueOnce(new Error("App is busy"));
+
+        await runtimeReconcilerService.follow("app-a");
+
+        expect(mocks.rollBackStopped).toHaveBeenLastCalledWith("app-a", "d-2");
     });
 
     it("runs queued Deployments, build waits and Stack deployments of every Compute, past one that fails", async () => {

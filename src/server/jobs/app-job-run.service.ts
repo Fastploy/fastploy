@@ -15,6 +15,7 @@ import alertService, { type AlertInput } from "../alerts/alert.service";
 import { signalNodeWork } from "../compute/node-work-signal.utils";
 import taskService, { cancelWork } from "../runtime/task.service";
 import { liveChanges } from "../utils/live-changes.utils";
+import { eachApart, runSteps } from "../utils/pass.utils";
 import { LOST_RUN, unsuccessfulEnd } from "./job-run-failure.utils";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -77,13 +78,17 @@ function cronRunEnd(run: AgentCronRun, cancelRequestedAt: Date | null) {
  */
 class AppJobRunService {
     async sweep(now = new Date()) {
-        await this.stopUnfollowed(now);
         const before = new Date(now.getTime() - JOB_RUN_RETENTION_DAYS * DAY_MS);
-        await dataAccess.client.appJobRun.deleteMany({ where: { startedAt: { lt: before } } });
-        await taskService.prune(before);
-        await this.endLost(now);
-        await this.readMissedOutput(now);
-        await this.checkFailures(now);
+        await runSteps({
+            "[Runs] Runs nobody follows were not stopped.": () => this.stopUnfollowed(now),
+            "[Runs] Old runs were not deleted.": async () => {
+                await dataAccess.client.appJobRun.deleteMany({ where: { startedAt: { lt: before } } });
+                await taskService.prune(before);
+            },
+            "[Runs] Lost runs were not ended.": () => this.endLost(now),
+            "[Runs] Missed output was not read.": () => this.readMissedOutput(now),
+            "[Runs] Failed Cron jobs were not checked.": () => this.checkFailures(now),
+        });
     }
 
     /** Only a run started to be followed. */
@@ -100,7 +105,12 @@ class AppJobRunService {
             where: { status: "RUNNING", followedUntil: { lt: now } },
             select: { id: true },
         });
-        for (const { id } of left) await this.cancel(id);
+        await eachApart(
+            left,
+            1,
+            ({ id }) => `[Runs] Run ${id} was not cancelled.`,
+            ({ id }) => this.cancel(id),
+        );
     }
 
     /**
@@ -149,15 +159,20 @@ class AppJobRunService {
             },
             select: { id: true, appId: true, serverId: true, app: { select: { environmentId: true } } },
         });
-        for (const run of missed) {
-            const read = await taskService.outputOf(
-                { taskId: run.id, environmentId: run.app.environmentId, serverId: run.serverId ?? "" },
-                null,
-            );
-            if (read.output === null) continue;
-            await dataAccess.client.appJobRun.updateMany({ where: { id: run.id, output: null }, data: read });
-            liveChanges.publish({ topic: "run", id: run.id, appId: run.appId });
-        }
+        await eachApart(
+            missed,
+            1,
+            ({ id }) => `[Runs] The output of run ${id} was not read.`,
+            async (run) => {
+                const read = await taskService.outputOf(
+                    { taskId: run.id, environmentId: run.app.environmentId, serverId: run.serverId ?? "" },
+                    null,
+                );
+                if (read.output === null) return;
+                await dataAccess.client.appJobRun.updateMany({ where: { id: run.id, output: null }, data: read });
+                liveChanges.publish({ topic: "run", id: run.id, appId: run.appId });
+            },
+        );
     }
 
     /**
@@ -193,17 +208,23 @@ class AppJobRunService {
     /**
      * In the heartbeat's transaction, so the Agent forgets only what is kept; by ID, so a run sent twice is one. A run
      * never goes back from ended to running. One due time is one record: a skipped record gives way to a run of the
-     * same due time, such as one the job's new Server fired after a move.
+     * same due time, such as one the job's new Server fired after a move. A Server reports runs of its own Compute's
+     * Apps, and ends only the ones it started.
      */
     async recordCronRuns(tx: Prisma.TransactionClient, serverId: string, runs: AgentCronRun[]): Promise<RecordedRun[]> {
         if (runs.length === 0) return [];
+        const { computeId } = await tx.computeNode.findUniqueOrThrow({
+            where: { id: serverId },
+            select: { computeId: true },
+        });
+        const ofCompute = { environment: { computeId } };
         const [apps, jobs] = await Promise.all([
             tx.app.findMany({
-                where: { id: { in: runs.map(({ app }) => app) } },
+                where: { id: { in: runs.map(({ app }) => app) }, ...ofCompute },
                 select: { id: true, environmentId: true },
             }),
             tx.appCronJob.findMany({
-                where: { id: { in: runs.map(({ job }) => job) } },
+                where: { id: { in: runs.map(({ job }) => job) }, app: ofCompute },
                 select: { id: true, name: true, appId: true },
             }),
         ]);
@@ -235,6 +256,12 @@ class AppJobRunService {
         cronJobId: string | null,
         cronJobName: string | null,
     ): Promise<boolean> {
+        const stored = await tx.appJobRun.findUnique({
+            where: { id: run.id },
+            select: { status: true, serverId: true, appId: true, cancelRequestedAt: true },
+        });
+        if (stored && (stored.serverId !== serverId || stored.appId !== run.app)) return false;
+        if (stored && stored.status !== "RUNNING" && run.state === "RUNNING") return false;
         const dueAt = new Date(run.dueAt);
         if (cronJobId && run.state === "SKIPPED") {
             // A run of the due time, or another Server's skipped record of it (both skip it across a move), is kept.
@@ -243,11 +270,6 @@ class AppJobRunService {
         } else if (cronJobId) {
             await tx.appJobRun.deleteMany({ where: { cronJobId, dueAt, status: "SKIPPED", id: { not: run.id } } });
         }
-        const stored = await tx.appJobRun.findUnique({
-            where: { id: run.id },
-            select: { status: true, cancelRequestedAt: true },
-        });
-        if (stored && stored.status !== "RUNNING" && run.state === "RUNNING") return false;
         const columns = {
             ...cronRunEnd(run, stored?.cancelRequestedAt ?? null),
             exitCode: run.exitCode,

@@ -20,6 +20,7 @@ import {
 } from "@/shared/utils/server-security-findings.utils";
 import dataAccess from "../adapters/db.client";
 import { liveChanges } from "../utils/live-changes.utils";
+import { failedKernelsByCompute } from "./failed-kernel.utils";
 import { signalNodeWork } from "./node-work-signal.utils";
 import { privateNetworkPort } from "./private-network.utils";
 import { agentSupportsSecurity } from "./security-agent.utils";
@@ -134,6 +135,7 @@ class ServerSecurityService {
         for (const { id } of nodes) signalNodeWork(id);
     }
 
+    /** Null findings for a Server whose stored report can't be read: nothing says its problems are gone. */
     async findingsForActiveServers(now = new Date()) {
         const rows = await dataAccess.client.computeNode.findMany({
             where: {
@@ -147,13 +149,21 @@ class ServerSecurityService {
             },
         });
         const contexts = await securityContexts(rows.map((row) => row.computeId));
+        const findingsOf = (row: (typeof rows)[number]) => {
+            try {
+                return serverView(row, contexts(row.computeId), now).findings;
+            } catch (error) {
+                console.error(`[Security] The security report of Server ${row.id} can't be read.`, error);
+                return null;
+            }
+        };
         return rows.map((row) => ({
             id: row.id,
             name: row.name,
             computeId: row.computeId,
             computeName: row.compute.name,
             organizationId: row.compute.organizationId,
-            findings: serverView(row, contexts(row.computeId), now).findings,
+            findings: findingsOf(row),
         }));
     }
 
@@ -227,9 +237,8 @@ async function securityContexts(computeIds: string[]) {
             where: { computeId: { in: ids }, cloudflareOnly: true },
             select: { computeId: true },
         }),
-        dataAccess.client.failedKernel.findMany({ select: { release: true, reason: true } }),
+        failedKernelsByCompute(ids),
     ]);
-    const failed = new Map(failedKernels.map(({ release, reason }) => [release, reason]));
     return (computeId: string): SecurityContext => {
         // A Compute that never chose uses the defaults: Standard, automatic updates, restarts Sundays at 03:00 UTC.
         const policy = policies.find((candidate) => candidate.computeId === computeId) ?? DEFAULT_POLICY;
@@ -250,7 +259,7 @@ async function securityContexts(computeIds: string[]) {
             restartWindow: policy.automaticRestarts
                 ? describeWindow({ day: policy.restartDay, hour: policy.restartHour, timeZone: policy.timeZone })
                 : null,
-            failedKernels: failed,
+            failedKernels: failedKernels(computeId),
             exposures: exposures
                 .filter((exposure) => exposure.computeId === computeId && !restricted.has(exposure.publicPort))
                 .map(({ publicPort, app }) => ({ port: publicPort, appName: app.name })),

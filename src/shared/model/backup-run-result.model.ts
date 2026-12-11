@@ -1,4 +1,7 @@
 import * as z from "zod";
+import { isStorableTime } from "@/shared/utils/storable-time.utils";
+
+const timestamp = z.coerce.date().refine(isStorableTime, "The year is not one Fastploy keeps.");
 
 export const backupRunResultModel = z.object({
     version: z.literal(1),
@@ -42,15 +45,15 @@ export const backupRunResultModel = z.object({
         .string()
         .regex(/^[0-9A-F]+\/[0-9A-F]+$/)
         .optional(),
-    recoveredAt: z.coerce.date().optional(),
+    recoveredAt: timestamp.optional(),
     /** The time until which the restored database holds every commit. */
-    completeUntil: z.coerce.date().optional(),
+    completeUntil: timestamp.optional(),
     /** A restore to the latest data that read where the database stopped, which it replayed to. */
     stoppedLsn: z
         .string()
         .regex(/^[0-9A-F]+\/[0-9A-F]+$/)
         .optional(),
-    completedAt: z.coerce.date(),
+    completedAt: timestamp,
 });
 
 export const backupRunFailureModel = z.object({
