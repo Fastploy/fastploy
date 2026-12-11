@@ -6,7 +6,6 @@ export function rawFixtures() {
     return {
         streamBuildLogs: { body: { deploymentId: "00000000-0000-4000-8000-000000000000", offset: 0 } },
         streamDeploymentStatus: {},
-        streamBackupStatus: {},
         streamReplicaLogs: { body: { replicaId: "replica-of-no-one" } },
         downloadVolumeData: { query: { ticket: "forged" } },
     } satisfies Record<keyof typeof rawContracts, Fixture>;
