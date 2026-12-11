@@ -14,6 +14,15 @@ type HostnameUse = {
     domainId: string | null;
 };
 
+type SavedUse = {
+    id: string;
+    pathPrefix: string;
+    unverifiedIn: string;
+    environmentId: string;
+    organizationId: string;
+    domainName: string | null;
+};
+
 /** One at a time per hostname, so two Organizations never both find it free. */
 async function lockHostname(tx: Prisma.TransactionClient, hostname: string) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`app-domain/${hostname}`}, 0))`;
@@ -37,6 +46,17 @@ export function holderElsewhere(
     });
 }
 
+/** In one statement: every App domain saved, and every service of a `fastploy.yaml`, reads it. */
+function usesOf(tx: Prisma.TransactionClient, hostname: string) {
+    return tx.$queryRaw<SavedUse[]>`
+        SELECT d."id", d."pathPrefix", d."unverifiedIn", a."environmentId", p."organizationId", v."name" AS "domainName"
+        FROM "AppDomain" d
+        JOIN "App" a ON a."id" = d."appId"
+        JOIN "Project" p ON p."id" = a."projectId"
+        LEFT JOIN "Domain" v ON v."id" = d."domainId"
+        WHERE d."hostname" = ${hostname}`;
+}
+
 export function heldMessage(hostname: string, { domain }: Holder) {
     if (!domain) return `${hostname} is already in use.`;
     return `Another Organization uses ${hostname} through ${domain.name}, which it verified. If ${domain.name} is yours now, verify it on the Domains page.`;
@@ -50,17 +70,16 @@ export function heldMessage(hostname: string, { domain }: Holder) {
 export async function claimOnSave(tx: Prisma.TransactionClient, use: HostnameUse): Promise<string> {
     await lockHostname(tx, use.hostname);
     const unverifiedIn = use.domainId && !(await isVerified(tx, use.domainId)) ? use.organizationId : "";
-    const holder = await holderElsewhere(tx, use.hostname, use.organizationId);
-    if (holder) throw new ServiceException(heldMessage(use.hostname, holder));
-    const own = await tx.appDomain.findMany({
-        where: {
-            hostname: use.hostname,
-            app: { project: { organizationId: use.organizationId } },
-            ...(use.appDomainId && { id: { not: use.appDomainId } }),
-        },
-        select: { pathPrefix: true, app: { select: { environmentId: true } } },
-    });
-    if (own.some(({ app }) => app.environmentId !== use.environmentId))
+    const uses = await usesOf(tx, use.hostname);
+    const holder = uses.find((other) => other.unverifiedIn === "" && other.organizationId !== use.organizationId);
+    if (holder) {
+        const domain = holder.domainName === null ? null : { name: holder.domainName };
+        throw new ServiceException(heldMessage(use.hostname, { domain }));
+    }
+    const own = uses.filter(
+        ({ id, organizationId }) => id !== use.appDomainId && organizationId === use.organizationId,
+    );
+    if (own.some(({ environmentId }) => environmentId !== use.environmentId))
         throw new ServiceException(`${use.hostname} is already in use by an App in another Environment.`);
     if (own.some(({ pathPrefix }) => pathPrefix === use.pathPrefix))
         throw new ServiceException(`${use.hostname}${use.pathPrefix === "/" ? "" : use.pathPrefix} is already in use.`);

@@ -99,8 +99,8 @@ describe("each Server's proxy document", () => {
     it("routes the Compute's verified hostnames to ready Replicas, the key sealed to the Server", async () => {
         mocks.appDomains.mockResolvedValue([
             route("web.acme.fastploy.app", null),
-            route("www.pending.com", { status: "PENDING" }),
-            route("www.reserved-elsewhere.com", { status: "VERIFIED" }, "org-1"),
+            route("pending.acme.fastploy.app", { status: "PENDING" }),
+            route("reserved.acme.fastploy.app", { status: "VERIFIED" }, "org-1"),
         ]);
         const plan = await proxyConfigService.desiredFor(server, NOW);
 
