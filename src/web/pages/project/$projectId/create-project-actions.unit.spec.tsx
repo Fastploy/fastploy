@@ -276,6 +276,30 @@ describe("CreateProjectActions", () => {
         expect(document.activeElement).toBe(input());
     });
 
+    it("adds an image that exposes no port without one, and says it gets no domain", async () => {
+        const inspection = reads["/image-inspection"];
+        reads["/image-inspection"] = async () => ({ connection: null, ports: [], problem: null, message: null });
+        try {
+            fakeTimers();
+            openMenu();
+            fireEvent.click(row(/Container Image/));
+            fireEvent.change(input(), { target: { value: "alpine:3.22" } });
+            await settle();
+            expect(screen.getByText("no port, so no domain")).toBeTruthy();
+            expect(screen.getByPlaceholderText("None")).toBeTruthy();
+            await act(async () => fireEvent.keyDown(input(), { key: "Enter" }));
+            expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
+                kind: "image",
+                containerImageSource: "alpine:3.22",
+                containerRegistryConnectionId: null,
+                port: undefined,
+                deploy: true,
+            });
+        } finally {
+            reads["/image-inspection"] = inspection;
+        }
+    });
+
     it("adds a typed container image on the port it exposes, and goes back with Backspace or Escape", async () => {
         fakeTimers();
         openMenu();
