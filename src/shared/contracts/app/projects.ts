@@ -191,7 +191,7 @@ export const projectsContracts = {
                     containerImageSource: z.string().trim().min(1).max(512),
                     /** Without it, the best match pulls it. */
                     containerRegistryConnectionId: z.string().uuid().nullish(),
-                    /** Without it, the first TCP port the image exposes, else 80. */
+                    /** Without it, the first TCP port the image exposes, else none: the App gets no port and no domain. */
                     port: z.number().int().min(1).max(65_535).optional(),
                 }),
                 z.object({ kind: z.literal("empty") }),
