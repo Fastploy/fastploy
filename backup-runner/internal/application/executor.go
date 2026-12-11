@@ -241,10 +241,7 @@ func (e Executor) Execute(ctx context.Context, spec run.Spec) (result Result, er
 	}
 	if spec.Action == run.ActionVerify {
 		if err := whileRoom(ctx, guardOf(spec.Volume.Path, fullBytes), func(ctx context.Context) error {
-			return pipeline.Restore(ctx, pipeline.RestoreInput{
-				ArtifactID: spec.ArtifactUUID(), Codec: plan.Codec, Command: plan.Command,
-				ObjectKey: spec.ObjectKey, RecoveryKey: spec.RecoveryKey, Store: store,
-			})
+			return loadDump(ctx, spec, plan, store, nil)
 		}); err != nil {
 			return Result{}, executionError(err)
 		}

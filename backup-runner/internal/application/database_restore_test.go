@@ -21,6 +21,12 @@ import (
 // stand-in for pg_restore runs load. It restores its own Backup as dump says, and answers what its tools ran.
 func runningDatabase(t *testing.T, data, free int, load string, dump run.Dump) (string, error) {
 	t.Helper()
+	return runningDatabaseThat(t, "", data, free, load, dump)
+}
+
+// runningDatabaseThat is one whose client runs the shell command first when the restore asks for its size.
+func runningDatabaseThat(t *testing.T, first string, data, free int, load string, dump run.Dump) (string, error) {
+	t.Helper()
 	volume := smallfs.New(t, 256)
 	room, err := roomOf(volume)
 	if err != nil {
@@ -49,6 +55,9 @@ func runningDatabase(t *testing.T, data, free int, load string, dump run.Dump) (
 	if _, err := executor.Execute(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
+	writeExecutable(t, filepath.Join(binDir, "psql"), fmt.Sprintf("#!/bin/sh\ncase \"$*\" in\n"+
+		"*pg_database_size*) %s\nprintf '%%d\\t1048576' %d ;;\n*'DROP SCHEMA'*) echo emptied >>'%s' ;;\nesac",
+		first, data*mebibyte, calls))
 	spec.Action, spec.Volume, spec.Dump = run.ActionRestore, &run.Volume{Path: volume}, &dump
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -101,6 +110,27 @@ func TestARestoreThatFillsTheVolumeStopsWithRoomLeftAndSaysTheDatabaseIsEmpty(t 
 	var failure *ExecutionError
 	if errors.As(err, &failure); !failure.Emptied || failure.ShortBytes < 60*mebibyte || ran != "emptied\nloaded\n" {
 		t.Fatalf("ran %q, emptied %v, short of %d bytes", ran, failure.Emptied, failure.ShortBytes)
+	}
+}
+
+// The database takes a session, then goes down on its full Volume before it answers the first command.
+func TestASavedCopyGoesBackOnceADatabaseThatCrashedMeanwhileRunsAgain(t *testing.T) {
+	for name, test := range map[string]struct {
+		dump run.Dump
+		want string
+	}{
+		"a saved copy": {run.Dump{DataBytes: 60 * mebibyte, DumpBytes: 1}, "emptied\nloaded\n"},
+		"a Backup":     {run.Dump{DataBytes: 60 * mebibyte, DumpBytes: 1, SavedDumpBytes: 1}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran, err := runningDatabaseThat(t, "[ -e \"$0.crashed\" ] || { touch \"$0.crashed\"; exit 2; }", 1, 240, "", test.dump)
+			if ran != test.want || (err == nil) != (test.want != "") {
+				t.Fatalf("ran %q: %v", ran, err)
+			}
+			if err != nil {
+				requireCode(t, err, ErrorDatabaseCommand)
+			}
+		})
 	}
 }
 
