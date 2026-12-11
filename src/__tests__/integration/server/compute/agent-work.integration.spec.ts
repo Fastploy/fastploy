@@ -868,9 +868,12 @@ describe("Agent work", () => {
                 expect(gateway.sent.map(({ item }) => item.id)).toEqual([busy.id]);
                 gateway.answers.delete(busy.id);
                 await vi.waitFor(() => expect(gateway.sent.map(({ item }) => item.id)).toContain(next.id));
-                expect(await db().agentWork.findUniqueOrThrow({ where: { id: next.id } })).toMatchObject({
-                    state: "RUNNING",
-                });
+                // The gateway takes the item before the redelivery records it as running.
+                await vi.waitFor(async () =>
+                    expect(await db().agentWork.findUniqueOrThrow({ where: { id: next.id } })).toMatchObject({
+                        state: "RUNNING",
+                    }),
+                );
             } finally {
                 agentWorkService.redeliverAfterMs = [];
             }
