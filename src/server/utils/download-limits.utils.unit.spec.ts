@@ -10,18 +10,22 @@ beforeEach(() => {
     mocks.stat.mockResolvedValue({ mtimeMs: Date.now() });
 });
 it("bounds simultaneous staging and releases completed operations", async () => {
-    const first = await reserveDownload("/downloads/1");
-    const second = await reserveDownload("/downloads/2");
-    await expect(reserveDownload("/downloads/3")).rejects.toThrow("Too many");
-    first();
-    second();
-    (await reserveDownload("/downloads/3"))();
+    const releases = [];
+    for (const id of [1, 2, 3, 4]) releases.push(await reserveDownload(`/downloads/${id}`));
+    await expect(reserveDownload("/downloads/5")).rejects.toThrow("Too many");
+    for (const release of releases) release();
+    (await reserveDownload("/downloads/5"))();
 });
 it("refuses more than eight recent archives and cleans expired archives", async () => {
     mocks.readdir.mockResolvedValue(
         Array.from({ length: 8 }, (_, id) => ({ name: `archive-${id}`, isFile: () => true })),
     );
     await expect(reserveDownload("/downloads/new")).rejects.toThrow("storage is full");
+    // Why a download failed takes no room.
+    mocks.readdir.mockResolvedValueOnce(
+        Array.from({ length: 8 }, (_, id) => ({ name: `archive-${id}.failed`, isFile: () => true })),
+    );
+    (await reserveDownload("/downloads/new"))();
     mocks.stat.mockResolvedValue({ mtimeMs: 0 });
     mocks.unlink.mockResolvedValue(undefined);
     (await reserveDownload("/downloads/new"))();

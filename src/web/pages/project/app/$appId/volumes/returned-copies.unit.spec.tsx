@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Toaster } from "sonner";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
-import { DOWNLOAD_TICKET_MS } from "@/shared/contracts/app/app-storage";
+import { DOWNLOAD_OFFER_MS } from "@/shared/contracts/app/app-storage";
 import type { ReturnedVolumeModel } from "@/shared/model/server-loss.model";
 import { ReturnedCopies } from "./returned-copies";
 
@@ -28,6 +29,7 @@ function show(copies: ReturnedVolumeModel[]) {
 
 beforeEach(() => {
     api = createTestApi();
+    api.answer(appContracts.getPreparedDownload, { state: "READY", receivedBytes: 5, error: null });
 });
 afterEach(() => {
     cleanup();
@@ -45,9 +47,42 @@ it("offers a returned copy's image for download with its SHA-256, behind a link 
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     const file = await screen.findByRole("link", { name: "Save file" });
     expect(file.getAttribute("href")).toBe("/api/volume-data-download?ticket=ticket-1");
-    expect(file.hasAttribute("download")).toBe(true);
+    // What Fastploy says instead of a file shows in a tab of its own, and the page stays.
+    expect(file.getAttribute("target")).toBe("_blank");
     expect(opened).not.toHaveBeenCalled();
     expect(download).toHaveBeenCalledWith(expect.objectContaining({ params: { handle: "vol-old" } }));
+});
+
+it("follows the preparation by short requests, through one Fastploy did not answer", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const answers = [
+        { state: "PREPARING", receivedBytes: 0, error: null },
+        new ApiProblem(502, { title: "Bad Gateway" }),
+        { state: "PREPARING", receivedBytes: 85 * 1024 ** 2, error: null },
+    ];
+    const progress = vi.fn((_asked: unknown) => answers.shift() ?? { state: "READY", receivedBytes: 9, error: null });
+    api.answer(appContracts.downloadReturnedVolume, () => ({ ticket: "ticket-1" }));
+    api.answer(appContracts.getPreparedDownload, progress);
+    show([copy()]);
+    fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+    expect(await screen.findByRole("button", { name: "Preparing…" })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect((await screen.findByRole("button", { name: "Preparing… 85 MB" })).hasAttribute("disabled")).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(await screen.findByRole("link", { name: "Save file" })).toBeTruthy();
+    expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ query: { ticket: "ticket-1" } }));
+});
+
+it("says in Fastploy's own words why a preparation failed, and offers Download again", async () => {
+    const words = "The connection to the Server broke before all files arrived.";
+    api.answer(appContracts.downloadReturnedVolume, () => ({ ticket: "ticket-1" }));
+    api.answer(appContracts.getPreparedDownload, { state: "FAILED", receivedBytes: 0, error: words });
+    show([copy()]);
+    render(<Toaster />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Download" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("offers Download again once the file's ticket expired", async () => {
@@ -57,7 +92,7 @@ it("offers Download again once the file's ticket expired", async () => {
     show([copy()]);
     fireEvent.click(await screen.findByRole("button", { name: "Download" }));
     await screen.findByRole("link", { name: "Save file" });
-    act(() => void vi.advanceTimersByTime(DOWNLOAD_TICKET_MS));
+    act(() => void vi.advanceTimersByTime(DOWNLOAD_OFFER_MS));
     expect(screen.queryByRole("link", { name: "Save file" })).toBeNull();
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
 });

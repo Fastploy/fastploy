@@ -86,8 +86,8 @@ describe("place", () => {
         const placement = place(request(), servers, []);
         expect(placement).toEqual({
             refused: {
-                reasons: { BUILD_SERVER: 1, NO_APPS_ROLE: 1, UNREACHABLE: 2, CLOSED: 1, NOT_READY: 2 },
-                detail: "No Server can take a new Replica of this App: Server build is a Build Server, which runs only builds; Server closed is closed to Apps (cordoned); Servers no-facts and old-agent are not ready; Servers leaving and offline can't be reached; Server ingress is a Build or Web traffic Server, which runs no Apps. A cordoned Server takes Replicas again once its update or restart is done. Check the Compute's Servers. Give a Server the Apps role, or add one.",
+                reasons: { BUILD_SERVER: 1, NO_APPS_ROLE: 1, LEAVING: 1, UNREACHABLE: 1, CLOSED: 1, NOT_READY: 2 },
+                detail: "No Server can take a new Replica of this App: Server build is a Build Server, which runs only builds; Server closed is closed to Apps (cordoned); Servers no-facts and old-agent are not ready; Server offline can't be reached; Server leaving is being removed from the Compute; Server ingress is a Build or Web traffic Server, which runs no Apps. A cordoned Server takes Replicas again once its update or restart is done. Check the Compute's Servers. Choose Keep Server on the Compute's page to stop the removal, or add a Server. Give a Server the Apps role, or add one.",
                 waits: true,
             },
         });

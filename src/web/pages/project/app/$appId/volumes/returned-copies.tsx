@@ -38,7 +38,7 @@ export function ReturnedCopies({ appId }: { appId: string }) {
 function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
     const { formatDateTime } = useDateFormat();
     const download = useApiMutation(appContracts.downloadReturnedVolume, { problems: "caller" });
-    const { prepare, preparing, href } = usePreparedDownload(
+    const { prepare, preparing, received, href } = usePreparedDownload(
         () => download.mutateAsync({ params: { handle: copy.handle } }),
         "Reading the copy from its Server…",
     );
@@ -65,14 +65,14 @@ function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
             </div>
             {copy.returnedAt && href && (
                 <Button asChild size="sm">
-                    <a href={href} download>
+                    <a href={href} target="_blank" rel="noreferrer">
                         <Download /> Save file
                     </a>
                 </Button>
             )}
             {copy.returnedAt && !href && (
                 <Button variant="outline" size="sm" disabled={preparing} onClick={prepare}>
-                    <Download /> {preparing ? "Preparing…" : "Download"}
+                    <Download /> {preparing ? `Preparing…${received ? ` ${received}` : ""}` : "Download"}
                 </Button>
             )}
         </ListRow>

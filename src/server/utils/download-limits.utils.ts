@@ -5,10 +5,21 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { PathUtils } from "./path.utils";
 
 export const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024;
-export const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+/** Long enough for the largest file at 300 KB a second. */
+export const DOWNLOAD_TIMEOUT_MS = 60 * 60 * 1000;
+/** Since it was finished, or last asked for, so a transfer that broke can go on. */
+const KEPT_MS = 15 * 60 * 1000;
+/** More than two, since one from a Server on a slow link takes up to an hour. */
+const MAX_PREPARING = 4;
 const active = new Set<string>();
+
+/** Where a file grows until it is whole, and what says why it never was. */
+export const downloadPartOf = (file: string) => `${file}.part`;
+export const downloadFailureOf = (file: string) => `${file}.failed`;
+
 export async function reserveDownload(file: string) {
-    if (active.size >= 2 || active.has(file)) throw new ServiceException("Too many downloads. Try again later.");
+    if (active.size >= MAX_PREPARING || active.has(file))
+        throw new ServiceException("Too many downloads. Try again later.");
     active.add(file);
     try {
         await fs.mkdir(PathUtils.tempVolumeDownloadPath, { recursive: true });
@@ -20,7 +31,7 @@ export async function reserveDownload(file: string) {
         const kept = await mapConcurrent(candidates, 8, async (candidate) => {
             const stat = await fs.stat(candidate).catch(() => null);
             if (!stat) return false;
-            if (Date.now() - stat.mtimeMs <= 15 * 60 * 1000) return true;
+            if (Date.now() - stat.mtimeMs <= KEPT_MS) return !candidate.endsWith(".failed");
             await fs.unlink(candidate).catch(() => undefined);
             return false;
         });
@@ -39,7 +50,8 @@ let serving = 0;
 const users = new Map<string, number>();
 export function reserveDownloadResponse(userId: string) {
     const count = users.get(userId) ?? 0;
-    if (serving >= 8 || count >= 2) throw new ServiceException("Too many downloads.");
+    if (serving >= 8 || count >= 2)
+        throw new ServiceException("Too many downloads run at once. Wait until one ends, then open this link again.");
     serving++;
     users.set(userId, count + 1);
     let released = false;

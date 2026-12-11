@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { mockPathUtilsForTests } from "@/__tests__/path-test.utils";
+import { ServiceException } from "@/shared/model/service.exception.model";
 
 const mocks = vi.hoisted(() => ({ volume: vi.fn(), replicas: vi.fn(), archive: vi.fn(), volumeArchive: vi.fn() }));
 vi.mock("../adapters/db.client", () => ({ default: { client: { appVolume: { findFirstOrThrow: mocks.volume } } } }));
@@ -27,6 +28,19 @@ const replica = (id: string, phase: string) => ({
     restarts: 0,
 });
 const stream = (bytes: number[]) => new Response(new Uint8Array(bytes)).body;
+const fileOf = (name: string) => path.join(PathUtils.tempVolumeDownloadPath, name);
+const settled = (name: string) =>
+    vi.waitFor(async () => {
+        const progress = await volumeArchiveService.progress(name);
+        expect(progress.state).not.toBe("PREPARING");
+        return progress;
+    });
+/** An archive whose bytes the test sends, as a Server on a slow link does. */
+function slowArchive() {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    return { readable, writer };
+}
 
 describe("volume archives", () => {
     beforeEach(() => {
@@ -45,13 +59,44 @@ describe("volume archives", () => {
         mocks.replicas.mockResolvedValue([replica("r-old", "BACKOFF"), replica("r-new", "RUNNING")]);
         mocks.archive.mockResolvedValue(stream([0x1f, 0x8b, 8]));
         const name = await volumeArchiveService.prepareDownload("volume-1");
+        expect(await settled(name)).toEqual({ state: "READY", receivedBytes: 3, error: null });
         expect(mocks.archive).toHaveBeenCalledWith(
             expect.objectContaining({ replicaId: "r-new" }),
             "/data",
             expect.any(AbortSignal),
         );
-        const written = await fs.readFile(path.join(PathUtils.tempVolumeDownloadPath, name));
-        expect([...written]).toEqual([0x1f, 0x8b, 8]);
+        expect([...(await fs.readFile(fileOf(name)))]).toEqual([0x1f, 0x8b, 8]);
+    });
+
+    it("answers before the files arrived, and says how far they are", async () => {
+        mocks.replicas.mockResolvedValue([replica("r-new", "RUNNING")]);
+        const { readable, writer } = slowArchive();
+        mocks.archive.mockResolvedValue(readable);
+
+        const name = await volumeArchiveService.prepareDownload("volume-1");
+        expect(await volumeArchiveService.progress(name)).toEqual({
+            state: "PREPARING",
+            receivedBytes: 0,
+            error: null,
+        });
+        await writer.write(new Uint8Array([1, 2, 3, 4]));
+        await vi.waitFor(async () =>
+            expect(await volumeArchiveService.progress(name)).toMatchObject({ state: "PREPARING", receivedBytes: 4 }),
+        );
+        await writer.close();
+        expect(await settled(name)).toEqual({ state: "READY", receivedBytes: 4, error: null });
+    });
+
+    it("says a preparation stopped when the process that ran it is gone", async () => {
+        await fs.mkdir(PathUtils.tempVolumeDownloadPath, { recursive: true });
+        await fs.writeFile(fileOf("left.tar.gz.part"), "half");
+        const longAgo = new Date(Date.now() - 5 * 60_000);
+        await fs.utimes(fileOf("left.tar.gz.part"), longAgo, longAgo);
+        expect(await volumeArchiveService.progress("left.tar.gz")).toEqual({
+            state: "FAILED",
+            receivedBytes: 4,
+            error: "Fastploy restarted while it prepared this download. Try again.",
+        });
     });
 
     it("reads the Volume's image on its Server when no Replica runs, the original's for an attached Volume", async () => {
@@ -71,10 +116,11 @@ describe("volume archives", () => {
             expect.any(AbortSignal),
         );
         expect(mocks.archive).not.toHaveBeenCalled();
-        expect([...(await fs.readFile(path.join(PathUtils.tempVolumeDownloadPath, name)))]).toEqual([0x1f, 0x8b, 9]);
+        await settled(name);
+        expect([...(await fs.readFile(fileOf(name)))]).toEqual([0x1f, 0x8b, 9]);
     });
 
-    it("says when the Volume has no image yet, and leaves no partial file when the Server fails", async () => {
+    it("says when the Volume has no image yet", async () => {
         mocks.replicas.mockResolvedValue([replica("r-old", "BACKOFF")]);
         mocks.volume.mockResolvedValue({
             containerMountPath: "/data",
@@ -85,17 +131,33 @@ describe("volume archives", () => {
             sharedVolume: null,
         });
         await expect(volumeArchiveService.prepareDownload("volume-1")).rejects.toThrow("has not been made on a Server");
+    });
+
+    it.each([
+        [
+            new Error("connection reset"),
+            "The connection to the Server broke before all files arrived. Check that the Server is connected, then try again.",
+        ],
+        [
+            Object.assign(new Error("ENOSPC: write"), { code: "ENOSPC" }),
+            "Fastploy has no room to prepare this download right now. Try again in 15 minutes.",
+        ],
+        [new ServiceException("Server a is offline."), "Server a is offline."],
+    ])("says what happened after %s, and keeps no partial file", async (failure, words) => {
+        const logged = vi.spyOn(console, "warn").mockImplementation(() => undefined);
         mocks.replicas.mockResolvedValue([replica("r-new", "RUNNING")]);
         mocks.archive.mockResolvedValue(
             new ReadableStream({
                 start(controller) {
                     controller.enqueue(new Uint8Array([1, 2]));
-                    controller.error(new Error("connection reset"));
+                    controller.error(failure);
                 },
             }),
         );
-        const before = await fs.readdir(PathUtils.tempVolumeDownloadPath).catch(() => []);
-        await expect(volumeArchiveService.prepareDownload("volume-1")).rejects.toThrow("connection reset");
-        await expect(fs.readdir(PathUtils.tempVolumeDownloadPath)).resolves.toEqual(before);
+        const name = await volumeArchiveService.prepareDownload("volume-1");
+        expect(await settled(name)).toEqual({ state: "FAILED", receivedBytes: 0, error: words });
+        await expect(fs.stat(fileOf(name))).rejects.toThrow("ENOENT");
+        await expect(fs.stat(fileOf(`${name}.part`))).rejects.toThrow("ENOENT");
+        expect(logged).toHaveBeenCalledWith(expect.stringContaining(name), failure);
     });
 });
