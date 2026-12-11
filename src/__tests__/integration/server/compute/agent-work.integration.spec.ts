@@ -97,6 +97,7 @@ describe("Agent work", () => {
         gateway.journal.clear();
         gateway.sent.length = 0;
         gateway.answers.clear();
+        agentWorkService.redeliverAfterMs = [];
     });
 
     /** An enrolled generation 2 Server whose last session named these capabilities. */
@@ -839,6 +840,40 @@ describe("Agent work", () => {
             gateway.answers.set(refused.id, 503);
             await agentWorkService.deliver(server.id);
             expect(gateway.sent.map(({ item }) => item.id)).toEqual([refused.id]);
+        });
+
+        it("delivers again shortly after its open session could not be reached", async () => {
+            const server = await enrolledServer();
+            await db().agentSession.create({
+                data: {
+                    id: crypto.randomUUID(),
+                    serverId: server.id,
+                    gatewayInstance: "11111111-1111-4111-8111-111111111111",
+                    gatewayUrl: gateway.url,
+                    protocol: 1,
+                    capabilities: EVERYTHING,
+                    agentVersion: "0.62.0",
+                    connectedAt: new Date(),
+                    renewedAt: new Date(),
+                },
+            });
+            await requestKeyRemoval(server.id);
+            const [busy, next] = await agentWorkService.pending(server.id);
+            assert.isDefined(busy);
+            assert.isDefined(next);
+            gateway.answers.set(busy.id, 504);
+            agentWorkService.redeliverAfterMs = [50];
+            try {
+                await agentWorkService.deliver(server.id);
+                expect(gateway.sent.map(({ item }) => item.id)).toEqual([busy.id]);
+                gateway.answers.delete(busy.id);
+                await vi.waitFor(() => expect(gateway.sent.map(({ item }) => item.id)).toContain(next.id));
+                expect(await db().agentWork.findUniqueOrThrow({ where: { id: next.id } })).toMatchObject({
+                    state: "RUNNING",
+                });
+            } finally {
+                agentWorkService.redeliverAfterMs = [];
+            }
         });
 
         it("records a key removal and its activity once when its result is told twice at once", async () => {

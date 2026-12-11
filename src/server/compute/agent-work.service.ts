@@ -9,6 +9,7 @@ import {
     requiredCapabilities,
 } from "@/shared/agent-protocol/v1";
 import { agentResultZodModel, MAX_RESULT_BYTES } from "@/shared/agent-protocol/v1/work";
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
@@ -242,6 +243,12 @@ const deliveries = new Map<string, { again: boolean }>();
 const deliveryLease = (serverId: string) => `fastploy:agent-work:${serverId}`;
 
 class AgentWorkService {
+    /**
+     * When a delivery could not reach an open session, it goes again after each of these waits: an Agent installing its
+     * Server bundle may not answer for seconds, and without a delivery it asks for its work only every 5 minutes.
+     */
+    redeliverAfterMs: readonly number[] = [5_000, 15_000, 45_000];
+
     async pending(serverId: string): Promise<AgentWorkItem[]> {
         return withLease(deliveryLease(serverId), async () => {
             await this.sync(serverId);
@@ -265,7 +272,7 @@ class AgentWorkService {
      * Server would keep a removed block or an old password. A delivery asked for while one runs in this process returns
      * at once and the running one goes round again, so a burst of changes makes two deliveries rather than one each.
      */
-    async deliver(serverId: string) {
+    async deliver(serverId: string, retry = 0) {
         const running = deliveries.get(serverId);
         if (running) {
             running.again = true;
@@ -273,16 +280,27 @@ class AgentWorkService {
         }
         const delivery = { again: true };
         deliveries.set(serverId, delivery);
+        let reached = true;
         try {
             while (delivery.again) {
                 delivery.again = false;
-                await withLease(deliveryLease(serverId), () => this.deliverHeld(serverId));
+                reached = await withLease(deliveryLease(serverId), () => this.deliverHeld(serverId));
             }
         } finally {
             deliveries.delete(serverId);
         }
+        if (!reached) this.deliverLater(serverId, retry);
     }
 
+    private deliverLater(serverId: string, retry: number) {
+        const wait = this.redeliverAfterMs[retry];
+        if (wait === undefined) return;
+        const again = () =>
+            CatchUtils.detach(this.deliver(serverId, retry + 1), `[Agent work] Server ${serverId}'s work`);
+        setTimeout(again, wait).unref();
+    }
+
+    /** False when the open session did not answer. */
     private async deliverHeld(serverId: string) {
         await this.sync(serverId);
         const session = await dataAccess.client.agentSession.findFirst({
@@ -291,12 +309,12 @@ class AgentWorkService {
         });
         const base = session && privateGatewayUrl(session.gatewayUrl);
         const key = gatewayKey();
-        if (!base || !key) return;
+        if (!base || !key) return true;
         for (const row of await this.unsent(serverId)) {
             // Before it goes out: an Agent may have taken it although no answer came.
             await dataAccess.client.agentWork.update({ where: { id: row.id }, data: { sentAt: new Date() } });
             const answer = await sendThroughGateway(base, key, serverId, asItem(row));
-            if (answer.kind === "unreachable") return;
+            if (answer.kind === "unreachable") return false;
             if (answer.kind === "refused") {
                 console.warn(`[Agent work] Server ${serverId}'s Agent did not take item ${row.id}: ${answer.reason}`);
                 continue;
@@ -310,6 +328,7 @@ class AgentWorkService {
                 console.error(`[Agent work] The Agent's answer for item ${row.id} was not recorded.`, error);
             }
         }
+        return true;
     }
 
     /**
