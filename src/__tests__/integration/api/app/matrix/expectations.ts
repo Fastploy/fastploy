@@ -68,6 +68,8 @@ export const PERSONAS = {
     otherProjectReader: { caps: NONE },
     oneAppReader: { caps: { ...NONE, readApp: true, readProject: true } },
     backupsGroup: { caps: { ...MEMBER, backups: true } },
+    /** Sees App A's Backups, and changes nothing about the App. */
+    backupsReader: { caps: { ...NONE, readApp: true, readProject: true, wholeProject: true, backups: true } },
     /** A group that creates and deletes Project A's Apps, without being an admin. */
     appManager: { caps: { ...MEMBER, createApps: true, deleteApps: true } },
     platformOwner: { caps: MEMBER, platformRole: "platform_owner" },
@@ -174,6 +176,7 @@ const RULES: Record<string, Rule> = {
     recoveryPoint: BACKUP,
     restoreRun: BACKUP,
     backupRun: BACKUP,
+    backupVerification: BACKUP,
     backupPolicy: BACKUP,
 };
 

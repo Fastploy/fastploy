@@ -80,6 +80,7 @@ const READS: Record<ResourceKind, Reads> = {
     recoveryPoint: backupReads,
     restoreRun: backupReads,
     backupRun: backupReads,
+    backupVerification: backupReads,
     restApiKey: () => true,
 };
 
@@ -181,6 +182,7 @@ const RULES: Record<ResourceKind, Rule> = {
     recoveryPoint: backupsRule,
     restoreRun: backupsRule,
     backupRun: backupsRule,
+    backupVerification: backupsRule,
     restApiKey: ownRule,
 };
 

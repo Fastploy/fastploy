@@ -15,6 +15,7 @@ class BackupCatalogService {
                     select: {
                         id: true,
                         name: true,
+                        projectId: true,
                         project: { select: { name: true } },
                         appVolumes: { select: { server: { select: { lossConfirmedAt: true } } } },
                         stackMemberships: {
@@ -67,6 +68,7 @@ class BackupCatalogService {
             keepYearly: policy.keepYearly,
             maxAttempts: policy.maxAttempts,
             appId: policy.app?.id,
+            projectId: policy.app?.projectId,
             volumeId: policy.volume?.id,
             fileStack: fileStackOf(policy.kind, policy.app?.stackMemberships[0]),
             appName: policy.app?.name ?? (policy.kind === "VOLUME" ? "Deleted App" : "Deleted database"),

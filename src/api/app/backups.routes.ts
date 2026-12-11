@@ -1,4 +1,3 @@
-import { authorize } from "@/api/authorize";
 import { bind } from "@/api/bind";
 import { requireApiAppAccess } from "@/api/v1/app/app-access";
 import dataAccess from "@/server/adapters/db.client";
@@ -119,11 +118,6 @@ export const backupsRoutes = [
         return undefined;
     }),
     bind(contracts.cancelVerification, async ({ identity, params: { verificationId } }) => {
-        await authorize(identity, { kind: "backups" });
-        const found = await dataAccess.client.backupVerification.count({
-            where: { id: verificationId, artifact: { run: { organizationId: identity.session.organizationId } } },
-        });
-        if (found === 0) throw new ApiNotFoundException();
         await backupOperationCancellationService.cancelVerification(identity.session.organizationId, verificationId);
         return undefined;
     }),
