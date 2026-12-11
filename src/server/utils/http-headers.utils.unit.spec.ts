@@ -1,5 +1,6 @@
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { required } from "@/shared/utils/required.utils";
 import { closeHttpServer, toWebHeaders } from "./http-headers.utils";
 
@@ -35,6 +36,23 @@ describe("closeHttpServer", () => {
         expect(Date.now() - started).toBeLessThan(2_000);
         expect(server.listening).toBe(false);
         await expect(reader.read()).rejects.toThrow();
+    });
+
+    it("leaves a WebSocket whose client answers nothing once the deadline passed", async () => {
+        const server = createServer();
+        const upgraded = Promise.withResolvers<Duplex>();
+        server.on("upgrade", (_request, socket) => upgraded.resolve(socket));
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const { port } = server.address() as AddressInfo;
+        const asked = request({ port, headers: { connection: "Upgrade", upgrade: "websocket" } });
+        asked.on("error", () => undefined).end();
+        const socket = await upgraded.promise;
+        onTestFinished(() => void socket.destroy());
+
+        await closeHttpServer(server, 100);
+
+        expect(server.listening).toBe(false);
+        expect(socket.destroyed).toBe(false);
     });
 
     it("closes at once when only idle connections are open", async () => {

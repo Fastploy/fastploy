@@ -19,6 +19,30 @@ const fileExists = (pathName: string) =>
         () => false,
     );
 
+/**
+ * What one answer carries of a log, from its end: a build can print for hours. The dashboard streams the whole file.
+ */
+const MAX_READ_BYTES = 32 * 1024 * 1024;
+
+async function endOfLog(logFilePath: string) {
+    const file = await fsPromises.open(logFilePath);
+    try {
+        const { size } = await file.stat();
+        if (size <= MAX_READ_BYTES) return await file.readFile("utf-8");
+        const { buffer, bytesRead } = await file.read(
+            Buffer.allocUnsafeSlow(MAX_READ_BYTES),
+            0,
+            MAX_READ_BYTES,
+            size - MAX_READ_BYTES,
+        );
+        const end = buffer.subarray(0, bytesRead);
+        const missing = `[Fastploy] This log is longer than 32 MiB: its first lines are left out here.\n`;
+        return missing + end.subarray(end.indexOf("\n") + 1).toString("utf-8");
+    } finally {
+        await file.close();
+    }
+}
+
 class DeploymentLogService {
     /** An owner file that cannot be read is skipped. */
     private async forEachLogOwner(
@@ -167,7 +191,12 @@ class DeploymentLogService {
         }
     }
 
-    async getLogsStream(deploymentId: string, streamedData: (data: string, offset: number) => void, offset = 0) {
+    /** Reads on once `streamedData` is done, so a slow reader holds one chunk. */
+    async getLogsStream(
+        deploymentId: string,
+        streamedData: (data: string, offset: number) => void | Promise<void>,
+        offset = 0,
+    ) {
         const logFilePath = await this.getExistingLogFilePath(deploymentId);
         if (!logFilePath) {
             throw new Error(`The log file for deployment ${deploymentId} does not exist.`);
@@ -178,42 +207,37 @@ class DeploymentLogService {
         let closed = false;
         let activeRead: fs.ReadStream | undefined;
 
-        const readFileFromLastCheckpoint = () =>
-            new Promise<void>((resolve) => {
-                const newStream = fs.createReadStream(logFilePath, {
-                    encoding: "utf8",
-                    start: bytesRead,
-                    flags: "r",
-                });
-                activeRead = newStream;
-
-                newStream.on("data", (chunk: string) => {
+        const readFileFromLastCheckpoint = async () => {
+            activeRead = fs.createReadStream(logFilePath, { encoding: "utf8", start: bytesRead, flags: "r" });
+            try {
+                for await (const chunk of activeRead as AsyncIterable<string>) {
                     if (closed) return;
                     bytesRead += Buffer.byteLength(chunk, "utf8");
-                    streamedData(chunk, bytesRead);
-                });
-
-                newStream.on("end", () => {
-                    newStream.close();
-                    resolve();
-                });
-
-                newStream.on("error", (err) => {
-                    console.error(`Error reading log file ${logFilePath}: ${err}`, err);
-                    newStream.close();
-                    resolve();
-                });
-            });
+                    await streamedData(chunk, bytesRead);
+                }
+            } catch (err) {
+                if (!closed) console.error(`Error reading log file ${logFilePath}:`, err);
+            }
+        };
 
         // Reads run one after another, each starting where the previous one ended; otherwise several change events
-        // start at the same offset and stream the same bytes twice.
+        // start at the same offset and stream the same bytes twice. One waiting read covers every change before it.
         let readChain = Promise.resolve();
+        let waiting = false;
+        const readNext = () => {
+            if (waiting || closed) return;
+            waiting = true;
+            readChain = readChain.then(() => {
+                waiting = false;
+                return closed ? undefined : readFileFromLastCheckpoint();
+            });
+        };
 
         const watcher = fs.watch(logFilePath, (eventType) => {
-            if (eventType !== "change" || closed) return;
-            readChain = readChain.then(() => (closed ? undefined : readFileFromLastCheckpoint()));
+            if (eventType === "change") readNext();
         });
-        readChain = readChain.then(readFileFromLastCheckpoint);
+        watcher.on("error", (err) => console.error(`Error watching log file ${logFilePath}:`, err));
+        readNext();
 
         return () => {
             closed = true;
@@ -230,8 +254,7 @@ class DeploymentLogService {
             return `The log file for deployment ${deploymentId} does not exist.`;
         }
 
-        const logContent = await fsPromises.readFile(logFilePath, "utf-8");
-        return this.getTailLogContent(logContent, tailLines);
+        return this.getTailLogContent(await endOfLog(logFilePath), tailLines);
     }
 
     private async getExistingLogFilePath(deploymentId: string): Promise<string | undefined> {

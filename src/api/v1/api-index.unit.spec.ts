@@ -615,7 +615,13 @@ describe("REST API v1", () => {
             expect.objectContaining({ name: "since", in: "query", required: false }),
         );
         expect(document.paths["/api/v1/variable-requests/{id}"].get.summary).toContain("requested variables");
-        expect((await request("/openapi")).headers.get("content-type")).toContain("text/html");
+        const page = await request("/openapi");
+        expect(page.headers.get("content-type")).toContain("text/html");
+        // Every script from another host is one released version whose bytes the browser checks.
+        for (const [tag] of (await page.text()).matchAll(/<script[^>]*\bsrc=[^>]*>/g))
+            expect(tag).toMatch(
+                /src="https:\/\/[^"]+@\d+\.\d+\.\d+\/[^"]+" integrity="sha384-[\w+/]{64}" crossorigin="anonymous"/,
+            );
     });
 
     it("documents only /api/v1, never the dashboard's /api/app", async () => {

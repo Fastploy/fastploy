@@ -1,12 +1,9 @@
 import * as z from "zod";
 import agentWorkService from "@/server/compute/agent-work.service";
 import { idZodModel } from "@/shared/agent-protocol/v1/formats";
-import { agentResultZodModel } from "@/shared/agent-protocol/v1/work";
+import { agentResultZodModel, MAX_RESULT_BYTES } from "@/shared/agent-protocol/v1/work";
 import { bodyWithin, jsonOf, refuse } from "./answer";
 import { recorded, servedServer } from "./signed";
-
-/** A result's output is at most 65,536 characters, each at most 4 bytes, and its error 4,000. */
-const MAX_RESULT_BYTES = 320 * 1024;
 
 /** A 404 makes the Agent stop sending the item; a refused body fails it unless the result says it still runs. */
 export async function postResult(request: Request): Promise<Response> {

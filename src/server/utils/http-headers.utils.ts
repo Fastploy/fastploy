@@ -18,12 +18,17 @@ export const REQUEST_TARGET_HEADER = "x-fastploy-request-target";
 
 /**
  * Idle keep-alive connections close at once; a running request, such as a never-ending log stream, gets `deadlineMs`,
- * then its connection is cut.
+ * then its connection is cut. The server does not count a WebSocket among its connections to cut, so one whose client
+ * does not answer its close is left to the end of the process.
  */
 export async function closeHttpServer(server: Server, deadlineMs: number): Promise<void> {
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     server.closeIdleConnections();
-    const deadline = setTimeout(() => server.closeAllConnections(), deadlineMs);
-    await closed;
-    clearTimeout(deadline);
+    const deadline = Promise.withResolvers<void>();
+    const timer = setTimeout(() => {
+        server.closeAllConnections();
+        deadline.resolve();
+    }, deadlineMs);
+    await Promise.race([closed, deadline.promise]);
+    clearTimeout(timer);
 }

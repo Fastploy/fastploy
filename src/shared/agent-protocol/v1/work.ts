@@ -223,6 +223,9 @@ export const volumesGrowZodModel = z.strictObject({ sizeBytes: byteCountZodModel
 export const securityDesiredResultZodModel = z.strictObject({ sshPasswordKept: z.boolean() });
 export const securityKeyRemovalResultZodModel = z.strictObject({ removed: z.number().int().min(0) });
 
+/** A result's output is at most 65,536 characters, each at most 4 bytes, and its error 4,000. */
+export const MAX_RESULT_BYTES = 320 * 1024;
+
 /**
  * `data` is null except for kinds with a result of their own, which the control plane checks once it knows the item's
  * kind.

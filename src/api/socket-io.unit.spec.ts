@@ -1,6 +1,8 @@
+import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { io as connect } from "socket.io-client";
+import WebSocket from "ws";
 import userSessionService from "@/server/auth/user-session.service";
 import { closeHttpServer } from "@/server/utils/http-headers.utils";
 import { required } from "@/shared/utils/required.utils";
@@ -96,10 +98,42 @@ describe("Socket.IO handshake", () => {
         expect(options).toBeUndefined();
     });
 
+    const upgrade = (url: string) =>
+        new WebSocket(`${url.replace("http", "ws")}/socket.io/?EIO=4&transport=websocket`, { origin: url });
+
+    it("opens no WebSocket without a session", async () => {
+        const url = await listening();
+        vi.mocked(userSessionService.getFromHeaders).mockReset().mockResolvedValue(null);
+        const [, response] = await once(upgrade(url), "unexpected-response");
+        expect(response.statusCode).toBe(400);
+        response.destroy();
+    });
+
+    it.each([
+        ["text that is no packet", "\u0000{"],
+        ["an event that is not a list", '42/live-changes,{"0":'],
+        ["an event named error", '42/live-changes,["error","x"]'],
+        ["a message past the limit", "4".repeat(2_000_000)],
+    ])("ends at most the connection that sends %s", async (_case, sent) => {
+        const url = await listening();
+        vi.mocked(userSessionService.getFromHeaders).mockReset();
+        vi.mocked(userSessionService.getFromHeaders).mockResolvedValue({ userId: "u", organizationId: "o" } as never);
+        const socket = upgrade(url);
+        socket.on("error", () => undefined);
+        await once(socket, "message");
+        socket.send("40/live-changes,");
+        await once(socket, "message");
+        socket.send(sent);
+        await expect(handshake(url, url)).resolves.toBe("connected");
+        socket.terminate();
+    });
+
     it("refuses a handshake with no session, and one from another origin before reading any", async () => {
         const url = await listening();
         vi.mocked(userSessionService.getFromHeaders).mockReset().mockResolvedValue(null);
-        await expect(handshake(url, url)).resolves.toBe("Unauthorized");
+        await expect(handshake(url, url)).resolves.toBe("websocket error");
+        vi.mocked(userSessionService.getFromHeaders).mockRejectedValue(new Error("database down"));
+        await expect(handshake(url, url)).resolves.toBe("websocket error");
         vi.mocked(userSessionService.getFromHeaders).mockClear();
         await expect(handshake(url, "https://evil.example")).resolves.not.toBe("connected");
         expect(userSessionService.getFromHeaders).not.toHaveBeenCalled();

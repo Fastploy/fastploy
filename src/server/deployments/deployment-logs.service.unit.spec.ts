@@ -80,6 +80,19 @@ describe("deployment-logs.service", () => {
         await expect(deploymentLogService.getLogsById(deploymentId, 2)).resolves.toBe("line-3\nline-4\n");
     });
 
+    it("answers with the end of a log too long for one answer, whole lines only", async () => {
+        const line = `${"x".repeat(1023)}\n`;
+        await writeLogFile("deploy-long", `${line.repeat(33 * 1024)}last\n`);
+
+        const log = await deploymentLogService.getLogsById("deploy-long");
+        const [note, first] = log.split("\n", 2);
+        expect(note).toContain("longer than 32 MiB");
+        expect(`${first}\n`).toBe(line);
+        expect(log.length).toBeLessThanOrEqual(32 * 1024 * 1024 + 200);
+        expect(log.endsWith("last\n")).toBe(true);
+        await expect(deploymentLogService.getLogsById("deploy-long", 1)).resolves.toBe("last\n");
+    });
+
     it("returns a missing file message when deployment log does not exist", async () => {
         await expect(deploymentLogService.getLogsById("missing-deploy")).resolves.toBe(
             "The log file for deployment missing-deploy does not exist.",
@@ -165,6 +178,26 @@ describe("deployment-logs.service", () => {
         await new Promise((resolve) => setTimeout(resolve, 200));
         expect(streamedChunks.join("")).toBe(expected);
         closeListener?.();
+    });
+
+    it("reads on only once its reader took the last chunk", async () => {
+        await writeLogFile("deploy-slow", "x".repeat(1024 * 1024));
+        const taken: PromiseWithResolvers<void>[] = [];
+        let received = 0;
+        const stop = await deploymentLogService.getLogsStream("deploy-slow", (chunk) => {
+            received += chunk.length;
+            const next = Promise.withResolvers<void>();
+            taken.push(next);
+            return next.promise;
+        });
+        await vi.waitFor(() => expect(taken).toHaveLength(1));
+        for (let read = 0; received < 1024 * 1024; read++) {
+            expect(taken).toHaveLength(read + 1);
+            taken[read]?.resolve();
+            await vi.waitFor(() => expect(taken).toHaveLength(read + 2));
+        }
+        expect(received).toBe(1024 * 1024);
+        stop();
     });
 
     it("resumes at a UTF-8 byte offset and includes output written during a disconnect", async () => {

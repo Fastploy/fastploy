@@ -1,5 +1,7 @@
+import { once } from "node:events";
 import { request } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
+import type { Duplex } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { REQUEST_TARGET_HEADER } from "@/server/utils/http-headers.utils";
 
@@ -13,6 +15,9 @@ vi.mock("./routes", () => ({
 vi.mock("./spa", () => ({ serveDashboard: vi.fn() }));
 
 import { createHost } from "./server";
+
+const upgradeOf = (path: string) =>
+    `GET ${path} HTTP/1.1\r\nHost: fastploy.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`;
 
 let app: FastifyInstance;
 beforeEach(async () => {
@@ -72,6 +77,49 @@ describe("the API's host", () => {
         expect(response.statusCode).toBe(500);
         expect(response.body).toBe("Internal Server Error");
         expect(consoleError).toHaveBeenCalledWith("[Server] GET /api/echo failed:", failure);
+        consoleError.mockRestore();
+    });
+
+    it("refuses an upgrade nobody serves, and survives a client that leaves while one is answered", async () => {
+        await app.listen({ port: 0, host: "127.0.0.1" });
+        const { port } = app.server.address() as AddressInfo;
+        const reached = once(app.server, "upgrade");
+        const client = connect(port, "127.0.0.1");
+        client.on("error", () => undefined);
+        client.write(`${upgradeOf("/socket.io/?EIO=4&transport=websocket")}`);
+        const [, socket] = (await reached) as [unknown, Duplex];
+        const left = new Promise((resolve) => socket.once("close", resolve));
+        client.resetAndDestroy();
+        await left;
+
+        const refused = connect(port, "127.0.0.1");
+        refused.write(upgradeOf("//"));
+        const [answer] = await once(refused, "data");
+        expect(String(answer)).toMatch(/^HTTP\/1\.1 404 /);
+        await once(refused, "close");
+    });
+
+    it("answers on after clients that left in the middle of a body, read or not", async () => {
+        await app.listen({ port: 0, host: "127.0.0.1" });
+        const { port } = app.server.address() as AddressInfo;
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        for (const read of [true, false]) {
+            const ended = Promise.withResolvers<void>();
+            handlers.echo.mockImplementationOnce(async (incoming) => {
+                const body = read ? incoming.arrayBuffer() : undefined;
+                client.resetAndDestroy();
+                await new Promise((resolve) => incoming.signal.addEventListener("abort", resolve));
+                ended.resolve();
+                await body;
+                return new Response("late");
+            });
+            const client = connect(port, "127.0.0.1");
+            client.on("error", () => undefined);
+            client.write("POST /api/echo HTTP/1.1\r\nHost: a\r\nContent-Length: 100\r\n\r\nhalf");
+            await ended.promise;
+        }
+        handlers.echo.mockResolvedValue(new Response("ok"));
+        await expect((await fetch(`http://127.0.0.1:${port}/api/echo`)).text()).resolves.toBe("ok");
         consoleError.mockRestore();
     });
 

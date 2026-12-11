@@ -25,6 +25,16 @@ describe("CLI device routes", () => {
         expect(mocks.poll).not.toHaveBeenCalled();
     });
 
+    it("reads no more than a device's name or code takes", async () => {
+        mocks.start.mockResolvedValue({ deviceCode: "d", userCode: "BCDF-GHJK", expiresIn: 600 });
+        const padding = "x".repeat(16 * 1024);
+        await start(request({ deviceName: "laptop" }));
+        await start(request({ deviceName: "laptop", padding }));
+        expect(mocks.start.mock.calls).toEqual([["laptop"], [""]]);
+        expect((await poll(request({ device_code: "d", padding }))).status).toBe(400);
+        expect(mocks.poll).not.toHaveBeenCalled();
+    });
+
     it("names the device only when the body says so", async () => {
         mocks.start.mockResolvedValue({ deviceCode: "d", userCode: "BCDF-GHJK", expiresIn: 600 });
         await start(new Request("http://localhost/api/cli/device/code", { method: "POST", body: "not json" }));
