@@ -10,12 +10,14 @@ import { type DrainLeft, drained, drainFailure, drainWords, keptDataWords, volum
 import placementService from "./placement.service";
 import { type Leaving, type Move, relocations, type Stuck } from "./placement.utils";
 import { makeRoom } from "./rollout.service";
+import { progressedAt } from "./rollout-decide.utils";
 import volumeMoveService from "./volume-move.service";
 import workloadDesiredService from "./workload-desired.service";
 import { newReplicaId } from "./workload-plan.utils";
 
 type Transaction = Prisma.TransactionClient;
 
+/** Counted from its start or the last progress of a Replica starting elsewhere, whose image may take hours to arrive. */
 const DRAIN_TIMEOUT_MS = 10 * 60_000;
 /** The stream of a database's continuous Backups on the Server it left. */
 const UPLOADING = { role: "BACKUP", desiredState: "DRAIN" };
@@ -268,8 +270,35 @@ class DrainService {
         const left = await this.left(serverId, moveVolumes, stuck, volumes);
         if (drained(left)) return { done: true };
         const onItsWay = left.volumesMoving > 0 || left.uploading.length > 0;
-        const overdue = Date.now() - since.getTime() >= DRAIN_TIMEOUT_MS && !onItsWay;
+        const overdue = !onItsWay && Date.now() - (await this.progressedAt(serverId, since)) >= DRAIN_TIMEOUT_MS;
         return { done: false, waiting: drainWords(left), ...(overdue ? { failed: drainFailure(left) } : {}) };
+    }
+
+    private async progressedAt(serverId: string, since: Date) {
+        const here = await dataAccess.client.replica.findMany({ where: { serverId }, select: { id: true } });
+        const starting = await dataAccess.client.replica.findMany({
+            where: { replacesId: { in: here.map(({ id }) => id) }, desiredState: "RUN" },
+            select: {
+                phase: true,
+                message: true,
+                restarts: true,
+                startedAt: true,
+                lastExitAt: true,
+                createdAt: true,
+                server: {
+                    select: {
+                        id: true,
+                        name: true,
+                        eventCursor: { select: { heartbeatAt: true, runtimeHealthy: true } },
+                    },
+                },
+            },
+        });
+        const now = new Date();
+        const progress = starting.map(({ server: { eventCursor, ...server }, ...replica }) =>
+            progressedAt(replica, eventCursor ? { ...server, ...eventCursor } : undefined, now),
+        );
+        return Math.max(since.getTime(), ...progress);
     }
 
     private async left(

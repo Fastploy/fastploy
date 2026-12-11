@@ -243,7 +243,7 @@ func resolver(credential *v1.RegistryCredential, registry func() string) remotes
 			return "", "", nil
 		}))
 	}
-	defaults := docker.ConfigureDefaultRegistries(docker.WithPlainHTTP(docker.MatchLocalhost),
+	defaults := docker.ConfigureDefaultRegistries(docker.WithClient(pullClient), docker.WithPlainHTTP(docker.MatchLocalhost),
 		docker.WithAuthorizer(docker.NewDockerAuthorizer(authorizer...)))
 	return docker.NewResolver(docker.ResolverOptions{Hosts: computeRegistryHosts(defaults, credential, registry)})
 }

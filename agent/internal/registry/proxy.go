@@ -54,7 +54,8 @@ type Proxy struct {
 
 	// tags is held while a build makes its tag, so two pushes of one tag never both find it missing.
 	tags sync.Mutex
-	// mu guards ended: the builds whose credential ended with them, each until it would have expired.
+	// mu guards ended: the usernames of the build credentials that ended, each until it would have expired. A build that
+	// runs again after its Agent crashed has another, which works.
 	mu    sync.Mutex
 	ended map[string]time.Time
 }
@@ -128,7 +129,7 @@ func (p *Proxy) roleOf(key []byte, authorization string) *Role {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, ended := p.ended[role.Repository+"/"+role.Tag]; ended {
+	if _, ended := p.ended[role.Username]; ended {
 		return nil
 	}
 	return role
@@ -202,7 +203,7 @@ func (p *Proxy) endCredential(response http.ResponseWriter, request *http.Reques
 		p.ended = map[string]time.Time{}
 	}
 	maps.DeleteFunc(p.ended, func(_ string, expires time.Time) bool { return expires.Before(p.now()) })
-	p.ended[role.Repository+"/"+role.Tag] = role.Expires
+	p.ended[role.Username] = role.Expires
 	response.WriteHeader(http.StatusNoContent)
 }
 

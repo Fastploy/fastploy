@@ -47,6 +47,7 @@ function facts(
             built: false,
             memoryLimitBytes: null,
             startup: null,
+            startupSeconds: 0,
             readiness: { http: { path: "/", port: 3000 } },
             ...patch,
         },
@@ -141,13 +142,59 @@ describe("step: supersede, failures and waits", () => {
     });
 
     it("fails at the progress deadline, counted from the last Replica it started", () => {
-        const slow = replica("n1", "new", { phase: "RUNNING", ready: false, readySince: null, createdAt: ago(200) });
+        const slow = replica("n1", "new", {
+            phase: "RUNNING",
+            ready: false,
+            readySince: null,
+            startedAt: ago(199),
+            createdAt: ago(200),
+        });
         expect(step(facts([...oldPair(), slow], { startedAt: ago(400) })).fail).toBeUndefined();
-        const stuck = { ...slow, createdAt: ago(301) };
+        const stuck = { ...slow, startedAt: ago(301), createdAt: ago(302) };
         expect(step(facts([...oldPair(), stuck], { startedAt: ago(400) })).fail).toMatchObject({
             failed: true,
             stopped: false,
         });
+    });
+
+    it("never counts the time an image takes to arrive, however slow the Server's link", () => {
+        const hours = 3_600;
+        const opened = { startedAt: ago(3 * hours) };
+        const failing = (patch: Partial<MachineReplica>, more: Partial<MachineFacts> = {}) =>
+            step(
+                facts(
+                    [
+                        ...oldPair(),
+                        replica("n1", "new", {
+                            phase: "PULLING",
+                            ready: false,
+                            readySince: null,
+                            startedAt: null,
+                            createdAt: ago(3 * hours),
+                            ...patch,
+                        }),
+                    ],
+                    { ...opened, startupSeconds: 120 },
+                    more,
+                ),
+            ).fail !== undefined;
+
+        expect(failing({})).toBe(false);
+        // Once it is there, the App gets the whole deadline to start, also when its first run ends early.
+        expect(failing({ phase: "STARTING", startedAt: ago(290) })).toBe(false);
+        expect(failing({ phase: "STARTING", startedAt: ago(301) })).toBe(true);
+        const exited = { phase: "BACKOFF", restarts: 1, lastExitCode: 0 };
+        expect(failing({ ...exited, lastExitAt: ago(170) })).toBe(false);
+        expect(failing({ ...exited, lastExitAt: ago(181) })).toBe(true);
+        // A Replica that keeps restarting makes no progress, and an Agent's clock that runs ahead gives no more time.
+        expect(failing({ phase: "STARTING", restarts: 2, startedAt: ago(5) })).toBe(true);
+        expect(failing({ phase: "STARTING", startedAt: ago(-hours) })).toBe(false);
+
+        // A pull counts only while its Server says it goes on, and for a day at most.
+        const server = { id: "s1", name: "server-1", heartbeatAt: ago(5), runtimeHealthy: true };
+        expect(failing({}, { servers: [{ ...server, heartbeatAt: ago(301) }] })).toBe(true);
+        expect(failing({}, { servers: [{ ...server, runtimeHealthy: false }] })).toBe(true);
+        expect(failing({ createdAt: ago(25 * hours) })).toBe(true);
     });
 
     it("decides nothing on a Server that has not applied its document, except stopping what never served", () => {

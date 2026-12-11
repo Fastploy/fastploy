@@ -21,7 +21,7 @@ What else to know:
 - **A Dockerfile may name Docker's own syntax only:** a `# syntax=` line works with a version of `docker/dockerfile`.
 - **The repository may be 1 GB at the commit that builds**, its history not counted.
 - **A very long build log keeps its start and its end:** the first 8 MB and the last 2 MB, with a line between them that says how much is left out. The build itself goes on.
-- **A build may take 120 minutes**, its wait for older builds included. `fastploy logs SERVICE --deployment` prints the build's log; a failed build exits with code `4`.
+- **A build may take 240 minutes**, its wait for older builds included. `fastploy logs SERVICE --deployment` prints the build's log; a failed build exits with code `4`.
 
 ## Variables the build reads
 

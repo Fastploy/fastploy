@@ -13,10 +13,10 @@ Built on the runtime (2026-12-08): the rules below now live in the Agent's auth 
 each Deployment's sealed bundle. The njs module, `fastploy-registry-key`, `fastploy-registry-client`,
 `registries.yaml` and `reconcileAccess` are gone. See "The registry" in [the Agent protocol](../agent-protocol.md).
 
-Narrowed (2026-12-11): a credential belongs to one build. Its username is
-`build/<appId>/<build>/<fingerprint>/<expiry>`; it makes the tag named after the build once, writes the App's layer caches,
-and can't replace another build's image, so "A build can only damage its own App" shrinks to its own image and those
-caches. The Agent ends it with the build. Steps run in their own process namespaces (no
+Narrowed (2026-12-11): a credential belongs to one attempt of one build. Its username is
+`build/<appId>/<build>/<attempt>/<fingerprint>/<expiry>`; it makes the tag named after the build once, writes the App's
+layer caches, and can't replace another build's image, so "A build can only damage its own App" shrinks to its own image and those
+caches. The Agent ends it with its attempt, and a build that runs again gets another. Steps run in their own process namespaces (no
 `--oci-worker-no-process-sandbox`) and Railpack runs in a container without the credential, so a build's code can't read
 it. The control plane copies and runs an image by the digest its build reported, never by tag.
 

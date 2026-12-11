@@ -113,9 +113,10 @@ class BuildQueueService {
     }
 
     async assign(computeId: string) {
-        if (!(await this.forgetLostAttempts(computeId))) return;
+        const forgotten = await this.forgetLostAttempts(computeId);
+        if (!forgotten) return;
         for (;;) {
-            const serverId = await this.assignNext(computeId);
+            const serverId = await this.assignNext(computeId, forgotten);
             if (serverId === undefined) return;
             // An empty ID is a build that failed to start: the next one may.
             if (serverId) signalNodeWork(serverId);
@@ -348,21 +349,22 @@ class BuildQueueService {
     }
 
     /**
-     * An attempt that was lost may have pushed its image, and the registry takes a build's tag once. False while the
-     * registry can't be reached, when no build could push either: the next sweep tries again.
+     * An attempt that was lost may have pushed its image, and the registry takes a build's tag once. Answers the
+     * attempts it forgot, or undefined while the registry can't be reached, when no build could push either: the next
+     * sweep tries again.
      */
     private async forgetLostAttempts(computeId: string) {
         const lost = await dataAccess.client.appDeployment.findMany({
             where: { buildState: "QUEUED", buildAttempts: { gt: 0 }, app: { environment: { computeId } } },
-            select: { appId: true, buildJobName: true },
+            select: { id: true, appId: true, buildJobName: true, buildAttempts: true },
         });
         try {
             for (const { appId, buildJobName } of lost)
                 if (buildJobName) await registryService.forgetAttempt(computeId, appId, buildJobName);
-            return true;
+            return new Set(lost.map(attemptOf));
         } catch (error) {
             console.warn(`[Builds] The builds of Compute ${computeId} wait for its image storage.`, error);
-            return false;
+            return undefined;
         }
     }
 
@@ -383,7 +385,7 @@ class BuildQueueService {
      * The Compute's row is locked for the turn, so two turns never fill one slot twice, and a garbage collection asked
      * for meanwhile waits for the build it would otherwise delete the layers of.
      */
-    private async assignNext(computeId: string): Promise<string | undefined> {
+    private async assignNext(computeId: string, forgotten: Set<string>): Promise<string | undefined> {
         const [setting, memoryLimit, memoryReservation, cpuLimit, cpuReservation] = await Promise.all(
             [
                 ParamService.BUILD_SERVER,
@@ -427,6 +429,8 @@ class BuildQueueService {
                 );
                 if (!server) return undefined;
                 const row = await tx.appDeployment.findUniqueOrThrow({ where: { id: next.id }, select: queuedRow });
+                // Lost since: whoever put it back in the queue forgets its attempt, then assigns it.
+                if (row.buildAttempts > 0 && !forgotten.has(attemptOf(row))) return undefined;
                 const handed = await handOut(row, server, { host: registryHost, key: registryKey }, budget).catch(
                     (error: unknown) => error as Error,
                 );
@@ -487,6 +491,8 @@ function endedAs(end: BuildEnd, cancelRequested: boolean) {
     };
 }
 
+const attemptOf = ({ id, buildAttempts }: { id: string; buildAttempts: number }) => `${id}:${buildAttempts}`;
+
 function parseSource(source: string) {
     const [deploymentId = "", attempt = ""] = source.replace(/#\d+$/, "").split(":");
     return { deploymentId, attempt: Number(attempt) };
@@ -541,7 +547,12 @@ async function handOut(
     const source = await withGitSourceCredentials(plan.organizationId, plan.source);
     const login = buildCredentials(
         registry.key,
-        { appId: row.app.id, buildName: row.buildJobName, fingerprint: row.buildFingerprint },
+        {
+            appId: row.app.id,
+            buildName: row.buildJobName,
+            attempt: row.buildAttempts + 1,
+            fingerprint: row.buildFingerprint,
+        },
         expiresAt,
     );
     const git = await gitCredential(row.app.id, source);

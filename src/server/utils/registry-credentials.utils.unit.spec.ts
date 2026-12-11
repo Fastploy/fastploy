@@ -18,6 +18,7 @@ const KEY = vectors.key;
 const BUILD = {
     appId: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
     buildName: "b0123456789ab",
+    attempt: 2,
     fingerprint: "a1".repeat(32),
 };
 
@@ -48,8 +49,8 @@ describe("registry credentials", () => {
         expect(COMPUTE_REGISTRY).toBe("registry.fastploy.internal");
     });
 
-    it("names a build's App, its own name and fingerprint, and the expiry in its username, which the password signs", () => {
-        const username = `build/${BUILD.appId}/b0123456789ab/${BUILD.fingerprint}/1800000000`;
+    it("names a build's App, its own name, attempt and fingerprint, and the expiry in its username, which the password signs", () => {
+        const username = `build/${BUILD.appId}/b0123456789ab/2/${BUILD.fingerprint}/1800000000`;
 
         expect(buildCredentials(KEY, BUILD, new Date(1_800_000_000_999))).toEqual({
             username,

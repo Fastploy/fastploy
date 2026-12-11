@@ -32,8 +32,11 @@ var (
 	buildPrint = strings.Repeat("f", 64)
 )
 
-func buildUsername(appID string, expires time.Time) string {
-	return "build/" + appID + "/" + buildName + "/" + buildPrint + "/" + strconv.FormatInt(expires.Unix(), 10)
+func buildUsername(appID string, expires time.Time) string { return attemptUsername(appID, 1, expires) }
+
+func attemptUsername(appID string, attempt int, expires time.Time) string {
+	return "build/" + appID + "/" + buildName + "/" + strconv.Itoa(attempt) + "/" + buildPrint + "/" +
+		strconv.FormatInt(expires.Unix(), 10)
 }
 
 func buildOf(appID string, expiresIn time.Duration) string {

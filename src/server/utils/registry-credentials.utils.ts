@@ -7,8 +7,9 @@ import { COMPUTE_REGISTRY } from "@/shared/utils/registry-host.utils";
  * `agent/protocol/v1/testdata/vectors/registry-credentials.json` holds both sides to them.
  * - `admin`: the control plane, through the registry Server's Agent only.
  * - `pull`: every Server's containerd, from the sealed bundle of each Deployment that runs a build.
- * - `build/<appId>/<build>/<fingerprint>/<expiry>`: one build, which makes the tag `<build>` in its App's repository once
- *   and writes the App's layer caches, until the expiry, in Unix seconds.
+ * - `build/<appId>/<build>/<attempt>/<fingerprint>/<expiry>`: one attempt of one build, which makes the tag `<build>` in
+ *   its App's repository once and writes the App's layer caches, until the expiry, in Unix seconds. The proxy ends it
+ *   with its attempt, and a build that runs again needs one that still works.
  */
 
 const PULL_USERNAME = "pull";
@@ -34,13 +35,18 @@ export function pullCredential(key: string) {
 /** A credential that pushes only the build's own image and its App's layer caches, until `expiresAt`. */
 export function buildCredentials(
     key: string,
-    { appId, buildName, fingerprint }: { appId: string; buildName: string; fingerprint: string },
+    {
+        appId,
+        buildName,
+        attempt,
+        fingerprint,
+    }: { appId: string; buildName: string; attempt: number; fingerprint: string },
     expiresAt: Date,
 ) {
     if (!REPOSITORY.test(appId)) throw new Error(`${appId} is not a registry repository name.`);
     if (!BUILD_NAME.test(buildName)) throw new Error(`${buildName} is not a build's name.`);
     if (!FINGERPRINT.test(fingerprint)) throw new Error(`${fingerprint} is not a build's fingerprint.`);
-    const username = `build/${appId}/${buildName}/${fingerprint}/${Math.floor(expiresAt.getTime() / 1000)}`;
+    const username = `build/${appId}/${buildName}/${attempt}/${fingerprint}/${Math.floor(expiresAt.getTime() / 1000)}`;
     return { username, password: registryPassword(key, username) };
 }
 

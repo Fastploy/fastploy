@@ -12,8 +12,11 @@ import { tryWithSessionLock } from "@/server/utils/pg-lock.utils";
 import type { StackSpec } from "@/shared/model/stack.model";
 import { stackDependencyLayers } from "@/shared/utils/stack-dependency.utils";
 
-/** A Build may take 120 minutes, its wait for older builds included, and its rollout some more. */
-const WAIT_MINUTES = 130;
+/**
+ * Only for a Deployment whose end was lost: its build ends by its own limit, and its rollout by its deadline, which
+ * the Backup before its migration and an image on its way to a Server hold open for a day each.
+ */
+const WAIT_HOURS = 48;
 
 /** A member's Deployment someone cancelled, which cancels the Stack deployment: nothing after it deploys. */
 class DeploymentCancelledError extends Error {}
@@ -259,7 +262,7 @@ class StackDeploymentRunnerService {
      * otherwise why not.
      */
     private async waitForDeployment(deploymentId: string, serviceName: string): Promise<string | undefined> {
-        const deadline = Date.now() + WAIT_MINUTES * 60_000;
+        const deadline = Date.now() + WAIT_HOURS * 60 * 60_000;
         while (Date.now() < deadline) {
             const record = await dataAccess.client.appDeployment.findUnique({
                 where: { id: deploymentId },
@@ -273,7 +276,7 @@ class StackDeploymentRunnerService {
                 return "A newer deployment of this service replaced this one before it finished.";
             await delay(2_000);
         }
-        return `The deployment did not finish within ${WAIT_MINUTES} minutes.`;
+        return `The deployment did not finish within ${WAIT_HOURS} hours.`;
     }
 }
 

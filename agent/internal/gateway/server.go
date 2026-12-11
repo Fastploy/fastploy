@@ -240,7 +240,36 @@ func agentProxy(address string, transport http.RoundTripper, unavailable string)
 	}
 }
 
-func tunnelTransport(dial func(context.Context) (net.Conn, error)) *http.Transport {
+const (
+	// agentAnswerWait is how long an Agent may take to begin its answer once it has the whole request.
+	agentAnswerWait = 30 * time.Second
+	// registryAnswerWait is the same for the Server's registry, which answers a layer only once its storage holds the
+	// last part: megabytes, over the Server's own link. The Agent waits as long for the registry.
+	registryAnswerWait = 5 * time.Minute
+	// registryPrefix is where agent:80 serves the registry (agent/internal/registry, Prefix).
+	registryPrefix = "/v1/system/registry/"
+)
+
+// sessionTransport sends a session's requests, and waits longer for the answers of the Server's registry.
+type sessionTransport struct{ agent, registry *http.Transport }
+
+func newSessionTransport(dial func(context.Context) (net.Conn, error)) *sessionTransport {
+	return &sessionTransport{agent: tunnelTransport(dial, agentAnswerWait), registry: tunnelTransport(dial, registryAnswerWait)}
+}
+
+func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if strings.HasPrefix(request.URL.Path, registryPrefix) {
+		return t.registry.RoundTrip(request)
+	}
+	return t.agent.RoundTrip(request)
+}
+
+func (t *sessionTransport) CloseIdleConnections() {
+	t.agent.CloseIdleConnections()
+	t.registry.CloseIdleConnections()
+}
+
+func tunnelTransport(dial func(context.Context) (net.Conn, error), answerWait time.Duration) *http.Transport {
 	return &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -250,7 +279,7 @@ func tunnelTransport(dial func(context.Context) (net.Conn, error)) *http.Transpo
 		MaxIdleConns:          100,
 		MaxIdleConnsPerHost:   20,
 		IdleConnTimeout:       90 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second,
+		ResponseHeaderTimeout: answerWait,
 	}
 }
 

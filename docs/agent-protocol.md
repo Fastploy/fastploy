@@ -1132,7 +1132,7 @@ full commit to clone, the clone's image (`alpine/git`) and BuildKit's (`moby/bui
 script BuildKit runs and the one that prepares an automatic build, null for a Dockerfile (`script` and `prepare`, at
 most 256 KiB each, `src/server/builds/build-script.utils.ts`), the Compute's registry
 (`address:port` on wg0), the build's resources (CPU limit and reservation, memory limit; null for none), its timeout
-(1 second to 4 hours: what the two-hour limit leaves after the build's wait in the queue) and `sealed`: the build's
+(1 second to 4 hours: what the four-hour limit leaves after the build's wait in the queue) and `sealed`: the build's
 secrets sealed to the Server's key (`build-secrets.json`): the build variables, the Git credential (a user and token, or
 a deploy key and the known hosts), and a registry credential for this build alone ("The registry") that ends 15 minutes
 after the build must have. The Agent refuses a build it cannot run as written, and one whose ID a running build has. Its
@@ -1742,20 +1742,24 @@ Agent reaches. A block that changes the configuration replaces the container; a 
 | Username | Password | May |
 | --- | --- | --- |
 | `pull` | HMAC-SHA256 of the username under the registry key | read any repository |
-| `build/<appId>/<build>/<fingerprint>/<expiry>` | the same | until the expiry or the build's end, in its App's repository: read, upload blobs, make the tag `<build>` once, and write the tags `buildcache` and `buildcache-<fingerprint>` |
+| `build/<appId>/<build>/<attempt>/<fingerprint>/<expiry>` | the same | until the expiry or the build's end, in its App's repository: read, upload blobs, make the tag `<build>` once, and write the tags `buildcache` and `buildcache-<fingerprint>` |
 | `admin` | the same | anything, through `agent:80` only |
 | none, or any of the above | | read (`GET`, `HEAD`) the manifests and blobs of the shared repositories, `fastploy/…` |
 
 A build's tag is made once: the proxy asks Distribution whether the tag exists before it passes the push on, takes one
 push of a tag at a time, and answers `403` ("This build pushed another image already.") unless the manifest is the one
 already there, so a push that lost its answer can be repeated. It reads a manifest into memory for that, at most 4 MiB
-(`413` above). A build deletes nothing.
+(`413` above). A build deletes nothing. The end of a build's credential ends that attempt's only: a build that runs
+again, as after its Agent crashed, keeps its tag and gets the next attempt's. A layer whose push was cut is sent again by
+BuildKit, with the credential the attempt already has.
 
 The shared repositories hold Fastploy's own images, which every Server pulls without a credential and only the control
 plane pushes: `fastploy/postgres` holds the release's PostgreSQL bases and extension images, copied from ghcr.io by
 digest, each tagged `sha256-<hex>` so collection keeps it (`src/server/apps/postgres-image-mirror.service.ts`,
 `src/server/builds/image-copy.utils.ts`). The worker's `postgres-images` job (every ten minutes) copies
-a new release's set into every Compute's registry, and a deploy or an extension copies what it needs first.
+a new release's set into every Compute's registry, and a deploy or an extension copies what it needs first. One copy
+runs at a time for each Compute, beside its builds; a layer is sent again after a cut, and gives up only once no byte
+moved for five minutes.
 
 The control plane reaches it as admin through the gateway at
 `/server/{serverId}/agent/v1/system/registry/v2/…`, which `agent:80` serves; the credential travels in
@@ -1765,13 +1769,17 @@ The control plane reaches it as admin through the gateway at
 **Pulls.** Images are named `registry.fastploy.internal/<appId>@sha256:…`, and the shared ones
 `registry.fastploy.internal/fastploy/<name>:<tag>@sha256:…`. Each Deployment's sealed bundle carries the pull
 credential for an App's builds, and every Agent's containerd resolves the name to the Compute's registry from the net
-config, over wg0.
+config, over wg0. A layer whose connection breaks, or that receives nothing for two minutes, goes on from the byte it
+reached (`agent/internal/runtime/pull.go`); no pull has a limit on its time, and a task's `timeoutSeconds` starts once
+its images are present.
 
 **Freeing space.** The worker's `registry-cleanup` job (hourly, at :37) keeps each App's five newest images, its build
 cache and every image a Replica runs, and the shared repositories whole, deletes the rest, and asks for a collection
 (`Compute.registryCollectRequestedAt`). The `registry.gc` work item runs Distribution's garbage collection while no
-build is on a Server of the Compute; the build queue hands out no build while one is asked for, and queued builds wait
-for its end.
+build is on a Server of the Compute and no image is copied into its registry; the build queue hands out no build while
+one is asked for, and queued builds wait for its end. The parts of a layer whose upload was cut are no object and stay
+out of every listing, so the daily `compute-storage-usage` job ends the registry's uploads begun more than a day before
+(`computeStorageUsageService`).
 
 ### Updates and the Server bundle
 

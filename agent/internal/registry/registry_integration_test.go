@@ -11,9 +11,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	containerd "github.com/containerd/containerd/v2/client"
@@ -159,11 +162,9 @@ func startMinIO(t *testing.T) {
 	if _, err := integration.runtime.Start(ctx, "fp-t1-minio"); err != nil {
 		t.Fatal(err)
 	}
-	if err := until(60*time.Second, func() error { return statusOf("GET", "/minio/health/live", http.StatusOK) }); err != nil {
-		t.Fatalf("MinIO did not start: %v", err)
-	}
-	if err := statusOf("PUT", "/"+bucket, http.StatusOK); err != nil {
-		t.Fatalf("the bucket: %v", err)
+	// MinIO answers as live before its storage takes requests.
+	if err := until(60*time.Second, func() error { return statusOf("PUT", "/"+bucket, http.StatusOK) }); err != nil {
+		t.Fatalf("MinIO did not make the bucket: %v", err)
 	}
 }
 
@@ -299,6 +300,54 @@ func secretsOnDisk(t *testing.T, root string, secrets ...string) []string {
 	return found
 }
 
+// requestAs sends a request to the registry as username and answers its status, or why it was cut.
+func requestAs(method, url, username string, body io.Reader, size int64) (*http.Response, error) {
+	request, err := http.NewRequest(method, url, body)
+	if err != nil {
+		return nil, err
+	}
+	request.ContentLength = size
+	request.SetBasicAuth(username, Password(testKey, username))
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	return response, response.Body.Close()
+}
+
+// pushLayer uploads a layer as containerd and BuildKit do, in one PUT, of which only the first sent bytes arrive.
+func pushLayer(t *testing.T, address, username string, layer []byte, sent int) error {
+	t.Helper()
+	started, err := requestAs("POST", "http://"+address+"/v2/app-a/blobs/uploads/", username, nil, 0)
+	if err != nil || started.StatusCode != http.StatusAccepted {
+		t.Fatalf("an upload did not start: %v %v", started, err)
+	}
+	location, err := started.Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := location.Query()
+	query.Set("digest", digestOf(layer))
+	location.RawQuery = query.Encode()
+	var body io.Reader = bytes.NewReader(layer)
+	if sent < len(layer) {
+		body = io.MultiReader(bytes.NewReader(layer[:sent]), iotest.ErrReader(errors.New("the link broke")))
+	}
+	done, err := requestAs("PUT", location.String(), username, body, int64(len(layer)))
+	if err != nil {
+		return err
+	}
+	if done.StatusCode != http.StatusCreated {
+		return errors.New(done.Status)
+	}
+	return nil
+}
+
+func digestOf(content []byte) string {
+	sum := sha256.Sum256(content)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
 func TestContainerdPullsFromTheComputesRegistryAcrossANetworkNamespace(t *testing.T) {
 	ctx := context.Background()
 	startMinIO(t)
@@ -360,9 +409,44 @@ func TestContainerdPullsFromTheComputesRegistryAcrossANetworkNamespace(t *testin
 		t.Fatal(err)
 	}
 	build := buildUsername("app-a", now.Add(time.Hour))
+	// A cut upload can't be taken up again, so the layer goes again from its start, with the same credential.
+	layer := bytes.Repeat([]byte("layer"), 2<<20)
+	if err := pushLayer(t, address, build, layer, len(layer)/2); err == nil || !strings.Contains(err.Error(), "the link broke") {
+		t.Fatalf("a cut upload: %v", err)
+	}
+	blob := "http://" + address + "/v2/app-a/blobs/" + digestOf(layer)
+	if held, err := requestAs("HEAD", blob, build, nil, 0); err != nil || held.StatusCode != http.StatusNotFound {
+		t.Fatalf("the registry holds half a layer: %v %v", held, err)
+	}
+	if err := pushLayer(t, address, build, layer, len(layer)); err != nil {
+		t.Fatalf("the layer again: %v", err)
+	}
+	if held, err := requestAs("HEAD", blob, build, nil, 0); err != nil || held.StatusCode != http.StatusOK {
+		t.Fatalf("the layer sent again: %v %v", held, err)
+	}
 	digest, err := push(t, client, address, "app-a", buildName, build)
 	if err != nil {
 		t.Fatalf("a build's push to its own App: %v", err)
+	}
+	// Its Agent ended the credential and crashed before it said so: the control plane takes the image off the tag, and
+	// the build's next attempt pushes it.
+	if ended, err := requestAs("DELETE", "http://"+address+fpruntime.BuildCredentialPath, build, nil, 0); err != nil ||
+		ended.StatusCode != http.StatusNoContent {
+		t.Fatalf("the credential's end: %v %v", ended, err)
+	}
+	if _, err := push(t, client, address, "app-a", buildName, build); err == nil {
+		t.Fatal("a build's credential outlived it")
+	}
+	untag := httptest.NewRequest("DELETE", "http://agent"+Prefix+"v2/app-a/manifests/"+buildName, nil)
+	untag.Header.Set(AdminHeader, admin)
+	answer := httptest.NewRecorder()
+	registry.Proxy().Admin().ServeHTTP(answer, untag)
+	if answer.Code != http.StatusAccepted {
+		t.Fatalf("taking the image off its tag: %d %s", answer.Code, answer.Body)
+	}
+	build = attemptUsername("app-a", 2, now.Add(time.Hour))
+	if _, err := push(t, client, address, "app-a", buildName, build); err != nil {
+		t.Fatalf("the build's next attempt: %v", err)
 	}
 	if _, err := push(t, client, address, "app-b", buildName, build); err == nil ||
 		!strings.Contains(err.Error(), "403") {
