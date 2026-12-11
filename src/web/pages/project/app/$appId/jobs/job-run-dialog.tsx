@@ -17,9 +17,11 @@ import { useApiQuery } from "@/web/lib/api/use-api";
 import CancelRunButton from "./cancel-run-button";
 import { runDuration, runStatus } from "./jobs-view.utils";
 
+const LIVE_OUTPUT_MS = 2_000;
+
 /**
- * One run and, once it ends, how it ended with the end of the output Fastploy kept. `run` is missing until the list
- * holds it.
+ * One run with its output, live while it runs, and once it ends, how it ended with the end of the output Fastploy
+ * kept. `run` is missing until the list holds it.
  */
 export default function JobRunDialog({
     appId,
@@ -74,18 +76,27 @@ export default function JobRunDialog({
 function RunOutput({ appId, run }: { appId: string; run?: AppJobRun }) {
     if (run?.status === "SKIPPED")
         return <EmptyState title="Nothing ran" description="Its Server did not start this run." />;
-    if (run && run.status !== "RUNNING") return <KeptOutput appId={appId} runId={run.id} />;
-    return <EmptyState title="Starting the run" description="Output appears here once it starts." />;
+    if (!run) return <EmptyState title="Starting the run" description="Output appears here once it starts." />;
+    const running = run.status === "RUNNING";
+    // Mounted again when the run ends, so the end Fastploy kept is read once more.
+    return <Output key={running ? "live" : "kept"} appId={appId} runId={run.id} running={running} />;
 }
 
-/** The output Fastploy kept of a run that ended. */
-function KeptOutput({ appId, runId }: { appId: string; runId: string }) {
-    const { data, isPending } = useApiQuery(appContracts.getRunOutput, { params: { appId, runId } });
-    if (isPending) return <EmptyState title="Loading the output" />;
+/** While the run goes on, read again from its Server every few seconds; once it ended, the end Fastploy kept. */
+function Output({ appId, runId, running }: { appId: string; runId: string; running: boolean }) {
+    const { data, isPending } = useApiQuery(
+        appContracts.getRunOutput,
+        { params: { appId, runId } },
+        { refetchInterval: running ? LIVE_OUTPUT_MS : false },
+    );
+    if (isPending) return <EmptyState title={running ? "Starting the run" : "Loading the output"} />;
     const lines = new AppLogParser().push(data ? `${data.output}\n` : "");
     return (
         <div className="min-h-0 flex-1 overflow-auto rounded-md bg-surface-input p-3">
-            <LogLines lines={lines} placeholder="This run printed nothing." />
+            <LogLines
+                lines={lines}
+                placeholder={running ? "Output appears here once it starts." : "This run printed nothing."}
+            />
         </div>
     );
 }
