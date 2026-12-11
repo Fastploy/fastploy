@@ -42,42 +42,53 @@ describe("GitHubAppAdapter", () => {
     });
 
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-    const membership = (id: number, role: string, state = "active") => ({ role, state, organization: { id } });
 
     it("lets only the person themselves own a personal account", async () => {
         vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ id: 7 }));
-        const own = (id: number) => githubAppAdapter.userOwnsAccount("ghu_x", { id, login: "ada", type: "User" });
+        const own = (id: number) =>
+            githubAppAdapter.userOwnsAccount("ghu_x", { id: 1, account: { id, login: "ada", type: "User" } });
         await expect(own(7)).resolves.toBe(true);
         await expect(own(8)).resolves.toBe(false);
     });
 
-    it("lets only an active owner own an organization, whichever page of memberships names it", async () => {
-        const organization = { id: 900, login: "acme", type: "Organization" };
-        const others = Array.from({ length: 100 }, (_, index) => membership(index, "admin"));
-        const pages = (second: unknown[]) =>
-            vi
-                .spyOn(globalThis, "fetch")
-                .mockImplementation(async (url) => json(String(url).endsWith("&page=1") ? others : second));
-        const owns = () => githubAppAdapter.userOwnsAccount("ghu_x", organization);
+    it("lets someone own an organization's installation only when they administer every repository it grants", async () => {
+        const installation = { id: 77, account: { id: 900, login: "acme", type: "Organization" } };
+        const repository = (id: number, admin = true) => ({ id, permissions: { admin, push: true, pull: true } });
+        const granted = Array.from({ length: 100 }, (_, index) => repository(index));
+        const answer = (theirs: unknown[], all = [...granted, repository(100)]) =>
+            vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+                const path = String(url);
+                if (path.endsWith("/access_tokens")) return json({ token: "ghs_x" });
+                const page = Number(new URL(path).searchParams.get("page"));
+                const list = path.includes("/user/installations/77/") ? theirs : all;
+                return json({ total_count: list.length, repositories: list.slice((page - 1) * 100, page * 100) });
+            });
+        const owns = () => githubAppAdapter.userOwnsAccount("ghu_x", installation);
 
-        const fetchMock = pages([membership(900, "admin")]);
+        const fetchMock = answer([...granted, repository(100)]);
         await expect(owns()).resolves.toBe(true);
-        expect(fetchMock).toHaveBeenLastCalledWith(
-            "https://api.github.com/user/memberships/orgs?state=active&per_page=100&page=2",
+        expect(fetchMock).toHaveBeenCalledWith(
+            "https://api.github.com/user/installations/77/repositories?per_page=100&page=2",
             expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer ghu_x" }) }),
         );
-        pages([membership(900, "member")]);
+        answer([...granted, repository(100, false)]);
         await expect(owns()).resolves.toBe(false);
-        pages([membership(900, "admin", "pending")]);
+        answer([repository(5)]);
         await expect(owns()).resolves.toBe(false);
-        pages([]);
+        answer([], []);
+        await expect(owns()).resolves.toBe(false);
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+            const path = String(url);
+            if (path.includes("/user/installations/")) return new Response(null, { status: 404 });
+            return json(path.endsWith("/access_tokens") ? { token: "t" } : { repositories: [repository(1)] });
+        });
         await expect(owns()).resolves.toBe(false);
     });
 
     it("treats any other kind of account as owned by nobody", async () => {
         const fetchMock = vi.spyOn(globalThis, "fetch");
         await expect(
-            githubAppAdapter.userOwnsAccount("ghu_x", { id: 1, login: "acme", type: "Enterprise" }),
+            githubAppAdapter.userOwnsAccount("ghu_x", { id: 1, account: { id: 1, login: "acme", type: "Enterprise" } }),
         ).resolves.toBe(false);
         expect(fetchMock).not.toHaveBeenCalled();
     });
