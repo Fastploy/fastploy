@@ -1,12 +1,24 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fakeApi, LINK, run, stackSummary, tempRepository, testContext } from "../cli-test.fixture";
+import { createTestApp } from "@/__tests__/app-test.utils";
+import {
+    DASHBOARD_PROJECT,
+    fakeApi,
+    LINK,
+    run,
+    stackSummary,
+    tempFolder,
+    tempRepository,
+    testContext,
+    WITHOUT_REPOSITORY,
+} from "../cli-test.fixture";
 import { envBuild, envImport, envList, envRequest, envSet, envUnset } from "./env";
 
 function setup(routes: Record<string, unknown> = {}, options: Parameters<typeof testContext>[0] = {}) {
     const repository = tempRepository(LINK);
     const server = fakeApi({
-        "GET /api/v1/stacks/stack": stackSummary(),
+        "GET /api/v1/environments/environment/stack": stackSummary(),
+        "GET /api/v1/apps?projectId=project": [],
         "POST /api/v1/apps/app-web/variables": { names: ["A"] },
         "POST /api/v1/environments/environment/variables": { names: ["A"] },
         ...routes,
@@ -51,7 +63,7 @@ describe("env", () => {
         );
         await expect(run(envList, context, "--preview")).rejects.toThrow("--preview needs --service");
         await expect(run(envList, context, "--service", "api")).rejects.toThrow(
-            "Production has no service api yet; its services: web. Run fastploy deploy first: it creates the services in fastploy.yaml and stops to wait for their secrets, which you then set with --service.",
+            "Production has no service api yet; its services: web. A service that is only in fastploy.yaml exists once fastploy deploy ran, which creates it and stops to wait for its secrets.",
         );
         const empty = setup({ "GET /api/v1/environments/environment/variables": { names: [] } });
         expect(await run(envList, empty.context, "--json")).toMatchObject({
@@ -95,6 +107,47 @@ describe("env", () => {
         await expect(run(envSet, context, "A", "B")).rejects.toThrow("Set one variable at a time");
         await expect(run(envSet, context)).rejects.toThrow("Name at least one variable.");
         await expect(run(envSet, { ...context, readStdin: async () => "" }, "A")).rejects.toThrow("No value for A.");
+    });
+
+    it("sets a value for a service that the file does not name, and names every service when there is none", async () => {
+        const worker = createTestApp({
+            id: "app-worker",
+            name: "worker",
+            projectId: "project",
+            environmentId: "environment",
+        });
+        const { context, server } = setup(
+            {
+                "GET /api/v1/apps?projectId=project": [worker],
+                "POST /api/v1/apps/app-worker/variables": { names: ["A"] },
+            },
+            { readStdin: async () => "value" },
+        );
+
+        const result = await run(envSet, context, "A", "--service", "worker");
+
+        expect(server.calls.at(-1)).toMatchObject({ path: "/api/v1/apps/app-worker/variables" });
+        expect(result.text).toBe("Set A for worker in Production. Run fastploy deploy worker to apply it.");
+        await expect(run(envSet, context, "A", "--service", "wroker")).rejects.toMatchObject({
+            code: "not_found",
+            message: expect.stringContaining("Production has no service wroker yet; its services: web, worker."),
+        });
+    });
+
+    it.each(WITHOUT_REPOSITORY)("sets a value without a repository, by $how", async ({ link, flags }) => {
+        const server = fakeApi({ ...DASHBOARD_PROJECT, "POST /api/v1/apps/app-web/variables": { names: ["A"] } });
+        const context = testContext({
+            cwd: tempFolder(link),
+            fetch: server.fetch,
+            readStdin: async () => "value",
+        });
+
+        await run(envSet, context, "A", "--service", "web", ...flags);
+
+        expect(server.calls.at(-1)).toMatchObject({ path: "/api/v1/apps/app-web/variables" });
+        await expect(run(envSet, context, "A", "--service", "api", ...flags)).rejects.toThrow(
+            "Production has no service api; its services: web, db.",
+        );
     });
 
     it("lists which variables the service's build reads, marked or automatic", async () => {
@@ -211,7 +264,7 @@ describe("env", () => {
             note: "From Stripe",
         });
         const waited = await run(envRequest, context, "A", "B", "--service", "web", "--wait");
-        expect(waited.text).toBe("A, B are set. Run fastploy deploy.");
+        expect(waited.text).toBe("A, B are set. Run fastploy deploy to apply it.");
 
         const expired = setup({
             "POST /api/v1/variable-requests": request(),

@@ -1,9 +1,17 @@
+const leaseEnd = vi.hoisted(() => new Date("2026-10-28T12:05:00Z"));
 const mocks = vi.hoisted(() => {
     const db = {
         app: { findUniqueOrThrow: vi.fn() },
         stackMember: { findFirst: vi.fn() },
         rollout: { findFirst: vi.fn() },
-        appJobRun: { create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), count: vi.fn(), findMany: vi.fn() },
+        appJobRun: {
+            create: vi.fn(),
+            updateMany: vi.fn(),
+            deleteMany: vi.fn(),
+            count: vi.fn(),
+            findMany: vi.fn(),
+            findFirstOrThrow: vi.fn(),
+        },
         appCronJob: {
             findMany: vi.fn(),
             findFirst: vi.fn(),
@@ -20,6 +28,7 @@ const mocks = vi.hoisted(() => {
         assertNotHeld: vi.fn(),
         storedRuns: vi.fn(),
         storedRun: vi.fn(),
+        stopRun: vi.fn(),
         startTask: vi.fn(),
         cancelTask: vi.fn(),
         logText: vi.fn(),
@@ -35,7 +44,13 @@ vi.mock("@/server/adapters/db.client", () => ({
     default: { client: { ...mocks.db, $transaction: mocks.transaction } },
 }));
 vi.mock("./app-job-run.service", () => ({
-    default: { list: mocks.storedRuns, find: mocks.storedRun, taskSource: (id: string) => `run-${id}` },
+    followedUntil: () => leaseEnd,
+    default: {
+        list: mocks.storedRuns,
+        find: mocks.storedRun,
+        stop: mocks.stopRun,
+        taskSource: (id: string) => `run-${id}`,
+    },
 }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
     default: { withMutableApp: mocks.withMutableApp, assertNotHeld: mocks.assertNotHeld },
@@ -154,6 +169,29 @@ describe("runs", () => {
             data: { taskId: "t0123456789ab" },
         });
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "run", id: runId, appId: "web" });
+    });
+
+    it("gives only a followed run a time until which it goes on by itself", async () => {
+        await appJobService.runCommand("web", "ls", 5, true);
+        await appJobService.runCommand("web", "ls", 5);
+        expect(mocks.db.appJobRun.create.mock.calls.map(([{ data }]) => data.followedUntil)).toEqual([leaseEnd, null]);
+    });
+
+    it("cancels a run that goes on, and says which it cannot", async () => {
+        const stored = mocks.db.appJobRun.findFirstOrThrow;
+        stored.mockResolvedValue({ status: "SUCCEEDED", trigger: "PERSON" });
+        await appJobService.cancelRun("web", "r1");
+        expect(mocks.stopRun).not.toHaveBeenCalled();
+
+        stored.mockResolvedValue({ status: "RUNNING", trigger: "PERSON" });
+        mocks.stopRun.mockResolvedValue(true);
+        await appJobService.cancelRun("web", "r1");
+        expect(mocks.stopRun).toHaveBeenCalledWith("r1");
+        mocks.stopRun.mockResolvedValue(false);
+        await expect(appJobService.cancelRun("web", "r1")).rejects.toThrow("still starting");
+
+        stored.mockResolvedValue({ status: "RUNNING", trigger: "SCHEDULE" });
+        await expect(appJobService.cancelRun("web", "r1")).rejects.toThrow("The schedule started this run");
     });
 
     it("keeps no run whose task cannot start, and refuses one before the first deploy", async () => {

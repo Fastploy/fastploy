@@ -1,14 +1,18 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+    appDeployment,
     asJson,
+    DASHBOARD_PROJECT,
     environment,
     fakeApi,
     LINK,
     run,
     stackSummary,
+    tempFolder,
     tempRepository,
     testContext,
+    WITHOUT_REPOSITORY,
 } from "../cli-test.fixture";
 import { deploy, plan, promote, status } from "./deploy";
 
@@ -60,7 +64,7 @@ function address(status: string, patch: object = {}) {
 
 function setup(routes: Record<string, unknown>, options: Parameters<typeof testContext>[0] = {}) {
     const repository = tempRepository(LINK);
-    const server = fakeApi({ "GET /api/v1/stacks/stack": stackSummary(), ...routes });
+    const server = fakeApi({ "GET /api/v1/environments/environment/stack": stackSummary(), ...routes });
     return { ...repository, server, context: testContext({ cwd: repository.root, fetch: server.fetch, ...options }) };
 }
 
@@ -177,7 +181,7 @@ describe("plan", () => {
             ],
         });
         await expect(run(plan, unlinked.context, "--environment", "staging")).rejects.toThrow(
-            "Staging does not follow a fastploy.yaml, or your group does not cover the whole Project. Run fastploy link --environment staging, or ask an admin for the Project.",
+            "Staging does not follow a fastploy.yaml, or your group does not cover the whole Project. Run fastploy link --environment staging in the GitHub repository that has the file, or ask an admin for the Project. Commands that name a service work without the file, such as fastploy deploy SERVICE.",
         );
     });
 });
@@ -278,7 +282,7 @@ describe("deploy", () => {
         );
         const pushed = readyPlan({ services: [], commitSha: ahead.head });
         const server = fakeApi({
-            "GET /api/v1/stacks/stack": stackSummary(),
+            "GET /api/v1/environments/environment/stack": stackSummary(),
             "POST /api/v1/stacks/stack/plan": pushed,
             "POST /api/v1/plans/plan/apply": { waitingForSecrets: false, changed: [] },
         });
@@ -484,7 +488,9 @@ describe("deploy", () => {
         const running = deployment("DEPLOYING", [web("BUILDING")]);
         let polls = 0;
         const { context, server } = setup({
-            "GET /api/v1/stacks/stack": stackSummary({ latestDeployment: { ...running, id: "push" } }),
+            "GET /api/v1/environments/environment/stack": stackSummary({
+                latestDeployment: { ...running, id: "push" },
+            }),
             "GET /api/v1/stack-deployments/push": () =>
                 polls++ === 0 ? running : deployment("DEPLOYED", [web("DEPLOYED")]),
             "POST /api/v1/stacks/stack/plan": readyPlan({ services: [] }),
@@ -529,7 +535,7 @@ describe("deploy", () => {
 describe("status", () => {
     it("summarizes the Stack and its latest deployment", async () => {
         const { context } = setup({
-            "GET /api/v1/stacks/stack": stackSummary({
+            "GET /api/v1/environments/environment/stack": stackSummary({
                 autoDeploy: true,
                 latestDeployment: deployment("DEPLOYED", [web("DEPLOYED")]),
             }),
@@ -575,7 +581,10 @@ describe("status", () => {
             exitCode: 1,
             text: "aaaaaaa has not been deployed. Production applies plans on request: fastploy deploy deploys the head of main.",
         });
-        const automatic = setup({ "GET /api/v1/stacks/stack": stackSummary({ autoDeploy: true }), [deployments]: [] });
+        const automatic = setup({
+            "GET /api/v1/environments/environment/stack": stackSummary({ autoDeploy: true }),
+            [deployments]: [],
+        });
         expect((await run(status, automatic.context, "--commit", sha)).text).toBe(
             "aaaaaaa has not been deployed. Production deploys a push once its plan is safe; fastploy plan shows whether it waits for secrets or a blocked change.",
         );
@@ -678,7 +687,7 @@ describe("status", () => {
         let calls = 0;
         const { context, head } = setup({});
         const server = fakeApi({
-            "GET /api/v1/stacks/stack": stackSummary(),
+            "GET /api/v1/environments/environment/stack": stackSummary(),
             [`GET /api/v1/stacks/stack/deployments?commit=${head}`]: () =>
                 calls++ < 2 ? [] : [deployment("DEPLOYED", [web("DEPLOYED")])],
             "GET /api/v1/stack-deployments/run": deployment("DEPLOYED", [web("DEPLOYED")]),
@@ -693,7 +702,7 @@ describe("status", () => {
         await run(status, deployed.context, "--commit", sha, "--wait");
         expect(deployed.context.logs.some((line) => line.includes("someone must deploy"))).toBe(false);
         const never = fakeApi({
-            "GET /api/v1/stacks/stack": stackSummary({ autoDeploy: true }),
+            "GET /api/v1/environments/environment/stack": stackSummary({ autoDeploy: true }),
             [`GET /api/v1/stacks/stack/deployments?commit=${sha}`]: [],
         });
         await expect(
@@ -703,7 +712,7 @@ describe("status", () => {
 
     it("names a push that waits for the running deployment", async () => {
         const { context } = setup({
-            "GET /api/v1/stacks/stack": stackSummary({
+            "GET /api/v1/environments/environment/stack": stackSummary({
                 queuedCommitSha: "c".repeat(40),
                 latestDeployment: deployment("DEPLOYING", []),
             }),
@@ -711,6 +720,44 @@ describe("status", () => {
         expect((await run(status, context)).text).toContain(
             "Queued: ccccccc, pushed while it deployed; it deploys once that one ends.",
         );
+    });
+});
+
+describe("deploy SERVICE", () => {
+    it.each(WITHOUT_REPOSITORY)("deploys one App without a repository, by $how", async ({ link, flags }) => {
+        const server = fakeApi({
+            ...DASHBOARD_PROJECT,
+            "POST /api/v1/apps/app-web/deploy": { deploymentId: "d-web" },
+            "GET /api/v1/apps/app-web/deploy/d-web": appDeployment(),
+        });
+        const context = testContext({ cwd: tempFolder(link), fetch: server.fetch });
+
+        const result = await run(deploy, context, "web", ...flags);
+
+        expect(result).toMatchObject({ text: "Deployed web.", data: { service: "web", status: "DEPLOYED" } });
+        const started = await run(deploy, context, "web", "--no-wait", ...flags);
+        const again = flags.length ? " --project Shop --environment production" : "";
+        expect(started.text).toBe(`Deploying web. Follow it with fastploy logs web --deployment${again}.`);
+    });
+
+    it("leaves the other services alone in a linked repository, and refuses what only the file's deployment takes", async () => {
+        const { context, server } = setup({
+            "POST /api/v1/apps/app-web/deploy": { deploymentId: "d-web" },
+            "GET /api/v1/apps/app-web/deploy/d-web": appDeployment(),
+        });
+        await run(deploy, context, "web");
+        expect(server.calls.some(({ path: call }) => call.endsWith("/plan"))).toBe(false);
+        await expect(run(deploy, context, "web", "--image", "web=a")).rejects.toMatchObject({ code: "usage" });
+        await expect(run(deploy, context, "web", "api")).rejects.toThrow("Deploy one service at a time");
+    });
+});
+
+describe("status without a fastploy.yaml", () => {
+    it("lists the Environment's services", async () => {
+        const server = fakeApi(DASHBOARD_PROJECT);
+        const result = await run(status, testContext({ cwd: tempFolder(LINK), fetch: server.fetch }));
+        expect(result.text).toContain("web");
+        expect(result.text).toContain("db");
     });
 });
 
@@ -757,7 +804,7 @@ describe("deploying safely from CI", () => {
         let attempts = 0;
         const keys: unknown[] = [];
         const server = fakeApi({
-            "GET /api/v1/stacks/stack": stackSummary(),
+            "GET /api/v1/environments/environment/stack": stackSummary(),
             "POST /api/v1/stacks/stack/plan": readyPlan(),
             "POST /api/v1/plans/plan/apply": ({ body }: { body: { idempotencyKey: string } }) => {
                 keys.push(body.idempotencyKey);
@@ -774,12 +821,10 @@ describe("deploying safely from CI", () => {
 
     it("waits for a deployment that started between its plan and its apply, then plans again", async () => {
         let applies = 0;
-        let summaries = 0;
         const { context, server } = setup({
-            "GET /api/v1/stacks/stack": () =>
-                summaries++ === 0
-                    ? stackSummary()
-                    : stackSummary({ latestDeployment: { ...deployment("DEPLOYING", []), id: "push" } }),
+            "GET /api/v1/stacks/stack": stackSummary({
+                latestDeployment: { ...deployment("DEPLOYING", []), id: "push" },
+            }),
             "POST /api/v1/stacks/stack/plan": readyPlan(),
             "POST /api/v1/plans/plan/apply": () =>
                 applies++ === 0

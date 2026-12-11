@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+    DASHBOARD_PROJECT,
     deployedService,
     environment,
     fakeApi,
@@ -10,6 +11,7 @@ import {
     run,
     signedReleaseRoutes,
     stackSummary,
+    tempFolder,
     tempRepository,
     testContext,
 } from "../cli-test.fixture";
@@ -60,7 +62,7 @@ describe("doctor", () => {
                 { name: "skill", status: "warn", fix: "fastploy skill install" },
             ],
         });
-        expect(result.text).toContain("FAIL  This repository is not linked.\n      Fix: fastploy link");
+        expect(result.text).toContain("FAIL  This folder is not linked.\n      Fix: fastploy link");
     });
 
     it("passes for a linked, logged-in, current repository with the skill", async () => {
@@ -68,7 +70,7 @@ describe("doctor", () => {
         const server = fakeApi({
             "GET /cli/latest.json": { ...release, version: "0.0.0", file: `fastploy-0.0.0-${sha256}.tgz` },
             "GET /api/v1/whoami": whoami,
-            "GET /api/v1/stacks/stack": stackSummary(),
+            "GET /api/v1/environments/environment/stack": stackSummary(),
             "POST /api/v1/stacks/stack/plan": readyPlan,
         });
         const context = testContext({ cwd: root, fetch: server.fetch });
@@ -84,7 +86,7 @@ describe("doctor", () => {
 
         const moved = fakeApi({
             "GET /api/v1/whoami": whoami,
-            "GET /api/v1/stacks/stack": stackSummary({
+            "GET /api/v1/environments/environment/stack": stackSummary({
                 repository: { owner: "acme", name: "blog", branch: "main", path: "missing.yaml" },
             }),
         });
@@ -114,7 +116,7 @@ describe("doctor", () => {
                     name: "link",
                     status: "fail",
                     message:
-                        "The Environment this repository is linked to no longer exists, or your group does not cover the whole Project. Run fastploy link, with --create to make it again, or ask an admin for the Project.",
+                        "The Environment this folder is linked to no longer exists, or your group does not cover its Project. Run fastploy link, with --create to make it again, or ask an admin for the Project.",
                 },
                 {},
                 {},
@@ -138,7 +140,7 @@ describe("doctor", () => {
         };
         const server = fakeApi({
             "GET /api/v1/whoami": whoami,
-            "GET /api/v1/stacks/stack": stackSummary({
+            "GET /api/v1/environments/environment/stack": stackSummary({
                 latestDeployment: failed,
                 services: [
                     {
@@ -257,7 +259,25 @@ describe("doctor", () => {
         expect((other.data as { checks: object[] }).checks.at(-1)).toMatchObject({
             name: "environment",
             status: "fail",
-            fix: "fastploy link --environment staging",
+            message: "No Environment named staging. Choose one of: Production.",
+        });
+    });
+
+    it("passes for a folder linked without a repository, whose Environment follows no file", async () => {
+        const server = fakeApi({ ...DASHBOARD_PROJECT, "GET /api/v1/whoami": whoami });
+        const result = await run(doctor, testContext({ cwd: tempFolder(LINK), fetch: server.fetch }));
+        expect(result.data).toMatchObject({
+            ok: true,
+            checks: [
+                { name: "cli" },
+                { name: "login", status: "ok" },
+                {
+                    name: "link",
+                    status: "ok",
+                    message: "Linked to Production, which does not follow a fastploy.yaml.",
+                },
+                { name: "skill" },
+            ],
         });
     });
 
@@ -312,8 +332,8 @@ describe("doctor's repository check", () => {
         expect(await repositoryCheck(root)).toEqual({
             name: "repository",
             status: "fail",
-            message: "This checkout has no GitHub remote named origin; Fastploy deploys from GitHub.",
-            fix: "Create the repository on GitHub, add it as origin, and push",
+            message: "This checkout has no GitHub remote named origin; Fastploy deploys a fastploy.yaml from GitHub.",
+            fix: "Create the repository on GitHub, add it as origin, and push; without a fastploy.yaml, only fastploy link",
         });
     });
 });

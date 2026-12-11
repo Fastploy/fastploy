@@ -3,12 +3,14 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
     compute,
+    DASHBOARD_PROJECT,
     environment,
     fakeApi,
     LINK,
     project,
     run,
     stackSummary,
+    tempFolder,
     tempRepository,
     testContext,
 } from "../cli-test.fixture";
@@ -42,7 +44,6 @@ describe("link", () => {
         expect(JSON.parse(await readFile(path.join(root, ".fastploy", "link.json"), "utf8"))).toEqual({
             projectId: "project",
             environmentId: "environment",
-            stackId: "stack",
         });
     });
 
@@ -104,6 +105,7 @@ describe("link", () => {
             },
             "GET /api/v1/computes": [compute({ id: "c1", name: "internal-compute" })],
             "GET /api/v1/environments?projectId=project": () => environments,
+            "GET /api/v1/repositories/acme/shop": { defaultBranch: "main" },
             "POST /api/v1/environments": () => {
                 environments.push(environment({ id: "staging", name: "Staging", slug: "staging", computeId: "c1" }));
                 return environments.at(-1);
@@ -196,7 +198,7 @@ describe("link", () => {
                     environment({ id: "env-staging", name: "Staging", slug: "staging" }),
                 ],
                 "POST /api/v1/stacks": staging,
-                "GET /api/v1/stacks/stack": linked,
+                "GET /api/v1/environments/environment/stack": linked,
             });
         const chosen = ["--project", "Shop", "--environment", "Staging"];
 
@@ -219,7 +221,6 @@ describe("link", () => {
         expect(JSON.parse(await readFile(path.join(root, ".fastploy", "link.json"), "utf8"))).toEqual({
             projectId: "project",
             environmentId: "env-staging",
-            stackId: "stage-stack",
         });
     });
 
@@ -253,7 +254,7 @@ describe("link", () => {
         const taken = fakeApi({ ...routes, "GET /api/v1/environments/environment/stack": other });
         const chosen = ["--project", "Shop", "--environment", "production"];
         await expect(run(link, testContext({ cwd: root, fetch: taken.fetch }), ...chosen)).rejects.toThrow(
-            "Production already follows acme/blog. Unlink it in the dashboard first.",
+            "Production already follows acme/blog. Unlink it in the dashboard first, or link only this folder with --no-file.",
         );
         const broken = fakeApi({
             ...routes,
@@ -264,10 +265,71 @@ describe("link", () => {
         });
     });
 
-    it("needs a GitHub remote", async () => {
-        const { root, git } = tempRepository();
-        git("remote", "remove", "origin");
-        await expect(run(link, testContext({ cwd: root }))).rejects.toMatchObject({ code: "no_repository" });
+    it("links only the folder where there is no GitHub remote, or with --no-file", async () => {
+        const chosen = ["--project", "Shop", "--environment", "production"];
+        for (const [root, options] of [
+            [tempFolder(), chosen],
+            [tempRepository().root, [...chosen, "--no-file"]],
+        ] as const) {
+            const server = fakeApi(DASHBOARD_PROJECT);
+            const result = await run(link, testContext({ cwd: root, fetch: server.fetch }), ...options);
+            expect(result.text).toContain("Linked this folder to Shop / Production");
+            expect(JSON.parse(await readFile(path.join(root, ".fastploy", "link.json"), "utf8"))).toEqual(LINK);
+            expect(server.calls.some(({ method }) => method === "POST")).toBe(false);
+        }
+    });
+
+    it("needs a GitHub remote for what only an Environment that follows a file takes", async () => {
+        const context = testContext({ cwd: tempFolder() });
+        await expect(run(link, context, "--branch", "main")).rejects.toMatchObject({ code: "no_repository" });
+        await expect(run(link, context, "--no-file", "--previews")).rejects.toMatchObject({ code: "usage" });
+    });
+
+    it("creates nothing with --create when the link would be refused", async () => {
+        const { root } = tempRepository();
+        const server = fakeApi({
+            "GET /api/v1/projects": [],
+            "GET /api/v1/computes": [compute()],
+            "GET /api/v1/repositories/acme/shop": () =>
+                Response.json({ detail: "Fastploy's GitHub App cannot reach acme/shop." }, { status: 400 }),
+            "POST /api/v1/projects": project({ name: "Lab" }),
+        });
+        const context = testContext({ cwd: root, fetch: server.fetch });
+        const create = ["--project", "Lab", "--create", "--environment"];
+
+        await expect(run(link, context, ...create, "Production")).rejects.toThrow("cannot reach acme/shop");
+        await expect(run(link, context, ...create, "x".repeat(200))).rejects.toMatchObject({ code: "usage" });
+        await expect(run(link, context, ...create, "Production", "--path", "../fastploy.yaml")).rejects.toMatchObject({
+            code: "usage",
+        });
+        expect(server.calls.filter(({ method }) => method === "POST")).toEqual([]);
+    });
+
+    it("says what it made when linking fails after all, and running it again finishes", async () => {
+        const { root } = tempRepository();
+        let created: object[] = [];
+        let refused = true;
+        const server = fakeApi({
+            "GET /api/v1/projects": () => created,
+            "GET /api/v1/computes": [compute()],
+            "GET /api/v1/repositories/acme/shop": { defaultBranch: "main" },
+            "POST /api/v1/projects": () => {
+                created = [project({ name: "Lab" })];
+                return created[0];
+            },
+            "GET /api/v1/environments?projectId=project": [environment()],
+            "POST /api/v1/stacks": () =>
+                refused ? Response.json({ detail: "GitHub is down." }, { status: 400 }) : stackSummary(),
+        });
+        const context = testContext({ cwd: root, fetch: server.fetch });
+        const command = ["--project", "Lab", "--environment", "Production", "--create"];
+
+        await expect(run(link, context, ...command)).rejects.toThrow(
+            "GitHub is down. The Project Lab was created; run the same command again to link it.",
+        );
+        refused = false;
+        expect((await run(link, context, ...command)).text).toContain("Linked acme/shop@main to Lab / Production.");
+        expect(server.calls.filter(({ contract }) => contract === "saveProject")).toHaveLength(1);
     });
 
     it("does nothing about Zeeli Vault without a .zeeli-vault.json in the repository", async () => {
@@ -334,7 +396,7 @@ describe("link", () => {
     it("unlinks after confirmation, keeps the services, and removes the link file of that Environment", async () => {
         const { root } = tempRepository(LINK);
         const server = fakeApi({
-            "GET /api/v1/stacks/stack": stackSummary(),
+            "GET /api/v1/environments/environment/stack": stackSummary(),
             "DELETE /api/v1/stacks/stack": () => new Response(null, { status: 204 }),
         });
         const context = testContext({ cwd: root, fetch: server.fetch });
@@ -345,5 +407,15 @@ describe("link", () => {
         expect(server.calls.at(-1)).toMatchObject({ method: "DELETE", path: "/api/v1/stacks/stack" });
         expect(result.data).toMatchObject({ removedLink: true });
         await expect(readFile(path.join(root, ".fastploy", "link.json"), "utf8")).rejects.toThrow();
+    });
+
+    it("forgets the link of a folder whose Environment follows no file", async () => {
+        const root = tempFolder(LINK);
+        const server = fakeApi(DASHBOARD_PROJECT);
+        const context = testContext({ cwd: root, fetch: server.fetch });
+        const result = await run(unlink, context);
+        expect(result.text).toBe("This folder is no longer linked to Production; its services keep running.");
+        await expect(readFile(path.join(root, ".fastploy", "link.json"), "utf8")).rejects.toThrow();
+        expect(server.calls.every(({ method }) => method === "GET")).toBe(true);
     });
 });

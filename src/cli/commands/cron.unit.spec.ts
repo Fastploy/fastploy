@@ -44,7 +44,7 @@ const failedRun = {
 
 function setup(domains: Record<string, unknown>) {
     const repository = tempRepository(LINK);
-    const server = fakeApi({ "GET /api/v1/stacks/stack": stackSummary(), ...domains });
+    const server = fakeApi({ "GET /api/v1/environments/environment/stack": stackSummary(), ...domains });
     return {
         server,
         context: testContext({

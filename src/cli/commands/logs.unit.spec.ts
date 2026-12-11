@@ -29,7 +29,7 @@ const deploymentLogs = (deploymentId: string, logs: string) => ({
 
 function setup(routes: Record<string, unknown> = {}, options: Parameters<typeof testContext>[0] = {}) {
     const repository = tempRepository(LINK);
-    const server = fakeApi({ "GET /api/v1/stacks/stack": linkedServices, ...routes });
+    const server = fakeApi({ "GET /api/v1/environments/environment/stack": linkedServices, ...routes });
     return { server, context: testContext({ cwd: repository.root, fetch: server.fetch, ...options }) };
 }
 

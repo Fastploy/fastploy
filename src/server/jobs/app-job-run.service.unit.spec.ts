@@ -174,7 +174,8 @@ describe("appJobRunService.sweep", () => {
     });
 
     it("ends a scheduled run nothing will report the end of as lost", async () => {
-        mocks.db.appJobRun.findMany.mockResolvedValueOnce([{ id: runId, appId: "web" }]);
+        // The first read is of followed runs whose client is gone.
+        mocks.db.appJobRun.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: runId, appId: "web" }]);
 
         await appJobRunService.sweep(now);
 

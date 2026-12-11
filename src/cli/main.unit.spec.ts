@@ -21,7 +21,7 @@ describe("fastploy", () => {
         expect(await main([])).toBe(0);
         expect(io.out()).toContain("Usage: fastploy <command> [options]");
         expect(await main(["deploy", "--help"])).toBe(0);
-        expect(io.out()).toContain("Usage: fastploy deploy [options]");
+        expect(io.out()).toContain("Usage: fastploy deploy [service] [options]");
         expect(io.out()).toContain("  --confirm-delete <service>");
         expect(await main(["run", "--help"])).toBe(0);
         expect(io.out()).toContain("Usage: fastploy run [service] [options] -- <command...>\n");
@@ -49,7 +49,7 @@ describe("fastploy", () => {
         expect(help.commands.map(({ name }: { name: string }) => name)).toEqual(COMMANDS.map(({ name }) => name));
         const byName = (name: string) => help.commands.find((command: { name: string }) => command.name === name);
         expect(byName("deploy")).toMatchObject({
-            usage: "fastploy deploy",
+            usage: "fastploy deploy [service]",
             changes: true,
             options: expect.arrayContaining([
                 {
@@ -136,7 +136,7 @@ describe("fastploy", () => {
         const repository = tempRepository(LINK);
         const run = "/api/v1/apps/app-web/runs/6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d";
         const server = fakeApi({
-            "GET /api/v1/stacks/stack": stackSummary(),
+            "GET /api/v1/environments/environment/stack": stackSummary(),
             "POST /api/v1/apps/app-web/runs": { id: "6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d" },
             [`GET ${run}`]: {
                 id: "6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d",
@@ -159,7 +159,7 @@ describe("fastploy", () => {
         const io = capture();
         expect(await main(["run", "--", "node", "report.js", "--json"], overrides)).toBe(3);
         expect(io.out()).toBe("{}\n");
-        expect(server.calls[1].body).toEqual({ command: "node report.js --json", timeoutMinutes: 60 });
+        expect(server.calls[1].body).toEqual({ command: "node report.js --json", timeoutMinutes: 60, followed: true });
 
         expect(await main(["run", "--", "--json"], { ...overrides, cwd: tmpdir() })).toBe(1);
         expect(io.out()).toBe("{}\n");
