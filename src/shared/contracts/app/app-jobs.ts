@@ -5,6 +5,7 @@ import {
     APP_JOB_RUN_STATUSES,
     APP_JOB_RUN_TRIGGERS,
     cronJobEditZodModel,
+    RUN_OUTPUT_STATES,
     runCommandZodModel,
 } from "@/shared/model/app-job.model";
 import { appParams, readApp, writeApp } from "../app-resource";
@@ -148,9 +149,10 @@ export const appJobsContracts = {
         method: "GET",
         path: "/apps/:appId/runs/:runId/output",
         summary:
-            "A run's output: while it runs, from its Server; then the end of it Fastploy kept, each line after its time",
+            "A run's output, or its lines from since on: while it runs, from its Server; then the end of it Fastploy kept, each line after its time",
         params: runParams,
-        response: z.object({ output: z.string() }),
+        query: z.object({ since: z.string().datetime({ offset: true }).optional() }),
+        response: z.object({ output: z.string(), state: z.enum(RUN_OUTPUT_STATES), serverOffline: z.boolean() }),
         access: { kind: "resource", resource: "run", param: "runId", level: "read" },
     }),
 };

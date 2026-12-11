@@ -60,7 +60,7 @@ beforeEach(() => {
     );
     api.answer(appContracts.getRunOutput, async ({ params }) => {
         const result = await mocks.getRunOutput(params.appId, params.runId);
-        return { output: result.data };
+        return { output: result.data, state: "ENDED", serverOffline: false };
     });
     vi.stubGlobal(
         "ResizeObserver",

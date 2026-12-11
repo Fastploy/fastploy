@@ -13,7 +13,6 @@ import dataAccess from "../adapters/db.client";
 import appSourceOwnershipService, { type WriteSource } from "../apps/app-source-ownership.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import cronJobPlacementService from "../runtime/cron-job-placement.service";
-import runtimeClient from "../runtime/runtime-client";
 import taskService from "../runtime/task.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
@@ -43,9 +42,6 @@ async function withKnownErrors<T>(operation: () => Promise<T>): Promise<T> {
     }
 }
 
-/** A read since a time returns all of them. */
-const RUN_LOG_LINES = 5_000;
-
 const NOT_DEPLOYED = "Deploy this App first. Jobs run its current Deployment.";
 const RUNNING = "This cron job is running. Wait for it to finish.";
 const NOT_PLACED =
@@ -53,19 +49,6 @@ const NOT_PLACED =
 /** Run now of one Cron job, one at a time in this process. */
 const runsNow = new KeyedQueue();
 const DAY_MS = 24 * 60 * 60_000;
-
-/** `since` is RFC 3339; each line starts with its time. */
-function linesSince(output: string, since?: string) {
-    if (!since) return output;
-    const from = Date.parse(since);
-    return output
-        .split("\n")
-        .filter((line) => {
-            const at = Date.parse(line.slice(0, line.indexOf(" ")));
-            return Number.isNaN(at) || at >= from;
-        })
-        .join("\n");
-}
 
 const PRISMA_ERRORS: Record<string, string> = {
     P2002: "This App already has a cron job with this name.",
@@ -193,22 +176,6 @@ class AppJobService {
     /** None for another App's run or one older than seven days. */
     async getRun(appId: string, runId: string) {
         return (await appJobRunService.find(appId, runId))?.run;
-    }
-
-    /**
-     * `since` is RFC 3339 and each line follows its time, so a client can follow by polling: from its Server while it
-     * runs, then the end Fastploy kept. Empty until its container starts.
-     */
-    async getRunLogs(appId: string, runId: string, since?: string) {
-        const stored = await appJobRunService.find(appId, runId);
-        if (!stored) return undefined;
-        const { task, container } = stored;
-        const target =
-            task && !task.finishedAt && task.startedAt
-                ? { taskId: task.id, environmentId: task.environmentId, serverId: task.serverId }
-                : container;
-        if (!target) return linesSince(stored.output, since);
-        return runtimeClient.logText(target, since ? { since } : { tail: RUN_LOG_LINES });
     }
 
     async runNowByName(appId: string, name: string) {

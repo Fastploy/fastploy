@@ -22,6 +22,7 @@ import deploymentCancelService from "@/server/deployments/deployment-cancel.serv
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import appJobService from "@/server/jobs/app-job.service";
 import appJobRunService from "@/server/jobs/app-job-run.service";
+import runOutputService from "@/server/jobs/run-output.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import taskService from "@/server/runtime/task.service";
 import { closeListenConnection } from "@/server/signals/notify";
@@ -291,11 +292,24 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
         await settle(appId);
 
         const runId = await appJobService.runCommand(appId, "echo hi; exit 3", 5);
+        expect(await runOutputService.read(appId, runId)).toMatchObject({ state: "WAITING", output: "" });
         const { server, item } = await nextTask(servers);
         expect(item.payload).toMatchObject({ app: appId, timeoutSeconds: 300 });
         server.streams.logs = (id) =>
             id === item.payload.id ? [{ time: "2026-12-07T10:00:00.000Z", stream: "stdout", log: "hi" }] : 404;
+        const data = { address: "10.0.0.9", exitCode: null, oomKilled: false, timedOut: false, cancelled: false };
+        await server.sendResult({
+            workId: item.id,
+            attempt: 1,
+            state: "RUNNING",
+            output: null,
+            error: null,
+            data: { ...data, fenced: false },
+        });
+        const output = "2026-12-07T10:00:00.000Z hi\n";
+        expect(await runOutputService.read(appId, runId)).toEqual({ state: "LIVE", serverOffline: false, output });
         await server.runTask(item, { exitCode: 3 });
+        expect(await runOutputService.read(appId, runId)).toEqual({ state: "ENDED", serverOffline: false, output });
         expect(await appJobService.getRun(appId, runId)).toMatchObject({
             id: runId,
             status: "FAILED",
@@ -303,7 +317,7 @@ describe("tasks on the runtime", { timeout: 60_000 }, () => {
             failureReason: "EXIT_CODE",
             failure: "the command exited with code 3.",
         });
-        expect(await appJobService.getRunLogs(appId, runId)).toContain("hi");
+        expect(await runOutputService.logs(appId, runId)).toContain("hi");
 
         const cancelled = await appJobService.runCommand(appId, "sleep 600", 15);
         const running = await nextTask(servers, new Set([item.id]));

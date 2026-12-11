@@ -20,7 +20,6 @@ vi.mock("@/server/jobs/app-job.service", () => ({
     default: {
         runCommand: mocks.runCommand,
         getRun: mocks.getRun,
-        getRunLogs: mocks.getRunLogs,
         listRunsOf: mocks.listRunsOf,
         listCronJobs: mocks.listCronJobs,
         runNowByName: mocks.runNowByName,
@@ -29,6 +28,7 @@ vi.mock("@/server/jobs/app-job.service", () => ({
 vi.mock("@/server/jobs/app-job-run.service", () => ({
     default: { follow: mocks.follow, cancel: mocks.cancelRun },
 }));
+vi.mock("@/server/jobs/run-output.service", () => ({ default: { logs: mocks.getRunLogs } }));
 vi.mock("@/server/platform/param.service", () => ({
     default: { getBoolean: vi.fn() },
     ParamService: { API_OPEN_API_SPEC_ENABLED: "apiOpenApiSpecEnabled" },

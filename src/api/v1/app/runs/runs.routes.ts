@@ -1,6 +1,7 @@
 import { bind } from "@/api/bind";
 import appJobService from "@/server/jobs/app-job.service";
 import appJobRunService from "@/server/jobs/app-job-run.service";
+import runOutputService from "@/server/jobs/run-output.service";
 import { runContracts } from "@/shared/contracts/v1/app-runs";
 import type { AppJobRun } from "@/shared/model/app-job.model";
 import { ApiNotFoundException } from "@/shared/model/service.exception.model";
@@ -39,7 +40,7 @@ export const runRoutes = [
     }),
     bind(runContracts.getRunLogs, async ({ params, query, resolved }) => {
         const { app } = resolved;
-        const logs = await appJobService.getRunLogs(app.id, params.runId, query.since);
+        const logs = await runOutputService.logs(app.id, params.runId, query.since);
         if (logs === undefined) throw new ApiNotFoundException();
         return { logs };
     }),

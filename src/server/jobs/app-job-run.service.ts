@@ -60,6 +60,18 @@ function fromStoredRun(run: StoredRun): AppJobRun {
     };
 }
 
+type MissableOutput = Pick<StoredRun, "trigger" | "status" | "finishedAt" | "failure"> & {
+    output: string | null;
+    serverId: string | null;
+};
+
+/** Its Server still has the output, which `afterCronRuns` or `readMissedOutput` reads. */
+function isOutputMissed({ trigger, status, output, serverId, finishedAt, failure }: MissableOutput) {
+    if (trigger !== "SCHEDULE" || ["RUNNING", "SKIPPED"].includes(status)) return false;
+    if (output !== null || !serverId || failure === LOST_RUN.message) return false;
+    return !!finishedAt && Date.now() - finishedAt.getTime() < DAY_MS;
+}
+
 export const followedUntil = (now = Date.now()) => new Date(now + FOLLOWED_RUN_SILENCE_MS);
 
 type RecordedRun = { id: string; appId: string; environmentId: string; ended: boolean; output: boolean };
@@ -329,8 +341,9 @@ class AppJobRunService {
             ? {
                   run: fromStoredRun(run),
                   output: run.output ?? "",
-                  outputTruncated: run.outputTruncated,
+                  outputMissed: isOutputMissed(run),
                   task: run.task,
+                  serverId: run.task?.serverId ?? run.serverId,
                   container:
                       run.serverId && run.status === "RUNNING"
                           ? { taskId: run.id, environmentId: run.app.environmentId, serverId: run.serverId }

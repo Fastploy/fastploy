@@ -101,3 +101,12 @@ export type AppJobsView = {
     /** Newest first. */
     runs: AppJobRun[];
 };
+
+/**
+ * Where a run's output comes from: nowhere yet while it waits to start (WAITING), its Server while it runs (LIVE), its
+ * Server once more after it ended, until Fastploy kept the end of it (READING), or what Fastploy kept (ENDED).
+ */
+export const RUN_OUTPUT_STATES = ["WAITING", "LIVE", "READING", "ENDED"] as const;
+export type RunOutputState = (typeof RUN_OUTPUT_STATES)[number];
+/** As many lines as Fastploy keeps of a run, so a run read live shows no fewer than it does once it ended. */
+export const RUN_OUTPUT_LINES = 20_000;

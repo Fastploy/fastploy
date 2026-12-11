@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
     remove: vi.fn(),
     runNow: vi.fn(),
     runCommand: vi.fn(),
-    logs: vi.fn(),
+    output: vi.fn(),
     cancel: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
@@ -23,10 +23,10 @@ vi.mock("@/server/jobs/app-job.service", () => ({
         delete: mocks.remove,
         runNowByName: mocks.runNow,
         runCommand: mocks.runCommand,
-        getRunLogs: mocks.logs,
     },
 }));
 vi.mock("@/server/jobs/app-job-run.service", () => ({ default: { cancel: mocks.cancel } }));
+vi.mock("@/server/jobs/run-output.service", () => ({ default: { read: mocks.output } }));
 
 import { appJobsRoutes } from "./app-jobs.routes";
 import { appRoutesUnderTest } from "./app-routes-test.utils";
@@ -76,18 +76,22 @@ describe("an App's jobs", () => {
         expect((await call("POST", "/apps/web/runs/nightly/cancel", {})).status).toBe(422);
     });
 
-    it("runs a command and reads a run's output, empty once none is kept", async () => {
+    it("runs a command and reads a run's output, from a time on", async () => {
         mocks.runCommand.mockResolvedValue("run-2");
         const started = await call("POST", "/apps/web/commands", { command: "npm run seed", timeoutMinutes: 5 });
         expect(started.body).toEqual({ runId: "run-2" });
         expect(mocks.runCommand).toHaveBeenCalledWith("web", "npm run seed", 5);
 
-        mocks.logs.mockResolvedValueOnce("done\n").mockResolvedValueOnce(undefined);
-        expect((await call("GET", "/apps/web/runs/6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d/output")).body).toEqual({
-            output: "done\n",
-        });
-        expect((await call("GET", "/apps/web/runs/6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d/output")).body).toEqual({
-            output: "",
-        });
+        const path = "/apps/web/runs/6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d/output";
+        const output = { output: "done\n", state: "LIVE", serverOffline: false };
+        mocks.output.mockResolvedValueOnce(output).mockResolvedValueOnce(undefined);
+        expect((await call("GET", `${path}?since=2026-10-20T03:00:05Z`)).body).toEqual(output);
+        expect(mocks.output).toHaveBeenCalledWith(
+            "web",
+            "6f1c2b9e-4d3a-4f5b-8c7d-1e2f3a4b5c6d",
+            "2026-10-20T03:00:05Z",
+        );
+        expect((await call("GET", path)).status).toBe(404);
+        expect((await call("GET", `${path}?since=yesterday`)).status).toBe(422);
     });
 });

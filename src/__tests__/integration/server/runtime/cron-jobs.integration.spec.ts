@@ -24,6 +24,7 @@ import deploymentService from "@/server/deployments/deployment.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import appJobService from "@/server/jobs/app-job.service";
 import appJobRunService from "@/server/jobs/app-job-run.service";
+import runOutputService from "@/server/jobs/run-output.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
 import drainService from "@/server/runtime/drain.service";
 import rolloutService from "@/server/runtime/rollout.service";
@@ -590,7 +591,7 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         const ended = await appJobService.getRun(appId, running.id);
         expect(ended).toMatchObject({ status: "CANCELLED", exitCode: 143 });
         expect(ended?.failure).toBeUndefined();
-        await vi.waitFor(async () => expect(await appJobService.getRunLogs(appId, running.id)).toContain("half done"));
+        await vi.waitFor(async () => expect(await runOutputService.logs(appId, running.id)).toContain("half done"));
         await appJobRunService.sweep();
         expect(await db().alert.count({ where: { kind: "CRON_JOB_FAILED" } })).toBe(0);
 
@@ -654,6 +655,29 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         // The document without the job may reach the Agent first, which then stops the run itself.
         await runs({ ...running, state: "FAILED", cancelled: false, fenced: true, exitCode: 143 });
         expect(await appJobService.getRun(appId, running.id)).toMatchObject({ status: "CANCELLED" });
+    });
+
+    it("shows a scheduled run's log while it goes on, and is over only once its output was kept", async () => {
+        const { appId, server, runs, running } = await scheduledRun();
+        const read = (since?: string) => runOutputService.read(appId, running.id, since);
+        const log = [
+            { time: "2026-12-08T03:00:01Z", stream: "stdout" as const, log: "half done" },
+            { time: "2026-12-08T03:00:02Z", stream: "stderr" as const, log: "slow disk" },
+        ];
+        server.streams.logs = (id) => (id === running.id ? log : 404);
+        const output = "2026-12-08T03:00:01Z half done\n2026-12-08T03:00:02Z slow disk\n";
+        expect(await read()).toEqual({ state: "LIVE", serverOffline: false, output });
+
+        // Its Server drops off, and tells how the run ended before its log can be read.
+        server.reachable = false;
+        expect(await read()).toEqual({ state: "LIVE", serverOffline: true, output: "" });
+        await runs({ ...running, state: "SUCCEEDED", exitCode: 0, finishedAt: new Date().toISOString() });
+        expect(await read()).toMatchObject({ state: "READING", output: "" });
+
+        server.reachable = true;
+        await appJobRunService.sweep();
+        expect(await read()).toEqual({ state: "ENDED", serverOffline: false, output });
+        expect(await read("2026-12-08T03:00:02Z")).toMatchObject({ output: "2026-12-08T03:00:02Z slow disk\n" });
     });
 
     it("reads the output of runs a Server reported while it could not be read, once it can, as after an outage", async () => {

@@ -148,6 +148,8 @@ or deploy the App add, edit, suspend and delete cron jobs, run them now, run com
 - Commands and schedules run only where `/bin/sh` exists.
 - A scheduled run's output is read when its Server reports that it ended; while it runs, **Logs** reads it
   live from its Server.
+- A line shows once the command ended it with a newline, printed 16 KB of it, or exited, so a prompt or a progress bar
+  that redraws one line shows late.
 - Runs and their output stay seven days. Fastploy keeps the last 512 KB of a run's output; while it runs,
   the output is read live from its Server.
 

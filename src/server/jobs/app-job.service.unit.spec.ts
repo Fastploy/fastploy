@@ -26,11 +26,9 @@ const mocks = vi.hoisted(() => {
         withMutableApp: vi.fn(async (_appId: string, operation: () => Promise<unknown>) => operation()),
         assertNotHeld: vi.fn(),
         storedRuns: vi.fn(),
-        storedRun: vi.fn(),
         cancelRun: vi.fn(),
         startTask: vi.fn(),
         cancelTask: vi.fn(),
-        logText: vi.fn(),
         publish: vi.fn(),
         reconcileForApp: vi.fn(),
         ownerOf: vi.fn(),
@@ -46,7 +44,6 @@ vi.mock("./app-job-run.service", () => ({
     followedUntil: () => leaseEnd,
     default: {
         list: mocks.storedRuns,
-        find: mocks.storedRun,
         cancel: mocks.cancelRun,
         taskSource: (id: string) => `run-${id}`,
     },
@@ -55,7 +52,6 @@ vi.mock("@/server/deployments/app-deployment.service", () => ({
     default: { withMutableApp: mocks.withMutableApp, assertNotHeld: mocks.assertNotHeld },
 }));
 vi.mock("@/server/runtime/task.service", () => ({ default: { start: mocks.startTask, cancel: mocks.cancelTask } }));
-vi.mock("@/server/runtime/runtime-client", () => ({ default: { logText: mocks.logText } }));
 vi.mock("@/server/utils/live-changes.utils", () => ({ liveChanges: { publish: mocks.publish } }));
 vi.mock("@/server/runtime/cron-job-placement.service", () => ({
     default: { reconcileForApp: mocks.reconcileForApp, ownerOf: mocks.ownerOf, release: mocks.release },
@@ -225,28 +221,5 @@ describe("runs", () => {
         await expect(appJobService.runNow("web", "job-1")).rejects.toThrow("This cron job is running.");
         mocks.db.appCronJob.findUnique.mockResolvedValue(null);
         await expect(appJobService.runNowByName("web", "gone")).rejects.toThrow("This App has no cron job gone.");
-    });
-
-    it("reads a running run's output from its Server, and an ended one's from what Fastploy kept", async () => {
-        const task = { id: "t1", environmentId: "env-1", serverId: "s1", startedAt: now, finishedAt: null };
-        mocks.storedRun.mockResolvedValue({ output: "", task });
-        mocks.logText.mockResolvedValue("2026-10-28T12:00:01Z hi\n");
-        await expect(appJobService.getRunLogs("web", "r1")).resolves.toBe("2026-10-28T12:00:01Z hi\n");
-        expect(mocks.logText).toHaveBeenCalledWith(
-            { taskId: "t1", environmentId: "env-1", serverId: "s1" },
-            { tail: 5_000 },
-        );
-        await appJobService.getRunLogs("web", "r1", "2026-10-28T12:00:00Z");
-        expect(mocks.logText).toHaveBeenLastCalledWith(expect.anything(), { since: "2026-10-28T12:00:00Z" });
-
-        mocks.storedRun.mockResolvedValue({
-            output: "2026-10-28T11:00:00Z old\n2026-10-28T12:00:02Z new",
-            task: { ...task, finishedAt: now },
-        });
-        await expect(appJobService.getRunLogs("web", "r1", "2026-10-28T12:00:00Z")).resolves.toBe(
-            "2026-10-28T12:00:02Z new",
-        );
-        mocks.storedRun.mockResolvedValue(undefined);
-        await expect(appJobService.getRunLogs("web", "gone")).resolves.toBeUndefined();
     });
 });

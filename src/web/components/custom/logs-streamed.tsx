@@ -5,7 +5,7 @@ import {
     IconPlayerPause as PauseIcon,
     IconPlayerPlay as PlayIcon,
 } from "@tabler/icons-react";
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { formatNumber } from "@/shared/format/number";
 import { type AppLogLevel, appLogLevels, type ParsedAppLogLine } from "@/shared/utils/app-log.utils";
@@ -22,6 +22,7 @@ import { Label } from "@/web/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/web/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Switch } from "@/web/components/ui/switch";
+import { useAutoScroll } from "@/web/lib/hooks/use-auto-scroll";
 import { useReplicaLogStream } from "@/web/lib/hooks/use-replica-log-stream";
 import { cn } from "@/web/lib/utils/utils";
 import { CONSOLE_SURFACE_STYLE } from "./console-surface";
@@ -157,22 +158,6 @@ function downloadLogs(text: string, name: string | undefined) {
     link.download = `${name ?? "fastploy"}-${new Date().toISOString().replaceAll(":", "-")}.log.txt`;
     link.click();
     URL.revokeObjectURL(url);
-}
-
-/** Keeps the log pinned to its newest line until the reader scrolls up, and again once they scroll back down. */
-function useAutoScroll(lastLineId: string | undefined) {
-    const [autoScroll, setAutoScroll] = useState(true);
-    const ref = useRef<HTMLDivElement>(null);
-    // Keyed on the newest line, not the count: a full buffer keeps its length as lines arrive.
-    useEffect(() => {
-        if (autoScroll && lastLineId !== undefined && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-    }, [autoScroll, lastLineId]);
-    const onScroll = () => {
-        const element = ref.current;
-        if (!element) return;
-        setAutoScroll(element.scrollHeight - element.scrollTop - element.clientHeight < 24);
-    };
-    return { ref, onScroll };
 }
 
 /** The filters that change what the stream fetches or shows: levels, line limit and time range. */

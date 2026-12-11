@@ -4,6 +4,7 @@ import { Prisma, type Task } from "@prisma/client";
 import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
 import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { type AgentTaskRun, type AgentTaskRunResult, taskRunResultZodModel } from "@/shared/agent-protocol/v1/runtime";
+import { RUN_OUTPUT_LINES } from "@/shared/model/app-job.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { taskRole } from "../backups/backup-task.utils";
@@ -22,9 +23,8 @@ const START_WITHIN_MS = 15 * 60_000;
 /** A task's longest timeout, so a Server that was away meanwhile still stops it. */
 const CANCEL_WITHIN_MS = 24 * 60 * 60_000;
 export const TASK_OUTPUT_BYTES = 512 * 1024;
-const OUTPUT_LINES = 20_000;
 /** Past this, its result's own tail stands in. */
-const OUTPUT_READ_MS = 20_000;
+export const OUTPUT_READ_MS = 20_000;
 const POLL_MS = 2_000;
 
 /** What a Server's Agent gets to stop the task `id`, or the scheduled run whose ID names its task there. */
@@ -263,7 +263,7 @@ class TaskService {
 
     async outputOf(target: { taskId: string; environmentId: string; serverId: string }, fallback: string | null) {
         const text = await runtimeClient
-            .logText(target, { tail: OUTPUT_LINES, signal: AbortSignal.timeout(OUTPUT_READ_MS) })
+            .logText(target, { tail: RUN_OUTPUT_LINES, signal: AbortSignal.timeout(OUTPUT_READ_MS) })
             .catch((error: unknown) => {
                 console.warn(`[Tasks] The output of ${target.taskId} could not be read from its Server.`, error);
                 return fallback;

@@ -42,7 +42,7 @@
 6. **Cancelling any run.**
    1. Give api a cron job `*/2 * * * *` running `sh -c 'trap "" TERM; echo start; sleep 3000'`, and wait for its schedule to
       start it.
-   2. Click **Cancel** on the run in **Recent runs** and confirm. Open its **Logs** while it says **Cancelling**.
+   2. Open the run's **Logs** and leave them open. Click **Cancel** there and confirm.
    3. Let the next scheduled run start, and cancel it with `fastploy cron runs api` and `fastploy cron cancel api <id>`.
    4. Click **Run now**, and cancel that run from its dialog.
    5. Start `fastploy run api -- sleep 3000`, and cancel it from the dashboard.
@@ -51,6 +51,7 @@
    Pass:
    - each run shows **Cancelling**, then **Cancelled**, never **Failed**, and its container is gone from its Server within
      the App's grace period plus a few seconds; the output it printed is kept;
+   - the open **Logs** show `start` within seconds while the run goes on, and once, not twice, after it ended;
    - the first due time after each cancelled run starts a run;
    - no **Cron job failed** Alert opened;
    - `fastploy run` exits 1 with "was cancelled" once its run was cancelled for it;

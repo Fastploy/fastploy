@@ -2,6 +2,7 @@ import { bind } from "@/api/bind";
 import dataAccess from "@/server/adapters/db.client";
 import appJobService from "@/server/jobs/app-job.service";
 import appJobRunService from "@/server/jobs/app-job-run.service";
+import runOutputService from "@/server/jobs/run-output.service";
 import { appJobsContracts } from "@/shared/contracts/app/app-jobs";
 import { ApiNotFoundException } from "@/shared/model/service.exception.model";
 
@@ -35,7 +36,9 @@ export const appJobsRoutes = [
         await appJobRunService.cancel(params.runId);
         return undefined;
     }),
-    bind(appJobsContracts.getRunOutput, async ({ params }) => ({
-        output: (await appJobService.getRunLogs(params.appId, params.runId)) ?? "",
-    })),
+    bind(appJobsContracts.getRunOutput, async ({ params, query }) => {
+        const output = await runOutputService.read(params.appId, params.runId, query.since);
+        if (!output) throw new ApiNotFoundException();
+        return output;
+    }),
 ];

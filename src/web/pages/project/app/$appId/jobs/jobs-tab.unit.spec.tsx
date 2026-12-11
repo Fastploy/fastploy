@@ -92,6 +92,8 @@ beforeEach(() => {
     api.answer(appContracts.cancelRun, ({ params }) => cancelRun(params.appId, params.runId));
     api.answer(appContracts.getRunOutput, ({ params }) => ({
         output: `2026-10-20T03:00:05Z output of ${params.runId.endsWith("1") ? "the new run" : "the failed run"}`,
+        state: "ENDED",
+        serverOffline: false,
     }));
     useConfirmDialog.setState({ openConfirmDialog: confirm } as never);
     getAppCronJobs.mockResolvedValue({ status: "success", data: view() });

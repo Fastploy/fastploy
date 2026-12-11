@@ -16,6 +16,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import dataAccess from "@/server/adapters/db.client";
 import appService from "@/server/apps/app.service";
 import appJobService from "@/server/jobs/app-job.service";
+import runOutputService from "@/server/jobs/run-output.service";
 import { netConfigZodModel } from "@/shared/agent-protocol/v1/net";
 
 const TIMEOUT_MS = 10 * 60_000;
@@ -129,7 +130,7 @@ async function run(appId: string, command: string) {
         },
         ({ status }) => status !== "RUNNING",
     );
-    const output = await appJobService.getRunLogs(appId, runId);
+    const output = await runOutputService.logs(appId, runId);
     console.log(
         JSON.stringify({
             run: runId,

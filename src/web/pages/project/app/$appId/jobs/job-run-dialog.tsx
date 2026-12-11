@@ -1,8 +1,5 @@
-import { appContracts } from "@/shared/contracts/app";
 import type { AppJobRun } from "@/shared/model/app-job.model";
-import { AppLogParser } from "@/shared/utils/app-log.utils";
 import EmptyState from "@/web/components/custom/empty-state";
-import { LogLines } from "@/web/components/custom/log-lines";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import {
     Dialog,
@@ -13,13 +10,13 @@ import {
     DialogTitle,
 } from "@/web/components/ui/dialog";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useApiQuery } from "@/web/lib/api/use-api";
 import CancelRunButton from "./cancel-run-button";
 import { runDuration, runStatus } from "./jobs-view.utils";
+import RunOutput from "./run-output";
 
 /**
- * One run and, once it ends, how it ended with the end of the output Fastploy kept. `run` is missing until the list
- * holds it.
+ * One run with its output, live while it runs, and, once it ends, how it ended. `run` is missing until the list holds
+ * it.
  */
 export default function JobRunDialog({
     appId,
@@ -64,28 +61,13 @@ export default function JobRunDialog({
                             </AlertDescription>
                         </Alert>
                     )}
-                    <RunOutput appId={appId} run={run} />
+                    {!run && <EmptyState title="Starting the run" description="Output appears here once it starts." />}
+                    {run?.status === "SKIPPED" && (
+                        <EmptyState title="Nothing ran" description="Its Server did not start this run." />
+                    )}
+                    {run && run.status !== "SKIPPED" && <RunOutput key={run.id} appId={appId} runId={run.id} />}
                 </DialogBody>
             </DialogContent>
         </Dialog>
-    );
-}
-
-function RunOutput({ appId, run }: { appId: string; run?: AppJobRun }) {
-    if (run?.status === "SKIPPED")
-        return <EmptyState title="Nothing ran" description="Its Server did not start this run." />;
-    if (run && run.status !== "RUNNING") return <KeptOutput appId={appId} runId={run.id} />;
-    return <EmptyState title="Starting the run" description="Output appears here once it starts." />;
-}
-
-/** The output Fastploy kept of a run that ended. */
-function KeptOutput({ appId, runId }: { appId: string; runId: string }) {
-    const { data, isPending } = useApiQuery(appContracts.getRunOutput, { params: { appId, runId } });
-    if (isPending) return <EmptyState title="Loading the output" />;
-    const lines = new AppLogParser().push(data ? `${data.output}\n` : "");
-    return (
-        <div className="min-h-0 flex-1 overflow-auto rounded-md bg-surface-input p-3">
-            <LogLines lines={lines} placeholder="This run printed nothing." />
-        </div>
     );
 }
