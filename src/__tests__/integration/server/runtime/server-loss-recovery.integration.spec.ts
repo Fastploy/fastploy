@@ -418,6 +418,23 @@ describe("A Server loss", () => {
         expect(await db().returnedVolume.count()).toBe(0);
     });
 
+    it("restores from the newest Backup retention isn't deleting", async () => {
+        const setupState = await setup();
+        const { organizationId, app, source, target } = setupState;
+        const { artifact } = await backup(setupState, "VOLUME", new Date(Date.now() - 7_200_000));
+        const { artifact: claimed } = await backup(setupState, "VOLUME", new Date(Date.now() - 3_600_000));
+        await db().backupArtifact.update({ where: { id: claimed.id }, data: { deletionStatus: "RUNNING" } });
+        await lose(source, true);
+
+        const { id: recoveryId } = await volumeRelocationService.restore(organizationId, app.id, {
+            targetServerId: target.id,
+        });
+
+        expect(await db().restoreRun.findFirstOrThrow({ where: { recoveryId } })).toMatchObject({
+            artifactId: artifact.id,
+        });
+    });
+
     it("ends a restore whose Volume failed before its swap, gives the App its data back and offers it again", async () => {
         const setupState = await setup();
         const { organizationId, app, volume, source, target, computeId } = setupState;

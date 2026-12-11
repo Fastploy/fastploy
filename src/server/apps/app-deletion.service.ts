@@ -3,9 +3,8 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import { ACTIVE_RESTORE_STATUSES } from "../backups/backup-artifact-fence.utils";
-import backupExecutionService from "../backups/backup-execution.service";
+import { takeLastBackups } from "../backups/last-backup.utils";
 import postgresWalStreamService from "../backups/postgres-wal-stream.service";
-import volumeBackupService from "../backups/volume-backup.service";
 import { signalCompute } from "../compute/security-policy.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { liveChanges } from "../utils/live-changes.utils";
@@ -183,46 +182,14 @@ class AppDeletionService {
      */
     private async takeLastBackups(
         appId: string,
-        { name, deletionRequestedAt: requestedAt, project: { organizationId } }: DeletionResources,
+        { name, deletionRequestedAt, project: { organizationId } }: DeletionResources,
     ): Promise<boolean> {
-        const schedules = await dataAccess.client.backupPolicy.findMany({
-            where: {
-                appId,
-                deletedAt: null,
-                enabled: true,
-                // A Volume whose image was never made holds nothing to back up.
-                OR: [
-                    { kind: { not: "VOLUME" } },
-                    { volume: { serverId: { not: null }, state: { in: ["READY", "RESIZING"] } } },
-                ],
-            },
-            select: {
-                id: true,
-                kind: true,
-                runs: {
-                    where: { createdAt: { gte: requestedAt ?? new Date(0) }, trigger: { not: "VERIFICATION" } },
-                    orderBy: { createdAt: "desc" },
-                    take: 1,
-                    select: { status: true },
-                },
-            },
-        });
-        const statuses = schedules.map(({ runs }) => runs[0]?.status);
-        if (statuses.some((status) => status === "FAILED" || status === "CANCELLED"))
+        const state = await takeLastBackups(organizationId, { appId }, deletionRequestedAt ?? new Date(0));
+        if (state === "FAILED")
             throw new ServiceException(
                 `${LAST_BACKUP_FAILED}${name} failed, so nothing of it was deleted. Delete it again to retry, or delete it without a last Backup.`,
             );
-        await Promise.all(
-            schedules
-                .filter(({ runs }) => runs.length === 0)
-                .map(({ id, kind }) => this.startLastBackup(organizationId, id, kind)),
-        );
-        return statuses.some((status) => status !== "COMPLETED");
-    }
-
-    private async startLastBackup(organizationId: string, policyId: string, kind: string) {
-        if (kind === "VOLUME") await volumeBackupService.startFinal(organizationId, policyId);
-        else await backupExecutionService.startSafety(organizationId, policyId);
+        return state === "RUNNING";
     }
 
     /** The reconciler comes back each minute until the Backups end; waiting is not a failed try. */

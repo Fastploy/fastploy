@@ -16,7 +16,9 @@ vi.mock("@/server/deployments/deployment-logs.service", () => ({
 
 import { createGenerationTwoCompute } from "@/__tests__/agent-identity-test.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import appService from "@/server/apps/app.service";
 import appDeletionService from "@/server/apps/app-deletion.service";
+import volumeRemovalService from "@/server/apps/volume-removal.service";
 
 describe("deleting an App with a database or Volumes", () => {
     const ctx = createPrismaTestContext("app-deletion-safety");
@@ -215,5 +217,93 @@ describe("deleting an App with a database or Volumes", () => {
 
         expect(compute.startSafety).toHaveBeenCalledTimes(1);
         expect(await client.app.findUnique({ where: { id: app.id } })).toBeNull();
+    });
+
+    describe("one of its Volumes", () => {
+        it("keeps its Backups and the key that opens them as a deleted schedule's does", async () => {
+            const { client, app, volume } = await appWithBackups();
+
+            await appService.deleteVolumeById(app.appVolumes[0].id);
+
+            expect(await client.appVolume.count({ where: { appId: app.id } })).toBe(0);
+            const kept = await client.backupPolicy.findUniqueOrThrow({
+                where: { id: volume.id },
+                include: { runs: { include: { artifact: true } } },
+            });
+            // Its App keeps the schedule, so whoever may change the App restores its Backups.
+            expect(kept).toMatchObject({
+                appId: app.id,
+                volumeId: null,
+                enabled: false,
+                deletedAt: expect.any(Date),
+                encryptedRecoveryKey: "recovery-key",
+                runs: [{ status: "COMPLETED", artifact: { deletedAt: null } }],
+            });
+            expect(await client.restoreRun.count()).toBe(1);
+        });
+
+        it("takes a last Backup first, of the database whose data it holds too, and is gone once those ended", async () => {
+            const { client, app, database, volume, started } = await appWithBackups();
+            const [{ id, handle }] = app.appVolumes;
+            compute.startSafety.mockImplementation(started("RUNNING"));
+            compute.startVolumeBackup.mockImplementation(started("RUNNING"));
+            const now = new Date();
+            expect(await volumeRemovalService.plan(id, now)).toEqual({
+                takesLastBackup: true,
+                backups: 1,
+                keptUntil: new Date(now.getTime() + 7 * 86_400_000),
+            });
+
+            expect(await volumeRemovalService.remove(id)).toBe(false);
+
+            expect(compute.startSafety).toHaveBeenCalledWith(expect.any(String), database.id);
+            expect(compute.startVolumeBackup).toHaveBeenCalledWith(expect.any(String), volume.id);
+            await volumeRemovalService.continueRemovals();
+            expect(await client.appVolume.findUniqueOrThrow({ where: { id } })).toMatchObject({
+                deletionRequestedAt: expect.any(Date),
+            });
+
+            await client.backupRun.updateMany({ where: { trigger: "MANUAL" }, data: { status: "COMPLETED" } });
+            await volumeRemovalService.continueRemovals();
+
+            expect(await client.appVolume.findUnique({ where: { id } })).toBeNull();
+            expect(await client.volumeDeletion.count({ where: { handle } })).toBe(1);
+            expect(await client.backupRun.count({ where: { policyId: volume.id } })).toBe(2);
+            // The database keeps its own schedule, as its App stays.
+            expect(await client.backupPolicy.findUniqueOrThrow({ where: { id: database.id } })).toMatchObject({
+                deletedAt: null,
+                enabled: true,
+            });
+        });
+
+        it("stays and says why when its last Backup failed, until deleted without one", async () => {
+            const { client, app, started } = await appWithBackups();
+            const [{ id }] = app.appVolumes;
+            compute.startSafety.mockImplementation(started("COMPLETED"));
+            compute.startVolumeBackup.mockImplementation(started("FAILED"));
+
+            await volumeRemovalService.remove(id);
+            await volumeRemovalService.continueRemovals();
+
+            expect(await client.appVolume.findUniqueOrThrow({ where: { id } })).toMatchObject({
+                deletionRequestedAt: null,
+                deletionError: "Its last Backup failed. Its data was kept.",
+            });
+            expect(await volumeRemovalService.remove(id, { withoutLastBackup: true })).toBe(true);
+            expect(compute.startVolumeBackup).toHaveBeenCalledTimes(1);
+            expect(await client.appVolume.findUnique({ where: { id } })).toBeNull();
+        });
+
+        it("says nothing is kept once no schedule is on and no Backup left", async () => {
+            const { client, app } = await appWithBackups();
+            await client.backupPolicy.updateMany({ data: { enabled: false } });
+            await client.backupArtifact.updateMany({ data: { deletedAt: new Date() } });
+
+            expect(await volumeRemovalService.plan(app.appVolumes[0].id)).toMatchObject({
+                takesLastBackup: false,
+                backups: 0,
+            });
+            expect(await volumeRemovalService.remove(app.appVolumes[0].id)).toBe(true);
+        });
     });
 });

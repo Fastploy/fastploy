@@ -68,7 +68,6 @@ class ComputeDecommissionService {
             where: {
                 organizationId,
                 computeId,
-                kind: { not: "VOLUME" },
                 deletedAt: { gt: new Date(Date.now() - DELETED_BACKUPS_KEPT_MS) },
                 runs: { some: { artifact: { deletedAt: null, completedAt: { not: null } } } },
             },
@@ -77,7 +76,7 @@ class ComputeDecommissionService {
         });
         if (kept?.deletedAt) {
             throw new ServiceException(
-                `Backups of databases deleted from this Compute stay restorable until ${keptUntil(kept.deletedAt).toISOString().slice(0, 10)}. Remove the Compute after that.`,
+                `Backups of databases and Volumes deleted from this Compute stay restorable until ${keptUntil(kept.deletedAt).toISOString().slice(0, 10)}. Remove the Compute after that.`,
             );
         }
     }

@@ -14,7 +14,9 @@ import { imageBytes, RESTORE_RESERVE, restoredMegabytes, SNAPSHOT_RESERVE } from
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
+import { lockArtifactForUse } from "./backup-artifact-fence.utils";
 import { restoreRunChanged } from "./backup-live.utils";
+import backupPolicyUtils, { restorableSchedules } from "./backup-policy.utils";
 import backupStorageService from "./backup-storage.service";
 import {
     RUNNER_DEADLINE_GRACE_MS,
@@ -104,17 +106,31 @@ class VolumeRestoreService {
                 objectKey: { not: null },
                 completedAt: { not: null },
                 deletedAt: null,
-                run: { organizationId, status: "COMPLETED" },
+                run: { organizationId, status: "COMPLETED", policy: restorableSchedules() },
             },
-            select: { id: true, run: { select: { policy: { select: { environmentId: true } } } } },
+            select: {
+                run: {
+                    select: {
+                        policy: {
+                            select: {
+                                storageConnection: {
+                                    select: { name: true, managed: true, endpoint: true, roleArn: true },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
         });
         if (!artifact) throw new ServiceException("This Backup is no longer available.");
-        return this.create(
-            organizationId,
-            volumeId,
-            { artifactId: artifact.id },
-            artifact.run.policy.environmentId ?? undefined,
-        );
+        const target = await dataAccess.client.appVolume.findFirst({
+            where: { id: volumeId, app: { project: { organizationId } } },
+            select: { app: { select: { previewSourceAppId: true, environment: { select: { type: true } } } } },
+        });
+        if (!target) throw new ServiceException("Volume not found.");
+        // The restore reads the schedule's storage from the target's Environment.
+        backupPolicyUtils.assertMayHoldStorageKey(artifact.run.policy.storageConnection, target.app);
+        return this.create(organizationId, volumeId, { artifactId });
     }
 
     async startPostgres(
@@ -174,7 +190,7 @@ class VolumeRestoreService {
         });
         if (!volume) throw new ServiceException("Volume not found.");
         if (environmentId && volume.app.environmentId !== environmentId)
-            throw new ServiceException("A Volume Backup restores only in its original Environment.");
+            throw new ServiceException("The database changed. Choose it again.");
         if (!volume.serverId || !MADE.includes(volume.state))
             throw new ServiceException("This Volume has not been made on a Server yet. Deploy its App first.");
         const imageSize = await this.roomFor(organizationId, volume.serverId, volume, source);
@@ -186,6 +202,7 @@ class VolumeRestoreService {
                 where: { id: volumeId, updatedAt: volume.updatedAt, serverId: volume.serverId },
             });
             if (unchanged !== 1) throw new ServiceException("The Volume changed. Choose it again.");
+            if ("artifactId" in source) await lockArtifactForUse(tx, source.artifactId);
             await tx.appDeployment.updateMany({
                 where: { appId: { in: appIds }, status: { in: ["PENDING", "BUILDING"] } },
                 data: { status: "SUPERSEDED" },

@@ -183,10 +183,11 @@ class VolumeSnapshotService {
     ) {
         const readers = [...snapshot.restoresFrom, ...snapshot.savedBefore, ...snapshot.postgresUpgrades];
         if (readers.length > 0) return false;
-        if (snapshot.state === "DELETING" || snapshot.volumeId === null) return true;
+        const backingUp = snapshot.backupRun !== null && !FINAL_RUNS.has(snapshot.backupRun.status);
+        if (snapshot.state === "DELETING" || (snapshot.volumeId === null && !backingUp)) return true;
         // An Agent that stopped while it took one may have made it all the same.
         if (snapshot.state === "FAILED") return snapshot.clearedAt === null;
-        if (snapshot.kind === "BACKUP_SOURCE") return !snapshot.backupRun || FINAL_RUNS.has(snapshot.backupRun.status);
+        if (snapshot.kind === "BACKUP_SOURCE") return !backingUp;
         return SAVED_BEFORE.has(snapshot.kind) && snapshot.createdAt.getTime() < now.getTime() - SAVED_BEFORE_KEPT_MS;
     }
 

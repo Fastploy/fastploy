@@ -328,16 +328,14 @@ describe("state-aware Compute removal", () => {
         ).rejects.toThrow("Environments");
         expect(mocks.computeDeleteMany).not.toHaveBeenCalled();
     });
-    it("keeps a Compute while Backups of databases deleted from it are still restorable", async () => {
+    it("keeps a Compute while Backups of databases and Volumes deleted from it are still restorable", async () => {
         mocks.keptBackups.mockResolvedValueOnce({ deletedAt: new Date("2026-09-27T10:00:00Z") });
         await expect(
             computeDecommissionService.requestCompute("org", "draft", "Draft", "CANCEL_SETUP", false),
         ).rejects.toThrow("stay restorable until 2026-10-04");
-        expect(mocks.keptBackups).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({ organizationId: "org", computeId: "draft", kind: { not: "VOLUME" } }),
-            }),
-        );
+        const [{ where }] = mocks.keptBackups.mock.lastCall ?? [];
+        expect(where).toMatchObject({ organizationId: "org", computeId: "draft" });
+        expect(where).not.toHaveProperty("kind");
         expect(mocks.computeDeleteMany).not.toHaveBeenCalled();
     });
     it("does not restart already-running cleanup tasks on duplicate submission", async () => {

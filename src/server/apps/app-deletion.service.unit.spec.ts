@@ -255,7 +255,7 @@ describe("AppDeletionService", () => {
             expect(mocks.schedules).toHaveBeenCalledWith(
                 expect.objectContaining({
                     where: {
-                        appId: "app-1",
+                        AND: [{ appId: "app-1" }],
                         deletedAt: null,
                         enabled: true,
                         OR: [
@@ -265,7 +265,10 @@ describe("AppDeletionService", () => {
                     },
                     select: expect.objectContaining({
                         runs: expect.objectContaining({
-                            where: { createdAt: { gte: requestedAt }, trigger: { not: "VERIFICATION" } },
+                            where: {
+                                trigger: { not: "VERIFICATION" },
+                                OR: [{ createdAt: { gte: requestedAt } }, { status: { in: ["PENDING", "RUNNING"] } }],
+                            },
                         }),
                     }),
                 }),

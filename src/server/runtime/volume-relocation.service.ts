@@ -6,6 +6,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import type { LostServer } from "../alerts/runtime-alerts.service";
+import { lockArtifactForUse } from "../backups/backup-artifact-fence.utils";
 import { restoreRunChanged } from "../backups/backup-live.utils";
 import backupStorageService from "../backups/backup-storage.service";
 import databaseRestoreService from "../backups/database-restore.service";
@@ -504,6 +505,8 @@ class VolumeRelocationService {
                 walGeneration: policy.walGeneration,
                 completedAt: { not: null },
                 deletedAt: null,
+                // One being deleted can't be used, so the next newest is.
+                deletionStatus: null,
                 run: { policyId: policy.id, status: "COMPLETED" },
             },
             orderBy: { completedAt: "desc" },
@@ -551,7 +554,13 @@ class VolumeRelocationService {
 
     private async newest(where: Prisma.BackupArtifactWhereInput): Promise<Candidate | undefined> {
         const artifact = await dataAccess.client.backupArtifact.findFirst({
-            where: { ...where, objectKey: { not: null }, completedAt: { not: null }, deletedAt: null },
+            where: {
+                ...where,
+                objectKey: { not: null },
+                completedAt: { not: null },
+                deletedAt: null,
+                deletionStatus: null,
+            },
             orderBy: { completedAt: "desc" },
             select: { id: true, completedAt: true, run: { select: { startedAt: true } } },
         });
@@ -648,6 +657,7 @@ class VolumeRelocationService {
         volume: PlannedVolume,
     ) {
         const fromBackup = volume.source.kind === "VOLUME_BACKUP" || volume.source.kind === "CONTINUOUS";
+        if (fromBackup && volume.source.artifactId) await lockArtifactForUse(tx, volume.source.artifactId);
         await tx.restoreRun.create({
             data: {
                 activeTargetKey: `volume:${volume.id}`,

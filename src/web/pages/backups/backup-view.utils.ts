@@ -99,8 +99,8 @@ export function recoveryPointActions(
         recovering,
         restoreDisabled: recovering || Boolean(artifact.restoreBlockedReason),
         rollback: artifact.restores.find((item) => !isActiveStatus(item.status) && item.undoable && item.targetAppId),
-        // A deleted database's logical Backups restore into another database; its other kinds need their own.
-        restorable: policy.kind === "DATABASE_LOGICAL" || Boolean(policy.appId),
+        // Continuous PostgreSQL Backups need their own database; any other restores into another one once its own is gone.
+        restorable: policy.kind !== "POSTGRES_PHYSICAL" || Boolean(policy.appId),
         // A Volume Backup is tested on its Volume's Server, so only while the Volume is there.
         testable: isDatabasePolicy(policy) ? Boolean(policy.appId) : Boolean(policy.volumeId),
     };

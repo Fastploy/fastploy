@@ -1859,36 +1859,40 @@ model AppDomain {
 }
 
 model AppVolume {
-  id                 String            @id @default(uuid())
-  containerMountPath String
-  size               Int
-  sharedAccess       Boolean           @default(false) // several Replicas, or Apps, on its Server mount it at once
-  shareWithOtherApps Boolean           @default(false)
-  sharedVolumeId     String?
-  stackVolumeName    String?
-  readOnly           Boolean           @default(false)
+  id                  String            @id @default(uuid())
+  containerMountPath  String
+  size                Int
+  sharedAccess        Boolean           @default(false) // several Replicas, or Apps, on its Server mount it at once
+  shareWithOtherApps  Boolean           @default(false)
+  sharedVolumeId      String?
+  stackVolumeName     String?
+  readOnly            Boolean           @default(false)
   /// The image's name on its Server (docs/agent-protocol.md, "Volumes"). Only a base Volume has an image.
-  handle             String            @unique @default(uuid())
+  handle              String            @unique @default(uuid())
   /// The Server that holds the image: set when the App's first Replica is placed, then never changed.
-  serverId           String?
-  server             ComputeNode?      @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  serverId            String?
+  server              ComputeNode?      @relation(fields: [serverId], references: [id], onDelete: SetNull)
   /// PENDING (no Server yet) | CREATING | READY | RESIZING | FAILED (stateError says why)
-  state              String            @default("PENDING")
+  state               String            @default("PENDING")
   /// Why it failed or was not grown; while it moves, why the move waits.
-  stateError         String?
+  stateError          String?
   /// The size in MB the image was made or last grown to; the App's next deploy grows it to `size`.
-  imageSize          Int?
+  imageSize           Int?
   /// Set while the Volume moves to another Server (VolumeMove): its Apps stay stopped and take no change or deploy.
-  movingSince        DateTime?
-  moveCopies         VolumeMoveCopy[]
-  appId              String
-  app                App               @relation(fields: [appId], references: [id], onDelete: Cascade)
-  backupPolicies     BackupPolicy[]
-  restoreRuns        RestoreRun[]
-  snapshots          VolumeSnapshot[]
-  postgresUpgrades   PostgresUpgrade[]
-  sharedVolume       AppVolume?        @relation("SharedVolume", fields: [sharedVolumeId], references: [id], onDelete: Cascade)
-  sharedVolumes      AppVolume[]       @relation("SharedVolume")
+  movingSince         DateTime?
+  moveCopies          VolumeMoveCopy[]
+  /// Set while it waits for the last Backup its deletion takes; its App keeps using it until then.
+  deletionRequestedAt DateTime?
+  /// Why its last deletion kept it, such as a last Backup that failed.
+  deletionError       String?
+  appId               String
+  app                 App               @relation(fields: [appId], references: [id], onDelete: Cascade)
+  backupPolicies      BackupPolicy[]
+  restoreRuns         RestoreRun[]
+  snapshots           VolumeSnapshot[]
+  postgresUpgrades    PostgresUpgrade[]
+  sharedVolume        AppVolume?        @relation("SharedVolume", fields: [sharedVolumeId], references: [id], onDelete: Cascade)
+  sharedVolumes       AppVolume[]       @relation("SharedVolume")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2512,12 +2516,13 @@ model BackupPolicy {
   organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   computeId            String
   compute              Compute                 @relation(fields: [computeId], references: [id], onDelete: Cascade)
+  /// Its Backups and the key that opens them outlive the Environment, App and Volume, so deleting one never takes them.
   environmentId        String?
-  environment          Environment?            @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  environment          Environment?            @relation(fields: [environmentId], references: [id], onDelete: SetNull)
   appId                String?
-  app                  App?                    @relation(fields: [appId], references: [id], onDelete: Cascade)
+  app                  App?                    @relation(fields: [appId], references: [id], onDelete: SetNull)
   volumeId             String?
-  volume               AppVolume?              @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  volume               AppVolume?              @relation(fields: [volumeId], references: [id], onDelete: SetNull)
   storageConnectionId  String
   storageConnection    ObjectStorageConnection @relation(fields: [storageConnectionId], references: [id], onDelete: Restrict)
   name                 String

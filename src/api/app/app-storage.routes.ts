@@ -1,6 +1,7 @@
 import { bind } from "@/api/bind";
 import dataAccess from "@/server/adapters/db.client";
 import appService from "@/server/apps/app.service";
+import volumeRemovalService from "@/server/apps/volume-removal.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
@@ -77,10 +78,12 @@ export const appStorageRoutes = [
         }
         return undefined;
     }),
-    bind(appStorageContracts.deleteVolume, async ({ resolved: { row } }) => {
-        await appService.deleteVolumeById(row.id);
-        return { appId: row.appId, detached: !!row.sharedVolumeId };
+    bind(appStorageContracts.deleteVolume, async ({ resolved: { row }, query }) => {
+        const withoutLastBackup = query.withoutLastBackup === "true";
+        const deleted = await volumeRemovalService.remove(row.id, { withoutLastBackup });
+        return { appId: row.appId, detached: !!row.sharedVolumeId, deleted };
     }),
+    bind(appStorageContracts.getVolumeRemoval, ({ resolved: { row } }) => volumeRemovalService.plan(row.id)),
     bind(appStorageContracts.getVolumeMoveOptions, ({ identity: { session }, resolved: { row } }) =>
         volumeMoveService.optionsFor(session.organizationId, baseVolumeId(row)),
     ),

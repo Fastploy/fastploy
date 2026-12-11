@@ -34,6 +34,7 @@ export function appRuntimeFixtures(ids: OrganizationIds) {
         undoPostgresUpgrade: app,
         saveVolume: { ...app, body: { containerMountPath: "/cache", size: 512 } },
         deleteVolume: volume,
+        getVolumeRemoval: volume,
         downloadVolumeData: volume,
         getVolumeMoveOptions: volume,
         moveVolume: { ...volume, body: { serverId: "server-of-no-one" } },

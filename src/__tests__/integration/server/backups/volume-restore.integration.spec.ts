@@ -180,6 +180,92 @@ describe("A Volume restore", () => {
         expect(await restoreRun(inThePoint.id)).toMatchObject({ databaseEmptied: true });
     });
 
+    /** A Volume Backup of an App deleted `days` ago, and a Volume of another App in another Environment. */
+    async function deletedAppsBackup(days: number) {
+        fake = await startFakeAgent({ servers: 1 });
+        const [server] = fake.servers;
+        if (!server) throw new Error("a Server");
+        await serverStorageService.recordReport(server.id, report());
+        const { organizationId } = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
+        const { project, environment } = await createTestProjectAndEnvironment(
+            "elsewhere",
+            organizationId,
+            fake.computeId,
+        );
+        const app = await db().app.create({
+            data: { name: "web", projectId: project.id, environmentId: environment.id },
+        });
+        const volume = await db().appVolume.create({
+            data: { appId: app.id, containerMountPath: "/files", size: 1024, serverId: server.id, state: "READY" },
+        });
+        const storage = await db().objectStorageConnection.create({
+            data: {
+                organizationId,
+                name: "Bucket",
+                bucketName: "backups",
+                endpoint: "https://s3.example.test",
+                region: "eu",
+                encryptedAccessKeyId: "key",
+                encryptedSecretKey: "secret",
+            },
+        });
+        const run = await db().backupRun.create({
+            data: {
+                organization: { connect: { id: organizationId } },
+                compute: { connect: { id: fake.computeId } },
+                status: "COMPLETED",
+                policy: {
+                    create: {
+                        organizationId,
+                        computeId: fake.computeId,
+                        storageConnectionId: storage.id,
+                        name: "Deleted App",
+                        kind: "VOLUME",
+                        schedule: "30 3 * * *",
+                        enabled: false,
+                        deletedAt: new Date(Date.now() - days * 86_400_000),
+                        encryptedRecoveryKey: CryptoUtils.encrypt("recovery-key"),
+                    },
+                },
+                artifact: {
+                    create: { kind: "VOLUME", objectKey: "runs/last/artifact.data", completedAt: new Date() },
+                },
+            },
+            include: { artifact: true },
+        });
+        return { organizationId, volume, artifactId: run.artifact?.id ?? "" };
+    }
+
+    it("restores a deleted App's Backup into another App's Volume for 7 days", async () => {
+        const { organizationId, volume, artifactId } = await deletedAppsBackup(6);
+
+        await volumeRestoreService.start(organizationId, artifactId, volume.id);
+
+        expect(await db().restoreRun.findFirstOrThrow()).toMatchObject({
+            artifactId,
+            targetVolumeId: volume.id,
+            status: "RUNNING",
+        });
+    });
+
+    it("refuses a deleted App's Backup after 7 days, when its files are being deleted", async () => {
+        const { organizationId, volume, artifactId } = await deletedAppsBackup(8);
+
+        await expect(volumeRestoreService.start(organizationId, artifactId, volume.id)).rejects.toThrow(
+            "This Backup is no longer available.",
+        );
+    });
+
+    it("refuses a Backup retention is deleting", async () => {
+        const { organizationId, volume, artifactId } = await deletedAppsBackup(1);
+        await db().backupArtifact.update({ where: { id: artifactId }, data: { deletionStatus: "RUNNING" } });
+
+        await expect(volumeRestoreService.start(organizationId, artifactId, volume.id)).rejects.toThrow(
+            "This Backup is being deleted.",
+        );
+        expect(await db().restoreRun.count()).toBe(0);
+    });
+
     it("starts the Apps again on each tick until the Volume's Server is connected and accepted their deploys", async () => {
         const restored = await restoring();
         const { serverId, app, restore } = restored;

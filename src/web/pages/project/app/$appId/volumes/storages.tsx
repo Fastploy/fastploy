@@ -30,6 +30,7 @@ import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { usageTone } from "@/web/lib/utils/usage-tone.utils";
 import { useFileGuardedSave } from "../managed-by-file";
+import { DeleteVolumeDialog } from "./delete-volume-dialog";
 import { MoveVolumeDialog } from "./move-volume-dialog";
 import { RestorePointsDialog } from "./restore-points-dialog";
 import { ReturnedCopies } from "./returned-copies";
@@ -53,43 +54,37 @@ export default function StorageList({ app, readonly }: { app: AppExtendedModel; 
     );
 
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
-    const openInputDialog = useConfirmDialog((state) => state.openInputDialog);
+    const [deleting, setDeleting] = React.useState<AppVolume>();
     const remove = useApiMutation(appContracts.deleteVolume, { problems: "caller" });
 
-    const confirmRemoval = (volume: AppVolume) => {
-        if (volume.sharedVolumeId)
-            return openDialog({
-                title: `Detach ${volume.containerMountPath}?`,
-                description: "It detaches on the next deploy. Its data stays with the original Volume.",
-                okButton: "Detach Volume",
-            });
-        // A Volume holds data, so deleting one asks for its path.
-        return openInputDialog({
-            title: `Delete ${volume.containerMountPath}?`,
-            description: "Its data is deleted on the next deploy. This can't be undone.",
-            okButton: "Delete Volume",
-            destructive: true,
-            fieldName: `Enter ${volume.containerMountPath} to confirm`,
-            placeholder: volume.containerMountPath,
-            confirmationValue: volume.containerMountPath,
-        }).then((typed) => typed === volume.containerMountPath);
-    };
-
-    const asyncDeleteVolume = async (volume: AppVolume) => {
+    const asyncDeleteVolume = async (volumeId: string, withoutLastBackup: boolean) => {
+        setIsLoading(true);
         try {
-            if (!(await confirmRemoval(volume))) return;
-            setIsLoading(true);
             await guarded(["appVolumes"], () =>
                 Toast.fromAction(() =>
                     mutationResult(
-                        () => remove.mutateAsync({ params: { volumeId: volume.id } }),
-                        ({ detached }) => (detached ? "Volume detached" : "Volume deleted"),
+                        () =>
+                            remove.mutateAsync({
+                                params: { volumeId },
+                                query: { withoutLastBackup: withoutLastBackup ? "true" : "false" },
+                            }),
+                        volumeDeleted,
                     ),
                 ),
             );
         } finally {
             setIsLoading(false);
         }
+    };
+
+    const askToRemove = async (volume: AppVolume) => {
+        if (!volume.sharedVolumeId) return setDeleting(volume);
+        const confirmed = await openDialog({
+            title: `Detach ${volume.containerMountPath}?`,
+            description: "It detaches on the next deploy. Its data stays with the original Volume.",
+            okButton: "Detach Volume",
+        });
+        if (confirmed) await asyncDeleteVolume(volume.id, false);
     };
 
     return (
@@ -124,13 +119,22 @@ export default function StorageList({ app, readonly }: { app: AppExtendedModel; 
                                 volume={volume}
                                 readonly={readonly}
                                 isLoading={isLoading}
-                                onDelete={Actions.handler(() => asyncDeleteVolume(volume))}
+                                onDelete={Actions.handler(() => askToRemove(volume))}
                             />
                         </VolumeRow>
                     ))}
                 </ListRowGroup>
             </CollectionCard>
             <ReturnedCopies appId={app.id} />
+            {deleting && (
+                <DeleteVolumeDialog
+                    volume={deleting}
+                    onClose={() => setDeleting(undefined)}
+                    onDelete={Actions.handler((withoutLastBackup: boolean) =>
+                        asyncDeleteVolume(deleting.id, withoutLastBackup),
+                    )}
+                />
+            )}
         </div>
     );
 }
@@ -177,6 +181,7 @@ function VolumeRow({ volume, children }: { volume: AppVolumeWithCapacity; childr
                         </Tooltip>
                     )}
                     <VolumeState volume={volume} />
+                    <VolumeDeletionState volume={volume} />
                 </div>
                 <p className="truncate text-copy-13 text-muted-foreground">
                     {sizeLabel(volume)} ·{" "}
@@ -244,6 +249,29 @@ function VolumeState({ volume }: { volume: AppVolumeWithCapacity }) {
             </TooltipTrigger>
             <TooltipContent>
                 <p className="max-w-[350px]">{volume.stateError} Deploy the App to try again.</p>
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+/** A Volume waiting for its last Backup before it goes, or kept because that Backup failed. */
+function VolumeDeletionState({ volume }: { volume: AppVolumeWithCapacity }) {
+    if (volume.deletionRequestedAt)
+        return (
+            <StatusBadge tone="info" size="sm" busy>
+                Taking a last Backup
+            </StatusBadge>
+        );
+    if (!volume.deletionError) return null;
+    return (
+        <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+                <StatusBadge tone="destructive" size="sm">
+                    Not deleted
+                </StatusBadge>
+            </TooltipTrigger>
+            <TooltipContent>
+                <p className="max-w-[350px]">{volume.deletionError}</p>
             </TooltipContent>
         </Tooltip>
     );
@@ -345,7 +373,7 @@ function VolumeActions({
                                 size="icon"
                                 aria-label={`${volume.sharedVolumeId ? "Detach" : "Delete"} ${volume.containerMountPath}`}
                                 onClick={onDelete}
-                                disabled={isLoading}
+                                disabled={isLoading || !!volume.deletionRequestedAt}
                             >
                                 {volume.sharedVolumeId ? <Unlink /> : <TrashIcon />}
                             </Button>
@@ -401,6 +429,11 @@ function DownloadVolume({ volume, disabled }: { volume: AppVolumeWithCapacity; d
         </Tooltip>
     );
 }
+
+const volumeDeleted = ({ detached, deleted }: { detached: boolean; deleted: boolean }) => {
+    if (detached) return "Volume detached";
+    return deleted ? "Volume deleted" : "Taking a last Backup. The Volume is deleted once it ends.";
+};
 
 function mountedByLabel(volume: Pick<AppVolume, "sharedAccess">) {
     return volume.sharedAccess ? "All replicas" : "One replica";

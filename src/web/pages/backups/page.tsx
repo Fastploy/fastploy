@@ -14,6 +14,7 @@ import { NoAccess } from "@/web/lib/permissions/can";
 import { type Permissions, usePermissions } from "@/web/lib/permissions/use-permissions";
 import BackupsTable from "./backups-table";
 import NewBackupSchedule from "./new-backup-schedule";
+import type { RestoreChoice } from "./restore-into-dialog";
 
 /** Every backup schedule of the Organization, for those with access to Backups; No access for anyone else. */
 export default function BackupsPage() {
@@ -54,13 +55,6 @@ function BackupsContent({
     const canChange = ({ appId, projectId }: BackupPolicyRow) =>
         appId ? (permissions?.canWriteApp(appId, projectId) ?? false) : isAdmin;
     const newSchedule = <NewBackupSchedule apps={apps} storageConnections={storageConnections} isAdmin={isAdmin} />;
-    // Any database a person may change can take a Backup of its engine, wherever it runs.
-    const restoreDatabases = apps.flatMap((app) => {
-        const engine = BACKUP_ENGINE_BY_APP_TYPE[app.appType];
-        return engine
-            ? [{ id: app.id, name: app.name, place: `${app.project.name} / ${app.environment.name}`, engine }]
-            : [];
-    });
     return (
         <>
             <PageHeader title="Backups" actions={rows.length > 0 && newSchedule} />
@@ -72,10 +66,26 @@ function BackupsContent({
                     action={apps.length > 0 || storageConnections.length === 0 ? newSchedule : undefined}
                 />
             ) : (
-                <BackupsTable data={rows} databases={restoreDatabases} canChange={canChange} />
+                <BackupsTable data={rows} restoreInto={apps.flatMap(restoreChoices)} canChange={canChange} />
             )}
         </>
     );
+}
+
+/** An App a person may change takes Backups into its database and into each Volume of its own that has an image. */
+function restoreChoices(app: OutputOf<typeof backupsContracts.listBackups>["apps"][number]): RestoreChoice[] {
+    const place = `${app.project.name} / ${app.environment.name}`;
+    const engine = BACKUP_ENGINE_BY_APP_TYPE[app.appType];
+    const volumes = app.appVolumes.filter(({ sharedVolumeId, serverId }) => !sharedVolumeId && serverId);
+    return [
+        ...(engine ? [{ id: app.id, name: app.name, place, takes: engine }] : []),
+        ...volumes.map(({ id, containerMountPath }) => ({
+            id,
+            name: `${app.name} ${containerMountPath}`,
+            place,
+            takes: "VOLUME",
+        })),
+    ];
 }
 
 /**

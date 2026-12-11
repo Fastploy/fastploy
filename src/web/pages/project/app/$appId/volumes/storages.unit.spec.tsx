@@ -9,7 +9,7 @@ import { TooltipProvider } from "@/web/components/ui/tooltip";
 
 const mocks = vi.hoisted(() => ({
     confirm: vi.fn(),
-    input: vi.fn(),
+    removal: vi.fn(),
     usage: vi.fn(),
     remove: vi.fn(),
     download: vi.fn(),
@@ -17,9 +17,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/web/lib/states/zustand.states", async (importOriginal) => ({
     // The dialog host fastploy.yaml's save choice opens in stays real.
     ...(await importOriginal<typeof import("@/web/lib/states/zustand.states")>()),
-    useConfirmDialog: (
-        selector: (state: { openConfirmDialog: typeof mocks.confirm; openInputDialog: typeof mocks.input }) => unknown,
-    ) => selector({ openConfirmDialog: mocks.confirm, openInputDialog: mocks.input }),
+    useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
+        selector({ openConfirmDialog: mocks.confirm }),
 }));
 vi.mock("@/web/lib/utils/toast.utils", () => ({
     Toast: {
@@ -58,6 +57,7 @@ const createApp = () =>
         ],
     });
 const openWindow = vi.fn();
+const removal = { takesLastBackup: true, backups: 2, keptUntil: new Date("2026-12-18T10:00:00Z") };
 
 /** The fake routes answer `{ status, data }` or `{ status: "error", message }`. */
 let api = createTestApi();
@@ -72,15 +72,25 @@ function renderList(readonly = false, app = createApp()) {
 }
 
 beforeEach(() => {
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        },
+    );
     api = createTestApi();
     api.answer(
         appContracts.getAppVolumeUsage,
         settingRoute((_body, appId) => mocks.usage(appId)),
     );
-    api.answer(appContracts.deleteVolume, async ({ params }) => {
-        await mocks.remove(params.volumeId);
-        return { appId: "demo-app", detached: false };
+    api.answer(appContracts.deleteVolume, async ({ params, query }) => {
+        await mocks.remove(params.volumeId, query?.withoutLastBackup);
+        return { appId: "demo-app", detached: false, deleted: true };
     });
+    mocks.removal.mockReturnValue(removal);
+    api.answer(appContracts.getVolumeRemoval, () => mocks.removal());
     api.answer(appContracts.getPreparedDownload, { state: "READY", receivedBytes: 5, error: null });
     api.answer(appContracts.downloadVolumeData, async ({ params }) => ({
         ticket: (await mocks.download(params.volumeId)).data,
@@ -133,30 +143,70 @@ it("only offers downloads to readers", async () => {
     expect(screen.queryByText(/used \(/)).toBeNull();
 });
 
-it("deletes an own Volume once its path is typed, and detaches an attached one after confirmation", async () => {
-    mocks.input.mockResolvedValueOnce("/dat").mockResolvedValueOnce("/data");
-    mocks.confirm.mockResolvedValueOnce(false);
-    renderList();
-    fireEvent.click(screen.getByRole("button", { name: "Delete /data" }));
-    await waitFor(() => expect(mocks.input).toHaveBeenCalledTimes(1));
-    expect(mocks.remove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Delete /data" }));
-    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("own"));
-    expect(mocks.input).toHaveBeenCalledWith(
-        expect.objectContaining({
-            title: "Delete /data?",
-            okButton: "Delete Volume",
-            destructive: true,
-            confirmationValue: "/data",
-        }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Detach /shared" }));
-    await waitFor(() =>
-        expect(mocks.confirm).toHaveBeenLastCalledWith(
-            expect.objectContaining({ title: "Detach /shared?", okButton: "Detach Volume" }),
-        ),
-    );
-    expect(mocks.remove).toHaveBeenCalledTimes(1);
+describe("deleting a Volume", () => {
+    const deleteButton = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Delete Volume" });
+    const typePath = (path: string) =>
+        fireEvent.change(within(screen.getByRole("dialog")).getByRole("textbox"), { target: { value: path } });
+
+    it("says a last Backup is taken and until when its Backups restore, and asks for the path", async () => {
+        renderList();
+        fireEvent.click(screen.getByRole("button", { name: "Delete /data" }));
+        expect(
+            await screen.findByText(
+                "Fastploy takes a last Backup first. Then its data and restore points are deleted on the next deploy. Its Backups stay restorable on the Backups page until 18 Dec 2026.",
+            ),
+        ).toBeTruthy();
+        typePath("/dat");
+        expect((deleteButton() as HTMLButtonElement).disabled).toBe(true);
+        typePath("/data");
+        fireEvent.click(deleteButton());
+        await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("own", "false"));
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it.each([
+        [0, "It has no Backups, so this can't be undone."],
+        [3, "Whatever it stored since its latest Backup is gone for good."],
+    ])("says what is lost without a last Backup, with %i kept", async (backups, words) => {
+        mocks.removal.mockReturnValue({ ...removal, takesLastBackup: false, backups });
+        renderList();
+        fireEvent.click(screen.getByRole("button", { name: "Delete /data" }));
+        const said = (await screen.findByText(/^Its data and restore points/)).textContent;
+        expect(said).toContain(words);
+        expect(said?.includes("stay restorable")).toBe(backups > 0);
+    });
+
+    it("says why a Volume was kept, and then deletes it without a last Backup", async () => {
+        const failed = volume({ deletionError: "The last Backup failed: no space left." });
+        renderVolumes([failed]);
+        expect(screen.getByText("Not deleted")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Delete /data" }));
+        fireEvent.click(await screen.findByRole("checkbox", { name: "Delete without a last Backup" }));
+        expect(screen.queryByText(/Fastploy takes a last Backup/)).toBeNull();
+        typePath("/data");
+        fireEvent.click(deleteButton());
+        await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("own", "true"));
+    });
+
+    it("offers no second deletion while the last Backup is taken", () => {
+        renderVolumes([volume({ deletionRequestedAt: new Date("2026-12-11T10:00:00Z") })]);
+        expect(screen.getByText("Taking a last Backup")).toBeTruthy();
+        expect((screen.getByRole("button", { name: "Delete /data" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("detaches an attached Volume once confirmed", async () => {
+        mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        renderList();
+        fireEvent.click(screen.getByRole("button", { name: "Detach /shared" }));
+        await waitFor(() =>
+            expect(mocks.confirm).toHaveBeenLastCalledWith(
+                expect.objectContaining({ title: "Detach /shared?", okButton: "Detach Volume" }),
+            ),
+        );
+        expect(mocks.remove).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Detach /shared" }));
+        await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("attached", "false"));
+    });
 });
 
 it("prepares a Volume's data, then offers it behind a link no browser blocks", async () => {

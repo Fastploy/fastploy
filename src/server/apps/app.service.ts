@@ -39,6 +39,7 @@ import netConfigService from "../runtime/net-config.service";
 import placementService from "../runtime/placement.service";
 import taskService from "../runtime/task.service";
 import volumeService from "../runtime/volume.service";
+import { backupSchedulesSignal } from "../signals/backup-schedules.signal";
 import { imageCopySignal } from "../signals/image-copy.signal";
 import { rolloutSignal } from "../signals/rollout.signal";
 import { CryptoUtils } from "../utils/crypto.utils";
@@ -306,17 +307,17 @@ class AppService {
         });
     }
 
-    /** Its Backups outlive it as deleted ones detached from the App, so their records and Restore history stay. */
+    /**
+     * Its Backups outlive it as those of a deleted schedule, detached from it, so their records, the key that opens them
+     * and the Restore history stay.
+     */
     private async releaseBackupHistory(appId: string) {
         const schedules = { OR: [{ appId }, { volume: { appId } }] };
         await dataAccess.client.$transaction([
-            dataAccess.client.backupPolicy.updateMany({
-                where: { ...schedules, deletedAt: null },
-                data: { deletedAt: new Date(), enabled: false },
-            }),
+            retireSchedules(schedules),
             dataAccess.client.backupPolicy.updateMany({
                 where: schedules,
-                data: { appId: null, volumeId: null, environmentId: null, enabled: false },
+                data: { appId: null, volumeId: null, environmentId: null },
             }),
         ]);
     }
@@ -914,11 +915,12 @@ class AppService {
         if (existingVolume.sharedVolumes.length > 0)
             throw new ServiceException("Detach shared Volume consumers before deleting this Volume.");
         try {
-            await dataAccess.client.appVolume.delete({
-                where: {
-                    id,
-                },
-            });
+            // Its App keeps the schedule, so whoever may change the App restores its Backups.
+            await dataAccess.client.$transaction([
+                retireSchedules({ volumeId: id }),
+                dataAccess.client.appVolume.delete({ where: { id } }),
+            ]);
+            await backupSchedulesSignal.publish({});
             // Its image goes from its Server once no Replica mounts it (VolumeDeletion, written by the database).
             if (existingVolume.serverId) signalNodeWork(existingVolume.serverId);
         } finally {
@@ -1637,6 +1639,13 @@ async function assertUniqueReference(
 
 const appService = new AppService();
 export default appService;
+
+/** As deleting the schedules does: they take no new Backup, and theirs stay restorable for a while. */
+const retireSchedules = (schedules: Prisma.BackupPolicyWhereInput) =>
+    dataAccess.client.backupPolicy.updateMany({
+        where: { ...schedules, deletedAt: null },
+        data: { deletedAt: new Date(), enabled: false },
+    });
 
 function invalidateAppCache(app: Pick<App, "id" | "projectId">) {
     liveChanges.publish({ topic: "app", id: app.id, projectId: app.projectId });

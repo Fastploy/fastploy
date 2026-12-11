@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     findFileMount: vi.fn(),
     save: vi.fn(),
     remove: vi.fn(),
+    removal: vi.fn(),
     saveFileMount: vi.fn(),
     removeFileMount: vi.fn(),
     usage: vi.fn(),
@@ -32,12 +33,12 @@ vi.mock("@/server/adapters/db.client", () => ({
 vi.mock("@/server/apps/app.service", () => ({
     default: {
         saveVolume: mocks.save,
-        deleteVolumeById: mocks.remove,
         saveFileMount: mocks.saveFileMount,
         deleteFileMountById: mocks.removeFileMount,
         getShareableVolumesByEnvironmentId: mocks.shareable,
     },
 }));
+vi.mock("@/server/apps/volume-removal.service", () => ({ default: { remove: mocks.remove, plan: mocks.removal } }));
 vi.mock("@/server/runtime/volume.service", () => ({ default: { usageOfApp: mocks.usage } }));
 vi.mock("@/server/runtime/volume-archive.service", () => ({
     default: { prepareDownload: mocks.pack, progress: mocks.progress },
@@ -158,13 +159,32 @@ describe("saving a Volume", () => {
 
 describe("a Volume's own routes", () => {
     it("says whether it deleted an own Volume or detached an attached one, with its App", async () => {
-        expect((await call("DELETE", "/volumes/volume")).body).toEqual({ appId: "app-a", detached: false });
+        mocks.remove.mockResolvedValueOnce(false).mockResolvedValue(true);
+        expect((await call("DELETE", "/volumes/volume")).body).toEqual({
+            appId: "app-a",
+            detached: false,
+            deleted: false,
+        });
+        expect(mocks.remove).toHaveBeenCalledWith("volume", { withoutLastBackup: false });
+        await call("DELETE", "/volumes/volume?withoutLastBackup=true");
+        expect(mocks.remove).toHaveBeenLastCalledWith("volume", { withoutLastBackup: true });
         mocks.resolve.mockResolvedValue({
             rows: { row: { id: "attached", appId: "app-a", sharedVolumeId: "original" } },
             subject: {},
         });
-        expect((await call("DELETE", "/volumes/attached")).body).toEqual({ appId: "app-a", detached: true });
-        expect(mocks.remove).toHaveBeenCalledWith("attached");
+        expect((await call("DELETE", "/volumes/attached")).body).toEqual({
+            appId: "app-a",
+            detached: true,
+            deleted: true,
+        });
+        expect(mocks.remove).toHaveBeenLastCalledWith("attached", { withoutLastBackup: false });
+    });
+
+    it("says what deleting a Volume keeps", async () => {
+        const plan = { takesLastBackup: true, backups: 2, keptUntil: new Date("2026-12-18T10:00:00Z") };
+        mocks.removal.mockResolvedValue(plan);
+        expect((await call("GET", "/volumes/volume/removal")).status).toBe(200);
+        expect(mocks.removal).toHaveBeenCalledWith("volume");
     });
 
     it("packs a Volume and issues the download ticket to the person", async () => {

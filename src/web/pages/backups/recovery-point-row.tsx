@@ -157,7 +157,7 @@ function RowActions({ policy, run, actions }: { policy: BackupPolicyRow; run: Ba
                     size="sm"
                     disabled={restoreDisabled}
                     aria-label={policy.kind === "VOLUME" ? "Restore Volume" : "Restore database"}
-                    onClick={Actions.handler(() => actions.restore(policy, artifact))}
+                    onClick={() => actions.restore(policy, artifact)}
                 >
                     <Restore /> <span className="hidden md:inline">Restore</span>
                 </Button>

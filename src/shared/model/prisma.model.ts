@@ -157,6 +157,8 @@ export const AppVolumeModel = z.object({
     stateError: z.string().nullish(),
     imageSize: z.number().int().nullish(),
     movingSince: z.date().nullish(),
+    deletionRequestedAt: z.date().nullish(),
+    deletionError: z.string().nullish(),
     appId: z.string(),
     createdAt: z.date(),
     updatedAt: z.date(),

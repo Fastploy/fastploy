@@ -1,6 +1,7 @@
 import dataAccess from "@/server/adapters/db.client";
 import appDeletionService, { MAX_DELETION_ATTEMPTS } from "@/server/apps/app-deletion.service";
 import appLogsService from "@/server/apps/app-logs.service";
+import volumeRemovalService from "@/server/apps/volume-removal.service";
 import deploymentLogService from "@/server/deployments/deployment-logs.service";
 import environmentService from "@/server/projects/environment.service";
 import projectService from "@/server/projects/project.service";
@@ -76,6 +77,7 @@ class AppDeletionReconcilerService {
             });
             const projects = Map.groupBy(apps, ({ projectId }) => projectId).values();
             await Promise.all(Array.from(projects, (projectApps) => this.deleteProjectApps(projectApps)));
+            await volumeRemovalService.continueRemovals();
             await projectService.continueDeletions();
             await environmentService.continueDeletions();
         } catch (error) {

@@ -187,7 +187,8 @@ materialized archive; parallel restore is not implemented. A logical Backup rest
 any database of the same engine and the same or a newer version, on any Compute of the
 Organization.
 
-Volume restore writes the Backup's files into a new image on the Volume's Server, stops the
+Volume restore takes any Volume of the Organization the person may change, the Backup's own by default,
+so a deleted App's or Volume's Backup restores into another. It writes the Backup's files into a new image on the Volume's Server, stops the
 Volume's Apps, saves the current Volume as a snapshot, swaps the new image in one step, and
 starts the Apps again, on each tick until the Volume's Server accepted their deploys; Undo
 restore swaps the saved snapshot back, with every write the Apps made before they stopped. The image the restore replaced is deleted from the

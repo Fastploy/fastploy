@@ -54,6 +54,17 @@ export const volumeMoveOptionsZodModel = z.object({
 });
 export type VolumeMoveOptions = z.infer<typeof volumeMoveOptionsZodModel>;
 
+/** What deleting a Volume keeps of it, said before someone confirms. */
+const volumeRemovalZodModel = z.object({
+    /** Its schedule is on, so a last Backup is taken first. */
+    takesLastBackup: z.boolean(),
+    /** Its Volume Backups that can be restored now. */
+    backups: z.number().int(),
+    /** Until when its Backups stay restorable if it is deleted now. */
+    keptUntil: z.date(),
+});
+export type VolumeRemoval = z.infer<typeof volumeRemovalZodModel>;
+
 const restorePointsChanged = ({ params }: Sent) => [
     params?.volumeId ? ["app", "volumes", params.volumeId, "restore-points"] : ["app", "volumes"],
     ["app", "backups"],
@@ -94,13 +105,32 @@ export const appStorageContracts = {
         surface: "app",
         method: "DELETE",
         path: "/volumes/:volumeId",
-        summary: "Delete a Volume and its data on the next deploy, or detach a shared one",
+        summary:
+            "Delete a Volume and its data on the next deploy, once its last Backup ended, or detach a shared one; its Backups stay restorable for 7 days",
         params: volumeParams,
-        response: z.object({ appId: z.string(), detached: z.boolean() }),
+        query: z.object({ withoutLastBackup: z.enum(["true", "false"]).default("false") }),
+        response: z.object({
+            appId: z.string(),
+            detached: z.boolean(),
+            /** False while it waits for its last Backup. */
+            deleted: z.boolean(),
+        }),
         access: writeVolume,
         destructive: true,
         activity: onVolume("volume.delete", "Deleted or detached a Volume"),
         invalidates: volumeAppChanged,
+    }),
+    getVolumeRemoval: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/volumes/:volumeId/removal",
+        summary:
+            "What deleting a Volume keeps: whether a last Backup is taken, its Backups, and until when they restore",
+        params: volumeParams,
+        response: volumeRemovalZodModel,
+        // Said as someone confirms, so never from an earlier look.
+        cache: false,
+        access: writeVolume,
     }),
     getVolumeMoveOptions: defineContract({
         surface: "app",

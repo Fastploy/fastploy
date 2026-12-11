@@ -215,7 +215,7 @@ The **Storage Connection** every **Organization** has on Fastploy's own storage,
 _Avoid_: managed storage, default bucket
 
 **Deleted schedule**:
-A backup schedule deleted by a person, by fastploy.yaml moving it, or with its database. Its backups stay restorable on the Backups page for 7 days, into any database of the same engine and the same or a newer version.
+A backup schedule deleted by a person, by fastploy.yaml moving it, or with its database, App or Volume. Its backups stay restorable on the Backups page for 7 days: a database's into any database of the same engine and the same or a newer version, a Volume's into any Volume.
 _Avoid_: archived schedule, orphaned backups
 
 **Restore**:

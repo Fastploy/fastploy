@@ -8,7 +8,8 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 
 export type PhysicalRestoreMode = "RECOVERY_POINT" | "LATEST" | "POINT_IN_TIME";
 export type PhysicalRestoreTarget = { policy: BackupPolicyRow; artifactId: string; latestBlockedReason?: string };
-export type DatabaseRestoreTarget = { policy: BackupPolicyRow; artifactId: string };
+/** A Backup that restores into a database or Volume the person picks. */
+export type RestoreIntoTarget = { policy: BackupPolicyRow; artifactId: string };
 
 type RestorableBackup = { id: string; latestBlockedReason?: string };
 
@@ -49,7 +50,7 @@ export function useBackupActions() {
     const mutations = useBackupMutations();
     const [busy, setBusy] = useState(false);
     const [physicalRestore, setPhysicalRestore] = useState<PhysicalRestoreTarget>();
-    const [databaseRestore, setDatabaseRestore] = useState<DatabaseRestoreTarget>();
+    const [restoringInto, setRestoringInto] = useState<RestoreIntoTarget>();
 
     const guarded = async (run: () => Promise<unknown>) => {
         setBusy(true);
@@ -76,49 +77,26 @@ export function useBackupActions() {
             if (done) setPhysicalRestore(undefined);
         });
 
-    const restoreInto = (target: DatabaseRestoreTarget, appId: string) =>
+    const restoreInto = ({ policy, artifactId }: RestoreIntoTarget, id: string) =>
         guarded(async () => {
+            const params = { recoveryPointId: artifactId };
             const done = await Toast.fromMutation(
                 () =>
                     succeeded(
-                        mutations.restoreDatabase.mutateAsync({
-                            params: { recoveryPointId: target.artifactId },
-                            body: { targetAppId: appId },
-                        }),
+                        policy.kind === "VOLUME"
+                            ? mutations.restoreVolume.mutateAsync({ params, body: { volumeId: id } })
+                            : mutations.restoreDatabase.mutateAsync({ params, body: { targetAppId: id } }),
                     ),
                 "Restore started",
                 "Starting restore…",
             );
-            if (done) setDatabaseRestore(undefined);
+            if (done) setRestoringInto(undefined);
         });
 
-    const restoreVolume = async (policy: BackupPolicyRow, artifactId: string, volumeId: string) => {
-        const confirmed = await openConfirmDialog({
-            title: "Restore this Volume?",
-            description: `This replaces the Volume's data in ${policy.appName}. The App stops, Fastploy saves the Volume as it is now, and the App starts on the Backup's data. Undo restore brings back everything the App wrote until it stopped.`,
-            okButton: "Restore Volume",
-            destructive: true,
-        });
-        if (!confirmed) return;
-        await guarded(() =>
-            Toast.fromMutation(
-                () =>
-                    mutations.restoreVolume.mutateAsync({
-                        params: { recoveryPointId: artifactId },
-                        body: { volumeId },
-                    }),
-                "Restore started",
-                "Starting restore…",
-            ),
-        );
-    };
-
-    /** A logical Backup restores into a database the person picks; the others only into their own. */
-    const restore = async (policy: BackupPolicyRow, { id: artifactId, latestBlockedReason }: RestorableBackup) => {
-        if (policy.kind === "DATABASE_LOGICAL") setDatabaseRestore({ policy, artifactId });
-        else if (policy.kind === "POSTGRES_PHYSICAL" && policy.appId)
-            setPhysicalRestore({ policy, artifactId, latestBlockedReason });
-        else if (policy.volumeId) await restoreVolume(policy, artifactId, policy.volumeId);
+    /** A Continuous PostgreSQL Backup restores only into its own database; any other where the person picks. */
+    const restore = (policy: BackupPolicyRow, { id: artifactId, latestBlockedReason }: RestorableBackup) => {
+        if (policy.kind === "POSTGRES_PHYSICAL") setPhysicalRestore({ policy, artifactId, latestBlockedReason });
+        else setRestoringInto({ policy, artifactId });
     };
 
     const verify = (artifactId: string) =>
@@ -224,8 +202,8 @@ export function useBackupActions() {
         physicalRestore,
         closePhysicalRestore: () => setPhysicalRestore(undefined),
         restorePhysical,
-        databaseRestore,
-        closeDatabaseRestore: () => setDatabaseRestore(undefined),
+        restoringInto,
+        closeRestoreInto: () => setRestoringInto(undefined),
         restoreInto,
         restore,
         verify,

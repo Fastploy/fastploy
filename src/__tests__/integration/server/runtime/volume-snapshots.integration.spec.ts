@@ -287,12 +287,13 @@ describe("Volume snapshots", () => {
         await taken(serverId, point.name, made.handle);
         expect(await volumeSnapshotService.workFor(serverId)).toEqual([]);
 
-        await db().backupRun.update({ where: { id: run.id }, data: { status: "COMPLETED" } });
+        // A Backup still reading its snapshot ends, also when its Volume is deleted meanwhile.
+        await db().appVolume.delete({ where: { id: made.id } });
         expect((await volumeSnapshotService.workFor(serverId)).map(({ payload }) => payload)).toEqual([
-            { snapshot: source.name },
+            { snapshot: point.name },
         ]);
 
-        await db().appVolume.delete({ where: { id: made.id } });
+        await db().backupRun.update({ where: { id: run.id }, data: { status: "COMPLETED" } });
         expect((await volumeSnapshotService.workFor(serverId)).map(({ payload }) => payload)).toEqual([
             { snapshot: source.name },
             { snapshot: point.name },

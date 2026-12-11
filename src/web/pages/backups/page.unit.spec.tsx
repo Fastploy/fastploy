@@ -10,17 +10,17 @@ vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("./backups-table", () => ({
     default: ({
         data,
-        databases,
+        restoreInto,
         canChange,
     }: {
         data: { name: string }[];
-        databases: { name: string; place: string }[];
+        restoreInto: { name: string; place: string; takes: string }[];
         canChange: (row: { name: string }) => boolean;
     }) => (
         <>
             <p>
                 {data.length} schedules, restorable into{" "}
-                {databases.map(({ name, place }) => `${name} in ${place}`).join(", ")}
+                {restoreInto.map(({ name, place, takes }) => `${name} in ${place} (${takes})`).join(", ")}
             </p>
             <p>
                 Changes{" "}
@@ -64,6 +64,18 @@ afterEach(cleanup);
 
 const database = createTestApp({ id: "database", name: "db", appType: "POSTGRES" });
 const web = createTestApp({ id: "web", name: "web", appType: "APP" });
+const volume = {
+    appId: "web",
+    handle: "vol",
+    state: "READY",
+    size: 100,
+    sharedAccess: true,
+    readOnly: false,
+    shareWithOtherApps: false,
+    sharedVolumeId: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+};
 const bucket = { id: "bucket", name: "Backups bucket", managed: false };
 const schedule = {
     id: "policy-1",
@@ -123,9 +135,18 @@ it("explains what to add when no App can be backed up", async () => {
     expect(screen.queryByRole("button")).toBeNull();
 });
 
-it("lists existing schedules, restorable into the databases listed, with the new schedule action in the header", async () => {
-    renderPage({ rows: [schedule] });
-    expect(await screen.findByText("1 schedules, restorable into db in Demo Project / Production")).toBeTruthy();
+it("lists existing schedules, restorable into databases and own Volumes, with the new schedule action in the header", async () => {
+    const volumes = [
+        { ...volume, id: "files", containerMountPath: "/files", serverId: "server" },
+        { ...volume, id: "shared", containerMountPath: "/shared", sharedVolumeId: "files", serverId: "server" },
+        { ...volume, id: "undeployed", containerMountPath: "/new", serverId: null },
+    ];
+    renderPage({ rows: [schedule], apps: [database, { ...web, appVolumes: volumes }] });
+    expect(
+        await screen.findByText(
+            "1 schedules, restorable into db in Demo Project / Production (POSTGRESQL), web /files in Demo Project / Production (VOLUME)",
+        ),
+    ).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /New schedule/ })).toHaveLength(1);
     expect(screen.queryByText("No Backup schedules")).toBeNull();
 });

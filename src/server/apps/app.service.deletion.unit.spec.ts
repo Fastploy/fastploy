@@ -102,7 +102,7 @@ describe("AppService deletion", () => {
         });
         expect(mocks.retireSchedules).toHaveBeenNthCalledWith(2, {
             where: schedules,
-            data: { appId: null, volumeId: null, environmentId: null, enabled: false },
+            data: { appId: null, volumeId: null, environmentId: null },
         });
         expect(mocks.transaction).toHaveBeenCalledWith(["mark-deleted", "detach"]);
         expect(mocks.transaction).toHaveBeenCalledBefore(mocks.deleteRow);

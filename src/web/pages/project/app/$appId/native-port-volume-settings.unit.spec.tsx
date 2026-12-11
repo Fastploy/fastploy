@@ -89,6 +89,8 @@ it("retains a read-only volume mount when editing its size", async () => {
                 stateError: null,
                 imageSize: null,
                 movingSince: null,
+                deletionRequestedAt: null,
+                deletionError: null,
                 createdAt: new Date(0),
                 updatedAt: new Date(0),
             }}

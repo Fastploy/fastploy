@@ -10,7 +10,7 @@ import {
     DialogTitle,
 } from "@/web/components/ui/dialog";
 
-/** A database restore's dialog: what it replaces, the choices it needs, and the button that starts it. */
+/** A restore's dialog: what it replaces, the choices it needs, and the button that starts it, named like the dialog. */
 export function RestoreDialogFrame({
     open,
     title,
@@ -41,7 +41,7 @@ export function RestoreDialogFrame({
                         Cancel
                     </Button>
                     <Button disabled={!canRestore} onClick={onRestore}>
-                        Restore database
+                        {title}
                     </Button>
                 </DialogFooter>
             </DialogContent>

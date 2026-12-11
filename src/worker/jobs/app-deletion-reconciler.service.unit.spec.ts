@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     deploymentLogs: vi.fn(),
     expiredLogs: vi.fn(),
     scheduleJob: vi.fn(),
+    continueVolumes: vi.fn(),
     continueProjects: vi.fn(),
     continueEnvironments: vi.fn(),
     reconcilePreviews: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@/server/apps/app-deletion.service", () => ({
     default: { reconcile: mocks.reconcileApp },
     MAX_DELETION_ATTEMPTS: 5,
 }));
+vi.mock("@/server/apps/volume-removal.service", () => ({ default: { continueRemovals: mocks.continueVolumes } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: { deleteLogsForMissingApps: mocks.deploymentLogs, deleteLogsPastRetention: mocks.expiredLogs },
 }));
@@ -66,7 +68,8 @@ it("deletes every waiting App and keeps going when one fails, saying why in one 
         "App a deletion will retry: The Backup taken before deleting docs failed.",
     );
     expect(console.error).not.toHaveBeenCalled();
-    // Then Projects and Environments being deleted pick up new Apps, and go once their last App has.
+    // Then Volumes waiting for their last Backup, and Projects and Environments being deleted pick up new Apps, and go once their last App has.
+    expect(mocks.continueVolumes).toHaveBeenCalledAfter(mocks.reconcileApp);
     expect(mocks.continueProjects).toHaveBeenCalledAfter(mocks.reconcileApp);
     expect(mocks.continueEnvironments).toHaveBeenCalledAfter(mocks.continueProjects);
 });

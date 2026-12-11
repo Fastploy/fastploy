@@ -85,8 +85,8 @@ An audit of what Fastploy backs up found backups that were lost or went unnotice
 - **A restore went only into the database backed up.** It now goes into any database of the same engine
   and the same or a newer version the person may change, in any Project, Environment or Compute, when
   they may read the database backed up; a deleted database's backups only an Organization admin restores.
-  That also restores a database whose Compute is gone. Continuous PostgreSQL and Volume restores still need
-  their own database or Volume.
+  That also restores a database whose Compute is gone. Continuous PostgreSQL restores still need their own
+  database.
 - **Missing backups raised no Alert.** An Alert only opened when a run failed; nothing opened when no
   run started: an offline Compute, a failing default, a run that never ends. `BACKUP_OVERDUE` opens when
   no backup finished since a slot, one interval after it, at least an hour and at most six. A backup
@@ -111,3 +111,20 @@ migration. Restores stay in the dashboard: they replace data, which a person dec
   restores go through Fastploy.
 - The runner and the control plane pass a session token with storage credentials; the runner that
   understands it ships before the control plane sends it.
+
+## Amendment, 2026-12-11: a Volume's Backups outlive it too
+
+Deleting a Volume deleted its Backups with it, and with them the key that opens them, while its dialog
+named only the Volume's data.
+
+- **A deleted Volume's schedules are kept as deleted ones.** Its Backups stay restorable for 7 days. The
+  database sets a schedule's App, Volume and Environment to null when one goes instead of deleting the
+  schedule, so no deletion reaches a Backup or its key.
+- **A last Backup comes first,** on the Volume's schedules that are on and, for a database's data Volume, on
+  the database's. The Volume stays in use until it ended, and stays when it failed; only then does the dialog
+  offer "Delete without a last Backup". Before someone confirms, the dialog says until when its Backups stay
+  restorable, or that there are none.
+- **A Volume Backup restores into any Volume** the person may change, made on a Server, in any Project,
+  Environment or Compute, as a logical Backup does into any database of its engine. A whole-bucket Storage
+  Connection still reaches only Production.
+- **Removing a Compute** is refused while Backups of Volumes deleted from it are restorable, as for databases.

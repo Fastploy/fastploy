@@ -72,6 +72,8 @@ function volume(sharedAccess: boolean, extra: Partial<AppVolume> = {}): AppVolum
         state: "READY",
         stateError: null,
         movingSince: null,
+        deletionRequestedAt: null,
+        deletionError: null,
         imageSize: 1024,
         createdAt: new Date(0),
         updatedAt: new Date(0),

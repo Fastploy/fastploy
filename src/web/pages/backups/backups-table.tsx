@@ -12,8 +12,8 @@ import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { BackupScheduleCard } from "./backup-schedule-card";
 import { type BackupRunRow, isActiveStatus, schedulesNeedingAttention } from "./backup-view.utils";
-import { DatabaseRestoreDialog, type RestoreDatabase } from "./database-restore-dialog";
 import { PhysicalRestoreDialog } from "./physical-restore-dialog";
+import { type RestoreChoice, RestoreIntoDialog } from "./restore-into-dialog";
 import { useBackupActions } from "./use-backup-actions";
 
 /** Open every schedule while there are only a few; past that, each opens on demand. */
@@ -21,11 +21,11 @@ const OPEN_BY_DEFAULT_LIMIT = 3;
 
 export default function BackupsTable({
     data,
-    databases,
+    restoreInto,
     canChange,
 }: {
     data: BackupPolicyRow[];
-    databases: RestoreDatabase[];
+    restoreInto: RestoreChoice[];
     canChange: (policy: BackupPolicyRow) => boolean;
 }) {
     const rows = useBackupStatusStream(data);
@@ -58,11 +58,11 @@ export default function BackupsTable({
                     <BackupActivity runs={runs} />
                 </TabsContent>
             </QueryTabs>
-            <DatabaseRestoreDialog
-                target={actions.databaseRestore}
-                databases={databases}
+            <RestoreIntoDialog
+                target={actions.restoringInto}
+                choices={restoreInto}
                 busy={actions.busy}
-                onClose={actions.closeDatabaseRestore}
+                onClose={actions.closeRestoreInto}
                 onRestore={Actions.handler(actions.restoreInto)}
             />
             <PhysicalRestoreDialog
