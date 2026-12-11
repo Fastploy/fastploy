@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fastploy/fastploy/backup-runner/internal/blob"
+	"github.com/fastploy/fastploy/backup-runner/internal/diskfull"
 	"github.com/fastploy/fastploy/backup-runner/internal/engine"
 	"github.com/fastploy/fastploy/backup-runner/internal/physicalpostgres"
 	"github.com/fastploy/fastploy/backup-runner/internal/pipeline"
@@ -43,6 +44,8 @@ const (
 	// ErrorWALNotArchived is a restore to the latest data whose database's WAL up to where it stopped never reached
 	// the archive: it restores nothing rather than leave commits out.
 	ErrorWALNotArchived ErrorCode = "WAL_NOT_ARCHIVED"
+	// ErrorDiskFull is a disk without room: the Volume a restore writes, the database's own or the runner's.
+	ErrorDiskFull ErrorCode = "DISK_FULL"
 )
 
 type ExecutionError struct {
@@ -409,6 +412,9 @@ func executionError(err error) error {
 	}
 	if errors.Is(err, physicalpostgres.ErrStopNotArchived) {
 		return &ExecutionError{Code: ErrorWALNotArchived, cause: err}
+	}
+	if diskfull.Is(err) {
+		return &ExecutionError{Code: ErrorDiskFull, cause: err}
 	}
 	if errors.Is(err, pipeline.ErrStorageFailed) && errors.Is(err, pipeline.ErrCommandCanceled) {
 		return &ExecutionError{Code: ErrorStorage, cause: err}
