@@ -63,7 +63,9 @@ The Cron jobs section describes common schedules in words and shows when each jo
   progress within 30 seconds.
 - **Suspend.** Turning off **Run on schedule** keeps the job and stops its schedule. **Run now** still
   works.
-- **Delete.** Deleting a cron job stops a run of it in progress, **Run now** runs too; its past
+- **Cancel.** A run in progress can be cancelled, whatever started it ([Cancelling a run](#cancelling-a-run)). The
+  schedule goes on: the next due time runs as usual.
+- **Delete.** Deleting a cron job cancels a run of it in progress, **Run now** runs too; its past
   runs stay among the App's runs.
 
 Previews do not copy cron jobs and cannot have any, so a pull request never runs a production
@@ -83,6 +85,18 @@ minute. A run started from the dashboard, with **Run now** or with `fastploy cro
 Do not put secrets in commands: people who can read the App see commands in the Cron jobs section. Put them in
 the App's variables and refer to them, as in `psql "$DATABASE_URL" -c 'select 1'`.
 
+## Cancelling a run
+
+**Cancel** on a run in **Recent runs** or in its dialog stops it, once confirmed: a scheduled run, a **Run now** run or a
+command. So do `fastploy cron cancel` and the REST API. Its Server sends the command the stop signal, then kills what
+is left after the App's grace period. The run shows **Cancelling** until its Server says how it ended, then
+**Cancelled**, which is not a failure and opens no Alert. A command that ended on its own before the cancellation reached
+it keeps its end, **Done** or **Failed**.
+
+A run that no Server was sent yet ends at once and never starts. A run on a Server that is away stays **Cancelling**: the
+Server stops it once it is back, or reports how it ended meanwhile. If the Server is removed instead, the run ends
+**Cancelled**.
+
 ## Runs and their output
 
 **Recent runs** lists the runs of the last seven days, newest first: scheduled runs, **Run now** runs and
@@ -99,15 +113,18 @@ and ended, its status and exit code, and, for a failed run, the reason:
 | `TIMED_OUT` | It ran longer than its time limit |
 | `COULD_NOT_START` | Its Server could not create or start its container, or did not start it within 15 minutes |
 | `IMAGE_PULL` | Its image could not be downloaded |
-| `UNKNOWN` | It was cancelled, as with Ctrl+C in `fastploy run` or when its App was deleted; its Server stopped it because the job may have moved to another Server; or the Server lost it before Fastploy saw how it ended |
+| `UNKNOWN` | Its Server stopped it because the job may have moved to another Server, or the Server lost it before Fastploy saw how it ended |
+
+A run someone cancelled has the status **Cancelled** (`CANCELLED`) and no reason, also one that Ctrl+C in `fastploy run`
+or deleting its cron job cancelled; until it ended, `cancelRequestedAt` says when that was asked.
 
 A skipped run has the status **Skipped** and says why: the previous run still went on, it could not
 start within five minutes, or its Server could not confirm it still owned the job.
 
 A cron job whose latest run failed opens a **Cron job failed** Alert, which `fastploy doctor`
 lists too. It resolves when a later run succeeds, scheduled or **Run now**, or when the job is suspended
-or deleted. The same Alert opens when no Server of the Compute could take a running App's job for two
-minutes, since its runs are not happening.
+or deleted. A cancelled run neither opens nor resolves it. The same Alert opens when no Server of the Compute
+could take a running App's job for two minutes, since its runs are not happening.
 
 From the CLI and the REST API:
 
@@ -117,20 +134,18 @@ From the CLI and the REST API:
 | Runs, scheduled and manual | `fastploy cron runs web [job] --since 7d` | `GET /api/v1/apps/:appId/runs?job=&since=&limit=` |
 | One run's output | `fastploy logs web --run <id>` | `GET /api/v1/apps/:appId/runs/:runId/logs` |
 | Run a cron job now and wait | `fastploy cron run web <job>` | `POST /api/v1/apps/:appId/cron-jobs/:name/runs` |
-| Cancel a command or a **Run now** run | Ctrl+C in `fastploy run` | `POST /api/v1/apps/:appId/runs/:runId/cancel` |
+| Cancel a run, whatever started it | `fastploy cron cancel web <id>`, or Ctrl+C in `fastploy run` | `POST /api/v1/apps/:appId/runs/:runId/cancel` |
 
 `fastploy cron run` exits with the run's exit code, like `fastploy run`.
 
 ## Who can do what
 
 People who can read the App see its cron jobs, commands, runs and output. People who can change
-or deploy the App add, edit, suspend and delete cron jobs, run them now and run commands.
+or deploy the App add, edit, suspend and delete cron jobs, run them now, run commands and cancel runs.
 
 ## Limits
 
 - Commands and schedules run only where `/bin/sh` exists.
-- A run cannot be stopped from the Cron jobs section before its time limit. The REST API cancels one that its
-  schedule did not start.
 - A scheduled run's output is read when its Server reports that it ended; while it runs, **Logs** reads it
   live from its Server.
 - Runs and their output stay seven days. Fastploy keeps the last 512 KB of a run's output; while it runs,
@@ -151,8 +166,10 @@ Fastploy stores cron jobs (`AppCronJob`) and records their runs (`AppJobRun`); e
   it; its final result ends the task and the run, with its exit code, whether the kernel killed it for
   memory, timed out or was cancelled, and the end of its log, read from the Server (which keeps a task's
   log a day), or the 16 KiB tail its result carried when the Server cannot be read.
-- Cancelling a task (the run's cancel route, or deleting its App) sends `task.cancel`: the Agent sends the stop
-  signal, then kills what is left after the grace period, and the task's own result says it was cancelled.
+- Cancelling a run (`appJobRunService.cancel`) sets its `cancelRequestedAt` and its task's, which sends `task.cancel`: the
+  Agent sends the stop signal, then kills what is left after the grace period, and the task's own result says it was
+  cancelled. Deleting an App cancels its tasks the same way. A task whose `task.run` item was never sent ends without
+  its Server; a run cancelled before its task was made has the task cancelled as soon as it is.
 - `fastploy run` starts its run with `followed`, which sets `followedUntil` five minutes ahead
   (`FOLLOWED_RUN_SILENCE_MS`), and renews it every 30 seconds through `POST /apps/:appId/runs/:runId/follow`.
   The sweep below cancels a run whose `followedUntil` passed. Five minutes outlast an update of the control plane,
@@ -194,5 +211,8 @@ Scheduled runs (ADR 0034, "Scheduled jobs") fire on the Agent:
   run of the same due time. The Agent forgets an ended run once a heartbeat carrying it was answered. A run
   whose container is gone after the Agent restarted ends as lost; the sweep ends a scheduled run still
   running after 25 hours, or whose Server was removed, the same way.
+- **Cancel.** A scheduled run has no `Task`, but the Agent runs it as a task named by the run's ID, so the Server it runs
+  on gets `task.cancel` with that ID (`appJobRunService.cancelsFor`). The heartbeat that carries its end says
+  `cancelled`. An Agent that does not send `cancelled` yet counts as having cancelled any run that failed after someone asked.
 - **Run now** is a `task.run` to the job's owner, with `cronJob` set, so the Agent refuses it while a run of
   the job goes on; it is refused while the job moves.

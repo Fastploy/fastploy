@@ -49,6 +49,17 @@ Each job's command writes where it ran, so two Servers running one due time show
    - on the two-Server Compute, runs go on while the mesh is up (the peers answer the round trip);
    - within 2 minutes of the tunnels coming back, `runs every-minute` holds all 60 runs, each once, with output;
    - `/var/lib/fastploy/agent/cron/cron.json` on the owner holds no ended run afterwards.
+
+   Then cancel runs the Agent started alone, with `every-minute` suspended and a job `stuck` (`* * * * *`,
+   `sleep 7200`):
+   1. Stop both tunnels, wait until `stuck` started a run on its owner, and start them again. Once **Recent runs** shows
+      the run, cancel it.
+   2. Wait for the next run. Stop the owner's tunnel, cancel the run, wait 70 minutes and start the tunnel again.
+
+   Pass:
+   - the first run ends **Cancelled** within the App's grace period plus 20 seconds, and the next due time starts a run;
+   - the second shows **Cancelling** while its Server is away and ends **Cancelled** within a minute of its return;
+   - `fastploy doctor` lists no **Cron job failed** Alert.
 4. **DR-30: a drain with Cron jobs on the drained Server.**
    1. Add `hourly-long` (`0 * * * *`, `sleep 1800`) and wait for its run to start.
    2. Drain the owner of both jobs for removal.
@@ -115,5 +126,5 @@ Each job's command writes where it ran, so two Servers running one due time show
   and `tools/drills/dr-loss.sh`'s `result.txt`.
 
 ## Cleanup
-- Delete the cron jobs `every-minute`, `hourly-long` and `long` in `drill-web`'s Settings.
+- Delete the cron jobs `every-minute`, `stuck`, `hourly-long` and `long` in `drill-web`'s Settings.
 - `tools/drills/dr-lease.sh down`, and release the test bed.

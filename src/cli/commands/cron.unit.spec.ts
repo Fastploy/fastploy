@@ -1,6 +1,6 @@
 import { asJson, fakeApi, LINK, run, stackSummary, tempRepository, testContext } from "../cli-test.fixture";
 import type { CliError } from "../errors";
-import { cron, cronRun, cronRuns } from "./cron";
+import { cron, cronCancel, cronRun, cronRuns } from "./cron";
 import { logs } from "./logs";
 
 const APP = "/api/v1/apps/app-web";
@@ -144,6 +144,49 @@ describe("cron", () => {
             message: "web has no cron job hourly. It has: nightly-report, weekly.",
         });
         expect((await failure(run(cronRun, context, "web")))?.code).toBe("usage");
+    });
+});
+
+describe("cron cancel", () => {
+    const RUN = `${APP}/runs/${failedRun.id}`;
+    const going = { ...failedRun, status: "RUNNING", exitCode: null, finishedAt: undefined, failure: undefined };
+    const cancelRequestedAt = "2026-10-28T11:59:59.000Z";
+    const answering = (answer: object) =>
+        setup({ [`POST ${RUN}/cancel`]: () => undefined, [`GET ${RUN}`]: answer, [`GET ${APP}/runs`]: [answer] });
+
+    it("cancels a run by its ID, and cron runs shows it as Cancelling, then Cancelled", async () => {
+        const stopping = answering({ ...going, failureReason: undefined, cancelRequestedAt });
+        const result = await run(cronCancel, stopping.context, "web", failedRun.id);
+        expect(stopping.server.calls.some(({ method, path }) => method === "POST" && path === `${RUN}/cancel`)).toBe(
+            true,
+        );
+        expect(asJson(result.data)).toEqual({
+            service: "web",
+            run: failedRun.id,
+            job: "nightly-report",
+            status: "RUNNING",
+            cancelRequestedAt,
+        });
+        expect(result.text).toContain(`Cancelling run ${failedRun.id}.`);
+        expect((await run(cronRuns, stopping.context, "web")).text).toContain("  Cancelling  ");
+
+        const stopped = answering({ ...going, status: "CANCELLED", failureReason: undefined, exitCode: 143 });
+        expect((await run(cronCancel, stopped.context, "web", failedRun.id)).text).toBe(
+            `Run ${failedRun.id} is cancelled.`,
+        );
+        expect((await run(cronRuns, stopped.context, "web")).text).toContain("  Cancelled  ");
+    });
+
+    it("says when the run already ended, is not the service's, or was not named", async () => {
+        const { context } = answering(failedRun);
+        expect(await failure(run(cronCancel, context, "web", failedRun.id))).toMatchObject({
+            code: "already_ended",
+            message: `Run ${failedRun.id} already ended: Failed (out of memory).`,
+        });
+        expect((await failure(run(cronCancel, context, "web", "22222222-3333-4444-8555-666666666666")))?.code).toBe(
+            "not_found",
+        );
+        expect((await failure(run(cronCancel, context, "web")))?.code).toBe("usage");
     });
 });
 

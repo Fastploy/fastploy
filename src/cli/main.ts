@@ -8,7 +8,7 @@ import type { Command, Input, Options, Result } from "./command";
 import { login, logout, whoami } from "./commands/auth";
 import { backupsList, backupsRestore, backupsRun, backupsStorage } from "./commands/backups";
 import { changesDiscard, changesList } from "./commands/changes";
-import { cron, cronRun, cronRuns } from "./commands/cron";
+import { cron, cronCancel, cronRun, cronRuns } from "./commands/cron";
 import { dbConnect, dbCreate } from "./commands/db";
 import { deploy, plan, promote, status } from "./commands/deploy";
 import { deployCancel } from "./commands/deploy-cancel";
@@ -59,6 +59,7 @@ export const COMMANDS: Command[] = [
     cron,
     cronRuns,
     cronRun,
+    cronCancel,
     logs,
     metrics,
     open,

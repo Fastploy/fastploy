@@ -1,4 +1,4 @@
-import { taskFailure } from "./job-run-failure.utils";
+import { taskFailure, unsuccessfulEnd } from "./job-run-failure.utils";
 
 const ended = (patch = {}) => ({
     exitCode: null,
@@ -56,5 +56,34 @@ describe("taskFailure", () => {
         [{}, { reason: "COULD_NOT_START", message: "it could not start. Its Server did not say why." }],
     ])("words %o as what ended it", (task, failure) => {
         expect(taskFailure(ended(task))).toEqual(failure);
+    });
+});
+
+describe("unsuccessfulEnd", () => {
+    const cancelRequestedAt = new Date("2026-12-07T10:00:00Z");
+    const CANCELLED = { status: "CANCELLED", failureReason: null, failure: null };
+
+    it.each([
+        ["its Server cancelled", { exitCode: 143, cancelled: true }],
+        ["that never ran", { cancelRequestedAt, error: "The item's deadline passed before the Agent could start it." }],
+        ["its Server lost meanwhile", { cancelRequestedAt, lost: true }],
+        ["the lease stopped first", { cancelRequestedAt, fenced: true, exitCode: 143 }],
+    ])("calls a run %s cancelled, not failed", (_, task) => {
+        expect(unsuccessfulEnd(ended(task))).toEqual(CANCELLED);
+    });
+
+    it.each([
+        ["EXIT_CODE", { exitCode: 3 }],
+        ["TIMED_OUT", { exitCode: 143, timedOut: true }],
+        ["OUT_OF_MEMORY", { exitCode: 137, oomKilled: true }],
+    ])("keeps the end %s of a run that came before its cancellation did", (failureReason, task) => {
+        expect(unsuccessfulEnd(ended({ ...task, cancelRequestedAt }))).toMatchObject({
+            status: "FAILED",
+            failureReason,
+        });
+    });
+
+    it("calls a run no one cancelled failed", () => {
+        expect(unsuccessfulEnd(ended({ lost: true }))).toMatchObject({ status: "FAILED", failureReason: "UNKNOWN" });
     });
 });

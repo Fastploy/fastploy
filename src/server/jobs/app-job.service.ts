@@ -8,7 +8,7 @@ import {
     JOB_RUN_RETENTION_DAYS,
     MAX_RUNS_LISTED,
 } from "@/shared/model/app-job.model";
-import { ConflictException, ServiceException } from "@/shared/model/service.exception.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appSourceOwnershipService, { type WriteSource } from "../apps/app-source-ownership.service";
 import appDeploymentService from "../deployments/app-deployment.service";
@@ -50,9 +50,6 @@ const NOT_DEPLOYED = "Deploy this App first. Jobs run its current Deployment.";
 const RUNNING = "This cron job is running. Wait for it to finish.";
 const NOT_PLACED =
     "No Server of this Compute can run this cron job: none with the Apps role is connected, open to new Replicas, runs tasks and holds the App's current Deployment.";
-const SCHEDULED_RUN =
-    "The schedule started this run, so Fastploy cannot cancel it. Its time limit stops it, and so does deleting the cron job.";
-const STARTING = "This run is still starting. Try again in a moment.";
 /** Run now of one Cron job, one at a time in this process. */
 const runsNow = new KeyedQueue();
 const DAY_MS = 24 * 60 * 60_000;
@@ -155,23 +152,23 @@ class AppJobService {
     }
 
     /**
-     * A Run now is cancelled, and its Server's next document, without the job, stops a scheduled one. Its past runs
-     * stay for their seven days.
+     * A run in progress is cancelled; its Server's next document, without the job, stops a scheduled one too. Its past
+     * runs stay for their seven days.
      */
     async delete(appId: string, id: string, source?: WriteSource) {
         const { running, servers } = await this.change(
             appId,
             async (tx) => {
                 const runs = await tx.appJobRun.findMany({
-                    where: { appId, cronJobId: id, status: "RUNNING", taskId: { not: null } },
-                    select: { taskId: true },
+                    where: { appId, cronJobId: id, status: "RUNNING" },
+                    select: { id: true },
                 });
                 await tx.appCronJob.delete({ where: { id, appId } });
                 return { running: runs, servers: await cronJobPlacementService.release(tx, id) };
             },
             source,
         );
-        for (const { taskId } of running) if (taskId) await taskService.cancel(taskId);
+        for (const run of running) await appJobRunService.cancel(run.id);
         await workloadDesiredService.publish(servers);
     }
 
@@ -191,17 +188,6 @@ class AppJobService {
     /** A `followed` run ends with the client that follows it (app-job-run.service.ts `stopUnfollowed`). */
     async runCommand(appId: string, command: string, timeoutMinutes = DEFAULT_JOB_TIMEOUT_MINUTES, followed = false) {
         return this.startRun(appId, { command, timeoutMinutes, followed });
-    }
-
-    /** Its Server then says how it ended. A run that ended stays as it ended. */
-    async cancelRun(appId: string, runId: string) {
-        const run = await dataAccess.client.appJobRun.findFirstOrThrow({
-            where: { id: runId, appId },
-            select: { status: true, trigger: true },
-        });
-        if (run.status !== "RUNNING") return;
-        if (run.trigger === "SCHEDULE") throw new ServiceException(SCHEDULED_RUN);
-        if (!(await appJobRunService.stop(runId))) throw new ConflictException(STARTING);
     }
 
     /** None for another App's run or one older than seven days. */
@@ -286,6 +272,11 @@ class AppJobService {
                 cronJob: cronJob && { id: cronJob.id, serverId: cronJob.serverId },
             });
             await dataAccess.client.appJobRun.updateMany({ where: { id: runId }, data: { taskId: task.id } });
+            // Someone may have cancelled it before there was a task to cancel.
+            const cancelled = await dataAccess.client.appJobRun.count({
+                where: { id: runId, cancelRequestedAt: { not: null } },
+            });
+            if (cancelled > 0) await taskService.cancel(task.id);
         } catch (error) {
             await dataAccess.client.appJobRun.deleteMany({ where: { id: runId } });
             throw error;
