@@ -196,7 +196,7 @@ describe("AppTemplateService", () => {
             it.each([
                 [null, "", ""],
                 ['["--appendonly","yes"]', "", ""],
-                ['["--requirepass","secret"]', "secret", ":secret@"],
+                ['["--requirepass","secret"]', "secret", "default:secret@"],
             ])("reads Redis password from container arguments %s", (containerArgs, password, credentials) => {
                 const app = createTestApp({
                     id: "redis-app",
@@ -248,7 +248,7 @@ describe("AppTemplateService", () => {
                 expect(AppTemplateUtils.getDatabaseModelFromApp(app, "cache")).toMatchObject({
                     hostname: "cache",
                     password: "a%b/c@d",
-                    internalConnectionUrl: "redis://:a%25b%2Fc%40d@cache:6379",
+                    internalConnectionUrl: "redis://default:a%25b%2Fc%40d@cache:6379",
                 });
             });
 
