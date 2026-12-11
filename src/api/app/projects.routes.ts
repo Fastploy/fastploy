@@ -102,7 +102,7 @@ async function createGitHubApp(session: UserSession, base: Base, source: Extract
     return added(session, app.id, repository.name, source.deploy);
 }
 
-/** A database, cache or queue such as `redis:7` gets no public address. */
+/** A database, cache or queue such as `redis:7` gets no public address, and an image exposing no port gets no port. */
 async function createImageApp(session: UserSession, base: Base, source: Extract<QuickSource, { kind: "image" }>) {
     const { organizationId } = session;
     const { containerImageSource } = source;
@@ -120,7 +120,8 @@ async function createImageApp(session: UserSession, base: Base, source: Extract<
         },
         false,
     );
-    await appService.savePort({ appId: app.id, port: exposed[0] ?? 80 });
+    const [port] = exposed;
+    if (port !== undefined) await appService.savePort({ appId: app.id, port });
     if (looksLikeWebService(exposed)) await givePublicAddress(organizationId, app.id);
     return added(session, app.id, app.name, source.deploy);
 }
