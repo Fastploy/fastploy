@@ -18,6 +18,7 @@ import emailService from "../platform/email.service";
 import drainService from "../runtime/drain.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { liveChanges } from "../utils/live-changes.utils";
+import { eachApart } from "../utils/pass.utils";
 import { tryWithSessionLock, withSessionLock } from "../utils/pg-lock.utils";
 import { configuredPublicOrigin } from "../utils/public-origin.utils";
 import { isAtLeast } from "./agent-version.utils";
@@ -152,7 +153,12 @@ class SystemUpdateService {
             },
             select: windowPolicySelect,
         });
-        await mapConcurrent(policies, COMPUTE_CONCURRENCY, (policy) => this.startWindow(policy, now));
+        await eachApart(
+            policies,
+            COMPUTE_CONCURRENCY,
+            ({ computeId }) => `[SystemUpdates] The window of Compute ${computeId} did not start.`,
+            (policy) => this.startWindow(policy, now),
+        );
     }
 
     private async startWindow(policy: WindowPolicy, now: Date) {
@@ -413,7 +419,12 @@ class SystemUpdateService {
             where: { automaticRestarts: true, compute: { status: "READY" } },
             select: noticePolicySelect,
         });
-        await mapConcurrent(policies, COMPUTE_CONCURRENCY, (policy) => this.sendRestartNotice(policy, now));
+        await eachApart(
+            policies,
+            COMPUTE_CONCURRENCY,
+            ({ computeId }) => `[SystemUpdates] The restart notice of Compute ${computeId} was not sent.`,
+            (policy) => this.sendRestartNotice(policy, now),
+        );
     }
 
     private async sendRestartNotice(policy: NoticePolicy, now: Date) {

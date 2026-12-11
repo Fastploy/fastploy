@@ -19,6 +19,8 @@ beforeEach(() => vi.resetAllMocks());
 describe("keepOutputEnd", () => {
     it("keeps short output whole, and only the whole last lines of long output", () => {
         expect(keepOutputEnd("a\nb\n")).toEqual({ output: "a\nb\n", outputTruncated: false });
+        // PostgreSQL's text can't hold what a program may print.
+        expect(keepOutputEnd("a\0b\n")).toEqual({ output: "ab\n", outputTruncated: false });
         const line = `${"x".repeat(1023)}\n`;
         const { output, outputTruncated } = keepOutputEnd(`head\n${line.repeat(600)}`);
         expect(outputTruncated).toBe(true);

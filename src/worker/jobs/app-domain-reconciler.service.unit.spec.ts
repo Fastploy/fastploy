@@ -18,7 +18,7 @@ async function runJob() {
 describe("AppDomainReconcilerService", () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
     });
     afterEach(() => vi.restoreAllMocks());
 
@@ -39,15 +39,18 @@ describe("AppDomainReconcilerService", () => {
             mocks.reconcileAppDomains.mock.invocationCallOrder[0] ?? 0,
         );
         expect(mocks.reconcileAppDomains).toHaveBeenCalledOnce();
-        expect(console.warn).not.toHaveBeenCalled();
+        expect(console.error).not.toHaveBeenCalled();
     });
 
-    it("warns instead of failing the job when a step fails, and skips the steps after it", async () => {
+    it("syncs the App domains when the Domains failed", async () => {
         mocks.reconcileDomains.mockRejectedValueOnce(new Error("Cloudflare down"));
 
         await runJob();
 
-        expect(console.warn).toHaveBeenCalledWith("[App domains] Reconciliation failed", new Error("Cloudflare down"));
-        expect(mocks.reconcileAppDomains).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledWith(
+            expect.stringContaining("The Domains were not reconciled."),
+            new Error("Cloudflare down"),
+        );
+        expect(mocks.reconcileAppDomains).toHaveBeenCalledOnce();
     });
 });

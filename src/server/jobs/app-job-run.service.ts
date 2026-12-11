@@ -14,6 +14,7 @@ import dataAccess from "../adapters/db.client";
 import alertService, { type AlertInput } from "../alerts/alert.service";
 import taskService from "../runtime/task.service";
 import { liveChanges } from "../utils/live-changes.utils";
+import { eachApart, runSteps } from "../utils/pass.utils";
 import { LOST_RUN, taskFailure } from "./job-run-failure.utils";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -75,13 +76,17 @@ function cronRunEnd(run: AgentCronRun) {
  */
 class AppJobRunService {
     async sweep(now = new Date()) {
-        await this.stopUnfollowed(now);
         const before = new Date(now.getTime() - JOB_RUN_RETENTION_DAYS * DAY_MS);
-        await dataAccess.client.appJobRun.deleteMany({ where: { startedAt: { lt: before } } });
-        await taskService.prune(before);
-        await this.endLost(now);
-        await this.readMissedOutput(now);
-        await this.checkFailures(now);
+        await runSteps({
+            "[Runs] Runs nobody follows were not stopped.": () => this.stopUnfollowed(now),
+            "[Runs] Old runs were not deleted.": async () => {
+                await dataAccess.client.appJobRun.deleteMany({ where: { startedAt: { lt: before } } });
+                await taskService.prune(before);
+            },
+            "[Runs] Lost runs were not ended.": () => this.endLost(now),
+            "[Runs] Missed output was not read.": () => this.readMissedOutput(now),
+            "[Runs] Failed Cron jobs were not checked.": () => this.checkFailures(now),
+        });
     }
 
     /** Only a run started to be followed. */
@@ -98,7 +103,12 @@ class AppJobRunService {
             where: { status: "RUNNING", followedUntil: { lt: now } },
             select: { id: true },
         });
-        for (const { id } of left) await this.stop(id);
+        await eachApart(
+            left,
+            1,
+            ({ id }) => `[Runs] Run ${id} was not stopped.`,
+            ({ id }) => this.stop(id),
+        );
     }
 
     /** False for a run without a task: its schedule started it, or its task is not made yet. */
@@ -125,15 +135,20 @@ class AppJobRunService {
             },
             select: { id: true, appId: true, serverId: true, app: { select: { environmentId: true } } },
         });
-        for (const run of missed) {
-            const read = await taskService.outputOf(
-                { taskId: run.id, environmentId: run.app.environmentId, serverId: run.serverId ?? "" },
-                null,
-            );
-            if (read.output === null) continue;
-            await dataAccess.client.appJobRun.updateMany({ where: { id: run.id, output: null }, data: read });
-            liveChanges.publish({ topic: "run", id: run.id, appId: run.appId });
-        }
+        await eachApart(
+            missed,
+            1,
+            ({ id }) => `[Runs] The output of run ${id} was not read.`,
+            async (run) => {
+                const read = await taskService.outputOf(
+                    { taskId: run.id, environmentId: run.app.environmentId, serverId: run.serverId ?? "" },
+                    null,
+                );
+                if (read.output === null) return;
+                await dataAccess.client.appJobRun.updateMany({ where: { id: run.id, output: null }, data: read });
+                liveChanges.publish({ topic: "run", id: run.id, appId: run.appId });
+            },
+        );
     }
 
     /**

@@ -73,10 +73,14 @@ type TaskEnd = {
     data: unknown;
 };
 
-const RECORDED_OUTPUT_BYTES = 16 * 1024;
-const keepRecordedEnd = (output: string) => Buffer.from(output).subarray(-RECORDED_OUTPUT_BYTES).toString();
+/** PostgreSQL's text holds no NUL, which a program may print. */
+const storable = (output: string) => output.replaceAll("\0", "");
 
-export function keepOutputEnd(output: string) {
+const RECORDED_OUTPUT_BYTES = 16 * 1024;
+const keepRecordedEnd = (output: string) => Buffer.from(storable(output)).subarray(-RECORDED_OUTPUT_BYTES).toString();
+
+export function keepOutputEnd(logged: string) {
+    const output = storable(logged);
     if (Buffer.byteLength(output) <= TASK_OUTPUT_BYTES) return { output, outputTruncated: false };
     const tail = Buffer.from(output).subarray(-TASK_OUTPUT_BYTES).toString();
     return { output: tail.slice(tail.indexOf("\n") + 1), outputTruncated: true };

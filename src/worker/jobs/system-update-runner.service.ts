@@ -1,5 +1,6 @@
 import maintenanceService from "@/server/compute/maintenance.service";
 import systemUpdateService from "@/server/compute/system-update.service";
+import { runSteps } from "@/server/utils/pass.utils";
 import scheduleService from "./schedule.service";
 
 const JOB_NAME = "system-update-runner";
@@ -15,10 +16,12 @@ class SystemUpdateRunnerService {
     }
 
     async run(): Promise<void> {
-        await systemUpdateService.startDueWindows();
-        await systemUpdateService.sendRestartNotices();
-        await systemUpdateService.advanceRuns();
-        await maintenanceService.advance();
+        await runSteps({
+            "[SystemUpdates] The due windows did not start.": () => systemUpdateService.startDueWindows(),
+            "[SystemUpdates] The restart notices were not sent.": () => systemUpdateService.sendRestartNotices(),
+            "[SystemUpdates] The runs did not advance.": () => systemUpdateService.advanceRuns(),
+            "[Maintenance] The runs did not advance.": () => maintenanceService.advance(),
+        });
     }
 }
 

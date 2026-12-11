@@ -1,5 +1,6 @@
 import appDomainService from "@/server/domains/app-domain.service";
 import domainService from "@/server/domains/domain.service";
+import { runSteps } from "@/server/utils/pass.utils";
 import scheduleService from "./schedule.service";
 
 const JOB_NAME = "app-domain-reconcile";
@@ -13,12 +14,10 @@ class AppDomainReconcilerService {
     }
 
     private async reconcile() {
-        try {
-            await domainService.reconcile();
-            await appDomainService.reconcile();
-        } catch (error) {
-            console.warn("[App domains] Reconciliation failed", error);
-        }
+        await runSteps({
+            "[Domains] The Domains were not reconciled.": () => domainService.reconcile(),
+            "[App domains] The App domains were not reconciled.": () => appDomainService.reconcile(),
+        });
     }
 }
 

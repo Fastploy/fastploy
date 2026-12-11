@@ -266,7 +266,7 @@ describe("startDueWindows", () => {
         ).toEqual(["RESTART_IF_NEEDED", "RESTART_IF_NEEDED"]);
     });
 
-    it("leaves a window that already has its run, or a Compute that is busy, and rethrows anything else", async () => {
+    it("leaves a window that already has its run or a busy Compute, and goes on past a Compute that fails", async () => {
         mocks.policyFindMany.mockResolvedValue([due()]);
         mocks.runCreate.mockRejectedValueOnce(
             new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "7" }),
@@ -274,8 +274,18 @@ describe("startDueWindows", () => {
         await expect(systemUpdateService.startDueWindows(now)).resolves.toBeUndefined();
         mocks.runCount.mockResolvedValueOnce(1);
         await expect(systemUpdateService.startDueWindows(now)).resolves.toBeUndefined();
-        mocks.runCreate.mockRejectedValueOnce(new Error("connection lost"));
-        await expect(systemUpdateService.startDueWindows(now)).rejects.toThrow("connection lost");
+
+        const failure = new Error("connection lost");
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        mocks.policyFindMany.mockResolvedValue(
+            Array.from({ length: 12 }, (_, index) => ({ ...due(), computeId: `compute-${index}` })),
+        );
+        mocks.runCreate.mockClear();
+        mocks.runCreate.mockRejectedValueOnce(failure);
+        await systemUpdateService.startDueWindows(now);
+        expect(mocks.runCreate).toHaveBeenCalledTimes(12);
+        expect(logged).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("The window of Compute"), failure);
+        logged.mockRestore();
     });
 });
 

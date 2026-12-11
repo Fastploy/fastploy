@@ -4,12 +4,12 @@ import { environmentLabel } from "@/shared/format/environment";
 import type { AlertEmailSettingsModel } from "@/shared/model/alert.model";
 import { organizationAdminRoles } from "@/shared/model/role-extended.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
-import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import dataAccess from "../adapters/db.client";
 import { isEmailDeliveryEnabled } from "../config/platform-config";
 import { liveChanges } from "../utils/live-changes.utils";
+import { eachApart } from "../utils/pass.utils";
 
 export type AlertEvent = "OPENED" | "RESOLVED";
 
@@ -119,15 +119,18 @@ class AlertService {
         const gone = open.filter((alert) => !current.has(alert.subjectId) && covers(alert));
         // Each subject is its own transaction; a few at a time keep them inside the connection pool.
         const changes = [
-            ...Array.from(
-                fresh.values(),
-                ([problem]) =>
-                    () =>
-                        this.open(problem),
-            ),
-            ...gone.map((alert) => () => this.resolve(kind, alert.subjectId, quietly(alert))),
+            ...Array.from(fresh, ([subjectId, [problem]]) => ({ subjectId, write: () => this.open(problem) })),
+            ...gone.map((alert) => ({
+                subjectId: alert.subjectId,
+                write: () => this.resolve(kind, alert.subjectId, quietly(alert)),
+            })),
         ];
-        await mapConcurrent(changes, ALERT_WRITE_CONCURRENCY, (change) => change());
+        await eachApart(
+            changes,
+            ALERT_WRITE_CONCURRENCY,
+            ({ subjectId }) => `[Alerts] The ${kind} Alert of ${subjectId} was not written.`,
+            ({ write }) => write(),
+        );
     }
 
     /** Never throws: an Alert must not affect the Deployment or watch that saw it. */

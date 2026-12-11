@@ -135,6 +135,7 @@ class ServerSecurityService {
         for (const { id } of nodes) signalNodeWork(id);
     }
 
+    /** Null findings for a Server whose stored report can't be read: nothing says its problems are gone. */
     async findingsForActiveServers(now = new Date()) {
         const rows = await dataAccess.client.computeNode.findMany({
             where: {
@@ -148,13 +149,21 @@ class ServerSecurityService {
             },
         });
         const contexts = await securityContexts(rows.map((row) => row.computeId));
+        const findingsOf = (row: (typeof rows)[number]) => {
+            try {
+                return serverView(row, contexts(row.computeId), now).findings;
+            } catch (error) {
+                console.error(`[Security] The security report of Server ${row.id} can't be read.`, error);
+                return null;
+            }
+        };
         return rows.map((row) => ({
             id: row.id,
             name: row.name,
             computeId: row.computeId,
             computeName: row.compute.name,
             organizationId: row.compute.organizationId,
-            findings: serverView(row, contexts(row.computeId), now).findings,
+            findings: findingsOf(row),
         }));
     }
 

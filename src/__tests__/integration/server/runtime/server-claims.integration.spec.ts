@@ -232,6 +232,24 @@ describe("what a Server may report", () => {
         expect(await db().appJobRun.findUnique({ where: { id: beside.id } })).toMatchObject({ status: "FAILED" });
     });
 
+    it("takes no time whose year the database's driver can't read back", async () => {
+        const own = await organization("own");
+        // Later than any four-digit year in UTC.
+        const late = "9999-12-31T23:59:59-14:00";
+        const beat = own.server.journal.heartbeat();
+
+        expect((await own.server.report({ ...beat, cronRuns: [run(own, { finishedAt: late })] })).status).toBe(400);
+
+        expect(await db().appJobRun.count()).toBe(0);
+    });
+
+    it("keeps a run's output without the NUL characters PostgreSQL's text can't hold", async () => {
+        const own = await organization("own");
+        const failed = run(own, { error: "exit\0ed" });
+        await heartbeat(own.server, {}, [failed]);
+        expect(await db().appJobRun.findUnique({ where: { id: failed.id } })).toMatchObject({ status: "FAILED" });
+    });
+
     it("keeps a kernel that failed on a Compute off its own Servers, and one a migration names off every Server", async () => {
         const own = await organization("own");
         const other = await organization("other");
