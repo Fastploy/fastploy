@@ -345,6 +345,11 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
 
     it("goes on after the bound without an entrance that does not apply, and says which", async () => {
         const { appId, servers } = await seed(1, ["workloads", "net"]);
+        const names = await db().computeNode.findMany({ where: { id: { in: servers.map(({ id }) => id) } } });
+        const late = names
+            .map(({ name }) => name)
+            .sort()
+            .join(", ");
         const ack = entrances(servers);
         try {
             await appService.buildAndDeploy(appId);
@@ -356,23 +361,26 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             // old one out of rotation while agentsApply still reports the other Server.
             ack.held = true;
             endpointsPort.boundMs = 300;
-            await agentsApply(servers, () => healthy);
-            await rolloutService.follow(appId);
+            // The entrances' own delivery may hold the new Replica's document back from a round of reports, and a pass
+            // a report started may still wait for them when follow returns.
+            await vi.waitFor(
+                async () => {
+                    await agentsApply(servers, () => healthy);
+                    await rolloutService.follow(appId);
+                    expect(dlog).toHaveBeenCalledWith(
+                        expect.any(String),
+                        expect.stringMatching(
+                            new RegExp(
+                                `^\\[WARN\\] Took Replica \\S+ out of rotation; Servers ${late} did not apply it within 10s`,
+                            ),
+                        ),
+                    );
+                },
+                { timeout: 20_000 },
+            );
         } finally {
             await ack.stop();
         }
-        const names = await db().computeNode.findMany({ where: { id: { in: servers.map(({ id }) => id) } } });
-        expect(dlog).toHaveBeenCalledWith(
-            expect.any(String),
-            expect.stringMatching(
-                new RegExp(
-                    `^\\[WARN\\] Took Replica \\S+ out of rotation; Servers ${names
-                        .map(({ name }) => name)
-                        .sort()
-                        .join(", ")} did not apply it within 10s`,
-                ),
-            ),
-        );
         expect(await db().replica.count({ where: { appId, desiredState: "DRAIN", drainingAt: { not: null } } })).toBe(
             1,
         );
