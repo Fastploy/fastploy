@@ -1,4 +1,5 @@
 import { IconChevronDown as ChevronDown, IconServer2 as Server2 } from "@tabler/icons-react";
+import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import { computeContracts } from "@/shared/contracts/app/compute";
 import type { ComputeNodeLifecycleModel, ComputeServerModel } from "@/shared/model/compute-management.model";
 import { type ServerRole, serverRolesDescription, serverRolesLabel } from "@/shared/model/server-info.model";
@@ -29,7 +30,9 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { RemoveServerDialog } from "../compute-dialogs";
 import { CleanupCommand } from "../compute-removal-content";
+import { installBadges } from "../server-install-steps";
 import { ServerRolesSelect } from "../server-roles-select";
+import { UnfinishedInstall } from "../unfinished-install";
 import { useTerminalServers } from "./security-queries";
 import { OpenTerminalButton } from "./terminal-sessions";
 
@@ -70,9 +73,18 @@ export default function ComputeServers({
                                 terminal={terminalByName.get(server.name)}
                             />
                         ))}
-                        {pendingLifecycleNodes.map((node) => (
-                            <ServerCleanupCard key={node.name} computeId={computeId} node={node} />
-                        ))}
+                        {pendingLifecycleNodes.map((node) =>
+                            node.install ? (
+                                <ServerInstallCard
+                                    key={node.name}
+                                    computeId={computeId}
+                                    name={node.name}
+                                    install={node.install}
+                                />
+                            ) : (
+                                <ServerCleanupCard key={node.name} computeId={computeId} node={node} />
+                            ),
+                        )}
                     </ul>
                     {paged.pager}
                 </div>
@@ -84,6 +96,37 @@ export default function ComputeServers({
 /** "4 online", or "3 of 4 online" with one down. */
 function onlineFact(online: number, total: number) {
     return online === total ? `${total} online` : `${online} of ${total} online`;
+}
+
+/** A Server whose install has not finished: it is in the Compute, but runs nothing yet. */
+function ServerInstallCard({
+    computeId,
+    name,
+    install,
+}: {
+    computeId: string;
+    name: string;
+    install: ServerInstallState;
+}) {
+    const { label, tone } = installBadges[install.state];
+    return (
+        <li className="space-y-3 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                    <span className="font-mono text-copy-14">{name}</span>
+                    <StatusBadge tone={tone} busy={install.state === "INSTALLING"}>
+                        {label}
+                    </StatusBadge>
+                </div>
+                <RemoveServerDialog computeId={computeId} serverName={name}>
+                    <Button variant="outline" size="sm">
+                        Remove Server
+                    </Button>
+                </RemoveServerDialog>
+            </div>
+            <UnfinishedInstall install={install} />
+        </li>
+    );
 }
 
 function ServerCleanupCard({ computeId, node }: { computeId: string; node: ComputeNodeLifecycleModel }) {

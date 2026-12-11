@@ -1,3 +1,4 @@
+import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import type { ComputeNodeLifecycleModel, ComputeServerModel } from "@/shared/model/compute-management.model";
 import type { ProjectExtendedModel } from "@/shared/model/project-extended.model";
 import type { ServerInfoModel } from "@/shared/model/server-info.model";
@@ -7,6 +8,7 @@ type LifecycleNodeRecord = Pick<ComputeNodeLifecycleModel, "name" | "status"> & 
     lastError: string | null;
     drainWaitingFor: string | null;
     cleanupTask: { mode: string; attempts: number; lastError: string | null } | null;
+    install: ServerInstallState | null;
 };
 
 export function getProjectsForCompute(projects: ProjectExtendedModel[], computeId: string) {
@@ -47,5 +49,6 @@ export function toLifecycleNode(node: LifecycleNodeRecord): ComputeNodeLifecycle
         attempts: node.cleanupTask?.attempts ?? 0,
         lastError: node.cleanupTask?.lastError ?? node.lastError,
         waitingFor: node.cleanupTask?.mode === "DRAIN" ? node.drainWaitingFor : null,
+        install: node.install,
     };
 }

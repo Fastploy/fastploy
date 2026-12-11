@@ -1,5 +1,6 @@
 import type { Compute } from "@prisma/client";
 import * as z from "zod";
+import type { ServerInstallState } from "../agent-protocol/v1/enroll";
 import type { ServerInfoModel } from "./server-info.model";
 import type { ServerResourceModel } from "./server-resource.model";
 
@@ -64,6 +65,8 @@ export type ComputeDecommissionStateModel = {
         silent?: boolean;
         /** While its Apps move to other Servers before the uninstall (phase DRAIN): what that waits for now. */
         waitingFor?: string | null;
+        /** Only while its install has not finished. */
+        install?: ServerInstallState | null;
     }>;
 };
 

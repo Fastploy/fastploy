@@ -1,3 +1,4 @@
+import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import type { SecurityFinding, SecurityState } from "@/shared/utils/server-security-findings.utils";
 
 /** Dates are ISO strings. */
@@ -5,8 +6,12 @@ export type ServerSecurityView = {
     nodeId: string;
     name: string;
     publicIpv4: string | null;
-    /** WAITING until the first report arrives; UPDATE_AGENT when the Server Agent is too old to send one. */
-    status: "WAITING" | "UPDATE_AGENT" | "REPORTED";
+    /**
+     * NOT_INSTALLED until its install finished; WAITING until the first report arrives; UPDATE_AGENT when the Server
+     * Agent is too old to send one.
+     */
+    status: "NOT_INSTALLED" | "WAITING" | "UPDATE_AGENT" | "REPORTED";
+    install: ServerInstallState | null;
     receivedAt: string | null;
     scannedAt: string | null;
     /** Ports the last outside scan reached; null before the first scan. */

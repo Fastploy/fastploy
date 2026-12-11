@@ -25,6 +25,7 @@ const server = (overrides: Partial<ServerSecurityView>): ServerSecurityView => (
     name: "test-bed-1",
     publicIpv4: null,
     status: "REPORTED",
+    install: null,
     receivedAt: null,
     scannedAt: null,
     openTcpPorts: null,

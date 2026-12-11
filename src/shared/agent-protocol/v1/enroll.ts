@@ -58,6 +58,14 @@ export const agentProgressZodModel = z.strictObject({
     detail: detailZodModel.nullable(),
 });
 
+/** Where the install of a Server stands while the Server has not joined its Compute: its latest step. */
+export const serverInstallStateZodModel = agentProgressZodModel.pick({ step: true, detail: true }).extend({
+    /** SILENT once nothing was reported for so long that the command on the Server most likely stopped. */
+    state: z.enum(["INSTALLING", "SILENT", "FAILED"]),
+    reportedAt: z.string().nullable(),
+});
+
+export type ServerInstallState = z.infer<typeof serverInstallStateZodModel>;
 export type AgentEnrollRequest = z.infer<typeof agentEnrollRequestZodModel>;
 export type AgentEnrollAnswer = z.infer<typeof agentEnrollAnswerZodModel>;
 export type AgentProgress = z.infer<typeof agentProgressZodModel>;
