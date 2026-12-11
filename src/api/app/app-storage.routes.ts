@@ -149,6 +149,11 @@ export const appStorageRoutes = [
             await volumeArchiveService.prepareReturnedDownload(row.handle),
         ),
     })),
+    bind(appStorageContracts.getPreparedDownload, ({ identity: { session }, query: { ticket } }) => {
+        const fileName = downloadTicketService.verify(session.userId, ticket);
+        if (!fileName) throw new ServiceException("This download expired. Prepare it again.");
+        return volumeArchiveService.progress(fileName);
+    }),
     bind(appStorageContracts.getAppVolumeUsage, ({ resolved: { app } }) => volumeService.usageOfApp(app.id)),
     bind(appStorageContracts.getShareableVolumes, ({ resolved: { app } }) =>
         appService.getShareableVolumesByEnvironmentId(app.environmentId, app.id),

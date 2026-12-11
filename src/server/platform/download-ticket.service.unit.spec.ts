@@ -1,3 +1,4 @@
+import { DOWNLOAD_TICKET_MS } from "@/shared/contracts/app/app-storage";
 import downloadTicketService from "./download-ticket.service";
 
 describe("DownloadTicketService", () => {
@@ -24,7 +25,7 @@ describe("DownloadTicketService", () => {
         try {
             vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));
             const ticket = downloadTicketService.issue("user-1", "archive.tar.gz");
-            vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+            vi.advanceTimersByTime(DOWNLOAD_TICKET_MS + 1);
 
             expect(downloadTicketService.verify("user-1", ticket)).toBeNull();
         } finally {

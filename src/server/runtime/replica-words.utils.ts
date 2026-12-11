@@ -160,6 +160,7 @@ export type ServerReasonKey =
     | "CLOSED"
     | "NOT_READY"
     | "UNREACHABLE"
+    | "LEAVING"
     | "DISK_PRESSURE"
     | "MEMORY_PRESSURE"
     | "PID_PRESSURE"
@@ -198,6 +199,10 @@ const SERVER_REASONS: Record<
     },
     NOT_READY: { says: ["is not ready", "are not ready"], fix: "Check the Compute's Servers." },
     UNREACHABLE: { says: ["can't be reached", "can't be reached"], fix: "Check the Compute's Servers." },
+    LEAVING: {
+        says: ["is being removed from the Compute", "are being removed from the Compute"],
+        fix: "Choose Keep Server on the Compute's page to stop the removal, or add a Server.",
+    },
     DISK_PRESSURE: {
         says: ["is low on disk space", "are low on disk space"],
         fix: "Free up disk space on the Servers.",

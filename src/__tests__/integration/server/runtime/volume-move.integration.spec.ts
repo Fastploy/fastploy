@@ -402,6 +402,28 @@ describe("A Volume move", () => {
         expect((await state(setupped.volume.id)).move.appsStartedAt).toBeInstanceOf(Date);
     });
 
+    it("starts the Apps again only once the removal that moved their Volume ended, since a leaving Server takes none", async () => {
+        const setupped = await setup();
+        const { source, target, app, volume } = setupped;
+        await startCopying(setupped);
+        const receive = await delivered(target, "receive");
+        // Connected throughout, as a Server being removed is.
+        await db().computeNode.update({ where: { id: source.id }, data: { status: "DECOMMISSIONING" } });
+
+        await ended(target, receive, { error: "the archive ended early" });
+        await volumeMoveService.reconcileOpen();
+
+        expect((await state(volume.id)).move).toMatchObject({ phase: "FAILED", appsStartedAt: null });
+        expect(mocks.redeploy).not.toHaveBeenCalled();
+
+        // The failed move stops the removal.
+        await db().computeNode.update({ where: { id: source.id }, data: { status: "ACTIVE" } });
+        await volumeMoveService.reconcileOpen();
+
+        expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeMove", expect.any(Date));
+        expect((await state(volume.id)).move.appsStartedAt).toBeInstanceOf(Date);
+    });
+
     it("fails back to the source when the receiving Agent restarts during the copy", async () => {
         const setupped = await setup();
         await startCopying(setupped);

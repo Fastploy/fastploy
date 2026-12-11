@@ -13,8 +13,20 @@ const readReturnedVolume = { kind: "resource", resource: "returnedVolume", param
 const readVolume = { kind: "resource", resource: "volume", param: "volumeId", level: "read" } as const;
 const writeVolume = { kind: "resource", resource: "volume", param: "volumeId", level: "write" } as const;
 
-/** How long a prepared download can be opened. */
-export const DOWNLOAD_TICKET_MS = 5 * 60_000;
+/** How long a Server may take to send the files of a download. */
+export const PREPARE_DOWNLOAD_MS = 60 * 60_000;
+/** How long a prepared download is offered. */
+export const DOWNLOAD_OFFER_MS = 5 * 60_000;
+/** A ticket is issued when the preparation starts, and still resumes a transfer that breaks after the offer ended. */
+export const DOWNLOAD_TICKET_MS = 2 * PREPARE_DOWNLOAD_MS;
+
+const preparedDownloadZodModel = z.object({
+    state: z.enum(["PREPARING", "READY", "FAILED"]),
+    receivedBytes: z.number(),
+    /** Why it failed, and what to do, in words for the person. */
+    error: z.string().nullable(),
+});
+export type PreparedDownload = z.infer<typeof preparedDownloadZodModel>;
 
 type Sent = { params?: Record<string, string> };
 
@@ -161,7 +173,8 @@ export const appStorageContracts = {
         surface: "app",
         method: "POST",
         path: "/volumes/:volumeId/download",
-        summary: "Pack a Volume's files and issue the ticket /api/volume-data-download takes to send them",
+        summary:
+            "Start packing a Volume's files, and issue the ticket that follows it and that /api/volume-data-download takes to send them",
         params: volumeParams,
         response: z.object({ ticket: z.string() }),
         access: readVolume,
@@ -208,10 +221,20 @@ export const appStorageContracts = {
         method: "POST",
         path: "/returned-volumes/:handle/download",
         summary:
-            "Read a copy kept apart after a restore on another Server, as its gzipped image, and issue the ticket /api/volume-data-download takes to send it",
+            "Start reading a copy kept apart after a restore on another Server, as its gzipped image, and issue the ticket that follows it and that /api/volume-data-download takes to send it",
         params: z.object({ handle: z.string() }),
         response: z.object({ ticket: z.string() }),
         access: readReturnedVolume,
+    }),
+    getPreparedDownload: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/prepared-download",
+        summary: "How far a download is that the same person asked for, by its ticket",
+        query: z.object({ ticket: z.string() }),
+        response: preparedDownloadZodModel,
+        // As the download itself.
+        access: { kind: "signedIn", withoutOrganization: true },
     }),
     getAppVolumeUsage: defineContract({
         surface: "app",
