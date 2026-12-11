@@ -24,13 +24,16 @@ const (
 	// walConfirmationName is the object of a generation's archive that says until when the archive holds everything the
 	// database wrote. An idle database adds no WAL, so its newest record says nothing about the hours since.
 	walConfirmationName    = "confirmed.json"
-	walConfirmationVersion = 1
+	walConfirmationVersion = 2
 	// walConfirmInterval is how often the stream asks the database where its WAL ends, and so how often an idle
 	// database's stream stores an object, always the same one. Automatic relocation wants a confirmation less than 5
 	// minutes older than the loss (src/server/backups/wal-archive.utils.ts, CAUGHT_UP_MS).
 	walConfirmInterval = time.Minute
 	walPositionTimeout = 10 * time.Second
-	walPageBytes       = 8192
+	// walConfirmTimeout bounds an upload of the confirmation with its retries. A later one is given up, and the next
+	// says anew how old its position is.
+	walConfirmTimeout = 20 * time.Second
+	walPageBytes      = 8192
 )
 
 // walPosition is a place in a database's WAL.
@@ -40,7 +43,9 @@ type walPosition struct {
 }
 
 // walConfirmation says that at ConfirmedAt the database's WAL ended at LSN, which its archive reached since: no commit
-// made until then is missing from it.
+// made until then is missing from it. ConfirmedAt is the Server's clock, as its commits' times and a restore's target
+// are. StoredWithinMS is the most time between then and the storage receiving it, so that a reader who can't trust that
+// clock counts back from the storage's own time of the object.
 type walConfirmation struct {
 	Version        int       `json:"version"`
 	OrganizationID string    `json:"organizationId"`
@@ -49,6 +54,7 @@ type walConfirmation struct {
 	TimelineID     uint32    `json:"timelineId"`
 	LSN            string    `json:"lsn"`
 	ConfirmedAt    time.Time `json:"confirmedAt"`
+	StoredWithinMS int64     `json:"storedWithinMs"`
 	HMACSHA256     string    `json:"hmacSha256"`
 }
 
@@ -151,11 +157,15 @@ func (c *walConfirmer) confirm(ctx context.Context, store *blob.Store, spooled b
 			Version: walConfirmationVersion, OrganizationID: c.spec.OrganizationID, PolicyID: c.spec.PolicyID,
 			Generation: c.spec.WAL.Generation, TimelineID: end.timeline, LSN: formatLSN(end.lsn),
 			ConfirmedAt: end.at.UTC(),
+			// The time between two readings of this process, whatever its clock says or is set to meanwhile.
+			StoredWithinMS: (c.now().Sub(end.at) + walConfirmTimeout).Milliseconds(),
 		}, c.spec.RecoveryKey)
 		if err != nil {
 			return err
 		}
 		key := fmt.Sprintf("%s/%d/%s", c.spec.WAL.ObjectPrefix, c.spec.WAL.Generation, walConfirmationName)
+		ctx, cancel := context.WithTimeout(ctx, walConfirmTimeout)
+		defer cancel()
 		if err := store.PutSmall(ctx, key, body, "application/json"); err != nil {
 			return fmt.Errorf("confirm the WAL archive: %w", err)
 		}

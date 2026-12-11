@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
     getCredentials: vi.fn(),
     mint: vi.fn(),
     objects: new Map<string, string>(),
+    /** How far the storage's clock is ahead, in its answers and its objects' times. */
+    storageAheadMs: 0,
     deleted: [] as string[],
 }));
 
@@ -36,7 +38,7 @@ vi.mock("../compute/compute-storage.service", () => ({
 }));
 
 async function fakeS3(command: unknown) {
-    if (command instanceof GetObjectCommand) return getObject(command.input.Key ?? "");
+    if (command instanceof GetObjectCommand) return answered(command, getObject(command.input.Key ?? ""));
     if (command instanceof ListObjectsV2Command) {
         const { Prefix = "", StartAfter = "" } = command.input;
         const keys = [...mocks.objects.keys()].filter((key) => key.startsWith(Prefix) && key > StartAfter).sort();
@@ -45,6 +47,16 @@ async function fakeS3(command: unknown) {
     }
     if (command instanceof DeleteObjectsCommand) return deleteObjects(command.input.Delete?.Objects ?? []);
     throw new Error("unexpected command");
+}
+
+/** The output as the client answers it: through the command's own middleware, which sees the response's headers. */
+async function answered(command: GetObjectCommand, output: ReturnType<typeof getObject>) {
+    const date = new Date(Date.now() + mocks.storageAheadMs).toUTCString();
+    const send = command.middlewareStack.resolve(
+        (async () => ({ response: { headers: { date } }, output })) as never,
+        {} as never,
+    );
+    return (await send({ input: command.input })).output;
 }
 
 function getObject(key: string) {
@@ -62,6 +74,7 @@ function deleteObjects(objects: { Key?: string }[]) {
     return {};
 }
 
+import { archiveLagged } from "../runtime/volume-relocation.utils";
 import backupStorageService, { ownConfirmation, ownWalRecord, walRecordSigned } from "./backup-storage.service";
 
 const policy = { id: "policy-1", organizationId: "organization-1", storageConnectionId: "storage-1" };
@@ -122,17 +135,25 @@ const signed = (unsigned: string, recoveryKey = "recovery-key") =>
         `"hmacSha256":"${createHmac("sha256", recoveryKey).update(unsigned).digest("hex")}"`,
     );
 
-/** The stream's word that its archive holds the database's WAL up to the LSN, everything it wrote until `at`. */
-function confirmed(lsn: string, at: string, { storedAt = at, timelineId = 1, recoveryKey = "recovery-key" } = {}) {
+/**
+ * The stream's word that its archive holds the database's WAL up to the LSN, everything it wrote until `at` by its
+ * Server's clock, which the storage received at `storedAt`, at most `storedWithinMs` later.
+ */
+function confirmed(
+    lsn: string,
+    at: string,
+    { storedAt = at, storedWithinMs = 0, timelineId = 1, recoveryKey = "recovery-key" } = {},
+) {
     const key = `${runPrefix}/wal/2/confirmed.json`;
     const unsigned = JSON.stringify({
-        version: 1,
+        version: 2,
         organizationId: "organization-1",
         policyId: "policy-1",
         generation: 2,
         timelineId,
         lsn,
         confirmedAt: at,
+        storedWithinMs,
         hmacSha256: "",
     });
     mocks.objects.set(key, signed(unsigned, recoveryKey));
@@ -175,6 +196,7 @@ describe("BackupStorageService", () => {
         mocks.objects.clear();
         mocks.modified.clear();
         mocks.deleted.length = 0;
+        mocks.storageAheadMs = 0;
         mocks.findConnection.mockResolvedValue({
             id: "storage-1",
             name: "Offsite",
@@ -505,6 +527,12 @@ describe("BackupStorageService", () => {
                     dataUntil: at(number),
                 }),
             );
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-07T15:00:00Z") });
+        });
+        afterEach(() => {
+            vi.useRealTimers();
+        });
         const archiveEnd = (generation = 2) => backupStorageService.archiveEnd(policy, "recovery-key", generation, tip);
 
         it("is the last commit before the first missing segment, however new the WAL after it is", async () => {
@@ -572,6 +600,7 @@ describe("BackupStorageService", () => {
             await expect(archiveEnd()).resolves.toEqual({
                 at: new Date(at(5)),
                 confirmedAt: new Date(at(59)),
+                confirmedServerTime: new Date(at(59)),
                 missing: undefined,
             });
         });
@@ -582,15 +611,32 @@ describe("BackupStorageService", () => {
             await expect(archiveEnd()).resolves.toEqual({
                 at: undefined,
                 confirmedAt: new Date(at(59)),
+                confirmedServerTime: new Date(at(59)),
                 missing: undefined,
             });
         });
 
-        it("is not confirmed later than its storage received the confirmation", async () => {
-            streamed(4);
-            confirmed("0/05000000", at(59), { storedAt: at(30) });
+        /** The minute asked, when stored by the storage's clock, and the minutes behind and ahead. Lost at 14:50. */
+        describe.each([
+            ["a stalled stream, its Server's clock ahead", 35, at(35), 0, 20, 0, at(35), true],
+            ["a stream 15 minutes behind, its Server's clock ahead", 35, at(50), 15, 20, 0, at(35), true],
+            ["a stream that keeps up, its Server's clock behind", 49, at(49), 0, -20, 0, at(49), false],
+            ["a stalled stream, its storage's clock ahead", 35, at(55), 0, 0, 20, at(35), true],
+            ["a stream that keeps up, its storage's clock behind", 49, at(29), 0, 0, -20, at(49), false],
+            ["an object from its storage's future", 35, "2026-12-07T16:00:00Z", 0, 0, 0, undefined, true],
+        ])("by %s", (_, asked, storedAt, behind, serverAhead, storageAhead, until, lagged) => {
+            it(lagged ? "does not let its database move" : "lets its database move", async () => {
+                const serverTime = new Date(Date.parse(at(asked)) + serverAhead * 60_000);
+                mocks.storageAheadMs = storageAhead * 60_000;
+                confirmed("0/04000000", serverTime.toISOString(), { storedAt, storedWithinMs: behind * 60_000 });
 
-            await expect(archiveEnd()).resolves.toMatchObject({ confirmedAt: new Date(at(30)) });
+                const { confirmedAt, confirmedServerTime } = await archiveEnd();
+                const archive = { confirmedAt: confirmedAt ?? null, lastCommitAt: null };
+                expect(archiveLagged(new Date(at(50)), archive)).toBe(lagged);
+                expect(confirmedAt).toEqual(until && new Date(until));
+                // Recovery targets and commits go by the Server's clock.
+                expect(confirmedServerTime).toEqual(serverTime);
+            });
         });
 
         it.each([
@@ -635,10 +681,16 @@ describe("ownConfirmation", () => {
     const golden = { id: "policy-a", organizationId: "org-a", storageConnectionId: "storage-1" };
 
     it("reads the confirmation the Go runner signed (backup-runner testdata/wal-confirmation.golden)", () => {
-        expect(ownConfirmation(golden, 1, { body }, "recovery-key")).toEqual({
+        const now = new Date("2026-07-18T12:00:00Z");
+        expect(ownConfirmation(golden, 1, { body, ageMs: 40_000 }, "recovery-key", now)).toEqual({
             position: { timelineId: 1, lsn: "0/04000200" },
-            at: new Date("2026-07-18T12:00:00.250Z"),
+            at: new Date("2026-07-18T11:59:00Z"),
+            serverTime: new Date("2026-07-18T12:00:00.250Z"),
         });
+    });
+
+    it("is not counted from now while its storage doesn't say when it received it", () => {
+        expect(ownConfirmation(golden, 1, { body }, "recovery-key")).toMatchObject({ at: undefined });
     });
 
     it("refuses another schedule's, generation's or key's, and one that is none", () => {

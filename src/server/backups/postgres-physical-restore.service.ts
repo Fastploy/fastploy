@@ -77,7 +77,7 @@ class PostgresPhysicalRestoreService {
         const archive = await this.readable(artifactId, () =>
             backupStorageService.archiveEnd(policy, recoveryKey, walGeneration, { timelineId, walEnd }),
         );
-        const end = newest([completedAt, archive.at, archive.confirmedAt]);
+        const end = newest([completedAt, archive.at, archive.confirmedServerTime]);
         if (recoveryTargetTime) return assertReached(recoveryTargetTime, end, archive);
         const refusal =
             (await this.streamRefusal(policy, policy.appId, walGeneration, end, archive)) ??

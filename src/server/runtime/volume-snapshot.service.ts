@@ -79,14 +79,14 @@ class VolumeSnapshotService {
         });
     }
 
-    /** Why a Volume can't be saved before a restore replaces it, so that nothing is stopped for a save that can't be made. */
-    async saveRefusal(volumeId: string): Promise<string | undefined> {
+    /** Why a Volume can't be saved before it is replaced, so that nothing is stopped for a save that can't be made. */
+    async saveRefusal(volumeId: string, client: Client = dataAccess.client): Promise<string | undefined> {
         const [volume, kept] = await Promise.all([
-            dataAccess.client.appVolume.findUnique({
+            client.appVolume.findUnique({
                 where: { id: volumeId },
                 select: { server: { select: { storageReport: true } } },
             }),
-            dataAccess.client.volumeSnapshot.findMany({
+            client.volumeSnapshot.findMany({
                 where: { volumeId, state: { in: KEPT } },
                 select: { kind: true },
             }),

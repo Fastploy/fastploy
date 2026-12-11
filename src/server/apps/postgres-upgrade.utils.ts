@@ -1,4 +1,5 @@
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
 export const DEFAULT_PGDATA = "/var/lib/fp-postgres/data";
 
@@ -24,6 +25,14 @@ export function dataVolumeOf<T extends VolumeChoice>(pgdata: string, volumes: T[
         throw new ServiceException("The database's data is on another App's Volume, so it can't be upgraded in place.");
     return volume;
 }
+
+const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(bytes);
+
+export const noRoomToUpgradeWords = (
+    server: string,
+    { roomBytes, neededBytes }: Record<"roomBytes" | "neededBytes", number>,
+) =>
+    `${server} has room for ${readable(roomBytes)} more of Volumes, and the upgrade runs on a copy of the database's, which needs ${readable(neededBytes)}. Delete Volumes on that Server, then try again.`;
 
 const FAILURE_LINE = /^(fastploy-upgrade-postgres: |FATAL|ERROR|fatal|Your installation|There seems to be|could not )/;
 

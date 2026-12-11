@@ -211,7 +211,7 @@ describe("Continuous PostgreSQL restores", () => {
         });
 
         it("takes a time an idle database's archive was confirmed until, long after its last commit", async () => {
-            mocks.archiveEnd.mockResolvedValue({ at: reached, confirmedAt: new Date("2026-12-07T09:00:00Z") });
+            mocks.archiveEnd.mockResolvedValue({ at: reached, confirmedServerTime: new Date("2026-12-07T09:00:00Z") });
 
             await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T08:59:00Z"))).resolves.toBeUndefined();
             await expect(reaches("POINT_IN_TIME", new Date("2026-12-07T09:00:01Z"))).rejects.toThrow(

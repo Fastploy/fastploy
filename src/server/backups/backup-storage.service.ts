@@ -49,16 +49,19 @@ const walRecord = z.object({
 
 /** The runner writes it once a minute (backup-runner physicalpostgres/wal_confirm.go). */
 const walConfirmation = z.object({
-    version: z.literal(1),
+    version: z.literal(2),
     organizationId: z.string(),
     policyId: z.string(),
     generation: z.number().int().positive(),
     timelineId: z.number().int().positive(),
     lsn: z.string(),
     confirmedAt: z.iso.datetime(),
+    storedWithinMs: z.number().int().nonnegative(),
     hmacSha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const CONFIRMATION = "confirmed.json";
+/** How far apart the clocks of one storage's hosts may be. */
+const STORAGE_CLOCKS_MS = 60_000;
 
 /**
  * A record says when the last commit up to its file was made, unless its stream started again and has seen none since,
@@ -71,12 +74,16 @@ type StoredBackup = { objectKey: string; metadataObjectKey: string; sha256: stri
 /**
  * How far a Backup's archive restores: when the last commit in its usable WAL was made, undefined when that holds none
  * the Backup doesn't; until when its stream confirmed that it holds every commit, undefined without a confirmation the
- * usable WAL bears out; and the segment missing after it though WAL behind that one was archived.
+ * usable WAL bears out; and the segment missing after it though WAL behind that one was archived. `at` and
+ * `confirmedServerTime` are the database's Server's clock, which commits and recovery targets go by; `confirmedAt` is
+ * this one, to compare with now or with a loss.
  */
-type ArchiveEnd = { at?: Date; confirmedAt?: Date; missing?: MissingWal };
+type ArchiveEnd = { at?: Date; confirmedAt?: Date; confirmedServerTime?: Date; missing?: MissingWal };
 
 type StoredObject = { key: string; at: Date };
-type Confirmation = { position: WalPosition; at: Date };
+type Confirmation = { position: WalPosition; at?: Date; serverTime: Date };
+/** `ageMs` is how long ago its storage received it, undefined when that doesn't say. */
+type StoredBody = { body: string; ageMs?: number };
 
 type Policy = { id: string; organizationId: string; storageConnectionId: string };
 
@@ -110,22 +117,25 @@ export function ownWalRecord(policy: Policy, generation: number, key: string, bo
 }
 
 /**
- * Until when the generation's archive held everything its database had written, when its stream signed it. `storedAt`
- * bounds it, as a Server's clock may be ahead.
+ * Until when the generation's archive held everything its database had written, when its stream signed it. A Server's
+ * clock may be wrong, and one that is ahead would make a stalled stream look like one that keeps up. So `at` is counted
+ * back from now: by how long the storage has had the confirmation, and by the longest it took to get there.
  */
 export function ownConfirmation(
     policy: Policy,
     generation: number,
-    { body, storedAt }: { body: string; storedAt?: Date },
+    { body, ageMs }: StoredBody,
     recoveryKey: string,
+    now = new Date(),
 ): Confirmation | undefined {
     const confirmed = parsed(walConfirmation, body);
     if (!confirmed || !walRecordSigned(body, confirmed.hmacSha256, recoveryKey)) return undefined;
     const own = confirmed.organizationId === policy.organizationId && confirmed.policyId === policy.id;
     if (!own || confirmed.generation !== generation) return undefined;
-    const at = new Date(confirmed.confirmedAt);
-    const { timelineId, lsn } = confirmed;
-    return { position: { timelineId, lsn }, at: storedAt && storedAt < at ? storedAt : at };
+    const { timelineId, lsn, confirmedAt, storedWithinMs } = confirmed;
+    const aged = ageMs !== undefined && ageMs >= -STORAGE_CLOCKS_MS;
+    const at = aged ? new Date(now.getTime() - Math.max(ageMs, 0) - storedWithinMs) : undefined;
+    return { position: { timelineId, lsn }, at, serverTime: new Date(confirmedAt) };
 }
 
 const parseWalRecord = (body: string) => parsed(walRecord, body);
@@ -276,8 +286,9 @@ class BackupStorageService {
         if (!from) return {};
         const { client, bucket } = this.client(await this.connection(policy));
         const prefix = `${policyPrefix(policy)}runs/wal/${generation}/`;
+        const now = new Date();
         const stored = await this.readStored(client, bucket, `${prefix}${CONFIRMATION}`);
-        const confirmed = stored && ownConfirmation(policy, generation, stored, recoveryKey);
+        const confirmed = stored && ownConfirmation(policy, generation, stored, recoveryKey, now);
         const objects = await this.listObjects(client, bucket, prefix, `${prefix}${from}`);
         const record = async (name: string) => {
             const key = `${prefix}${name}${RECORD_SUFFIX}`;
@@ -295,11 +306,8 @@ class BackupStorageService {
             });
         }
         const { files: usable, at, missing } = await lastCommit(usableWal(files, tip), record);
-        return {
-            at,
-            confirmedAt: confirmed && holdsWal(usable, tip, confirmed.position) ? confirmed.at : undefined,
-            missing,
-        };
+        const held = confirmed && holdsWal(usable, tip, confirmed.position) ? confirmed : undefined;
+        return { at, confirmedAt: held?.at, confirmedServerTime: held?.serverTime, missing };
     }
 
     private async connection(policy: Policy): Promise<ObjectStorageConnection> {
@@ -332,11 +340,25 @@ class BackupStorageService {
         return (await this.readStored(client, bucket, key))?.body;
     }
 
-    private async readStored(client: S3Client, bucket: string, key: string) {
+    /** Its age is the storage's own time of the answer less that of the object, so no other clock counts. */
+    private async readStored(client: S3Client, bucket: string, key: string): Promise<StoredBody | undefined> {
+        const command = new GetObjectCommand({ Bucket: bucket, Key: key });
+        let answeredAt = Number.NaN;
+        command.middlewareStack.add(
+            (next) => async (args) => {
+                const answer = await next(args);
+                const { headers } = answer.response as { headers?: Record<string, string> };
+                answeredAt = Date.parse(headers?.date ?? "");
+                return answer;
+            },
+            { step: "deserialize" },
+        );
         try {
-            const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+            const object = await client.send(command);
             const body = await object.Body?.transformToString();
-            return body === undefined ? undefined : { body, storedAt: object.LastModified };
+            if (body === undefined) return undefined;
+            const ageMs = answeredAt - (object.LastModified?.getTime() ?? Number.NaN);
+            return { body, ageMs: Number.isNaN(ageMs) ? undefined : ageMs };
         } catch (error) {
             if (isNotFound(error)) return undefined;
             throw error;
