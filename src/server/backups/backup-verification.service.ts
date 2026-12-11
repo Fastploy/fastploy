@@ -22,6 +22,10 @@ export type TestRestoreImageWork = {
     payload: { volume: string; sizeBytes: number };
 };
 
+/** The longest other Test restores take the room one waits for. */
+const ROOM_TIMEOUT_MS = 24 * 60 * 60_000;
+const ROOM_TAKEN =
+    "Other test restores took the Servers' free Volume space for a day, so this Backup wasn't tested. Delete Volumes or restore points they no longer need, or add a Server, then test it again.";
 /** What a Test restore that waits for room waits to make. */
 const IMAGE = "the Volume its Test restore writes";
 const NOT_STARTED = "Couldn't start the test restore on your Compute. Try again.";
@@ -29,6 +33,12 @@ const NO_OPEN_SERVER =
     "No Server of this Compute can test a Backup now: none with the Apps role is connected and open to new Replicas. Check the Compute's Servers, then test the Backup again.";
 const OLD_SERVERS =
     "The Servers of this Compute run a Fastploy OS too old to test this Backup. Update Fastploy OS on the Compute page, then test the Backup again.";
+
+/** What the wait of a Test restore nobody asked for says: an update of the Servers ends it, which the schedule outlasts. */
+const WAITS_FOR_SERVER =
+    "Waiting for a Server to test this Backup on: none with the Apps role is connected and open to new Replicas.";
+const WAITS_FOR_UPDATE =
+    "Waiting for a Fastploy OS update: the Servers of this Compute can't test this Backup until they run a newer version.";
 
 const KINDS: Record<string, TestRestoreKind> = {
     DATABASE_LOGICAL: databaseVerificationService,
@@ -96,15 +106,17 @@ class BackupVerificationService {
         if (!test) return undefined;
         const { neededBytes, needs, nearServerId } = await kindOf(test.artifact.kind).plan(test);
         const { computeId } = test.artifact.run.policy;
+        // Someone who asks for a Test restore is told at once; any other waits, as its Backup is not at fault.
+        const asked = test.trigger === "MANUAL";
         const choice = await placementService.withPlacement(computeId, async (tx, state) => {
             const keyed = await tx.computeNode.findMany({
                 where: { computeId, sealingPublicKey: { not: null } },
                 select: { id: true },
             });
             const open = taskServers("", state.servers, state.replicas, new Set(keyed.map(({ id }) => id)));
-            if (open.length === 0) throw new ServiceException(NO_OPEN_SERVER);
+            if (open.length === 0) return asked ? { refusal: NO_OPEN_SERVER } : { wait: WAITS_FOR_SERVER };
             const able = open.filter(({ capabilities }) => hasAll(capabilities, needs));
-            if (able.length === 0) throw new ServiceException(OLD_SERVERS);
+            if (able.length === 0) return asked ? { refusal: OLD_SERVERS } : { wait: WAITS_FOR_UPDATE };
             const ids = able
                 .map(({ id }) => id)
                 .sort((a, b) => Number(b === nearServerId) - Number(a === nearServerId));
@@ -118,11 +130,13 @@ class BackupVerificationService {
                     where: { id: test.id, status: "PENDING", serverId: null },
                     data: { serverId: chosen.serverId, volumeBytes: BigInt(neededBytes), errorMessage: null },
                 });
-            return chosen;
+            if ("refusal" in chosen && !asked && able.length < open.length) return { wait: WAITS_FOR_UPDATE };
+            return "wait" in chosen ? { ...chosen, until: test.updatedAt.getTime() + ROOM_TIMEOUT_MS } : chosen;
         });
         if ("refusal" in choice) return choice.refusal;
         if ("wait" in choice) {
             if (test.errorMessage !== choice.wait) await this.keepWait(test.id, choice.wait);
+            else if ("until" in choice && choice.until < Date.now()) return ROOM_TAKEN;
             return undefined;
         }
         verificationChanged(test.id);

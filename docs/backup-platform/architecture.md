@@ -175,6 +175,11 @@ the first Server with room, the Volume's or the database's own first. While only
 restores take the room it waits for them, a day at most; with room nowhere it fails with
 `NO_ROOM_TO_TEST`, the size it needs and what each Server has.
 
+A Test restore that a schedule started also waits, with no Alert, while no Server is open for one
+and while the Servers that could take it wait for their Fastploy OS update. The next one of its
+schedule replaces it, so waiting ones never pile up or hold back retention. One that a person
+started is refused at once with the reason.
+
 While it runs, three guards stop it with its Server healthy. The runner watches the Volume its
 throwaway database fills and ends with `DISK_FULL` before that database hangs on a full disk.
 The control plane stops a Test restore below a tenth free and a restore below a twentieth
@@ -197,8 +202,8 @@ plane holds the image back or the Agent refused it.
 
 Database verification (the restore test) restores the full artifact into a disposable
 copy of the database: its current Deployment's spec with no checks, the throwaway Volume where
-its data goes (the Agent's `tasks.sidecarVolumes`, so on Servers with an older Fastploy OS the
-test asks for its update), and a database, user and password of its own, with the PostgreSQL extensions the Backup's
+its data goes (the Agent's `tasks.sidecarVolumes`, so on Servers with an older Fastploy OS a
+scheduled test waits for its update and a person's asks for it), and a database, user and password of its own, with the PostgreSQL extensions the Backup's
 Deployment had mounted. The runner reports its size, tables, schemas and extensions; the
 test fails when the restored database lacks an extension the backed-up one had
 (`EXTENSIONS_MISSING`), or shrank against the test before it. By default it runs after every

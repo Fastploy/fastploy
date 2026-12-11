@@ -2,6 +2,7 @@ const mocks = vi.hoisted(() => ({ stopAll: vi.fn() }));
 
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
+import alertDetectionService from "@/server/alerts/alert-detection.service";
 import backupStorageService from "@/server/backups/backup-storage.service";
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import backupVerificationReconcilerService from "@/server/backups/backup-verification-reconciler.service";
@@ -222,6 +223,45 @@ describe("The room of a restore", () => {
         await backupVerificationReconcilerService.reconcileOpen();
         await backupVerificationReconcilerService.reconcileOpen();
         expect(await testOf(second.id)).toMatchObject({ serverId: servers[0]?.id, errorMessage: null });
+    });
+
+    it("lets scheduled Test restores wait for their Server's update, with no Alert, and only the newest", async () => {
+        const { organizationId, servers, policyId, backup, other } = await setup(60);
+        const [server] = servers;
+        assert.isDefined(server);
+        await db().backupPolicy.update({
+            where: { id: policyId },
+            data: { verificationMode: "SCHEDULED", verificationSchedule: "30 4 * * *" },
+        });
+        // The update holds new Apps off its Server.
+        await db().computeNode.update({ where: { id: server.id }, data: { schedulable: false } });
+        const scheduled = { trigger: "SCHEDULED", scheduleSlot: new Date() } as const;
+
+        const first = await backupVerificationService.start(organizationId, other, scheduled);
+        const second = await backupVerificationService.start(organizationId, backup, scheduled);
+        const again = await backupVerificationService.start(organizationId, backup, scheduled);
+        await db()
+            .$executeRaw`UPDATE "BackupVerification" SET "createdAt" = now() - interval '3 days', "updatedAt" = now() - interval '3 days'`;
+        await backupVerificationReconcilerService.reconcileOpen();
+        await alertDetectionService.checkBackups();
+
+        expect(await db().backupVerification.findMany({ select: { id: true, status: true } })).toEqual([
+            { id: again.id, status: "PENDING" },
+        ]);
+        expect(new Set([first.id, second.id, again.id]).size).toBe(3);
+        expect(await db().alert.count({ where: { kind: "BACKUP_FAILED" } })).toBe(0);
+        // One someone asks for says what is in its way.
+        await expect(backupVerificationService.start(organizationId, other)).rejects.toThrow(
+            "No Server of this Compute can test a Backup now",
+        );
+
+        await db().computeNode.update({ where: { id: server.id }, data: { schedulable: true } });
+        await backupVerificationReconcilerService.reconcileOpen();
+        expect(await testOf(again.id)).toMatchObject({
+            status: "PENDING",
+            serverId: server.id,
+            errorMessage: null,
+        });
     });
 
     it("stops a Test restore whose Server runs low on space, and deletes its Volume", async () => {
