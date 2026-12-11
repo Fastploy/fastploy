@@ -40,6 +40,8 @@ type Engine = {
     state: string;
     /** Lets a load begin with little room, where the server itself asks for more. */
     anyRoom?: string;
+    /** Writes what the server still holds in memory only, for which it would need room later, and crash without. */
+    flush?: string;
 };
 
 const mysqlTables =
@@ -145,6 +147,7 @@ const ENGINES: Engine[] = [
         mark: (value) => `db.mark.insertOne({ value: '${value}' }).acknowledged`,
         state: "print(db.notes.countDocuments() + ' ' + db.mark.find().sort({ _id: -1 }).limit(1).next().value)",
         anyRoom: "db.adminCommand({ setParameter: 1, indexBuildMinAvailableDiskSpaceMB: 0 }).ok",
+        flush: "db.adminCommand({ fsync: 1 }).ok",
     },
     {
         appType: "CLICKHOUSE",
@@ -254,7 +257,8 @@ export class DatabaseOnVolume {
 
     /** Files beside the database take all its Volume has but so much, with what XFS reserved ahead of its files. */
     async leaveFree(megabytes: number) {
-        const { dataDirectory } = this.engine;
+        const { dataDirectory, flush } = this.engine;
+        if (flush) await this.query(flush);
         await this.shell(
             `xfs_spaceman -c "prealloc -s" ${TASK_PATH} && mkdir -p ${dataDirectory}/beside && free=$(df -B1M --output=avail ${dataDirectory} | tail -1) && take=$((free - ${megabytes})) && if [ $take -gt 0 ]; then fallocate -l "$take"M ${dataDirectory}/beside/$(date +%s%N); fi`,
         );

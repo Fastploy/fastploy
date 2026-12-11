@@ -14,7 +14,7 @@ type Prepared = { data: string; retryAt?: number };
 /**
  * Gives a pooled PostgreSQL database the role, function and grants its PgBouncer signs clients in with
  * (`poolerRoleSql`) whenever its data may lack them: a restore brings back the database of the Backup, which may be
- * older than its pooling, and a dump is restored without grants. So it follows every restore that ended and every
+ * older than its pooling, or another database's without any. So it follows every restore that ended and every
  * Replica that started, as a deploy, a move or a Volume restore starts one.
  */
 class PooledDatabasesService {
