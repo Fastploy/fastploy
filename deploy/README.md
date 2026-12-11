@@ -74,7 +74,7 @@ Enter values without surrounding quotes. The running control plane never reads t
 
 Create the rule in the vault under **Settings > GitHub**, and have a vault administrator approve it: repository `Fastploy/fastploy`, workflow `.github/workflows/build-release.yml`, branch `main`, GitHub environment `production`, vault project and environment `fastploy` / `production`. Store its ID in the repository variable `VAULT_RULE_ID`.
 
-GitHub Free has no environment branch policies, so the repository's OIDC subject names the workflow file and branch. Set it once:
+The repository's OIDC subject names the workflow file and branch as well as the environment. Set it once:
 
 ```sh
 gh api --method PUT repos/Fastploy/fastploy/actions/oidc/customization/sub \
@@ -140,7 +140,24 @@ The Cloudflare OAuth client is created in the account that owns the platform zon
 
 ### GitHub settings
 
-Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `OFFSITE_HOST` (the [offsite host](#offsite-copy)'s Tailscale name; when it is unset, releases skip the offsite check with a notice), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, and optionally `AUTO_RELEASE`, which holds every release while it is `false` ([Release Fastploy](../docs/release-workflow.md#merge-a-change)). `TS_OIDC_CLIENT_ID` and `TS_OIDC_AUDIENCE` (the Tailscale federated identity, [Tailscale policy](#tailscale-policy)). The only repository secrets are `RELEASE_APP_PRIVATE_KEY` and `RELEASE_SIGNING_KEY`.
+Repository variables: `DEPLOY_HOST` (the host's Tailscale name), `OFFSITE_HOST` (the [offsite host](#offsite-copy)'s Tailscale name; when it is unset, releases skip the offsite check with a notice), `VAULT_RULE_ID`, the release App's `RELEASE_APP_CLIENT_ID`, and optionally `AUTO_RELEASE`, which holds every release while it is `false` ([Release Fastploy](../docs/release-workflow.md#merge-a-change)). `TS_OIDC_CLIENT_ID` and `TS_OIDC_AUDIENCE` (the Tailscale federated identity, [Tailscale policy](#tailscale-policy)).
+
+The repository itself has no secret. Anyone who may push a branch could read one from a workflow on it, so each release secret is in GitHub environments whose deployment branches are limited to `main`, and only the jobs that name the environment read it:
+
+| Environment | Secret | Job |
+| --- | --- | --- |
+| `production` | `RELEASE_APP_PRIVATE_KEY` | `prepare` of the Release workflow; `ship` runs in it for its OIDC subject |
+| `release` | `RELEASE_SIGNING_KEY` | `build` of the Release workflow |
+| `merge` | `RELEASE_APP_PRIVATE_KEY` | `merge` of the Merge workflow |
+
+Make one with its branch rule, then its secret:
+
+```sh
+gh api --method PUT repos/Fastploy/fastploy/environments/NAME \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api --method POST repos/Fastploy/fastploy/environments/NAME/deployment-branch-policies -f name=main -f type=branch
+gh secret set SECRET --repo Fastploy/fastploy --env NAME < FILE
+```
 
 The release App is a GitHub App, `fastploy-release`, installed on this repository only, with these repository permissions:
 
@@ -151,7 +168,7 @@ The release App is a GitHub App, `fastploy-release`, installed on this repositor
 | Workflows | Read and write | A pull request that changes `.github/` may only be merged by a token with this permission; the merge job asks for it only then |
 | Metadata | Read | Required by GitHub |
 
-The release commit and the merges use the App because a push or merge made with `GITHUB_TOKEN` starts no workflow, so nothing would release. The App's key reaches only the `prepare` job and the merge job, each on a fresh GitHub-hosted runner that runs no pull request's code: `prepare` runs on pushes to `main` and manual runs, and the merge job, without a checkout, as `merge.yml` is on `main`. Reads that need Checks or Actions use the job's `GITHUB_TOKEN`. The repository has no branch protection or rulesets on `main` (GitHub Free); if they are added, the App must be allowed to push the release commit and to merge without a review. The `prepare` and `ship` jobs run in the GitHub environment `production`, which holds no secrets or variables and has no required reviewers; the trust rule matches its name.
+The release commit and the merges use the App because a push or merge made with `GITHUB_TOKEN` starts no workflow, so nothing would release. The App's key reaches only the `prepare` job and the merge job, each on a fresh GitHub-hosted runner that runs no pull request's code: `prepare` runs on pushes to `main` and manual runs, and the merge job, without a checkout, as `merge.yml` is on `main`. Reads that need Checks or Actions use the job's `GITHUB_TOKEN`. The ruleset on `main` must let the App push the release commit and merge without a review, so the App is on its bypass list. No environment has required reviewers; the trust rule matches the name `production`.
 
 ## Deployment
 
