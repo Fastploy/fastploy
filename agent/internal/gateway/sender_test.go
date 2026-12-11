@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -136,15 +137,25 @@ func TestDataWaitsForThePeerToAnswerWhileControlGoesOn(t *testing.T) {
 	})
 }
 
+// pacedLink takes a millisecond for every write, so streams that send at once wait for it. One that takes all it is
+// given leaves no queue, and who sends is then up to the Go scheduler.
+type pacedLink struct{ net.Conn }
+
+func (l pacedLink) Write(data []byte) (int, error) {
+	<-time.After(time.Millisecond)
+	return l.Conn.Write(data)
+}
+
 func TestStreamsTakeTurns(t *testing.T) {
-	session, ws := sessionWithPeer(t)
+	session, ws := sessionOver(t, func(conn net.Conn) net.Conn { return pacedLink{conn} })
 	peer := readAsPeer(t, ws, true)
-	first, second := dialPeer(t, session), dialPeer(t, session)
-	const total = 8 << 20
+	// Three, since two alternate in any order: one is always being written while the other waits.
+	streams := []net.Conn{dialPeer(t, session), dialPeer(t, session), dialPeer(t, session)}
+	const total = 2 << 20
 	var done atomic.Int32
-	var shares [2]int
+	var shares []int
 	var writers sync.WaitGroup
-	for _, conn := range []net.Conn{first, second} {
+	for _, conn := range streams {
 		writers.Go(func() {
 			if _, err := conn.Write(make([]byte, total)); err != nil {
 				t.Error(err)
@@ -152,23 +163,21 @@ func TestStreamsTakeTurns(t *testing.T) {
 			if done.Add(1) == 1 {
 				peer.mu.Lock()
 				defer peer.mu.Unlock()
-				i := 0
 				for _, bytes := range peer.data {
-					shares[i] = bytes
-					i++
+					shares = append(shares, bytes)
 				}
 			}
 		})
 	}
-	// Both streams wait for their turn before either may go on.
+	// Every stream waits for its turn before one may go on.
 	eventually(t, 10*time.Second, "the first window arrives", func() bool {
 		_, bytes := peer.seen(messageData)
 		return bytes >= 64<<10
 	})
 	peer.answer(t)
 	writers.Wait()
-	if least := min(shares[0], shares[1]); least < total/4 {
-		t.Fatalf("when one stream was done, the two had %v bytes through", shares)
+	if len(shares) != len(streams) || slices.Min(shares) < total/4 {
+		t.Fatalf("when one stream was done, the three had %v bytes through", shares)
 	}
 }
 
