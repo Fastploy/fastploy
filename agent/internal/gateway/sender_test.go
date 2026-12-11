@@ -172,10 +172,36 @@ func TestStreamsTakeTurns(t *testing.T) {
 	}
 }
 
+// fullLink is a connection whose peer reads nothing, with every buffer on the way full once full is set. Real buffers
+// take the kernel up to a minute to fill with pongs of two bytes.
+type fullLink struct {
+	net.Conn
+	full   atomic.Bool
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *fullLink) Write(data []byte) (int, error) {
+	if l.full.Load() {
+		<-l.closed
+		return 0, net.ErrClosed
+	}
+	return l.Conn.Write(data)
+}
+
+func (l *fullLink) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return l.Conn.Close()
+}
+
 func TestAPeerThatTakesNoPongsEndsTheSession(t *testing.T) {
-	t.Parallel()
-	session, ws := sessionWithPeer(t)
-	// The peer asks on and on and reads no answer.
+	link := &fullLink{closed: make(chan struct{})}
+	session, ws := sessionOver(t, func(conn net.Conn) net.Conn {
+		link.Conn = conn
+		return link
+	})
+	link.full.Store(true)
+	// The peer asks on and on.
 	failed := make(chan error, 1)
 	go func() {
 		for {
