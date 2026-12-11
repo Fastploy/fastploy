@@ -2223,6 +2223,8 @@ model Task {
   cancelled         Boolean          @default(false)
   /// The Server's lease stopped it: a Run now of a Cron job fenced on its Server.
   fenced            Boolean          @default(false)
+  /// It may have run and its Server cannot say how it ended, as after a restart. It never runs again by itself.
+  lost              Boolean          @default(false)
   cancelRequestedAt DateTime?
   createdAt         DateTime         @default(now())
   startedAt         DateTime?

@@ -45,6 +45,8 @@ const STOPPED_BELOW_FREE = 0.1;
 const FAILURE_MESSAGES: Record<string, string> = {
     VOLUME_MANIFEST_MISMATCH: "The Backup's files don't match its manifest, so it would not restore.",
     STORAGE_FAILED: BACKUP_UNREADABLE,
+    RUNNER_INTERRUPTED:
+        "The Server restarted or lost the test restore while it ran, so this Backup wasn't tested. Fastploy found nothing wrong with the Backup. Test it again.",
     DISK_FULL:
         "The Server ran out of disk space during the test restore, so this Backup wasn't tested. Fastploy found nothing wrong with the Backup. Free up disk space on the Server, then test it again.",
     WAL_ARCHIVE_HOLE:

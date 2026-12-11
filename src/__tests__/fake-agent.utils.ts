@@ -248,6 +248,7 @@ export class FakeServer {
             timedOut?: boolean;
             cancelled?: boolean;
             fenced?: boolean;
+            lost?: boolean;
         } = {},
         address = this.addressOf(item.id),
     ) {
@@ -256,6 +257,7 @@ export class FakeServer {
             timedOut: end.timedOut ?? false,
             cancelled: end.cancelled ?? false,
             fenced: end.fenced ?? false,
+            lost: end.lost ?? false,
         };
         const running = { address, exitCode: null, oomKilled: false, timedOut: false, cancelled: false, fenced: false };
         const started = await this.sendResult({

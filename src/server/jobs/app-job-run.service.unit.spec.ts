@@ -236,7 +236,7 @@ describe("appJobRunService.sweep", () => {
             data: expect.objectContaining({
                 status: "FAILED",
                 failureReason: "UNKNOWN",
-                failure: "the Server lost it before Fastploy saw how it ended.",
+                failure: "its Server restarted or lost it before Fastploy saw how it ended. It may have done part of its work, so Fastploy does not run it again by itself.",
                 finishedAt: now,
             }),
         });

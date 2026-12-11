@@ -5,7 +5,7 @@ type TaskFailure = { reason: AppJobRunFailureReason; message: string };
 
 type EndedTask = Pick<Task, "exitCode" | "oomKilled" | "timedOut" | "cancelled" | "error" | "timeoutSeconds"> &
     Partial<Pick<Task, "fenced" | "cancelRequestedAt">> & {
-        /** The Agent found no container of it after a restart (a Cron job's Run). */
+        /** It may have run, and its Server cannot say how it ended. */
         lost?: boolean;
     };
 
@@ -13,7 +13,8 @@ type RunEnd = { status: AppJobRunStatus; failureReason: AppJobRunFailureReason |
 
 export const LOST_RUN: TaskFailure = {
     reason: "UNKNOWN",
-    message: "the Server lost it before Fastploy saw how it ended.",
+    message:
+        "its Server restarted or lost it before Fastploy saw how it ended. It may have done part of its work, so Fastploy does not run it again by itself.",
 };
 
 function notRun(error: string | null): TaskFailure {
@@ -25,7 +26,7 @@ function notRun(error: string | null): TaskFailure {
 
 /**
  * Worded to follow "failed because". The kernel killing it for memory or its time limit come before the exit code they
- * cause; a task without an exit code never ran its command.
+ * cause; any other task without an exit code never ran its command.
  */
 export function taskFailure(task: EndedTask): TaskFailure {
     if (task.lost) return LOST_RUN;

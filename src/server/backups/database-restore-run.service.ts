@@ -44,6 +44,7 @@ const PUTTING_BACK = "Fastploy is putting back the data saved before the restore
 const REASONS: Record<string, string> = {
     CANCELLED_BY_USER: "The restore was stopped.",
     STORAGE_FAILED: BACKUP_UNREADABLE,
+    RUNNER_INTERRUPTED: "The Server restarted or lost the restore while it ran.",
     DISK_FULL: "The database ran out of disk space during the restore.",
     DATABASE_COMMAND_FAILED: "The database didn't take the restore. Check that it is running, and its logs.",
 };
@@ -225,9 +226,12 @@ class DatabaseRestoreRunService {
         });
     }
 
+    /** The saved copy loads whole however far a lost task came with it, so another one may start. */
     private async recordFailure(restore: Restore, task: Task, outcome: Failure): Promise<void> {
         if (outcome.shortBytes && (restore.puttingBack || outcome.errorCode === "VOLUME_TOO_SMALL"))
             return this.grow(restore, outcome.shortBytes);
+        if (restore.puttingBack && task.lost && restore.attempt + 1 < LAST_ATTEMPT)
+            return this.change(restore, { taskId: null, attempt: restore.attempt + 1 });
         return databaseEmptiedBy(task) && !restore.puttingBack
             ? this.putBack(restore, outcome.errorCode)
             : this.fail(restore, outcome);

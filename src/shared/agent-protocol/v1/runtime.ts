@@ -241,6 +241,11 @@ export const taskRunResultZodModel = z.strictObject({
     cancelled: z.boolean(),
     /** A Run now of a Cron job its Server fenced. */
     fenced: z.boolean(),
+    /**
+     * It may have run, and how it ended is unknown, as after its Server restarted. Missing from an Agent that waits for
+     * its update.
+     */
+    lost: z.boolean().optional(),
 });
 
 export type AgentTaskRun = z.infer<typeof taskRunZodModel>;
