@@ -2,6 +2,7 @@ import { IconArchive as ArchiveIcon } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import { backupsContracts } from "@/shared/contracts/app/backups";
 import { BACKUP_ENGINE_BY_APP_TYPE } from "@/shared/model/backup-policy-edit.model";
+import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
@@ -10,7 +11,7 @@ import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { NoAccess } from "@/web/lib/permissions/can";
-import { usePermissions } from "@/web/lib/permissions/use-permissions";
+import { type Permissions, usePermissions } from "@/web/lib/permissions/use-permissions";
 import BackupsTable from "./backups-table";
 import NewBackupSchedule from "./new-backup-schedule";
 
@@ -21,14 +22,14 @@ export default function BackupsPage() {
     return (
         <PageShell>
             <BreadcrumbSetter items={[{ name: "Backups", url: "/backups" }]} />
-            <Backups isAdmin={permissions?.can.manageOrganization ?? false} />
+            <Backups permissions={permissions} />
         </PageShell>
     );
 }
 
-function Backups({ isAdmin }: { isAdmin: boolean }) {
+function Backups({ permissions }: { permissions?: Permissions }) {
     const list = useApiQuery(backupsContracts.listBackups);
-    if (list.data) return <BackupsContent data={list.data} isAdmin={isAdmin} />;
+    if (list.data) return <BackupsContent data={list.data} permissions={permissions} />;
     return (
         <>
             <PageHeader title="Backups" />
@@ -43,11 +44,15 @@ function Backups({ isAdmin }: { isAdmin: boolean }) {
 
 function BackupsContent({
     data: { rows, apps, storageConnections },
-    isAdmin,
+    permissions,
 }: {
     data: OutputOf<typeof backupsContracts.listBackups>;
-    isAdmin: boolean;
+    permissions?: Permissions;
 }) {
+    const isAdmin = permissions?.can.manageOrganization ?? false;
+    /** Backups change with their App; those of a deleted one only by an admin. */
+    const canChange = ({ appId, projectId }: BackupPolicyRow) =>
+        appId ? (permissions?.canWriteApp(appId, projectId) ?? false) : isAdmin;
     const newSchedule = <NewBackupSchedule apps={apps} storageConnections={storageConnections} isAdmin={isAdmin} />;
     // Any database a person may change can take a Backup of its engine, wherever it runs.
     const restoreDatabases = apps.flatMap((app) => {
@@ -67,7 +72,7 @@ function BackupsContent({
                     action={apps.length > 0 || storageConnections.length === 0 ? newSchedule : undefined}
                 />
             ) : (
-                <BackupsTable data={rows} databases={restoreDatabases} />
+                <BackupsTable data={rows} databases={restoreDatabases} canChange={canChange} />
             )}
         </>
     );

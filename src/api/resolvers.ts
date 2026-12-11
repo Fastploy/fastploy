@@ -222,6 +222,15 @@ export const resolvers = {
             return backupOf(organizationId, row, row?.run.policy.appId);
         },
     },
+    backupVerification: {
+        load: async ({ organizationId, id }) => {
+            const row = await db().backupVerification.findFirst({
+                where: { id, artifact: { run: { organizationId } } },
+                include: { artifact: { select: { run: { select: { policy: { select: { appId: true } } } } } } },
+            });
+            return backupOf(organizationId, row, row?.artifact.run.policy.appId);
+        },
+    },
     restoreRun: {
         load: async ({ organizationId, id }) => {
             const row = await db().restoreRun.findFirst({ where: { id, organizationId } });

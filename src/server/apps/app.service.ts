@@ -20,6 +20,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { withImageOverride } from "@/shared/utils/image-reference.utils";
 import { referenceName } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
+import { credentialsLeftBehind } from "@/shared/utils/source-credentials.utils";
 import dataAccess from "../adapters/db.client";
 import buildService from "../builds/build.service";
 import registryService from "../builds/registry.service";
@@ -91,10 +92,14 @@ class AppService {
 
     /** Another tag of fastploy.yaml's image may come back; an image from another repository may not. */
     private async keepRolledBackImage(tx: Prisma.TransactionClient, appId: string, image: string) {
-        const { sourceType } = await tx.app.findUniqueOrThrow({ where: { id: appId }, select: { sourceType: true } });
+        const { sourceType, ...stored } = await tx.app.findUniqueOrThrow({
+            where: { id: appId },
+            select: { sourceType: true, containerImageSource: true, containerRegistryPassword: true },
+        });
         if (sourceType !== "CONTAINER") return;
         await appSourceOwnershipService.assertEditable(tx, appId, { containerImageSource: image });
-        await tx.app.update({ where: { id: appId }, data: { containerImageSource: image } });
+        const data = { containerImageSource: image };
+        await tx.app.update({ where: { id: appId }, data: { ...data, ...credentialsLeftBehind(stored, data) } });
     }
 
     /** A whole reference must name the App's own repository. */
@@ -594,7 +599,9 @@ class AppService {
                 id: true,
                 projectId: true,
                 environmentId: true,
+                gitUrl: true,
                 gitToken: true,
+                containerImageSource: true,
                 containerRegistryPassword: true,
                 dockerBuildArgs: true,
                 healthCheckHttpHeadersJson: true,
@@ -1283,7 +1290,12 @@ class AppService {
         { variables, encryptedVariables: _stored, encryptedPreviewVariables: _storedPreview, ...item }: AppWriteInput,
         existing?: Pick<
             App,
-            "gitToken" | "containerRegistryPassword" | "dockerBuildArgs" | "healthCheckHttpHeadersJson"
+            | "gitUrl"
+            | "gitToken"
+            | "containerImageSource"
+            | "containerRegistryPassword"
+            | "dockerBuildArgs"
+            | "healthCheckHttpHeadersJson"
         >,
     ) {
         const encrypted = {
@@ -1296,6 +1308,7 @@ class AppService {
             else if (typeof value === "string" && value) encrypted[field] = CryptoUtils.encrypt(value);
             else if (item.id) delete encrypted[field];
         }
+        if (existing) Object.assign(encrypted, credentialsLeftBehind(existing, item as Partial<App>));
         return variables ? { ...encrypted, encryptedVariables: EnvVarUtils.encrypt(variables) } : encrypted;
     }
 

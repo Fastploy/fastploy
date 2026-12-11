@@ -16,6 +16,7 @@ import {
     getStepDescription,
     getStepTitle,
     isNextDisabled,
+    needsPassword,
     resetForSourceType,
     toSourceInput,
 } from "./app-source-wizard.utils";
@@ -133,12 +134,15 @@ export function AppSourceWizardDialog({
         goTo(target);
     };
 
-    const nextDisabled = isNextDisabled(step, formData, publicKey, [
-        isLoadingBranches,
-        isLoadingRepositories,
-        isEnsuringKey,
-        isDetectingDockerfile,
-    ]);
+    const asksPassword = needsPassword(step, formData, app);
+    const nextDisabled =
+        asksPassword ||
+        isNextDisabled(step, formData, publicKey, [
+            isLoadingBranches,
+            isLoadingRepositories,
+            isEnsuringKey,
+            isDetectingDockerfile,
+        ]);
 
     const stepContent: Record<StepId, ReactNode> = {
         source: (
@@ -155,6 +159,7 @@ export function AppSourceWizardDialog({
                 showCredentials={showCredentials.git}
                 showToken={showGitToken}
                 setShowToken={setShowGitToken}
+                asksToken={asksPassword}
                 onChange={updateFormData}
                 isLoadingBranches={isLoadingBranches}
                 branchError={branchError}
@@ -205,6 +210,7 @@ export function AppSourceWizardDialog({
                 showCredentials={showCredentials.registry}
                 showPassword={showRegistryPassword}
                 setShowPassword={setShowRegistryPassword}
+                asksPassword={asksPassword}
                 onChange={updateFormData}
             />
         ),

@@ -170,6 +170,64 @@ describe("pulling private images", () => {
         expect(dlog).toHaveBeenCalledWith(id, expect.stringContaining("with this App's registry credentials."));
     });
 
+    it("forgets the App's registry and Git credentials once its image or repository is on another host", async () => {
+        const credentials = { containerRegistryUsername: "octo", containerRegistryPassword: "ghp_good" };
+        const stored = (id: string) =>
+            ctx.getDataAccess().client.app.findUniqueOrThrow({
+                where: { id },
+                select: {
+                    gitUsername: true,
+                    gitToken: true,
+                    containerRegistryUsername: true,
+                    containerRegistryPassword: true,
+                },
+            });
+        const app = await createApp("web", PRIVATE_IMAGE, credentials);
+        const before = await stored(app.id);
+        await appService.save({
+            id: app.id,
+            containerImageSource: "ghcr.io/acme/web:2",
+            containerRegistryPassword: null,
+        });
+        expect(await stored(app.id)).toEqual(before);
+
+        const moved = { id: app.id, containerImageSource: "registry.example.com/acme/web:1" };
+        await appService.save({ ...moved, containerRegistryUsername: "octo", containerRegistryPassword: null });
+        const none = { containerRegistryUsername: null, containerRegistryPassword: null };
+        expect(await stored(app.id)).toMatchObject(none);
+
+        const git = { sourceType: "GIT", gitBranch: "main", gitUsername: "ci" };
+        const built = await createApp("api", "", {
+            ...git,
+            containerImageSource: null,
+            gitUrl: "https://git.example.com/shop.git",
+            gitToken: "secret",
+        });
+        await appService.save({ id: built.id, gitUrl: "https://git.example.org/shop.git", gitToken: null });
+        expect(await stored(built.id)).toMatchObject({ gitUsername: null, gitToken: null });
+    });
+
+    it("keeps the App's registry credentials from the image of another registry it rolls back to", async () => {
+        const app = await createApp("web", PRIVATE_IMAGE, {
+            containerRegistryUsername: "octo",
+            containerRegistryPassword: "ghp_good",
+        });
+        const first = await appService.buildAndDeploy(app.id);
+        await appService.save({
+            id: app.id,
+            containerImageSource: "registry.example.com/acme/web:1",
+            containerRegistryUsername: "team",
+            containerRegistryPassword: "other",
+        });
+        await appService.redeployPrevious(app.id, first, { trigger: "rollback", triggeredBy: "Alex" });
+        expect(deployed()).toMatchObject({ containerRegistryPassword: "ghp_good" });
+        expect(await ctx.getDataAccess().client.app.findUniqueOrThrow({ where: { id: app.id } })).toMatchObject({
+            containerImageSource: PRIVATE_IMAGE,
+            containerRegistryUsername: null,
+            containerRegistryPassword: null,
+        });
+    });
+
     it("names the connection whose token the registry rejects, and says a missing tag may be one the token cannot see", async () => {
         await storeConnection("GHCR", "ghcr.io", "revoked");
         const rejected = await createApp("web", PRIVATE_IMAGE);
@@ -298,6 +356,19 @@ describe("pulling private images", () => {
 
             expect(connection).toMatchObject({ registryHost: "ghcr.io", lastTestSucceeded: true });
             expect(message).toBe("Container Registry saved");
+        });
+
+        it("asks for the password again for another registry, and keeps it for another owner of the same one", async () => {
+            const { connection } = await save();
+            const edit = { id: connection.id, password: "" };
+            await expect(
+                save({ ...edit, provider: "GENERIC", registryHost: "registry.example.com" }),
+            ).rejects.toMatchObject({
+                errors: { password: ["The registry changed, so enter a token or password for it."] },
+            });
+            await expect(save({ ...edit, registryHost: "ghcr.io/acme" })).resolves.toMatchObject({
+                connection: { registryHost: "ghcr.io/acme", lastTestSucceeded: true },
+            });
         });
 
         it("saves a registry it cannot reach untested", async () => {

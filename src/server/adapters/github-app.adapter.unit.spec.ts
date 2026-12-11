@@ -41,16 +41,47 @@ describe("GitHubAppAdapter", () => {
         expect(headers.Authorization).toMatch(/^Bearer [^.]+\.[^.]+\.[^.]+$/);
     });
 
-    it("verifies that the authorized GitHub user can access the installation", async () => {
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            new Response(JSON.stringify({ installations: [{ id: 145980159 }] }), {
-                status: 200,
-                headers: { "Content-Type": "application/json" },
-            }),
-        );
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const membership = (id: number, role: string, state = "active") => ({ role, state, organization: { id } });
 
-        await expect(githubAppAdapter.userCanAccessInstallation("ghu_user_token", "145980159")).resolves.toBe(true);
+    it("lets only the person themselves own a personal account", async () => {
+        vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ id: 7 }));
+        const own = (id: number) => githubAppAdapter.userOwnsAccount("ghu_x", { id, login: "ada", type: "User" });
+        await expect(own(7)).resolves.toBe(true);
+        await expect(own(8)).resolves.toBe(false);
     });
+
+    it("lets only an active owner own an organization, whichever page of memberships names it", async () => {
+        const organization = { id: 900, login: "acme", type: "Organization" };
+        const others = Array.from({ length: 100 }, (_, index) => membership(index, "admin"));
+        const pages = (second: unknown[]) =>
+            vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementation(async (url) => json(String(url).endsWith("&page=1") ? others : second));
+        const owns = () => githubAppAdapter.userOwnsAccount("ghu_x", organization);
+
+        const fetchMock = pages([membership(900, "admin")]);
+        await expect(owns()).resolves.toBe(true);
+        expect(fetchMock).toHaveBeenLastCalledWith(
+            "https://api.github.com/user/memberships/orgs?state=active&per_page=100&page=2",
+            expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer ghu_x" }) }),
+        );
+        pages([membership(900, "member")]);
+        await expect(owns()).resolves.toBe(false);
+        pages([membership(900, "admin", "pending")]);
+        await expect(owns()).resolves.toBe(false);
+        pages([]);
+        await expect(owns()).resolves.toBe(false);
+    });
+
+    it("treats any other kind of account as owned by nobody", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch");
+        await expect(
+            githubAppAdapter.userOwnsAccount("ghu_x", { id: 1, login: "acme", type: "Enterprise" }),
+        ).resolves.toBe(false);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it.each([404, 403, 500])("preserves HTTP %s for installation reconciliation", async (status) => {
         const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status }));
         // A 5xx read is tried three times, after 300 and 600 ms.

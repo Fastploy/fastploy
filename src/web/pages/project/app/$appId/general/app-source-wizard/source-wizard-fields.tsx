@@ -39,6 +39,7 @@ export function SecretInput({
     visible,
     onVisibleChange,
     onChange,
+    note,
 }: {
     icon: IconComponent;
     label: string;
@@ -46,6 +47,7 @@ export function SecretInput({
     visible: boolean;
     onVisibleChange: (visible: boolean) => void;
     onChange: (value: string) => void;
+    note?: string | false;
 }) {
     const EyeIcon = visible ? EyeOff : Eye;
     return (
@@ -70,6 +72,7 @@ export function SecretInput({
                     <span className="sr-only">{visible ? "Hide secret" : "Show secret"}</span>
                 </Button>
             </div>
+            {note && <p className="text-copy-13 text-muted-foreground">{note}</p>}
         </div>
     );
 }

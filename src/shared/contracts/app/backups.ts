@@ -17,11 +17,12 @@ const policiesOfApp = ({ params }: { params?: Record<string, unknown> }) => [
 const recoveryPointParams = z.object({ recoveryPointId: z.string() });
 const restoreParams = z.object({ restoreRunId: z.string() });
 const policyParams = z.object({ appId: z.string(), policyId: z.string() });
-const recoveryPointRead = {
+/** Copying a Backup's data elsewhere, or using its Server for a test, takes more than seeing that it exists. */
+const recoveryPointWrite = {
     kind: "resource",
     resource: "recoveryPoint",
     param: "recoveryPointId",
-    level: "read",
+    level: "write",
 } as const;
 const restoreWrite = { kind: "resource", resource: "restoreRun", param: "restoreRunId", level: "write" } as const;
 /** A schedule of an App needs write access to the App, not access to Backups, as on its Storage tab. */
@@ -57,8 +58,8 @@ export const backupsContracts = {
             targetTime: z.string().optional(),
         }),
         response: z.undefined(),
-        // Reading the Backup is the resolver's; the database it replaces needs write access, checked in the handler.
-        access: recoveryPointRead,
+        // Write access to the App it was taken from; the App it replaces needs it too, checked in the handler.
+        access: recoveryPointWrite,
         destructive: true,
         invalidates: () => [backupsKey()],
         activity: {
@@ -78,7 +79,7 @@ export const backupsContracts = {
         params: recoveryPointParams,
         body: z.object({ volumeId: z.string() }),
         response: z.undefined(),
-        access: recoveryPointRead,
+        access: recoveryPointWrite,
         destructive: true,
         invalidates: () => [backupsKey()],
         activity: {
@@ -129,7 +130,7 @@ export const backupsContracts = {
         summary: "Test-restore a database Backup into a scratch database",
         params: recoveryPointParams,
         response: z.undefined(),
-        access: recoveryPointRead,
+        access: recoveryPointWrite,
         invalidates: () => [backupsKey()],
     }),
     cancelBackupRun: defineContract({
@@ -139,7 +140,7 @@ export const backupsContracts = {
         summary: "Stop a running Backup; finished Backups are kept",
         params: z.object({ backupRunId: z.string() }),
         response: z.undefined(),
-        access: { kind: "resource", resource: "backupRun", param: "backupRunId", level: "read" },
+        access: { kind: "resource", resource: "backupRun", param: "backupRunId", level: "write" },
         destructive: true,
         invalidates: () => [backupsKey()],
         activity: {
@@ -155,10 +156,7 @@ export const backupsContracts = {
         summary: "Stop a running test restore",
         params: z.object({ verificationId: z.string() }),
         response: z.undefined(),
-        access: {
-            kind: "inHandler",
-            reason: "A test restore has no resolver: the handler requires access to Backups and the service finds it in the Organization.",
-        },
+        access: { kind: "resource", resource: "backupVerification", param: "verificationId", level: "write" },
         destructive: true,
         invalidates: () => [backupsKey()],
         activity: {
@@ -175,7 +173,8 @@ export const backupsContracts = {
         summary: "The schedule's recovery package, with the key that restores its Backups without Fastploy",
         params: z.object({ policyId: z.string() }),
         response: z.object({ recoveryPackage: z.string() }),
-        access: { kind: "resource", resource: "backupPolicy", param: "policyId", level: "read" },
+        // The key opens all the data the schedule ever saved, so it takes what changing the App's secrets takes.
+        access: { kind: "resource", resource: "backupPolicy", param: "policyId", level: "write" },
     }),
     saveBackupPolicy: defineContract({
         surface: "app",

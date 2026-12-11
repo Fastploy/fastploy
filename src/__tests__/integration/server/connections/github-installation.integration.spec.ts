@@ -9,7 +9,10 @@ import service from "@/server/connections/github-installation.service";
 
 describe("GitHub installation lifecycle persistence", () => {
     const ctx = createPrismaTestContext("github-installation-lifecycle");
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
     it("persists missed uninstall, rejects late unsuspend, and scopes local removal", async () => {
         const { organization } = await createTestOrganizationAndCompute("github-lifecycle");
         const db = ctx.getDataAccess().client;
@@ -77,10 +80,10 @@ describe("GitHub installation lifecycle persistence", () => {
         vi.spyOn(adapter, "isConfigured").mockReturnValue(true);
         vi.spyOn(adapter, "getAppSlug").mockReturnValue("fastploy");
         vi.spyOn(adapter, "exchangeUserCode").mockResolvedValue("user-token");
-        vi.spyOn(adapter, "userCanAccessInstallation").mockResolvedValue(true);
+        vi.spyOn(adapter, "userOwnsAccount").mockResolvedValue(true);
         vi.spyOn(adapter, "getInstallation").mockResolvedValue({
             id: 456,
-            account: { login: "acme", type: "Organization" },
+            account: { id: 900, login: "acme", type: "Organization" },
             repository_selection: "all",
             permissions: {},
             suspended_at: null,
@@ -98,11 +101,53 @@ describe("GitHub installation lifecycle persistence", () => {
         await expect(githubAppService.completeInstallation({ ...request, state: first })).rejects.toMatchObject({
             outcome: "expired",
         });
-        vi.mocked(adapter.userCanAccessInstallation).mockResolvedValue(false);
+        vi.mocked(adapter.userOwnsAccount).mockResolvedValue(false);
         await expect(githubAppService.completeInstallation({ ...request, state: await state() })).rejects.toMatchObject(
             {
                 outcome: "not-yours",
             },
         );
+    });
+
+    it.each([
+        ["an owner of the organization", "admin", true],
+        ["a member of the organization", "member", false],
+        ["someone outside it who can read a repository", undefined, false],
+    ])("links an organization's installation to its owners only: %s", async (_who, role, links) => {
+        const { organization } = await createTestOrganizationAndCompute("github-owner");
+        const db = ctx.getDataAccess().client;
+        const user = await db.user.create({ data: { id: crypto.randomUUID(), email: "ada@example.com", name: "Ada" } });
+        await db.member.create({
+            data: { id: crypto.randomUUID(), organizationId: organization.id, userId: user.id, createdAt: new Date() },
+        });
+        vi.spyOn(adapter, "isConfigured").mockReturnValue(true);
+        vi.spyOn(adapter, "getAppSlug").mockReturnValue("fastploy");
+        vi.spyOn(adapter, "exchangeUserCode").mockResolvedValue("user-token");
+        vi.spyOn(adapter, "getInstallation").mockResolvedValue({
+            id: 456,
+            account: { id: 900, login: "acme", type: "Organization" },
+            repository_selection: "all",
+            permissions: {},
+            suspended_at: null,
+        });
+        // GitHub lists the installation for all three of them.
+        const answers: Record<string, unknown> = {
+            "/user/installations": { installations: [{ id: 456 }] },
+            "/user/memberships/orgs": role ? [{ role, state: "active", organization: { id: 900 } }] : [],
+        };
+        vi.stubGlobal("fetch", async (url: string) => Response.json(answers[new URL(url).pathname]));
+        const state = new URL(await githubAppService.createInstallUrl(organization.id, user.id)).searchParams.get(
+            "state",
+        );
+        const linked = githubAppService.completeInstallation({
+            state: state ?? "",
+            code: "code",
+            installationId: "456",
+            userId: user.id,
+            redirectUri: "https://x.test/cb",
+        });
+        if (links) await expect(linked).resolves.toMatchObject({ accountLogin: "acme" });
+        else await expect(linked).rejects.toMatchObject({ outcome: "not-yours" });
+        expect(await db.gitHubAppInstallation.count()).toBe(links ? 1 : 0);
     });
 });

@@ -19,7 +19,15 @@ import { useBackupActions } from "./use-backup-actions";
 /** Open every schedule while there are only a few; past that, each opens on demand. */
 const OPEN_BY_DEFAULT_LIMIT = 3;
 
-export default function BackupsTable({ data, databases }: { data: BackupPolicyRow[]; databases: RestoreDatabase[] }) {
+export default function BackupsTable({
+    data,
+    databases,
+    canChange,
+}: {
+    data: BackupPolicyRow[];
+    databases: RestoreDatabase[];
+    canChange: (policy: BackupPolicyRow) => boolean;
+}) {
     const rows = useBackupStatusStream(data);
     const actions = useBackupActions();
     const runs = useMemo(() => allRuns(rows), [rows]);
@@ -39,7 +47,7 @@ export default function BackupsTable({ data, databases }: { data: BackupPolicyRo
                             <BackupScheduleCard
                                 key={policy.id}
                                 policy={policy}
-                                actions={actions}
+                                actions={canChange(policy) ? actions : undefined}
                                 defaultOpen={rows.length <= OPEN_BY_DEFAULT_LIMIT}
                             />
                         ))}

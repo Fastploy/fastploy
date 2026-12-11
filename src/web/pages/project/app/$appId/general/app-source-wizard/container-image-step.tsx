@@ -1,6 +1,6 @@
 import type { ContainerRegistryConnection } from "@prisma/client";
 import { IconLock as LockKeyhole, IconPackage as Package, IconUser as User } from "@tabler/icons-react";
-import { useId } from "react";
+import { type ComponentProps, useId } from "react";
 import type { AppSourceInfoInputModel } from "@/shared/model/app-source-info.model";
 import { findRegistryConnectionForImage } from "@/shared/utils/registry-host.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
@@ -39,6 +39,7 @@ export function ContainerImageStep({
     showCredentials,
     showPassword,
     setShowPassword,
+    asksPassword,
     onChange,
 }: {
     formData: AppSourceInfoInputModel;
@@ -46,6 +47,8 @@ export function ContainerImageStep({
     showCredentials: boolean;
     showPassword: boolean;
     setShowPassword: (show: boolean) => void;
+    /** The username is for another registry than the saved password. */
+    asksPassword?: boolean;
     onChange: (patch: SourceFormPatch) => void;
 }) {
     const listId = useId();
@@ -100,23 +103,46 @@ export function ContainerImageStep({
                 </p>
             )}
             {showCredentials && choice === "manual" && (
-                <div className="grid gap-4 md:grid-cols-2">
-                    <IconInput
-                        icon={User}
-                        label="Registry username"
-                        value={formData.containerRegistryUsername ?? ""}
-                        onChange={(event) => onChange({ containerRegistryUsername: event.target.value })}
-                    />
-                    <SecretInput
-                        icon={LockKeyhole}
-                        label="Registry password"
-                        value={formData.containerRegistryPassword ?? ""}
-                        visible={showPassword}
-                        onVisibleChange={setShowPassword}
-                        onChange={(value) => onChange({ containerRegistryPassword: value })}
-                    />
-                </div>
+                <AppCredentials
+                    formData={formData}
+                    showPassword={showPassword}
+                    setShowPassword={setShowPassword}
+                    asksPassword={asksPassword}
+                    onChange={onChange}
+                />
             )}
+        </div>
+    );
+}
+
+/** The username and password entered for this App alone. */
+function AppCredentials({
+    formData,
+    showPassword,
+    setShowPassword,
+    asksPassword,
+    onChange,
+}: Pick<
+    ComponentProps<typeof ContainerImageStep>,
+    "formData" | "showPassword" | "setShowPassword" | "asksPassword" | "onChange"
+>) {
+    return (
+        <div className="grid gap-4 md:grid-cols-2">
+            <IconInput
+                icon={User}
+                label="Registry username"
+                value={formData.containerRegistryUsername ?? ""}
+                onChange={(event) => onChange({ containerRegistryUsername: event.target.value })}
+            />
+            <SecretInput
+                icon={LockKeyhole}
+                label="Registry password"
+                value={formData.containerRegistryPassword ?? ""}
+                visible={showPassword}
+                onVisibleChange={setShowPassword}
+                onChange={(value) => onChange({ containerRegistryPassword: value })}
+                note={asksPassword && "Enter one for this registry, or clear the username."}
+            />
         </div>
     );
 }

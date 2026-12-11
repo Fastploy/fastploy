@@ -107,7 +107,7 @@ export function GitConnectionDialog({
                     control={form.control}
                     name="token"
                     label="Token"
-                    description={connection && "Leave empty to keep the saved token."}
+                    description={connection && "Leave empty to keep the saved token. Another host needs its own."}
                     inputProps={{ type: "password" }}
                 />
             </DialogBody>
