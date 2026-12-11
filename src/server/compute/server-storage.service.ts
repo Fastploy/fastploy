@@ -1,12 +1,9 @@
 import type { Prisma } from "@prisma/client";
-import type * as z from "zod";
-import type { agentStorageReportZodModel } from "@/shared/agent-protocol/v1/reports";
 import dataAccess from "../adapters/db.client";
 import volumeWorkService from "../backups/volume-work.service";
+import type { StorageReport } from "../runtime/volume.utils";
 import volumeSnapshotService from "../runtime/volume-snapshot.service";
 import { databaseNow } from "../utils/database-now.utils";
-
-type StorageReport = z.infer<typeof agentStorageReportZodModel>;
 
 class ServerStorageService {
     async recordReport(serverId: string, report: StorageReport) {

@@ -155,9 +155,31 @@ func (p Paths) clear() error {
 	return nil
 }
 
+// temporaryPrefix starts the name a file has while writeFile writes it.
+const temporaryPrefix = ".update-"
+
+// removeUnfinished deletes the files a crash kept writeFile from renaming, each up to the size of an Agent. It runs
+// when the Agent starts: the supervisor writes only under the lock, and this Agent stages nothing before.
+func (p Paths) removeUnfinished() error {
+	unlock, err := p.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	var failed error
+	for _, directory := range []string{filepath.Dir(p.Binary), p.Directory} {
+		unfinished, err := filepath.Glob(filepath.Join(directory, temporaryPrefix+"*"))
+		failed = errors.Join(failed, err)
+		for _, path := range unfinished {
+			failed = errors.Join(failed, os.Remove(path))
+		}
+	}
+	return failed
+}
+
 // writeFile replaces path with data, synced to disk before it is renamed into place, and the directory synced after.
 func writeFile(path string, data []byte, mode os.FileMode) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".update-")
+	file, err := os.CreateTemp(filepath.Dir(path), temporaryPrefix)
 	if err != nil {
 		return err
 	}

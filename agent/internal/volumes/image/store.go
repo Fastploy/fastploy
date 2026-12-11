@@ -98,6 +98,9 @@ func Open(config Config) (*Store, error) {
 			return nil, err
 		}
 	}
+	if _, err := store.clearLeftovers(); err != nil {
+		store.log.Warn("what an interrupted copy left was not removed", "error", err)
+	}
 	return store, nil
 }
 
@@ -191,11 +194,16 @@ func (s *Store) CreateVolume(ctx context.Context, volume string, size Size, from
 		}
 		return existing, nil
 	}
-	if err := s.reserve(sizeBytes, 0); err != nil {
+	image := s.files.volumeImage(volume)
+	unrecorded, err := sizeOf(image)
+	if err != nil {
 		return Volume{}, err
 	}
-	image := s.files.volumeImage(volume)
-	if err := s.writeImage(image, func(temporary string) error {
+	if err := s.reserve(sizeBytes, unrecorded); err != nil {
+		return Volume{}, err
+	}
+	record := Volume{Name: volume, SizeBytes: sizeBytes, Created: time.Now().UTC(), Source: from.String()}
+	return record, s.writeImage(image, func(temporary string) error {
 		if source.image == "" {
 			return s.makeImage(ctx, temporary, sizeBytes, format)
 		}
@@ -206,27 +214,29 @@ func (s *Store) CreateVolume(ctx context.Context, volume string, size Size, from
 			return os.Truncate(temporary, sizeBytes)
 		}
 		return nil
-	}); err != nil {
-		return Volume{}, err
-	}
-	record := Volume{Name: volume, SizeBytes: sizeBytes, Created: time.Now().UTC(), Source: from.String()}
-	return record, writeRecord(s.files.volumeRecord(volume), record)
+	}, func() error { return writeRecord(s.files.volumeRecord(volume), record) })
 }
 
 // writeImage makes image through a temporary file, so a failure or a crash never leaves a partial image under its
-// name.
-func (s *Store) writeImage(image string, write func(temporary string) error) error {
-	temporary := image + ".tmp"
-	if err := removeIfExists(temporary); err != nil {
+// name, then writes its record. The file stays locked until then, so clearLeftovers never takes it for one a killed
+// Agent left.
+func (s *Store) writeImage(image string, write func(temporary string) error, record func() error) error {
+	temporary := image + temporarySuffix
+	claimed, err := claim(temporary)
+	if err != nil {
 		return err
 	}
+	defer claimed.Close()
 	if err := write(temporary); err != nil {
 		return errors.Join(err, removeIfExists(temporary))
 	}
 	if err := os.Rename(temporary, image); err != nil {
 		return err
 	}
-	return syncDirectory(filepath.Dir(image))
+	if err := syncDirectory(filepath.Dir(image)); err != nil {
+		return err
+	}
+	return record()
 }
 
 // reserve refuses a volume that would take the sum of volume sizes past the filesystem; size is the new size and
@@ -246,9 +256,13 @@ func (s *Store) reserve(size, current int64) error {
 	return nil
 }
 
-// allocated is the space promised on the filesystem: every volume's, every quarantined image's and every returned
-// copy's full size.
+// allocated is the space promised on the filesystem: the full size of every volume, every quarantined image and every
+// returned copy, of those whose record is still to be written, and of what clearLeftovers cannot remove yet.
 func (s *Store) allocated() (int64, error) {
+	sum, err := s.clearLeftovers()
+	if err != nil {
+		return 0, err
+	}
 	volumes, err := readRecords[Volume](s.files.volumeRecordDirectory())
 	if err != nil {
 		return 0, err
@@ -261,7 +275,11 @@ func (s *Store) allocated() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	sum := allocatedBytes(volumes)
+	unrecorded, err := s.unrecordedBytes(volumes, returned)
+	if err != nil {
+		return 0, err
+	}
+	sum += allocatedBytes(volumes) + unrecorded
 	for _, orphan := range orphans {
 		sum += orphan.SizeBytes
 	}
@@ -356,22 +374,23 @@ func (s *Store) CreateSnapshot(ctx context.Context, snapshot, volume string) (Sn
 	if err := s.snapshotAllowed(source.volume); err != nil {
 		return Snapshot{}, err
 	}
-	var timing freezeTiming
+	record := Snapshot{Name: snapshot, SourceVolume: source.volume, SizeBytes: source.sizeBytes}
 	if err := s.writeImage(s.files.snapshotImage(snapshot), func(temporary string) error {
-		var err error
-		timing, err = s.copyImage(ctx, source, temporary, "snapshot "+snapshot)
+		timing, err := s.copyImage(ctx, source, temporary, "snapshot "+snapshot)
+		record.Created, record.BlockedMicroseconds = time.Now().UTC(), timing.blocked.Microseconds()
 		return err
-	}); err != nil {
+	}, func() error { return writeRecord(s.files.snapshotRecord(snapshot), record) }); err != nil {
 		return Snapshot{}, err
 	}
-	record := Snapshot{Name: snapshot, SourceVolume: source.volume, SizeBytes: source.sizeBytes,
-		Created: time.Now().UTC(), BlockedMicroseconds: timing.blocked.Microseconds()}
-	return record, writeRecord(s.files.snapshotRecord(snapshot), record)
+	return record, nil
 }
 
 // snapshotAllowed refuses a snapshot when the volume has its 10 already, or when less than 20% of the filesystem is
-// physically free.
+// physically free, once what interrupted copies left is removed.
 func (s *Store) snapshotAllowed(volume string) error {
+	if _, err := s.clearLeftovers(); err != nil {
+		return err
+	}
 	snapshots, err := readRecords[Snapshot](s.files.snapshotRecordDirectory())
 	if err != nil {
 		return err

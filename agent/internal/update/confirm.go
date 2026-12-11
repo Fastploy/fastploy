@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -39,6 +40,9 @@ func (u *Updater) Held(entry work.Entry) bool {
 // reports ROLLED_BACK; an update whose supervisor never swapped it in time fails; otherwise the supervisor is started
 // again (after a reboot or a power loss it is gone), and the new Agent returns what it must confirm.
 func (u *Updater) Resume(ctx context.Context, finish Finish) (*Pending, error) {
+	if err := u.removeUnfinished(); err != nil {
+		slog.Warn("what an interrupted update left was not removed", "error", err)
+	}
 	state, err := u.ReadState()
 	if err != nil || state == nil {
 		return nil, err
