@@ -270,6 +270,12 @@ describe("CreateProjectActions", () => {
         expect(pushState).toHaveBeenCalledWith(null, "", "/project/env?import=compose");
     });
 
+    it("keeps typing in the search after a row opens its page", () => {
+        openMenu();
+        fireEvent.click(row(/Container Image/));
+        expect(document.activeElement).toBe(input());
+    });
+
     it("adds a typed container image on the port it exposes, and goes back with Backspace or Escape", async () => {
         fakeTimers();
         openMenu();

@@ -343,7 +343,9 @@ export default function CreateProjectActions({
                                 </Button>
                             </div>
                         )}
+                        {/* Each page mounts its own input; a click on a row would leave the focus on the dialog. */}
                         <CommandInput
+                            autoFocus
                             value={search}
                             onValueChange={setSearch}
                             placeholder={pageInfo?.placeholder ?? "Search databases, repositories…"}
