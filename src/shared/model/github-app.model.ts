@@ -24,7 +24,7 @@ export const githubConnectMessages = {
     invalid: "GitHub didn't send an installation back. Try again.",
     expired: "The request expired or was already used. Try again.",
     "not-yours":
-        "Only an owner of that GitHub organization, or the person whose GitHub account it is, can connect it. Ask them to add it here.",
+        "Only someone who administers every repository it shares, such as an owner of that GitHub organization, or the person whose GitHub account it is, can connect it. Ask them to add it here.",
     "other-organization": "That GitHub account is connected to another Fastploy Organization. Remove it there first.",
     forbidden: "Only owners and admins can connect GitHub.",
     failed: "Couldn't connect GitHub. Try again.",
