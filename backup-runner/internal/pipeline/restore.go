@@ -26,6 +26,8 @@ type RestoreInput struct {
 	ObjectKey   string
 	RecoveryKey string
 	Store       *blob.Store
+	// Inspect, when set, reads the start of the Backup before Prepare runs, and answers the whole Backup.
+	Inspect func(io.Reader) (io.Reader, error)
 	// Prepare, when set, runs once the Backup opened and before the restore command starts: a restore empties the
 	// database there, so a Backup that is gone or damaged leaves the database as it was.
 	Prepare func(context.Context) error
@@ -56,6 +58,12 @@ func Restore(ctx context.Context, input RestoreInput) error {
 		return fmt.Errorf("create backup decoder: %w", err)
 	}
 	defer decoded.Close()
+	contents := io.Reader(decoded)
+	if input.Inspect != nil {
+		if contents, err = input.Inspect(decoded); err != nil {
+			return fmt.Errorf("read backup: %w", err)
+		}
+	}
 	if input.Prepare != nil {
 		if err := input.Prepare(ctx); err != nil {
 			return err
@@ -76,7 +84,7 @@ func Restore(ctx context.Context, input RestoreInput) error {
 		return fmt.Errorf("start restore command: %w", err)
 	}
 
-	_, copyErr := io.Copy(stdin, decoded)
+	_, copyErr := io.Copy(stdin, contents)
 	closeErr := stdin.Close()
 	waitErr := command.Wait()
 	// A command that gives up closes its input, so the write that fails then only follows its failure.

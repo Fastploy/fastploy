@@ -33,6 +33,54 @@ const TOO_LITTLE = { dataBytes: 1, dumpBytes: 1, savedDumpBytes: 1 };
 type RunnerSpec = { action: string; dump?: object; database: object; storage: object };
 type Steps = { specOf?: (spec: RunnerSpec) => RunnerSpec; prelude?: (step: "task" | "growth") => Promise<void> };
 
+/** Roles a person made beside the App's, and what each owns and was granted; `gone` is dropped before the restore. */
+const ROLES = `
+CREATE ROLE reader LOGIN; CREATE ROLE "odd ""role; --" LOGIN; CREATE ROLE writer LOGIN; CREATE ROLE gone; CREATE ROLE intruder;
+CREATE SCHEMA shop AUTHORIZATION writer;
+GRANT USAGE ON SCHEMA shop TO reader, gone; GRANT CREATE ON SCHEMA public TO writer;
+CREATE TABLE shop.orders (id serial PRIMARY KEY, owner text);
+INSERT INTO shop.orders (owner) VALUES ('a'), ('b');
+ALTER TABLE shop.orders OWNER TO writer;
+GRANT SELECT ON shop.orders TO gone, "odd ""role; --"; GRANT SELECT ON shop.orders TO reader WITH GRANT OPTION;
+GRANT UPDATE (owner) ON shop.orders TO reader;
+CREATE TABLE shop.legacy (id int); ALTER TABLE shop.legacy OWNER TO gone; GRANT SELECT ON shop.legacy TO reader;
+CREATE VIEW shop.totals AS SELECT count(*) FROM shop.orders; ALTER VIEW shop.totals OWNER TO reader;
+CREATE FUNCTION shop.total(since int, VARIADIC labels text[]) RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT count(*) FROM shop.orders';
+ALTER FUNCTION shop.total OWNER TO writer; REVOKE ALL ON FUNCTION shop.total FROM PUBLIC; GRANT EXECUTE ON FUNCTION shop.total TO reader;
+CREATE FUNCTION shop.note() RETURNS text LANGUAGE sql AS $$ SELECT '
+GRANT ALL ON TABLE shop.orders TO intruder;
+' $$;
+ALTER TABLE shop.orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY everything ON shop.orders TO reader USING (true);
+CREATE POLICY nothing ON shop.orders FOR UPDATE TO gone, "odd ""role; --" USING (false);
+CREATE POLICY abandoned ON shop.orders FOR DELETE TO gone USING (false);
+ALTER DEFAULT PRIVILEGES FOR ROLE writer IN SCHEMA shop GRANT SELECT ON TABLES TO reader;
+ALTER DEFAULT PRIVILEGES FOR ROLE writer REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+SELECT lo_create(4711), lo_create(4712);
+ALTER LARGE OBJECT 4711 OWNER TO writer; ALTER LARGE OBJECT 4712 OWNER TO writer;
+GRANT SELECT ON LARGE OBJECT 4711 TO reader; GRANT SELECT ON LARGE OBJECT 4712 TO reader;
+`;
+
+/** Who owns what, may do what with it, and gets what on new objects; one line each. */
+const PERMISSIONS = `
+WITH object (name, owner, acl) AS (
+    SELECT c.oid::regclass::text, relowner, coalesce(relacl, acldefault(CASE relkind WHEN 'S' THEN 's' ELSE 'r' END::"char", relowner)) FROM pg_class c
+        JOIN pg_namespace n ON n.oid = relnamespace WHERE nspname = 'shop' AND relkind IN ('r', 'v', 'S')
+    UNION ALL SELECT attrelid::regclass || '.' || attname, NULL, attacl FROM pg_attribute WHERE attrelid = to_regclass('shop.orders') AND attacl IS NOT NULL
+    UNION ALL SELECT p.oid::regprocedure::text, proowner, coalesce(proacl, acldefault('f', proowner)) FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = pronamespace WHERE nspname = 'shop'
+    UNION ALL SELECT nspname, nspowner, coalesce(nspacl, acldefault('n', nspowner)) FROM pg_namespace WHERE nspname IN ('shop', 'public')
+    UNION ALL SELECT 'large object ' || oid, lomowner, coalesce(lomacl, acldefault('L', lomowner)) FROM pg_largeobject_metadata
+    UNION ALL SELECT 'new ' || defaclobjtype::text || ' in ' || defaclnamespace::regnamespace::text, defaclrole, defaclacl FROM pg_default_acl
+    UNION ALL SELECT 'policy ' || polname || ' for ' || (SELECT string_agg(r::regrole::text, ',' ORDER BY r::regrole::text) FROM unnest(polroles) r), NULL, NULL FROM pg_policy
+)
+SELECT string_agg(line, chr(10) ORDER BY line COLLATE "C") FROM (
+    SELECT name || ' is ' || owner::regrole AS line FROM object WHERE owner IS NOT NULL
+    UNION ALL SELECT name FROM object WHERE owner IS NULL AND acl IS NULL
+    UNION ALL SELECT name || ': ' || privilege_type || CASE WHEN is_grantable THEN '*' ELSE '' END || ' to ' || CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END
+        FROM object, aclexplode(acl)
+) lines`;
+
 /**
  * A dump restored into its own running database, whose Volume is nearly full, with each engine's real server on an XFS
  * image that grows while it runs, and the real backup runner: the control plane hands out the tasks and the Volume's
@@ -344,5 +392,61 @@ describe("the room of a restore into a running database", () => {
         expect(await running.state()).toBe("2000 before-restore");
         expect(await db().backupRun.count()).toBe(backups);
         expect(await db().restoreRun.count({ where: { databaseEmptied: true } })).toBe(0);
+    }, 900_000);
+
+    it("gives the roles the database has what they owned and were granted, and no role more", async () => {
+        const engine = databaseEngines.find(([name]) => name === "POSTGRESQL")?.[1];
+        assert.isDefined(engine);
+        const context = await setup(engine);
+        const { organizationId, appId, running, outputs } = context;
+        const permissions = () => running.query(PERMISSIONS);
+        await running.fill(ROWS);
+        await running.mark("backed-up");
+        await running.query(ROLES);
+        const backup = await backUp(context);
+        const backedUp = await permissions();
+        // Since then a role went, and another gets grants on every new table.
+        await running.query(
+            `REASSIGN OWNED BY gone TO app; DROP OWNED BY gone; DROP ROLE gone; TRUNCATE notes;
+            ALTER DEFAULT PRIVILEGES FOR ROLE app GRANT ALL ON TABLES TO intruder;
+            ALTER DEFAULT PRIVILEGES FOR ROLE app REVOKE ALL ON FUNCTIONS FROM PUBLIC;
+            CREATE TABLE shop.newer (id int); ALTER TABLE shop.orders OWNER TO intruder; REVOKE ALL ON shop.orders FROM reader`,
+        );
+        await running.mark("before-restore");
+        const beforeRestore = await permissions();
+        expect(beforeRestore).toContain("shop.newer: SELECT to intruder");
+
+        const restore = await databaseRestoreService.start(organizationId, backup.id, appId);
+        expect(await settle(context, restore.id), outputs.join("\n")).toMatchObject({ status: "COMPLETED" });
+
+        // What the role that went owned is the restoring role's, and its grants and policies are gone.
+        const expected = backedUp
+            .replace("shop.legacy is gone", "shop.legacy is app")
+            .replace('policy nothing for gone,"', 'policy nothing for "')
+            .split("\n")
+            .map((line) => (line.startsWith("shop.legacy: ") ? line.replace(" to gone", " to app") : line))
+            .filter((line) => !/ (to|for) gone$/.test(line))
+            .sort();
+        expect((await permissions()).split("\n").sort()).toEqual(expected);
+        expect(await running.query("SELECT count(*) FROM pg_roles WHERE rolname = 'gone'")).toBe("0");
+        expect(await running.query("SET ROLE reader; SELECT count(*) FROM shop.orders")).toBe("2");
+        await expect(running.query("SET ROLE intruder; SELECT count(*) FROM shop.orders")).rejects.toThrow(
+            /permission denied/,
+        );
+
+        const undo = await databaseRestoreService.rollback(organizationId, restore.id);
+        expect(await settle(context, undo.id), outputs.join("\n")).toMatchObject({ status: "COMPLETED" });
+        expect(await permissions()).toBe(beforeRestore);
+
+        // A restore that fails once the database is empty puts the saved copy back by itself.
+        await running.leaveFree(140);
+        const overflowing = await databaseRestoreService.start(organizationId, backup.id, appId);
+        const overflown = await settle(context, overflowing.id, {
+            specOf: (spec) => (emptied(context) ? spec : { ...spec, dump: TOO_LITTLE }),
+        });
+        expect(overflown, outputs.join("\n")).toMatchObject({ status: "FAILED", errorCode: "DISK_FULL" });
+        expect(emptied(context)).toBe(true);
+        expect(await running.state()).toBe("0 before-restore");
+        expect(await permissions()).toBe(beforeRestore);
     }, 900_000);
 });
