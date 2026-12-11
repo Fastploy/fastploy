@@ -1,10 +1,13 @@
 package volumes
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/fastploy/fastploy/agent/internal/volumes/image"
 )
@@ -21,6 +24,9 @@ func (v Volumes) Remove(ctx context.Context, erase bool) (string, error) {
 	}
 	mounted, err := v.mountedNumber()
 	if err != nil {
+		return "", err
+	}
+	if err := v.detachImageLoops(ctx, rec, mounted); err != nil {
 		return "", err
 	}
 	if mounted != "" {
@@ -62,6 +68,48 @@ func (v Volumes) detachLoops(ctx context.Context) error {
 	}
 	for _, device := range devices {
 		if _, err := v.Host.Run(ctx, "losetup", "--detach", device.Name); err != nil && !image.LoopGone(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// detachImageLoops detaches every loop device whose backing file lies in the volume filesystem: the volumes' images,
+// which may be attached from another mount namespace. Left attached, they hold the filesystem, and with it the loop
+// file's disk space, after the uninstall erased it. One still mounted clears itself once it is unmounted.
+func (v Volumes) detachImageLoops(ctx context.Context, rec record, mounted string) error {
+	numbers := []string{mounted}
+	if rec.Device != "" {
+		if number, err := v.Host.DeviceNumber(rec.Device); err == nil {
+			numbers = append(numbers, number)
+		}
+	} else if _, err := v.Host.Stat(v.Paths.LoopFile); err == nil {
+		devices, err := v.loopsOf(ctx)
+		if err != nil {
+			return err
+		}
+		for _, device := range devices {
+			numbers = append(numbers, device.Number)
+		}
+	}
+	output, err := v.Host.Run(ctx, "losetup", "--list", "--json", "--output", "NAME,BACK-MAJ:MIN")
+	if err != nil || len(bytes.TrimSpace(output)) == 0 {
+		return err
+	}
+	var list struct {
+		Loops []struct {
+			Name    string `json:"name"`
+			Backing string `json:"back-maj:min"`
+		} `json:"loopdevices"`
+	}
+	if err := json.Unmarshal(output, &list); err != nil {
+		return fmt.Errorf("losetup: %w", err)
+	}
+	for _, loop := range list.Loops {
+		if loop.Backing == "" || !slices.Contains(numbers, loop.Backing) {
+			continue
+		}
+		if _, err := v.Host.Run(ctx, "losetup", "--detach", loop.Name); err != nil && !image.LoopGone(err) {
 			return err
 		}
 	}
