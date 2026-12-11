@@ -32,7 +32,8 @@ export const backupStatusRoute = bind(streamContracts.streamBackupStatus, async 
                 },
             );
             const publish = async () => {
-                if (stopped || publishing) return;
+                // A browser that has not read the last one gets the newest once it did.
+                if (stopped || publishing || (controller.desiredSize ?? 0) <= 0) return;
                 publishing = true;
                 try {
                     const payload = JSON.stringify(await backupCatalogService.getRows(session.organizationId));

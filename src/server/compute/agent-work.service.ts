@@ -8,11 +8,12 @@ import {
     agentWorkZodModel,
     requiredCapabilities,
 } from "@/shared/agent-protocol/v1";
-import { agentResultZodModel } from "@/shared/agent-protocol/v1/work";
+import { agentResultZodModel, MAX_RESULT_BYTES } from "@/shared/agent-protocol/v1/work";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
 import { withLease } from "../utils/lease.utils";
+import { bytesWithin } from "../utils/limited-body.utils";
 import {
     AGENT_WORK_SOURCES,
     baseOf,
@@ -721,7 +722,9 @@ async function sendThroughGateway(base: string, key: string, serverId: string, i
             redirect: "error",
             signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
         });
-        text = await response.text();
+        const answer = await bytesWithin(response, MAX_RESULT_BYTES);
+        if (!answer) return { kind: "refused", reason: "answered more than a result holds" } satisfies GatewayAnswer;
+        text = answer.toString("utf8");
     } catch {
         return { kind: "unreachable" } satisfies GatewayAnswer;
     }

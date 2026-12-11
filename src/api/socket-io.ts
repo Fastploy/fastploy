@@ -19,7 +19,15 @@ class SocketIoServer {
         if (!configuredUrl) throw new Error("PUBLIC_URL is required for Socket.IO.");
         const allowedOrigin = new URL(configuredUrl).origin;
         const io = new Server(server, {
-            allowRequest: (request, callback) => callback(null, request.headers.origin === allowedOrigin),
+            // Before the WebSocket opens, so nobody holds one without a session.
+            allowRequest: (request, callback) => {
+                if (request.headers.origin !== allowedOrigin) return callback(null, false);
+                sessionOf(request).then(
+                    (session) => callback(null, session !== null),
+                    () => callback(null, false),
+                );
+            },
+            destroyUpgrade: false,
         });
         this.io = io;
         const replicaTerminals = this.authenticated(io.of("/replica-terminal"));
@@ -61,7 +69,7 @@ class SocketIoServer {
 
     private authenticated(namespace: Namespace) {
         namespace.use((socket, next) => {
-            userSessionService.getFromHeaders(toWebHeaders(socket.request.headers)).then(
+            sessionOf(socket.request).then(
                 (session) => {
                     if (!session) return next(new Error("Unauthorized"));
                     socket.data.userSession = session;
@@ -73,5 +81,9 @@ class SocketIoServer {
         return namespace;
     }
 }
+
+const sessionOf = async (request: http.IncomingMessage) =>
+    userSessionService.getFromHeaders(toWebHeaders(request.headers));
+
 const socketIoServer = new SocketIoServer();
 export default socketIoServer;

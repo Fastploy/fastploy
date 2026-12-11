@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { withLogContext } from "@/server/utils/log-context.utils";
 import { hostRoutes, type WebHandler } from "./routes";
 import { serveDashboard } from "./spa";
+import { guardUpgrades } from "./upgrades";
 import { responseSignal, toWebRequest } from "./web-request";
 
 function serve(handler: WebHandler) {
@@ -21,9 +22,18 @@ const SECURITY_HEADERS = {
     "Referrer-Policy": "strict-origin-when-cross-origin",
 };
 
+/** For a request to arrive, headers and body: Fastify sets none, and a connection would stay as long as its client likes. */
+const REQUEST_TIMEOUT_MS = 5 * 60_000;
+
 /** Fastify parses no body: each handler reads its own request's stream. */
 export async function createHost({ dev }: { dev: boolean }): Promise<FastifyInstance> {
-    const app = Fastify({ logger: false, genReqId: () => randomUUID(), routerOptions: { maxParamLength: 500 } });
+    const app = Fastify({
+        logger: false,
+        genReqId: () => randomUUID(),
+        routerOptions: { maxParamLength: 500 },
+        requestTimeout: REQUEST_TIMEOUT_MS,
+    });
+    guardUpgrades(app.server, { dev });
     app.removeAllContentTypeParsers();
     app.addContentTypeParser("*", (_request, _payload, done) => done(null));
     app.addHook("onRequest", (request, reply, done) => {

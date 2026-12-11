@@ -15,12 +15,7 @@ export class TerminalRecording {
         // A UTF-8 character can span two chunks; the streaming decoder holds its first bytes.
         const text = this.decoder.decode(chunk, { stream: true });
         if (text === "") return;
-        if (this.characters + text.length > MAX_RECORDED_CHARACTERS) {
-            this.truncated = true;
-            return;
-        }
-        this.characters += text.length;
-        this.events.push(JSON.stringify([this.elapsed(), "o", text]));
+        this.record("o", text);
     }
 
     resize(cols: number, rows: number) {
@@ -28,7 +23,16 @@ export class TerminalRecording {
             this.size = { cols, rows };
             return;
         }
-        this.events.push(JSON.stringify([this.elapsed(), "r", `${cols}x${rows}`]));
+        this.record("r", `${cols}x${rows}`);
+    }
+
+    /** Counted with its time, so output that comes a character at a time, or endless resizes, reach the limit too. */
+    private record(type: "o" | "r", text: string) {
+        if (this.truncated) return;
+        const event = JSON.stringify([this.elapsed(), type, text]);
+        this.characters += event.length;
+        if (this.characters > MAX_RECORDED_CHARACTERS) this.truncated = true;
+        else this.events.push(event);
     }
 
     result() {
