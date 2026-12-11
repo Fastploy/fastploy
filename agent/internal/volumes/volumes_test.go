@@ -398,6 +398,25 @@ func TestUninstallUnmountsAndErasesOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+// The volumes' images attached from another mount namespace hold the volume filesystem, and the loop file's disk space,
+// after it is unmounted here: the erase detaches them, and only them.
+func TestEraseDetachesTheLoopsOfTheVolumesImages(t *testing.T) {
+	server := newLoopServer()
+	if _, err := server.volumes().Install(ctx, Choice{}); err != nil {
+		t.Fatal(err)
+	}
+	filesystem := server.mounts[server.paths.Mount]
+	server.loops["/dev/loop10"] = &fakeLoop{file: "/v/a.img", backing: filesystem}
+	server.loops["/dev/loop11"] = &fakeLoop{file: "/v/b.img", backing: filesystem}
+	server.loops["/dev/loop12"] = &fakeLoop{file: "/srv/other.img", backing: "8:1"}
+	if _, err := server.volumes().Uninstall(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if left := slices.Sorted(maps.Keys(server.loops)); !slices.Equal(left, []string{"/dev/loop12"}) {
+		t.Fatalf("loops left %v", left)
+	}
+}
+
 func TestEraseWipesOnlyADeviceThatHoldsTheVolumeFilesystem(t *testing.T) {
 	server := newDeviceServer()
 	volumes := server.volumes()
