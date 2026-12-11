@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -282,10 +283,17 @@ func (c *Containerd) List(ctx context.Context) ([]Container, error) {
 func (c *Containerd) observe(ctx context.Context, container containerd.Container, info containers.Container) Container {
 	observed := Container{ID: info.ID, Labels: info.Labels, Task: TaskNone}
 	task, err := container.Task(ctx, nil)
+	if errdefs.IsNotFound(err) {
+		return observed
+	}
+	observed.Task = TaskUnknown
 	if err != nil {
 		return observed
 	}
 	status, err := task.Status(ctx)
+	if errdefs.IsNotFound(err) {
+		observed.Task = TaskNone
+	}
 	if err != nil {
 		return observed
 	}
@@ -295,7 +303,10 @@ func (c *Containerd) observe(ctx context.Context, container containerd.Container
 	case containerd.Stopped:
 		observed.Task = TaskStopped
 		observed.Exit = &Exit{Code: int(status.ExitStatus), At: status.ExitTime, OOMKilled: c.oomKilled(info.ID)}
-	case containerd.Created, containerd.Unknown:
+	case containerd.Created:
+		observed.Task = TaskNone
+	case containerd.Unknown:
+		// containerd gives a task's shim two seconds to answer.
 	}
 	return observed
 }
@@ -715,6 +726,14 @@ func (c *Containerd) Get(ctx context.Context, id string) (Container, error) {
 	return c.observe(ctx, container, info), nil
 }
 
+func (c *Containerd) Kill(id string) error {
+	err := os.WriteFile(filepath.Join(c.Cgroups, id, "cgroup.kill"), []byte("1"), 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func (c *Containerd) Remove(ctx context.Context, id string) error {
 	client, err := c.connected()
 	if err != nil {
@@ -727,7 +746,17 @@ func (c *Containerd) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if task, err := container.Task(ctx, nil); err == nil {
+	return removeContainer(ctx, container)
+}
+
+// removeContainer deletes a container's task, killing its process, and the container with its snapshot. A task
+// containerd cannot read keeps both: its process may run, and without its container nothing would find it again.
+func removeContainer(ctx context.Context, container containerd.Container) error {
+	task, err := container.Task(ctx, nil)
+	if err != nil && !errdefs.IsNotFound(err) {
+		return err
+	}
+	if err == nil {
 		if _, err := task.Delete(ctx, containerd.WithProcessKill); err != nil && !errdefs.IsNotFound(err) {
 			return err
 		}

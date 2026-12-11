@@ -199,12 +199,20 @@ func (l *Lease) Renewed(sent time.Duration, answer v1.LeaseAnswer) {
 	l.check()
 	l.times.Deadline = max(l.times.Deadline, sent+LeaseDuration)
 	l.times.RoundTrip = max(l.times.RoundTrip, sent)
-	for _, owned := range answer.Epochs {
-		l.see(owned.Workload, owned.Epoch)
+	_, owned := l.owned()
+	elsewhere := false
+	for _, entry := range answer.Epochs {
+		epoch, ok := owned[entry.Workload]
+		elsewhere = elsewhere || ok && entry.Epoch > max(epoch, l.kept.Seen[entry.Workload])
+		l.see(entry.Workload, entry.Epoch)
 	}
 	l.wanted, l.renewed = answer.Revision, true
 	l.check()
 	l.saveTimes()
+	if elsewhere {
+		// Another Server holds a workload this one runs: it stops at once, not at the reconciler's next pass.
+		l.changed()
+	}
 }
 
 // Answered takes a member's answer to the probe sent at started: the member is heard from, and each workload it says

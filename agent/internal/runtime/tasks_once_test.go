@@ -125,6 +125,8 @@ type flakyRuntime struct {
 	*fakeRuntime
 	mu   sync.Mutex
 	away map[string]bool
+	// failures counts the calls that failed.
+	failures map[string]int
 }
 
 var errAway = errors.New("containerd does not answer")
@@ -142,9 +144,19 @@ func (f *flakyRuntime) fails(call string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.away[call] {
+		if f.failures == nil {
+			f.failures = map[string]int{}
+		}
+		f.failures[call]++
 		return errAway
 	}
 	return nil
+}
+
+func (f *flakyRuntime) failed(call string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failures[call]
 }
 
 func (f *flakyRuntime) List(ctx context.Context) ([]Container, error) {
@@ -206,9 +218,9 @@ func TestAnEndIsToldOnlyOnceTheContainerCannotRunAnyMore(t *testing.T) {
 	waitRunning(t, flaky.fakeRuntime, recorder, "t1", taskWork)
 	// Its watch ends while the container runs on, and the container cannot be removed.
 	flaky.set("remove")
-	flaky.mu.Lock()
+	flaky.fakeRuntime.mu.Lock()
 	waiters := flaky.containers["t1"].exits
-	flaky.mu.Unlock()
+	flaky.fakeRuntime.mu.Unlock()
 	waiters[0] <- Exit{Code: 255, Unknown: true}
 	eventually(t, "the end is kept", func() bool { return flaky.count("ending FAILED") == 1 })
 	if _, told := recorder.outcome(taskWork); told {

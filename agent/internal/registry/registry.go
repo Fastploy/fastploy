@@ -273,7 +273,9 @@ func (r *Registry) ensureContainer(ctx context.Context, run *fpruntime.RegistryR
 		if err := r.create(ctx, run, hash); err != nil {
 			return err
 		}
-	} else if container.Task == fpruntime.TaskRunning {
+	} else if container.Task == fpruntime.TaskRunning || container.Task == fpruntime.TaskUnknown {
+		// A task whose state containerd could not read may serve: starting it again would kill it. The next sync looks
+		// again.
 		return nil
 	}
 	if _, err := r.Containers.Start(ctx, ContainerID); err != nil {

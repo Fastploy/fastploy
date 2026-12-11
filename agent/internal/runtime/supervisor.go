@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -202,7 +203,9 @@ func (s *supervisor) crashesOnceOpened(opened <-chan struct{}, crashes int) int 
 func (s *supervisor) stopped(ctx context.Context) {
 	spec := s.spec()
 	signal, _ := stopSignal(spec.StopSignal)
-	s.r.stop(ctx, s.id, spec.PreStop, signal, s.r.stopGrace(spec, s.fence != ""))
+	if !s.r.stop(ctx, s.id, spec.PreStop, signal, s.r.stopGrace(spec, s.fence != "")) {
+		return
+	}
 	s.set(func(status *v1.ContainerStatus) {
 		status.Phase, status.Ready, status.StartedAt, status.ReadySince = v1.PhaseStopped, false, nil, nil
 		if s.fence != "" {
@@ -214,7 +217,7 @@ func (s *supervisor) stopped(ctx context.Context) {
 // adopted takes over the container a previous Agent left: a running one is watched without a restart, a stopped one
 // counts as an exit, and one made from another spec is removed. It answers the exit to handle, if any.
 func (s *supervisor) adopted(ctx context.Context) (*Exit, time.Duration) {
-	container := s.adopt
+	container := s.r.known(ctx, s.adopt)
 	if container == nil {
 		return nil, 0
 	}
@@ -236,9 +239,22 @@ func (s *supervisor) adopted(ctx context.Context) (*Exit, time.Duration) {
 		return exit, s.r.Now().Sub(now)
 	case TaskStopped:
 		return container.Exit, 0
-	case TaskNone:
+	case TaskNone, TaskUnknown:
 	}
 	return nil, 0
+}
+
+// known is the container once the runtime says what its task does; nil when it is gone, or ctx ended first.
+func (r *Reconciler) known(ctx context.Context, container *Container) *Container {
+	for container != nil && container.Task == TaskUnknown {
+		if !sleep(ctx, reconnectEvery) {
+			return nil
+		}
+		if containers, err := r.Runtime.List(ctx); err == nil {
+			container = containerOf(containers, container.ID)
+		}
+	}
+	return container
 }
 
 // reopenVariables opens an adopted container's sealed bundle into tmpfs again when its variables are not there, so
@@ -332,9 +348,15 @@ func (s *supervisor) start(ctx context.Context) (int, error) {
 // watch runs the container's checks until it exits, and answers its exit; nil when ctx ended first.
 func (s *supervisor) watch(ctx context.Context, pid int) *Exit {
 	exits, err := s.r.Runtime.Wait(ctx, s.id)
-	if err != nil {
-		now := s.r.Now()
-		return &Exit{Code: -1, At: now}
+	for err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return &Exit{Code: -1, At: s.r.Now()}
+		}
+		// The runtime is away, which the container outlives.
+		if !sleep(ctx, reconnectEvery) {
+			return nil
+		}
+		exits, err = s.r.Runtime.Wait(ctx, s.id)
 	}
 	s.mu.Lock()
 	s.pid, s.startupFailed = pid, nil
@@ -415,6 +437,8 @@ func (s *supervisor) failStartup(ctx context.Context, probe v1.Probe, err error)
 // backoff records the exit and waits before the next start, or until its volumes opened; false when ctx ended first.
 func (s *supervisor) backoff(ctx context.Context, exit Exit, crashes int, opened <-chan struct{}) bool {
 	delay := s.r.Backoff(crashes)
+	// Nothing sends it requests while its last output is read.
+	s.set(func(status *v1.ContainerStatus) { status.Ready, status.ReadySince = false, nil })
 	output := s.r.Logs.Output(s.id, crashOutputBytes)
 	s.mu.Lock()
 	reason := s.startupFailed

@@ -91,8 +91,10 @@ func (r *Reconciler) stopGrace(spec v1.RuntimeSpec, fenced bool) time.Duration {
 // Kick wakes the reconciler, as when the lease fenced a workload or let one run again.
 func (r *Reconciler) Kick() {
 	r.init()
-	select {
-	case r.kick <- struct{}{}:
-	default:
+	for _, wake := range []chan struct{}{r.fencing, r.kick} {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
 	}
 }

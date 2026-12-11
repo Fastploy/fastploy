@@ -701,6 +701,7 @@ func (t *Tasks) stopTask(current *task, exits <-chan Exit, grace time.Duration) 
 	r := t.Reconciler
 	ctx := context.WithoutCancel(current.ctx)
 	signal, _ := stopSignal(current.run.Spec.StopSignal)
+	kill := killAfter(r.Runtime, current.run.ID, grace)
 	for _, step := range []struct {
 		signal syscall.Signal
 		wait   time.Duration
@@ -712,6 +713,7 @@ func (t *Tasks) stopTask(current *task, exits <-chan Exit, grace time.Duration) 
 		select {
 		case exit := <-exits:
 			timer.Stop()
+			kill.Stop()
 			return &exit
 		case <-timer.C:
 		}
@@ -843,7 +845,7 @@ func (t *Tasks) clear(current *task) bool {
 			return false
 		}
 		if !slices.ContainsFunc(containers, func(c Container) bool {
-			return c.Task == TaskRunning && taskOf(c) == current.run.ID
+			return mayRun(&c) && taskOf(c) == current.run.ID
 		}) {
 			return true
 		}
@@ -940,6 +942,13 @@ func heldTask(entry work.Entry) (run v1.TaskRun, whole bool) {
 // that never launched runs from its start, unless the time it had to start by passed.
 func (t *Tasks) resume(current *task, launched bool, startBy time.Time) {
 	containers, ok := t.list(current.agent)
+	for ok && slices.ContainsFunc(containers, func(c Container) bool {
+		return c.Task == TaskUnknown && taskOf(c) == current.run.ID
+	}) {
+		if ok = sleep(current.agent, reconnectEvery); ok {
+			containers, ok = t.list(current.agent)
+		}
+	}
 	if !ok {
 		return
 	}

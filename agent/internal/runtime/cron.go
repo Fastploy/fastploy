@@ -251,6 +251,10 @@ func (c *Cron) consider(ctx context.Context, job v1.CronJob, epoch int64, now ti
 	if !known {
 		last = c.from
 	}
+	if last.After(now.Add(cronLate)) {
+		// The clock was ahead and was set right: nothing would fire until it is there again.
+		last = now
+	}
 	if last.Before(job.Since) {
 		last = job.Since.UTC()
 	}

@@ -639,6 +639,23 @@ func TestAOneServerComputeHasHeardAlways(t *testing.T) {
 	}
 }
 
+func TestARenewalThatGivesAWorkloadToAnotherServerIsToldOfAtOnce(t *testing.T) {
+	changes := 0
+	bed := newLeaseBed(t, "b")
+	bed.lease.OnChange = func() { changes++ }
+	bed.renew("r1", 1)
+	before := changes
+	bed.renew("r2", 2)
+	bed.allowed(false, "held elsewhere at a higher epoch")
+	if changes != before+1 {
+		t.Fatalf("%d changes for a workload held elsewhere: what runs it here waits for the next pass", changes-before)
+	}
+	bed.renew("r2", 2)
+	if changes != before+1 {
+		t.Fatal("an epoch already seen was told again")
+	}
+}
+
 func TestAVolumeAMemberSaysMovedIsFencedAndToldOfOnce(t *testing.T) {
 	changes := 0
 	bed := newLeaseBed(t, "b")

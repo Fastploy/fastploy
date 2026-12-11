@@ -68,6 +68,9 @@ type Runtime interface {
 	// Signal sends the task's init process a signal; ImageStopSignal sends the container's own stop signal, its
 	// image's STOPSIGNAL, else SIGTERM.
 	Signal(ctx context.Context, id string, signal syscall.Signal) error
+	// Kill ends every process of the container at once through its cgroup, without the runtime, which may not answer. A
+	// container whose cgroup is gone is no error.
+	Kill(id string) error
 	// Remove deletes the container's task, the container and its snapshot; a container that is not there is no error.
 	Remove(ctx context.Context, id string) error
 	// Exec runs a process in the running container.
@@ -86,6 +89,9 @@ const (
 	TaskNone    TaskState = "NONE"
 	TaskRunning TaskState = "RUNNING"
 	TaskStopped TaskState = "STOPPED"
+	// TaskUnknown is a container whose task the runtime could not read, as when a busy Server does not answer in time:
+	// it may run.
+	TaskUnknown TaskState = "UNKNOWN"
 )
 
 // Container is one container as the runtime holds it.

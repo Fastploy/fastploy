@@ -34,6 +34,8 @@ type fakeRuntime struct {
 	lists int
 	// waits is what Wait answers when set, such as an exit that came before anything waited.
 	waits chan Exit
+	// kills counts the Kill calls of each container.
+	kills map[string]int
 	// addresses counts the addresses the container network gave.
 	addresses int
 }
@@ -194,6 +196,17 @@ func signalNameOf(signal syscall.Signal) string {
 		return *name
 	}
 	return fmt.Sprint(int(signal))
+}
+
+func (f *fakeRuntime) Kill(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.kills == nil {
+		f.kills = map[string]int{}
+	}
+	f.kills[id]++
+	f.exitLocked(id, 137, false)
+	return nil
 }
 
 func (f *fakeRuntime) Remove(_ context.Context, id string) error {

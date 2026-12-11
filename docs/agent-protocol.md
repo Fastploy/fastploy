@@ -738,7 +738,9 @@ container that exits starts again after a backoff of 10 seconds doubling to 5 mi
 count says the kernel killed it for memory, and the last 4 KiB of its log. A pull that fails is retried with the same
 backoff and its reason. A new spec replaces the container; a Replica that leaves the document is stopped with its stop
 signal, killed after its grace period, and removed, its logs kept ("Logs"); a container labelled as a Replica's that no
-Replica owns is removed the same way. The Agent stopping stops no container: the shims outlive it, and the next Agent adopts each container
+Replica owns is removed the same way. A container whose task containerd cannot read (a shim that does not answer within
+containerd's two seconds) may run: it is neither adopted, started again nor removed until containerd says what it does,
+and a container is never removed while its task cannot be read, since its process would run on unseen. The Agent stopping stops no container: the shims outlive it, and the next Agent adopts each container
 by its labels, watching a running one without restarting it and starting one that ended while it was away. Each
 status counts `restarts`, every restart since the Replica was made, and `crashes`, the runs in a row that ended in an
 exit or a failed start as of the last one, back to the start after 10 minutes of running. After the Server restarts,
@@ -972,8 +974,12 @@ document gives the Server that volume again (`ownership`), which happens only wh
 a member told the Server yet. After a reboot the workloads document on disk may
 still hold such a Replica, so a Replica that binds any volume starts only once the Server **heard** in this boot
 (`Lease.Heard`): a member answered a probe (whose `moved` names every workload moved away from it), or it applied the
-workloads revision a renewal named; a Server without a takeover set has heard. A fence, an unfence or hearing wakes the
-reconciler at once.
+workloads revision a renewal named; a Server without a takeover set has heard. A fence, an unfence, hearing, or a
+renewal that names a workload this Server runs at a higher epoch than the one it holds wakes the reconciler at once, and
+a fenced Replica's stop starts then, without waiting for a pass over every container that a containerd that does not
+answer would hold up. Its stop goes on until the container is gone: while containerd does not answer, the container's
+processes are killed through its cgroup's `cgroup.kill` once the grace passed, and the Replica reports `STOPPED` only
+once its container is gone.
 
 **The control plane's rule** (`src/server/runtime/server-loss.utils.ts`, `serverLossVerdict`): a lost Server's
 workloads move only when its takeover set is non-empty, the three signals of ADR 0031 say it is lost, no gateway
@@ -1037,7 +1043,7 @@ sends a `RUNNING` result whose data (`result.task.run.json`) carries its address
 Environment's names.
 
 **The end.** The task runs until it exits, its timeout passes, or a `task.cancel` (payload: the task's ID) stops it:
-the stop signal, then SIGKILL after its grace period. A task that exited before any of these stopped it keeps its own end. `task.cancel` answers `SUCCEEDED` at once, also for a task that
+the stop signal, then SIGKILL after its grace period, through its cgroup's `cgroup.kill` when containerd does not answer. A task that exited before any of these stopped it keeps its own end. `task.cancel` answers `SUCCEEDED` at once, also for a task that
 ended or that the Server does not know. The container and its tmpfs go; its log stays. The final result is
 `SUCCEEDED` for an exit code of 0, and `FAILED` otherwise, with the reason as the error ("The command exited with code
 1.", "The kernel killed the task for memory (exit code 137).", "The task ran past its 30 minutes and was stopped.",
@@ -1093,7 +1099,9 @@ when later) and, once it is due: skips it when the job's previous run still goes
 late (consecutive late due times are one record with `skipped` counting them), or when `Lease.MayFire` refuses
 ("Server leases"); otherwise starts it as a local task whose ID is a new run ID, labelled `fastploy.com/cron-job`.
 When `Lease.Allowed` turns false for a job with a run going on, the Agent stops that run with the stop signal and
-SIGKILL after min(the spec's grace, G); the run ends `FAILED` with `fenced`. The due times, the runs not yet recorded
+SIGKILL after min(the spec's grace, G), its processes killed through its cgroup if containerd does not answer; the run
+ends `FAILED` with `fenced`. A clock set back from ahead of time does not hold the job back: due times are counted
+from now again. The due times, the runs not yet recorded
 and the running tasks are kept in `/var/lib/fastploy/agent/cron/cron.json`, so a restart neither fires a due time again
 nor loses a run: a run is saved there before it starts, and does not start when it cannot be; one whose process is gone
 after a restart ends `FAILED` with `lost`, and is never started again.

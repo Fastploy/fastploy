@@ -281,6 +281,20 @@ func TestKeepsTheRegistryRunningAndAdoptsARenewedCredentialWithoutARestart(t *te
 	}
 }
 
+func TestARegistryWhoseTaskStateIsUnknownIsNotStartedAgain(t *testing.T) {
+	test := newTestRegistry(t)
+	test.keep(t, "sha256:1", document{registry: true})
+	test.sync(t)
+	test.containers.mu.Lock()
+	test.containers.containers[ContainerID].Task = fpruntime.TaskUnknown
+	test.containers.mu.Unlock()
+	test.sync(t)
+	if test.containers.started != 1 || test.containers.removed != 0 {
+		t.Fatalf("a registry that may serve was started again: started %d, removed %d", test.containers.started,
+			test.containers.removed)
+	}
+}
+
 func TestSetsTheRegistryUpAgainWhenAskedOrWhenABucketKeyChanges(t *testing.T) {
 	test := newTestRegistry(t)
 	test.keep(t, "sha256:1", document{registry: true})

@@ -88,7 +88,9 @@ type Reconciler struct {
 	// retiring are the supervisors whose containers are being stopped, by Replica ID, each closed once it is gone.
 	retiring map[string]chan struct{}
 	kick     chan struct{}
-	once     sync.Once
+	// fencing wakes stopFenced.
+	fencing chan struct{}
+	once    sync.Once
 }
 
 func (r *Reconciler) init() {
@@ -96,6 +98,7 @@ func (r *Reconciler) init() {
 		r.supervisors = map[string]*supervisor{}
 		r.retiring = map[string]chan struct{}{}
 		r.kick = make(chan struct{}, 1)
+		r.fencing = make(chan struct{}, 1)
 		if r.Now == nil {
 			r.Now = time.Now
 		}
@@ -275,15 +278,40 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	}
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
+	var fencing sync.WaitGroup
+	fencing.Go(func() { r.stopFenced(ctx) })
 	for {
 		r.sync(ctx)
 		select {
 		case <-ctx.Done():
+			fencing.Wait()
 			r.waitSupervisors()
 			return nil
 		case <-r.kick:
 		case <-ticker.C:
 		}
+	}
+}
+
+// stopFenced stops each Replica the lease fences as soon as it does, until ctx ends. The pass over every container does
+// it too, but waits for a containerd that may not answer.
+func (r *Reconciler) stopFenced(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.fencing:
+		}
+		fences := r.fenceView()
+		r.mu.Lock()
+		if r.applied != nil {
+			for _, replica := range r.applied.Document.Replicas {
+				if s := r.supervisors[replica.ID]; s != nil && s.runs && fences.of(replica) != "" {
+					r.supervise(ctx, replica, fences.of(replica), nil)
+				}
+			}
+		}
+		r.mu.Unlock()
 	}
 }
 
@@ -391,7 +419,7 @@ func stoppingPhase(current *supervisor, after <-chan struct{}, adopt *Container)
 		}
 		return v1.PhaseStopped
 	}
-	if after != nil || (adopt != nil && adopt.Task == TaskRunning) {
+	if after != nil || mayRun(adopt) {
 		return v1.PhaseRunning
 	}
 	return v1.PhaseStopped
@@ -452,8 +480,31 @@ func (r *Reconciler) removeOrphan(id string) {
 }
 
 // stop runs a running container's stop command, sends it its stop signal, kills it once grace passed since the stop
-// began, and removes it.
-func (r *Reconciler) stop(ctx context.Context, id string, preStop *[]string, signal syscall.Signal, grace time.Duration) {
+// began, and removes it. While containerd does not answer it goes on trying, and once grace passed the container's
+// processes are killed without it. It answers false when ctx ended while the container may still run.
+func (r *Reconciler) stop(ctx context.Context, id string, preStop *[]string, signal syscall.Signal, grace time.Duration) bool {
+	kill := killAfter(r.Runtime, id, max(grace, grace/2+minStopGrace))
+	defer kill.Stop()
+	for !r.tryStop(ctx, id, preStop, signal, grace) {
+		if !sleep(ctx, reconnectEvery) {
+			return false
+		}
+	}
+	return true
+}
+
+// killAfter kills a container's processes through their cgroup once grace passed, unless it is stopped first: the stop
+// signal and SIGKILL reach them only through a containerd that answers.
+func killAfter(runtime Runtime, id string, grace time.Duration) *time.Timer {
+	return time.AfterFunc(grace+killSlack, func() {
+		if err := runtime.Kill(id); err != nil {
+			slog.Error("a container's processes were not killed", "container", id, "error", err)
+		}
+	})
+}
+
+// tryStop stops and removes the container, and answers false while it may still run.
+func (r *Reconciler) tryStop(ctx context.Context, id string, preStop *[]string, signal syscall.Signal, grace time.Duration) bool {
 	if exits, err := r.Runtime.Wait(ctx, id); err == nil {
 		grace = max(grace-r.runPreStop(ctx, id, preStop, grace/2), minStopGrace)
 		if r.Runtime.Signal(ctx, id, signal) == nil && !waitExit(ctx, exits, grace) {
@@ -464,15 +515,26 @@ func (r *Reconciler) stop(ctx context.Context, id string, preStop *[]string, sig
 	}
 	if err := r.Runtime.Remove(ctx, id); err != nil {
 		slog.Error("a container was not removed", "container", id, "error", err)
-		return
+		containers, err := r.Runtime.List(ctx)
+		return err == nil && !mayRun(containerOf(containers, id))
 	}
 	if err := r.Secrets.Remove(id); err != nil {
 		slog.Warn("a container's variables were not removed from tmpfs", "container", id, "error", err)
 	}
+	return true
 }
 
-// minStopGrace is the least time a container gets after its stop signal, however long its stop command took.
-const minStopGrace = 2 * time.Second
+// mayRun says whether a container's process runs, or may.
+func mayRun(container *Container) bool {
+	return container != nil && (container.Task == TaskRunning || container.Task == TaskUnknown)
+}
+
+const (
+	// minStopGrace is the least time a container gets after its stop signal, however long its stop command took.
+	minStopGrace = 2 * time.Second
+	// killSlack is how long containerd's own SIGKILL has before the cgroup's.
+	killSlack = time.Second
+)
 
 // runPreStop runs a spec's stop command in the running container for at most budget, half the grace period, and
 // answers how long it took. A command that fails or runs out of time is logged, and the stop goes on.
