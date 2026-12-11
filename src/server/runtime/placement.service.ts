@@ -155,6 +155,7 @@ class PlacementService {
             movable: movable(app),
             entrance: app._count.publicPorts > 0,
             sealed: deploymentId ? sealed.get(deploymentId) : undefined,
+            spread: app.availabilityMode as Spread,
         }));
     }
 }

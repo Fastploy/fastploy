@@ -16,6 +16,7 @@ import serverEnrollmentService from "@/server/compute/server-enrollment.service"
 import deploymentSealingService, { DeploymentSealingService } from "@/server/deployments/deployment-sealing.service";
 import appJobService from "@/server/jobs/app-job.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
+import { ReplicaSpreadService } from "@/server/runtime/replica-spread.service";
 import sealedArtifactService from "@/server/runtime/sealed-artifact.service";
 import { MOVE_WAIT_MS } from "@/server/runtime/server-loss.utils";
 import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
@@ -80,7 +81,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
     }
 
     /** One Server, and Apps running on it, each deployed with the variable `GREETING`. */
-    async function seed(...names: string[]) {
+    async function seed(names: string[], replicas = 1) {
         fake = await startFakeAgent({ servers: 1 });
         await giveRoom();
         const { id, organizationId } = await db().compute.findUniqueOrThrow({ where: { id: fake.computeId } });
@@ -93,7 +94,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
                 environmentId: environment.id,
                 sourceType: "CONTAINER",
                 containerImageSource: "ghcr.io/acme/web:latest",
-                replicas: 1,
+                replicas,
             });
             await appVariablesService.setValues(app.id, { GREETING: "deployed" });
             await appService.buildAndDeploy(app.id);
@@ -139,7 +140,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
     }
 
     it("starts a lost Server's Apps without a redeploy, with the variables they ran with", async () => {
-        const { appIds, first } = await seed("web", "api");
+        const { appIds, first } = await seed(["web", "api"]);
         const [web, api] = appIds;
         await appVariablesService.setValues(web ?? "", { GREETING: "saved but not deployed", ADDED: "later" });
         const joined = await join();
@@ -158,7 +159,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
     });
 
     it("takes the Apps and Cron jobs of a Server being removed, whose sealed copies go with it", async () => {
-        const { appIds, first, computeId, organizationId } = await seed("web");
+        const { appIds, first, computeId, organizationId } = await seed(["web"]);
         const [web = ""] = appIds;
         const job = await appJobService.save(web, JOB);
         await cronJobPlacementService.reconcile(computeId);
@@ -181,7 +182,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
     });
 
     it("takes a lost Server's Cron jobs once the lease rule lets them move", async () => {
-        const { appIds, first, computeId } = await seed("web");
+        const { appIds, first, computeId } = await seed(["web"]);
         const { id } = await appJobService.save(appIds[0] ?? "", JOB);
         await cronJobPlacementService.reconcile(computeId);
         await agentsRunTheirDocuments(required(fake).servers);
@@ -216,7 +217,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
     }
 
     it("goes on after a restart of the control plane half way, sealing nothing twice and restarting no Replica", async () => {
-        const { first } = await seed("web", "api");
+        const { first } = await seed(["web", "api"]);
         const running = workloadsOf(first);
         const kept = await db().sealedArtifact.findMany({ orderBy: { hash: "asc" } });
         const seal = sealedArtifactService.sealForServer.bind(sealedArtifactService);
@@ -241,7 +242,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
     });
 
     it("repairs a Server that joined before Fastploy sealed to it, and seals to no other Compute or revoked Server", async () => {
-        const { first } = await seed("web", "api");
+        const { first } = await seed(["web", "api"]);
         const joined = await join();
         const revoked = await join();
         const elsewhere = await startFakeAgent({ servers: 1 });
@@ -255,7 +256,7 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
     });
 
     it("says why a lost Server's App can't start elsewhere until its variables can be sealed again", async () => {
-        const { appIds, first } = await seed("web");
+        const { appIds, first } = await seed(["web"]);
         const [appId = ""] = appIds;
         // Its variables came from a Zeeli Vault that was disconnected since.
         await db().appDeployment.updateMany({ data: { vaultDigest: "digest", vaultVersion: 3 } });
@@ -287,5 +288,124 @@ describe("A Server that joins the Compute", { timeout: 60_000 }, () => {
         await health.tick();
         expect(await open()).toEqual([]);
         expect(await db().appDeployment.findFirstOrThrow()).toMatchObject({ sealError: null });
+    });
+
+    const MINUTE = 60_000;
+
+    /** An App with two Replicas on its only Server, which a second one joined, and a worker's rebalancing. */
+    async function lopsided() {
+        const { appIds, first } = await seed(["web"], 2);
+        const [appId = ""] = appIds;
+        const joined = await join();
+        await expect.poll(sealedTo).toEqual({ [first.id]: 1, [joined.id]: 1 });
+        const spread = new ReplicaSpreadService();
+        const at = Date.now();
+        /** One a minute, from minute `from` to minute `to`. */
+        const passes = async (from: number, to: number) => {
+            for (let minute = from; minute <= to; minute++) await spread.rebalanceAll(at + minute * MINUTE);
+        };
+        return { appId, first, joined, passes };
+    }
+
+    it("takes one of an App's Replicas once the Compute was calm for five minutes, and then nothing moves back", async () => {
+        const { appId, first, joined, passes } = await lopsided();
+        const before = await runningOn(appId);
+        expect(before).toEqual([first.id, first.id]);
+
+        await passes(0, 4);
+        expect(await runningOn(appId)).toEqual(before);
+        await passes(5, 5);
+        // Both still run while the replacement starts, and no other Replica moves meanwhile.
+        expect((await runningOn(appId)).toSorted()).toEqual([first.id, first.id, joined.id].toSorted());
+        await passes(6, 9);
+        expect(await runningOn(appId)).toHaveLength(3);
+
+        let least = 2;
+        await until(
+            async () =>
+                (await runningOn(appId)).length === 2 &&
+                (await db().replica.count({ where: { desiredState: "DRAIN" } })) === 0,
+            async () => {
+                least = Math.min(
+                    least,
+                    await db().replica.count({ where: { appId, ready: true, desiredState: "RUN" } }),
+                );
+            },
+        );
+        expect(least).toBe(2);
+        expect((await runningOn(appId)).toSorted()).toEqual([first.id, joined.id].toSorted());
+        expect(await db().appEvent.findMany({ where: { reason: "REBALANCED" } })).toMatchObject([
+            { appId, serverId: first.id, message: expect.stringContaining("from fake-server-1 to fake-server-2") },
+        ]);
+
+        await passes(10, 60);
+        expect((await runningOn(appId)).toSorted()).toEqual([first.id, joined.id].toSorted());
+        expect(await deploymentIds()).toHaveLength(1);
+    });
+
+    it("moves no Replica of an App with a Volume, nor while a Server drains or is away or an App rolls out", async () => {
+        const { appId, first, joined, passes } = await lopsided();
+        const before = await db().replica.findMany({ orderBy: { id: "asc" }, select: { id: true, serverId: true } });
+        const disturbances: [change: () => Promise<unknown>, undo: () => Promise<unknown>][] = [
+            [
+                () =>
+                    db().computeNode.update({
+                        where: { id: joined.id },
+                        data: { drainingSince: new Date(), schedulable: false },
+                    }),
+                () =>
+                    db().computeNode.update({
+                        where: { id: joined.id },
+                        data: { drainingSince: null, schedulable: true },
+                    }),
+            ],
+            [
+                () => db().computeNode.update({ where: { id: first.id }, data: { lostAt: new Date() } }),
+                () => db().computeNode.update({ where: { id: first.id }, data: { lostAt: null } }),
+            ],
+            [
+                () => db().rollout.updateMany({ data: { endedAt: null } }),
+                () => db().rollout.updateMany({ data: { endedAt: new Date() } }),
+            ],
+            [
+                () => db().app.update({ where: { id: appId }, data: { availabilityMode: "STANDARD" } }),
+                () => db().app.update({ where: { id: appId }, data: { availabilityMode: "PREFER_SPREADING" } }),
+            ],
+            [
+                () =>
+                    db().appVolume.create({
+                        data: { appId, containerMountPath: "/data", size: 100, serverId: first.id, state: "READY" },
+                    }),
+                () => db().appVolume.deleteMany(),
+            ],
+        ];
+        for (const [index, [change, undo]] of disturbances.entries()) {
+            // A Replica would move in the fifth calm minute; the disturbance starts the wait again.
+            const from = index * 10;
+            await passes(from, from + 4);
+            await change();
+            await passes(from + 5, from + 8);
+            await undo();
+        }
+        const after = await db().replica.findMany({ orderBy: { id: "asc" }, select: { id: true, serverId: true } });
+        expect(after).toEqual(before);
+    });
+
+    it("leaves a Replica where it is when its replacement does not become ready, and tries that version no more", async () => {
+        const { appId, first, joined, passes } = await lopsided();
+        await passes(0, 5);
+        expect(await runningOn(appId)).toContain(joined.id);
+
+        await passes(6, 16);
+        expect(await runningOn(appId)).toEqual([first.id, first.id]);
+        await until(async () => (await db().replica.count({ where: { replacesId: { not: null } } })) === 0);
+        await passes(17, 40);
+        expect(await runningOn(appId)).toEqual([first.id, first.id]);
+        expect(await db().replica.count({ where: { appId, ready: true } })).toBe(2);
+        const events = await db().appEvent.findMany({ where: { reason: "REBALANCED" }, orderBy: { createdAt: "asc" } });
+        expect(events.map(({ message }) => message)).toEqual([
+            expect.stringMatching(/^Moves from fake-server-1 to fake-server-2/),
+            expect.stringMatching(/^Stays on fake-server-1: its replacement on fake-server-2/),
+        ]);
     });
 });

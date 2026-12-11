@@ -11,6 +11,7 @@ import deploymentSealingService from "@/server/deployments/deployment-sealing.se
 import controlPlaneRestoreService from "@/server/runtime/control-plane-restore.service";
 import cronJobPlacementService from "@/server/runtime/cron-job-placement.service";
 import drainService from "@/server/runtime/drain.service";
+import replicaSpreadService from "@/server/runtime/replica-spread.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import volumeMoveService from "@/server/runtime/volume-move.service";
 import volumeRelocationService from "@/server/runtime/volume-relocation.service";
@@ -37,6 +38,7 @@ class RuntimeReconcilerService {
         scheduleService.scheduleJob("deployment-sealing", "*/10 * * * * *", () =>
             deploymentSealingService.sealMissing(),
         );
+        scheduleService.scheduleJob("replica-spread", "*/30 * * * * *", () => replicaSpreadService.rebalanceAll());
         scheduleService.scheduleJob("app-events-prune", "23 * * * *", () => appEventService.prune());
         scheduleService.scheduleJob("postgres-upgrades", "*/10 * * * * *", () =>
             postgresUpgradeService.reconcileOpen(),
