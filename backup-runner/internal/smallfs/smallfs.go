@@ -20,7 +20,7 @@ func New(t *testing.T, megabytes int) string {
 		return ramDisk(t, megabytes)
 	}
 	directory := t.TempDir()
-	options := fmt.Sprintf("size=%dm,mode=0777", megabytes)
+	options := fmt.Sprintf("size=%dm,mode=0700,uid=%d,gid=%d", megabytes, os.Geteuid(), os.Getegid())
 	if output, err := asRoot("mount", "-t", "tmpfs", "-o", options, "fastploy-smallfs", directory); err != nil {
 		unavailable(t, output, err)
 	}
