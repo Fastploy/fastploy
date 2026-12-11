@@ -166,13 +166,16 @@ func (e Executor) settleRoom(ctx context.Context, path string, needed int64) err
 // and one whose saved copy is put back may still be starting after its crash.
 func (e Executor) awaitDatabase(ctx context.Context, spec run.Spec) error {
 	rounds := 1
+	probe := readinessProbe(spec.Action, spec.Engine, spec.Database.Username, spec.Database.Name)
 	if spec.Dump != nil && spec.Dump.PutsBack() {
 		rounds = restartRounds
+		if spec.Engine == run.EngineMongoDB {
+			probe = probeMongoDBSize(spec.Database)
+		}
 	}
 	for {
 		err := waitForDatabase(
-			ctx, spec.Database.Host, spec.Database.Port,
-			readinessProbe(spec.Action, spec.Engine, spec.Database.Username, spec.Database.Name),
+			ctx, spec.Database.Host, spec.Database.Port, probe,
 			e.DatabaseReadinessTimeout, e.DatabaseReadinessRetry,
 		)
 		if err == nil {

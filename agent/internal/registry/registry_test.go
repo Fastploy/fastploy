@@ -506,6 +506,32 @@ func TestABuildsCredentialEndsWithItsBuild(t *testing.T) {
 	}
 }
 
+// An Agent that crashes between the end of a build's credential and the build's report has the build run again: under
+// the same tag, and with a credential that expires in the same second.
+func TestABuildThatRunsAgainPushesAlthoughItsLostAttemptsCredentialEnded(t *testing.T) {
+	proxy, images := newTaggedProxy()
+	path := "/v2/app-a/manifests/" + buildName
+	push := func(attempt int, manifest string) int {
+		return call(proxy.Pulls(), "PUT", "http://10.192.0.5:5000"+path, http.Header{"Authorization": {
+			signed(attemptUsername("app-a", attempt, now.Add(time.Minute)))}}, manifest).Code
+	}
+	if code := push(1, "lost"); code != http.StatusCreated {
+		t.Fatalf("the first attempt: %d", code)
+	}
+	if code := call(proxy.Pulls(), "DELETE", "http://10.192.0.5:5000"+fpruntime.BuildCredentialPath, http.Header{
+		"Authorization": {buildA}}, "").Code; code != http.StatusNoContent {
+		t.Fatalf("the end: %d", code)
+	}
+	// The control plane takes the lost attempt's image off the tag before the build runs again.
+	delete(images.tags, path)
+	if code := push(2, "again"); code != http.StatusCreated {
+		t.Fatalf("the second attempt: %d", code)
+	}
+	if code := push(1, "again"); code != http.StatusUnauthorized {
+		t.Fatalf("the lost attempt's credential: %d", code)
+	}
+}
+
 func TestTheControlPlaneReachesTheRegistryAsAdminThroughAgent80(t *testing.T) {
 	test := newTestRegistry(t)
 	adminHandler := test.Proxy().Admin()

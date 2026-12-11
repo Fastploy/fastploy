@@ -85,7 +85,7 @@ type agentSession struct {
 	ws          *websocket.Conn
 	tunnel      *remotedialer.Session
 	proxy       *httputil.ReverseProxy
-	transport   *http.Transport
+	transport   *sessionTransport
 	closeOnce   sync.Once
 	// heard is when the Agent last answered a ping, in Unix nanoseconds (watch).
 	heard atomic.Int64
@@ -97,7 +97,7 @@ func newAgentSession(id, serverID string, ws *websocket.Conn) *agentSession {
 	ws.SetReadLimit(maxMessageBytes)
 	// The gateway refuses every dial the Agent asks for (agentAddress).
 	tunnel := remotedialer.NewClientSessionWithDialer(func(string, string) bool { return false }, ws, nil)
-	transport := tunnelTransport(func(ctx context.Context) (net.Conn, error) {
+	transport := newSessionTransport(func(ctx context.Context) (net.Conn, error) {
 		return tunnel.Dial(ctx, "tcp", agentAddress)
 	})
 	session := &agentSession{

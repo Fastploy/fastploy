@@ -92,6 +92,8 @@ const RESTARTS_BEFORE_FAILING = 2;
 /** Grace for what may clear by itself: a slow registry, a start that waits for its sealed files. */
 const START_GRACE_MS = 30_000;
 const PULL_GRACE_MS = 2 * 60_000;
+/** The Agent gives a pull that no longer moves up by itself; this ends one that moves without ever arriving. */
+const LONGEST_PULL_MS = 24 * 60 * 60_000;
 
 const PULL = /^the image .+? could not be pulled: ([\s\S]*?)(?:; Fastploy tries again in \S+\.)?$/;
 const START_FAILED = /^([\s\S]*?); Fastploy tries again in \S+\.$/;
@@ -111,6 +113,28 @@ const time = (date: Date | null) => date?.getTime() ?? Number.NaN;
 export function reportIsFresh(server: RolloutServer | undefined, now: Date) {
     if (!server?.heartbeatAt || server.runtimeHealthy === false) return false;
     return now.getTime() - server.heartbeatAt.getTime() <= 2 * HEARTBEAT_MS;
+}
+
+/**
+ * When a Replica last got closer to running, which its deadline counts from: an image of gigabytes takes hours on a
+ * slow link, and its App still gets the whole time to start once it is there. Its Server's heartbeat says the pull
+ * goes on. After a first exit, whose run the Agent no longer reports, it is when that run began at the latest.
+ */
+export function progressedAt(
+    replica: Pick<RolloutReplica, "phase" | "message" | "restarts" | "startedAt" | "lastExitAt" | "createdAt">,
+    server: RolloutServer | undefined,
+    now: Date,
+    startupSeconds = 0,
+): number {
+    const created = replica.createdAt.getTime();
+    if (replica.phase === "PULLING" && !replica.startedAt) {
+        if (replica.message || !server?.heartbeatAt || server.runtimeHealthy === false) return created;
+        return Math.max(created, Math.min(server.heartbeatAt.getTime(), created + LONGEST_PULL_MS));
+    }
+    const exited = replica.restarts === 1 && replica.lastExitAt ? time(replica.lastExitAt) - startupSeconds * 1000 : 0;
+    const started = replica.restarts === 0 && replica.startedAt ? time(replica.startedAt) : exited;
+    // The Agent's clock, which may run ahead.
+    return Math.max(created, Math.min(started, now.getTime()));
 }
 
 export function isAvailable(

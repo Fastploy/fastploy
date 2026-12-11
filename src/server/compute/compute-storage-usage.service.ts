@@ -15,6 +15,8 @@ import {
 const DAY_MS = 24 * 60 * 60_000;
 const KEPT_DAYS = 90;
 const CONSIDERED_MS = 7 * DAY_MS;
+/** Longer than any layer's upload takes: a build ends within hours. */
+const UPLOAD_ABANDONED_MS = DAY_MS;
 /** A listing reads a page of 1000 objects at a time. */
 const COMPUTE_CONCURRENCY = 2;
 
@@ -78,6 +80,7 @@ class ComputeStorageUsageService {
         const day = dayOf(now);
         const rows = [];
         for (const { consumer, prefix, storage } of await meteredPrefixes(compute)) {
+            if (consumer === "REGISTRY") await this.abortAbandonedUploads(compute.id, storage, prefix, now);
             const { bytes, objects } = await computeStorageService.measure(storage, prefix);
             rows.push({
                 computeId: compute.id,
@@ -94,6 +97,21 @@ class ComputeStorageUsageService {
             dataAccess.client.computeStorageUsage.deleteMany({ where: { computeId: compute.id, day } }),
             dataAccess.client.computeStorageUsage.createMany({ data: rows }),
         ]);
+    }
+
+    /**
+     * A push cut halfway leaves its layer's parts in the bucket. The registry forgets such an upload after ten hours
+     * but only deletes finished objects, and no listing of the bucket shows the parts.
+     */
+    private async abortAbandonedUploads(computeId: string, storage: ComputeStorage, prefix: string, now: Date) {
+        const before = new Date(now.getTime() - UPLOAD_ABANDONED_MS);
+        await computeStorageService.abortUploads(storage, prefix, before).then(
+            (aborted) => {
+                if (aborted) console.log(`[Registry] Ended ${aborted} abandoned uploads in ${computeId}'s registry.`);
+            },
+            (error: unknown) =>
+                console.warn(`[Registry] Abandoned uploads stay in ${computeId}'s registry for now.`, error),
+        );
     }
 
     async forOrganization(organizationId: string, now = new Date()): Promise<ComputeStorageUsageView[]> {

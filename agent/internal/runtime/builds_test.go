@@ -74,7 +74,7 @@ func testSecrets() v1.BuildSecrets {
 	}
 }
 
-const testBuildUser = "build/app-1/b0123456789ab/fp/1796132100"
+const testBuildUser = "build/app-1/b0123456789ab/1/fp/1796132100"
 
 // endedCredentials is the Compute's registry, which takes the end of a build's credential.
 type endedCredentials struct {

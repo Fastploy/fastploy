@@ -36,7 +36,7 @@ import { assertReferencesResolved, deliveredVariables } from "./deployment-varia
 import preDeployService from "./pre-deploy.service";
 
 const PARALLEL_REQUESTS = 4;
-/** The longest progress deadline, and its drain. */
+/** The request that waits is answered by then; its rollout goes on, such as while an image arrives on a slow link. */
 const WAIT_FOR_ROLLOUT_MS = 15 * 60_000;
 /** One that ran was replaced by a newer one, so it reads as replaced, like one superseded before it ran. */
 const REQUEST_STATUS: Record<string, DeploymentStatus> = {

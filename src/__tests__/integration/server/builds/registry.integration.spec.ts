@@ -286,6 +286,33 @@ describe("the Compute's registry on Distribution and MinIO", () => {
         expect(server.operations("registry.gc")).toHaveLength(before + 1);
     });
 
+    it("takes turns while an image is copied, however long, and collects only once the copy ended", async () => {
+        const { app } = await seedApp("copying");
+        await image(app.id, "build-1");
+        const finish = Promise.withResolvers<void>();
+        const copying = Promise.withResolvers<void>();
+        const copy = computeRegistryService.whileCopying(computeId, async () => {
+            copying.resolve();
+            await finish.promise;
+        });
+        await copying.promise;
+
+        // A build starts in a turn of its own, and a cleanup asks for no collection that builds would wait for.
+        await expect(registryService.takeTurn(computeId, async () => "started")).resolves.toBe("started");
+        await registryService.purgeRegistryImages(computeId);
+        expect(await computeRegistryService.collecting(computeId)).toBe(false);
+
+        // One asked for just before the copy began waits for its end.
+        await computeRegistryService.requestCollection(computeId);
+        const before = server.operations("registry.gc").length;
+        await agentWorkService.deliver(server.id);
+        expect(server.operations("registry.gc")).toHaveLength(before);
+        finish.resolve();
+        await copy;
+        await agentWorkService.deliver(server.id);
+        expect(server.operations("registry.gc")).toHaveLength(before + 1);
+    });
+
     it("copies an image into another App's repository byte for byte, its layers mounted, never downloaded", async () => {
         const staging = await seedApp("staging");
         const production = await seedApp("production");
