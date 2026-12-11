@@ -233,4 +233,28 @@ describe("JobRunDialog", () => {
         expect(screen.getByText("Failed because the command exited with code 1.")).toBeTruthy();
         expect(mocks.getRunOutput).toHaveBeenCalledWith("web", "a0000000-0000-4000-8000-000000000005");
     });
+
+    it("shows a running run's output from its Server as it prints, then what Fastploy kept", async () => {
+        mocks.getRunOutput
+            .mockResolvedValueOnce({ status: "success", data: "2026-10-20T03:00:03Z migrating users\n" })
+            .mockResolvedValue({
+                status: "success",
+                data: "2026-10-20T03:00:03Z migrating users\n2026-10-20T03:00:06Z migrating orders\n",
+            });
+        const running = {
+            id: "a0000000-0000-4000-8000-000000000006",
+            trigger: "PERSON" as const,
+            command: "./migrate.sh",
+            status: "RUNNING" as const,
+            startedAt: new Date("2026-10-20T03:00:02Z"),
+        };
+        const dialog = (run: typeof running | (Omit<typeof running, "status"> & { status: "SUCCEEDED" })) => (
+            <JobRunDialog appId="web" open title="Command" readonly onClose={vi.fn()} run={run} />
+        );
+        const view = render(dialog(running));
+        expect(await screen.findByText("migrating users")).toBeTruthy();
+        expect(await screen.findByText("migrating orders", undefined, { timeout: 4_000 })).toBeTruthy();
+        view.rerender(dialog({ ...running, status: "SUCCEEDED" }));
+        expect(await screen.findByText("migrating orders")).toBeTruthy();
+    });
 });
