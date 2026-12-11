@@ -10,7 +10,7 @@
 - a deployment recording its major and extensions, so a rollback and a move mount the same set;
 - the release's PostgreSQL images copied into the Compute's registry, which every Server pulls them from;
 - the pooler: both pool modes on `svc-pgb-<appId>`, a new configuration without a dropped connection, a crash
-  restarted, and the pooler gone when pooling is off.
+  restarted, the pooler after a restore, and the pooler gone when pooling is off.
 
 **Needs** the drill Compute, with a release that has the PostgreSQL images in its `FP_POSTGRES_IMAGES`. Never a production database.
 
@@ -28,7 +28,7 @@
 9. **The images in the Compute's registry.** Within ten minutes of the release, the worker's log has no `[Registry] The PostgreSQL images were not copied` line for the drill Compute. From any Server of the Compute, `curl -s http://<registry wg0 address>:5000/v2/fastploy/postgres/tags/list` without a credential lists one `sha256-<hex>` tag per digest in `FP_POSTGRES_IMAGES`; a `PUT` to `/v2/fastploy/postgres/manifests/x` without the admin credential answers 401, and one with a build credential 403. Run the registry cleanup (`registry-cleanup`, or wait for minute 37) and **Delete all stored images** in the Compute's settings. Pass: the tags are still listed, and a new database still deploys.
 10. **The pooler serves.** On `pg18`, turn on **Connection pooling** in its settings. Pass: `fastploy status pg18 --json` lists a Replica of role `POOLER` beside the database's, ready within a minute; from another App of the Environment, `psql` through the transaction URL (`svc-pgb-<appId>:6543`) and the session URL (`:5432`) both answer `SELECT 1` as the App's database user; an App the database's Traffic rules do not admit cannot connect to either port.
 11. **A new pooler configuration.** Keep a `psql` session open through port 5432 running `SELECT now(); SELECT pg_sleep(1)` in a loop, then change the pool size. Pass: a second `POOLER` Replica starts, the first stops about five seconds after the second is ready, the loop's new connections never fail, and the database's Replica keeps its `startedAt` (it never restarts).
-12. **Crash and removal.** On the Server, kill one of the pooler's `pgbouncer` processes (`pkill -f session.ini` in the container's PID namespace). Pass: the Agent starts the container again (its `restarts` grows by one) and both ports answer again. Then turn **Connection pooling** off. Pass: the `POOLER` Replica is gone within a minute and `svc-pgb-<appId>` no longer resolves.
+12. **Crash and removal.** On the Server, kill one of the pooler's `pgbouncer` processes (`pkill -f session.ini` in the container's PID namespace). Pass: the Agent starts the container again (its `restarts` grows by one) and both ports answer again. Run `fastploy backups run pg18`, restore that Backup into `pg18`, then use **Undo restore**. Pass: within 30 seconds of the end of each, both ports answer `SELECT 1` again, with nothing saved or deployed in between. Then turn **Connection pooling** off. Pass: the `POOLER` Replica is gone within a minute and `svc-pgb-<appId>` no longer resolves.
 
 ## Evidence
 

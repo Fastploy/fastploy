@@ -8,7 +8,10 @@ This directory is the implementation contract for Fastploy backups.
   directly to the Organization's Storage Connection. Fastploy Backups, Fastploy's own R2
   bucket, holds logical database backups and is where Production databases are backed up by
   default ([ADR 0019](../adr/0019-fastploy-backups.md)), and Volume backups: every new Volume
-  is backed up daily there by default, but a database's only while no enabled database backup schedule covers it (the one made by default goes once one does; one a person made or changed stays; ADR 0034 decision 8): the schedule comes
+  is backed up daily there by default, but a database's only if the database never had a
+  database backup schedule (the one made by default goes once an enabled one covers the
+  database; one a person made or changed stays; ADR 0034 decision 8). Defaults are only for what
+  never had a schedule: turning one off or deleting it brings no other. A Volume's schedule comes
   with the Volume whichever way it was created (the dashboard, a template, the REST API, a Compose
   import, `fastploy.yaml`); should that fail, the worker's check every 5 minutes, or the Volume's Server
   making its image (`volume-work.service.ts`), adds it. Continuous PostgreSQL backups need
@@ -97,6 +100,12 @@ session on Amazon S3 or a bucket with a role. A bucket with neither gets its key
   database's data is swapped, as on another Server after a Server loss, a stream of the
   generation before only uploads its spool, also on a Server that comes back, and stops after
   its handover.
+- A continuous schedule that is turned off or deleted loses its stream and its replication slot at
+  once, also before the database's first start. A stream or base Backup still running then makes
+  the slot again, and a stopped database keeps it, so every 5 minutes the worker drops the slots
+  (`fp_wal_<policy>`, `fp_base_<policy>`) of schedules that are off or deleted
+  (`postgres-wal-stream.service.ts` `dropLeftSlots`). It never touches a slot that no schedule of
+  the App names.
 - Fastploy's scheduler owns Volume backup schedules as database ones, and the worker their retention.
 - Fastploy reconcilers own desired configuration, metadata, health, and cleanup.
 

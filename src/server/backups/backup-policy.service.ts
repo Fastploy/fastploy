@@ -20,6 +20,12 @@ const DATABASE_BACKED_UP = {
     backupPolicies: { some: { kind: { not: "VOLUME" }, enabled: true, deletedAt: null } },
 } satisfies Prisma.AppWhereInput;
 
+/** A database that has or had a database Backup schedule: turning it off or deleting it was a person's choice. */
+const HAD_DATABASE_SCHEDULE = {
+    appType: { in: [...DATABASE_BACKUP_APP_TYPES] },
+    backupPolicies: { some: { kind: { not: "VOLUME" } } },
+} satisfies Prisma.AppWhereInput;
+
 type BackupPolicyApp = Prisma.AppGetPayload<{ include: { appVolumes: true; appPorts: true; environment: true } }>;
 type BackupPolicyContext = {
     app: BackupPolicyApp;
@@ -81,8 +87,8 @@ class BackupPolicyService {
     }
 
     /**
-     * A PostgreSQL database also gets Continuous Backups, unless it ever had them. A fastploy.yaml sets its databases'
-     * Backups itself.
+     * A PostgreSQL database also gets Continuous Backups, unless it ever had them or its schedules were turned off or
+     * deleted. A fastploy.yaml sets its databases' Backups itself.
      */
     private async backUpDatabaseByDefault(organizationId: string, appId: string): Promise<void> {
         const app = await dataAccess.client.app.findFirst({
@@ -100,10 +106,10 @@ class BackupPolicyService {
             },
         });
         if (!app || !DATABASE_BACKUP_APP_TYPES.includes(app.appType)) return;
-        const schedules = app._count.backupPolicies;
+        const isNew = app._count.backupPolicies === 0;
         const continuous =
-            app.appType === "POSTGRES" && supportsContinuous(app) && !(await this.everContinuous(appId, schedules));
-        if (schedules > 0 && !continuous) return;
+            app.appType === "POSTGRES" && supportsContinuous(app) && (isNew || (await this.lacksContinuous(appId)));
+        if (!isNew && !continuous) return;
         const storage = await fastployBackupsService.ensure(organizationId);
         if (!storage) return;
         const schedule = {
@@ -114,7 +120,7 @@ class BackupPolicyService {
             retentionMode: "COUNT" as const,
             retentionCount: DEFAULT_DATABASE_BACKUP.retentionCount,
         };
-        if (schedules === 0)
+        if (isNew)
             await this.save(organizationId, { ...schedule, name: `${app.name} backups`, kind: "DATABASE_LOGICAL" });
         if (continuous)
             await this.save(organizationId, {
@@ -124,22 +130,28 @@ class BackupPolicyService {
             });
     }
 
-    private async everContinuous(appId: string, schedules: number) {
-        if (schedules === 0) return false;
-        const continuous = await dataAccess.client.backupPolicy.count({ where: { appId, kind: "POSTGRES_PHYSICAL" } });
-        return continuous > 0;
+    /** It has a schedule that is on, and never had a continuous one. */
+    private async lacksContinuous(appId: string) {
+        const schedules = await dataAccess.client.backupPolicy.findMany({
+            where: { appId, kind: { not: "VOLUME" } },
+            select: { kind: true, enabled: true, deletedAt: true },
+        });
+        return (
+            schedules.every(({ kind }) => kind !== "POSTGRES_PHYSICAL") &&
+            schedules.some(({ enabled, deletedAt }) => enabled && !deletedAt)
+        );
     }
 
     /**
      * A Volume has no copy on another Server, so a Backup is what brings it back after a Server loss. A database's
-     * Volume gets none while an enabled database Backup schedule covers the database.
+     * Volume gets none once the database had a database Backup schedule, also after a person turned that off.
      */
     async backUpVolumeByDefault(organizationId: string, volumeId: string): Promise<void> {
         const volume = await dataAccess.client.appVolume.findFirst({
             where: {
                 id: volumeId,
                 sharedVolumeId: null,
-                app: { project: { organizationId }, NOT: DATABASE_BACKED_UP },
+                app: { project: { organizationId }, NOT: HAD_DATABASE_SCHEDULE },
             },
             select: {
                 appId: true,
@@ -182,7 +194,7 @@ class BackupPolicyService {
             where: {
                 sharedVolumeId: null,
                 backupPolicies: { none: {} },
-                app: { deletionStatus: null, NOT: DATABASE_BACKED_UP },
+                app: { deletionStatus: null, NOT: HAD_DATABASE_SCHEDULE },
             },
             select: { id: true, app: { select: { name: true, project: { select: { organizationId: true } } } } },
         });
@@ -198,7 +210,13 @@ class BackupPolicyService {
                 deletionStatus: null,
                 OR: [
                     { backupPolicies: { none: { kind: { not: "VOLUME" } } } },
-                    { appType: "POSTGRES", backupPolicies: { none: { kind: "POSTGRES_PHYSICAL" } } },
+                    {
+                        appType: "POSTGRES",
+                        backupPolicies: {
+                            none: { kind: "POSTGRES_PHYSICAL" },
+                            some: { kind: { not: "VOLUME" }, enabled: true, deletedAt: null },
+                        },
+                    },
                 ],
                 stackMemberships: { none: { stack: { configurationMode: "FILE" } } },
             },
@@ -221,13 +239,9 @@ class BackupPolicyService {
             const saved = await dataAccess.client.$transaction((client) =>
                 this.persist(client, organizationId, input, encryptedRecoveryKey),
             );
-            if (saved.enabled && saved.kind === "POSTGRES_PHYSICAL") {
-                try {
-                    await postgresWalStreamService.reconcile(saved.id);
-                } catch (error) {
-                    await dataAccess.client.backupPolicy.update({ where: { id: saved.id }, data: { enabled: false } });
-                    throw error;
-                }
+            if (saved.kind === "POSTGRES_PHYSICAL") {
+                if (saved.enabled) await this.startStreaming(saved.id);
+                else if (input.id) await this.stopStreaming(saved.id, input.appId);
             }
             if (saved.enabled && saved.kind !== "VOLUME") await this.removeCoveredVolumeDefaults({ id: input.appId });
             await backupSchedulesSignal.publish({});
@@ -244,10 +258,10 @@ class BackupPolicyService {
                 data: { enabled, byDefault: false },
             });
             if (result.count !== 1) throw new ServiceException("Backup schedule not found.");
-            const policy = await dataAccess.client.backupPolicy.findFirst({
-                where: { id, organizationId, appId: target.appId },
-            });
-            if (policy) await this.syncProtection(policy, enabled);
+            if (target.kind === "POSTGRES_PHYSICAL") {
+                if (enabled) await this.startStreaming(id);
+                else await this.stopStreaming(id, target.appId);
+            }
             if (enabled && target.kind !== "VOLUME") await this.removeCoveredVolumeDefaults({ id: target.appId });
             await backupSchedulesSignal.publish({});
         });
@@ -271,33 +285,38 @@ class BackupPolicyService {
         });
     }
 
-    /** So the database keeps no WAL for it. */
-    private async syncProtection(policy: BackupPolicy, enabled: boolean): Promise<void> {
-        if (policy.kind !== "POSTGRES_PHYSICAL") return;
+    private async startStreaming(id: string): Promise<void> {
         try {
-            if (enabled) await postgresWalStreamService.reconcile(policy.id);
-            else await postgresWalStreamService.remove(policy.id, { dropSlot: true });
+            await postgresWalStreamService.reconcile(id);
         } catch (error) {
-            await dataAccess.client.backupPolicy.update({ where: { id: policy.id }, data: { enabled: !enabled } });
-            await postgresWalStreamService
-                .reconcile(policy.id)
-                .catch((restoreError: unknown) =>
-                    console.error("[BackupPolicy] The WAL stream was not put back.", { id: policy.id, restoreError }),
-                );
+            await dataAccess.client.backupPolicy.update({ where: { id }, data: { enabled: false } });
             throw error;
+        }
+    }
+
+    /**
+     * After the schedule was turned off or deleted, so nothing starts its stream again. What fails here, as while the
+     * database does not run, the worker's passes do (`tidy`, `dropLeftSlots`).
+     */
+    private async stopStreaming(id: string, appId: string): Promise<void> {
+        try {
+            await postgresWalStreamService.remove(id);
+            await postgresWalStreamService.dropLeftSlotsOf(appId);
+        } catch (error) {
+            console.warn("[Backups] A schedule's WAL stream or replication slot is left to the worker.", { id, error });
         }
     }
 
     async delete(organizationId: string, id: string): Promise<void> {
         const target = await this.findMutationTarget(organizationId, id);
         return appDeploymentService.withMutableApp(target.appId, async () => {
-            // Only Continuous PostgreSQL runs something on the Compute; a database or Volume schedule is just a row.
-            if (target.kind === "POSTGRES_PHYSICAL") await postgresWalStreamService.remove(id, { dropSlot: true });
             const result = await dataAccess.client.backupPolicy.updateMany({
                 where: { id, organizationId, appId: target.appId, deletedAt: null },
                 data: { deletedAt: new Date(), enabled: false },
             });
             if (result.count !== 1) throw new ServiceException("Backup schedule not found.");
+            // Only Continuous PostgreSQL runs something on the Compute; a database or Volume schedule is just a row.
+            if (target.kind === "POSTGRES_PHYSICAL") await this.stopStreaming(id, target.appId);
             await backupSchedulesSignal.publish({});
         });
     }

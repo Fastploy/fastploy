@@ -16,8 +16,11 @@ describe("Default Volume Backups of databases", () => {
     const ctx = createPrismaTestContext("default-volume-backups");
     const db = () => ctx.getDataAccess().client;
 
-    /** A PostgreSQL 16 database, so it gets no Continuous Backups, with its data Volume. */
-    async function database(type: "PRODUCTION" | "STAGING") {
+    /** A database with its data Volume, PostgreSQL 16 unless asked for, which gets no Continuous Backups. */
+    async function database(
+        type: "PRODUCTION" | "STAGING",
+        source = { appType: "POSTGRES", containerImageSource: "postgres:16-alpine" },
+    ) {
         const { organization, compute } = await createTestOrganizationAndCompute("default-volume-backups");
         const { project, environment } = await createTestProjectAndEnvironment("Shop", organization.id, compute.id);
         await db().environment.update({ where: { id: environment.id }, data: { type } });
@@ -26,8 +29,7 @@ describe("Default Volume Backups of databases", () => {
                 name: "db",
                 projectId: project.id,
                 environmentId: environment.id,
-                appType: "POSTGRES",
-                containerImageSource: "postgres:16-alpine",
+                ...source,
                 encryptedVariables: EnvVarUtils.encrypt(EnvVarUtils.parse("POSTGRES_PASSWORD=secret")),
                 appPorts: { create: [{ port: 5432 }] },
             },
@@ -47,7 +49,9 @@ describe("Default Volume Backups of databases", () => {
                 managed: true,
             },
         });
-        vi.spyOn(fastployBackupsService, "ensure").mockResolvedValue(storage);
+        vi.spyOn(fastployBackupsService, "ensure").mockImplementation((organizationId) =>
+            db().objectStorageConnection.findFirstOrThrow({ where: { organizationId } }),
+        );
         vi.spyOn(fastployBackupsService, "available").mockReturnValue(true);
         return { organizationId: organization.id, computeId: compute.id, app, volume, storage };
     }
@@ -129,6 +133,69 @@ describe("Default Volume Backups of databases", () => {
         expect(await volumeBackups(staging.volume.id)).toEqual([
             expect.objectContaining({ id: made.id, schedule: "0 1 * * *", byDefault: false }),
         ]);
+    });
+
+    const REDIS = { appType: "REDIS", containerImageSource: "redis:8" };
+    const POSTGRES_18 = { appType: "POSTGRES", containerImageSource: "postgres:18-alpine" };
+
+    const schedules = (appId: string) =>
+        db().backupPolicy.findMany({
+            where: { appId, deletedAt: null },
+            orderBy: { kind: "asc" },
+            select: { id: true, kind: true, enabled: true },
+        });
+
+    it.each([
+        ["PostgreSQL 16", undefined, ["DATABASE_LOGICAL"]],
+        ["PostgreSQL 18", POSTGRES_18, ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL"]],
+        ["Redis", REDIS, ["VOLUME"]],
+    ] as const)(
+        "gives a %s database no schedule again after a person deleted its own",
+        async (_name, source, kinds) => {
+            const { organizationId, app, volume } = await database("PRODUCTION", source);
+            await backupPolicyService.backUpByDefault(organizationId, app.id);
+            const made = await schedules(app.id);
+            expect(made.map(({ kind }) => kind)).toEqual(kinds);
+
+            for (const { id } of made) {
+                await backupPolicyService.delete(organizationId, id);
+                await backupPolicyService.backUpMissingDefaults();
+            }
+            // Its Volume's Server answers that it made the image.
+            await backupPolicyService.backUpVolumeByDefault(organizationId, volume.id);
+
+            expect(await schedules(app.id)).toEqual([]);
+        },
+    );
+
+    it("gives a database no other schedule after a person turned its own off", async () => {
+        const { organizationId, app } = await database("PRODUCTION", POSTGRES_18);
+        await backupPolicyService.backUpByDefault(organizationId, app.id);
+        const made = await schedules(app.id);
+        for (const { id } of made) await backupPolicyService.setEnabled(organizationId, id, false);
+
+        await backupPolicyService.backUpMissingDefaults();
+
+        expect(await schedules(app.id)).toEqual(made.map((schedule) => ({ ...schedule, enabled: false })));
+    });
+
+    it("adds Continuous Backups to a database that is backed up, not to one whose only schedule was deleted", async () => {
+        const upgraded = await database("PRODUCTION");
+        await backupPolicyService.backUpMissingDefaults();
+        const declined = await database("PRODUCTION");
+        await backupPolicyService.backUpMissingDefaults();
+        for (const { id } of await schedules(declined.app.id))
+            await backupPolicyService.delete(declined.organizationId, id);
+        // A major upgrade to a version that has them.
+        await db().app.updateMany({ data: POSTGRES_18 });
+
+        await backupPolicyService.backUpMissingDefaults();
+
+        expect((await schedules(upgraded.app.id)).map(({ kind }) => kind)).toEqual([
+            "DATABASE_LOGICAL",
+            "POSTGRES_PHYSICAL",
+        ]);
+        expect(await schedules(declined.app.id)).toEqual([]);
     });
 
     it("removes, on its maintenance pass, the default Volume Backups that a database Backup schedule covers", async () => {

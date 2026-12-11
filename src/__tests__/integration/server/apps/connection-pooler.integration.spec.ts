@@ -3,16 +3,19 @@ import { startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import connectionPoolerService, { POOLER_DRAIN_MS } from "@/server/apps/connection-pooler.service";
 import { PGBOUNCER_IMAGE, poolerConfigHash, poolerHostname, poolerSpec } from "@/server/apps/connection-pooler.utils";
+import postgresExecService from "@/server/apps/postgres-exec.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import netConfigService from "@/server/runtime/net-config.service";
 import runtimeClient from "@/server/runtime/runtime-client";
 import { runtimeSpecHash } from "@/server/runtime/runtime-spec.utils";
 import workloadDesiredService from "@/server/runtime/workload-desired.service";
+import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import type { SealedBundle } from "@/shared/agent-protocol/v1/artifacts";
 import { netConfigZodModel } from "@/shared/agent-protocol/v1/net";
 import { workloadsDesiredZodModel } from "@/shared/agent-protocol/v1/runtime";
 import { MAX_STOP_GRACE_SECONDS } from "@/shared/model/stop-signal.model";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
+import pooledDatabasesService from "@/worker/jobs/pooled-databases.service";
 
 const VARIABLES = { POSTGRES_USER: "shop", POSTGRES_PASSWORD: "shop-password", POSTGRES_DB: "shop" };
 
@@ -223,6 +226,61 @@ describe("the pooler on the runtime", () => {
         await connectionPoolerService.reconcile(app());
         await connectionPoolerService.remove(app().id, environmentId);
         expect(await poolers(app().id)).toEqual([]);
+    });
+
+    it("prepares the database for it once per start and per ended restore, never while a restore writes it", async () => {
+        const { compute, app, environmentId, server } = await seed();
+        const appId = app().id;
+        await db().app.update({ where: { id: appId }, data: { encryptedVariables: EnvVarUtils.encrypt(VARIABLES) } });
+        const run = vi.spyOn(postgresExecService, "run").mockResolvedValue("");
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        onTestFinished(() => {
+            run.mockRestore();
+            error.mockRestore();
+        });
+        const prepared = async (now?: number) => {
+            run.mockClear();
+            await pooledDatabasesService.prepareChanged(now);
+            return run.mock.calls.map(([{ id }, sql]) => [id, sql.includes("GRANT USAGE ON SCHEMA pgbouncer")]);
+        };
+        const once = [[appId, true]];
+        expect(await prepared()).toEqual(once);
+        expect(await prepared()).toEqual([]);
+
+        // A deploy, a move or a Volume restore starts another Replica; until it is ready, there is nothing to prepare.
+        await db().replica.delete({ where: { id: "r-db-1" } });
+        await db().replica.create({ data: { id: "r-db-2", appId, environmentId, serverId: server.id } });
+        expect(await prepared()).toEqual([]);
+        await db().replica.update({ where: { id: "r-db-2" }, data: { ready: true } });
+        expect(await prepared()).toEqual(once);
+
+        const restore = await db().restoreRun.create({
+            data: {
+                organizationId: compute.organizationId,
+                computeId: compute.id,
+                targetAppId: appId,
+                activeTargetKey: `database:${appId}`,
+                status: "RUNNING",
+            },
+        });
+        await db().replica.delete({ where: { id: "r-db-2" } });
+        await db().replica.create({ data: { id: "r-db-3", appId, environmentId, serverId: server.id, ready: true } });
+        expect(await prepared()).toEqual([]);
+        // A failed restore may have emptied the database too.
+        await db().restoreRun.update({
+            where: { id: restore.id },
+            data: { activeTargetKey: null, status: "FAILED", finishedAt: new Date() },
+        });
+        const now = Date.now();
+        run.mockRejectedValueOnce(new Error("the database system is starting up"));
+        expect(await prepared(now)).toEqual(once);
+        expect(await prepared(now + 59_000)).toEqual([]);
+        expect(await prepared(now + 60_000)).toEqual(once);
+        expect(await prepared(now + 120_000)).toEqual([]);
+
+        await db().app.update({ where: { id: appId }, data: { connectionPooling: false } });
+        await db().replica.update({ where: { id: "r-db-3" }, data: { id: "r-db-4" } });
+        expect(await prepared()).toEqual([]);
     });
 
     it("is not one of its database's live Replicas", async () => {
