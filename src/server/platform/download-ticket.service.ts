@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
+import { DOWNLOAD_TICKET_MS } from "@/shared/contracts/app/app-storage";
 
 class DownloadTicketService {
     issue(userId: string, fileName: string): string {
         const payload = Buffer.from(
-            JSON.stringify({ userId, fileName, expiresAt: Date.now() + 5 * 60 * 1000 }),
+            JSON.stringify({ userId, fileName, expiresAt: Date.now() + DOWNLOAD_TICKET_MS }),
         ).toString("base64url");
         return `${payload}.${this.sign(payload)}`;
     }

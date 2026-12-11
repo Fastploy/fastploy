@@ -234,6 +234,19 @@ describe("CreateProjectActions", () => {
         expect(mocks.quick).not.toHaveBeenCalled();
     });
 
+    it.each(["https://github.com/acme/web", "https://gitlab.com/acme/web.git", "git@github.com:acme/web.git"])(
+        "says how to add the repository at %s",
+        async (url) => {
+            openMenu();
+            search(url);
+            expect(screen.queryByText(/Nothing matches/)).toBeNull();
+            expect(rowNames()).toEqual([expect.stringContaining("Add an empty App")]);
+            expect(screen.getByText("then connect this repository as its source")).toBeTruthy();
+            await act(async () => key("Enter"));
+            expect(mocks.quick).toHaveBeenCalledWith("project", "env", { kind: "empty", deploy: false });
+        },
+    );
+
     it("says so when nothing matches", () => {
         openMenu();
         search("zzzz");

@@ -46,25 +46,26 @@ const FASTPLOY_LINES: [RegExp, (match: RegExpMatchArray) => string | undefined][
     [/^Build Server pinned to: /, () => "Building on the Server chosen in the build settings."],
     [/^\[ERROR\] Build b[0-9a-f]{12} failed: (.*)$/, (match) => `[ERROR] ${match[1]}`],
     [/^Starting deployment with output from build /, () => "Deploying the image this Build produced…"],
+    [/^ > importing cache manifest from /, () => undefined],
 ];
 
 /** Marks a Build step, e.g. `▸ npm install`; the log shows each step once. */
 export const BUILD_STEP_MARK = "▸ ";
 
-/** BuildKit's `#<step> …` lines: layer downloads, caching and image export are bookkeeping. */
+/** BuildKit's `#<step> …` lines: layer downloads, the cache (a first build finds none) and image export are bookkeeping. */
 const BUILDKIT_LINE = /^#\d+ (.*)$/;
 const OWN_TIMESTAMP = /^\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\]?\s*/;
 const BUILDKIT_OUTPUT = /^\d+\.\d+(?: (.*))?$/;
 const BUILDKIT_BOOKKEEPING =
-    /^(?:DONE|CACHED|\.\.\.|resolve |docker-image:\/\/|load build definition|transferring |loading \.|exporting |pushing |writing image|naming to|\[auth\]|extracting |sha256:|mkdir |mkfile |copy |create mise config)/;
+    /^(?:DONE|CACHED|\.\.\.|resolve |docker-image:\/\/|load build definition|transferring |loading \.|exporting |pushing |writing image|naming to|\[auth\]|extracting |sha256:|mkdir |mkfile |copy |create mise config|importing cache manifest |ERROR: failed to configure registry cache importer: .*: not found$)/;
 
 /** What the App's own commands printed, under the step that ran them. */
 function friendlyBuildKitLine(text: string): string | undefined {
     const output = text.match(BUILDKIT_OUTPUT);
     // The log already has a time column; a build tool's own timestamp would only repeat it.
     if (output) return (output[1] ?? "").replace(OWN_TIMESTAMP, "");
-    if (text.startsWith("ERROR")) return text;
-    return BUILDKIT_BOOKKEEPING.test(text) ? undefined : `${BUILD_STEP_MARK}${text}`;
+    if (BUILDKIT_BOOKKEEPING.test(text)) return undefined;
+    return text.startsWith("ERROR") ? text : `${BUILD_STEP_MARK}${text}`;
 }
 
 function friendlyFastployLine(message: string): string | undefined {

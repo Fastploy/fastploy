@@ -1,6 +1,14 @@
 import { type DrainLeft, drained, drainFailure, drainWords, keptDataWords, volumeTarget } from "./drain.utils";
 
-const nothing: DrainLeft = { apps: [], keepingData: [], stuck: [], volumes: 0, volumesMoving: 0, cronJobs: 0 };
+const nothing: DrainLeft = {
+    apps: [],
+    keepingData: [],
+    stuck: [],
+    volumes: 0,
+    volumesMoving: 0,
+    cronJobs: 0,
+    uploading: [],
+};
 
 describe("drained", () => {
     it("is done only once no Replica, Volume or Cron job is left on the Server", () => {
@@ -9,6 +17,7 @@ describe("drained", () => {
         expect(drained({ ...nothing, volumes: 1 })).toBe(false);
         expect(drained({ ...nothing, cronJobs: 1 })).toBe(false);
         expect(drained({ ...nothing, volumesMoving: 1 })).toBe(true);
+        expect(drained({ ...nothing, uploading: [{ app: "db", until: new Date() }] })).toBe(false);
     });
 });
 
@@ -23,6 +32,7 @@ describe("drainWords", () => {
                 volumesMoving: 1,
                 volumeRefusal: "db keeps its data on s1, and it cannot move now: s2 is not connected.",
                 cronJobs: 2,
+                uploading: [],
             }),
         ).toBe(
             "worker cannot move to another Server: No Server has 2 GB of memory free. db keeps its data on s1, and it cannot move now: s2 is not connected. Starting api and web on other Servers before they stop here. Copying 1 group of Volumes to another Server. Moving 2 Cron jobs to another Server.",
@@ -34,6 +44,21 @@ describe("drainWords", () => {
             "Starting web on other Servers before it stops here. Copying 2 groups of Volumes to another Server. Moving 1 Cron job to another Server.",
         );
     });
+});
+
+it("says whose last Backups still upload, and until when", () => {
+    const until = (time: string) => new Date(`2026-12-11T${time}Z`);
+    expect(drainWords({ ...nothing, uploading: [{ app: "ledger", until: until("01:36:00") }] })).toBe(
+        "Uploading the last continuous Backups of ledger from here, until 11 Dec 2026, 01:36 UTC.",
+    );
+    const uploading = [
+        { app: "orders", until: until("01:36:00") },
+        { app: "ledger", until: until("01:38:00") },
+        { app: "ledger", until: until("01:30:00") },
+    ];
+    expect(drainWords({ ...nothing, uploading })).toBe(
+        "Uploading the last continuous Backups of ledger and orders from here, until 11 Dec 2026, 01:38 UTC.",
+    );
 });
 
 describe("drainWords of Apps keeping data", () => {

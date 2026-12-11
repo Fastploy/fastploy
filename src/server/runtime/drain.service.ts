@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
+import { WAL_STREAM_HANDOVER_MS } from "../backups/postgres-wal-stream.service";
 import { outOfDns } from "../compute/entrance.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
@@ -23,6 +24,9 @@ import { newReplicaId } from "./workload-plan.utils";
 type Transaction = Prisma.TransactionClient;
 
 const DRAIN_TIMEOUT_MS = 10 * 60_000;
+/** The stream of a database's continuous Backups on the Server it left. */
+const UPLOADING = { role: "BACKUP", desiredState: "DRAIN" };
+const NOT_UPLOADING = { NOT: UPLOADING };
 const HELD =
     "Fastploy is catching up with this Compute's Servers after a restore of its database; Apps move once they all reported.";
 
@@ -53,11 +57,14 @@ export function leavingOf(servers: readonly LeavingFacts[], now: Date): Leaving 
     };
 }
 
+/** Unlike a database's pooler or its Backups' stream, which can outlive its move by minutes. */
+const holdsData = (serverId: string) => ({ serverId, role: "APP" });
+
 /** Their Replicas never move by themselves. */
 async function pinnedApps(serverId: string, entranceOnly: boolean) {
     const apps = await dataAccess.client.app.findMany({
         where: {
-            replicaRows: { some: { serverId } },
+            replicaRows: { some: holdsData(serverId) },
             OR: [{ appType: { not: "APP" } }, { appVolumes: { some: {} } }],
             ...(entranceOnly ? { publicPorts: { some: { keepClientAddress: true } } } : {}),
         },
@@ -280,7 +287,8 @@ class DrainService {
         if (volumes.failed) return { done: false, waiting: volumes.failed, failed: volumes.failed };
         const left = await this.left(serverId, moveVolumes, stuck, volumes);
         if (drained(left)) return { done: true };
-        const overdue = Date.now() - since.getTime() >= DRAIN_TIMEOUT_MS && left.volumesMoving === 0;
+        const onItsWay = left.volumesMoving > 0 || left.uploading.length > 0;
+        const overdue = Date.now() - since.getTime() >= DRAIN_TIMEOUT_MS && !onItsWay;
         return { done: false, waiting: drainWords(left), ...(overdue ? { failed: drainFailure(left) } : {}) };
     }
 
@@ -291,9 +299,9 @@ class DrainService {
         volumes: { moving: number; refusal?: string },
     ): Promise<DrainLeft> {
         const stateless = { role: "APP", app: { appType: "APP", appVolumes: { none: {} } } } as const;
-        const [replicas, volumesLeft, cronJobs] = await Promise.all([
+        const [replicas, volumesLeft, cronJobs, streams] = await Promise.all([
             dataAccess.client.replica.findMany({
-                where: { serverId, desiredState: { not: "STOP" }, ...(moveVolumes ? {} : stateless) },
+                where: { serverId, desiredState: { not: "STOP" }, ...(moveVolumes ? NOT_UPLOADING : stateless) },
                 select: {
                     appId: true,
                     app: {
@@ -303,6 +311,12 @@ class DrainService {
             }),
             moveVolumes ? dataAccess.client.appVolume.count({ where: { serverId, sharedVolumeId: null } }) : 0,
             dataAccess.client.workloadOwnership.count({ where: { serverId, workload: { startsWith: "cron:" } } }),
+            moveVolumes
+                ? dataAccess.client.replica.findMany({
+                      where: { serverId, ...UPLOADING },
+                      select: { drainingAt: true, app: { select: { name: true } } },
+                  })
+                : [],
         ]);
         const nameOf = new Map(replicas.map(({ appId, app }) => [appId, app.name]));
         const keeping = replicas.filter(({ app }) => app.appVolumes.length > 0).map(({ app }) => app.name);
@@ -317,6 +331,10 @@ class DrainService {
             volumesMoving: volumes.moving,
             volumeRefusal: volumes.refusal,
             cronJobs,
+            uploading: streams.map(({ app, drainingAt }) => ({
+                app: app.name,
+                until: new Date((drainingAt ?? new Date()).getTime() + WAL_STREAM_HANDOVER_MS),
+            })),
         };
     }
 
@@ -365,7 +383,7 @@ class DrainService {
     /** A database without a Volume cannot move. */
     async assertRemovable(organizationId: string, serverId: string, serverName: string) {
         const pinned = await dataAccess.client.app.findMany({
-            where: { replicaRows: { some: { serverId } }, appType: { not: "APP" }, appVolumes: { none: {} } },
+            where: { replicaRows: { some: holdsData(serverId) }, appType: { not: "APP" }, appVolumes: { none: {} } },
             select: { name: true },
             orderBy: { name: "asc" },
         });

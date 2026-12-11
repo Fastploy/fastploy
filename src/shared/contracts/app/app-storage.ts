@@ -13,6 +13,9 @@ const readReturnedVolume = { kind: "resource", resource: "returnedVolume", param
 const readVolume = { kind: "resource", resource: "volume", param: "volumeId", level: "read" } as const;
 const writeVolume = { kind: "resource", resource: "volume", param: "volumeId", level: "write" } as const;
 
+/** How long a prepared download can be opened. */
+export const DOWNLOAD_TICKET_MS = 5 * 60_000;
+
 type Sent = { params?: Record<string, string> };
 
 /** A snapshot someone took on its Server, or one a restore saved first. */

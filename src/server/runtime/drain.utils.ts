@@ -1,3 +1,7 @@
+import { dateFormat } from "@/shared/format/date";
+
+const utc = dateFormat("UTC");
+
 export type DrainLeft = {
     apps: string[];
     /** They stop, then move with their Volumes, rather than start elsewhere first. */
@@ -7,9 +11,12 @@ export type DrainLeft = {
     volumesMoving: number;
     volumeRefusal?: string;
     cronJobs: number;
+    /** Databases that run elsewhere, whose continuous Backups' stream still uploads what it holds here. */
+    uploading: { app: string; until: Date }[];
 };
 
-export const drained = (left: DrainLeft) => left.apps.length === 0 && left.volumes === 0 && left.cronJobs === 0;
+export const drained = (left: DrainLeft) =>
+    left.apps.length === 0 && left.volumes === 0 && left.cronJobs === 0 && left.uploading.length === 0;
 
 const list = (names: string[]) =>
     names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -30,9 +37,17 @@ export function drainWords(left: DrainLeft): string {
             ? `Copying ${count(left.volumesMoving, "group of Volumes", "groups of Volumes")} to another Server.`
             : "",
         left.cronJobs > 0 ? `Moving ${count(left.cronJobs, "Cron job", "Cron jobs")} to another Server.` : "",
+        uploadingWords(left.uploading),
     ]
         .filter(Boolean)
         .join(" ");
+}
+
+function uploadingWords(uploading: DrainLeft["uploading"]) {
+    const last = uploading.toSorted((a, b) => a.until.getTime() - b.until.getTime()).at(-1);
+    if (!last) return "";
+    const apps = [...new Set(uploading.map(({ app }) => app))].sort();
+    return `Uploading the last continuous Backups of ${list(apps)} from here, until ${utc.formatDateTime(last.until)}.`;
 }
 
 export function drainFailure(left: DrainLeft): string {

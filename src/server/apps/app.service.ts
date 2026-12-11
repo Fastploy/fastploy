@@ -14,7 +14,7 @@ import {
     AppPublicPortModel,
 } from "@/shared/model/prisma.model";
 import { assignPublicPort, publicPortConflict } from "@/shared/model/public-port-edit.model";
-import { ServiceException } from "@/shared/model/service.exception.model";
+import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import { trafficSettingsZodModel } from "@/shared/model/traffic-protection.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { withImageOverride } from "@/shared/utils/image-reference.utils";
@@ -338,15 +338,17 @@ class AppService {
 
     async getExtendedById(appId: string, tx?: Prisma.TransactionClient): Promise<AppExtendedModel> {
         const client = tx || dataAccess.client;
-        return withReadableHeaders(await client.app.findFirstOrThrow({ where: { id: appId }, ...appViewQuery }));
+        return withReadableHeaders(found(await client.app.findFirst({ where: { id: appId }, ...appViewQuery })));
     }
 
     async getExtendedWithVariables(appId: string): Promise<{ app: AppExtendedModel; variables: EnvVariables }> {
-        const { encryptedVariables, ...app } = await dataAccess.client.app.findFirstOrThrow({
-            where: { id: appId },
-            ...appViewQuery,
-            omit: { ...appViewQuery.omit, encryptedVariables: false },
-        });
+        const { encryptedVariables, ...app } = found(
+            await dataAccess.client.app.findFirst({
+                where: { id: appId },
+                ...appViewQuery,
+                omit: { ...appViewQuery.omit, encryptedVariables: false },
+            }),
+        );
         return { app: withReadableHeaders(app), variables: EnvVarUtils.decrypt(encryptedVariables) };
     }
 
@@ -1559,6 +1561,12 @@ function headersToWrite(
 
 function decryptHeaders<T extends string | null | undefined>(stored: T): T {
     return (stored ? CryptoUtils.decrypt(stored) : stored) as T;
+}
+
+/** An App can be deleted after a request checked that it exists; the answer is the same as for one that never did. */
+function found<T>(app: T | null): T {
+    if (!app) throw new ApiNotFoundException();
+    return app;
 }
 
 /** `appForViewer` hides their values from readers. */

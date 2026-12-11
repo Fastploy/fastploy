@@ -1,5 +1,4 @@
 import { IconDownload as Download } from "@tabler/icons-react";
-import React from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { ReturnedVolumeModel } from "@/shared/model/server-loss.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
@@ -10,8 +9,7 @@ import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { Actions } from "@/web/lib/utils/actions.utils";
-import { Toast } from "@/web/lib/utils/toast.utils";
+import { usePreparedDownload } from "./use-prepared-download";
 
 /**
  * The copies of the App's Volumes kept apart on a Server after they were restored on another one. A copy
@@ -39,21 +37,11 @@ export function ReturnedCopies({ appId }: { appId: string }) {
 
 function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
     const { formatDateTime } = useDateFormat();
-    const [busy, setBusy] = React.useState(false);
     const download = useApiMutation(appContracts.downloadReturnedVolume, { problems: "caller" });
-    const prepare = async () => {
-        try {
-            setBusy(true);
-            const result = await Toast.fromMutation(
-                () => download.mutateAsync({ params: { handle: copy.handle } }),
-                "Download ready",
-                "Reading the copy from its Server…",
-            );
-            if (result) window.open(`/api/volume-data-download?ticket=${encodeURIComponent(result.ticket)}`);
-        } finally {
-            setBusy(false);
-        }
-    };
+    const { prepare, preparing, href } = usePreparedDownload(
+        () => download.mutateAsync({ params: { handle: copy.handle } }),
+        "Reading the copy from its Server…",
+    );
     return (
         <ListRow role="listitem" density="comfortable" className="gap-4">
             <div className="min-w-0 flex-1 space-y-1">
@@ -75,9 +63,16 @@ function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
                     </p>
                 )}
             </div>
-            {copy.returnedAt && (
-                <Button variant="outline" size="sm" disabled={busy} onClick={Actions.handler(prepare)}>
-                    <Download /> Download
+            {copy.returnedAt && href && (
+                <Button asChild size="sm">
+                    <a href={href} download>
+                        <Download /> Save file
+                    </a>
+                </Button>
+            )}
+            {copy.returnedAt && !href && (
+                <Button variant="outline" size="sm" disabled={preparing} onClick={prepare}>
+                    <Download /> {preparing ? "Preparing…" : "Download"}
                 </Button>
             )}
         </ListRow>

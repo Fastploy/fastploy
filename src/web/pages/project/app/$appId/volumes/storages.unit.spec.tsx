@@ -152,11 +152,17 @@ it("deletes an own Volume once its path is typed, and detaches an attached one a
     expect(mocks.remove).toHaveBeenCalledTimes(1);
 });
 
-it("downloads Volume data with a ticket", async () => {
-    mocks.download.mockResolvedValue({ status: "success", data: "ticket" });
+it("prepares a Volume's data, then offers it behind a link no browser blocks", async () => {
+    const packed = Promise.withResolvers<{ status: string; data: string }>();
+    mocks.download.mockReturnValue(packed.promise);
     renderList();
     fireEvent.click(screen.getByRole("button", { name: "Download /data" }));
-    await waitFor(() => expect(openWindow).toHaveBeenCalledWith("/api/volume-data-download?ticket=ticket"));
+    const preparing = await screen.findByRole("button", { name: "Preparing /data…" });
+    expect((preparing as HTMLButtonElement).disabled).toBe(true);
+    packed.resolve({ status: "success", data: "ticket" });
+    const file = await screen.findByRole("link", { name: "Save file of /data" });
+    expect(file.getAttribute("href")).toBe("/api/volume-data-download?ticket=ticket");
+    expect(openWindow).not.toHaveBeenCalled();
     expect(mocks.download).toHaveBeenCalledWith("own");
 });
 
