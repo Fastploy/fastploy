@@ -419,18 +419,21 @@ function ServerMetricCharts({ resources }: { resources?: ServerResourceModel }) 
 
 /**
  * OK, or what is wrong. Containers start only while the firewall works, so when neither does, the firewall is named as
- * the cause.
+ * the cause. Until install step 8 sets up containerd, its containers cannot answer yet.
  */
 function healthLabel(
-    server: Pick<ComputeServerModel, "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy" | "firewallOk">,
+    server: Pick<
+        ComputeServerModel,
+        "memoryOk" | "diskOk" | "pidOk" | "runtimeHealthy" | "firewallOk" | "containerdVersion"
+    >,
 ) {
+    const runtimeDown = Boolean(server.containerdVersion) && server.runtimeHealthy === false;
     const problems = [
-        !server.firewallOk &&
-            (server.runtimeHealthy === false ? "Firewall not working (its Apps are down)" : "Firewall not working"),
+        !server.firewallOk && (runtimeDown ? "Firewall not working (its Apps are down)" : "Firewall not working"),
         !server.memoryOk && "Low memory",
         !server.diskOk && "Low disk",
         !server.pidOk && "Too many processes",
-        server.firewallOk && server.runtimeHealthy === false && "Containers not answering",
+        server.firewallOk && runtimeDown && "Containers not answering",
     ].filter(Boolean);
     return problems.length ? problems.join(", ") : "OK";
 }
