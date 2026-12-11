@@ -98,7 +98,7 @@ function keyReaches(caps: Caps, role: KeyRole, environment: boolean) {
 
 const unlimited = (caps: Caps) =>
     !caps.key || (caps.key.role === "FULL" && !caps.key.otherProject && !caps.key.otherEnvironment);
-export const passIf = (allowed: boolean): Outcome => (allowed ? "pass" : 403);
+const passIf = (allowed: boolean): Outcome => (allowed ? "pass" : 403);
 const KEY_ROLE: Record<string, KeyRole> = { read: "READ", deploy: "DEPLOY" };
 
 type Rule = { reads: (c: Caps) => boolean; allows: (c: Caps, level: string) => boolean; environment: boolean };

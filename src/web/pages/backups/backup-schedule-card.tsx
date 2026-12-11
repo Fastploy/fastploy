@@ -89,29 +89,37 @@ export function BackupScheduleCard({
                         )}
                     />
                 </button>
-                {actions && !policy.keptUntil && (
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        className="shrink-0"
-                        disabled={actions.busy}
-                        onClick={Actions.handler(() => actions.backUpNow(policy))}
-                        aria-label="Back up now"
-                    >
-                        <Play /> <span className="hidden md:inline">Back up now</span>
-                    </Button>
-                )}
-                {actions && policy.serverLost && policy.appId && !policy.keptUntil && (
-                    <RestoreElsewhereDialog appId={policy.appId} appName={policy.appName}>
-                        <Button variant="outline" size="sm" className="shrink-0">
-                            Restore on another Server
-                        </Button>
-                    </RestoreElsewhereDialog>
-                )}
-                {actions && <ScheduleMenu policy={policy} actions={actions} />}
+                {actions && <ScheduleActions policy={policy} actions={actions} />}
             </div>
             {open && <ScheduleDetails policy={policy} actions={actions} />}
         </li>
+    );
+}
+
+function ScheduleActions({ policy, actions }: { policy: BackupPolicyRow; actions: BackupActions }) {
+    return (
+        <>
+            {!policy.keptUntil && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    disabled={actions.busy}
+                    onClick={Actions.handler(() => actions.backUpNow(policy))}
+                    aria-label="Back up now"
+                >
+                    <Play /> <span className="hidden md:inline">Back up now</span>
+                </Button>
+            )}
+            {policy.serverLost && policy.appId && !policy.keptUntil && (
+                <RestoreElsewhereDialog appId={policy.appId} appName={policy.appName}>
+                    <Button variant="outline" size="sm" className="shrink-0">
+                        Restore on another Server
+                    </Button>
+                </RestoreElsewhereDialog>
+            )}
+            <ScheduleMenu policy={policy} actions={actions} />
+        </>
     );
 }
 
