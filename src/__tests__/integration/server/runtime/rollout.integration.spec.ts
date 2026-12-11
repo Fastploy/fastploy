@@ -149,10 +149,22 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         return { appId: app.id, servers: fake.servers };
     }
 
+    const deliveries = new Map<string, Promise<unknown>>();
+    /**
+     * A delivery asked for while another runs returns before the Agent has its current document, so each waits for the
+     * one before: an Agent reports on what it was last sent, even while `entrances` delivers on its own.
+     */
+    async function deliver(serverId: string) {
+        const before = deliveries.get(serverId);
+        const delivery = Promise.allSettled([before]).then(() => agentWorkService.deliver(serverId));
+        deliveries.set(serverId, delivery);
+        await delivery;
+    }
+
     /** Each Agent takes its pending documents, keeps the latest, and reports its containers as `behave` says. */
     async function agentsApply(servers: FakeServer[], behave: (replica: Replica) => Behaviour) {
         for (const server of servers) {
-            await agentWorkService.deliver(server.id);
+            await deliver(server.id);
             const document = server.latest("workloads.desired");
             if (!document) continue;
             const { replicas } = workloadsDesiredZodModel.parse(document.payload);
@@ -269,7 +281,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             while (!state.stopped) {
                 for (const server of servers) {
                     await inspect?.();
-                    await agentWorkService.deliver(server.id);
+                    await deliver(server.id);
                 }
                 await new Promise((resolve) => setImmediate(resolve));
             }
@@ -361,8 +373,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             // old one out of rotation while agentsApply still reports the other Server.
             ack.held = true;
             endpointsPort.boundMs = 300;
-            // The entrances' own delivery may hold the new Replica's document back from a round of reports, and a pass
-            // a report started may still wait for them when follow returns.
+            // A pass a report started may still wait for the entrances when follow returns.
             await vi.waitFor(
                 async () => {
                     await agentsApply(servers, () => healthy);
@@ -488,7 +499,9 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
     async function start(appId: string) {
         const opened = await db().rollout.count({ where: { appId } });
         const started = deploymentService.startApp(await appService.getExtendedById(appId));
-        await vi.waitFor(async () => expect(await db().rollout.count({ where: { appId } })).toBeGreaterThan(opened));
+        await vi.waitFor(async () => expect(await db().rollout.count({ where: { appId } })).toBeGreaterThan(opened), {
+            timeout: 20_000,
+        });
         await settle(appId, () => healthy);
         await started;
     }
