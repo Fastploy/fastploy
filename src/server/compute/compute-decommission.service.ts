@@ -12,6 +12,7 @@ import { isAgentSilent } from "./agent-liveness.utils";
 import agentSessionService from "./agent-session.service";
 import computeServerService from "./compute-server.service";
 import entranceService from "./entrance.service";
+import { signalNodeWork } from "./node-work-signal.utils";
 import serverMeshService from "./server-mesh.service";
 
 type DecommissionMode = "UNINSTALL" | "FORGET" | "CANCEL_SETUP";
@@ -159,6 +160,7 @@ class ComputeDecommissionService {
             }
             await transaction.compute.update({ where: { id: computeId }, data: { status: "DECOMMISSIONING" } });
         });
+        for (const { id } of compute.nodes) signalNodeWork(id);
         this.refreshServers(computeId);
         return { deleted: false };
     }
@@ -195,6 +197,7 @@ class ComputeDecommissionService {
                 await dataAccess.client.$transaction(async (transaction) => {
                     await this.queueNodeCleanup(transaction, node.id, eraseData);
                 });
+                signalNodeWork(node.id);
                 return;
             }
             // Stop sending visitors here first, so no request meets a Server going away.
@@ -231,10 +234,27 @@ class ComputeDecommissionService {
                 where: { id: taskId, mode: "DRAIN" },
                 data: { mode: "UNINSTALL", status: "PENDING", attempts: 0, lastError: null },
             });
+            signalNodeWork(node.id);
         } else if (progress.failed) {
             await this.stopRemoval(node, progress.failed);
         }
         this.refreshServers(node.computeId);
+    }
+
+    /**
+     * A cleanup whose Server DNS may still send visitors to is leased only once that is over, which nothing reports,
+     * and one whose signal was lost waits for the next delivery. Every Compute's without a `computeId`.
+     */
+    async deliverWaiting(computeId?: string) {
+        const waiting = await dataAccess.client.computeNodeCleanupTask.findMany({
+            where: {
+                status: "PENDING",
+                mode: { not: "DRAIN" },
+                node: { computeId, agentSessions: { some: { closedAt: null } } },
+            },
+            select: { nodeId: true },
+        });
+        for (const { nodeId } of waiting) signalNodeWork(nodeId);
     }
 
     /** What moved stays where it went. */
@@ -384,6 +404,7 @@ class ComputeDecommissionService {
                         lastError: null,
                     },
                 });
+                signalNodeWork(node.id);
                 return;
             }
             await this.recordCleanupOutcome(node, leased, phase === "FAILED" ? (error ?? "Cleanup failed.") : null);
@@ -544,6 +565,7 @@ class ComputeDecommissionService {
                 data: { status: "RUNNING", lastError: null },
             });
         });
+        await this.deliverWaiting(computeId);
         this.refreshServers(computeId);
     }
 
@@ -565,6 +587,7 @@ class ComputeDecommissionService {
                 data: { status: "DECOMMISSIONING", lastError: null },
             }),
         ]);
+        signalNodeWork(node.id);
         this.refreshServers(computeId);
     }
 

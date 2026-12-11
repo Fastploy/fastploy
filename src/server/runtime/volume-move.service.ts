@@ -18,6 +18,7 @@ import {
     type GroupVolume,
     groupRefusal,
     type MoveFacts,
+    type MoveNeeds,
     type MovePhase,
     type MoveTarget,
     meshIp,
@@ -76,11 +77,12 @@ const serverSelect = {
 
 type ServerRow = Prisma.ComputeNodeGetPayload<{ select: typeof serverSelect }>;
 
-const asTarget = ({ agentSessions: [session], ...server }: ServerRow, roomBytes: number | null): MoveTarget => ({
-    ...server,
-    capabilities: session?.capabilities ?? null,
-    roomBytes,
-});
+const asTarget = (
+    { agentSessions: [session], ...server }: ServerRow,
+    room: Pick<MoveTarget, "roomBytes" | "spareBytes">,
+): MoveTarget => ({ ...server, capabilities: session?.capabilities ?? null, ...room });
+
+type MovedVolume = GroupVolume & { size: number; imageSize: number | null; handle: string };
 
 /** The larger size a deploy would grow it to counts. */
 const imageMegabytes = (volume: { size: number; imageSize: number | null }) =>
@@ -102,7 +104,7 @@ class VolumeMoveService {
             orderBy: { name: "asc" },
         });
         const servers = await this.serversOf(volume.app.environment.computeId);
-        const neededBytes = this.neededBytes(groupVolumes);
+        const needs = await this.needsOf(groupVolumes);
         return {
             volumes: group.volumes.map(({ id, containerMountPath, appId }) => ({
                 id,
@@ -118,7 +120,7 @@ class VolumeMoveService {
                     id: target.id,
                     name: target.name,
                     roomBytes: target.roomBytes,
-                    refusal: targetRefusal(target, sourceServerId ?? "", neededBytes) ?? null,
+                    refusal: targetRefusal(target, sourceServerId ?? "", needs) ?? null,
                 })),
         };
     }
@@ -138,7 +140,7 @@ class VolumeMoveService {
         const target = servers.find(({ id }) => id === targetServerId);
         if (!source) throw new ServiceException("The Server this Volume is on was removed.");
         if (!target) throw new ServiceException("Choose a Server of this Volume's Compute.");
-        const unusable = sourceRefusal(source) ?? targetRefusal(target, source.id, this.neededBytes(groupVolumes));
+        const unusable = sourceRefusal(source) ?? targetRefusal(target, source.id, await this.needsOf(groupVolumes));
         if (unusable) throw new ServiceException(unusable);
         const move = await this.reserve(computeId, source.id, target.id, group.appIds, groupVolumes);
         for (const appId of group.appIds) liveChanges.publish({ topic: "app", id: appId });
@@ -182,17 +184,35 @@ class VolumeMoveService {
         return volumes.reduce((sum, volume) => sum + imageBytes(imageMegabytes(volume)), 0);
     }
 
+    /** An image its Server has not reported yet counts as full. */
+    private async needsOf(volumes: MovedVolume[]): Promise<MoveNeeds> {
+        const allocated = await volumeService.allocatedOn(
+            dataAccess.client,
+            volumes.flatMap(({ serverId }) => (serverId ? [serverId] : [])),
+        );
+        return {
+            imageBytes: this.neededBytes(volumes),
+            writtenBytes: volumes.reduce(
+                (sum, volume) => sum + (allocated.get(volume.handle) ?? imageBytes(imageMegabytes(volume))),
+                0,
+            ),
+        };
+    }
+
     async serversOf(computeId: string): Promise<MoveTarget[]> {
         const rows = await dataAccess.client.computeNode.findMany({
             where: { computeId },
             select: serverSelect,
             orderBy: { name: "asc" },
         });
-        const rooms = await volumeService.roomsOn(
-            dataAccess.client,
-            rows.map(({ id }) => id),
+        const ids = rows.map(({ id }) => id);
+        const [rooms, spares] = await Promise.all([
+            volumeService.roomsOn(dataAccess.client, ids),
+            volumeService.sparesOn(dataAccess.client, ids),
+        ]);
+        return rows.map((row) =>
+            asTarget(row, { roomBytes: rooms.get(row.id) ?? null, spareBytes: spares.get(row.id) ?? null }),
         );
-        return rows.map((row) => asTarget(row, rooms.get(row.id) ?? null));
     }
 
     /** One transaction that holds the Apps: a second move, a restore or a deploy started meanwhile is refused. */
@@ -201,7 +221,7 @@ class VolumeMoveService {
         sourceServerId: string,
         targetServerId: string,
         appIds: string[],
-        volumes: (GroupVolume & { size: number; imageSize: number | null; handle: string })[],
+        volumes: MovedVolume[],
     ) {
         return appDeploymentService.inTransactionHolding(appIds, async (tx) => {
             const deploying = await tx.appDeployment.count({

@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
     reconcileDeletions: vi.fn(),
     deliverWork: vi.fn(),
     reconcileWork: vi.fn(),
+    updateReported: vi.fn(),
+    advanceUpdates: vi.fn(),
 }));
 vi.mock("./jobs/stack-deployment-runner.service", () => ({
     default: { run: mocks.runStackDeployment, runQueued: mocks.runQueuedStackDeployments },
@@ -31,6 +33,9 @@ vi.mock("./jobs/app-deletion-reconciler.service", () => ({ default: { reconcile:
 vi.mock("@/server/compute/agent-work.service", () => ({
     default: { deliver: mocks.deliverWork, reconcile: mocks.reconcileWork },
 }));
+vi.mock("@/server/compute/system-update.service", () => ({
+    default: { reported: mocks.updateReported, advanceRuns: mocks.advanceUpdates },
+}));
 
 import { appDeletionSignal } from "@/server/signals/app-deletion.signal";
 import { backupSchedulesSignal } from "@/server/signals/backup-schedules.signal";
@@ -40,6 +45,7 @@ import { rolloutSignal } from "@/server/signals/rollout.signal";
 import { serverConnectedSignal } from "@/server/signals/server-connected.signal";
 import { stackDeploymentSignal } from "@/server/signals/stack-deployment.signal";
 import { stackLifecycleSignal } from "@/server/signals/stack-lifecycle.signal";
+import { systemUpdateSignal } from "@/server/signals/system-update.signal";
 import { listenForSignals } from "./signals";
 
 /** The handler the worker gave a channel, and what it does after its connection came back. */
@@ -99,6 +105,11 @@ describe("the worker's signals", () => {
         handlers(nodeWorkSignal).reconnected();
         expect(mocks.deliverWork).toHaveBeenCalledWith("server-1");
         expect(mocks.reconcileWork).toHaveBeenCalledOnce();
+
+        handlers(systemUpdateSignal).handle({ computeId: "compute-1" });
+        handlers(systemUpdateSignal).reconnected();
+        expect(mocks.updateReported).toHaveBeenCalledWith("compute-1");
+        expect(mocks.advanceUpdates).toHaveBeenCalledOnce();
 
         await stop();
     });

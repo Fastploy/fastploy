@@ -16,6 +16,7 @@ import { withLease } from "../utils/lease.utils";
 import {
     AGENT_WORK_SOURCES,
     baseOf,
+    FINAL_STATES,
     sourceOf,
     type WorkCandidate,
     type WorkOutcome,
@@ -39,7 +40,6 @@ const ALERT_WINDOW_MS = 24 * 3_600_000;
 /** Two of the Agent's 5-minute pulls. */
 const EXPIRY_GRACE_MS = 10 * 60_000;
 const MAX_PENDING = 1000;
-const FINAL_STATES = ["SUCCEEDED", "FAILED", "ROLLED_BACK"];
 /**
  * A reverted trial puts a pair's earlier document back, a rollout an App's earlier endpoints: each return is a new
  * item, `<source>#<n>`.

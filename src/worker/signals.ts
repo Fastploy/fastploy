@@ -1,4 +1,5 @@
 import agentWorkService from "@/server/compute/agent-work.service";
+import systemUpdateService from "@/server/compute/system-update.service";
 import { appDeletionSignal } from "@/server/signals/app-deletion.signal";
 import { backupSchedulesSignal } from "@/server/signals/backup-schedules.signal";
 import { backupTaskSignal } from "@/server/signals/backup-task.signal";
@@ -10,6 +11,7 @@ import { rolloutSignal } from "@/server/signals/rollout.signal";
 import { serverConnectedSignal } from "@/server/signals/server-connected.signal";
 import { stackDeploymentSignal } from "@/server/signals/stack-deployment.signal";
 import { stackLifecycleSignal } from "@/server/signals/stack-lifecycle.signal";
+import { systemUpdateSignal } from "@/server/signals/system-update.signal";
 import stackLifecycleService from "@/server/stacks/stack-lifecycle.service";
 import appDeletionReconcilerService from "./jobs/app-deletion-reconciler.service";
 import backupSchedulerService from "./jobs/backup-scheduler.service";
@@ -65,6 +67,10 @@ export async function listenForSignals(): Promise<() => Promise<void>> {
         appDeletionSignal.listen(
             () => appDeletionReconcilerService.reconcile(),
             () => appDeletionReconcilerService.reconcile(),
+        ),
+        systemUpdateSignal.listen(
+            ({ computeId }) => systemUpdateService.reported(computeId),
+            () => systemUpdateService.advanceRuns(),
         ),
         // New work for a protocol 1 Server goes through its session at once; Agents long-poll the API.
         nodeWorkSignal.listen(

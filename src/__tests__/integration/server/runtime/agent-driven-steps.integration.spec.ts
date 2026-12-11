@@ -3,20 +3,24 @@ const mocks = vi.hoisted(() => ({ redeploy: vi.fn(), plan: vi.fn(), taskSpec: vi
 vi.mock("@/server/deployments/redeploy-as-last-ran.utils", () => ({ redeployAsLastRan: mocks.redeploy }));
 
 import { openTestSession } from "@/__tests__/agent-identity-test.utils";
+import { protocolV1Fixture } from "@/__tests__/agent-protocol.utils";
 import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { listenAsTheWorker } from "@/__tests__/worker-test.utils";
 import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
 import postgresPhysicalRestoreService from "@/server/backups/postgres-physical-restore.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
+import agentWorkService from "@/server/compute/agent-work.service";
+import computeDecommissionService from "@/server/compute/compute-decommission.service";
 import serverStorageService from "@/server/compute/server-storage.service";
+import systemUpdateService from "@/server/compute/system-update.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import type { StorageReport } from "@/server/runtime/volume.utils";
 import volumeMoveService from "@/server/runtime/volume-move.service";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { AGENT_CAPABILITIES } from "@/shared/agent-protocol/v1/capabilities";
 import type { AgentContainerStatus } from "@/shared/agent-protocol/v1/runtime";
-import { volumesCopyZodModel } from "@/shared/agent-protocol/v1/work";
+import { cleanupZodModel, volumesCopyZodModel } from "@/shared/agent-protocol/v1/work";
 
 const GIB = 1024 ** 3;
 const KEPT = "moved-away";
@@ -56,8 +60,9 @@ const elsewhere = <Service extends object>(service: Service): Service =>
     new (service.constructor as new () => Service)();
 
 /**
- * Restores, upgrades and Volume moves against PostgreSQL, the real Agent handlers, a FakeAgent and the worker's
- * signals, without any of the worker's jobs: each step follows what the Agent reports, and follows it once.
+ * Restores, upgrades, Volume moves, Server removals and restarts against PostgreSQL, the real Agent handlers, a
+ * FakeAgent and the worker's signals, without any of the worker's jobs: each step follows what the Agent reports, and
+ * follows it once.
  */
 describe("A step that waits for the Agent", () => {
     const ctx = createPrismaTestContext("agent-driven-steps");
@@ -439,6 +444,108 @@ describe("A step that waits for the Agent", () => {
 
         await expect.poll(async () => (await restoreRun(restore.id)).appsStartedAt, EVENTUALLY).toBeInstanceOf(Date);
         expect(mocks.redeploy).toHaveBeenCalledExactlyOnceWith([app.id], "VolumeRestore", expect.any(Date));
+    });
+
+    /** The Agent ends an operation it was sent, as its journal says. */
+    const ends = (server: FakeServer, workId: string | undefined, state: "SUCCEEDED" | "RESTARTING" = "SUCCEEDED") =>
+        server.sendResult({ workId: workId ?? "", attempt: 1, state, output: null, error: null, data: null });
+
+    it("takes each step of a Server's removal once the Agent reports the one before it done", async () => {
+        const { organizationId, computeId } = await setup({ servers: 2 });
+        const removed = fake?.servers[1] as FakeServer;
+        removed.answer = () => ({ state: "RUNNING" });
+        const { name } = await db().computeNode.findUniqueOrThrow({ where: { id: removed.id } });
+        const modes = () => [
+            ...new Map(
+                removed.operations("cleanup").map(({ id, payload }) => [id, cleanupZodModel.parse(payload).mode]),
+            ).values(),
+        ];
+        await computeDecommissionService.requestNode(organizationId, computeId, name, false);
+        await computeDecommissionService.advanceDrains();
+
+        await expect.poll(modes, EVENTUALLY).toEqual(["UNINSTALL"]);
+        await ends(removed, removed.operations("cleanup")[0]?.id);
+
+        await expect.poll(modes, EVENTUALLY).toEqual(["UNINSTALL", "FINALIZE"]);
+        await ends(removed, removed.operations("cleanup").at(-1)?.id);
+        expect(await db().computeNodeCleanupTask.findUniqueOrThrow({ where: { nodeId: removed.id } })).toMatchObject({
+            status: "SUCCEEDED",
+        });
+    });
+
+    it("cleans a Server soon after the last visitor DNS may send it, which no Agent reports", async () => {
+        const { organizationId, computeId } = await setup({ servers: 2 });
+        const removed = fake?.servers[1] as FakeServer;
+        removed.answer = () => ({ state: "RUNNING" });
+        const { name } = await db().computeNode.findUniqueOrThrow({ where: { id: removed.id } });
+        const task = () => db().computeNodeCleanupTask.findUniqueOrThrow({ where: { nodeId: removed.id } });
+        const leftDns = (minutesAgo: number) =>
+            db().computeNode.update({
+                where: { id: removed.id },
+                data: { entranceAddress: null, entranceLeftAt: new Date(Date.now() - minutesAgo * 60_000) },
+            });
+        await computeDecommissionService.requestNode(organizationId, computeId, name, false);
+        await leftDns(0);
+        await computeDecommissionService.advanceDrains();
+        // What the signal makes the worker do, waited for here.
+        await agentWorkService.deliver(removed.id);
+        expect(await task()).toMatchObject({ mode: "UNINSTALL", status: "PENDING" });
+        expect(removed.operations("cleanup")).toEqual([]);
+
+        await leftDns(60);
+        await computeDecommissionService.deliverWaiting();
+
+        await expect.poll(() => removed.operations("cleanup").length, EVENTUALLY).toBe(1);
+    });
+
+    it("checks a restarted Server, keeps its kernel and opens it again as its Agent reports each", async () => {
+        const { server, computeId } = await setup();
+        const kernel = "7.0.0-44-generic";
+        const facts = protocolV1Fixture<object>("report.security.json");
+        const booted = (bootId: string, running: string) => ({
+            ...facts,
+            collectedAt: new Date().toISOString(),
+            bootId,
+            kernel: { running, newestInstalled: kernel, installed: ["7.0.0-34-generic", kernel] },
+        });
+        expect((await server.securityReport(booted("boot-1", "7.0.0-34-generic"))).status).toBe(200);
+        await db().computeNode.update({
+            where: { id: server.id },
+            data: { agentVersion: "0.64.0", lastSeenAt: new Date() },
+        });
+        const asked = ["reboot", "runtime.check", "security.operation"];
+        server.answer = ({ kind }) => ({ state: asked.includes(kind) ? "RUNNING" : "SUCCEEDED" });
+        await systemUpdateService.start(computeId, "RESTART", server.id, "owner@example.com");
+        await systemUpdateService.advanceRuns();
+        await expect.poll(() => server.operations("reboot").length, EVENTUALLY).toBe(1);
+        const rebootId = server.operations("reboot")[0]?.id;
+        await ends(server, rebootId, "RESTARTING");
+        const state = async () =>
+            (await db().systemUpdateStep.findFirstOrThrow({ where: { nodeId: server.id } })).state;
+        expect(await state()).toBe("RESTARTING");
+
+        // The Agent that starts after the boot says how the restart went, then how the Server is.
+        await ends(server, rebootId);
+        expect((await server.securityReport(booted("boot-2", kernel))).status).toBe(200);
+        await expect.poll(state, EVENTUALLY).toBe("CHECKING");
+        expect(server.operations("runtime.check")).toEqual([]);
+        expect((await server.report(server.journal.heartbeat())).status).toBe(200);
+
+        await expect.poll(() => server.operations("runtime.check").length, EVENTUALLY).toBe(1);
+        await ends(server, server.operations("runtime.check")[0]?.id);
+
+        await expect
+            .poll(() => server.operations("security.operation").map(({ payload }) => payload), EVENTUALLY)
+            .toEqual([{ action: "SET_BOOT_KERNEL", kernel }]);
+        await ends(server, server.operations("security.operation")[0]?.id);
+
+        await db().replica.updateMany({ data: { desiredState: "STOP" } });
+        await expect
+            .poll(async () => {
+                await server.report(server.journal.heartbeat());
+                return (await db().systemUpdateRun.findFirstOrThrow({ where: { computeId } })).state;
+            }, EVENTUALLY)
+            .toBe("COMPLETED");
     });
 
     it("saves a Volume once when the Agent's report and the worker's job handle its stop at the same moment", async () => {

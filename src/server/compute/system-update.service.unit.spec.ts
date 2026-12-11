@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     drainProgress: vi.fn(),
     desiredFor: vi.fn(),
     signalNodeWork: vi.fn(),
+    signalSystemUpdate: vi.fn(),
     send: vi.fn(),
     emailEnabled: vi.fn(),
     origin: vi.fn(),
@@ -76,6 +77,11 @@ vi.mock("../runtime/drain.service", () => ({
 }));
 vi.mock("../runtime/workload-desired.service", () => ({ default: { desiredFor: mocks.desiredFor } }));
 vi.mock("./maintenance.service", () => ({ default: { updatingOn: mocks.maintenanceUpdating } }));
+vi.mock("./system-update-signal.utils", () => ({ signalSystemUpdate: mocks.signalSystemUpdate }));
+vi.mock("../utils/pg-lock.utils", () => ({
+    tryWithSessionLock: async (_key: string, work: () => Promise<unknown>) => ({ held: true, value: await work() }),
+    withSessionLock: (_key: string, work: () => Promise<unknown>) => work(),
+}));
 vi.mock("./node-work-signal.utils", () => ({ signalNodeWork: mocks.signalNodeWork }));
 vi.mock("./entrance.service", () => ({ default: { publish: mocks.publishEntrances, mayLeave: mocks.mayLeave } }));
 vi.mock("../platform/email.service", async (importOriginal) => ({
@@ -935,16 +941,19 @@ describe("the Server Agent's side", () => {
         mocks.stepFindFirst.mockResolvedValueOnce(null);
         expect(await systemUpdateService.runtimeCheckFor("app")).toBeNull();
 
-        mocks.stepFindFirst.mockResolvedValueOnce({ id: "step-1", phaseStartedAt: startedAt });
+        const asked = { id: "step-1", phaseStartedAt: startedAt, run };
+        mocks.stepFindFirst.mockResolvedValueOnce(asked);
         await systemUpdateService.recordRuntimeCheck("app", `step-1:${minutesAgo(20).toISOString()}`, null);
         expect(mocks.stepUpdate).not.toHaveBeenCalled();
+        expect(mocks.signalSystemUpdate).not.toHaveBeenCalled();
 
-        mocks.stepFindFirst.mockResolvedValueOnce({ id: "step-1", phaseStartedAt: startedAt });
+        mocks.stepFindFirst.mockResolvedValueOnce(asked);
         await systemUpdateService.recordRuntimeCheck("app", `step-1:${startedAt.toISOString()}`, "no privilege drop");
         expect(mocks.stepUpdate).toHaveBeenCalledWith({
             where: { id: "step-1" },
             data: { runtimeCheckedAt: expect.any(Date), runtimeCheckError: "no privilege drop" },
         });
+        expect(mocks.signalSystemUpdate).toHaveBeenCalledExactlyOnceWith(run.computeId);
     });
 
     it("records a restart, a finished install and a failed one, and nothing unknown", async () => {

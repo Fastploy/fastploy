@@ -353,7 +353,7 @@ class VolumeRelocationService {
                 id: server.id,
                 name: server.name,
                 roomBytes: server.roomBytes,
-                refusal: targetRefusal(server, sourceServerId ?? "", neededBytes) ?? null,
+                refusal: targetRefusal(server, sourceServerId ?? "", { imageBytes: neededBytes }) ?? null,
             }));
         return {
             ...empty,

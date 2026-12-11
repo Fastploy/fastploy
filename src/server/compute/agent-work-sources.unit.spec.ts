@@ -947,15 +947,18 @@ describe("the sources of protocol 1's work", () => {
             expect(item && asProtocolItem(item).kind).toBe("cleanup");
             expect(mocks.leaseTaskFor).toHaveBeenCalledWith(server);
 
-            const running = { ...context, unfinished: [{ kind: "cleanup" }] };
+            const running = { ...context, unfinished: [{ kind: "cleanup", state: "RUNNING" }] };
             expect(await source?.pending(server, running)).toEqual([]);
+            // One that ended, its result still being recorded, does not hold back the task's next step.
+            const ended = { ...context, unfinished: [{ kind: "cleanup", state: "SUCCEEDED" }] };
+            expect(await source?.pending(server, ended)).toHaveLength(1);
             mocks.leaseTaskFor.mockResolvedValue(null);
             expect(await source?.pending(server, context)).toEqual([]);
             for (const other of [null, { ...task, status: "RUNNING" }, { ...task, status: "FAILED", attempts: 5 }]) {
                 mocks.taskFor.mockResolvedValueOnce(other);
                 expect(await source?.pending(server, context)).toEqual([]);
             }
-            expect(mocks.leaseTaskFor).toHaveBeenCalledTimes(2);
+            expect(mocks.leaseTaskFor).toHaveBeenCalledTimes(3);
         });
 
         it("does not lease a task the Server's Agent cannot run, so it is refused instead", async () => {

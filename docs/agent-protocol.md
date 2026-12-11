@@ -438,7 +438,7 @@ state it wants on the Server, found again by its kind and `source`, so an item i
 | The Server's system update step | `security.operation` (updates, the boot kernel), `reboot` (a restart); one per phase, deadline 6 hours | the step's phase waits for the Server, and for `reboot` also while the Server is away restarting, so the Agent that comes back reports the restart | the step ("Restarts") |
 | An SSH key removal | `security.keyRemoval`; deadline its 15 minutes | the removal waits | the removal and its Security activity |
 | A browser terminal | `terminal.open`; deadline its 2 minutes | the session waits for the Server | ending the session with the reason, when it fails |
-| The Server's cleanup task | `cleanup`, one per lease, at most one at a time | the task waits for a lease, once the Server's drain left nothing on it (a `DRAIN` task is the control plane's alone) | the task |
+| The Server's cleanup task | `cleanup`, one per lease, at most one at a time | the task waits for a lease, once the Server's drain left nothing on it (a `DRAIN` task is the control plane's alone) and DNS sends it no visitors | the task, whose next step goes out at once |
 | The Server's Agent update | `update`, one per task; deadline 6 hours | a Fastploy OS update queued the task for the Server's step (`AgentUpdateTask`, component `agent`) | the task: `SUCCEEDED` and the Server's Agent version, `FAILED`, or `ROLLED_BACK`, each with the reason ("Updates and the Server bundle") |
 | The Server bundle | `bundle.apply`, one per bundle (its SHA-256), again 10 minutes after the last one ended unless the Agent lacks `bundle`; deadline 7 days | the bundle the Server installed is not the one the running release pins, and the Server installed none, runs that version, or its Fastploy OS update step updates its runtime | the Server's `bundleVersion` and `bundleSha256`; a failure fails that step |
 | The proxy's step of a Fastploy OS update | `proxy.upgrade`, one per phase of the step; deadline 6 hours | the Server's step updates its proxy | nothing: the step reads the item's state |
@@ -1527,7 +1527,8 @@ bind hides what the image has at that path. A Server whose Agent cannot open the
 container that binds a volume, with the reason.
 
 **The storage report** (`POST /v1/reports/storage`, `report.storage.json`) is sent after the first welcome, every 5
-minutes, and soon after each volume operation and each time a volume is staged or unstaged: the volume filesystem (loop file or device, the device, size, used and
+minutes, and soon after each volume operation, each time a volume is staged or unstaged and when a copy lets go of
+its volume, whether it failed or not: the volume filesystem (loop file or device, the device, size, used and
 free bytes, reflink, and a loop device's direct I/O), every image with its size, the bytes it takes, its snapshots and
 whether it is mounted, every quarantined image with when, and `leftoverBytes`, the full size of the unfinished images
 that cannot be removed yet ("Unfinished images" below); `error` instead when the filesystem is not mounted as it
@@ -1553,6 +1554,11 @@ size less `leftoverBytes` and all of these images but those queued for deletion,
 move left never stands in the way of an Undo restore or another Volume. The Agent counts an image until it is deleted,
 so while the room a Server has left is smaller than its queued deletions, it gets those deletions and no
 `volume.create` or `volume.resize` until they succeeded.
+
+Images are sparse, so that room says nothing of how full the filesystem is: restore points and other files take room
+beside them. A restore and a Volume move therefore also need the bytes they write free beyond a tenth of the
+filesystem (`sparesOn`), less what Test restores and other moves to the Server still write. A move writes what its
+Volumes' images take on their Server. One that does not fit is refused, saying so, before any App stops.
 
 **After a Server loss** (`src/server/runtime/volume-relocation.service.ts`). The control plane restores a
 lost Server's Volumes on another Server only in two ways: by itself, for a Continuous PostgreSQL database (`postgres:`

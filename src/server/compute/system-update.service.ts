@@ -18,6 +18,7 @@ import emailService from "../platform/email.service";
 import drainService from "../runtime/drain.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
 import { liveChanges } from "../utils/live-changes.utils";
+import { tryWithSessionLock, withSessionLock } from "../utils/pg-lock.utils";
 import { configuredPublicOrigin } from "../utils/public-origin.utils";
 import { isAtLeast } from "./agent-version.utils";
 import computeServerService from "./compute-server.service";
@@ -27,6 +28,7 @@ import { signalNodeWork } from "./node-work-signal.utils";
 import { restartCheck } from "./restart-check.utils";
 import { restartNoticeEmail } from "./restart-notice.utils";
 import securityPolicyService from "./security-policy.service";
+import { signalSystemUpdate } from "./system-update-signal.utils";
 
 const OFFLINE_AFTER_MS = 2 * 60_000;
 const PHASE_LIMITS_MS: Record<string, number> = {
@@ -105,6 +107,8 @@ type OperationResult = {
     error?: string;
     unbooted?: { kernel: string; running: string };
 };
+
+const runLock = (runId: string) => `fastploy:system-update-run:${runId}`;
 
 class SystemUpdateService {
     async saveSettings(computeId: string, input: SystemUpdateSettingsModel) {
@@ -191,13 +195,28 @@ class SystemUpdateService {
         return (await dataAccess.client.systemUpdateRun.count({ where: { computeId, state: "RUNNING" } })) > 0;
     }
 
+    /** Leaves out a run another pass holds, which may still be moving Apps off a Server. */
     async advanceRuns(now = new Date()) {
+        await this.advanceAll({}, (run) => tryWithSessionLock(runLock(run.id), () => this.advance(run, now)));
+    }
+
+    /**
+     * What the Compute's run waited for was reported. It waits for a pass that holds the run, which may have read the
+     * step before this report.
+     */
+    async reported(computeId: string) {
+        await this.advanceAll({ computeId }, (run) =>
+            withSessionLock(runLock(run.id), () => this.advance(run, new Date())),
+        );
+    }
+
+    private async advanceAll(where: Prisma.SystemUpdateRunWhereInput, advance: (run: RunRef) => Promise<unknown>) {
         const runs = await dataAccess.client.systemUpdateRun.findMany({
-            where: { state: "RUNNING" },
+            where: { ...where, state: "RUNNING" },
             select: { id: true, computeId: true },
         });
         await mapConcurrent(runs, COMPUTE_CONCURRENCY, (run) =>
-            this.advance(run, now)
+            advance(run)
                 .then(() => liveChanges.publish({ topic: "compute", id: run.computeId }))
                 .catch((error) => console.error(`[SystemUpdates] Run ${run.id} could not advance.`, error)),
         );
@@ -305,6 +324,8 @@ class SystemUpdateService {
         if (result.state === "FAILED") return this.checkFailed(run, step, result, now);
         const waiting = probe && !probe.checkedAt ? "Its Agent has not answered the runtime check." : undefined;
         if (timedOut) return this.failStep(run, step, phaseTimeout("CHECKING", waiting));
+        // The check goes out only after a heartbeat, which may be what brought this pass here.
+        if (waiting) signalNodeWork(step.nodeId);
     }
 
     private async passed(run: RunRef, step: Step) {
@@ -370,6 +391,7 @@ class SystemUpdateService {
             );
         }
         await updateStep(step.id, { state: "DONE", finishedAt: new Date() });
+        signalSystemUpdate(run.computeId);
     }
 
     private async failStep(run: RunRef, step: Step, error: string, { reopen = true } = {}) {
@@ -459,10 +481,11 @@ class SystemUpdateService {
     async recordRuntimeCheck(nodeId: string, source: string, error: string | null) {
         const step = await dataAccess.client.systemUpdateStep.findFirst({
             where: { nodeId, state: "CHECKING", runtimeCheckedAt: null },
-            select: { id: true, phaseStartedAt: true },
+            select: { id: true, phaseStartedAt: true, run: { select: { computeId: true } } },
         });
         if (!step || runtimeCheckSource(step) !== source) return;
         await updateStep(step.id, { runtimeCheckedAt: new Date(), runtimeCheckError: error });
+        signalSystemUpdate(step.run.computeId);
     }
 
     async recordOperationFor(nodeId: string, result: OperationResult): Promise<boolean> {
@@ -475,6 +498,7 @@ class SystemUpdateService {
         // The Agent that came back says the restart worked; the step's own boot check moves it on.
         if (step.state === "RESTARTING" && result.state !== "FAILED") {
             if (output) await updateStep(step.id, { output });
+            signalSystemUpdate(step.run.computeId);
             return true;
         }
         // Taken once: a result told twice, or late, moves the step on from the phase it was read in only once.
@@ -495,6 +519,7 @@ class SystemUpdateService {
             await updateStep(step.id, { state: "RESTARTING", output, phaseStartedAt: new Date() });
         } else {
             await updateStep(step.id, { state: "DONE", output, finishedAt: new Date() });
+            signalSystemUpdate(step.run.computeId);
         }
         return true;
     }

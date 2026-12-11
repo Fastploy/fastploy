@@ -13,6 +13,7 @@ import {
 } from "./volume-move.utils";
 
 const GIB = 1024 ** 3;
+const NEEDS = { imageBytes: 10 * GIB, writtenBytes: 2 * GIB };
 const NOW = new Date("2026-12-08T12:00:00Z");
 
 const volume = (id: string, appId: string, patch: Partial<GroupVolume> = {}): GroupVolume => ({
@@ -38,6 +39,7 @@ const server = (patch: Partial<MoveTarget> = {}): MoveTarget => ({
     meshAddress: "10.192.37.5/24",
     capabilities: ["volumes", "volume.images"],
     roomBytes: 100 * GIB,
+    spareBytes: 90 * GIB,
     ...patch,
 });
 
@@ -109,7 +111,9 @@ describe("a group's refusal", () => {
 
 describe("a target's refusal", () => {
     it("lets a connected Apps Server with room take the Volumes", () => {
-        expect(targetRefusal(server(), "server-a", 10 * GIB)).toBeUndefined();
+        expect(targetRefusal(server(), "server-a", NEEDS)).toBeUndefined();
+        // A restore on another Server does not know yet what it writes.
+        expect(targetRefusal(server({ spareBytes: 0 }), "server-a", { imageBytes: 10 * GIB })).toBeUndefined();
     });
 
     it.each([
@@ -124,8 +128,9 @@ describe("a target's refusal", () => {
         ["an Agent without volume images", server({ capabilities: ["volumes"] }), /cannot take a Volume yet/],
         ["a Server that never reported its room", server({ roomBytes: null }), /has not reported its volume space/],
         ["a Server short of room", server({ roomBytes: 5 * GIB }), /has room for 5 GB more of Volumes/],
+        ["a full Server", server({ spareBytes: GIB }), /has 1 GB of Volume space to spare, .* of this move take 2 GB/],
     ])("refuses %s", (_case, target, refusal) => {
-        expect(targetRefusal(target, "server-a", 10 * GIB)).toMatch(refusal);
+        expect(targetRefusal(target, "server-a", NEEDS)).toMatch(refusal);
     });
 });
 

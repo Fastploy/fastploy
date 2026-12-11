@@ -90,7 +90,7 @@ export type WorkOutcome = {
 
 export type PendingContext = {
     now: Date;
-    unfinished: { kind: string }[];
+    unfinished: { kind: string; state: string }[];
     capable: (kind: AgentWorkKind) => boolean;
 };
 
@@ -103,6 +103,7 @@ type WorkSource = {
     running?(server: WorkServer, item: MadeWork, data: unknown): Promise<void>;
 };
 
+export const FINAL_STATES = ["SUCCEEDED", "FAILED", "ROLLED_BACK"];
 const isFinal = (outcome: WorkOutcome) => outcome.state !== "RESTARTING";
 export const baseOf = (source: string) => source.replace(/#\d+$/, "");
 const failure = (outcome: WorkOutcome, otherwise: string) => outcome.error || otherwise;
@@ -295,13 +296,14 @@ const terminal: WorkSource = {
 type CleanupPayload = z.infer<typeof cleanupZodModel>;
 
 /**
- * At most one item at a time. A Server whose Agent cannot clean up is refused before its task is leased.
+ * At most one item at a time. One that ended counts no more, though its result is still being recorded: that is what
+ * moves the task to its next step. A Server whose Agent cannot clean up is refused before its task is leased.
  * A draining Server keeps its software until its Apps left it, so its task makes no item yet.
  */
 const cleanup: WorkSource = {
     kinds: ["cleanup"],
     async pending(server, { now, unfinished, capable }) {
-        if (unfinished.some(({ kind }) => kind === "cleanup")) return [];
+        if (unfinished.some(({ kind, state }) => kind === "cleanup" && !FINAL_STATES.includes(state))) return [];
         const task = await computeDecommissionService.taskFor(server.id);
         const runnable =
             task &&

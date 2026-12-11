@@ -464,13 +464,23 @@ func (i *Images) CopyMount(ctx context.Context, volume string, sizeBytes int64, 
 	if err != nil {
 		return "", nil, err
 	}
-	release := func() error { return store.UnmountAt(context.WithoutCancel(ctx), directory, volume) }
+	release := func() error { return i.releaseCopy(context.WithoutCancel(ctx), store, directory, volume) }
 	if receive {
 		if err := mustBeEmpty(root); err != nil {
 			return "", nil, errors.Join(err, release())
 		}
 	}
 	return root, release, nil
+}
+
+// releaseCopy unmounts a copy's volume. A storage report follows soon, since the control plane sends no delete of an
+// image the last one lists mounted: the new volume of a copy that failed goes as soon as the copy let go of it.
+func (i *Images) releaseCopy(ctx context.Context, store *image.Store, directory, volume string) error {
+	if err := store.UnmountAt(ctx, directory, volume); err != nil {
+		return err
+	}
+	i.Changed()
+	return nil
 }
 
 func valueOrText(value, otherwise string) string {

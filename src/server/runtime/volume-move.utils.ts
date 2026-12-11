@@ -73,11 +73,16 @@ export type MoveTarget = {
     meshAddress: string | null;
     capabilities: string[] | null;
     roomBytes: number | null;
+    /** What its volume filesystem can still be filled with (volume.service.ts `sparesOn`). */
+    spareBytes: number | null;
 };
+
+/** `imageBytes` is what the Volumes' images are promised, `writtenBytes` what their files take, where it is known. */
+export type MoveNeeds = { imageBytes: number; writtenBytes?: number };
 
 const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(Math.max(bytes, 0));
 
-export function targetRefusal(target: MoveTarget, sourceServerId: string, neededBytes: number): string | undefined {
+export function targetRefusal(target: MoveTarget, sourceServerId: string, needs: MoveNeeds): string | undefined {
     const name = target.name;
     if (target.id === sourceServerId) return `The Volume is on ${name} already.`;
     if (target.generation !== 2 || !target.sealingPublicKey || !target.meshAddress)
@@ -88,16 +93,23 @@ export function targetRefusal(target: MoveTarget, sourceServerId: string, needed
     if (!target.schedulable) return `${name} takes no new Apps now, as during a drain or a restart. Try again later.`;
     if (!target.capabilities.includes("volumes") || !target.capabilities.includes("volume.images"))
         return `${name}'s Agent cannot take a Volume yet. Update its Agent first.`;
-    if (target.roomBytes === null) return `${name} has not reported its volume space yet. Try again in a minute.`;
-    if (target.roomBytes < neededBytes)
-        return `${name} has room for ${readable(target.roomBytes)} more of Volumes, and this move needs ${readable(neededBytes)}. Choose another Server, or delete Volumes on ${name}.`;
+    return roomRefusal(target, needs);
+}
+
+function roomRefusal({ name, roomBytes, spareBytes }: MoveTarget, { imageBytes, writtenBytes = 0 }: MoveNeeds) {
+    if (roomBytes === null || spareBytes === null)
+        return `${name} has not reported its volume space yet. Try again in a minute.`;
+    if (roomBytes < imageBytes)
+        return `${name} has room for ${readable(roomBytes)} more of Volumes, and this move needs ${readable(imageBytes)}. Choose another Server, or delete Volumes on ${name}.`;
+    if (spareBytes < writtenBytes)
+        return `${name} has ${readable(spareBytes)} of Volume space to spare, with a tenth kept free, and the files of this move take ${readable(writtenBytes)}. Choose another Server, or delete Volumes or restore points on ${name}.`;
     return undefined;
 }
 
 /** Being removed, a Server's drain moves its Volumes off it. */
 const SENDING = new Set(["ACTIVE", "DECOMMISSIONING"]);
 
-export function sourceRefusal(source: Omit<MoveTarget, "roomBytes">): string | undefined {
+export function sourceRefusal(source: Omit<MoveTarget, "roomBytes" | "spareBytes">): string | undefined {
     if (source.generation !== 2 || !source.sealingPublicKey || !source.meshAddress)
         return `${source.name} runs an older Agent, which cannot send a Volume. Install it again to update it.`;
     if (!SENDING.has(source.status) || source.lostAt || !source.capabilities)
