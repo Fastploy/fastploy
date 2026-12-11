@@ -1481,6 +1481,13 @@ volume's files when no container binds it: the Agent takes a snapshot of its own
 read-only, streams it as the container archive does, and deletes it after; an Agent restart deletes those a download
 left behind.
 
+**Unfinished images** (`agent/internal/volumes/image/leftovers.go`). An image is written as `<image>.tmp`, then renamed,
+then recorded, and its file stays locked (`flock`) until the record is on disk. The kernel drops a killed process's
+lock, so an unlocked temporary file, or an unlocked snapshot without a record, is what a killed Agent left: it is
+removed when the Agent starts, before each storage report and before the room for a volume or a snapshot is judged. One
+still locked belongs to another process, such as `fastploy-agent repair`: it stays and counts against the filesystem at
+its full size, as does a volume or a returned copy whose record is still to be written.
+
 **Copies between Servers** (`volumes.copy`, capability `volumes`; `copy.go`) stream a volume's files from
 one Server to another over `wg0` for a move. The control plane sends both sides at once, each with the same one-time
 token sealed to its Server, and answers each item's end. The receiver makes the volume (`volume.create` at the
@@ -1518,7 +1525,8 @@ container that binds a volume, with the reason.
 **The storage report** (`POST /v1/reports/storage`, `report.storage.json`) is sent after the first welcome, every 5
 minutes, and soon after each volume operation and each time a volume is staged or unstaged: the volume filesystem (loop file or device, the device, size, used and
 free bytes, reflink, and a loop device's direct I/O), every image with its size, the bytes it takes, its snapshots and
-whether it is mounted, and every quarantined image with when; `error` instead when the filesystem is not mounted as it
+whether it is mounted, every quarantined image with when, and `leftoverBytes`, the full size of the unfinished images
+that cannot be removed yet ("Unfinished images" below); `error` instead when the filesystem is not mounted as it
 must be. None is sent before install step 6.
 
 The control plane sends the volume work through one source (`src/server/backups/volume-work.service.ts`): the
@@ -1537,10 +1545,10 @@ as a new item once a report recorded since lists it unmounted, and each report t
 image the report lists
 that neither names, nor a restore, move, PostgreSQL upgrade or Test restore under way, gets `volume.quarantine` at once, and
 the Server's quarantined images raise "Volume at risk". The room a Server still has for Volumes is the filesystem's
-size less all of these images but those queued for deletion, so an image a restore replaced or a move left never stands in
-the way of an Undo restore or another Volume. The Agent counts an image until it is deleted, so while the room a
-Server has left is smaller than its queued deletions, it gets those deletions and no `volume.create` or `volume.resize`
-until they succeeded.
+size less `leftoverBytes` and all of these images but those queued for deletion, so an image a restore replaced or a
+move left never stands in the way of an Undo restore or another Volume. The Agent counts an image until it is deleted,
+so while the room a Server has left is smaller than its queued deletions, it gets those deletions and no
+`volume.create` or `volume.resize` until they succeeded.
 
 **After a Server loss** (`src/server/runtime/volume-relocation.service.ts`). The control plane restores a
 lost Server's Volumes on another Server only in two ways: by itself, for a Continuous PostgreSQL database (`postgres:`

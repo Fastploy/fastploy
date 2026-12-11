@@ -76,6 +76,10 @@ describe("volumeRoom", () => {
         );
         expect(volumeRoom(listed, held)).toBe(4 * GIB);
     });
+
+    it("counts the unfinished images the Agent cannot remove yet", () => {
+        expect(volumeRoom({ ...report(), leftoverBytes: 3 * GIB }, [])).toBe(7 * GIB);
+    });
 });
 
 describe("spareRoom", () => {

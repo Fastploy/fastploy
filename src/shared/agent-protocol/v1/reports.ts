@@ -70,6 +70,8 @@ export const agentStorageReportZodModel = z.strictObject({
             }),
         )
         .max(10_000),
+    /** Unfinished images the Agent cannot remove yet. An Agent that waits for its update leaves it out. */
+    leftoverBytes: byteCountZodModel.default(0),
 });
 
 export const agentMeshReportZodModel = z.strictObject({

@@ -55,17 +55,10 @@ func xfsIOHints(extentSize, cowExtentSize int64) []string {
 	return commands
 }
 
-// makeImage creates a sparse image with its own XFS: the hints while the file is empty, then its length, then
+// makeImage makes path a sparse image with its own XFS: the hints while the file is empty, then its length, then
 // mkfs.xfs with reflink and 4096-byte sectors to match the loop device a mount attaches, its root owned by the
-// format's owner through a proto file (mkfs.xfs -p), so nothing mounts it to change the owner.
+// format's owner through a proto file (mkfs.xfs -p), so nothing mounts it to change the owner. path is an empty file.
 func (s *Store) makeImage(ctx context.Context, path string, size int64, format Format) error {
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
 	extentSize := s.config.ExtentSizeHint
 	if format.ExtentSizeHint > 0 {
 		extentSize = format.ExtentSizeHint
@@ -80,7 +73,7 @@ func (s *Store) makeImage(ctx context.Context, path string, size int64, format F
 	}
 	args := []string{"-q", "-K", "-m", "reflink=1", "-s", "size=4096"}
 	if format.Owner != nil {
-		proto := path + ".proto"
+		proto := path + protoSuffix
 		if err := os.WriteFile(proto, []byte(protoFile(*format.Owner)), 0o600); err != nil {
 			return err
 		}

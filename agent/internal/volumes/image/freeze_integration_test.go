@@ -89,6 +89,9 @@ func TestAnAgentKilledMidFreezeLeavesNoVolumeFrozen(t *testing.T) {
 	if _, err := store.CreateSnapshot(ctx, "snapshot-after", "vol-frozen"); err != nil {
 		t.Fatalf("a snapshot after the kill: %v", err)
 	}
+	if _, err := os.Stat(store.files.snapshotImage("snapshot-killed") + ".tmp"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the killed snapshot's unfinished image stays: %v", err)
+	}
 	if output, err := run(ctx, "systemctl", "list-units", "--all", "--no-legend", "fastploy-thaw-*",
 		"fastploy-frozen-*"); err != nil ||
 		strings.TrimSpace(string(output)) != "" {

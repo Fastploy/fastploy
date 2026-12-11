@@ -19,6 +19,8 @@ type StorageReport struct {
 	Orphans     []OrphanImage      `json:"orphans"`
 	// Returned are the copies kept in returned/.
 	Returned []ReturnedImage `json:"returned"`
+	// LeftoverBytes is the full size of the unfinished images the Agent cannot remove yet.
+	LeftoverBytes int64 `json:"leftoverBytes"`
 }
 
 // VolumeFilesystem is the volume filesystem's state. DirectIO is whether the loop device has direct I/O on, null

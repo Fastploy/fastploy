@@ -26,20 +26,19 @@ func identityOf(path string) (fileIdentity, error) {
 }
 
 // reflink makes target a copy of source that shares every block with it (FICLONE): constant time in the data, linear
-// in the source's extent count. target must not exist. The copy is not yet durable; see syncFile.
+// in the source's extent count. target is an empty file. The copy is not yet durable; see syncFile.
 func reflink(source, target string) error {
 	in, err := os.Open(source)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := os.OpenFile(target, os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
 	if err := unix.IoctlFileClone(int(out.Fd()), int(in.Fd())); err != nil {
 		out.Close()
-		os.Remove(target)
 		return fmt.Errorf("FICLONE %s to %s: %w", source, target, err)
 	}
 	return out.Close()

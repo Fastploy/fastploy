@@ -2,7 +2,7 @@ import type * as z from "zod";
 import type { agentStorageReportZodModel } from "@/shared/agent-protocol/v1/reports";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
-export type StorageReport = z.infer<typeof agentStorageReportZodModel>;
+export type StorageReport = z.input<typeof agentStorageReportZodModel>;
 
 const MIB = 1024 * 1024;
 /** XFS's 300 MB minimum, rounded up to a MiB. */
@@ -39,8 +39,8 @@ export function deletionFree(
 export type HeldImages = { handle: string; bytes: number }[];
 
 /**
- * No overcommit: images the report lists that Fastploy does not know, and quarantined ones, count too. Null before the
- * Server reported a mounted volume filesystem.
+ * No overcommit: images the report lists that Fastploy does not know, quarantined ones, and the unfinished ones the
+ * Agent cannot remove yet count too. Null before the Server reported a mounted volume filesystem.
  */
 export function volumeRoom(report: StorageReport | null, held: HeldImages): number | null {
     if (!report?.filesystem) return null;
@@ -50,7 +50,7 @@ export function volumeRoom(report: StorageReport | null, held: HeldImages): numb
         .reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
     const orphans = report.orphans.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
     const ours = held.reduce((sum, { bytes }) => sum + bytes, 0);
-    return report.filesystem.sizeBytes - ours - unknown - orphans;
+    return report.filesystem.sizeBytes - ours - unknown - orphans - (report.leftoverBytes ?? 0);
 }
 
 /**

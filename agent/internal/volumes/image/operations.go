@@ -112,11 +112,13 @@ func (s *Store) Quarantine(ctx context.Context, volume string) (Orphan, error) {
 }
 
 // Usage is every image on the volume filesystem: each volume's size, the bytes it takes, its snapshots and whether
-// it is mounted, each quarantined image and each returned copy.
+// it is mounted, each quarantined image and each returned copy. LeftoverBytes is the full size of the unfinished images
+// that cannot be removed yet.
 type Usage struct {
-	Volumes  []VolumeUsage
-	Orphans  []OrphanUsage
-	Returned []ReturnedUsage
+	Volumes       []VolumeUsage
+	Orphans       []OrphanUsage
+	Returned      []ReturnedUsage
+	LeftoverBytes int64
 }
 
 // VolumeUsage is one volume's image.
@@ -138,6 +140,10 @@ type OrphanUsage struct {
 func (s *Store) Usage(ctx context.Context) (Usage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	leftover, err := s.clearLeftovers()
+	if err != nil {
+		return Usage{}, err
+	}
 	names, err := imageNames(filepath.Dir(s.files.volumeImage("x")))
 	if err != nil {
 		return Usage{}, err
@@ -150,7 +156,7 @@ func (s *Store) Usage(ctx context.Context) (Usage, error) {
 	if err != nil {
 		return Usage{}, err
 	}
-	var usage Usage
+	usage := Usage{LeftoverBytes: leftover}
 	for _, name := range names {
 		image := s.files.volumeImage(name)
 		info, err := os.Stat(image)

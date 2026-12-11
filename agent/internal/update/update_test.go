@@ -247,6 +247,32 @@ func TestAValidUpdateIsStagedAndHandedToItsSupervisor(t *testing.T) {
 	}
 }
 
+func TestAStartingAgentRemovesTheCopiesACrashLeft(t *testing.T) {
+	s := newServer(t)
+	if err := os.MkdirAll(s.paths.Directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	left := []string{filepath.Join(filepath.Dir(s.paths.Binary), ".update-1"), filepath.Join(s.paths.Directory, ".update-2")}
+	for _, path := range append([]string{s.paths.previous()}, left...) {
+		if err := os.WriteFile(path, oldBinary, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.agent("0.62.0").Resume(t.Context(), s.finish); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range left {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s stays: %v", path, err)
+		}
+	}
+	for _, path := range []string{s.paths.Binary, s.paths.previous()} {
+		if _, err := os.Stat(path); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestADownloadIsRetriedButAChangedBinaryFailsAtOnce(t *testing.T) {
 	s := newServer(t)
 	target := "/v1/releases/0.63.0/fastploy-agent-linux-amd64"
