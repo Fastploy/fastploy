@@ -145,6 +145,14 @@ class DeploymentLogService {
         }
     }
 
+    /** In bytes; 0 before its first line. */
+    async sizeOf(deploymentId: string): Promise<number> {
+        return fsPromises.stat(PathUtils.appDeploymentLogFile(deploymentId)).then(
+            ({ size }) => size,
+            () => 0,
+        );
+    }
+
     async getOwnerAppId(deploymentId: string): Promise<string | null> {
         try {
             return (

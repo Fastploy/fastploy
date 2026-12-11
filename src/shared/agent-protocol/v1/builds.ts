@@ -5,11 +5,16 @@ import { recordIdZodModel } from "./formats";
 const buildIdZodModel = z.string().regex(/^b[0-9a-f]{12}$/);
 const imageByDigestZodModel = z.string().regex(/^[^\s@]+@sha256:[a-f0-9]{64}$/);
 const imageDigestZodModel = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+const scriptZodModel = z
+    .string()
+    .min(1)
+    .max(256 * 1024);
 
 /**
- * The Agent clones `git` with `gitImage`, then runs `script` with `sh -c` in a fresh rootless BuildKit container that
- * pushes to `registry` (`address:port` on wg0) and writes the digest to its metadata file. `sealed` is not held to
- * sealedZodModel's 64 KiB, since variables can be large. Stopped once it ran `timeoutSeconds`.
+ * The Agent clones `git` with `gitImage`, runs `prepare`, when there is one, with `sh -c` in a container that holds no
+ * registry credential, then `script` in a fresh rootless BuildKit container that pushes to `registry` (`address:port` on
+ * wg0) and writes the digest to its metadata file. `sealed` is not held to sealedZodModel's 64 KiB, since variables can
+ * be large. Stopped once it ran `timeoutSeconds`.
  */
 export const buildRunZodModel = z.strictObject({
     id: buildIdZodModel,
@@ -22,10 +27,8 @@ export const buildRunZodModel = z.strictObject({
     }),
     image: imageByDigestZodModel,
     gitImage: imageByDigestZodModel,
-    script: z
-        .string()
-        .min(1)
-        .max(256 * 1024),
+    prepare: scriptZodModel.nullable(),
+    script: scriptZodModel,
     registry: z.string().regex(/^[A-Za-z0-9.-]+:[0-9]{1,5}$/),
     resources: z.strictObject({
         cpuLimitMillis: z.number().int().min(1).nullable(),
@@ -46,7 +49,7 @@ export const buildRunZodModel = z.strictObject({
 
 /**
  * Build variables, read by BuildKit as secrets; the Git credential, which only the clone sees; and the registry
- * credential for the App's own repository.
+ * credential for the build's own image and its App's layer caches, which only BuildKit's container holds.
  */
 export const buildSecretsZodModel = z.strictObject({
     variables: z.array(

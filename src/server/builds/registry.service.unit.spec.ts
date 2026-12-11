@@ -1,6 +1,6 @@
 const mocks = vi.hoisted(() => ({
     endpoints: [] as unknown[],
-    getManifestWithDigest: vi.fn(),
+    digestOf: vi.fn(),
     getAllImages: vi.fn(),
     deleteRepository: vi.fn(),
     listTagsForImage: vi.fn(),
@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../adapters/registry-api.adapter", () => ({
     RegistryApiAdapter: class {
-        getManifestWithDigest = mocks.getManifestWithDigest;
+        digestOf = mocks.digestOf;
         getAllImages = mocks.getAllImages;
         deleteRepository = mocks.deleteRepository;
         listTagsForImage = mocks.listTagsForImage;
@@ -83,9 +83,11 @@ afterEach(() => {
 
 describe("reaching the registry", () => {
     it("asks the registry Server's Agent, through the gateway holding its session, as admin", async () => {
-        mocks.listTagsForImage.mockResolvedValue(["build-1"]);
+        mocks.digestOf.mockResolvedValue(DIGEST);
 
-        await expect(registryService.doesImageExist("compute-1", "app-1", "build-1")).resolves.toBe(true);
+        await expect(
+            registryService.holdsBuild("compute-1", "app-1", { tag: "build-1", digest: DIGEST }),
+        ).resolves.toBe(true);
 
         expect(mocks.endpoints).toEqual([
             {
@@ -98,25 +100,28 @@ describe("reaching the registry", () => {
 
     it("says why when no Server runs the registry, or its Server is not connected", async () => {
         mocks.server.mockResolvedValueOnce(undefined);
-        await expect(registryService.doesImageExist("compute-1", "app-1", "build-1")).rejects.toThrow(
-            "This Compute has no image storage yet.",
-        );
+        await expect(
+            registryService.holdsBuild("compute-1", "app-1", { tag: "build-1", digest: DIGEST }),
+        ).rejects.toThrow("This Compute has no image storage yet.");
         mocks.server.mockResolvedValueOnce({ id: "server-1", gatewayUrl: null });
         await expect(
-            registryService.copyImage("compute-1", { appId: "a", tag: "1" }, { appId: "b", tag: "2" }),
+            registryService.copyImage("compute-1", { appId: "a", digest: DIGEST }, { appId: "b", tag: "2" }),
         ).rejects.toThrow("The Server that runs this Compute's image storage is not connected to Fastploy right now.");
     });
 
-    it("pins a build's image to its digest, on the name every Server maps to the registry", async () => {
-        mocks.getManifestWithDigest.mockResolvedValue([DIGEST, {}]);
-        await expect(
-            registryService.createImmutableContainerRegistryUrlForAppId("compute-1", "app-1", "build-1"),
-        ).resolves.toBe(`registry.fastploy.internal/app-1@${DIGEST}`);
+    it.each([
+        ["names another image", `sha256:${"b".repeat(64)}`],
+        ["is gone", undefined],
+    ])("holds no build whose tag %s", async (_why, digest) => {
+        mocks.digestOf.mockResolvedValue(digest);
 
-        mocks.getManifestWithDigest.mockResolvedValue(["sha256:short", {}]);
         await expect(
-            registryService.createImmutableContainerRegistryUrlForAppId("compute-1", "app-1", "build-1"),
-        ).rejects.toThrow("The image store returned an invalid image.");
+            registryService.holdsBuild("compute-1", "app-1", { tag: "build-1", digest: DIGEST }),
+        ).resolves.toBe(false);
+    });
+
+    it("names a build's image by its digest, on the name every Server maps to the registry", () => {
+        expect(registryService.imageOf("app-1", DIGEST)).toBe(`registry.fastploy.internal/app-1@${DIGEST}`);
     });
 
     it("pulls with the Compute's pull credential", async () => {

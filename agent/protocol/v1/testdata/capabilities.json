@@ -1,6 +1,7 @@
 {
     "capabilities": [
         "builds",
+        "builds.scoped",
         "bundle",
         "cleanup",
         "kernel.choice",

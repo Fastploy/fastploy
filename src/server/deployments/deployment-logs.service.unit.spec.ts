@@ -66,6 +66,12 @@ describe("deployment-logs.service", () => {
         await expect(deploymentLogService.getLogsById("ordered")).resolves.toBe("one\ntwo\nthree\n");
     });
 
+    it("measures a log, which is empty before its first line", async () => {
+        await expect(deploymentLogService.sizeOf("measured")).resolves.toBe(0);
+        await deploymentLogService.writeLogs("measured", "é", false);
+        await expect(deploymentLogService.sizeOf("measured")).resolves.toBe(3);
+    });
+
     it("returns full deployment logs by id", async () => {
         const deploymentId = "deploy-full";
         await writeLogFile(deploymentId, "line-1\nline-2\nline-3\n");
