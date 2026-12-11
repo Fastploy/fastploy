@@ -303,8 +303,8 @@ func TestInstallScopesThePackagedConfigurationAndWiresTheUnits(t *testing.T) {
 	}
 	for path, content := range map[string]string{
 		unitFile: "Before=network-pre.target fastploy-containerd.service\nWants=network-pre.target\n" +
-			"After=local-fs.target nftables.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\n" +
-			"ExecStart=/usr/local/bin/fastploy-agent boot firewall\n",
+			"After=local-fs.target nftables.service\nStartLimitIntervalSec=0\n[Service]\nType=oneshot\n" +
+			"RemainAfterExit=yes\nExecStart=/usr/local/bin/fastploy-agent boot firewall\nTimeoutStartSec=1min\n",
 		nftablesDropIn: "ExecReload=\nExecReload=/usr/local/bin/fastploy-agent boot nftables\nExecStop=\n",
 	} {
 		if !strings.Contains(host.files[path], content) {

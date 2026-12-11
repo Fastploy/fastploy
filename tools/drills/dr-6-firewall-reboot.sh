@@ -5,8 +5,8 @@
 #
 # It installs the Agent's table (fastploy-agent firewall install, install step 5) with a kept security state whose
 # Standard lockdown opens TCP 80 only (fastploy-agent --apply-security), and a stand-in for fastploy-containerd.service
-# that listens on 80 and on a port no rule opens, 30501, and, as containerd's own unit does, requires
-# fastploy-firewall.service without ordering itself after it; then it reboots <server>. It passes
+# that listens on 80 and on a port no rule opens, 30501, and, as containerd's own unit does, wants
+# fastploy-firewall.service, without ordering itself after it; then it reboots <server>. It passes
 # when, after the reboot, the table was loaded before the stand-in started, by the firewall unit's own ordering, and
 # from <prober>, another machine on the internet, 30501 is refused while 80 answers. It then uninstalls everything,
 # reboots again and checks the Server is back to what it was: the same listeners, nftables tables and
@@ -76,7 +76,7 @@ for port in (80, 30501):
 while True:
     time.sleep(3600)
 PY
-# Without the firewall first, to see the path open; containerd's own unit requires the firewall's.
+# Without the firewall first, to see the path open; containerd's own unit wants the firewall's.
 cat > /etc/systemd/system/fastploy-containerd.service <<'UNIT'
 [Unit]
 Description=DR-6 stand-in for Fastploy's containerd
@@ -103,7 +103,7 @@ set -euo pipefail
  "rules":[{"protocol":"tcp","portStart":80,"portEnd":80,"source":""}],
  "blocking":{"addresses":[],"countries":[],"countryRangesHash":"","exempt":[]}}
 JSON
-sed -i 's/^Wants=network-online.target$/&\nRequires=fastploy-firewall.service/' /etc/systemd/system/fastploy-containerd.service
+sed -i 's/^Wants=network-online.target$/&\nWants=fastploy-firewall.service/' /etc/systemd/system/fastploy-containerd.service
 systemctl daemon-reload
 systemctl enable fastploy-containerd >/dev/null 2>&1
 systemctl restart fastploy-containerd

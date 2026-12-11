@@ -32,6 +32,7 @@ import (
 	"github.com/fastploy/fastploy/agent/internal/hostpolicy"
 	"github.com/fastploy/fastploy/agent/internal/identity"
 	"github.com/fastploy/fastploy/agent/internal/mesh"
+	fpruntime "github.com/fastploy/fastploy/agent/internal/runtime"
 	"github.com/fastploy/fastploy/agent/internal/update"
 	"github.com/fastploy/fastploy/agent/internal/volumes"
 )
@@ -39,10 +40,19 @@ import (
 // TestMain lets this test binary stand in for /usr/local/bin/fastploy-agent: a copy of it is what install puts there,
 // so the units start a binary whose /proc/<pid>/exe is the installed one, as the real Agent's is. `run` applies the
 // Compute's lockdown and records a session in its runtime directory, as the real Agent does at its welcome, and waits;
-// `boot firewall` and `boot volumes` run the Agent's own boot code.
+// `boot firewall`, `firewall check` and `boot volumes` run the Agent's own code. With containerd's arguments it stands
+// in for containerd.
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 	switch strings.Join(os.Args[1:], " ") {
+	case "--config " + fpruntime.SystemInstallPaths().Config:
+		exitOn(containerdStandIn(ctx))
+	case "firewall check":
+		_, err := firewall.Check(ctx, hostpolicy.SystemHost())
+		if err != nil {
+			err = fmt.Errorf("the Apps wait for the firewall: %w", err)
+		}
+		exitOn(err)
 	case "run":
 		if err := firewall.ApplySecurity(ctx, hostpolicy.SystemHost(), hostpolicy.Desired{Revision: "r1",
 			Lockdown: hostpolicy.LockdownStandard}); err != nil {
@@ -243,6 +253,8 @@ func TestStepsOnARealServer(t *testing.T) {
 	if bed.plane.enrollments != 1 {
 		t.Fatalf("enrolled %d times", bed.plane.enrollments)
 	}
+
+	t.Run("a boot whose units fail recovers", testBootRecovery)
 
 	if err := RunUninstall(ctx, config); err != nil {
 		t.Fatal(err)

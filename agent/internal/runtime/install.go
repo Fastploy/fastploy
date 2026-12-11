@@ -27,6 +27,8 @@ const InitBinary = "fastploy-init"
 // InstallPaths are where install step 8 puts Fastploy's containerd: its programs, its configuration and its unit. Its
 // root and state hold images, snapshots and the shims' state; uninstall removes them.
 type InstallPaths struct {
+	// Agent is the Agent's binary, which the unit has check the firewall.
+	Agent    string
 	Binaries string
 	Config   string
 	Unit     string
@@ -43,8 +45,9 @@ type InstallPaths struct {
 
 // SystemInstallPaths are the running Server's.
 func SystemInstallPaths() InstallPaths {
-	return InstallPaths{Binaries: "/usr/local/lib/fastploy/bin", Config: "/etc/fastploy/containerd/config.toml",
-		Unit: "/etc/systemd/system/" + Unit, Root: "/var/lib/fastploy/containerd", State: "/run/fastploy/containerd",
+	return InstallPaths{Agent: "/usr/local/bin/fastploy-agent", Binaries: "/usr/local/lib/fastploy/bin",
+		Config: "/etc/fastploy/containerd/config.toml",
+		Unit:   "/etc/systemd/system/" + Unit, Root: "/var/lib/fastploy/containerd", State: "/run/fastploy/containerd",
 		Socket: "/run/fastploy/containerd.sock", Cgroups: CgroupRoot, Runc: "/run/fastploy/runc",
 		Kept: []string{"/var/lib/fastploy/workloads", "/var/lib/fastploy/artifacts", "/var/lib/fastploy/logs",
 			"/var/lib/fastploy/net", "/var/lib/fastploy/storage"}}
@@ -79,20 +82,22 @@ disabled_plugins = [
 `
 }
 
-// unit runs containerd after the firewall, which it requires, and after the mesh and the volume filesystem. Only
-// containerd itself is stopped with the unit (KillMode=process): the shims and their containers keep running through
-// a restart or an upgrade of containerd, and through the Agent's.
+// unit runs containerd after the firewall, the mesh and the volume filesystem. It starts only while the firewall's
+// rules are live (`firewall check`), and systemd tries again every 5 seconds until they are. It does not require the
+// firewall's unit: systemd never starts a unit again whose requirement failed at boot, and stops it with the
+// requirement. Only containerd itself is stopped with the unit (KillMode=process): the shims and their containers keep
+// running through a restart or an upgrade of containerd, and through the Agent's.
 func (p InstallPaths) unit() string {
 	return `[Unit]
 Description=Fastploy containerd
 Documentation=https://fastploy.com
-Requires=fastploy-firewall.service
 After=network-online.target fastploy-firewall.service fastploy-mesh.service fastploy-volumes.service
-Wants=network-online.target
+Wants=network-online.target fastploy-firewall.service
 
 [Service]
 Type=notify
 Environment=PATH=` + p.Binaries + `:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStartPre=` + p.Agent + ` firewall check
 ExecStartPre=-/sbin/modprobe overlay
 ExecStart=` + filepath.Join(p.Binaries, "containerd") + ` --config ` + p.Config + `
 Delegate=yes

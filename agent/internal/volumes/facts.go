@@ -35,7 +35,8 @@ func (v Volumes) Facts(ctx context.Context) *v1.VolumeFsFacts {
 	}
 	if mounted, err := v.Mounted(ctx, choice); err != nil || !mounted {
 		message := "The volume filesystem is not mounted."
-		if _, failed := v.Host.Run(ctx, "systemctl", "is-failed", "--quiet", UnitName); failed == nil {
+		// The unit stays active once it mounted the filesystem; failed, systemd has it try again.
+		if _, inactive := v.Host.Run(ctx, "systemctl", "is-active", UnitName); inactive != nil {
 			message = UnitName + " failed: " + v.lastMessage(ctx)
 		}
 		return fail(message)
@@ -58,9 +59,11 @@ func (v Volumes) Facts(ctx context.Context) *v1.VolumeFsFacts {
 	return facts
 }
 
-// lastMessage is the unit's last journal line, which holds why `boot volumes` failed.
+// lastMessage is the last line `boot volumes` wrote, which holds why it failed. `--unit` would add what systemd says
+// of the unit after it.
 func (v Volumes) lastMessage(ctx context.Context) string {
-	output, err := v.Host.Run(ctx, "journalctl", "--unit", UnitName, "--lines", "1", "--no-pager", "--output", "cat")
+	output, err := v.Host.Run(ctx, "journalctl", "_SYSTEMD_UNIT="+UnitName, "--lines", "1", "--no-pager", "--output",
+		"cat")
 	if message := strings.TrimSpace(string(output)); err == nil && message != "" {
 		return message
 	}

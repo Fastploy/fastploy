@@ -275,6 +275,11 @@ func Run(ctx context.Context, config Config) error {
 		reconciler.Views = system
 		retired.start(fpruntime.Housekeeping{Store: system, Logs: reconciler.Logs, Desired: reconciler.Desired,
 			Root: volumes.System().RootSpace, Now: time.Now}.Run)
+		retired.start(func(ctx context.Context) {
+			if err := install.KeepUnits(ctx, hostpolicy.SystemHost()); err != nil {
+				slog.Warn("the units of the next boot are not this Agent's", "error", err)
+			}
+		})
 		keeper := &firewall.Keeper{Host: hostpolicy.SystemHost(), Report: func() { kick(reportSoon) }}
 		retired.start(func(ctx context.Context) { keeper.Run(ctx, firewallEvery) })
 		// Docker's firewall, where the Server runs Docker, lets the containers' traffic through.

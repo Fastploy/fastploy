@@ -37,6 +37,8 @@ export function offlineDetail(lastSeenAt: Date | null, othersOnline: boolean) {
 
 type ServerHealth = {
     runtimeHealthy: boolean | null;
+    /** False once Fastploy knows that the firewall isn't protecting the Server. */
+    firewallWorks: boolean | null;
     memoryPressure: boolean;
     diskPressure: boolean;
     pidPressure: boolean;
@@ -45,7 +47,12 @@ type ServerHealth = {
 /** Worst first. */
 const SERVER_PROBLEMS: { matches: (health: ServerHealth) => boolean; detail: string }[] = [
     {
-        matches: ({ runtimeHealthy }) => runtimeHealthy === false,
+        // The service that runs Apps starts only while the firewall's rules are live.
+        matches: ({ runtimeHealthy, firewallWorks }) => runtimeHealthy === false && firewallWorks === false,
+        detail: "This Server's Apps are down because its firewall isn't working: Fastploy starts no App while the Server's private ports are open to anyone. It keeps trying to load the firewall, and the Apps start by themselves once it works. If this lasts, run `fastploy-agent repair` on the Server.",
+    },
+    {
+        matches: ({ runtimeHealthy, firewallWorks }) => runtimeHealthy === false && firewallWorks !== false,
         detail: "The Server is up and its Agent checks in, but the service that runs Apps on it stopped responding, so Fastploy can't start or stop Replicas there. Restart the Server from the Servers tab if this lasts.",
     },
     {

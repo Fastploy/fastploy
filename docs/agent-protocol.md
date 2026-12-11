@@ -619,8 +619,10 @@ Fastploy's own containerd.
 (`/etc/fastploy/containerd/config.toml`), root (`/var/lib/fastploy/containerd`), state (`/run/fastploy/containerd`)
 and socket (`/run/fastploy/containerd.sock`), with only the plugins the runtime uses, and runc keeps its containers' state in
 `/run/fastploy/runc` rather than the shim's default under `/run/containerd`, so a distribution's containerd or Docker
-on the same Server is never touched. The unit requires the firewall and starts after the mesh and the volume
-filesystem; `KillMode=process` stops only containerd, so its restart or upgrade keeps every shim and container.
+on the same Server is never touched. The unit starts after the firewall, the mesh and the volume filesystem, and only
+while the firewall's rules are live, trying again every 5 seconds until they are ([Compute
+firewall](compute-firewall.md#units)); `KillMode=process` stops only containerd, so its restart or upgrade keeps every
+shim and container.
 The programs are upstream's own builds, which the Server bundle ships; nothing else of containerd's release (`ctr`,
 `containerd-stress`) reaches a Server. A new bundle reaches a running Server through `bundle.apply`, which puts changed
 programs in place with `runtime.Upgrade` once step 8 installed containerd and restarts it, keeping every container.
@@ -1407,7 +1409,8 @@ reports it) waits up to 90 seconds for a named device's link, fills any hole a t
 (`fallocate` over its whole length) when the root has the room (else it mounts all the same, and the hello warns),
 attaches it, turns its discards off and mounts the filesystem. It never formats anything. Step 6 writes this unit and
 nothing else outside its record; uninstall removes it, unmounts the filesystem and detaches its loop device, and erases
-it only with `--erase-data`.
+it only with `--erase-data`. A boot that could not mount it tries again every 10 seconds, as `fastploy-mesh.service` does
+for `wg0`, and the volume Apps start at their next retry, within 5 minutes.
 
 **Growth.** `volumes.grow` runs `fastploy-agent volumes grow [--size <bytes>]` outside the sandbox in a transient
 unit `fastploy-volumes-grow-<work ID>`, so a second delivery waits for the first to end rather than run beside it: a
@@ -1420,8 +1423,8 @@ root's on the test bed's virtual disks, whatever the loop settings, so on such a
 primaries is better given a named device.
 
 **The hello's `volumeFs`** is null before step 6 and after an uninstall that kept it, then the kind, size, free space
-and reflink, with `error` when the filesystem is not mounted as it must be (`fastploy-volumes.service failed: <its
-last log line>` when the unit failed), or when the root does not wholly hold the loop file.
+and reflink, with `error` when the filesystem is not mounted as it must be (`fastploy-volumes.service failed: <the last
+line boot volumes wrote>` when the unit did not mount it), or when the root does not wholly hold the loop file.
 
 ### Volumes
 
@@ -1723,7 +1726,9 @@ before it verifies. The control plane never holds the key.
 
 The Agent names `update` only once `/etc/systemd/system/fastploy-agent-update@.service` exists. Install step 4 writes
 both units (`update.Unit`, `update.BootUnit`) and enables the boot unit, so every Server installed with `install.sh`
-takes updates.
+takes updates. An update replaces only the binary, so the Agent that starts rewrites the firewall's, the mesh's and the
+volume filesystem's units where they differ from its own (`install.KeepUnits`), for the next boot; containerd's unit
+comes with the Server bundle.
 
 **The Server bundle** (ADR 0034, decision 18; `bundle.json`, schema 1) pins what a Server runs: the Agent and the
 runtime, `containerd`, `containerd-shim-runc-v2`, `runc`, `fastploy-proxy` and `fastploy-init`. Each is

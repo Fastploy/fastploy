@@ -4,6 +4,7 @@ import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { migrationStatements } from "@/__tests__/migration-test.utils";
 import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
 import alertDetectionService from "@/server/alerts/alert-detection.service";
+import runtimeAlertsService from "@/server/alerts/runtime-alerts.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import { ComputeRegistrationTokenUtils } from "@/server/compute/compute-registration-token.utils";
 import computeServerService from "@/server/compute/compute-server.service";
@@ -317,6 +318,38 @@ describe("A Server's firewall", () => {
         expect(await firewallFindings()).toEqual([]);
         expect(await computeServerService.getServerInfo(fake.computeId)).toMatchObject([{ firewallOk: true }]);
         expect(await openAlerts()).toEqual([]);
+    });
+
+    it("is named as why a Server's Apps are down after a boot that could not load it", async () => {
+        vi.spyOn(process, "uptime").mockReturnValue(3600);
+        const unhealthy = async () => {
+            await runtimeAlertsService.checkServers();
+            return db().alert.findMany({ where: { kind: "SERVER_UNHEALTHY", resolvedAt: null } });
+        };
+        const boot = async (healthy: boolean, firewall: Partial<Report["firewall"]>) => {
+            server.journal.healthy = healthy;
+            expect((await server.report(server.journal.heartbeat())).status).toBe(200);
+            await report(firewall);
+        };
+        await deliver();
+        expect((await server.report(server.journal.snapshot())).status).toBe(200);
+
+        await boot(false, noFirewall);
+        expect(await computeServerService.getServerInfo(fake.computeId)).toMatchObject([
+            { firewallOk: false, runtimeHealthy: false },
+        ]);
+        expect(await unhealthy()).toMatchObject([
+            {
+                subjectId: server.id,
+                detail: expect.stringContaining("Apps are down because its firewall isn't working"),
+            },
+        ]);
+
+        // The rules are back before the Apps are, and then nothing blames the firewall.
+        await boot(false, {});
+        expect(await unhealthy()).toMatchObject([{ detail: expect.stringContaining("stopped responding") }]);
+        await boot(true, {});
+        expect(await unhealthy()).toEqual([]);
     });
 
     it("shows a lockdown that failed elsewhere as that, while the firewall itself is loaded", async () => {
