@@ -105,7 +105,7 @@ describe("link", () => {
             },
             "GET /api/v1/computes": [compute({ id: "c1", name: "internal-compute" })],
             "GET /api/v1/environments?projectId=project": () => environments,
-            "GET /api/v1/repositories/acme/shop": { defaultBranch: "main" },
+            "GET /api/v1/repository?owner=acme&name=shop": { defaultBranch: "main" },
             "POST /api/v1/environments": () => {
                 environments.push(environment({ id: "staging", name: "Staging", slug: "staging", computeId: "c1" }));
                 return environments.at(-1);
@@ -290,7 +290,7 @@ describe("link", () => {
         const server = fakeApi({
             "GET /api/v1/projects": [],
             "GET /api/v1/computes": [compute()],
-            "GET /api/v1/repositories/acme/shop": () =>
+            "GET /api/v1/repository?owner=acme&name=shop": () =>
                 Response.json({ detail: "Fastploy's GitHub App cannot reach acme/shop." }, { status: 400 }),
             "POST /api/v1/projects": project({ name: "Lab" }),
         });
@@ -312,7 +312,7 @@ describe("link", () => {
         const server = fakeApi({
             "GET /api/v1/projects": () => created,
             "GET /api/v1/computes": [compute()],
-            "GET /api/v1/repositories/acme/shop": { defaultBranch: "main" },
+            "GET /api/v1/repository?owner=acme&name=shop": { defaultBranch: "main" },
             "POST /api/v1/projects": () => {
                 created = [project({ name: "Lab" })];
                 return created[0];

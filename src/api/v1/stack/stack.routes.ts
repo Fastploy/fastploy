@@ -59,11 +59,11 @@ async function requireRepository(
 const REASON_TRIGGERS = { rollback: "ROLLBACK", promote: "PROMOTE" } as const;
 
 export const stackRoutes = [
-    bind(stackContracts.getRepository, async ({ params, identity }) => {
+    bind(stackContracts.getRepository, async ({ query, identity }) => {
         ensureOrgAdmin(identity);
         ensureKeyScope(identity, "FULL");
         const { organizationId } = identity.session;
-        const { defaultBranch } = await requireRepository(organizationId, params, ", then link again");
+        const { defaultBranch } = await requireRepository(organizationId, query, ", then link again");
         return { defaultBranch };
     }),
     bind(stackContracts.linkStack, async ({ body, identity }) => {

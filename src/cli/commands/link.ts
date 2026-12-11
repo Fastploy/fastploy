@@ -102,7 +102,7 @@ async function createMissing(context: CliContext, client: Api, input: Input, rep
     if (!valid.success) throw new CliError(`--environment: ${valid.error.issues[0]?.message}`, "usage");
     const beside = text(input, "compute") ? undefined : before[0]?.computeId;
     const computeId = beside ?? (await chosenCompute(context, client, input));
-    if (repository) await client.call(v1Contracts.getRepository, { params: repository });
+    if (repository) await client.call(v1Contracts.getRepository, { query: repository });
 
     const project =
         existing ?? (await client.call(v1Contracts.saveProject, { body: { name: projectName, computeId } }));

@@ -15,7 +15,7 @@ A secret is any value that grants access: API keys, tokens, passwords, private k
 
 A service's `secrets:` need values on that service, or in a Zeeli Vault-linked Environment keys in the Vault environment: a shared variable of the same name does not count. The service exists once `fastploy deploy` applies the file, so on a first deploy run it before `env set --service`; it stops with `missing_secrets` and names the command.
 
-Without `--service`, `env` commands act on the Environment's shared variables. A service receives a shared variable only by referencing it, as in `SENTRY_DSN: ${{environment.SENTRY_DSN}}` under its `env`. `--preview` sets a service's Preview variables, and `--environment NAME` acts on another Environment of the linked Project, such as `--environment staging`.
+`--service` takes any service of the Environment, also one that `fastploy.yaml` does not name, such as an App made in the dashboard; `fastploy deploy SERVICE` then applies the change. Without `--service`, `env` commands act on the Environment's shared variables. A service receives a shared variable only by referencing it, as in `SENTRY_DSN: ${{environment.SENTRY_DSN}}` under its `env`. `--preview` sets a service's Preview variables, and `--environment NAME` acts on another Environment of the linked Project, such as `--environment staging`.
 
 ## Keys and Deploy hook URLs for CI
 

@@ -39,10 +39,10 @@ export const stackContracts = {
     getRepository: defineContract({
         surface: "v1",
         method: "GET",
-        path: "/repositories/:owner/:name",
+        path: "/repository",
         summary:
             "Whether an Environment can follow a fastploy.yaml in this GitHub repository: its default branch, or 400 with what to do when Fastploy's GitHub App cannot reach it",
-        params: z.object({ owner: z.string().min(1), name: z.string().min(1) }),
+        query: z.object({ owner: z.string().min(1), name: z.string().min(1) }),
         response: z.object({ defaultBranch: z.string() }),
         access: {
             kind: "inHandler",

@@ -11,7 +11,7 @@ Fastploy reads the file from GitHub, never from this checkout: commit and push b
 
 ## Task to command
 
-Pass `--json` to every command and read the exit code first. "Asks" means it exits `2` with `confirmation_required` until run again with `--yes`, which you add only after the person agreed. `--environment NAME` makes a command act on another Environment of the linked Project, such as staging.
+Pass `--json` to every command and read the exit code first. "Asks" means it exits `2` with `confirmation_required` until run again with `--yes`, which you add only after the person agreed. `--environment NAME` makes a command act on another Environment of the linked Project, such as staging. With `--project NAME` too, it works in any folder, without a link or a repository.
 
 | Task | Command | Done when |
 | --- | --- | --- |
@@ -21,8 +21,10 @@ Pass `--json` to every command and read the exit code first. "Asks" means it exi
 | Write a first file | `fastploy init`, or for Apps made in the dashboard `fastploy pull --project P --environment E` (`--pr` opens a pull request that adds it instead) | `fastploy.yaml` exists |
 | Check the file | `fastploy validate --json` | `valid: true` |
 | Link the repository, once | `fastploy link --project P --environment E [--create] --json`, then commit `.fastploy/link.json` | exit `0` |
+| Work on a Project that has no repository, such as databases or images | `fastploy link --project P --environment E --no-file --json` in any folder, or `--project P --environment E` on each command | exit `0`; `fastploy status --json` lists the services |
 | See what a deploy would change | `fastploy plan --json` (the file on GitHub); `--local` for this checkout's file, which cannot be applied | exit `0`, no `blocked` service |
 | Deploy | commit, push, `fastploy deploy --json` (asks when a service changes) | exit `0`, every service `DEPLOYED`, `urls` |
+| Deploy one service with its saved changes, also one the file does not name | `fastploy deploy SERVICE --json` | exit `0`, `status: "DEPLOYED"` |
 | Deploy now, wait later | `fastploy deploy --no-wait --json`, then `fastploy status --commit SHA --wait --json` | exit `0` |
 | Prove a commit runs | `fastploy status --commit SHA --wait --json` (`HEAD` works) | exit `0` |
 | Deploy an image CI built | `fastploy deploy --image web=TAG --json` | exit `0` |
@@ -61,7 +63,7 @@ Pass `--json` to every command and read the exit code first. "Asks" means it exi
 2. Write or change `fastploy.yaml` at the repository root. Read `references/file.md` for every key and reference. To start, `fastploy init` writes a first file from the repository's packages, and `fastploy pull --project P --environment E` writes the Apps an Environment already runs (`--pr` opens a pull request that adds it to the default branch instead). Production databases other than Redis (PostgreSQL, MySQL, MariaDB, MongoDB and ClickHouse) are backed up daily to Fastploy Backups without any setup, with a restore test after each backup; run a database the file supports with `database:`, such as `database: clickhouse` for analytics events, never as an `image:`, which Fastploy does not back up; only name `backup.storage` when the person wants their own bucket, choosing from `fastploy backups storage --json`, which also shows how much of Fastploy Backups' 10 GB per Server is used. A person connects a bucket in the dashboard; never ask for its keys. `continuous: true` needs such a bucket. Changing `backup.storage` or `continuous` starts a new schedule; the old one's backups stay restorable for 7 days.
 3. Run `fastploy validate --json` until `valid` is true. It is the server's own check.
 4. Commit the file and push it to the branch the Environment follows.
-5. Once per repository: `fastploy link --project P --environment E --json`, then commit `.fastploy/link.json`. Without `--project` or `--environment`, the error lists the choices, even when there is only one. Ask the person which Project and Environment the application belongs in; never pick one that runs other applications on your own. When the person names ones that do not exist yet, `--create` makes them, on the only Compute or the one `--compute` names. Two errors need the person: `no_compute`, when no Server is connected yet, and a repository Fastploy's GitHub App cannot reach, which they install the app on in Settings > Integrations. When the repository has `.zeeli-vault.json` and the Organization installed Zeeli Vault, `link` also connects the Environment to Vault; the result says which Vault environment, or why not. Linking a second Environment of the same Project, such as Staging, keeps `.fastploy/link.json` on the first; pass `--environment staging` to any command to act on it. A push deploys by itself in every Environment except Production; when CI runs `fastploy deploy` for an Environment, link it with `--no-auto-deploy` so a push does not deploy twice (`--auto-deploy` turns it back on, also on an existing link).
+5. Once per repository: `fastploy link --project P --environment E --json`, then commit `.fastploy/link.json`. Without `--project` or `--environment`, the error lists the choices, even when there is only one. Ask the person which Project and Environment the application belongs in; never pick one that runs other applications on your own. When the person names ones that do not exist yet, `--create` makes them, on the only Compute or the one `--compute` names. Two errors need the person: `no_compute`, when no Server is connected yet, and a repository Fastploy's GitHub App cannot reach, which they install the app on in Settings > Integrations. `--create` checks both before it makes anything. When the repository has `.zeeli-vault.json` and the Organization installed Zeeli Vault, `link` also connects the Environment to Vault; the result says which Vault environment, or why not. Linking a second Environment of the same Project, such as Staging, keeps `.fastploy/link.json` on the first; pass `--environment staging` to any command to act on it. A push deploys by itself in every Environment except Production; when CI runs `fastploy deploy` for an Environment, link it with `--no-auto-deploy` so a push does not deploy twice (`--auto-deploy` turns it back on, also on an existing link).
 6. Run `fastploy deploy --json`. It plans, applies, deploys and waits until every service runs. A service built from the repository builds the new commit only when it changed a file in the folder the service builds from; otherwise the plan and the result say `runs <sha>, no changes in <folder>` and it keeps running. An Environment runs one deployment at a time: `deploy` waits for one that runs, and a push that arrives meanwhile waits too and deploys after it (`status` shows it as `queuedCommitSha`).
 7. Report the `urls` of each service from the result; `addresses` says which are live and what the others wait for. Exit 0 from `fastploy deploy` or `fastploy status --commit <sha> --wait --json` is the proof that a commit is live; a merge or a push is not.
 
@@ -101,7 +103,7 @@ Pass `--json` to every command and read the exit code first. "Asks" means it exi
 | `unauthorized` | `3` | `fastploy login`, or the person replaces `FASTPLOY_TOKEN` |
 | `forbidden` | `3` | The key may not do this: the person uses a key with more access (restoring, discarding changes and Deploy hooks need full access) |
 | `cli_outdated` | `1` | `fastploy update`, then retry once |
-| `not_linked` | `1` | `fastploy link --project P --environment E`; add `--create` when the message says the Environment no longer exists |
+| `not_linked` | `1` | `fastploy link --project P --environment E`, or pass both options to the command itself; add `--create` when the message says the Environment no longer exists |
 | `not_found` | `1` | A name is wrong; the message lists the ones that exist, and `link` suggests `--create` |
 | `choice_required` | `1` | Pass one of `error.choices` as the message says |
 | `confirmation_required` | `2` | Show the person `error.plan` or the question; rerun with `--yes` once they agree |
@@ -111,7 +113,8 @@ Pass `--json` to every command and read the exit code first. "Asks" means it exi
 | `rate_limited` | `1` | Too many requests with this key in a minute, even after waiting out `Retry-After` five times; wait a minute, then retry |
 | `timeout` | `7` | `fastploy status --commit SHA --wait --json` keeps following; the deployment may still finish |
 | `run_failed` | `1` | The command never got an exit code: it ran past `--timeout` or could not start |
-| `no_compute`, `no_repository`, `linked_elsewhere` | `1` | Tell the person: connect a Server; push the repository to GitHub as `origin`; the Environment follows another repository |
+| `no_compute`, `no_repository`, `linked_elsewhere` | `1` | Tell the person: connect a Server; push the repository to GitHub as `origin`, which only `--branch`, `--path`, deploys on push and previews need; the Environment follows another repository (`--no-file` links just the folder) |
+| `cancelled` | `130`, `143` | `fastploy run` was stopped, and its run cancelled on the Server |
 | `network`, `server_error` | `1` | Retry once, then tell the person |
 | `usage` | `1` | Wrong arguments: `fastploy COMMAND --help --json` |
 
@@ -150,6 +153,7 @@ When CI builds an image (GitHub Actions pushing to GHCR, for example), the servi
 
 - Options go before `--`. The words after it run as given, without a shell: wrap `$VARIABLES`, pipes and `&&` in `sh -c '…'`.
 - `--json` prints one document at the end with `output`, `exitCode` and `status`. `run_failed` means the command never got an exit code (it ran past `--timeout`, 60 minutes by default, or could not start).
+- Stopping the command (Ctrl+C or SIGTERM) cancels the run on its Server. When the CLI is killed or offline for 5 minutes, Fastploy cancels it too, so never start one in the background and leave: use a cron job and `fastploy cron run` for work that must go on alone.
 - Databases do not run commands, and only Volumes every Replica can mount at once are mounted.
 - Never run a command that prints the service's secrets, such as `env` or `printenv`.
 

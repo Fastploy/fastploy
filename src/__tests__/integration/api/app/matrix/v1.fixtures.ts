@@ -49,7 +49,7 @@ export function v1Fixtures(ids: OrganizationIds) {
         discardAppChanges: { params: app, body: {} },
         createVariableRequest: { body: { appId: ids.appId, names: ["STRIPE_KEY"] } },
         getVariableRequest: { params: { id: ids.variableRequestId } },
-        getRepository: { params: { owner: "acme", name: "shop" } },
+        getRepository: { query: { owner: "acme", name: "shop" } },
         linkStack: { body: { environmentId: ids.environmentId, repository: { owner: "acme", name: "shop" } } },
         getEnvironmentStack: { params: environment },
         unlinkStack: { params: stack },

@@ -9404,20 +9404,20 @@ paths:
                   - title
                   - status
                 additionalProperties: false
-  /api/v1/repositories/{owner}/{name}:
+  /api/v1/repository:
     get:
       summary: "Whether an Environment can follow a fastploy.yaml in this GitHub repository: its default branch, or 400 with what to do when Fastploy's GitHub App cannot reach it"
       security:
         - bearerAuth: []
       parameters:
         - name: owner
-          in: path
+          in: query
           required: true
           schema:
             type: string
             minLength: 1
         - name: name
-          in: path
+          in: query
           required: true
           schema:
             type: string

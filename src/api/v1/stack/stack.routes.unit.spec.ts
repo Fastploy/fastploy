@@ -90,7 +90,7 @@ describe("Stack routes", () => {
     });
 
     it("says whether an Environment can follow a file in a repository, to who may create the Environment", async () => {
-        const ask = () => request("GET", "/repositories/acme/shop");
+        const ask = () => request("GET", "/repository?owner=acme&name=shop");
         mocks.findRepository.mockResolvedValueOnce({ defaultBranch: "main", githubRepositoryId: "42" });
         await expect((await ask()).json()).resolves.toEqual({ defaultBranch: "main" });
 
