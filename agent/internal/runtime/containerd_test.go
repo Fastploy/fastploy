@@ -67,6 +67,24 @@ func TestEveryContainerSeesItsOwnCgroupReadOnly(t *testing.T) {
 	}
 }
 
+// BuildKit keeps each build step's processes apart in a process namespace with a /proc of its own, which the kernel
+// refuses inside a container whose /proc is partly hidden. Every other container's stays hidden.
+func TestOnlyABuildsContainerSeesAllOfProc(t *testing.T) {
+	ctx := namespaces.WithNamespace(context.Background(), Namespace)
+	for name, unconfined := range map[string]bool{"a build": true, "a Replica": false} {
+		spec, err := oci.GenerateSpecWithPlatform(ctx, nil, "linux/amd64", &containers.Container{ID: "c1"},
+			containerOpts(ocispec.Image{}, Create{ID: "c1", Spec: v1.RuntimeSpec{Image: "app"}, Unconfined: unconfined})...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hidden := len(spec.Linux.MaskedPaths) > 0 && len(spec.Linux.ReadonlyPaths) > 0
+		if partly := len(spec.Linux.MaskedPaths) > 0 || len(spec.Linux.ReadonlyPaths) > 0; hidden == unconfined ||
+			partly != hidden {
+			t.Errorf("%s: masked %v, read-only %v", name, spec.Linux.MaskedPaths, spec.Linux.ReadonlyPaths)
+		}
+	}
+}
+
 // A container keeps the image's /run: PostgreSQL's image has /run/postgresql there, owned by the user it
 // runs as, which an empty tmpfs from containerd's default spec would hide.
 func TestEveryContainerKeepsItsImagesRun(t *testing.T) {

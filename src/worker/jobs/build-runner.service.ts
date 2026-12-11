@@ -1,10 +1,12 @@
 import appService from "@/server/apps/app.service";
+import { LogEnd } from "@/server/builds/build-log-end.utils";
 import { maskableValues, maskValues } from "@/server/builds/build-mask.utils";
 import buildQueueService from "@/server/builds/build-queue.service";
 import deploymentLogService, { dlog } from "@/server/deployments/deployment-logs.service";
 import runtimeClient from "@/server/runtime/runtime-client";
 import { liveChanges } from "@/server/utils/live-changes.utils";
 import { runSteps } from "@/server/utils/pass.utils";
+import { formatBytes } from "@/shared/format/number";
 import scheduleService from "./schedule.service";
 
 const SERVER_DISK_FULL =
@@ -13,6 +15,13 @@ const SERVER_DISK_FULL =
 const LOG_GRACE_MS = 30_000;
 /** In entries. */
 const SAVE_EVERY = 50;
+const MIB = 1024 * 1024;
+/**
+ * What the control plane's disk, which every Organization shares, keeps of one build's output: its start, and its end,
+ * which holds the error. A build may print without end, and goes on either way.
+ */
+const KEPT_START_MIB = 8;
+const KEPT_END_MIB = 2;
 
 /** A pinned commit's deployment, as from fastploy.yaml, skips the Dockerfile check a dashboard deploy runs. */
 export function buildLogReason(log: string) {
@@ -22,9 +31,54 @@ export function buildLogReason(log: string) {
     }
     // The registry keeps images in object storage, so a full disk is the build Server's.
     if (log.includes("no space left on device")) return SERVER_DISK_FULL;
+    const foreign = /'([^']+)' is not an allowed gateway source/.exec(log)?.[1];
+    if (foreign)
+        return `The Dockerfile's "# syntax=" line names ${foreign}. Builds run only Docker's own Dockerfile syntax (docker/dockerfile): name a version of it, or remove the line.`;
+    const refused = /^error: (.+ leads out of the repository\..+)$/m.exec(log)?.[1];
+    if (refused) return refused;
     const solveErrors = [...log.matchAll(/error: failed to solve: (.+)/gi)];
     const detail = solveErrors.at(-1)?.[1]?.trim();
     return detail ? `The build failed: ${detail.length > 400 ? `${detail.slice(0, 400)}…` : detail}` : undefined;
+}
+
+const OUTPUT_HELD = `[Fastploy] The build printed more than ${KEPT_START_MIB} MiB. The rest is held back until it ends: its last ${KEPT_END_MIB} MiB follow here then.`;
+
+/** One build's output on its way to the Deployment log: its start as it comes, then its end once the build ended. */
+class StoredOutput {
+    private readonly end = new LogEnd(KEPT_END_MIB * MIB);
+
+    private constructor(
+        private readonly deploymentId: string,
+        private room: number,
+    ) {}
+
+    static async of(deploymentId: string) {
+        return new StoredOutput(deploymentId, KEPT_START_MIB * MIB - (await deploymentLogService.sizeOf(deploymentId)));
+    }
+
+    get holding() {
+        return this.room <= 0;
+    }
+
+    async write(line: string) {
+        await dlog(this.deploymentId, line, false);
+        this.room -= Buffer.byteLength(line) + 1;
+        if (this.holding) await dlog(this.deploymentId, OUTPUT_HELD);
+    }
+
+    hold(line: string) {
+        this.end.add(line);
+    }
+
+    async finish() {
+        const { text, leftOut } = this.end.take();
+        if (leftOut > 0)
+            await dlog(
+                this.deploymentId,
+                `[Fastploy] ${formatBytes(leftOut)} of the build's output are left out here.`,
+            );
+        if (text) await dlog(this.deploymentId, text, false, false);
+    }
 }
 
 type LoggedBuild = Awaited<ReturnType<typeof buildQueueService.logged>>[number];
@@ -97,11 +151,15 @@ class BuildRunnerService {
         await buildQueueService.markHandled(build.id);
     }
 
-    /** Resumes where the last copy stopped, with values hidden, to the log's end once the build ended. */
+    /**
+     * Resumes where the last copy stopped, with values hidden, to the log's end once the build ended. Past the start it
+     * keeps, it holds only the output's end until the build ends; a copy that stops meanwhile reads that part again.
+     */
     private async copyLog(build: LoggedBuild) {
         if (!build.buildServerId || !build.buildJobName) return;
         const masked = maskableValues(build.values);
         if (!build.buildLogAt) await dlog(build.id, `Building on Server ${build.buildServer?.name ?? ""}.`);
+        const output = await StoredOutput.of(build.id);
         let last = build.buildLogAt;
         let count = 0;
         const entries = runtimeClient.logs(
@@ -111,10 +169,17 @@ class BuildRunnerService {
         for await (const entry of entries) {
             // A resumed copy starts at the last line it copied.
             if (entry.time === build.buildLogAt) continue;
-            await dlog(build.id, maskValues(entry.log, masked), false);
+            const line = maskValues(entry.log, masked);
+            if (output.holding) {
+                output.hold(line);
+                continue;
+            }
+            await output.write(line);
             last = entry.time;
-            if (++count % SAVE_EVERY === 0) await buildQueueService.recordLogged(build.id, last, false);
+            if (++count % SAVE_EVERY === 0 || output.holding)
+                await buildQueueService.recordLogged(build.id, last, false);
         }
+        await output.finish();
         await buildQueueService.recordLogged(build.id, last, true);
     }
 }

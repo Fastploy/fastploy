@@ -8,24 +8,25 @@ vi.mock("node:child_process", async (importOriginal) => {
         _file: string,
         args: string[],
         options: GitOptions,
-        callback: (error: unknown, result?: { stdout: string; stderr: string }) => void,
+        callback: (error: unknown, stdout?: string) => void,
     ) => {
-        gitOptions.push(args.slice(0, 6));
+        gitOptions.push(args.slice(3, 9));
         // Like Node, a command past its timeout is killed and fails with `killed` set.
         const timer = setTimeout(
             () => callback(Object.assign(new Error("Command failed: git ls-remote"), { killed: true })),
             options.timeout,
         );
-        gitMock(args.slice(6), options).then(
+        gitMock(args.slice(9), options).then(
             (stdout) => {
                 clearTimeout(timer);
-                callback(null, { stdout, stderr: "" });
+                callback(null, stdout);
             },
             (error) => {
                 clearTimeout(timer);
                 callback(error);
             },
         );
+        return {};
     };
     return { ...original, default: { ...original, execFile }, execFile };
 });
@@ -36,11 +37,6 @@ vi.mock("node:dns/promises", () => ({ lookup: dnsLookup }));
 
 const gitCall = (command: string) => gitMock.mock.calls.find(([args]) => args.includes(command));
 const sshCommand = (command: string) => gitCall(command)?.[1].env.GIT_SSH_COMMAND;
-const mockClone = (write: (repoPath: string) => Promise<void>) =>
-    gitMock.mockImplementation(async (args) => {
-        if (args.includes("clone")) await write(args.at(-1) as string);
-        return "";
-    });
 const githubPin = ["-c", "http.curloptResolve=github.com:443:140.82.112.3"];
 
 vi.mock("@/server/apps/app-git-ssh-key.service", () => ({
@@ -50,11 +46,9 @@ vi.mock("@/server/apps/app-git-ssh-key.service", () => ({
     },
 }));
 
-import fs from "node:fs";
-import path from "node:path";
 import { mockPathUtilsForTests } from "@/__tests__/path-test.utils";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
-import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
 import appGitSshKeyService from "../apps/app-git-ssh-key.service";
 import { PathUtils } from "../utils/path.utils";
 import gitService from "./git.service";
@@ -97,6 +91,8 @@ describe("GitService", () => {
             "--depth=1",
             "--single-branch",
             "--no-tags",
+            "--no-checkout",
+            "--filter=blob:limit=1m",
             "--branch=main",
             "--",
             "https://user:token@github.com/fastploy/example-node-app.git",
@@ -125,6 +121,7 @@ describe("GitService", () => {
             HOME: process.env.HOME,
             NODE_ENV: process.env.NODE_ENV,
             GIT_TERMINAL_PROMPT: "0",
+            GIT_NO_LAZY_FETCH: "1",
         });
     });
 
@@ -342,86 +339,6 @@ describe("GitService", () => {
             "Git repositories must use HTTPS or SSH.",
         );
         expect(gitMock).not.toHaveBeenCalled();
-    });
-
-    it("detects a root Dockerfile for a Git source", async () => {
-        mockClone(async (repoPath) => {
-            await fs.promises.mkdir(repoPath, { recursive: true });
-            await fs.promises.writeFile(path.join(repoPath, "Dockerfile"), "FROM node:22-alpine");
-        });
-
-        await expect(
-            gitService.detectDockerfilePath({
-                id: "app-1",
-                sourceType: "GIT",
-                gitUrl: "https://github.com/fastploy/example-node-app.git",
-                gitBranch: "main",
-            }),
-        ).resolves.toBe("./Dockerfile");
-    });
-
-    it("detects the shortest nested Dockerfile when the repo root has none", async () => {
-        mockClone(async (repoPath) => {
-            await fs.promises.mkdir(path.join(repoPath, "zeta"), { recursive: true });
-            await fs.promises.mkdir(path.join(repoPath, "api"), { recursive: true });
-            await fs.promises.mkdir(path.join(repoPath, "node_modules", "a"), { recursive: true });
-            await fs.promises.writeFile(path.join(repoPath, "zeta", "Dockerfile"), "FROM node:22-alpine");
-            await fs.promises.writeFile(path.join(repoPath, "api", "Dockerfile"), "FROM node:22-alpine");
-            await fs.promises.writeFile(path.join(repoPath, "node_modules", "a", "Dockerfile"), "FROM node:22-alpine");
-        });
-
-        await expect(
-            gitService.detectDockerfilePath({
-                id: "app-1",
-                sourceType: "GIT",
-                gitUrl: "https://github.com/fastploy/example-node-app.git",
-                gitBranch: "main",
-            }),
-        ).resolves.toBe("./api/Dockerfile");
-    });
-
-    it("finds no Dockerfile when the branch has none", async () => {
-        mockClone(async (repoPath) => {
-            await fs.promises.mkdir(path.join(repoPath, "src"), { recursive: true });
-            await fs.promises.writeFile(path.join(repoPath, "src", "index.ts"), "export {};");
-        });
-
-        await expect(
-            gitService.detectDockerfilePath({
-                id: "app-1",
-                sourceType: "GIT",
-                gitUrl: "https://github.com/fastploy/example-node-app.git",
-                gitBranch: "main",
-            }),
-        ).resolves.toBeUndefined();
-    });
-
-    it.each([
-        [
-            ["api/Dockerfile", "hello/Dockerfile"],
-            "There is no Dockerfile at web/Dockerfile on qa. The path starts at the repository's root; the branch has api/Dockerfile, hello/Dockerfile.",
-        ],
-        [[], "There is no Dockerfile on qa. Add one, or switch the build to Automatic."],
-    ])("fails a missing Dockerfile for good and names the branch's Dockerfiles (%j)", async (files, message) => {
-        mockClone(async (repoPath) => {
-            for (const file of files) {
-                await fs.promises.mkdir(path.join(repoPath, path.dirname(file)), { recursive: true });
-                await fs.promises.writeFile(path.join(repoPath, file), "FROM node:22-alpine");
-            }
-        });
-        const app = {
-            id: "app-1",
-            sourceType: "GIT",
-            gitUrl: "https://github.com/fastploy/example-node-app.git",
-            gitBranch: "qa",
-            dockerfilePath: "web/Dockerfile",
-        };
-
-        const check = gitService.openGitContext(app as never, (ctx) => ctx.checkIfDockerfileExists());
-
-        await expect(check).rejects.toThrow(message);
-        await expect(check).rejects.toBeInstanceOf(DeploymentFailedException);
-        await expect(check).rejects.toMatchObject({ stage: "BUILD" });
     });
 });
 

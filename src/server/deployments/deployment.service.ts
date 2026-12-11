@@ -60,21 +60,18 @@ class DeploymentService {
         assertAppSettings(app);
     }
 
-    /** A Deployment ends as DEPLOYING here; the worker carries out its rollout. */
-    async createDeployment(deploymentId: string, app: AppExecutionModel, buildJobName?: string) {
+    /**
+     * A Deployment ends as DEPLOYING here; the worker carries out its rollout. `buildDigest` is the image its build
+     * recorded, for an App that builds.
+     */
+    async createDeployment(deploymentId: string, app: AppExecutionModel, buildDigest?: string) {
         await this.validateDeployment(app);
         const vault = await zeeliVaultLinkService.valuesForDeployment(deploymentId, app);
         await dlog(deploymentId, `Starting deployment of container...`);
         // A build's image is pulled from the Compute's registry, with its pull credential in the sealed bundle.
-        const pull = buildJobName ? await registryService.pullCredential(app.environment.computeId) : undefined;
+        const pull = buildDigest ? await registryService.pullCredential(app.environment.computeId) : undefined;
         await this.sealVariables(deploymentId, app, vault, pull);
-        const image = buildJobName
-            ? await registryService.createImmutableContainerRegistryUrlForAppId(
-                  app.environment.computeId,
-                  app.id,
-                  buildJobName,
-              )
-            : required(app.containerImageSource);
+        const image = buildDigest ? registryService.imageOf(app.id, buildDigest) : required(app.containerImageSource);
         const spec = await this.saveRuntimeSpec(deploymentId, app, image);
         await volumeService.prepareDeploy(app.id);
         if (app.preDeployCommand?.trim()) await preDeployService.run(deploymentId, app);

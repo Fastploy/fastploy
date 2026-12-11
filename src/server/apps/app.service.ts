@@ -143,7 +143,7 @@ class AppService {
                 }
                 await dlog(deploymentId, `Deployment ${deploymentId} for App ${appId}`);
                 if (["GITHUB", "GIT", "GIT_SSH"].includes(app.sourceType)) {
-                    const [buildJobName, , , shouldDeployImmediately, fingerprint] = await buildService.buildApp(
+                    const [tag, , , digest, fingerprint] = await buildService.buildApp(
                         deploymentId,
                         app,
                         request.forceBuild,
@@ -151,13 +151,14 @@ class AppService {
                             gitCommitHash: request.gitCommitHash,
                             gitCommitMessage: request.gitCommitMessage,
                             buildJobName: request.buildJobName,
+                            buildDigest: request.buildDigest,
                             pin: (hash, message) => appDeploymentService.pinRevision(deploymentId, hash, message),
                         },
                     );
-                    // No build while it waits for another App's: buildApp recorded the wait.
-                    if (buildJobName) await appDeploymentService.recordBuild(deploymentId, buildJobName, fingerprint);
-                    if (!buildJobName || !shouldDeployImmediately) return "BUILDING";
-                    await deploymentService.createDeployment(deploymentId, app, buildJobName);
+                    // buildApp recorded the build it queued, or the other App's build this Deployment waits for.
+                    if (!tag || !digest) return "BUILDING";
+                    await appDeploymentService.recordBuild(deploymentId, { tag, digest }, fingerprint);
+                    await deploymentService.createDeployment(deploymentId, app, digest);
                 } else {
                     // The snapshot as stored: which credentials pull the image is decided now, like the digest.
                     const image = await imagePullService.pin(deploymentId, snapshot);
@@ -199,12 +200,14 @@ class AppService {
     async completeBuild(appId: string, deploymentId: string, buildJobName: string, gitCommitHash?: string) {
         await appDeploymentService.run(appId, deploymentId, async (snapshot, request) => {
             if (request.buildJobName !== buildJobName || request.gitCommitHash !== gitCommitHash) return "BUILDING";
+            const { buildDigest } = request;
+            if (!buildDigest) throw new ServiceException("The build recorded no image. Deploy again to build it.");
             await dlog(deploymentId, `*************************************`);
             await dlog(deploymentId, ` ✓ Build job completed successfully. `);
             await dlog(deploymentId, `*************************************`);
             await dlog(deploymentId, `Starting deployment with output from build "${buildJobName}"`);
             const app = await this.resolveConnectionCredentials(snapshot);
-            await deploymentService.createDeployment(deploymentId, app, buildJobName);
+            await deploymentService.createDeployment(deploymentId, app, buildDigest);
             return "DEPLOYING";
         });
         await rolloutSignal.publish({ appId, deploymentId });

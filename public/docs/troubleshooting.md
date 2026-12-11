@@ -67,6 +67,10 @@ Every failed deployment has one reason, which names the cause and then the fix.
 | No Server of this Compute is ready to run Apps. | Every Server is offline or not ready. | Check the Compute's Servers. |
 | Preparing the App's Volumes failed … | The step that prepares a new Volume did not finish. | Deploy again; if it keeps failing, check the Volume in the App's Storage settings. |
 | There is no Dockerfile at PATH … | The path starts at the repository's root, not at the App's root directory. A deploy from the dashboard lists the Dockerfiles the branch has. | Set the Dockerfile path, or `build.dockerfile` in `fastploy.yaml`, to one that exists, or build with Railpack. |
+| … is a link that leads out of the repository. … | A build reads only the repository's own files, and this link points at something else. | Point the link at a file of the repository, or replace it with the file. |
+| … is a link that leaves the repository. Commit the Dockerfile itself. | The Dockerfile path is a link to a file outside the repository. | Commit the Dockerfile, or set the path to one that exists. |
+| The Dockerfile's "# syntax=" line names … | Builds run only Docker's own Dockerfile syntax. | Name a version of `docker/dockerfile`, or remove the line. |
+| Git: the repository is larger than 1024 MiB at its latest commit. … | Fastploy stops downloading a repository at this size. | Keep large files out of the repository. |
 | The Compute refused this Deployment's settings. … | The Compute refused one of the App's settings; the Technical details name it. | Change that setting, then deploy again. |
 | Fastploy could not create a Replica: … | The Compute could not create the Replica, for the reason that follows. | Act on that reason, then deploy again. |
 | No Server can run a Replica: … | No Server meets what the Replica asks for, for the reason that follows. | Check the Compute's Servers and the App's resources, or add a Server. |

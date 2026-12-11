@@ -6,6 +6,7 @@ import * as z from "zod";
  */
 export const AGENT_CAPABILITIES = [
     "builds",
+    "builds.scoped",
     "bundle",
     "cleanup",
     "kernel.choice",

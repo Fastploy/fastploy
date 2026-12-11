@@ -586,7 +586,7 @@ class StackService {
                         data: {
                             ...(options.sourceCommitSha && { gitCommitHash: options.sourceCommitSha }),
                             ...(trigger === "ROLLBACK" && {
-                                buildJobName: await builtImage(tx, member.appId, options.sourceCommitSha),
+                                ...(await builtImage(tx, member.appId, options.sourceCommitSha)),
                             }),
                         },
                     });
@@ -855,11 +855,11 @@ class StackService {
 async function builtImage(tx: Prisma.TransactionClient, appId: string, gitCommitHash?: string | null) {
     if (!gitCommitHash) return undefined;
     const earlier = await tx.appDeployment.findFirst({
-        where: { appId, gitCommitHash, status: "APPLIED", buildJobName: { not: null } },
+        where: { appId, gitCommitHash, status: "APPLIED", buildDigest: { not: null } },
         orderBy: { createdAt: "desc" },
-        select: { buildJobName: true },
+        select: { buildJobName: true, buildDigest: true },
     });
-    return earlier?.buildJobName ?? undefined;
+    return earlier ?? undefined;
 }
 
 const stackService = new StackService();
