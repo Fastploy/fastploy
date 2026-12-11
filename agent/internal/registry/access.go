@@ -39,9 +39,9 @@ const SharedNamespace = "fastploy"
 const sharedCache = "buildcache"
 
 var (
-	// buildUser is `build/<appId>/<build>/<fingerprint>/<expiry>`: one build, which makes its own tag and writes its
-	// App's layer caches until the expiry in Unix seconds.
-	buildUser      = regexp.MustCompile(`^build/(` + repositoryPattern + `)/(b[0-9a-f]{12})/([0-9a-f]{64})/([0-9]{1,12})$`)
+	// buildUser is `build/<appId>/<build>/<attempt>/<fingerprint>/<expiry>`: one attempt of one build, which makes the
+	// build's tag and writes its App's layer caches until the expiry in Unix seconds.
+	buildUser      = regexp.MustCompile(`^build/(` + repositoryPattern + `)/(b[0-9a-f]{12})/[1-9][0-9]{0,2}/([0-9a-f]{64})/([0-9]{1,12})$`)
 	repositoryPath = regexp.MustCompile(`^/v2/((?:` + SharedNamespace + `/)?` + repositoryPattern + `)/(manifests/` +
 		`[A-Za-z0-9_.:-]+|blobs/[a-z0-9]+:[A-Za-z0-9=_-]+|blobs/uploads/[A-Za-z0-9=_.-]*|tags/list|` +
 		`referrers/[a-z0-9]+:[A-Za-z0-9=_-]+)$`)
@@ -68,10 +68,12 @@ const (
 	KindBuild Kind = "build"
 )
 
-// Role is a credential that verified: its kind and, for a build, its App's repository, the tag of the image it makes,
-// the layer cache of its fingerprint, and when the credential expires.
+// Role is a credential that verified: its kind and, for a build, its username, which no other attempt of the build has,
+// its App's repository, the tag of the image it makes, the layer cache of its fingerprint, and when the credential
+// expires.
 type Role struct {
 	Kind       Kind
+	Username   string
 	Repository string
 	Tag        string
 	Cache      string
@@ -102,8 +104,8 @@ func RoleOf(key []byte, authorization string, now time.Time) *Role {
 	if err != nil || expiry < now.Unix() {
 		return nil
 	}
-	return &Role{Kind: KindBuild, Repository: build[1], Tag: build[2], Cache: sharedCache + "-" + build[3],
-		Expires: time.Unix(expiry, 0)}
+	return &Role{Kind: KindBuild, Username: username, Repository: build[1], Tag: build[2],
+		Cache: sharedCache + "-" + build[3], Expires: time.Unix(expiry, 0)}
 }
 
 func basic(authorization string) (string, string, bool) {
@@ -146,8 +148,8 @@ type Request struct {
 //   - Through agent:80, only admin, which may do anything there; everything else comes over wg0, where admin may
 //     not.
 //   - pull reads manifests and blobs of any repository.
-//   - build/<appId>/<build>/<fingerprint>/<expiry> reads only the repository appId until the expiry, uploads blobs to
-//     it, and mounts a blob only from that same repository: mounting from another would copy that App's layers. It
+//   - build/<appId>/<build>/<attempt>/<fingerprint>/<expiry> reads only the repository appId until the expiry, uploads
+//     blobs to it, and mounts a blob only from that same repository: mounting from another would copy that App's layers. It
 //     writes two kinds of tag: its own, which the proxy lets it make once (Proxy.makeTag), and its App's layer caches.
 //     Every other build's image stays what that build pushed.
 //   - The shared namespace (`fastploy/…`) holds Fastploy's own images, public on ghcr.io too: over wg0 anyone reads

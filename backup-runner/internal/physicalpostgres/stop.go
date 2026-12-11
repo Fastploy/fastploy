@@ -20,9 +20,10 @@ var ErrStopNotArchived = errors.New("the database's WAL up to where it stopped d
 
 const (
 	stopArchivePoll = 2 * time.Second
-	// stopArchiveLimit is how long a restore waits for the WAL stream to upload the last of the stopped database's
-	// WAL, which it does within walPartialInterval unless it is spooling.
-	stopArchiveLimit = 10 * time.Minute
+	// stopArchiveStall is how long a restore waits for another segment of the stopped database's WAL to reach the
+	// archive. The WAL stream uploads the last one within walPartialInterval unless it is spooling, and a spool of
+	// gigabytes takes hours on a slow link.
+	stopArchiveStall = 10 * time.Minute
 )
 
 // stopPoint is where a database that shut down cleanly stopped: its shutdown checkpoint, the last WAL record it
@@ -50,10 +51,10 @@ func stoppedAt(ctx context.Context, wal *walArchive, binDir, workDir string) (*s
 	}
 	fmt.Fprintf(os.Stderr, "the database stopped at WAL %s on timeline %d; waiting for its archive to hold it\n",
 		stop.text, stop.timeline)
-	holds := func(ctx context.Context) (bool, error) {
+	holds := func(ctx context.Context) (bool, string, error) {
 		return archiveHoldsStop(ctx, wal, binDir, workDir, stop)
 	}
-	if err := awaitArchivedStop(ctx, stop, holds, stopArchivePoll, stopArchiveLimit); err != nil {
+	if err := awaitArchivedStop(ctx, stop, holds, stopArchivePoll, stopArchiveStall); err != nil {
 		return nil, err
 	}
 	fmt.Fprintf(os.Stderr, "the archive holds the database's WAL up to where it stopped, %s\n", stop.text)
@@ -95,16 +96,20 @@ func parseStopPoint(report string) (*stopPoint, error) {
 	return &stopPoint{lsn: lsn, text: text, timeline: uint32(timeline)}, nil
 }
 
-// awaitArchivedStop asks holds every poll until the archive holds the stop, for at most limit.
-func awaitArchivedStop(ctx context.Context, stop *stopPoint, holds func(context.Context) (bool, error), poll, limit time.Duration) error {
-	deadline := time.Now().Add(limit)
+// awaitArchivedStop asks holds every poll until the archive holds the stop, and gives up once the archive's last
+// segment, which holds also answers, stayed the same for stall.
+func awaitArchivedStop(ctx context.Context, stop *stopPoint, holds func(context.Context) (bool, string, error), poll, stall time.Duration) error {
+	last, progressed := "", time.Now()
 	for {
-		held, err := holds(ctx)
+		held, newest, err := holds(ctx)
 		if err != nil || held {
 			return err
 		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("%w within %s: it stopped at %s", ErrStopNotArchived, limit, stop.text)
+		if newest != last {
+			last, progressed = newest, time.Now()
+		}
+		if time.Since(progressed) >= stall {
+			return fmt.Errorf("%w, and no more of it came for %s: it stopped at %s", ErrStopNotArchived, stall, stop.text)
 		}
 		select {
 		case <-ctx.Done():
@@ -116,19 +121,24 @@ func awaitArchivedStop(ctx context.Context, stop *stopPoint, holds func(context.
 
 // archiveHoldsStop is whether the archive holds the WAL from the Backup up to the stop's shutdown checkpoint record,
 // without a segment missing. It reads the stop's segment, finished or in progress, and the next one, which a record
-// that crosses the segment's end continues in, and asks pg_waldump for the record.
-func archiveHoldsStop(ctx context.Context, wal *walArchive, binDir, workDir string, stop *stopPoint) (bool, error) {
+// that crosses the segment's end continues in, and asks pg_waldump for the record. It also answers the last segment
+// without one missing before it.
+func archiveHoldsStop(ctx context.Context, wal *walArchive, binDir, workDir string, stop *stopPoint) (bool, string, error) {
 	usable, err := wal.usable(ctx)
 	if err != nil {
-		return false, err
+		return false, "", err
+	}
+	newest := ""
+	if count := len(usable.segments); count > 0 {
+		newest = segmentName(usable.segments[count-1])
 	}
 	if usable.holed(time.Now()) {
-		return false, fmt.Errorf("%w: segment %s is missing before where the database stopped, %s",
+		return false, newest, fmt.Errorf("%w: segment %s is missing before where the database stopped, %s",
 			ErrWALHole, usable.missing.name, stop.text)
 	}
 	directory, err := os.MkdirTemp(workDir, "stop-")
 	if err != nil {
-		return false, err
+		return false, newest, err
 	}
 	defer os.RemoveAll(directory)
 	fetched := 0
@@ -140,18 +150,18 @@ func archiveHoldsStop(ctx context.Context, wal *walArchive, binDir, workDir stri
 		}
 		output := filepath.Join(directory, segmentName(segment))
 		if err := restoreWALObjectRetrying(ctx, wal.store, wal.spec.RecoveryKey, segment, output); err != nil {
-			return false, err
+			return false, newest, err
 		}
 		fetched++
 	}
 	if fetched == 0 {
-		return false, nil
+		return false, newest, nil
 	}
 	command := exec.CommandContext(ctx, filepath.Join(binDir, "pg_waldump"), "--path="+directory,
 		"--timeline="+strconv.FormatUint(uint64(stop.timeline), 10), "--start="+stop.text, "--limit=1")
 	command.Env = []string{"LC_ALL=C", "LANG=C"}
 	output, err := command.CombinedOutput()
-	return err == nil && strings.Contains(string(output), "CHECKPOINT_SHUTDOWN"), nil
+	return err == nil && strings.Contains(string(output), "CHECKPOINT_SHUTDOWN"), newest, nil
 }
 
 // reachedStop is an error unless recovery replayed the WAL up to where the database stopped.

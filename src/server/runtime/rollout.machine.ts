@@ -1,6 +1,7 @@
 import {
     decide,
     isAvailable,
+    progressedAt,
     type RolloutReplica,
     type RolloutServer,
     type RolloutSpec,
@@ -28,6 +29,8 @@ interface MachineRollout extends Omit<RolloutSpec, "startedAt" | "replicas"> {
     replicas: number;
     drainSeconds: number;
     startedAt: Date;
+    /** How long its startup check lets the App start. */
+    startupSeconds: number;
 }
 
 export interface MachineFacts {
@@ -64,10 +67,14 @@ const serving = (replica: MachineReplica) => replica.desiredState !== "STOP" && 
 /** Progress restarts the deadline, so a rollout of many Replicas is held to it per Replica. */
 function verdictOf(facts: MachineFacts, current: MachineReplica[]) {
     const { rollout } = facts;
-    const lastStart = Math.max(rollout.startedAt.getTime(), ...current.map(({ createdAt }) => createdAt.getTime()));
+    const servers = new Map(facts.servers.map((server) => [server.id, server]));
+    const progressed = current.map((replica) =>
+        progressedAt(replica, servers.get(replica.serverId), facts.now, rollout.startupSeconds),
+    );
+    const lastProgress = Math.max(rollout.startedAt.getTime(), ...progressed);
     return decide({
         now: facts.now,
-        rollout: { ...rollout, startedAt: new Date(lastStart) },
+        rollout: { ...rollout, startedAt: new Date(lastProgress) },
         replicas: current,
         servers: facts.servers,
         waiting: facts.waiting,

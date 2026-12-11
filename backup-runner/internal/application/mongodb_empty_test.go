@@ -427,3 +427,43 @@ func TestAMongoDBRestoreThatCannotSignInLeavesTheDatabaseAlone(t *testing.T) {
 		t.Fatalf("mongorestore ran after a refused sign-in: %q", got)
 	}
 }
+
+// The database may still be crashing on its full Volume when its saved copy goes back.
+func TestPuttingAMongoDBCopyBackWaitsForTheDatabaseToAnswerAgain(t *testing.T) {
+	shuttingDown := bsonDocument("ok", 0.0, "errmsg", "interrupted at shutdown", "code", int32(11600))
+	for name, crashing := range map[string][]byte{"dropped connections": nil, "refused commands": shuttingDown} {
+		t.Run(name, func(t *testing.T) {
+			server := &fakeSCRAMServer{password: "secret"}
+			port, sessions := startFakeMongoDB(t, func(session int64, command []byte) []byte {
+				if session <= 3 {
+					return crashing
+				}
+				return server.answer(session, command)
+			})
+			spec := run.Spec{
+				Action: run.ActionRestore, Engine: run.EngineMongoDB, Database: mongoRestoreTarget(port, "secret"),
+				Volume: &run.Volume{Path: t.TempDir()}, Dump: &run.Dump{DumpBytes: 1},
+			}
+			executor := Executor{DatabaseReadinessTimeout: 5 * time.Second, DatabaseReadinessRetry: 10 * time.Millisecond}
+			if err := executor.awaitDatabase(context.Background(), spec); err != nil {
+				t.Fatal(err)
+			}
+			if got := sessions.Load(); got != 4 {
+				t.Fatalf("went on after %d sessions, want the first that answers", got)
+			}
+		})
+	}
+}
+
+func TestPuttingAMongoDBCopyBackDoesNotWaitOutARefusedSignIn(t *testing.T) {
+	server := &fakeSCRAMServer{password: "secret"}
+	port, sessions := startFakeMongoDB(t, server.answer)
+	spec := run.Spec{
+		Action: run.ActionRestore, Engine: run.EngineMongoDB, Database: mongoRestoreTarget(port, "a-wrong-password"),
+		Volume: &run.Volume{Path: t.TempDir()}, Dump: &run.Dump{DumpBytes: 1},
+	}
+	executor := Executor{DatabaseReadinessTimeout: 5 * time.Second, DatabaseReadinessRetry: 10 * time.Millisecond}
+	if err := executor.awaitDatabase(context.Background(), spec); err != nil || sessions.Load() != 1 {
+		t.Fatalf("%d sessions: %v, want one that is answered", sessions.Load(), err)
+	}
+}
