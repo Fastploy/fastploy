@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.68.6](https://github.com/Fastploy/fastploy/compare/v0.68.5...v0.68.6) (2026-12-12)
+
+### Bug Fixes
+
+* **git:** make Git SSH, private-repo errors and new Apps' ports work as documented ([#118](https://github.com/Fastploy/fastploy/issues/118)) ([e2a2543](https://github.com/Fastploy/fastploy/commit/e2a2543adf1631d79e81df0f1cab2ec13f95f661))
+* **registries:** pull Fastploy's public images without an Organization's connection ([#119](https://github.com/Fastploy/fastploy/issues/119)) ([a602cd9](https://github.com/Fastploy/fastploy/commit/a602cd91f98898b0621e79da293f391de8688ec4))
+* **connections:** fill the Git host by provider, name the Apps using a Git Connection, label secret fields ([#120](https://github.com/Fastploy/fastploy/issues/120)) ([92a0d0e](https://github.com/Fastploy/fastploy/commit/92a0d0ed7f3892a6f687f2199d1f5b20a164b010))
+
 ## [0.68.5](https://github.com/Fastploy/fastploy/compare/v0.68.4...v0.68.5) (2026-12-12)
 
 ### Bug Fixes
