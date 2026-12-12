@@ -54,10 +54,12 @@ type State struct {
 	Network Network `json:"network"`
 }
 
-// Network is what the table needs of the mesh document: the Server's container subnet, whose first address is the
-// source a hairpin's packets take, and on a hub the pairs it forwards over wg0. The mesh sets it whenever its document
-// changes it.
+// Network is what the table needs of the mesh document: the Server's wg0 address, where the Compute's registry listens,
+// the Server's container subnet, whose first address is the source a hairpin's packets take, and on a hub the pairs
+// it forwards over wg0. The mesh sets it whenever its document changes it.
 type Network struct {
+	// Address is the Server's wg0 address without its prefix length, empty before the first mesh document.
+	Address string `json:"address,omitempty"`
 	// ContainerSubnet is the Server's /23 of ContainerRange, empty before the control plane allocated it.
 	ContainerSubnet string `json:"containerSubnet,omitempty"`
 	// Forward is what a hub forwards from wg0 back out of wg0 (the mesh document's self.forward); every other packet
@@ -65,8 +67,14 @@ type Network struct {
 	Forward []v1.MeshForward `json:"forward,omitempty"`
 }
 
-// Validate refuses a subnet outside ContainerRange, and forwarding that is not between IPv4 networks.
+// Validate refuses an address that is not IPv4, a subnet outside ContainerRange, and forwarding that is not between
+// IPv4 networks.
 func (n Network) Validate() error {
+	if n.Address != "" {
+		if address, err := netip.ParseAddr(n.Address); err != nil || !address.Is4() {
+			return fmt.Errorf("the mesh address %q is not an IPv4 address", n.Address)
+		}
+	}
 	if n.ContainerSubnet != "" {
 		subnet, err := ipv4Network(n.ContainerSubnet)
 		if err != nil || !containerRange.Contains(subnet.Addr()) || subnet.Bits() < containerRange.Bits() {

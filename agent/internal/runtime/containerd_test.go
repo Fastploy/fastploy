@@ -113,3 +113,25 @@ func TestEveryContainerMayOpenAsManyFilesAsUnderDocker(t *testing.T) {
 		t.Errorf("rlimits %+v, want %+v", spec.Process.Rlimits, want)
 	}
 }
+
+// As under Docker, a container on a network namespace of its own lets a process that is not root listen on port 80:
+// a Node image that runs as its user crashed with EACCES on the port its Domain targets. A system workload on the
+// Server's network leaves the Server's parameter alone.
+func TestAContainerThatIsNotRootMayListenOnAnyPortOfItsOwnNetwork(t *testing.T) {
+	ctx := namespaces.WithNamespace(context.Background(), Namespace)
+	for name, create := range map[string]Create{
+		"a Replica":         {ID: "r1", Spec: v1.RuntimeSpec{Image: "app"}},
+		"a sidecar":         {ID: "s1", Spec: v1.RuntimeSpec{Image: "app"}, JoinNetwork: "/proc/1/ns/net"},
+		"a system workload": {ID: "fastploy-registry", Spec: v1.RuntimeSpec{Image: "registry"}, HostNetwork: true},
+	} {
+		spec, err := oci.GenerateSpecWithPlatform(ctx, nil, "linux/amd64", &containers.Container{ID: create.ID},
+			containerOpts(ocispec.Image{}, create)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, set := spec.Linux.Sysctl["net.ipv4.ip_unprivileged_port_start"]
+		if create.HostNetwork == set || set && value != "0" {
+			t.Errorf("%s: sysctls %v", name, spec.Linux.Sysctl)
+		}
+	}
+}

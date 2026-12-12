@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net/netip"
 
 	"github.com/fastploy/fastploy/agent/internal/hostpolicy"
 	"github.com/fastploy/fastploy/agent/internal/hostsecurity"
@@ -57,6 +58,9 @@ func meshNetwork(host hostpolicy.Host) Network {
 // NetworkOfMesh is what the mesh document says of this Server's container network.
 func NetworkOfMesh(self v1.MeshSelf) Network {
 	network := Network{Forward: self.Forward}
+	if prefix, err := netip.ParsePrefix(self.Address); err == nil {
+		network.Address = prefix.Addr().String()
+	}
 	if self.ContainerSubnet != nil {
 		network.ContainerSubnet = *self.ContainerSubnet
 	}

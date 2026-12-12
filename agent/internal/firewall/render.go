@@ -35,9 +35,22 @@ var trusted = []string{"lo", "wg0", "tailscale0"}
 const containerAccept = fromContainers + `accept`
 
 // lockdownContainerAccept trusts them in the lockdown only to the Server's own address in the container network, where
-// its resolver and registry listen. To any other address of the Server they are visitors: an App reaches the ports the
-// lockdown opens, such as a public App's, and no closed one.
+// its resolver listens, and to the Compute's registry on the Server's wg0 address (registryAccept). To any other
+// address of the Server they are visitors: an App reaches the ports the lockdown opens, such as a public App's, and no
+// closed one.
 const lockdownContainerAccept = fromContainers + `ip daddr @container_subnets accept`
+
+// registryPort is where the Compute's registry listens on its Server's wg0 address (registry.Port).
+const registryPort = 5000
+
+// registryAccept lets a build on the registry's own Server push to it: its packets reach the local wg0 address from a
+// container's veth, where a build on another Server's arrive on wg0. Which containers may is the policy table's.
+func registryAccept(address string) []string {
+	if address == "" {
+		return nil
+	}
+	return []string{fmt.Sprintf("%sip daddr %s tcp dport %d accept", fromContainers, address, registryPort)}
+}
 
 const fromContainers = `iifname "` + containerInterfaces + `" ip saddr @container_subnets `
 
@@ -76,7 +89,8 @@ flush table inet fastploy
 	out.WriteString(renderForward(state.Network.Forward))
 	sets, chains := "", ""
 	if security != nil {
-		sets, chains = hostpolicy.AccessChains(table, trusted, []string{lockdownContainerAccept}, *security)
+		sets, chains = hostpolicy.AccessChains(table, trusted,
+			append([]string{lockdownContainerAccept}, registryAccept(state.Network.Address)...), *security)
 	}
 	out.WriteString(sets)
 	fmt.Fprintf(&out, "table %s {\n%s%s%s%s%s%s}\n", table, protectHost(), protectContainers, protectPorts(state.Fenced),

@@ -552,8 +552,8 @@ func TestAStopDuringATrialRevertsIt(t *testing.T) {
 	}
 }
 
-// The container subnet and the hub's forwarding are set whenever the firewall does not hold the document's, whatever
-// the mesh's own file says: a firewall reinstalled with an empty state gets them back.
+// The Server's address, the container subnet and the hub's forwarding are set whenever the firewall does not hold the
+// document's, whatever the mesh's own file says: a firewall reinstalled with an empty state gets them back.
 func TestTheFirewallsNetworkFollowsItsState(t *testing.T) {
 	m, _, _ := testSystem(t, everyone)
 	var firewallState firewall.Network
@@ -578,6 +578,11 @@ func TestTheFirewallsNetworkFollowsItsState(t *testing.T) {
 	hub.Self.ContainerSubnet = pointer("10.42.2.0/23")
 	if _, err := m.Apply(ctx, "sha256:2", hub); err != nil || sets != 3 || firewallState.ContainerSubnet != "10.42.2.0/23" ||
 		!slices.Equal(firewallState.Forward, hub.Self.Forward) {
+		t.Fatalf("set %d times, the firewall holds %+v: %v", sets, firewallState, err)
+	}
+	// A firewall from before it held the Server's address gets it.
+	firewallState.Address = ""
+	if _, err := m.Apply(ctx, "sha256:2", hub); err != nil || sets != 4 || firewallState.Address != "10.192.37.2" {
 		t.Fatalf("set %d times, the firewall holds %+v: %v", sets, firewallState, err)
 	}
 }

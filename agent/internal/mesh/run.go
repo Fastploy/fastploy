@@ -99,7 +99,7 @@ func (m *Mesh) network(ctx context.Context, self v1.MeshSelf) error {
 	wanted := firewall.NetworkOfMesh(self)
 	if m.System.Network != nil {
 		current, err := m.System.Network()
-		if err == nil && current.ContainerSubnet == wanted.ContainerSubnet &&
+		if err == nil && current.Address == wanted.Address && current.ContainerSubnet == wanted.ContainerSubnet &&
 			(slices.Equal(current.Forward, wanted.Forward) || len(current.Forward) == 0 && len(wanted.Forward) == 0) {
 			return nil
 		}
