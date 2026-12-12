@@ -1,7 +1,12 @@
 import { formatClock, formatDuration } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppBuildMethod } from "@/shared/model/app-source-info.model";
-import type { DeploymentInfoModel, DeploymentStatus, DeploymentTrigger } from "@/shared/model/deployment-info.model";
+import {
+    type DeploymentInfoModel,
+    type DeploymentStatus,
+    type DeploymentTrigger,
+    rollbackBlocker,
+} from "@/shared/model/deployment-info.model";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { imageReferenceLabel, shortImageLabel } from "@/web/lib/utils/app-source.utils";
 import { queuedStep } from "@/web/pages/deployments/deployment-history.utils";
@@ -105,18 +110,43 @@ export const BUILD_METHOD_IN_ROW: Record<AppBuildMethod, string> = {
     RAILPACK: "Automatic build",
 };
 
-/** What rolling back to a Deployment brings back, in one sentence: its image or commit, settings and variables. */
-export function rollbackPrompt(item: DeploymentInfoModel) {
+/**
+ * What rolling back to a Deployment brings back, in one sentence: which Deployment, by when it ran, and its image or
+ * commit, settings and variables.
+ */
+export function rollbackPrompt(item: DeploymentInfoModel, when: string, replacesInProgress = false) {
     const vault = item.vault ? ` and Zeeli Vault version ${item.vault.version}` : "";
+    const deployment = `the Deployment of ${when}`;
+    // The server supersedes every open request older than the new one, so a rollback ends the one on its way.
+    const replaces = replacesInProgress ? " It replaces the Deployment in progress, which stops." : "";
     if (item.image)
         return {
             title: `Roll back to ${imageReferenceLabel(item.image)}?`,
-            description: `It deploys this image again with the settings and variables it ran with${vault}.`,
+            description: `It deploys ${deployment} again: this image with the settings and variables it ran with${vault}.${replaces}`,
         };
+    const commit = item.gitCommit?.slice(0, 7);
+    if (!commit)
+        return {
+            title: `Roll back to ${deployment}?`,
+            description: `It deploys it again with the settings and variables it ran with${vault}.${replaces}`,
+        };
+    const message = item.gitCommitMessage?.split("\n")[0];
     return {
-        title: `Roll back to ${item.gitCommit?.slice(0, 7) ?? "this Deployment"}?`,
-        description: `It deploys this commit again with the settings and variables it ran with${vault}, rebuilding only if its image is gone.`,
+        title: `Roll back to ${commit}?`,
+        description: `It deploys ${deployment} again: commit ${commit}${message ? ` (${message})` : ""} with the settings and variables it ran with${vault}, rebuilding only if its image is gone.${replaces}`,
     };
+}
+
+const ROLLBACK_BLOCKED: Record<NonNullable<ReturnType<typeof rollbackBlocker>>, string> = {
+    current: "This is the App's current Deployment.",
+    "in-progress": "It is still deploying, so it has no image to go back to yet.",
+    "no-image": "It never ran, so it has no image to go back to.",
+};
+
+/** Why this Deployment of the history can't be rolled back to, in words, or undefined when it can. */
+export function rollbackUnavailable(item: DeploymentInfoModel, history: DeploymentInfoModel[]) {
+    const blocker = rollbackBlocker(item, history);
+    return blocker && ROLLBACK_BLOCKED[blocker];
 }
 
 /** The running clock while a deploy is active, else how long its Build took. */
@@ -173,9 +203,6 @@ export function deploymentOrigin(
     const what = item.trigger === "push" && gitBranch ? `Push to ${gitBranch}` : TRIGGER_WORDS[item.trigger];
     return item.triggeredBy ? `${what} by ${item.triggeredBy}` : what;
 }
-
-/** Any earlier Deployment can come back: its snapshot holds the image or commit and the configuration. */
-export const isRollbackTarget = (item: DeploymentInfoModel) => item.status === "SHUTDOWN";
 
 /**
  * The live status is pushed the moment a Replica changes; the history is polled. The deploy the

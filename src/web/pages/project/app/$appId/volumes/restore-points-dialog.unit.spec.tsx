@@ -92,6 +92,16 @@ it("restores a Volume only once someone confirmed it, saying Undo restore keeps 
     expect(restored).toHaveBeenCalledWith(expect.objectContaining({ params: { snapshotId: "point-1" } }));
 });
 
+it("folds the Server's own words of a failed restore point under Technical details", async () => {
+    api.answer(appContracts.listRestorePoints, () => [point({ state: "FAILED", error: "fsfreeze: exit status 1" })]);
+    open();
+
+    expect(await screen.findByText("The Server couldn't save it. Save a restore point again.")).toBeTruthy();
+    const details = screen.getByText("Technical details").closest("details");
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain("fsfreeze: exit status 1");
+});
+
 it("deletes a restore point once confirmed", async () => {
     const deleted = vi.fn(() => undefined);
     api.answer(appContracts.listRestorePoints, () => [point({})]);
@@ -111,10 +121,9 @@ it("shows people who can only read the App the restore points, without actions",
     expect(screen.queryByRole("button", { name: "Save restore point" })).toBeNull();
 });
 
-it("says why a restore point could not be saved", () => {
-    expect(restorePointDetail(point({ state: "FAILED", error: "The Volume's filesystem is full." }), "now")).toBe(
-        "The Volume's filesystem is full.",
-    );
-    expect(restorePointDetail(point({ state: "FAILED" }), "now")).toBe("The Server couldn't save it.");
+it("says a restore point could not be saved in plain words, never the Server's own", () => {
+    const failed = "The Server couldn't save it. Save a restore point again.";
+    expect(restorePointDetail(point({ state: "FAILED", error: "fsfreeze: exit status 1" }), "now")).toBe(failed);
+    expect(restorePointDetail(point({ state: "FAILED" }), "now")).toBe(failed);
     expect(restorePointDetail(point({ label: "Nightly" }), "8 Dec 2026")).toBe("Restore point · 8 Dec 2026");
 });

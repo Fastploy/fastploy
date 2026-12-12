@@ -25,7 +25,7 @@ import runtimeClient from "@/server/runtime/runtime-client";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
 import stackService from "@/server/stacks/stack.service";
 import { appsContracts } from "@/shared/contracts/app/apps";
-import { changesWhatRuns } from "@/shared/model/deployment-info.model";
+import { changesWhatRuns, leftImage, NO_IMAGE_TO_ROLL_BACK_TO } from "@/shared/model/deployment-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
@@ -196,6 +196,7 @@ export const appsRoutes = [
     bind(appsContracts.rollBackApp, async ({ identity, params, resolved: { app } }) => {
         const target = await deploymentService.getDeploymentHistoryEntryById(app.id, params.deploymentId);
         if (!target) throw new ServiceException("That Deployment is no longer available to roll back to.");
+        if (!leftImage(target.status)) throw new ServiceException(NO_IMAGE_TO_ROLL_BACK_TO);
         const origin = await originOf(identity, "rollback");
         const deploymentId = await appService.redeployPrevious(app.id, params.deploymentId, origin);
         const label = target.image || target.gitCommit?.slice(0, 7) || "the earlier Deployment";
