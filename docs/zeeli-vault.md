@@ -197,7 +197,8 @@ meanwhile is not overwritten. It then stores the version, the check time and cle
 
 The Project's changes bar compares each App's stored hash with its running Deployment's. When they
 differ, **Zeeli Vault variables** is listed among the App's changes (Review changes shows it next to
-Variables, Resources and the other groups). A Deployment still building delivers the version its build
+Variables, Resources and the other groups), and `GET /apps/:appId/changes` and `fastploy changes` list
+it as `vault:values`, which only a deploy brings and Discard cannot put back. A Deployment still building delivers the version its build
 read; when Vault changed meanwhile, the App is listed once that Deployment runs. Apps whose selected
 keys did not change are not listed.
 
