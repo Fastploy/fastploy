@@ -529,6 +529,23 @@ fastploy backups restore <service> --backup <id> [--to latest|<time>] [options]
 | `--no-wait` | Return once the Restore starts |
 | `--timeout <value>` | Minutes to wait (60) |
 
+## fastploy backups restore-new
+
+Restore one of a database's Backups into a database Fastploy adds next to it, without changing the database, and wait until it finishes.
+
+```sh
+fastploy backups restore-new <service> --backup <id> [--name <name>] [options]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
+| `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
+| `--backup <value>` | The Backup to restore, by the ID fastploy backups list shows |
+| `--name <value>` | The new database's name (the service's own with -restored) |
+| `--no-wait` | Return once the new database is added |
+| `--timeout <value>` | Minutes to wait (60) |
+
 ## fastploy backups storage
 
 Where backups can go: Fastploy Backups and your own buckets, by the name backup.storage takes, and what each Compute keeps there. Changes nothing.

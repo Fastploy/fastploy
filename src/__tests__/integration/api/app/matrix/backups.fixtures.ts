@@ -15,6 +15,7 @@ export function backupsFixtures(ids: OrganizationIds) {
     return {
         listBackups: {},
         restoreDatabaseBackup: { ...recoveryPoint, body: { targetAppId: ids.appId } },
+        restoreBackupIntoNewDatabase: { ...recoveryPoint, body: { environmentId: ids.environmentId } },
         restoreVolumeBackup: { ...recoveryPoint, body: { volumeId: "volume-1" } },
         rollbackRestore: restore,
         cancelRestore: restore,

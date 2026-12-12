@@ -239,6 +239,10 @@ const IN_HANDLER: Record<string, Decide> = {
     startBackup: (c) => backups(c, "deploy"),
     getBackup: (c) => backups(c, "read"),
     restoreBackup: (c) => backups(c, "write"),
+    restoreBackupIntoNewDatabase: (c) => {
+        const restores = backups(c, "write");
+        return restores !== "pass" ? restores : passIf(c.createApps && keyReaches(c, "FULL", true));
+    },
     getServerLoss: (c) => backups(c, "read"),
     restoreOnAnotherServer: (c) => backups(c, "write"),
     getRestore: (c) => backups(c, "read"),

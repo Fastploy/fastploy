@@ -10,10 +10,12 @@ import backupRecoveryPackageService from "@/server/backups/backup-recovery-packa
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
 import manualBackupService from "@/server/backups/manual-backup.service";
+import newDatabaseRestoreService from "@/server/backups/new-database-restore.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
 import objectStorageConnectionService from "@/server/connections/object-storage-connection.service";
-import type { RequesterIdentity } from "@/server/utils/shared-authorization.utils";
+import { originOf } from "@/server/deployments/deployment-origin.utils";
+import { ensureCreateAppInEnvironment, type RequesterIdentity } from "@/server/utils/shared-authorization.utils";
 import { backupsContracts as contracts } from "@/shared/contracts/app/backups";
 import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
@@ -26,6 +28,18 @@ async function backupableApps(session: UserSession) {
             UserGroupUtils.sessionHasWriteAccessForApp(session, app.id) &&
             (app.appType !== "APP" || app.appVolumes.some((volume) => !volume.sharedVolumeId)),
     );
+}
+
+/** Environment Previews take no Apps of their own. */
+async function newDatabaseEnvironments(session: UserSession) {
+    const environments = await dataAccess.client.environment.findMany({
+        where: { organizationId: session.organizationId, deletionRequestedAt: null, type: { not: "PREVIEW" } },
+        select: { id: true, name: true, projectId: true, project: { select: { name: true } } },
+        orderBy: [{ project: { name: "asc" } }, { createdAt: "asc" }],
+    });
+    return environments
+        .filter(({ projectId }) => UserGroupUtils.sessionCanCreateNewAppsForProject(session, projectId))
+        .map(({ project, ...environment }) => ({ ...environment, projectName: project.name }));
 }
 
 /** A deleted schedule is found, so the service says it is gone. */
@@ -41,15 +55,17 @@ async function policyOfApp(identity: RequesterIdentity, appId: string, policyId:
 
 export const backupsRoutes = [
     bind(contracts.listBackups, async ({ identity: { session } }) => {
-        const [rows, apps, storage] = await Promise.all([
+        const [rows, apps, storage, environments] = await Promise.all([
             backupCatalogService.getRows(session.organizationId),
             backupableApps(session),
             objectStorageConnectionService.getAll(session.organizationId),
+            newDatabaseEnvironments(session),
         ]);
         return {
             rows,
             apps,
             storageConnections: storage.map(({ id, name, managed }) => ({ id, name, managed })),
+            environments,
         };
     }),
     bind(contracts.restoreDatabaseBackup, async ({ identity, params: { recoveryPointId }, body }) => {
@@ -66,6 +82,23 @@ export const backupsRoutes = [
                 }),
         );
         return undefined;
+    }),
+    bind(contracts.restoreBackupIntoNewDatabase, async ({ identity, params: { recoveryPointId }, body }) => {
+        const { session } = identity;
+        const environment = await ensureCreateAppInEnvironment(identity, body.environmentId);
+        const origin = await originOf(identity, "deploy");
+        const restore = await auditRestoreRequest(
+            session,
+            { action: "backup.restore_new.start", targetType: "ENVIRONMENT", targetId: environment.id },
+            { artifactId: recoveryPointId },
+            () =>
+                newDatabaseRestoreService.start(session.organizationId, recoveryPointId, {
+                    environment,
+                    name: body.name,
+                    origin,
+                }),
+        );
+        return { appId: restore.appId, name: restore.name, restoreRunId: restore.id };
     }),
     bind(contracts.restoreVolumeBackup, async ({ identity, params: { recoveryPointId }, body: { volumeId } }) => {
         const { session } = identity;

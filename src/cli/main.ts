@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Command, Input, Options, Result } from "./command";
 import { login, logout, whoami } from "./commands/auth";
-import { backupsList, backupsRestore, backupsRun, backupsStorage } from "./commands/backups";
+import { backupsList, backupsRestore, backupsRestoreNew, backupsRun, backupsStorage } from "./commands/backups";
 import { changesDiscard, changesList } from "./commands/changes";
 import { cron, cronCancel, cronRun, cronRuns } from "./commands/cron";
 import { dbConnect, dbCreate } from "./commands/db";
@@ -72,6 +72,7 @@ export const COMMANDS: Command[] = [
     backupsList,
     backupsRun,
     backupsRestore,
+    backupsRestoreNew,
     backupsStorage,
     dbConnect,
     dbCreate,

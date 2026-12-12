@@ -57,6 +57,38 @@ export const backupContracts = {
         // Replacing data is destructive, so it takes a full-access key, like changing an App's settings.
         access: backupsAnd("write"),
     }),
+    restoreBackupIntoNewDatabase: defineContract({
+        surface: "v1",
+        method: "POST",
+        path: "/apps/:appId/backups/:backupId/restore-new",
+        summary:
+            "Restore one of a database's Backups into a database Fastploy adds and deploys for it, of the same type; the database backed up does not change. The Restore starts once the new database runs.",
+        params: z.object({ appId: z.string(), backupId: z.string().uuid() }),
+        body: z.object({
+            name: z
+                .string()
+                .trim()
+                .min(1)
+                .max(63)
+                .optional()
+                .describe("The new database's name; the database's own with -restored when left out"),
+            environmentId: z
+                .string()
+                .min(1)
+                .optional()
+                .describe("The Environment to add it to; the database's own when left out"),
+        }),
+        response: z.object({
+            restoreId: z.string(),
+            appId: z.string().describe("The new database, whose Restore GET /apps/:appId/restores/:restoreId follows"),
+            name: z.string(),
+        }),
+        // Copying the data elsewhere takes what restoring it does, and adding the database what adding an App does.
+        access: {
+            kind: "inHandler",
+            reason: "Access to Backups and write access to the App, and the right to add Apps to the Environment.",
+        },
+    }),
     getServerLoss: defineContract({
         surface: "v1",
         method: "GET",

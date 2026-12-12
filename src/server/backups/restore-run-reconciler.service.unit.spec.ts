@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     findTask: vi.fn(),
     cancelTask: vi.fn(),
     cancelRestore: vi.fn(),
+    proceedNew: vi.fn(),
 }));
 vi.mock("../adapters/db.client", () => ({
     default: {
@@ -28,6 +29,8 @@ vi.mock("./backup-operation-cancellation.service", () => ({ default: { cancelRes
 vi.mock("./database-restore.service", () => ({
     default: { continueAfterSafetyBackup: mocks.continueSafety, failAfterSafetyBackup: mocks.failSafety },
 }));
+
+vi.mock("./new-database-restore.service", () => ({ default: { proceed: mocks.proceedNew } }));
 
 import restoreRunReconcilerService from "./restore-run-reconciler.service";
 
@@ -50,6 +53,20 @@ describe("RestoreRunReconcilerService", () => {
         });
         mocks.findRestore.mockResolvedValue({ id: "restore-1", status: "PREPARING", ...restore });
     };
+
+    it("leaves a restore into a new database to wait for that database, however long it prepares", async () => {
+        mocks.findRestoreUnique.mockResolvedValue({
+            id: "restore-1",
+            status: "PREPARING",
+            organizationId: "organization-1",
+            updatedAt: new Date(Date.now() - 10 * 60_000),
+            taskId: null,
+            intoNewDatabase: true,
+        });
+        await restoreRunReconcilerService.reconcile("restore-1");
+        expect(mocks.proceedNew).toHaveBeenCalledWith("restore-1");
+        expect(mocks.updateManyRestore).not.toHaveBeenCalled();
+    });
 
     it("releases a stale preparation that never started a restore runner", async () => {
         preparing({ organizationId: "organization-1", preRestoreBackupRun: null });
@@ -266,7 +283,34 @@ describe("RestoreRunReconcilerService", () => {
 
             running({ updatedAt: new Date(Date.now() - 10 * 60_000) });
             await restoreRunReconcilerService.reconcile("restore-1");
-            failedWith("RESTORE_RUNNER_MISSING");
+            failedWith(
+                "RESTORE_RUNNER_MISSING",
+                "The restore stopped before it finished, so the data may be incomplete. Undo the restore to bring back the saved copy.",
+            );
+            expect(mocks.updateManyRestore.mock.calls[0]?.[0].data).toMatchObject({ databaseEmptied: true });
+        });
+
+        it("fails a lost restore into a new database without marking any database emptied", async () => {
+            running({ intoNewDatabase: true, updatedAt: new Date(Date.now() - 10 * 60_000) });
+            mocks.findTask.mockResolvedValue(null);
+            await restoreRunReconcilerService.reconcile("restore-1");
+            failedWith(
+                "RESTORE_RUNNER_MISSING",
+                "The restore stopped before it finished, so the data may be incomplete. The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.",
+            );
+            expect(mocks.updateManyRestore.mock.calls[0]?.[0].data).not.toHaveProperty("databaseEmptied");
+
+            mocks.updateManyRestore.mockClear();
+            running({ intoNewDatabase: true });
+            mocks.findTask.mockResolvedValue(
+                ended({ finishedAt: null, createdAt: new Date(Date.now() - 2 * 86_400_000) }),
+            );
+            await restoreRunReconcilerService.reconcile("restore-1");
+            failedWith(
+                "RUNNER_DEADLINE_EXCEEDED",
+                expect.stringContaining("The database the Backup came from was not changed."),
+            );
+            expect(mocks.updateManyRestore.mock.calls[0]?.[0].data).not.toHaveProperty("databaseEmptied");
         });
 
         it("finishes stopping a cancelling restore", async () => {

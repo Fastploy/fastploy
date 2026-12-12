@@ -84,7 +84,8 @@ class BackupOperationCancellationService {
             await taskService.cancel(restore.taskId);
             const task = await dataAccess.client.task.findUnique({ where: { id: restore.taskId } });
             if (task && !task.finishedAt) return;
-            if (task && databaseEmptiedBy(task))
+            // A new database keeps what was loaded, since nothing was saved to put back.
+            if (task && databaseEmptiedBy(task) && !restore.intoNewDatabase)
                 return databaseRestoreRunService.putBack({ ...restore, status: "CANCELLING" }, "CANCELLED_BY_USER");
         }
         await dataAccess.client.restoreRun.update({

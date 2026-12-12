@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo } from "react";
+import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
 import { formatRelativeTime } from "@/shared/format/date";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { Kpi, KpiUnit } from "@/web/components/custom/kpi";
@@ -21,10 +22,12 @@ const OPEN_BY_DEFAULT_LIMIT = 3;
 export default function BackupsTable({
     data: rows,
     databases,
+    environments,
     canChange,
 }: {
     data: BackupPolicyRow[];
     databases: RestoreDatabase[];
+    environments: EnvironmentChoice[];
     canChange: (policy: BackupPolicyRow) => boolean;
 }) {
     const actions = useBackupActions();
@@ -57,11 +60,14 @@ export default function BackupsTable({
                 </TabsContent>
             </QueryTabs>
             <DatabaseRestoreDialog
+                open={Boolean(actions.databaseRestore)}
                 target={actions.databaseRestore}
                 databases={databases}
+                environments={environments}
                 busy={actions.busy}
                 onClose={actions.closeDatabaseRestore}
                 onRestore={Actions.handler(actions.restoreInto)}
+                onRestoreNew={Actions.handler(actions.restoreIntoNew)}
             />
             <PhysicalRestoreDialog
                 target={actions.physicalRestore}

@@ -20445,6 +20445,237 @@ paths:
                   - title
                   - status
                 additionalProperties: false
+  /api/v1/apps/{appId}/backups/{backupId}/restore-new:
+    post:
+      summary: Restore one of a database's Backups into a database Fastploy adds and deploys for it, of the same type; the database backed up does not change. The Restore starts once the new database runs.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: backupId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $schema: https://json-schema.org/draft/2020-12/schema
+              type: object
+              properties:
+                name:
+                  description: The new database's name; the database's own with -restored when left out
+                  type: string
+                  minLength: 1
+                  maxLength: 63
+                environmentId:
+                  description: The Environment to add it to; the database's own when left out
+                  type: string
+                  minLength: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  restoreId:
+                    type: string
+                  appId:
+                    type: string
+                    description: The new database, whose Restore GET /apps/:appId/restores/:restoreId follows
+                  name:
+                    type: string
+                required:
+                  - restoreId
+                  - appId
+                  - name
+                additionalProperties: false
+        "400":
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "404":
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "422":
+          description: Unprocessable Entity
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
+        "500":
+          description: Internal Server Error
+          content:
+            application/problem+json:
+              schema:
+                $schema: https://json-schema.org/draft/2020-12/schema
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: number
+                  detail:
+                    type: string
+                  code:
+                    type: string
+                  errors:
+                    type: object
+                    propertyNames:
+                      type: string
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                  fix:
+                    type: string
+                  requestId:
+                    type: string
+                required:
+                  - type
+                  - title
+                  - status
+                additionalProperties: false
   /api/v1/apps/{appId}/server-loss:
     get:
       summary: "What restoring an app whose Server was lost on another Server would do: each Volume's Backup and its time, the writes it cannot bring back, the Servers that could take it, and the restore under way or last ended"

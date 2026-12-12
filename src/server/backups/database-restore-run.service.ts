@@ -24,7 +24,7 @@ import {
     runnerOutcome,
     unstartableRunnerReason,
 } from "./backup-task.utils";
-import { failRestoreRun, withRestoreLock } from "./restore-execution.utils";
+import { failLoadingRestoreRun, failRestoreRun, unchangedWords, withRestoreLock } from "./restore-execution.utils";
 import { enlargedWords, grownBytes, tooLargeForVolumeWords } from "./restore-room.utils";
 import { VOLUME_TASK_PATH } from "./volume-backup.service";
 
@@ -195,11 +195,10 @@ class DatabaseRestoreRunService {
         const { result } = outcome;
         const loadedId = restore.puttingBack ? restore.preRestoreArtifactId : restore.artifactId;
         if (result.action !== "RESTORE" || result.runId !== restore.id || result.artifactId !== loadedId) {
-            return failRestoreRun(
-                restore.id,
+            return failLoadingRestoreRun(
+                restore,
                 "RUNNER_RESULT_MISMATCH",
                 "Fastploy couldn't confirm the restore finished.",
-                { databaseEmptied: true },
             );
         }
         const end = { activeTargetKey: null, databaseEmptied: false, finishedAt: result.completedAt };
@@ -232,7 +231,8 @@ class DatabaseRestoreRunService {
             return this.grow(restore, outcome.shortBytes);
         if (restore.puttingBack && task.lost && restore.attempt + 1 < LAST_ATTEMPT)
             return this.change(restore, { taskId: null, attempt: restore.attempt + 1 });
-        return databaseEmptiedBy(task) && !restore.puttingBack
+        // A new database holds nothing to put back.
+        return databaseEmptiedBy(task) && !restore.puttingBack && !restore.intoNewDatabase
             ? this.putBack(restore, outcome.errorCode)
             : this.fail(restore, outcome);
     }
@@ -325,13 +325,17 @@ class DatabaseRestoreRunService {
             return;
         }
         if (restore.puttingBack) return this.fail(restore, { completed: false, errorCode: "DISK_FULL", detail: "" });
-        await failRestoreRun(restore.id, "VOLUME_TOO_SMALL", `${words} Nothing was changed.`);
+        await failRestoreRun(restore.id, "VOLUME_TOO_SMALL", `${words} ${unchangedWords(restore.intoNewDatabase)}`);
     }
 
     private async fail(restore: Restore, outcome: Failure): Promise<void> {
         if (!restore.puttingBack) {
             const reason = unstartableRunnerReason(outcome) ?? reasonOf(outcome.errorCode);
-            return failRestoreRun(restore.id, outcome.errorCode, `${reason} Nothing was changed.`);
+            return failRestoreRun(
+                restore.id,
+                outcome.errorCode,
+                `${reason} ${unchangedWords(restore.intoNewDatabase)}`,
+            );
         }
         const full = ["DISK_FULL", "VOLUME_TOO_SMALL"].includes(outcome.errorCode);
         const next = full

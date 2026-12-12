@@ -609,7 +609,7 @@ describe("REST API v1", () => {
                 { name: "tag", in: "query", required: false },
             ],
         });
-        expect(Object.keys(document.paths)).toHaveLength(59);
+        expect(Object.keys(document.paths)).toHaveLength(60);
         expect(document.paths["/api/v1/computes/{computeId}/security/activity"].get.parameters).toEqual(
             expect.arrayContaining([expect.objectContaining({ name: "before", in: "query" })]),
         );

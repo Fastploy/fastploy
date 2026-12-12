@@ -2756,6 +2756,9 @@ model RestoreRun {
   /// It emptied the database, and nothing filled it again since, neither a restore nor an upgrade's Undo: Undo restore
   /// puts the copy back, without saving the database first.
   databaseEmptied       Boolean             @default(false)
+  /// It restores into a database Fastploy added for it: it waits, PREPARING, until that database's first Deployment
+  /// runs, saves nothing first, and a failure changes no other database.
+  intoNewDatabase       Boolean             @default(false)
   /// A Volume restored on another Server than its own, lost: its new image is made there, nothing is
   /// saved first, and its recovery swaps it with the rest of its group (phase RESTORED until then).
   targetServerId        String?

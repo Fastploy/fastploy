@@ -1,7 +1,6 @@
 import { IconArchive as ArchiveIcon } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import { backupsContracts } from "@/shared/contracts/app/backups";
-import { BACKUP_ENGINE_BY_APP_TYPE } from "@/shared/model/backup-policy-edit.model";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -12,6 +11,7 @@ import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { NoAccess } from "@/web/lib/permissions/can";
 import { type Permissions, usePermissions } from "@/web/lib/permissions/use-permissions";
+import { restoreDatabasesOf } from "./backup-view.utils";
 import BackupsTable from "./backups-table";
 import NewBackupSchedule from "./new-backup-schedule";
 
@@ -43,7 +43,7 @@ function Backups({ permissions }: { permissions?: Permissions }) {
 }
 
 function BackupsContent({
-    data: { rows, apps, storageConnections },
+    data: { rows, apps, storageConnections, environments },
     permissions,
 }: {
     data: OutputOf<typeof backupsContracts.listBackups>;
@@ -54,13 +54,6 @@ function BackupsContent({
     const canChange = ({ appId, projectId }: BackupPolicyRow) =>
         appId ? (permissions?.canWriteApp(appId, projectId) ?? false) : isAdmin;
     const newSchedule = <NewBackupSchedule apps={apps} storageConnections={storageConnections} isAdmin={isAdmin} />;
-    // Any database a person may change can take a Backup of its engine, wherever it runs.
-    const restoreDatabases = apps.flatMap((app) => {
-        const engine = BACKUP_ENGINE_BY_APP_TYPE[app.appType];
-        return engine
-            ? [{ id: app.id, name: app.name, place: `${app.project.name} / ${app.environment.name}`, engine }]
-            : [];
-    });
     return (
         <>
             <PageHeader title="Backups" actions={rows.length > 0 && newSchedule} />
@@ -72,7 +65,12 @@ function BackupsContent({
                     action={apps.length > 0 || storageConnections.length === 0 ? newSchedule : undefined}
                 />
             ) : (
-                <BackupsTable data={rows} databases={restoreDatabases} canChange={canChange} />
+                <BackupsTable
+                    data={rows}
+                    databases={restoreDatabasesOf(apps)}
+                    environments={environments}
+                    canChange={canChange}
+                />
             )}
         </>
     );

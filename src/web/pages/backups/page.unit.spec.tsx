@@ -96,7 +96,7 @@ function renderPage({
 } = {}) {
     const api = createTestApi();
     api.answer(appContracts.getMe, me);
-    api.answer(backupsContracts.listBackups, { rows, apps, storageConnections });
+    api.answer(backupsContracts.listBackups, { rows, apps, storageConnections, environments: [] });
     render(<BackupsPage />, { wrapper: withRouting(api) });
 }
 

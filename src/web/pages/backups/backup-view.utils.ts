@@ -1,4 +1,6 @@
+import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
 import { formatCron } from "@/shared/format/cron";
+import { BACKUP_ENGINE_BY_APP_TYPE } from "@/shared/model/backup-policy-edit.model";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
@@ -139,4 +141,51 @@ export function recoveryPointActions(
         // A Volume Backup is tested on its Volume's Server, so only while the Volume is there.
         testable: isDatabasePolicy(policy) ? Boolean(policy.appId) : Boolean(policy.volumeId),
     };
+}
+
+/**
+ * A restore into a new database names it after the database backed up, and adds it to that database's Environment
+ * unless the person picks another of its Project. A deleted database's Project may be gone, so every Environment is
+ * offered then.
+ */
+export function newDatabaseDefaults(
+    policy: Pick<BackupPolicyRow, "appId" | "appName" | "projectId" | "environmentId">,
+    environments: EnvironmentChoice[],
+) {
+    const own = environments.find(({ id }) => id === policy.environmentId);
+    const projectId = policy.projectId ?? own?.projectId;
+    const offered = projectId
+        ? environments.filter((environment) => environment.projectId === projectId)
+        : environments;
+    return {
+        name: `${policy.appId ? policy.appName : "database"}-restored`,
+        environmentId: own?.id ?? offered[0]?.id,
+        environments: offered,
+    };
+}
+
+/** Any database a person may change can take a Backup of its engine, wherever it runs. */
+export function restoreDatabasesOf(
+    apps: { id: string; name: string; appType: string; project: { name: string }; environment: { name: string } }[],
+) {
+    return apps.flatMap((app) => {
+        const engine = BACKUP_ENGINE_BY_APP_TYPE[app.appType];
+        return engine
+            ? [{ id: app.id, name: app.name, place: `${app.project.name} / ${app.environment.name}`, engine }]
+            : [];
+    });
+}
+
+/** A schedule's Backups that restore, newest first, each named by when it was taken and its size. */
+export function restorableBackups(policy: BackupPolicyRow, formatDateTime: (date: string) => string) {
+    return policy.runs.flatMap((run) =>
+        run.status === "COMPLETED" && run.artifact && !run.artifact.restoreBlockedReason
+            ? [
+                  {
+                      artifactId: run.artifact.id,
+                      label: [formatDateTime(run.createdAt), ...recoveryPointFacts(run)].join(" · "),
+                  },
+              ]
+            : [],
+    );
 }

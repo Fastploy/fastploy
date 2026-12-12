@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
     deletePolicy: vi.fn(),
     startManual: vi.fn(),
     startVolumeBackup: vi.fn(),
+    environments: vi.fn(),
+    environmentAccess: vi.fn(),
+    startNewDatabase: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: mocks.authorize, requireOperator: vi.fn() }));
@@ -30,6 +33,7 @@ vi.mock("@/server/adapters/db.client", () => ({
         client: {
             backupPolicy: { findFirst: mocks.findPolicy },
             appVolume: { findFirst: mocks.findVolume },
+            environment: { findMany: mocks.environments },
             activityEvent: { create: vi.fn() },
         },
     },
@@ -67,6 +71,11 @@ vi.mock("@/server/backups/restore-audit.utils", () => ({
 vi.mock("@/server/backups/volume-restore.service", () => ({
     default: { start: mocks.startVolumeRestore, undo: mocks.undoVolumeRestore, cancel: mocks.cancelVolumeRestore },
 }));
+vi.mock("@/server/backups/new-database-restore.service", () => ({ default: { start: mocks.startNewDatabase } }));
+vi.mock("@/server/deployments/deployment-origin.utils", () => ({ originOf: async () => ({ kind: "deploy" }) }));
+vi.mock("@/server/utils/shared-authorization.utils", () => ({
+    ensureCreateAppInEnvironment: mocks.environmentAccess,
+}));
 vi.mock("@/server/connections/object-storage-connection.service", () => ({ default: { getAll: mocks.storage } }));
 
 import { createTestApp } from "@/__tests__/app-test.utils";
@@ -80,6 +89,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     mocks.resolve.mockResolvedValue({ rows: { row: { targetAppId: "database" } }, subject: {} });
     mocks.appAccess.mockResolvedValue({ id: "database" });
+    mocks.environments.mockResolvedValue([]);
 });
 
 describe("the Backups page on /api/app", () => {
@@ -91,11 +101,17 @@ describe("the Backups page on /api/app", () => {
         mocks.storage.mockResolvedValue([
             { id: "bucket", name: "Bucket", managed: false, encryptedAccessKeyId: "x", encryptedSecretKey: "y" },
         ]);
+        mocks.environments.mockResolvedValue([
+            { id: "production", name: "Production", projectId: "shop", project: { name: "Shop" } },
+        ]);
         const listed = await call("GET", "/backups");
         expect(listed.status).toBe(200);
-        const body = listed.body as { apps: { id: string }[]; storageConnections: unknown[] };
+        const body = listed.body as { apps: { id: string }[]; storageConnections: unknown[]; environments: unknown[] };
         expect(body.apps.map(({ id }) => id)).toEqual(["database"]);
         expect(body.storageConnections).toEqual([{ id: "bucket", name: "Bucket", managed: false }]);
+        expect(body.environments).toEqual([
+            { id: "production", name: "Production", projectId: "shop", projectName: "Shop" },
+        ]);
         expect(mocks.rows).toHaveBeenCalledWith("org-1");
     });
 });
@@ -113,6 +129,25 @@ describe("restores", () => {
             mode: "RECOVERY_POINT",
             targetTime: undefined,
         });
+    });
+
+    it("restores into a new database in an Environment the person may add Apps to", async () => {
+        const environment = { id: "staging", projectId: "shop", computeId: "compute", type: "STAGING" };
+        mocks.environmentAccess.mockResolvedValue(environment);
+        mocks.startNewDatabase.mockResolvedValue({ id: "restore-1", appId: "copy", name: "db-restored" });
+        const restored = await call("POST", "/backups/artifact-1/restore-new", { environmentId: "staging" });
+        expect(restored.status).toBe(200);
+        expect(restored.body).toEqual({ appId: "copy", name: "db-restored", restoreRunId: "restore-1" });
+        expect(mocks.environmentAccess).toHaveBeenCalledWith(expect.anything(), "staging");
+        expect(mocks.startNewDatabase).toHaveBeenCalledWith("org-1", "artifact-1", {
+            environment,
+            name: undefined,
+            origin: { kind: "deploy" },
+        });
+        expect(mocks.audit).toHaveBeenCalledWith(
+            { action: "backup.restore_new.start", targetType: "ENVIRONMENT", targetId: "staging" },
+            { artifactId: "artifact-1" },
+        );
     });
 
     it("restores nothing into a database the person may not change", async () => {
