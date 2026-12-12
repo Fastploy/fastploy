@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.68.2](https://github.com/Fastploy/fastploy/compare/v0.68.1...v0.68.2) (2026-12-12)
+
+### Bug Fixes
+
+* **compute:** offer the Server terminal only on Servers whose Agent opens one ([#104](https://github.com/Fastploy/fastploy/issues/104)) ([276c2e6](https://github.com/Fastploy/fastploy/commit/276c2e66ced0241b6b079247a6e1418988cb1d90))
+* **cli:** start fastploy.yaml from the folder that holds the app ([#110](https://github.com/Fastploy/fastploy/issues/110)) ([b89d325](https://github.com/Fastploy/fastploy/commit/b89d32598a84984159cb84be069e7f58ab4207f1))
+* **jobs:** count a running run's time in its dialog ([#109](https://github.com/Fastploy/fastploy/issues/109)) ([207fe57](https://github.com/Fastploy/fastploy/commit/207fe574909293a8b695a727ebae8ac4ca5484e1))
+* **builds:** say Railpack found no app instead of only the exit code ([#111](https://github.com/Fastploy/fastploy/issues/111)) ([dd75002](https://github.com/Fastploy/fastploy/commit/dd75002f28a88bc747104faf6198ca7c49d1f2c3))
+* **github:** link an account where the GitHub App is already installed ([#107](https://github.com/Fastploy/fastploy/issues/107)) ([15b295e](https://github.com/Fastploy/fastploy/commit/15b295e5a3811dbf962afd3ea8ee8e9c5fbf880b))
+* **agent:** let builds push to the registry on their own Server and non-root Apps listen on low ports ([#108](https://github.com/Fastploy/fastploy/issues/108)) ([220d415](https://github.com/Fastploy/fastploy/commit/220d4152bc8b2163b0e72429e006368ebbc8864c))
+
 ## [0.68.1](https://github.com/Fastploy/fastploy/compare/v0.68.0...v0.68.1) (2026-12-12)
 
 ### Bug Fixes
