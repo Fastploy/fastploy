@@ -1,9 +1,11 @@
 import { IconActivityHeartbeat, IconMail, IconWebhook } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageShell } from "@/web/components/custom/page-header";
 import { SettingsSections } from "@/web/components/custom/settings-sections";
 import { Skeleton } from "@/web/components/ui/skeleton";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { NoAccess } from "@/web/lib/permissions/can";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
@@ -25,8 +27,9 @@ export default function NotificationsPage() {
 function NotificationSections() {
     const { permissions } = usePermissions();
     const allowed = permissions?.can.manageOrganization === true;
-    const { data } = useApiQuery(appContracts.getNotifications, {}, { enabled: allowed });
+    const { data, error } = useApiQuery(appContracts.getNotifications, {}, { enabled: allowed });
     if (permissions && !allowed) return <NoAccess />;
+    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} />;
     if (!data) return <Skeleton className="h-40 w-full max-w-2xl" />;
     return (
         <SettingsSections

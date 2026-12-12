@@ -29,7 +29,7 @@ export default function AuthPage() {
         <CenteredPage
             mark={<FastployLogo className="size-6" />}
             title="Fastploy"
-            description="Deploy apps on your own servers."
+            description="Deploy Apps on your own Servers."
         >
             <Tabs defaultValue="signin" className="flex w-full flex-col gap-4">
                 <TabsList variant="segmented" className="mx-auto">
