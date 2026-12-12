@@ -10,6 +10,7 @@ import { appContracts } from "@/shared/contracts/app";
 import type { RestorePoint } from "@/shared/contracts/app/app-storage";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,
@@ -162,6 +163,7 @@ function RestorePointRow({
                     <StatusBadge object="restorePoint" status={point.state} size="sm" />
                 </div>
                 <p className="truncate text-copy-13 text-muted-foreground">{restorePointDetail(point, when)}</p>
+                {point.state === "FAILED" && point.error && <TechnicalDetails>{point.error}</TechnicalDetails>}
             </div>
             {!readonly && (
                 <div className="flex shrink-0 items-center gap-1">

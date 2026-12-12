@@ -5,7 +5,7 @@ import serverStorageService from "@/server/compute/server-storage.service";
 import placementService from "@/server/runtime/placement.service";
 import { place } from "@/server/runtime/placement.utils";
 import volumeService from "@/server/runtime/volume.service";
-import type { StorageReport } from "@/server/runtime/volume.utils";
+import { type StorageReport, volumeFailureDetail } from "@/server/runtime/volume.utils";
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -326,7 +326,7 @@ describe("the volume model", () => {
         await volumeService.recordResult(only, create, { state: "FAILED", error: refusal });
         expect(await db().appVolume.findUniqueOrThrow({ where: { id: volume.id } })).toMatchObject({
             state: "FAILED",
-            stateError: refusal,
+            stateError: volumeFailureDetail("make", refusal),
         });
         expect(await volumeService.waitOf(app.id)).toMatchObject({ terminal: true });
     });

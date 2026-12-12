@@ -2,7 +2,6 @@ import {
     dateFormat,
     formatMonthYear,
     formatRelativeTime,
-    formatShortAgo,
     formatTimeSince,
     isTimeZone,
     wallClock,
@@ -58,18 +57,6 @@ describe("date formatting", () => {
         expect(formatRelativeTime("2026-09-18T12:00:00Z")).toBe("in 2 days");
         expect(formatTimeSince("2026-09-16T11:48:00Z")).toBe("12 minutes");
         expect(formatTimeSince("2026-09-16T08:00:00Z", "2026-09-16T11:00:00Z")).toBe("3 hours");
-    });
-
-    it("gives a short time ago for narrow columns", () => {
-        vi.useFakeTimers();
-        vi.setSystemTime(new Date("2026-09-16T12:00:00Z"));
-        expect(formatShortAgo("2026-09-16T11:59:30Z")).toBe("just now");
-        expect(formatShortAgo("2026-09-16T12:00:30Z")).toBe("just now");
-        expect(formatShortAgo("2026-09-16T11:55:00Z")).toBe("5m ago");
-        expect(formatShortAgo(new Date("2026-09-16T09:30:00Z"))).toBe("2h ago");
-        expect(formatShortAgo("2026-09-13T12:00:00Z")).toBe("3d ago");
-        expect(formatShortAgo("2026-06-16T12:00:00Z")).toBe("3mo ago");
-        expect(formatShortAgo("2024-09-16T12:00:00Z")).toBe("2y ago");
     });
 
     it("shows lowercase Environment names capitalised", () => {

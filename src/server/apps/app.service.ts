@@ -868,7 +868,9 @@ class AppService {
                 .filter((x) => x.id !== volumeToBeSaved.id)
                 .some((x) => x.containerMountPath === volumeToBeSaved.containerMountPath)
         ) {
-            throw new ServiceException("Mount Path is already configured within the same app.");
+            throw new ServiceException(
+                `This App already has a Volume at ${String(volumeToBeSaved.containerMountPath)}. Choose another mount path.`,
+            );
         }
 
         try {
@@ -957,7 +959,9 @@ class AppService {
                 .filter((x) => x.id !== fileMountToBeSaved.id)
                 .some((x) => x.containerMountPath === fileMountToBeSaved.containerMountPath)
         ) {
-            throw new ServiceException("Mount Path is already configured within the same app.");
+            throw new ServiceException(
+                `This App already mounts a file at ${String(fileMountToBeSaved.containerMountPath)}. Choose another mount path.`,
+            );
         }
 
         const data =

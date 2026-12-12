@@ -4,6 +4,7 @@ import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
 import { type FilePlan, planNeedsReview, type ServicePlan } from "@/shared/model/fastploy-plan.model";
 import type { FileStackSummary, StackDeploymentStatus } from "@/shared/model/stack-api.model";
+import { describeStatus } from "@/shared/status/registry";
 import { type Api, api } from "../api";
 import { type Command, confirm, flag, type Input, text, texts } from "../command";
 import type { CliContext } from "../context";
@@ -181,11 +182,15 @@ function orphansToDelete(result: Plan, names: string[]) {
 
 type DeployedService = StackDeploymentStatus["services"][number];
 
+/** A service's Deployment and the deployment of the Environment in the dashboard's words: "Deployed", "Failed". */
+const serviceStatus = (status: string) => describeStatus("deployment", status).label;
+const environmentStatus = (status: string) => describeStatus("stackDeployment", status).label;
+
 function statusLine(service: DeployedService) {
     const live = service.addresses.filter(({ status }) => status === "ACTIVE").map(({ url }) => url);
     const detail = service.errorMessage ?? live.join(" ");
     return [
-        `  ${service.name.padEnd(20)} ${service.status.padEnd(10)} ${detail}`.trimEnd(),
+        `  ${service.name.padEnd(20)} ${serviceStatus(service.status).padEnd(10)} ${detail}`.trimEnd(),
         // An address that is not live yet says what it waits for, such as DNS at the domain's provider.
         ...service.addresses
             .filter(({ status }) => status !== "ACTIVE")
@@ -213,7 +218,8 @@ async function follow(context: CliContext, client: Api, id: string, timeoutMinut
     for (;;) {
         const deployment = await client.call(v1Contracts.getStackDeployment, { params: { deploymentId: id } });
         for (const service of deployment.services) {
-            if (seen.get(service.name) !== service.status) context.log(`${service.name}: ${service.status}`);
+            if (seen.get(service.name) !== service.status)
+                context.log(`${service.name}: ${serviceStatus(service.status)}`);
             seen.set(service.name, service.status);
         }
         if (settled(deployment)) return deployment;
@@ -546,7 +552,7 @@ function summaryText(stack: FileStackSummary, environment: string, outside: Outs
     return [
         `${stack.environment.name} follows ${stack.repository.owner}/${stack.repository.name}@${stack.repository.branch}:${stack.repository.path}${stack.autoDeploy ? ", deploying on push" : ""}${stack.previews ? ", with an Environment Preview for each pull request" : ""}.`,
         latest
-            ? `Latest deployment: ${latest.status} at ${short(latest.commitSha)}, ${new Date(latest.createdAt).toISOString()}`
+            ? `Latest deployment: ${environmentStatus(latest.status)} at ${short(latest.commitSha)}, ${new Date(latest.createdAt).toISOString()}`
             : `Not deployed yet. fastploy plan${environment} shows what deploying would create, and any missing secrets.`,
         ...(stack.queuedCommitSha
             ? [`Queued: ${short(stack.queuedCommitSha)}, pushed while it deployed; it deploys once that one ends.`]
@@ -694,7 +700,11 @@ export const status: Command = {
         const [deployment] = await deploymentsOf(client, stack, sha);
         if (!deployment) return notDeployed(client, stack, sha, environment);
         if (!TERMINAL.has(deployment.status))
-            return { data: deployment, text: `${short(sha)} is deploying: ${deployment.status}.`, exitCode: 1 };
+            return {
+                data: deployment,
+                text: `${short(sha)} is deploying: ${environmentStatus(deployment.status)}.`,
+                exitCode: 1,
+            };
         return deploymentResult(client, deployment, stack.environment.name, environment);
     },
 };

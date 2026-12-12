@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     repositories: vi.fn(),
     linkFile: vi.fn(),
     installUrl: vi.fn(),
+    branches: vi.fn(),
 }));
 let routing = createTestRouter();
 vi.mock("@/web/lib/utils/toast.utils", () => ({
@@ -29,6 +30,9 @@ async function answer(result: Promise<FakeResult>, shape: (data: unknown) => unk
 }
 type Input = { params: { projectId: string }; body: Record<string, unknown>; query: { installationId: string } };
 vi.mock("@/web/lib/api/use-api", () => ({
+    /** Only the branch page reads through a query: a repository's branches. */
+    useApiQuery: (_contract: unknown, { query }: { query: { githubRepositoryId: string } }) =>
+        mocks.branches(query.githubRepositoryId),
     useApiMutation: ({ path }: { path: string }) => ({
         isPending: false,
         mutateAsync: ({ params, body }: Input) => {
@@ -102,6 +106,7 @@ beforeEach(() => {
     mocks.quick.mockResolvedValue({ status: "success", data: "new-app" });
     mocks.template.mockResolvedValue({ status: "success", data: ["template-app", "second-app"] });
     mocks.repositories.mockResolvedValue({ status: "success", data: [] });
+    mocks.branches.mockReturnValue({ data: ["main", "feature/search"], isLoading: false, error: null });
 });
 
 afterEach(() => {
@@ -158,7 +163,9 @@ describe("CreateProjectActions", () => {
 
         await act(async () => fireEvent.click(row(/^Database/)));
         expect(screen.getByRole("button", { name: "Database" })).toBeTruthy();
-        expect(rowNames()).toEqual(templateOptions.map((t) => `${t.name}${t.description}`));
+        expect(rowNames()).toEqual(
+            templateOptions.map((t) => `${t.name}Version ${t.versions.join(" or ")} · ${t.description}`),
+        );
         // The page title names them: they need no heading.
         expect(screen.queryByText("Databases")).toBeNull();
         await act(async () => fireEvent.click(row(/^Redis/)));
@@ -168,6 +175,10 @@ describe("CreateProjectActions", () => {
     it("asks a PostgreSQL database for its major version, the recommended one first", async () => {
         openMenu();
         await act(async () => fireEvent.click(row(/^Database/)));
+        // Its row says a version is chosen next; every other database names the one it runs.
+        const majors = POSTGRES_VERSIONS.map(({ major }) => major).join(" or ");
+        expect(row(/^PostgreSQL/).textContent).toContain(`Version ${majors} · `);
+        expect(row(/^MySQL/).textContent).toMatch(/^MySQLVersion \d+\.\d+\.\d+ · /);
         await act(async () => fireEvent.click(row(/^PostgreSQL/)));
         expect(screen.getByRole("button", { name: "PostgreSQL" })).toBeTruthy();
         expect(mocks.template).not.toHaveBeenCalled();
@@ -186,7 +197,7 @@ describe("CreateProjectActions", () => {
     it("finds ClickHouse by typing, and adds it with Enter", async () => {
         openMenu();
         search("clickh");
-        expect(rowNames()).toEqual(["ClickHouseColumn-oriented database for analytics"]);
+        expect(rowNames()).toEqual(["ClickHouseVersion 26.8.34.13 · Column-oriented database for analytics"]);
         await act(async () => key("Enter"));
         expect(mocks.template).toHaveBeenCalledWith("project", "env", "ClickHouse", true);
         expect(routing.navigate).toHaveBeenCalledWith(
@@ -396,11 +407,14 @@ describe("CreateProjectActions", () => {
         expect(open).toHaveBeenLastCalledWith("https://github.com/settings/installations/93", "_blank", "noopener");
         expect(row("Connect another GitHub account")).toBeTruthy();
 
-        await act(async () => fireEvent.click(row(/^web/)));
+        fireEvent.click(row(/^web/));
+        await act(async () => fireEvent.click(row(/^main/)));
         expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
             kind: "github",
             githubAppInstallationId: "one",
             githubRepositoryId: "r-web",
+            gitBranch: "main",
+            rootDirectory: "",
             deploy: true,
         });
     });
@@ -412,13 +426,92 @@ describe("CreateProjectActions", () => {
         expect(screen.queryByText("Repositories")).toBeNull();
         search("storef");
         await waitFor(() => expect(row(/storefront/)).toBeTruthy());
-        await act(async () => fireEvent.click(row(/storefront/)));
+        fireEvent.click(row(/storefront/));
+        expect(mocks.branches).toHaveBeenCalledWith("r-storefront");
+        // Back goes to the first page's search it was found in, not to the repositories page.
+        fireEvent.keyDown(input(), { key: "Escape" });
+        expect((input() as HTMLInputElement).value).toBe("storef");
+        expect(screen.queryByText("Search repositories…")).toBeNull();
+        fireEvent.click(row(/storefront/));
+        await act(async () => key("Enter"));
         expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
             kind: "github",
             githubAppInstallationId: "one",
             githubRepositoryId: "r-storefront",
+            gitBranch: "main",
+            rootDirectory: "",
             deploy: true,
         });
+    });
+
+    it("shows a picked repository's branches, its default one first and chosen, with its root directory", async () => {
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("web")] });
+        openMenu([installation("one", "acme")]);
+        fireEvent.click(row(/GitHub Repository/));
+        await waitFor(() => expect(row(/^web/)).toBeTruthy());
+        expect(screen.getByText("to choose")).toBeTruthy();
+        fireEvent.click(row(/^web/));
+
+        expect(screen.getByText("Branch of acme/web", { selector: "[cmdk-group-heading]" })).toBeTruthy();
+        expect(rowNames()).toEqual(["maindefault branch", "feature/search"]);
+        expect(row(/^main/).getAttribute("aria-selected")).toBe("true");
+        expect(screen.getByText("to deploy now")).toBeTruthy();
+
+        const root = screen.getByLabelText("Root directory");
+        fireEvent.change(root, { target: { value: "../shared" } });
+        expect(screen.getByText("Root directory must be a folder inside the repository.")).toBeTruthy();
+        await act(async () => fireEvent.click(row(/^feature\/search/)));
+        expect(mocks.quick).not.toHaveBeenCalled();
+
+        fireEvent.change(root, { target: { value: "apps/web" } });
+        // Enter in the root directory, and Home or End, stay in it.
+        await act(async () => fireEvent.keyDown(root, { key: "Enter" }));
+        fireEvent.keyDown(root, { key: "End" });
+        expect(mocks.quick).not.toHaveBeenCalled();
+        expect(row(/^main/).getAttribute("aria-selected")).toBe("true");
+
+        search("search");
+        expect(rowNames()).toEqual(["feature/search"]);
+        search("release");
+        expect(screen.getByText("No branch matches.")).toBeTruthy();
+        search("feature");
+        await act(async () => key("Enter"));
+        expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
+            kind: "github",
+            githubAppInstallationId: "one",
+            githubRepositoryId: "r-web",
+            gitBranch: "feature/search",
+            rootDirectory: "apps/web",
+            deploy: true,
+        });
+    });
+
+    it("says nothing matches only once a repository's branches are listed", async () => {
+        mocks.branches.mockReturnValue({ data: undefined, isLoading: true, error: null });
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("web")] });
+        openMenu([installation("one", "acme")]);
+        fireEvent.click(row(/GitHub Repository/));
+        await waitFor(() => expect(row(/^web/)).toBeTruthy());
+        fireEvent.click(row(/^web/));
+        search("feat");
+
+        expect(screen.getByRole("status").textContent).toContain("Loading branches");
+        expect(screen.queryByText(/Nothing matches/)).toBeNull();
+        expect(screen.queryByText("No branch matches.")).toBeNull();
+    });
+
+    it("deploys the default branch when its repository's branches can't be listed, and goes back to repositories", async () => {
+        mocks.branches.mockReturnValue({ data: undefined, isLoading: false, error: new Error("GitHub is down") });
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("web", "acme", "trunk")] });
+        openMenu([installation("one", "acme")]);
+        fireEvent.click(row(/GitHub Repository/));
+        await waitFor(() => expect(row(/^web/)).toBeTruthy());
+        fireEvent.click(row(/^web/));
+
+        expect(screen.getByText("Couldn't list the branches of web. Its default branch deploys.")).toBeTruthy();
+        expect(rowNames()).toEqual(["trunkdefault branch"]);
+        fireEvent.keyDown(input(), { key: "Escape" });
+        expect(row(/^web/)).toBeTruthy();
     });
 
     it("deploys a picked repository now, or adds it with its Variables open first", async () => {
@@ -426,18 +519,20 @@ describe("CreateProjectActions", () => {
         openMenu([installation("one", "acme")]);
         fireEvent.click(row(/GitHub Repository/));
         await waitFor(() => expect(row(/^web/)).toBeTruthy());
-        expect(screen.getByText("to add variables first")).toBeTruthy();
-        expect(screen.getByText("to deploy now")).toBeTruthy();
-        // The row keeps its name readable: the second choice is an icon, and the owner is the group's heading.
-        expect(within(row(/^web/)).getByRole("button", { name: "Add variables first" })).toBeTruthy();
+        // The owner is the group's heading; the row names the repository and its default branch.
         expect(row(/^web/).textContent).toBe("webmain");
         expect(screen.getByText("acme", { selector: "[cmdk-group-heading]" })).toBeTruthy();
+        fireEvent.click(row(/^web/));
+        expect(screen.getByText("to add variables first")).toBeTruthy();
+        expect(within(row(/^main/)).getByRole("button", { name: "Add variables first" })).toBeTruthy();
 
         await act(async () => fireEvent.keyDown(input(), { key: "Enter", metaKey: true }));
         expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
             kind: "github",
             githubAppInstallationId: "one",
             githubRepositoryId: "r-web",
+            gitBranch: "main",
+            rootDirectory: "",
             deploy: false,
         });
         expect(routing.navigate).toHaveBeenCalledWith(
@@ -450,10 +545,15 @@ describe("CreateProjectActions", () => {
         fireEvent.click(screen.getByRole("button", { name: "New" }));
         fireEvent.click(row(/GitHub Repository/));
         await waitFor(() => expect(row(/^api/)).toBeTruthy());
-        const addFirst = row(/^api/).querySelector<HTMLButtonElement>("[data-alternate]");
+        fireEvent.click(row(/^api/));
+        const addFirst = row(/^feature\/search/).querySelector<HTMLButtonElement>("[data-alternate]");
         await act(async () => addFirst?.click());
         expect(mocks.quick).toHaveBeenCalledTimes(2);
-        expect(mocks.quick).toHaveBeenLastCalledWith("project", "env", expect.objectContaining({ deploy: false }));
+        expect(mocks.quick).toHaveBeenLastCalledWith(
+            "project",
+            "env",
+            expect.objectContaining({ gitBranch: "feature/search", deploy: false }),
+        );
 
         // Ctrl+Enter on a row without the choice acts like Enter.
         fireEvent.click(screen.getByRole("button", { name: "New" }));
@@ -468,8 +568,13 @@ describe("CreateProjectActions", () => {
                 projectId="project"
                 environmentId="env"
                 templates={[
-                    { name: "PostgreSQL", description: "SQL", stats: { deploys: 1234, successRate: 0.984 } },
-                    { name: "Redis", description: "Cache" },
+                    {
+                        name: "PostgreSQL",
+                        description: "SQL",
+                        versions: ["18", "19"],
+                        stats: { deploys: 1234, successRate: 0.984 },
+                    },
+                    { name: "Redis", description: "Cache", versions: ["8.10.2"] },
                 ]}
             />,
             { wrapper: routing.wrapper },

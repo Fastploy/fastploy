@@ -6,13 +6,14 @@ import {
 import { Handle, Position } from "@xyflow/react";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
-import { formatClock, formatShortAgo } from "@/shared/format/date";
+import { formatClock } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { describeStatus, isDeleting } from "@/shared/status/registry";
 import { isConfiguredSource } from "@/shared/utils/git-source.utils";
 import { AppNodeLogo } from "@/web/components/custom/app-node-logo";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { DeletingIcon } from "@/web/components/custom/deleting-icon";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
@@ -233,9 +234,7 @@ function LastDeploy({ appId }: { appId: string }) {
     const startedAt = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStartedAt);
     if (!startedAt) return null;
     return (
-        <span className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" title={startedAt}>
-            {formatShortAgo(startedAt)}
-        </span>
+        <RelativeTime at={startedAt} className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" />
     );
 }
 

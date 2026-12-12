@@ -182,7 +182,7 @@ To promote one tag rather than everything Staging runs, deploy it: `fastploy dep
 
 ## Roll back
 
-`fastploy rollback` deploys the Environment's earlier deployment again: its commit, and every image at the digest it ran then. `fastploy rollback web` deploys one service's Deployment before the latest again, with the image, settings and variables it ran with, and the service keeps that image. `--to` takes a Deployment ID or an image tag: `fastploy rollback web --to 0b1d2c3…`. Deploying an earlier tag with `--image` works as well. The image must still be in the registry.
+`fastploy rollback` deploys the Environment's earlier deployment again: its commit, and every image at the digest it ran then. `fastploy rollback web` deploys one service's Deployment before the latest again, with the image, settings and variables it ran with, and the service keeps that image. `--to` takes a Deployment ID or an image tag: `fastploy rollback web --to 0b1d2c3…`. Deploying an earlier tag with `--image` works as well. The image must still be in the registry. In the dashboard, open the Deployment on the App's Deployments tab and choose **Roll back to this Deployment**; it is offered for every earlier Deployment that ran, and says why for the current one or one that never ran.
 
 ## Deploy with a Deploy hook
 

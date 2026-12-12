@@ -7,7 +7,7 @@ import { toWebHeaders } from "@/server/utils/http-headers.utils";
 import { liveChanges } from "@/server/utils/live-changes.utils";
 import { serveLiveChanges } from "@/server/utils/live-changes-socket.utils";
 import { recheckTerminals } from "@/server/utils/stream-access.utils";
-import { liveRoomOf, refreshOfRoom } from "@/shared/api/live";
+import { liveRoomsOf, refreshOfRoom } from "@/shared/api/live";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 
 class SocketIoServer {
@@ -43,7 +43,7 @@ class SocketIoServer {
         liveChangesNamespace.on("connection", serveLiveChanges);
         this.stopLiveChanges = liveChanges.subscribe(
             (change) => {
-                liveChangesNamespace.to(liveRoomOf(change)).emit("changed", change);
+                liveChangesNamespace.to(liveRoomsOf(change)).emit("changed", change);
                 if (change.topic === "organization") recheckTerminals(change.id);
             },
             // Changes sent while the listening connection was down are lost: every open room reads everything again.

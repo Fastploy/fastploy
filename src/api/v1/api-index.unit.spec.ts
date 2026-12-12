@@ -253,6 +253,21 @@ describe("REST API v1", () => {
         expect(mocks.redeploy).not.toHaveBeenCalled();
     });
 
+    it("refuses to roll back to a deployment that never ran", async () => {
+        mocks.identity.mockResolvedValue({
+            session: { organizationId: "org-1", organizationRole: "owner" },
+            scope: { role: "DEPLOY", projectIds: ["project-1"], environmentIds: ["env-1"] },
+        });
+        mocks.history.mockResolvedValue({ deploymentId: previous, status: "ERROR", createdAt: new Date(0) });
+        mocks.owner.mockResolvedValue("app-1");
+
+        const response = await request(`/apps/app-1/deploy/${previous}/rollback`, "POST");
+
+        expect(response.status).toBe(400);
+        expect(JSON.stringify(await response.json())).toContain("never ran, so it has no image to go back to");
+        expect(mocks.redeploy).not.toHaveBeenCalled();
+    });
+
     it("finds a deployment still queued, which has no log yet", async () => {
         mocks.history.mockResolvedValue({ deploymentId: previous, status: "PENDING", createdAt: new Date(0) });
         mocks.owner.mockResolvedValue(null);

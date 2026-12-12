@@ -17,6 +17,15 @@ describe("volume size input", () => {
     });
 });
 
+describe("volume mount path input", () => {
+    it.each(["", " ", "data", "./data"])("refuses %j in words the form shows", (containerMountPath) => {
+        const result = appVolumeEditZodModel.safeParse({ ...validInput, containerMountPath });
+        expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+            "Enter a mount path that starts with /, like /data.",
+        ]);
+    });
+});
+
 describe("rollsWithoutDowntime", () => {
     it("rolls only when every Volume can be mounted by every replica", () => {
         expect(rollsWithoutDowntime([])).toBe(true);

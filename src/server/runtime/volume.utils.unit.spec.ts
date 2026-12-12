@@ -6,13 +6,25 @@ import {
     type StorageReport,
     spareRoom,
     unknownImages,
+    volumeFailureDetail,
     volumeRoom,
     volumeWaitWords,
 } from "./volume.utils";
 
+describe("volumeFailureDetail", () => {
+    it("puts a plain sentence first and keeps the Server's own words below it", () => {
+        expect(volumeFailureDetail("make", "losetup: exit status 1")).toBe(
+            "Its Server couldn't make this Volume. Deploy the App to try again.\nlosetup: exit status 1",
+        );
+        expect(volumeFailureDetail("grow", "a Volume of 3 GB does not fit: 1 GB is free")).toBe(
+            "Its Server has no room to grow this Volume. Delete Volumes on that Server or choose a smaller size, then deploy again.\na Volume of 3 GB does not fit: 1 GB is free",
+        );
+    });
+});
+
 describe("volumeWaitWords", () => {
     it("ends the rollout on a refused image, saying why in plain words first", () => {
-        const volume = { path: "/data", server: "b", error: "mkfs.xfs exited 1" };
+        const volume = { path: "/data", server: "b", error: volumeFailureDetail("make", "mkfs.xfs exited 1") };
         expect(volumeWaitWords("FAILED", volume)).toEqual({
             detail: "Server b could not make the App's Volume at /data. Deploy again to try once more.\nmkfs.xfs exited 1",
             terminal: true,
