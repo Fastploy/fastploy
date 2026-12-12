@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createTestApp } from "@/__tests__/app-test.utils";
 import {
     appDeployment,
     asJson,
@@ -64,7 +65,11 @@ function address(status: string, patch: object = {}) {
 
 function setup(routes: Record<string, unknown>, options: Parameters<typeof testContext>[0] = {}) {
     const repository = tempRepository(LINK);
-    const server = fakeApi({ "GET /api/v1/environments/environment/stack": stackSummary(), ...routes });
+    const server = fakeApi({
+        "GET /api/v1/environments/environment/stack": stackSummary(),
+        "GET /api/v1/apps?projectId=project": [],
+        ...routes,
+    });
     return { ...repository, server, context: testContext({ cwd: repository.root, fetch: server.fetch, ...options }) };
 }
 
@@ -545,10 +550,30 @@ describe("status", () => {
             /^Production follows acme\/shop@main:fastploy\.yaml, deploying on push\.\nLatest deployment: DEPLOYED at aaaaaaa, /,
         );
         expect(result.text).toContain("  web                  https://shop.example.com");
+        expect(result.text).not.toContain("Not in fastploy.yaml");
         const fresh = setup({});
         expect((await run(status, fresh.context)).text).toContain(
             "Not deployed yet. fastploy plan shows what deploying would create, and any missing secrets.",
         );
+    });
+
+    it("lists the Apps the Environment runs that the file does not name", async () => {
+        const { context } = setup({
+            "GET /api/v1/apps?projectId=project": [
+                createTestApp({ id: "app-web", name: "web", projectId: "project", environmentId: "environment" }),
+                createTestApp({
+                    id: "app-cache",
+                    name: "cache",
+                    appType: "REDIS",
+                    projectId: "project",
+                    environmentId: "environment",
+                }),
+                createTestApp({ id: "app-other", name: "other", projectId: "project", environmentId: "staging" }),
+            ],
+        });
+        const result = await run(status, context);
+        expect(result.text).toMatch(/\n {2}web {18}https:\/\/shop\.example\.com\nNot in fastploy\.yaml:\n {2}cache$/);
+        expect(result.data).toMatchObject({ outsideTheFile: [{ name: "cache", appId: "app-cache" }] });
     });
 
     it("exits 0 only when the commit runs everywhere", async () => {

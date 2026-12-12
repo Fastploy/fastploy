@@ -98,10 +98,12 @@ export async function untilVisible(action: () => Promise<unknown>, result: Locat
  * opened on one, so the menu is opened again until the item takes the key.
  */
 export async function chooseFromMenu(page: Page, menu: string, item: string) {
-    const menuItem = page.getByRole("menuitem", { name: item });
+    const button = page.getByRole("button", { name: menu });
+    // A menu that is still animating closed after a dialog it opened shows its items too; only an open one counts.
+    const menuItem = page.locator('[role="menu"][data-state="open"]').getByRole("menuitem", { name: item });
     await expect(async () => {
         // A click on the button of an open menu would close it.
-        if (!(await menuItem.isVisible())) await page.getByRole("button", { name: menu }).click({ timeout: 5_000 });
+        if ((await button.getAttribute("aria-expanded")) !== "true") await button.click({ timeout: 5_000 });
         await expect(menuItem).toBeVisible({ timeout: 1_000 });
         // The keyboard chooses it: a menu near the bottom of the window can keep re-placing itself, which a click waits on.
         await menuItem.press("Enter", { timeout: 2_000 });

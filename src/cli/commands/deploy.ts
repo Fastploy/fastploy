@@ -538,7 +538,10 @@ export const promote: Command = {
     },
 };
 
-function summaryText(stack: FileStackSummary, environment: string) {
+type OutsideService = { name: string; urls: string[] };
+
+/** Apps the Environment runs that the file does not name, such as a database made with fastploy db create, show too. */
+function summaryText(stack: FileStackSummary, environment: string, outside: OutsideService[] = []) {
     const latest = stack.latestDeployment;
     return [
         `${stack.environment.name} follows ${stack.repository.owner}/${stack.repository.name}@${stack.repository.branch}:${stack.repository.path}${stack.autoDeploy ? ", deploying on push" : ""}${stack.previews ? ", with an Environment Preview for each pull request" : ""}.`,
@@ -549,6 +552,8 @@ function summaryText(stack: FileStackSummary, environment: string) {
             ? [`Queued: ${short(stack.queuedCommitSha)}, pushed while it deployed; it deploys once that one ends.`]
             : []),
         ...stack.services.map((service) => `  ${service.name.padEnd(20)} ${service.urls.join(" ")}`.trimEnd()),
+        ...(outside.length ? ["Not in fastploy.yaml:"] : []),
+        ...outside.map((service) => `  ${service.name.padEnd(20)} ${service.urls.join(" ")}`.trimEnd()),
     ].join("\n");
 }
 
@@ -674,7 +679,10 @@ export const status: Command = {
         if (!target.stack && !commit) return servicesWithoutFile(client, target);
         const { root, stack } = withStack(target);
         const environment = environmentFlag(wantedEnvironment(input), stack);
-        if (!commit) return { data: stack, text: summaryText(stack, environment) };
+        if (!commit) {
+            const outside = (await appsOutsideTheFile(client, target)).map(({ id: _, ...service }) => service);
+            return { data: { ...stack, outsideTheFile: outside }, text: summaryText(stack, environment, outside) };
+        }
         const sha = commit === "HEAD" ? git(root, ["rev-parse", "HEAD"]) : commit.toLowerCase();
         if (!sha || !/^[0-9a-f]{7,40}$/.test(sha)) throw new CliError("--commit takes a commit SHA or HEAD.");
         if (flag(input, "wait")) {
