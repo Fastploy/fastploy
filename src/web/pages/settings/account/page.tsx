@@ -1,4 +1,4 @@
-import { IconApi, IconAt, IconClock, IconKey, IconKeyboard, IconShieldLock, IconUser } from "@tabler/icons-react";
+import { IconAt, IconClock, IconKey, IconKeyboard, IconShieldLock, IconUser } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
@@ -12,7 +12,6 @@ import EmailChangeCard from "./email-change-card";
 import KeyboardShortcutsCard from "./keyboard-shortcuts-card";
 import ProfileNameCard from "./profile-name-card";
 import ProfilePasswordChange from "./profile-password-change";
-import RestApiKeysCard from "./rest-api-keys-card";
 import TimeZoneCard from "./time-zone-card";
 import ToTpSettings from "./totp-settings";
 
@@ -26,7 +25,7 @@ export default function AccountPage() {
     );
 }
 
-/** The person from `/me`, their API keys and the Projects a key can be limited to from `/account`. */
+/** The person from `/me`, and whether email changes are available from `/account`. */
 function AccountSections() {
     const { me } = usePermissions();
     const { data: account, error } = useApiQuery(appContracts.getAccount);
@@ -42,8 +41,7 @@ function AccountSections() {
                     mergeHeading: true,
                     title: "Name",
                     icon: <IconUser />,
-                    // Accounts start with their email as the name, which is no name at all.
-                    content: <ProfileNameCard name={user.name === user.email ? "" : user.name} />,
+                    content: <ProfileNameCard name={user.name} />,
                 },
                 {
                     id: "email",
@@ -79,13 +77,6 @@ function AccountSections() {
                     title: "Two-factor authentication",
                     icon: <IconShieldLock />,
                     content: <ToTpSettings totpEnabled={user.twoFactorEnabled} />,
-                },
-                {
-                    id: "api-keys",
-                    mergeHeading: true,
-                    title: "API keys",
-                    icon: <IconApi />,
-                    content: <RestApiKeysCard apiKeys={account.apiKeys} projects={account.projects} />,
                 },
             ]}
         />

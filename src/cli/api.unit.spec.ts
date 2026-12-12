@@ -130,7 +130,7 @@ describe("CLI API client", () => {
         const withToken = api(testContext({ fetch: server.fetch, env: { FASTPLOY_TOKEN: "ci" } }));
         const refused = await withToken.call(v1Contracts.getApp, { params: { appId: "expired" } }).catch((e) => e);
         expect((refused as CliError).message).toBe(
-            "FASTPLOY_TOKEN was refused. Create a new key in Settings > Account and security > API keys.",
+            "FASTPLOY_TOKEN was refused. Create a new key in Settings > API keys.",
         );
     });
 

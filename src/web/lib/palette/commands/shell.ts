@@ -58,6 +58,13 @@ const destinations: Destination[] = [
 const settingsPages: Destination[] = [
     { id: "settings:account", label: "Account and security", href: "/settings/account", icon: ProductIcon.settings },
     {
+        id: "settings:api-keys",
+        label: "API keys",
+        href: "/settings/api-keys",
+        icon: ProductIcon.settings,
+        keywords: ["token", "access key", "CLI", "CI"],
+    },
+    {
         id: "settings:general",
         label: "General",
         href: "/settings/general",
@@ -95,7 +102,7 @@ registerCommands("shell", {
                 ...command,
                 kind: "navigation",
                 group: "Settings",
-                keywords: ["settings"],
+                keywords: ["settings", ...(command.keywords ?? [])],
             }),
         ),
     ],

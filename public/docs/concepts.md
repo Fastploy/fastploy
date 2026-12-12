@@ -14,7 +14,7 @@ Your team's account. It owns Projects, Compute, Domains and integrations. People
 
 ## Compute and Servers
 
-**Compute** is infrastructure you connect: one or more **Servers**, machines you rent or own, running Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13. Fastploy installs and operates everything on them, called Fastploy OS: the cluster, storage, the encrypted private network between Servers, HTTPS, backups and monitoring, and it keeps that software updated. You keep root access and pay your provider for the Servers.
+**Compute** is infrastructure you connect: one or more **Servers**, machines you rent or own, running Ubuntu 26.04. Fastploy installs and operates everything on them, called Fastploy OS: its own container runtime, storage, the encrypted private network between Servers, HTTPS, backups and monitoring, and it keeps that software updated, so Servers need no Docker. You keep root access and pay your provider for the Servers.
 
 Each Server has a role. Servers with the **Apps** role run Apps. **Web traffic** Servers receive the public traffic, when you choose some. **Build Servers** run only builds, so builds never slow your Apps, and each one adds a build that can run at the same time. See [Builds and Build Servers](builds.md).
 

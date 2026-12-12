@@ -7,9 +7,9 @@ This guide deploys an application from a GitHub repository with `fastploy.yaml` 
 You need four things in Fastploy and one on your computer:
 
 - **An account.** Sign up on Fastploy Cloud at [app.fastploy.com](https://app.fastploy.com).
-- **Compute with a Server.** In the dashboard, open Compute and choose Add Compute. Run the command it shows as root on a fresh Server with Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13, and paste the one-time setup code when the installer asks. The Server needs outbound HTTPS, and public TCP 80 and 443 if it serves web traffic.
+- **Compute with a Server.** In the dashboard, open Compute and choose Add Compute. Run the command it shows as root on a fresh Server, and paste the one-time setup code when the installer asks. The Server needs Ubuntu 26.04 on amd64 or arm64, 2 CPUs, 4 GB memory, 40 GiB free disk, outbound HTTPS, and public TCP 80 and 443 if it serves web traffic. It needs no Docker: Fastploy installs everything Apps run on. The dialog's **Requirements** lists the rest, and the installer checks all of it before it changes anything.
 - **A Project.** Open Projects and create one. It starts with a Production Environment on your Compute.
-- **The Fastploy GitHub App on your repository.** Open Settings, then Integrations, and install the GitHub App on the repository, or on all of them.
+- **The Fastploy GitHub App on your repository.** Open Settings, then Integrations, choose **Add GitHub account**, and give the GitHub App the repository, or all of them. [What the GitHub App can access](dashboard.md#what-the-github-app-can-access) lists its permissions.
 - **Node.js 22.12 or later with npm**, which the CLI runs on.
 
 ## 1. Install the CLI

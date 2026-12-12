@@ -17,7 +17,7 @@ Saved changes that need a deploy, such as a new image, variables, ports or resou
 
 | Row | What it creates |
 | --- | --- |
-| GitHub Repository | An App built from a repository on its default branch. |
+| GitHub Repository | An App built from a repository's default branch, deployed again on every push to it. |
 | Container Image | An App that runs an image from any registry, like `nginx:1.27`. |
 | fastploy.yaml | Makes the Environment follow a repository's `fastploy.yaml`; you review its plan before anything changes. See [fastploy.yaml](fastploy-yaml.md). |
 | Import Compose | One App per service of a Docker Compose file. You can also drop the file on the canvas. |
@@ -26,11 +26,29 @@ Saved changes that need a deploy, such as a new image, variables, ports or resou
 
 ## GitHub repositories
 
-The first time, install the Fastploy GitHub App: an admin of your Organization chooses **Install the GitHub App**, which opens GitHub in a new tab. When you come back, the menu lists the repositories the App can reach.
+The first time, an admin of your Organization connects GitHub: **Connect GitHub** in this menu, which opens GitHub in a new tab, or **Add GitHub account** in **Settings**, **Integrations**. GitHub first asks you to authorize Fastploy, which tells Fastploy who you are on GitHub and which installations of its GitHub App you manage. Then you install the GitHub App on your personal account or an organization, and choose **All repositories** or **Only select repositories**. When you come back, the menu lists the repositories the App can reach.
 
-A repository that is missing is one the App was not given access to. Below the list, **Give the GitHub App access** opens that GitHub account's settings for the App; add the repository there, come back, and it appears.
+A repository that is missing is one the App was not given access to. Below the list, **Add repositories on** an account opens that account's settings for the App on GitHub; add the repository there, come back, and it appears.
 
-A new App builds from the repository's root. When the root has a `Dockerfile`, Fastploy builds it, and the App listens on the first port its final stage exposes. Without one, Fastploy detects the language and builds it, and the App receives its port as `PORT`. Change the branch, the root directory or the build in the App's Source settings before the first deploy.
+### What the GitHub App can access
+
+Only the repositories you give it, with these permissions:
+
+| Permission | What Fastploy does with it |
+| --- | --- |
+| Contents, read and write | Clones the code to build it, and reads `fastploy.yaml` and Compose files. It writes only a new `fastploy/…` branch for a pull request you merge, when you save a `fastploy.yaml` change in the dashboard. |
+| Pull requests, read and write | Starts and deletes previews of pull requests, opens the pull requests above, and comments on an Environment Preview's pull request. |
+| Checks, read and write | Posts the `fastploy.yaml` plan as a check on pull requests. |
+| Deployments, read and write | Shows each Deployment on its commit and on the repository's Environments page. |
+| Metadata, read | Lists repositories and branches. GitHub gives it to every GitHub App. |
+
+The App also receives push, pull request and installation events, which is how a push deploys. Fastploy never pushes to a branch an App deploys from, and keeps no GitHub token: each build gets a token for its one repository that expires within an hour. Remove repositories on GitHub, or **Remove connection** in **Settings**, **Integrations**, whenever you want.
+
+### What a new App starts with
+
+A new App deploys the repository's default branch from its root, and deploys again on every push to that branch. When the root has a `Dockerfile`, Fastploy builds it, and the App listens on the first port its final stage exposes. Without one, Fastploy detects the language and builds it, and the App receives its port as `PORT`.
+
+To change them before the first build, add the repository with ⌘Enter (**Add variables first**): the App waits in the deploy bar while you change the branch and the root directory under **Source**, the build under **Build**, and deploys on push and watch paths under **Deploy**, in its **Settings**.
 
 ## Databases
 

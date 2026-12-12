@@ -17,3 +17,14 @@ export function safeAuthCallback(value: unknown): string {
         return "/";
     }
 }
+
+/**
+ * Where an emailed verification link lands: sign-in, which says the email is verified, or why the link failed from the
+ * `error` Better Auth adds, then goes on to the callback.
+ */
+export function verifiedSignInPath(callback: unknown): string {
+    const query = new URLSearchParams({ verified: "1" });
+    const next = safeAuthCallback(callback);
+    if (next !== "/") query.set("callbackURL", next);
+    return `/auth?${query}`;
+}

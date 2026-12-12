@@ -1,6 +1,7 @@
 import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import type { GitHubInstallationHealthModel } from "@/shared/model/github-app.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
@@ -29,8 +30,15 @@ const removed: GitHubInstallationHealthModel = {
 };
 
 let api = createTestApi();
+const Routing = createTestRouter().wrapper;
 const render = (ui: ReactElement) => {
-    const view = rtlRender(<TooltipProvider>{ui}</TooltipProvider>, { wrapper: api.wrapper });
+    const view = rtlRender(<TooltipProvider>{ui}</TooltipProvider>, {
+        wrapper: ({ children }) => (
+            <Routing>
+                <api.wrapper>{children}</api.wrapper>
+            </Routing>
+        ),
+    });
     return { ...view, rerender: (next: ReactElement) => view.rerender(<TooltipProvider>{next}</TooltipProvider>) };
 };
 const openRowMenu = () =>
@@ -116,6 +124,14 @@ describe("GitHub connections card", () => {
         fireEvent.click(await screen.findByRole("menuitem", { name: "Remove connection" }));
         await waitFor(() => expect(mocks.confirm).toHaveBeenCalled());
         expect(mocks.remove).not.toHaveBeenCalled();
+    });
+    it("says what connecting GitHub does and links to what the GitHub App can access", () => {
+        render(<GitHubInstallationsCard configured initialInstallations={[]} />);
+        expect(screen.getByText(/Deploys the repositories you choose on GitHub\./)).toBeTruthy();
+        expect(screen.getByRole("link", { name: "What it can access" }).getAttribute("href")).toBe(
+            "/docs/dashboard#what-the-github-app-can-access",
+        );
+        expect(screen.getByRole("button", { name: /Add GitHub account/ })).toBeTruthy();
     });
     it("tells a tenant GitHub is not available and offers no button", () => {
         render(<GitHubInstallationsCard configured={false} initialInstallations={[]} />);

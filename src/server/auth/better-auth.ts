@@ -6,6 +6,7 @@ import { organizationInvitationUrl } from "@/server/auth/invitation-link.utils";
 import { COMPROMISED_PASSWORD_MESSAGE } from "@/server/auth/password-policy.utils";
 import userService from "@/server/auth/user.service";
 import userGroupService from "@/server/auth/user-group.service";
+import { landOnSignIn } from "@/server/auth/verification-link.utils";
 import { isEmailDeliveryEnabled } from "@/server/config/platform-config";
 import emailService from "@/server/platform/email.service";
 import { clientAddressHeaders } from "@/server/utils/client-address.utils";
@@ -76,9 +77,12 @@ export const auth = betterAuth({
         },
     },
     emailVerification: {
-        sendOnSignIn: true,
+        // The sign-in form sends the new link itself, with the callback it continues to (login-form.tsx `refusal`).
+        sendOnSignIn: false,
         autoSignInAfterVerification: false,
-        sendVerificationEmail: async ({ user, url }) => emailService.sendVerification(user.email, url),
+        // The verification email says the link works for an hour.
+        expiresIn: 60 * 60,
+        sendVerificationEmail: async ({ user, url }) => emailService.sendVerification(user.email, landOnSignIn(url)),
     },
     rateLimit: {
         enabled: true,
