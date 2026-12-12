@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.69.1](https://github.com/Fastploy/fastploy/compare/v0.69.0...v0.69.1) (2026-12-12)
+
+### Bug Fixes
+
+* **security:** scan each Server at the public address it was enrolled from ([#122](https://github.com/Fastploy/fastploy/issues/122)) ([e792460](https://github.com/Fastploy/fastploy/commit/e79246009da31111200a306d5105f6a6a56dbd6c))
+
 ## [0.69.0](https://github.com/Fastploy/fastploy/compare/v0.68.6...v0.69.0) (2026-12-12)
 
 ### Features
