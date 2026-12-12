@@ -527,6 +527,16 @@ describe("Server removal", () => {
         cleanupTask: null as { status: string } | null,
     };
     const computeWith = (server: typeof worker) => ({ id: "compute-id", nodes: [server] });
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    /** An active Server with the facts `serverForgettable` reads. */
+    const reachable = (facts: Record<string, unknown>) => ({
+        ...worker,
+        lostAt: null,
+        lastSeenAt: null,
+        agentSessions: [],
+        eventCursor: null,
+        ...facts,
+    });
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -654,11 +664,27 @@ describe("Server removal", () => {
         await expect(
             computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1"),
         ).rejects.toThrow("Server not found.");
-        mocks.nodeFindFirst.mockResolvedValueOnce(worker);
+        mocks.nodeFindFirst.mockResolvedValueOnce(reachable({ agentSessions: [{ id: "session" }] }));
         await expect(
             computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1"),
-        ).rejects.toThrow("Only an offline or failed cleanup can be forgotten.");
+        ).rejects.toThrow("Fastploy heard from worker-1 in the last 5 minutes.");
+        mocks.nodeFindFirst.mockResolvedValueOnce(reachable({ lastSeenAt: minutesAgo(4) }));
+        await expect(
+            computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1"),
+        ).rejects.toThrow("Fastploy heard from worker-1 in the last 5 minutes.");
         expect(mocks.nodeDelete).not.toHaveBeenCalled();
+    });
+
+    it("forgets an active Server the failure detector lost or that has been offline for 5 minutes", async () => {
+        mocks.nodeFindFirst.mockResolvedValueOnce(reachable({ lostAt: minutesAgo(1), lastSeenAt: minutesAgo(1) }));
+        await computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1");
+        mocks.nodeFindFirst.mockResolvedValueOnce(
+            reachable({ lastSeenAt: minutesAgo(6), eventCursor: { heartbeatAt: minutesAgo(6) } }),
+        );
+        await computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1");
+
+        expect(mocks.nodeDelete).toHaveBeenCalledTimes(2);
+        expect(mocks.nodeDelete).toHaveBeenCalledWith({ where: { id: "worker-id" } });
     });
 });
 

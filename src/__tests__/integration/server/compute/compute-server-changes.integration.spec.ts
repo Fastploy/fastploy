@@ -90,4 +90,45 @@ describe("Changes to a Compute's Servers with PostgreSQL", () => {
         expect(leases.filter(Boolean)).toHaveLength(2);
         expect(await dataAccess.client.computeNodeCleanupTask.count({ where: { status: "RUNNING" } })).toBe(2);
     });
+
+    it("forgets a Compute's last Server once it is offline, which a removal refuses", async () => {
+        const { organization, compute } = await createTestOrganizationAndCompute("last-server");
+        const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+        const node = await dataAccess.client.computeNode.create({
+            data: {
+                computeId: compute.id,
+                name: "last-1",
+                privateIp: "10.206.140.1",
+                networkInterface: "wg0",
+                agentCredentialHash: crypto.randomUUID(),
+                status: "ACTIVE",
+                roles: ["general", "ingress"],
+                lastSeenAt: minutesAgo(1),
+            },
+        });
+        const forget = () => computeDecommissionService.forgetNode(organization.id, compute.id, "last-1", "last-1");
+
+        await expect(forget()).rejects.toThrow("Fastploy heard from last-1 in the last 5 minutes.");
+        expect(await computeServerService.getServerInfo(compute.id)).toEqual([
+            expect.objectContaining({ name: "last-1", forgettable: false }),
+        ]);
+
+        await dataAccess.client.computeNode.update({ where: { id: node.id }, data: { lastSeenAt: minutesAgo(10) } });
+        await expect(
+            computeDecommissionService.requestNode(organization.id, compute.id, "last-1", false),
+        ).rejects.toThrow("Keep at least one Server with the Apps role.");
+        expect(await computeServerService.getServerInfo(compute.id)).toEqual([
+            expect.objectContaining({ name: "last-1", connected: false, lost: false, forgettable: true }),
+        ]);
+        // A Cron job it may still run would start elsewhere at once: refused until the lease rule moves it.
+        await dataAccess.client.workloadOwnership.create({
+            data: { workload: "cron:job-1", serverId: node.id, epoch: 1 },
+        });
+        await expect(forget()).rejects.toThrow("last-1 still owns a Cron job.");
+        await dataAccess.client.workloadOwnership.deleteMany();
+
+        await forget();
+
+        expect(await dataAccess.client.computeNode.count({ where: { computeId: compute.id } })).toBe(0);
+    });
 });

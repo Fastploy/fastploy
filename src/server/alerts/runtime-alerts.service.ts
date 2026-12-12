@@ -1,6 +1,7 @@
 import type { AlertKind, Prisma } from "@prisma/client";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
+import { SERVER_OFFLINE_AFTER_MS, serverOffline } from "../compute/server-connection.utils";
 import { FIREWALL_EVIDENCE, firewallWorks } from "../compute/server-firewall.utils";
 import { type RolloutFacts, replicaProblems } from "../runtime/rollout-decide.utils";
 import serverLeaseService from "../runtime/server-lease.service";
@@ -20,7 +21,6 @@ import {
     stuckOnLostServerDetail,
 } from "./runtime-alerts.utils";
 
-const SERVER_OFFLINE_AFTER_MS = 5 * 60_000;
 /** A Replica's problem opens an Alert once the Replica is this old: a slow start or pull may still clear. */
 const REPLICA_ALERT_AFTER_MS = 2 * 60_000;
 const NOT_RUNNING_AFTER_MS = 5 * 60_000;
@@ -154,11 +154,15 @@ class RuntimeAlertsService {
                 },
             },
         });
-        const isOffline = (server: (typeof servers)[number]) => {
-            if (server.agentSessions.length > 0) return false;
-            const contact = latest(server.eventCursor?.heartbeatAt, server.lastSeenAt);
-            return !contact || now.getTime() - contact.getTime() > SERVER_OFFLINE_AFTER_MS;
-        };
+        const isOffline = (server: (typeof servers)[number]) =>
+            serverOffline(
+                {
+                    sessionOpen: server.agentSessions.length > 0,
+                    heartbeatAt: server.eventCursor?.heartbeatAt,
+                    lastSeenAt: server.lastSeenAt,
+                },
+                now,
+            );
         const offline = servers.filter(isOffline);
         const online = servers.filter((server) => !isOffline(server));
         const othersOnline = (server: (typeof servers)[number]) =>
@@ -462,11 +466,6 @@ async function replicaFacts(rollout: Rollout, replicas: RunningApp["replicaRows"
         replicas: replicas.map(({ server: _server, ...replica }) => replica),
         servers: [...servers.values()],
     };
-}
-
-function latest(a: Date | null | undefined, b: Date | null | undefined): Date | null {
-    if (!a || !b) return a ?? b ?? null;
-    return a > b ? a : b;
 }
 
 const runtimeAlertsService = new RuntimeAlertsService();

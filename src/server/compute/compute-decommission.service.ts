@@ -13,6 +13,7 @@ import agentSessionService from "./agent-session.service";
 import computeServerService from "./compute-server.service";
 import entranceService from "./entrance.service";
 import { signalNodeWork } from "./node-work-signal.utils";
+import { SERVER_FORGET_FACTS, serverForgettable } from "./server-connection.utils";
 import serverMeshService from "./server-mesh.service";
 
 type DecommissionMode = "UNINSTALL" | "FORGET" | "CANCEL_SETUP";
@@ -595,10 +596,13 @@ class ComputeDecommissionService {
         if (nodeName !== confirmationName) throw new ServiceException("Enter the Server name exactly.");
         const node = await dataAccess.client.computeNode.findFirst({
             where: { computeId, name: nodeName, compute: { organizationId } },
+            select: { id: true, name: true, ...SERVER_FORGET_FACTS },
         });
         if (!node) throw new ServiceException("Server not found.");
-        if (!["ERROR", "DECOMMISSIONING", "OFFLINE"].includes(node.status)) {
-            throw new ServiceException("Only an offline or failed cleanup can be forgotten.");
+        if (!serverForgettable(node, new Date())) {
+            throw new ServiceException(
+                `Fastploy heard from ${node.name} in the last 5 minutes. Forget a Server only once it is offline, lost, or its removal failed; remove one that is still here.`,
+            );
         }
         await this.refuseWhileHolding(node);
         await agentSessionService.closeServer(node.id, "removed");

@@ -8,7 +8,7 @@ import drainService from "../runtime/drain.service";
 import endpointsPort from "../runtime/endpoints.port";
 import { type Lease, withLease } from "../utils/lease.utils";
 import { liveChanges } from "../utils/live-changes.utils";
-import { serverConnected } from "./server-connection.utils";
+import { serverConnected, serverForgettable } from "./server-connection.utils";
 import { FIREWALL_EVIDENCE, firewallWorks } from "./server-firewall.utils";
 
 const MEMBER = { status: { notIn: ["ENROLLING", "CLEANED"] }, cleanupTask: null };
@@ -26,6 +26,8 @@ const SERVER_FACTS = {
     containerdVersion: true,
     entranceAddress: true,
     observedPublicIpv4: true,
+    status: true,
+    lastSeenAt: true,
     lostAt: true,
     agentSessions: { where: { closedAt: null }, select: { id: true }, take: 1 },
     eventCursor: {
@@ -59,6 +61,7 @@ class ComputeService {
         });
         return rows.map(({ agentSessions, eventCursor, memoryBytes, lostAt, ...server }) => ({
             name: server.name,
+            forgettable: serverForgettable({ ...server, lostAt, agentSessions, eventCursor }, now),
             connected: serverConnected(
                 { sessionOpen: agentSessions.length > 0, heartbeatAt: eventCursor?.heartbeatAt },
                 now,

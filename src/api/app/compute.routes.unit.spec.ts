@@ -87,6 +87,7 @@ const server = (name: string) => ({
     name,
     connected: true,
     lost: false,
+    forgettable: false,
     os: "ubuntu 26.04",
     architecture: "amd64",
     cpuMillis: 2000,
