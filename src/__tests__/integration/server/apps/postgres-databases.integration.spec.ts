@@ -21,9 +21,12 @@ import appService from "@/server/apps/app.service";
 import appTemplateService from "@/server/apps/app-template.service";
 import { withPostgresMajor } from "@/server/apps/app-template.utils";
 import postgresExtensionService from "@/server/apps/postgres-extension.service";
+import stagedChangesService from "@/server/apps/staged-changes.service";
+import backupPolicyService from "@/server/backups/backup-policy.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import deploymentService from "@/server/deployments/deployment.service";
 import { dlog } from "@/server/deployments/deployment-logs.service";
+import projectDeploymentService from "@/server/deployments/project-deployment.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import { imageCopySignal } from "@/server/signals/image-copy.signal";
 import { closeListenConnection } from "@/server/signals/notify";
@@ -298,6 +301,28 @@ describe("PostgreSQL databases on the runtime", () => {
         await postgresExtensionService.remove(appId, "vector");
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
             postgresExtensions: ["pg_cron"],
+        });
+    }, 60_000);
+
+    it("leaves nothing to deploy once the first Deployment of a database added with its default Backups is live", async () => {
+        vi.stubEnv("FP_BACKUPS_R2_ACCOUNT_ID", "account");
+        vi.stubEnv("FP_BACKUPS_R2_BUCKET", "fastploy-backups");
+        vi.stubEnv("FP_BACKUPS_R2_ACCESS_KEY_ID", "parent");
+        vi.stubEnv("FP_BACKUPS_R2_SECRET_ACCESS_KEY", "secret");
+        const { appId, server } = await seed();
+        const { environmentId, project } = await db().app.findUniqueOrThrow({
+            where: { id: appId },
+            select: { environmentId: true, project: { select: { organizationId: true } } },
+        });
+        await backupPolicyService.backUpNewApps(project.organizationId, [appId]);
+        expect(await db().backupPolicy.findMany({ where: { appId }, select: { kind: true } })).toHaveLength(2);
+        const pending = () => projectDeploymentService.getPending(project.organizationId, environmentId, [appId]);
+        expect(await pending()).toMatchObject([{ appId, changes: ["New App"], isNew: true }]);
+
+        await deploy(appId, server);
+        expect(await pending()).toEqual([]);
+        expect(await stagedChangesService.list(project.organizationId, environmentId, [appId])).toEqual({
+            [appId]: [],
         });
     }, 60_000);
 

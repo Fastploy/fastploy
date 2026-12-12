@@ -1,5 +1,11 @@
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
-import { recoveryPointFacts, recoveryPointWait, retentionLabel, schedulesNeedingAttention } from "./backup-view.utils";
+import {
+    recoveryPointFacts,
+    recoveryPointWait,
+    retentionLabel,
+    scheduleSummary,
+    schedulesNeedingAttention,
+} from "./backup-view.utils";
 
 describe("retentionLabel", () => {
     const base = { retentionCount: null, retentionDays: null } as unknown as BackupPolicyRow;
@@ -9,6 +15,31 @@ describe("retentionLabel", () => {
         expect(retentionLabel({ ...base, retentionMode: "TIME", retentionDays: 30 })).toBe("Keeps 30 days");
         expect(retentionLabel({ ...base, retentionMode: "GFS", keepDaily: 7, keepWeekly: 4, keepHourly: 0 })).toBe(
             "Keeps 7 daily, 4 weekly",
+        );
+    });
+});
+
+describe("scheduleSummary", () => {
+    const schedule = {
+        schedule: "0 3 * * *",
+        retentionMode: "COUNT",
+        retentionCount: 7,
+        retentionDays: null,
+        keepHourly: null,
+        keepDaily: null,
+        keepWeekly: null,
+        keepMonthly: null,
+        keepYearly: null,
+    };
+    it("says when a schedule backs up, and that a continuous one's schedule takes its full Backups", () => {
+        expect(scheduleSummary({ ...schedule, kind: "DATABASE_LOGICAL" })).toBe(
+            "Every day at 03:00 UTC · Keeps 7 Backups",
+        );
+        expect(scheduleSummary({ ...schedule, kind: "POSTGRES_PHYSICAL" })).toBe(
+            "Restores to any second · Full Backup every day at 03:00 UTC · Keeps 7 Backups",
+        );
+        expect(scheduleSummary({ ...schedule, kind: "VOLUME", retentionMode: "TIME", retentionDays: 7 })).toBe(
+            "Every day at 03:00 UTC · Keeps 7 days",
         );
     });
 });

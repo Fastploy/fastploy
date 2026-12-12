@@ -25,6 +25,7 @@ import { Link } from "@/web/components/ui/link";
 import { saveThrough, useApiForm } from "@/web/lib/api/use-api-form";
 import { useFormActionResult } from "@/web/lib/hooks/use-form-action-result";
 import { initialFormState } from "@/web/lib/utils/form.utils";
+import { BACKUP_KIND_LABELS } from "@/web/pages/backups/backup-view.utils";
 import { useFileGuardedSave } from "../managed-by-file";
 import { ScheduleFormField } from "./schedule-field";
 import { getVolumeBackupDefaultValues } from "./volume-backup-default-values.utils";
@@ -349,14 +350,14 @@ function getBackupKindChoices(
     databaseBackups: boolean,
 ): [string, string][] {
     const choices: [string, string][] = [];
-    if (databaseBackups) choices.push(["DATABASE_LOGICAL", "Database"]);
+    if (databaseBackups) choices.push(["DATABASE_LOGICAL", BACKUP_KIND_LABELS.DATABASE_LOGICAL]);
     if (
         databaseBackups &&
         app.appType === "POSTGRES" &&
         /(?:^|:)1[78](?:-|\.|$)/.test(app.containerImageSource ?? "postgres:18")
     ) {
-        choices.push(["POSTGRES_PHYSICAL", "Continuous PostgreSQL"]);
+        choices.push(["POSTGRES_PHYSICAL", BACKUP_KIND_LABELS.POSTGRES_PHYSICAL]);
     }
-    choices.push(["VOLUME", "Volume"]);
+    choices.push(["VOLUME", BACKUP_KIND_LABELS.VOLUME]);
     return choices;
 }

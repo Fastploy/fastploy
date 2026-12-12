@@ -1,12 +1,47 @@
+import { formatCron } from "@/shared/format/cron";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
 export type BackupRunRow = BackupPolicyRow["runs"][number];
+type ScheduleFacts = Pick<
+    BackupPolicyRow,
+    | "kind"
+    | "schedule"
+    | "retentionMode"
+    | "retentionCount"
+    | "retentionDays"
+    | "keepHourly"
+    | "keepDaily"
+    | "keepWeekly"
+    | "keepMonthly"
+    | "keepYearly"
+>;
 
 const ACTIVE_STATUSES = new Set(["PREPARING", "PENDING", "RUNNING", "FINALIZING", "CANCELLING"]);
 export const isActiveStatus = (status: string) => ACTIVE_STATUSES.has(status);
 
-export function retentionLabel(policy: BackupPolicyRow): string {
+/** The Backup type each schedule kind is chosen as. */
+export const BACKUP_KIND_LABELS: Record<string, string> = {
+    DATABASE_LOGICAL: "Database",
+    POSTGRES_PHYSICAL: "Continuous PostgreSQL",
+    VOLUME: "Volume",
+};
+
+/**
+ * When it backs up and what it keeps. A PostgreSQL database has a Database and a Continuous PostgreSQL schedule by
+ * default, both at the same time of day, so the continuous one says that it restores to any second and that its
+ * schedule takes only the full Backups its changes stream on from.
+ */
+export function scheduleSummary(policy: ScheduleFacts, timeZone?: string): string {
+    const when = formatCron(policy.schedule, timeZone);
+    const facts =
+        policy.kind === "POSTGRES_PHYSICAL"
+            ? ["Restores to any second", `Full Backup ${when.charAt(0).toLowerCase()}${when.slice(1)}`]
+            : [when];
+    return [...facts, retentionLabel(policy)].join(" · ");
+}
+
+export function retentionLabel(policy: Omit<ScheduleFacts, "kind" | "schedule">): string {
     if (policy.retentionMode === "TIME") return `Keeps ${policy.retentionDays ?? 0} days`;
     if (policy.retentionMode === "GFS") {
         const kept = [
