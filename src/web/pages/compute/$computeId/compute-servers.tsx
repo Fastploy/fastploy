@@ -273,7 +273,7 @@ function ServerLine({
                     <ServerUsageMeters usage={usagePercents(server.resources)} diskThresholds={DISK_USAGE_THRESHOLDS} />
                 </div>
                 <RemovalNotice computeId={computeId} nodeName={server.name} lifecycle={lifecycle} />
-                {server.forgettable && <GoneNotice computeId={computeId} server={server} />}
+                {server.forgettable && !server.connected && <GoneNotice computeId={computeId} server={server} />}
                 <CollapsibleContent className="border-t">
                     <ServerMetricCharts resources={server.resources} />
                 </CollapsibleContent>

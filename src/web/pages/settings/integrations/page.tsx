@@ -30,7 +30,7 @@ function Integrations() {
     const { data: cloudflare } = useApiQuery(appContracts.getCloudflare, {}, { enabled });
     const { data: zeeliVault } = useApiQuery(appContracts.getZeeliVault, {}, { enabled });
     if (permissions && !enabled) return <NoAccess />;
-    if (error) return <ErrorBlock presentation={presentFailure(error)} />;
+    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} />;
     if (!data) return <Skeleton className="h-60 w-full" />;
     // Keyed by the Organization, so switching to another starts its dialogs and menus afresh.
     return <IntegrationsContent key={me?.organization?.id} {...data} cloudflare={cloudflare} zeeliVault={zeeliVault} />;

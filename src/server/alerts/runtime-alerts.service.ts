@@ -1,7 +1,7 @@
 import type { AlertKind, Prisma } from "@prisma/client";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import dataAccess from "../adapters/db.client";
-import { SERVER_OFFLINE_AFTER_MS, serverOffline } from "../compute/server-connection.utils";
+import { offlineJudged, serverOffline } from "../compute/server-connection.utils";
 import { FIREWALL_EVIDENCE, firewallWorks } from "../compute/server-firewall.utils";
 import { type RolloutFacts, replicaProblems } from "../runtime/rollout-decide.utils";
 import serverLeaseService from "../runtime/server-lease.service";
@@ -128,12 +128,9 @@ function appAlert(app: AlertApp, kind: AlertKind, detail: string, tab: string): 
 
 /** Nothing here reads a Compute. */
 class RuntimeAlertsService {
-    /**
-     * Right after the control plane starts every Server looks quiet, so nothing is judged before this process has run
-     * for five minutes.
-     */
+    /** Nothing is judged before `offlineJudged`, or every Server would read offline and the Alerts resolve. */
     async checkServers(now = new Date()): Promise<void> {
-        if (process.uptime() * 1000 < SERVER_OFFLINE_AFTER_MS) return;
+        if (!offlineJudged()) return;
         const servers = await dataAccess.client.computeNode.findMany({
             where: { status: "ACTIVE", cleanupTask: { is: null }, compute: { status: { not: "DECOMMISSIONING" } } },
             select: {

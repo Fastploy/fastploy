@@ -216,7 +216,7 @@ describe("cancelled Deployments", () => {
 
     it("says what cancelling does at each stage", () => {
         expect(cancelPrompt("DEPLOYING")).toMatchObject({
-            description: "Its Deployment stops and the previous version runs again.",
+            description: "Its deployment stops and the previous version runs again.",
             okButton: "Cancel deployment",
             cancelButton: "Keep deploying",
             destructive: true,

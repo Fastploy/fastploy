@@ -29,7 +29,7 @@ function NotificationSections() {
     const allowed = permissions?.can.manageOrganization === true;
     const { data, error } = useApiQuery(appContracts.getNotifications, {}, { enabled: allowed });
     if (permissions && !allowed) return <NoAccess />;
-    if (error) return <ErrorBlock presentation={presentFailure(error)} />;
+    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} />;
     if (!data) return <Skeleton className="h-40 w-full max-w-2xl" />;
     return (
         <SettingsSections

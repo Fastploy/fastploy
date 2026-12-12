@@ -29,7 +29,7 @@ function Team() {
     const allowed = permissions?.can.manageTeam === true;
     const { data, error } = useApiQuery(appContracts.getTeam, {}, { enabled: allowed });
     if (permissions && !allowed) return <NoAccess />;
-    if (error) return <ErrorBlock presentation={presentFailure(error)} />;
+    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} />;
     if (!me || !data) return <Skeleton className="h-40 w-full" />;
     return (
         <QueryTabs defaultValue="members" values={["members", "groups"]}>

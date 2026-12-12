@@ -389,6 +389,7 @@ it("offers to forget a Server Fastploy can't reach, even the Compute's last, aft
                 [
                     fullServer({ name: "gone-1", connected: false, forgettable: true }),
                     fullServer({ name: "quiet-1", connected: false }),
+                    fullServer({ name: "back-1", connected: true, lost: true, forgettable: true }),
                 ] as never
             }
             lifecycleNodes={[]}
@@ -398,6 +399,8 @@ it("offers to forget a Server Fastploy can't reach, even the Compute's last, aft
     expect(screen.getByText("Fastploy can't reach gone-1. If it is gone for good, forget it.")).toBeTruthy();
     // Not heard from for under 5 minutes: it may still come back.
     expect(screen.queryByText(/Fastploy can't reach quiet-1/)).toBeNull();
+    // Lost, but connected again while it catches up.
+    expect(screen.queryByText(/Fastploy can't reach back-1/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Forget Server" })).toHaveLength(1);
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Forget Server" })));

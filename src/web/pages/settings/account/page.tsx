@@ -30,7 +30,7 @@ export default function AccountPage() {
 function AccountSections() {
     const { me } = usePermissions();
     const { data: account, error } = useApiQuery(appContracts.getAccount);
-    if (error) return <ErrorBlock presentation={presentFailure(error)} />;
+    if (error && !account) return <ErrorBlock presentation={presentFailure(error)} />;
     if (!me || !account) return <Skeleton className="h-40 w-full max-w-2xl" />;
     const { user } = me;
     return (

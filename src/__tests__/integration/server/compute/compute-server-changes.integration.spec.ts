@@ -1,6 +1,11 @@
 import { connectionsIdleInTransaction } from "@/__tests__/pg-activity.utils";
-import { createPrismaTestContext, createTestOrganizationAndCompute } from "@/__tests__/prisma-test.utils";
+import {
+    createPrismaTestContext,
+    createTestOrganizationAndCompute,
+    createTestProjectAndEnvironment,
+} from "@/__tests__/prisma-test.utils";
 import dataAccess from "@/server/adapters/db.client";
+import agentSessionService from "@/server/compute/agent-session.service";
 import computeDecommissionService from "@/server/compute/compute-decommission.service";
 import computeServerService from "@/server/compute/compute-server.service";
 import { required } from "@/shared/utils/required.utils";
@@ -91,44 +96,128 @@ describe("Changes to a Compute's Servers with PostgreSQL", () => {
         expect(await dataAccess.client.computeNodeCleanupTask.count({ where: { status: "RUNNING" } })).toBe(2);
     });
 
-    it("forgets a Compute's last Server once it is offline, which a removal refuses", async () => {
-        const { organization, compute } = await createTestOrganizationAndCompute("last-server");
+    describe("forgetting a Server", () => {
         const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
-        const node = await dataAccess.client.computeNode.create({
-            data: {
-                computeId: compute.id,
-                name: "last-1",
-                privateIp: "10.206.140.1",
-                networkInterface: "wg0",
-                agentCredentialHash: crypto.randomUUID(),
-                status: "ACTIVE",
-                roles: ["general", "ingress"],
-                lastSeenAt: minutesAgo(1),
-            },
+
+        beforeEach(() => {
+            // As of a control plane that has run long enough to call a quiet Server offline.
+            vi.spyOn(process, "uptime").mockReturnValue(3600);
         });
-        const forget = () => computeDecommissionService.forgetNode(organization.id, compute.id, "last-1", "last-1");
 
-        await expect(forget()).rejects.toThrow("Fastploy heard from last-1 in the last 5 minutes.");
-        expect(await computeServerService.getServerInfo(compute.id)).toEqual([
-            expect.objectContaining({ name: "last-1", forgettable: false }),
-        ]);
+        async function serverOf(computeId: string, name: string, lastSeenAt: Date) {
+            return dataAccess.client.computeNode.create({
+                data: {
+                    computeId,
+                    name,
+                    privateIp: `10.206.141.${Number(name.slice(-1))}`,
+                    networkInterface: "wg0",
+                    agentCredentialHash: crypto.randomUUID(),
+                    status: "ACTIVE",
+                    roles: ["general", "ingress"],
+                    lastSeenAt,
+                },
+            });
+        }
 
-        await dataAccess.client.computeNode.update({ where: { id: node.id }, data: { lastSeenAt: minutesAgo(10) } });
-        await expect(
-            computeDecommissionService.requestNode(organization.id, compute.id, "last-1", false),
-        ).rejects.toThrow("Keep at least one Server with the Apps role.");
-        expect(await computeServerService.getServerInfo(compute.id)).toEqual([
-            expect.objectContaining({ name: "last-1", connected: false, lost: false, forgettable: true }),
-        ]);
-        // A Cron job it may still run would start elsewhere at once: refused until the lease rule moves it.
-        await dataAccess.client.workloadOwnership.create({
-            data: { workload: "cron:job-1", serverId: node.id, epoch: 1 },
+        it("forgets a Compute's last Server once it is offline and holds nothing, and empties its DNS", async () => {
+            const { organization, compute } = await createTestOrganizationAndCompute("last-server");
+            await dataAccess.client.compute.update({
+                where: { id: compute.id },
+                data: { entranceAddresses: ["198.51.100.7"] },
+            });
+            const node = await serverOf(compute.id, "last-1", minutesAgo(1));
+            const forget = () => computeDecommissionService.forgetNode(organization.id, compute.id, "last-1", "last-1");
+
+            await expect(forget()).rejects.toThrow("Fastploy heard from last-1 in the last 5 minutes.");
+            expect(await computeServerService.getServerInfo(compute.id)).toEqual([
+                expect.objectContaining({ name: "last-1", forgettable: false }),
+            ]);
+
+            await dataAccess.client.computeNode.update({
+                where: { id: node.id },
+                data: { lastSeenAt: minutesAgo(10) },
+            });
+            await expect(
+                computeDecommissionService.requestNode(organization.id, compute.id, "last-1", false),
+            ).rejects.toThrow("Keep at least one Server with the Apps role.");
+            expect(await computeServerService.getServerInfo(compute.id)).toEqual([
+                expect.objectContaining({ name: "last-1", connected: false, lost: false, forgettable: true }),
+            ]);
+            // Never declared lost, so nothing moves: only deleting works.
+            await dataAccess.client.workloadOwnership.create({
+                data: { workload: "cron:job-1", serverId: node.id, epoch: 1 },
+            });
+            await expect(forget()).rejects.toThrow(
+                "last-1 still owns a Cron job. Delete it first, then forget last-1.",
+            );
+            await dataAccess.client.workloadOwnership.deleteMany();
+            const { project, environment } = await createTestProjectAndEnvironment(
+                "last-server",
+                organization.id,
+                compute.id,
+            );
+            const app = await dataAccess.client.app.create({
+                data: { name: "notes", projectId: project.id, environmentId: environment.id },
+            });
+            const volume = await dataAccess.client.appVolume.create({
+                data: { appId: app.id, containerMountPath: "/data", size: 1024, serverId: node.id, state: "READY" },
+            });
+            await expect(forget()).rejects.toThrow(
+                "The Volumes of notes are on last-1. Delete that App or its Volumes first, then forget last-1.",
+            );
+            expect(await dataAccess.client.appVolume.findUnique({ where: { id: volume.id } })).toMatchObject({
+                serverId: node.id,
+                state: "READY",
+            });
+            await dataAccess.client.appVolume.delete({ where: { id: volume.id } });
+
+            await forget();
+
+            expect(await dataAccess.client.computeNode.count({ where: { computeId: compute.id } })).toBe(0);
+            expect(await dataAccess.client.compute.findUnique({ where: { id: compute.id } })).toMatchObject({
+                entranceAddresses: [],
+            });
         });
-        await expect(forget()).rejects.toThrow("last-1 still owns a Cron job.");
-        await dataAccess.client.workloadOwnership.deleteMany();
 
-        await forget();
+        it("forgets no Server while every one of the Compute is offline at once", async () => {
+            const { organization, compute } = await createTestOrganizationAndCompute("outage");
+            await serverOf(compute.id, "outage-1", minutesAgo(10));
+            await serverOf(compute.id, "outage-2", minutesAgo(10));
 
-        expect(await dataAccess.client.computeNode.count({ where: { computeId: compute.id } })).toBe(0);
+            await expect(
+                computeDecommissionService.forgetNode(organization.id, compute.id, "outage-1", "outage-1"),
+            ).rejects.toThrow("Every Server of this Compute is offline at once");
+            expect(await computeServerService.getServerInfo(compute.id)).toEqual([
+                expect.objectContaining({ name: "outage-1", forgettable: false }),
+                expect.objectContaining({ name: "outage-2", forgettable: false }),
+            ]);
+        });
+
+        it("keeps a Server that opened a session after it was found offline", async () => {
+            const { organization, compute } = await createTestOrganizationAndCompute("reconnected");
+            const node = await serverOf(compute.id, "back-1", minutesAgo(10));
+            await serverOf(compute.id, "other-2", minutesAgo(1));
+            // The Server reconnects just after Fastploy closed its sessions.
+            vi.spyOn(agentSessionService, "closeServer").mockImplementation(async () => {
+                await dataAccess.client.agentSession.create({
+                    data: {
+                        id: crypto.randomUUID(),
+                        serverId: node.id,
+                        gatewayInstance: "gateway-1",
+                        gatewayUrl: "http://127.0.0.1:1",
+                        protocol: 1,
+                        capabilities: [],
+                        agentVersion: "1.0.0",
+                        connectedAt: new Date(),
+                        renewedAt: new Date(),
+                    },
+                });
+            });
+
+            await expect(
+                computeDecommissionService.forgetNode(organization.id, compute.id, "back-1", "back-1"),
+            ).rejects.toThrow("back-1 connected again, so it was not forgotten.");
+            expect(await dataAccess.client.computeNode.count({ where: { id: node.id } })).toBe(1);
+        });
     });
 });

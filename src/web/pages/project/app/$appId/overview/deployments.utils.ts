@@ -157,7 +157,7 @@ export function cancelPrompt(status: string) {
         title: "Cancel this deployment?",
         description:
             status === "DEPLOYING"
-                ? "Its Deployment stops and the previous version runs again."
+                ? "Its deployment stops and the previous version runs again."
                 : "It stops before it deploys. The previous version keeps running.",
         okButton: "Cancel deployment",
         cancelButton: "Keep deploying",

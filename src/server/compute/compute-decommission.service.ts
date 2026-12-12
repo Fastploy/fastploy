@@ -6,6 +6,7 @@ import { DELETED_BACKUPS_KEPT_MS, keptUntil } from "../backups/backup-policy.uti
 import cloudflareDomainService from "../domains/cloudflare-domain.service";
 import generatedDomainService from "../domains/generated-domain.service";
 import drainService from "../runtime/drain.service";
+import { databaseNow } from "../utils/database-now.utils";
 import type { Lease } from "../utils/lease.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { isAgentSilent } from "./agent-liveness.utils";
@@ -13,7 +14,8 @@ import agentSessionService from "./agent-session.service";
 import computeServerService from "./compute-server.service";
 import entranceService from "./entrance.service";
 import { signalNodeWork } from "./node-work-signal.utils";
-import { SERVER_FORGET_FACTS, serverForgettable } from "./server-connection.utils";
+import { computeOutage, SERVER_FORGET_FACTS, serverForgettable } from "./server-connection.utils";
+import { forgetRefusal, holdingRefusal } from "./server-forget.utils";
 import serverMeshService from "./server-mesh.service";
 
 type DecommissionMode = "UNINSTALL" | "FORGET" | "CANCEL_SETUP";
@@ -594,48 +596,85 @@ class ComputeDecommissionService {
 
     async forgetNode(organizationId: string, computeId: string, nodeName: string, confirmationName: string) {
         if (nodeName !== confirmationName) throw new ServiceException("Enter the Server name exactly.");
-        const node = await dataAccess.client.computeNode.findFirst({
-            where: { computeId, name: nodeName, compute: { organizationId } },
-            select: { id: true, name: true, ...SERVER_FORGET_FACTS },
+        const servers = await dataAccess.client.computeNode.findMany({
+            where: { computeId, compute: { organizationId } },
+            select: { id: true, name: true, lossConfirmedAt: true, ...SERVER_FORGET_FACTS },
         });
+        const node = servers.find(({ name }) => name === nodeName);
         if (!node) throw new ServiceException("Server not found.");
-        if (!serverForgettable(node, new Date())) {
-            throw new ServiceException(
-                `Fastploy heard from ${node.name} in the last 5 minutes. Forget a Server only once it is offline, lost, or its removal failed; remove one that is still here.`,
-            );
+        const now = await databaseNow();
+        const outage = computeOutage(servers, now);
+        if (!serverForgettable(node, now, outage)) {
+            throw new ServiceException(forgetRefusal(node.name, node.status, outage));
         }
-        await this.refuseWhileHolding(node);
+        const others = servers.some(({ id, status }) => id !== node.id && status === "ACTIVE");
+        await this.refuseWhileHolding(node, others);
         await agentSessionService.closeServer(node.id, "removed");
-        await dataAccess.client.computeNode.delete({ where: { id: node.id } });
-        // A move away from it waits for nothing more: the Server is gone and will never acknowledge it.
-        await dataAccess.client.workloadOwnership.updateMany({
-            where: { movedFrom: node.id },
-            data: { movedFrom: null },
+        await dataAccess.client.$transaction(async (transaction) => {
+            // A session opened since would go with the row and stay live on its gateway: the Server is back.
+            const { count } = await transaction.computeNode.deleteMany({
+                where: { id: node.id, agentSessions: { none: { closedAt: null } } },
+            });
+            if (count === 0) throw new ServiceException(`${node.name} connected again, so it was not forgotten.`);
+            // A move away from it waits for nothing more: the Server is gone and will never acknowledge it.
+            await transaction.workloadOwnership.updateMany({
+                where: { movedFrom: node.id },
+                data: { movedFrom: null },
+            });
         });
         await replanMesh(computeId);
+        await this.entrancesAfterForgetting(computeId);
         this.refreshServers(computeId);
     }
 
     /**
      * Its ownership would go with its row and the work start elsewhere at once, while the Server, unreachable but maybe
-     * running, could run it for up to L + P + G (130 s) more. The work leaves it only by the lease rule, by Restore on
-     * another Server, or with its job or database.
+     * running, could run it for up to L + P + G (130 s) more; its Volumes would be left READY on no Server. The work
+     * leaves it only by the lease rule, by Restore on another Server, or with its job, database, App or Volume.
      */
-    private async refuseWhileHolding(node: { id: string; name: string }) {
+    private async refuseWhileHolding(
+        node: { id: string; name: string; lostAt: Date | null; lossConfirmedAt: Date | null },
+        others: boolean,
+    ) {
         const owned = (prefix: string) =>
             dataAccess.client.workloadOwnership.count({
                 where: { serverId: node.id, workload: { startsWith: prefix } },
             });
-        const jobs = (await owned("cron:")) ?? 0;
-        const databases = (await owned("postgres:")) ?? 0;
-        if (jobs + databases === 0) return;
-        const counted = (count: number, word: string) =>
-            count === 0 ? [] : [count === 1 ? `a ${word}` : `${count} ${word}s`];
-        const held = [...counted(jobs, "Cron job"), ...counted(databases, "database")].join(" and ");
-        const them = jobs + databases === 1 ? "it" : "them";
-        throw new ServiceException(
-            `${node.name} still owns ${held}. Fastploy starts ${them} on another Server only once its other Servers confirm ${node.name} stopped ${them}, a few minutes after it was lost; forget it after that, or delete ${them} first.`,
-        );
+        const volumes = await dataAccess.client.appVolume.findMany({
+            where: { serverId: node.id },
+            select: { app: { select: { name: true } } },
+        });
+        const held = {
+            jobs: (await owned("cron:")) ?? 0,
+            databases: (await owned("postgres:")) ?? 0,
+            apps: [...new Set(volumes.map(({ app }) => app.name))].sort(),
+        };
+        const refusal = holdingRefusal(node.name, held, {
+            movable: others && !!node.lostAt,
+            restorable: others && !!node.lossConfirmedAt,
+        });
+        if (refusal) throw new ServiceException(refusal);
+    }
+
+    /**
+     * Without a Web traffic Server left, DNS would keep sending visitors to the forgotten one, and publishing never
+     * empties the list; otherwise it lists the Servers left.
+     */
+    private async entrancesAfterForgetting(computeId: string) {
+        const entrances = await dataAccess.client.computeNode.count({
+            where: { computeId, status: "ACTIVE", roles: { has: "ingress" } },
+        });
+        if (entrances > 0) return this.publishAddresses(computeId, "after forgetting a Server");
+        try {
+            await dataAccess.client.compute.update({
+                where: { id: computeId },
+                data: { entranceAddresses: [], entranceDnsPending: false },
+            });
+            await generatedDomainService.unpublishCompute(computeId);
+            await cloudflareDomainService.syncCompute(computeId);
+        } catch (error) {
+            console.warn(`[Compute] DNS of Compute ${computeId} not emptied after forgetting its last entrance`, error);
+        }
     }
 
     private async finalizeCompute(computeId: string) {

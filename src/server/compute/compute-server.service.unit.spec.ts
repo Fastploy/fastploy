@@ -80,7 +80,20 @@ describe("compute-server.service", () => {
         mocks.changed.mockResolvedValue([]);
     });
 
+    afterEach(() => vi.restoreAllMocks());
+
+    it("offers to forget no Server while every one of several is offline, an outage rather than a loss", async () => {
+        vi.spyOn(process, "uptime").mockReturnValue(3600);
+        const quiet = { agentSessions: [], eventCursor: null, lastSeenAt: new Date(NOW.getTime() - 6 * 60_000) };
+        mocks.findMany.mockResolvedValue([row("a", quiet), row("b", quiet)]);
+
+        const servers = await computeServerService.getServerInfo("compute-1", NOW);
+
+        expect(servers.map(({ forgettable }) => forgettable)).toEqual([false, false]);
+    });
+
     it("reads each Server from its row, its latest hello and its latest heartbeat, without asking the Server", async () => {
+        vi.spyOn(process, "uptime").mockReturnValue(3600);
         mocks.findMany.mockResolvedValue([
             row("a"),
             row("b", {

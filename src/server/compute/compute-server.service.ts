@@ -8,7 +8,7 @@ import drainService from "../runtime/drain.service";
 import endpointsPort from "../runtime/endpoints.port";
 import { type Lease, withLease } from "../utils/lease.utils";
 import { liveChanges } from "../utils/live-changes.utils";
-import { serverConnected, serverForgettable } from "./server-connection.utils";
+import { computeOutage, serverConnected, serverForgettable } from "./server-connection.utils";
 import { FIREWALL_EVIDENCE, firewallWorks } from "./server-firewall.utils";
 
 const MEMBER = { status: { notIn: ["ENROLLING", "CLEANED"] }, cleanupTask: null };
@@ -59,9 +59,10 @@ class ComputeService {
             select: SERVER_FACTS,
             orderBy: { name: "asc" },
         });
+        const outage = computeOutage(rows, now);
         return rows.map(({ agentSessions, eventCursor, memoryBytes, lostAt, ...server }) => ({
             name: server.name,
-            forgettable: serverForgettable({ ...server, lostAt, agentSessions, eventCursor }, now),
+            forgettable: serverForgettable({ ...server, lostAt, agentSessions, eventCursor }, now, outage),
             connected: serverConnected(
                 { sessionOpen: agentSessions.length > 0, heartbeatAt: eventCursor?.heartbeatAt },
                 now,

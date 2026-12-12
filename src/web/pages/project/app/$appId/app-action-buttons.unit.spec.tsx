@@ -214,7 +214,7 @@ describe("App lifecycle controls", () => {
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel deployment" })));
         expect(useConfirmDialog.getState().data).toMatchObject({
             title: "Cancel this deployment?",
-            description: "Its Deployment stops and the previous version runs again.",
+            description: "Its deployment stops and the previous version runs again.",
             okButton: "Cancel deployment",
         });
         await act(async () => useConfirmDialog.getState().closeDialog(false));
