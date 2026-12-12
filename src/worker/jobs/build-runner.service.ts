@@ -29,6 +29,7 @@ export function buildLogReason(log: string) {
         const path = /Dockerfile path: (\S+)/.exec(log)?.[1] ?? "the App's Dockerfile path";
         return `There is no Dockerfile at ${path} in the commit that was built. The path starts at the repository's root.`;
     }
+    if (log.includes("Railpack could not determine how to build the app")) return railpackFoundNoApp(log);
     // The registry keeps images in object storage, so a full disk is the build Server's.
     if (log.includes("no space left on device")) return SERVER_DISK_FULL;
     const foreign = /'([^']+)' is not an allowed gateway source/.exec(log)?.[1];
@@ -39,6 +40,14 @@ export function buildLogReason(log: string) {
     const solveErrors = [...log.matchAll(/error: failed to solve: (.+)/gi)];
     const detail = solveErrors.at(-1)?.[1]?.trim();
     return detail ? `The build failed: ${detail.length > 400 ? `${detail.slice(0, 400)}…` : detail}` : undefined;
+}
+
+/** Railpack lists what it read; its folders are where the app may be. */
+function railpackFoundNoApp(log: string) {
+    const listed = log.split("The app contents that Railpack analyzed contains:")[1] ?? "";
+    const folders = [...listed.matchAll(/^\s*[├└]── ([^./][^/\s]*)\/\s*$/gm)].map(([, name]) => `${name}/`);
+    const holds = folders.length ? `, which holds ${folders.join(", ")}` : "";
+    return `Railpack found no app to build in the App's root directory${holds}. Set Root directory to the folder with the app, or add a Dockerfile.`;
 }
 
 const OUTPUT_HELD = `[Fastploy] The build printed more than ${KEPT_START_MIB} MiB. The rest is held back until it ends: its last ${KEPT_END_MIB} MiB follow here then.`;
