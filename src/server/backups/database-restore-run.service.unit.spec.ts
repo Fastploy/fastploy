@@ -229,6 +229,25 @@ describe("DatabaseRestoreRunService", () => {
             });
         });
 
+        it("ends a restore into a new database, which has nothing to put back, and says what it may hold", async () => {
+            mocks.findRestore.mockResolvedValue({
+                ...running,
+                intoNewDatabase: true,
+                preRestoreArtifactId: null,
+                preRestoreArtifact: null,
+            });
+
+            await databaseRestoreRunService.recordEnd("restore-1", lost);
+
+            expect(change()).toMatchObject({
+                status: "FAILED",
+                errorCode: "RUNNER_INTERRUPTED",
+                errorMessage:
+                    "The Server restarted or lost the restore while it ran. The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.",
+            });
+            expect(change()).not.toHaveProperty("puttingBack");
+        });
+
         it("loads the saved copy again, up to the last attempt", async () => {
             mocks.findRestore.mockResolvedValue(puttingBack);
             await databaseRestoreRunService.recordEnd("restore-1", lost);

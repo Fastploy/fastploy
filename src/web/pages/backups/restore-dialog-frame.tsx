@@ -26,7 +26,7 @@ export function RestoreDialogFrame({
     canRestore: boolean;
     onClose: () => void;
     onRestore: () => void;
-    children: ReactNode;
+    children?: ReactNode;
 }) {
     return (
         <Dialog open={open} onOpenChange={(next) => !next && onClose()}>

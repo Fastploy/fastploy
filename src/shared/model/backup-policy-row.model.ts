@@ -10,6 +10,8 @@ const restoreRowZodModel = z.object({
     /** Undo restore applies: the restore changed the data, and the copy saved before it is still there. */
     undoable: z.boolean(),
     targetAppId: z.string().optional(),
+    /** A restore into a database Fastploy added for it: that database's name. */
+    newDatabaseName: z.string().optional(),
     /** A Continuous PostgreSQL restore: the time of the last transaction the restored database holds. */
     recoveredAt: z.string().optional(),
     /** A Continuous PostgreSQL restore: the time until which the restored database holds every write. */
@@ -82,6 +84,8 @@ export const backupPolicyRowZodModel = z.object({
     fileStack: z.string().optional(),
     /** Its App's Project; none once the App is deleted. */
     projectId: z.string().optional(),
+    /** Its Environment, which outlives its App: where a restore into a new database goes unless another is chosen. */
+    environmentId: z.string().optional(),
     appName: z.string(),
     /** Its App's Server was lost, as all three signals confirmed: Restore on another Server is offered. */
     serverLost: z.boolean().optional(),

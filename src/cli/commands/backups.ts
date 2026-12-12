@@ -205,6 +205,62 @@ export const backupsRestore: Command = {
     },
 };
 
+export const backupsRestoreNew: Command = {
+    name: "backups restore-new",
+    changes: true,
+    summary:
+        "Restore one of a database's Backups into a database Fastploy adds next to it, without changing the database, and wait until it finishes",
+    usage: "<service> --backup <id> [--name <name>]",
+    options: {
+        ...ENVIRONMENT_OPTION.options,
+        backup: { type: "string" },
+        name: { type: "string" },
+        ...WAIT_OPTIONS.options,
+    },
+    help: {
+        ...ENVIRONMENT_OPTION.help,
+        backup: "The Backup to restore, by the ID fastploy backups list shows",
+        name: "The new database's name (the service's own with -restored)",
+        "no-wait": "Return once the new database is added",
+        ...WAIT_OPTIONS.help,
+    },
+    async run(context, input) {
+        const { client, service: picked } = await linkedService(context, input);
+        const backupId = text(input, "backup");
+        if (!backupId)
+            throw new CliError("Name the Backup with --backup. fastploy backups list shows their IDs.", "usage");
+        const minutes = timeoutMinutes(input);
+        const name = text(input, "name");
+        const added = await client.call(v1Contracts.restoreBackupIntoNewDatabase, {
+            params: { appId: picked.appId, backupId },
+            body: name ? { name } : {},
+        });
+        const data = { service: picked.name, backupId, database: added.name, appId: added.appId };
+        if (flag(input, "no-wait"))
+            return {
+                data: { ...data, restoreId: added.restoreId },
+                text: `Added ${added.name}; it restores Backup ${backupId} once it runs: ${added.restoreId}`,
+            };
+        const read = () =>
+            client.call(v1Contracts.getRestore, { params: { appId: added.appId, restoreId: added.restoreId } });
+        const restore = await waitUntilFinished(context, minutes, read, `The restore into ${added.name}`);
+        const completed = restore.status === "COMPLETED";
+        return {
+            data: {
+                ...data,
+                restoreId: restore.id,
+                status: restore.status,
+                error: restore.error,
+                finishedAt: restore.finishedAt,
+            },
+            text: completed
+                ? `Restored Backup ${backupId} of ${picked.name} into the new database ${added.name}. ${picked.name} did not change.`
+                : `The restore into ${added.name} ${restore.status === "CANCELLED" ? "was cancelled" : "failed"}${restore.error ? `: ${restore.error}` : "."}`,
+            exitCode: completed ? 0 : 1,
+        };
+    },
+};
+
 const RECOVERED_TO = {
     STOP: "when the restore stopped the database",
     ARCHIVE: "the newest data its Backups can restore, as the database couldn't be stopped cleanly",

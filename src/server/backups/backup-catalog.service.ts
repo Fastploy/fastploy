@@ -37,7 +37,10 @@ class BackupCatalogService {
                                 restoreRuns: {
                                     orderBy: { createdAt: "desc" },
                                     take: 5,
-                                    include: { preRestoreSnapshot: { select: { state: true } } },
+                                    include: {
+                                        preRestoreSnapshot: { select: { state: true } },
+                                        targetApp: { select: { name: true } },
+                                    },
                                 },
                                 verifications: { orderBy: { createdAt: "desc" }, take: 5 },
                             },
@@ -69,6 +72,7 @@ class BackupCatalogService {
             maxAttempts: policy.maxAttempts,
             appId: policy.app?.id,
             projectId: policy.app?.projectId,
+            environmentId: policy.environmentId ?? undefined,
             volumeId: policy.volume?.id,
             fileStack: fileStackOf(policy.kind, policy.app?.stackMemberships[0]),
             appName: policy.app?.name ?? (policy.kind === "VOLUME" ? "Deleted App" : "Deleted database"),
@@ -110,6 +114,9 @@ class BackupCatalogService {
                                   preRestoreArtifactId: restore.preRestoreArtifactId ?? undefined,
                                   undoable: undoable(restore),
                                   targetAppId: restore.targetAppId ?? undefined,
+                                  newDatabaseName: restore.intoNewDatabase
+                                      ? (restore.targetApp?.name ?? "Deleted database")
+                                      : undefined,
                                   recoveredAt: restore.recoveredAt?.toISOString(),
                                   completeUntil: restore.completeUntil?.toISOString(),
                                   recoveredTo: recoveredTo(restore),

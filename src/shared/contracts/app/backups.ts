@@ -8,6 +8,14 @@ import { backupPolicyRowZodModel } from "@/shared/model/backup-policy-row.model"
 /** Never the connection's keys. */
 const storageChoiceZodModel = z.object({ id: z.string(), name: z.string(), managed: z.boolean() });
 export type StorageChoice = z.infer<typeof storageChoiceZodModel>;
+/** An Environment a person may add a database to, which a restore into a new database offers. */
+const environmentChoiceZodModel = z.object({
+    id: z.string(),
+    name: z.string(),
+    projectId: z.string(),
+    projectName: z.string(),
+});
+export type EnvironmentChoice = z.infer<typeof environmentChoiceZodModel>;
 
 const backupsKey = () => ["app", "backups"] as const;
 const policiesOfApp = ({ params }: { params?: Record<string, unknown> }) => [
@@ -38,11 +46,12 @@ export const backupsContracts = {
         method: "GET",
         path: "/backups",
         summary:
-            "The Organization's backup schedules with their recent Backups, the Apps a person may back up, and the storage offered",
+            "The Organization's backup schedules with their recent Backups, the Apps a person may back up, the storage offered, and the Environments a person may add a restored database to",
         response: z.object({
             rows: z.array(backupPolicyRowZodModel),
             apps: z.array(AppExtendedZodModel),
             storageConnections: z.array(storageChoiceZodModel),
+            environments: z.array(environmentChoiceZodModel),
         }),
         access: { kind: "backups" },
     }),
@@ -70,6 +79,19 @@ export const backupsContracts = {
             }),
             summary: (input) => `Restored the Backup ${sum(input, "recoveryPointId")}`,
         },
+    }),
+    restoreBackupIntoNewDatabase: defineContract({
+        surface: "app",
+        method: "POST",
+        path: "/backups/:recoveryPointId/restore-new",
+        summary:
+            "Add a database of the Backup's type to an Environment, deploy it and restore the Backup into it; no other database changes",
+        params: recoveryPointParams,
+        body: z.object({ environmentId: z.string().min(1), name: z.string().trim().max(63).optional() }),
+        response: z.object({ appId: z.string(), name: z.string(), restoreRunId: z.string() }),
+        // Reading the Backup takes what restoring it anywhere takes; adding the database is checked in the handler.
+        access: recoveryPointWrite,
+        invalidates: () => [backupsKey()],
     }),
     restoreVolumeBackup: defineContract({
         surface: "app",

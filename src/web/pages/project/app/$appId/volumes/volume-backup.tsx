@@ -16,9 +16,11 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { saveThrough } from "@/web/lib/api/use-api-form";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
+import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { BACKUP_KIND_LABELS, scheduleSummary } from "@/web/pages/backups/backup-view.utils";
+import { ScheduleRestoreButton } from "@/web/pages/backups/schedule-restore";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
 import VolumeBackupEditDialog from "./volume-backup-edit-overlay";
 
@@ -46,6 +48,8 @@ export default function VolumeBackupList({
     const deletePolicy = useApiMutation(backupsContracts.deleteBackupPolicy, { problems: "caller" });
     const runPolicy = useApiMutation(backupsContracts.runBackupPolicy, { problems: "caller" });
     const params = (policyId: string) => ({ params: { appId: app.id, policyId } });
+    // A database Backup restores from here as from the Backups page, for those who reach Backups.
+    const restores = usePermissions().permissions?.can.accessBackups === true;
 
     // Volumes attached from other Apps are backed up by the App that owns them.
     const ownVolumes = app.appVolumes.filter((volume) => !volume.sharedVolumeId) as AppVolume[];
@@ -117,6 +121,9 @@ export default function VolumeBackupList({
                         </div>
                         {!readonly && (
                             <div className="flex shrink-0 items-center gap-1">
+                                {restores && backup.kind === "DATABASE_LOGICAL" && (
+                                    <ScheduleRestoreButton policyId={backup.id} name={backup.name} />
+                                )}
                                 <Button
                                     aria-label={`Back up ${backup.name} now`}
                                     disabled={isLoading}

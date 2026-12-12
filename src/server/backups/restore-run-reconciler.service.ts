@@ -5,6 +5,7 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { restoreRunChanged } from "./backup-live.utils";
 import { RUNNER_DEADLINE_GRACE_MS, RUNNER_TIMEOUT_SECONDS } from "./backup-task.utils";
 import databaseRestoreRunService from "./database-restore-run.service";
+import newDatabaseRestoreService from "./new-database-restore.service";
 import { failRestoreRun, withRestoreLock } from "./restore-execution.utils";
 
 const RECOVERY_CONCURRENCY = 4;
@@ -40,7 +41,14 @@ class RestoreRunReconcilerService {
     private async reconcileNow(restoreId: string): Promise<void> {
         const restore = await dataAccess.client.restoreRun.findUnique({
             where: { id: restoreId },
-            select: { id: true, status: true, organizationId: true, updatedAt: true, taskId: true },
+            select: {
+                id: true,
+                status: true,
+                organizationId: true,
+                updatedAt: true,
+                taskId: true,
+                intoNewDatabase: true,
+            },
         });
         if (!restore) return;
         if (restore.status === "CANCELLING") {
@@ -49,6 +57,7 @@ class RestoreRunReconcilerService {
             return;
         }
         if (restore.status === "PREPARING") {
+            if (restore.intoNewDatabase) return newDatabaseRestoreService.proceed(restore.id);
             if (restore.updatedAt.getTime() < Date.now() - QUIET_MS) await this.recoverPreparing(restore.id);
             return;
         }

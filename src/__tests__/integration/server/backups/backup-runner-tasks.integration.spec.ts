@@ -9,8 +9,11 @@ import { type FakeServer, startFakeAgent } from "@/__tests__/fake-agent.utils";
 import { createBucket, objectStorageClient, startObjectStorage, type TestObjectStorage } from "@/__tests__/minio.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { testContainerOwnerLabels } from "@/__tests__/testcontainers-owner.utils";
+import appService from "@/server/apps/app.service";
 import backupExecutionService from "@/server/backups/backup-execution.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
+import newDatabaseRestoreService from "@/server/backups/new-database-restore.service";
+import restoreRunReconcilerService from "@/server/backups/restore-run-reconciler.service";
 import { VOLUME_TASK_PATH } from "@/server/backups/volume-backup.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
@@ -113,16 +116,21 @@ describe("database Backups on tasks of the backup runner", () => {
     }
 
     /** A PostgreSQL server of the major, reachable on the test network by the App's private name. */
-    async function database(major: Major, appId: string, sql: string) {
+    async function database(
+        major: Major,
+        appId: string,
+        sql: string,
+        credentials: Record<string, string> = { POSTGRES_DB: "app", POSTGRES_USER: "app", POSTGRES_PASSWORD: PASSWORD },
+    ) {
         const container = await new GenericContainer(POSTGRES[major])
             .withNetwork(network)
             .withNetworkAliases(ResourceNameUtils.toPrivateDomain(appId))
-            .withEnvironment({ POSTGRES_DB: "app", POSTGRES_USER: "app", POSTGRES_PASSWORD: PASSWORD })
+            .withEnvironment(credentials)
             .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
             .withLabels(testContainerOwnerLabels())
             .start();
         started.push(container);
-        await query(container, sql);
+        await query(container, sql, credentials.POSTGRES_USER, credentials.POSTGRES_DB);
         return container;
     }
 
@@ -216,7 +224,7 @@ describe("database Backups on tasks of the backup runner", () => {
             orphans: [],
             returned: [],
         });
-        return { organizationId: compute.organizationId, server, app };
+        return { organizationId: compute.organizationId, server, app, environment };
     }
 
     /** Delivers the Server's work until it received a `task.run` it had not, and answers it. */
@@ -465,6 +473,77 @@ describe("database Backups on tasks of the backup runner", () => {
                 "before the restore",
             );
         }
+    }, 600_000);
+
+    it("restores a deleted database's Backup into a new database it adds and deploys, and changes no other database", async () => {
+        vi.stubEnv(
+            "FP_POSTGRES_IMAGES",
+            `18=ghcr.io/fastploy/postgres:18@sha256:${"1".repeat(64)},19=ghcr.io/fastploy/postgres:19@sha256:${"2".repeat(64)}`,
+        );
+        const { organizationId, server, app, environment } = await seed();
+        const source = await app("shop", 18, "MANUAL");
+        const original = await database(
+            18,
+            source.appId,
+            "CREATE TABLE notes (id int PRIMARY KEY, body text); INSERT INTO notes VALUES (1, 'kept'), (2, 'also kept');",
+        );
+        const seen = new Set<string>();
+        const { run } = await backUp(server, seen, organizationId, source.policyId);
+        expect(run.status).toBe("COMPLETED");
+        await query(original, "INSERT INTO notes VALUES (3, 'written after the Backup')");
+        // Deleting a database keeps its schedule as a deleted one, detached from it, as AppService does.
+        await db().backupPolicy.update({
+            where: { id: source.policyId },
+            data: { deletedAt: new Date(), enabled: false, appId: null, environmentId: null },
+        });
+        await db().app.delete({ where: { id: source.appId } });
+        // The new database's Deployment rolls out; the container started below is what it runs.
+        vi.spyOn(appService, "buildAndDeploy").mockImplementation(async (appId) => {
+            const { id } = await db().appDeployment.create({
+                data: { id: crypto.randomUUID(), appId, status: "DEPLOYING", forceBuild: false, trigger: "deploy" },
+            });
+            return id;
+        });
+
+        const started = await newDatabaseRestoreService.start(organizationId, run.artifact?.id ?? "", {
+            environment,
+            origin: { trigger: "deploy", triggeredBy: "Test" },
+        });
+
+        expect(started.name).toBe("database-restored");
+        const added = await db().app.findUniqueOrThrow({ where: { id: started.appId } });
+        expect(added).toMatchObject({ appType: "POSTGRES", postgresMajor: 18, environmentId: environment.id });
+        const restoreOf = () => db().restoreRun.findUniqueOrThrow({ where: { id: started.id } });
+        expect(await restoreOf()).toMatchObject({
+            status: "PREPARING",
+            intoNewDatabase: true,
+            targetAppId: added.id,
+            preRestoreBackupRunId: null,
+            activeTargetKey: null,
+        });
+        // Nothing restores until the database runs.
+        await restoreRunReconcilerService.reconcile(started.id);
+        expect((await restoreOf()).status).toBe("PREPARING");
+
+        const variables = EnvVarUtils.decrypt(added.encryptedVariables);
+        const copy = await database(18, added.id, "SELECT 1", {
+            POSTGRES_DB: variables.POSTGRES_DB ?? "",
+            POSTGRES_USER: variables.POSTGRES_USER ?? "",
+            POSTGRES_PASSWORD: variables.POSTGRES_PASSWORD ?? "",
+        });
+        await db().appDeployment.updateMany({ where: { appId: added.id }, data: { status: "APPLIED" } });
+        await restoreRunReconcilerService.reconcile(started.id);
+        const restoring = await nextTask(server, seen);
+        expect(restoring.source).toBe(`restore-${started.id}`);
+        const restored = await runTask(server, restoring);
+
+        expect(await restoreOf(), restored.output).toMatchObject({ status: "COMPLETED", activeTargetKey: null });
+        const notes = "SELECT string_agg(body, ',' ORDER BY id) FROM notes";
+        expect(await query(copy, notes, variables.POSTGRES_USER, variables.POSTGRES_DB)).toBe("kept,also kept");
+        // The database backed up, still running here, has what it had; no other Restore or Backup touched it.
+        expect(await query(original, notes)).toBe("kept,also kept,written after the Backup");
+        expect(await db().restoreRun.count()).toBe(1);
+        expect(await db().backupRun.count({ where: { policyId: source.policyId } })).toBe(1);
     }, 600_000);
 
     it("fails a Backup the storage does not hold as the runner reported, and deletes what it wrote", async () => {

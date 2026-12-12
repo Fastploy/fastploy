@@ -39,6 +39,8 @@ const PUT_BACK_WITHIN_MS = 24 * 60 * 60_000;
 const PUT_BACK = "Fastploy put back the data saved before the restore.";
 const LARGER_VOLUME = " Make its Volume larger, then restore again.";
 const PUTTING_BACK = "Fastploy is putting back the data saved before the restore…";
+const NEW_DATABASE_LEFT =
+    "The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.";
 
 /** Why a restore failed, whatever became of the database. */
 const REASONS: Record<string, string> = {
@@ -232,7 +234,8 @@ class DatabaseRestoreRunService {
             return this.grow(restore, outcome.shortBytes);
         if (restore.puttingBack && task.lost && restore.attempt + 1 < LAST_ATTEMPT)
             return this.change(restore, { taskId: null, attempt: restore.attempt + 1 });
-        return databaseEmptiedBy(task) && !restore.puttingBack
+        // A new database holds nothing to put back.
+        return databaseEmptiedBy(task) && !restore.puttingBack && !restore.intoNewDatabase
             ? this.putBack(restore, outcome.errorCode)
             : this.fail(restore, outcome);
     }
@@ -331,7 +334,8 @@ class DatabaseRestoreRunService {
     private async fail(restore: Restore, outcome: Failure): Promise<void> {
         if (!restore.puttingBack) {
             const reason = unstartableRunnerReason(outcome) ?? reasonOf(outcome.errorCode);
-            return failRestoreRun(restore.id, outcome.errorCode, `${reason} Nothing was changed.`);
+            const left = restore.intoNewDatabase ? NEW_DATABASE_LEFT : "Nothing was changed.";
+            return failRestoreRun(restore.id, outcome.errorCode, `${reason} ${left}`);
         }
         const full = ["DISK_FULL", "VOLUME_TOO_SMALL"].includes(outcome.errorCode);
         const next = full

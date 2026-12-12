@@ -239,10 +239,11 @@ class DatabaseRestoreService {
     }
 
     private async schedule(organizationId: string, restoreId: string): Promise<void> {
-        return withRestoreLock(restoreId, () => this.scheduleLocked(organizationId, restoreId));
+        return withRestoreLock(restoreId, () => this.startPrepared(organizationId, restoreId));
     }
 
-    private async scheduleLocked(organizationId: string, restoreId: string): Promise<void> {
+    /** Starts the task of a PREPARING restore, under its restore lock. */
+    async startPrepared(organizationId: string, restoreId: string): Promise<void> {
         try {
             const restore = await databaseRestoreRunService.find(organizationId, restoreId, "PREPARING");
             if (!restore) throw new ServiceException("Restore is not ready.");
@@ -259,7 +260,7 @@ class DatabaseRestoreService {
         }
     }
 
-    private async getSourceArtifact(organizationId: string, artifactId: string) {
+    async getSourceArtifact(organizationId: string, artifactId: string) {
         const artifact = await dataAccess.client.backupArtifact.findFirst({
             where: {
                 id: artifactId,

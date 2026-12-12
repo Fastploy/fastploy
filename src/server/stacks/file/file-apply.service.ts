@@ -1,13 +1,11 @@
 import type { AppDomain, Stack } from "@prisma/client";
 import { managedExtensionField } from "@/shared/model/postgres-database.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { databaseTemplates } from "@/shared/templates/all.templates";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../../adapters/db.client";
 import appService from "../../apps/app.service";
 import appDeletionService from "../../apps/app-deletion.service";
 import appTemplateService from "../../apps/app-template.service";
-import { withPostgresMajor } from "../../apps/app-template.utils";
 import appVariablesService from "../../apps/app-variables.service";
 import connectionPoolerService from "../../apps/connection-pooler.service";
 import postgresExtensionService from "../../apps/postgres-extension.service";
@@ -121,18 +119,12 @@ class FileApplyService {
     }
 
     private async createDatabase(stack: FileStack, service: DesiredService) {
-        const template = databaseTemplates.find(({ templates }) => templates[0].appModel.appType === service.appType);
-        if (!template) throw new ServiceException(`Fastploy has no template for ${service.engine}.`);
-        const submitted = withPostgresMajor(structuredClone(template), service.postgresMajor);
-        submitted.templates[0].appModel.name = service.name;
-        const [appId] = await appTemplateService.createAppFromTemplate(
-            stack.projectId,
-            stack.environmentId,
-            submitted,
-            {
-                dataVolumeSize: service.dataVolumeSize,
-            },
-        );
+        const appId = await appTemplateService.createDatabase(stack.projectId, stack.environmentId, {
+            appType: service.appType,
+            name: service.name,
+            postgresMajor: service.postgresMajor,
+            dataVolumeSize: service.dataVolumeSize,
+        });
         // So creating them restarts nothing.
         if (service.extensions?.length) await postgresExtensionService.enableAtNextDeploy(appId, service.extensions);
         return appId;

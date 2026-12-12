@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     findTask: vi.fn(),
     cancelTask: vi.fn(),
     cancelRestore: vi.fn(),
+    proceedNew: vi.fn(),
 }));
 vi.mock("../adapters/db.client", () => ({
     default: {
@@ -28,6 +29,8 @@ vi.mock("./backup-operation-cancellation.service", () => ({ default: { cancelRes
 vi.mock("./database-restore.service", () => ({
     default: { continueAfterSafetyBackup: mocks.continueSafety, failAfterSafetyBackup: mocks.failSafety },
 }));
+
+vi.mock("./new-database-restore.service", () => ({ default: { proceed: mocks.proceedNew } }));
 
 import restoreRunReconcilerService from "./restore-run-reconciler.service";
 
@@ -50,6 +53,20 @@ describe("RestoreRunReconcilerService", () => {
         });
         mocks.findRestore.mockResolvedValue({ id: "restore-1", status: "PREPARING", ...restore });
     };
+
+    it("leaves a restore into a new database to wait for that database, however long it prepares", async () => {
+        mocks.findRestoreUnique.mockResolvedValue({
+            id: "restore-1",
+            status: "PREPARING",
+            organizationId: "organization-1",
+            updatedAt: new Date(Date.now() - 10 * 60_000),
+            taskId: null,
+            intoNewDatabase: true,
+        });
+        await restoreRunReconcilerService.reconcile("restore-1");
+        expect(mocks.proceedNew).toHaveBeenCalledWith("restore-1");
+        expect(mocks.updateManyRestore).not.toHaveBeenCalled();
+    });
 
     it("releases a stale preparation that never started a restore runner", async () => {
         preparing({ organizationId: "organization-1", preRestoreBackupRun: null });

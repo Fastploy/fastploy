@@ -215,12 +215,12 @@ The **Storage Connection** every **Organization** has on Fastploy's own storage,
 _Avoid_: managed storage, default bucket
 
 **Deleted schedule**:
-A backup schedule deleted by a person, by fastploy.yaml moving it, or with its database. Its backups stay restorable on the Backups page for 7 days, into any database of the same engine and the same or a newer version.
+A backup schedule deleted by a person, by fastploy.yaml moving it, or with its database. Its backups stay restorable on the Backups page for 7 days, into a new database or any database of the same engine and the same or a newer version.
 _Avoid_: archived schedule, orphaned backups
 
 **Restore**:
-Replacing a database's data with one of its backups, from the Backups page or `fastploy backups restore`. Fastploy backs up the data it replaces first, and restoring that backup undoes the Restore.
-_Avoid_: rollback (for data), recovery job
+Replacing a database's data with one of its backups, from the Backups page or `fastploy backups restore`. Fastploy backs up the data it replaces first, and restoring that backup undoes the Restore. A Restore into a new database replaces nothing: Fastploy adds a database of the backup's engine to an Environment, deploys it and loads the backup into it, from the Backups page, the database's backup schedules or `fastploy backups restore-new`.
+_Avoid_: rollback (for data), recovery job, clone
 
 **Database tunnel**:
 A connection from a person's computer to a database through Fastploy and its **Compute Agent**, opened by `fastploy db connect` with a key that may deploy the database. The database stays without **Public access**.

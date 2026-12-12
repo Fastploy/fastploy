@@ -3,9 +3,11 @@ import { requireApiAppAccess } from "@/api/v1/app/app-access";
 import { appBackupsService } from "@/server/backups/backup-catalog.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
 import manualBackupService from "@/server/backups/manual-backup.service";
+import newDatabaseRestoreService from "@/server/backups/new-database-restore.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
+import { originOf } from "@/server/deployments/deployment-origin.utils";
 import volumeRelocationService from "@/server/runtime/volume-relocation.service";
-import type { RequesterIdentity } from "@/server/utils/shared-authorization.utils";
+import { ensureCreateAppInEnvironment, type RequesterIdentity } from "@/server/utils/shared-authorization.utils";
 import { backupContracts } from "@/shared/contracts/v1/app-backups";
 import { ApiNotFoundException, ForbiddenException } from "@/shared/model/service.exception.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
@@ -46,6 +48,26 @@ export const backupRoutes = [
             () => databaseRestoreService.start(session.organizationId, artifactId, app.id, target),
         );
         return { restoreId: restore.id };
+    }),
+    bind(backupContracts.restoreBackupIntoNewDatabase, async ({ params, body, identity }) => {
+        const app = await requireBackupAccess(identity, params.appId, "write");
+        const { session } = identity;
+        const environment = await ensureCreateAppInEnvironment(identity, body.environmentId ?? app.environmentId);
+        const artifactId = await appBackupsService.restoreSource(session.organizationId, app.id, params.backupId);
+        if (!artifactId) throw new ApiNotFoundException();
+        const origin = await originOf(identity, "deploy");
+        const restore = await auditRestoreRequest(
+            session,
+            { action: "backup.restore_new.start", targetType: "ENVIRONMENT", targetId: environment.id },
+            { artifactId },
+            () =>
+                newDatabaseRestoreService.start(session.organizationId, artifactId, {
+                    environment,
+                    name: body.name,
+                    origin,
+                }),
+        );
+        return { restoreId: restore.id, appId: restore.appId, name: restore.name };
     }),
     bind(backupContracts.getServerLoss, async ({ params, identity }) => {
         const app = await requireBackupAccess(identity, params.appId, "read");

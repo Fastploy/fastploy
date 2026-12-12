@@ -48,6 +48,7 @@ Environment.
 | Storage Connection | Reusable S3-compatible storage | S3 Target, Backup Target |
 | Fastploy Backups | Fastploy's own storage for database backups | managed storage, default bucket |
 | Restore | Replace a database's data with one of its backups, after Fastploy backs up the data it replaces | Recovery job, data rollback |
+| Restore into a new database | Add a database of a backup's type, deploy it and load the backup into it; no other database changes. The dialog's choice reads "A new database" | Clone, fork, restore to new |
 | Database tunnel | A connection from your computer to a database through Fastploy, by `fastploy db connect`, without public access | Port-forward, SSH tunnel |
 | Private domain | The name other Apps of the Environment reach an App at, `svc-<appId>`, its fastploy.yaml service name, or its own name when that is a valid hostname, under Private networking | Internal hostname, private address, service hostname |
 | Private address | The fixed virtual IP behind a private domain, inside one Compute; internal, not shown in normal UI | Service IP, ClusterIP |
