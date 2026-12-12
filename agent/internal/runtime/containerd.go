@@ -404,6 +404,7 @@ func containerOpts(config ocispec.Image, create Create) []oci.SpecOpts {
 		oci.WithHostname(create.ID),
 		oci.WithDroppedCapabilities([]string{"CAP_NET_RAW"}),
 		withOOMScoreAdj(oomScoreAdj[create.Priority]),
+		oci.WithRlimit(&specs.POSIXRlimit{Type: "RLIMIT_NOFILE", Hard: openFiles, Soft: openFiles}),
 	}
 	if create.Unconfined {
 		// containerd's default spec sets no_new_privs, which keeps rootless BuildKit's newuidmap from its file caps, and

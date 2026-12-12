@@ -30,6 +30,9 @@ var (
 // defaultPids is pids.max for a container whose spec names none.
 const defaultPids = 4096
 
+// openFiles is every container's RLIMIT_NOFILE, soft and hard: Docker's default, where containerd's spec allows 1024.
+const openFiles = 1048576
+
 // Applied is the workloads document as the Agent keeps it: the revision and the document.
 type Applied struct {
 	Revision string              `json:"revision"`
