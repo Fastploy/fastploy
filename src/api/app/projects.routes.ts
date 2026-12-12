@@ -57,16 +57,16 @@ function nameFromImage(image: string) {
     return last.split(/[:@]/)[0] || "App";
 }
 
-/** The App exists either way, so a deploy that cannot start only says why. */
-async function added(session: UserSession, appId: string, name: string, deploy: boolean) {
-    if (!deploy) return { appId, message: `${name} added` };
+/** The Apps exist either way, so a deploy that cannot start only says why. */
+async function added(session: UserSession, appIds: string[], name: string, deploy: boolean) {
+    if (!deploy) return `${name} added`;
     try {
         const origin = await originOf({ type: "session", session }, "deploy");
-        await appService.buildAndDeploy(appId, false, undefined, undefined, origin);
-        return { appId, message: `${name} added and deploying` };
+        for (const appId of appIds) await appService.buildAndDeploy(appId, false, undefined, undefined, origin);
+        return `${name} added and deploying`;
     } catch (error) {
         const reason = error instanceof ServiceException ? error.message : "Deploy it from its Deployments.";
-        return { appId, message: `${name} added, but its deploy didn't start: ${reason}` };
+        return `${name} added, but its deploy didn't start: ${reason}`;
     }
 }
 
@@ -99,7 +99,7 @@ async function createGitHubApp(session: UserSession, base: Base, source: Extract
     );
     if (port !== undefined) await appService.savePort({ appId: app.id, port });
     await givePublicAddress(session.organizationId, app.id);
-    return added(session, app.id, repository.name, source.deploy);
+    return { appId: app.id, message: await added(session, [app.id], repository.name, source.deploy) };
 }
 
 /** A database, cache or queue such as `redis:7` gets no public address, and an image exposing no port gets no port. */
@@ -123,7 +123,7 @@ async function createImageApp(session: UserSession, base: Base, source: Extract<
     const [port] = exposed;
     if (port !== undefined) await appService.savePort({ appId: app.id, port });
     if (looksLikeWebService(exposed)) await givePublicAddress(organizationId, app.id);
-    return added(session, app.id, app.name, source.deploy);
+    return { appId: app.id, message: await added(session, [app.id], app.name, source.deploy) };
 }
 
 async function readCanvas(session: UserSession, project: { id: string; name: string }, environmentId?: string) {
@@ -220,8 +220,8 @@ export const projectsRoutes = [
         // Only the last App, the one people open, gets a public address: the ones before it are what it needs.
         const last = appIds.at(-1);
         if (last) await givePublicAddress(session.organizationId, last);
-        const names = template.templates.map(({ appModel }) => appModel.name);
-        return { appIds, message: `${listFormat.format(names)} added` };
+        const names = listFormat.format(template.templates.map(({ appModel }) => appModel.name));
+        return { appIds, message: await added(session, appIds, names, body.deploy) };
     }),
     bind(projectsContracts.createAppFromQuickSource, async ({ identity: { session }, params, body }) => {
         await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);

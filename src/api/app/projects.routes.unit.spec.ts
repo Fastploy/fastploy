@@ -253,14 +253,32 @@ describe("adding Apps", () => {
         expect(mocks.hostname).not.toHaveBeenCalled();
     });
 
-    it("adds a template's Apps, backs them up, gives the last an address, and survives that failing", async () => {
+    it("adds a template's Apps, backs them up, gives the last an address, deploys them, and survives that failing", async () => {
         mocks.fromTemplate.mockResolvedValue(["db-1", "web-1"]);
         mocks.backUpNewApps.mockResolvedValue(undefined);
-        const add = () =>
-            call("POST", `/projects/${PROJECT}/apps/from-template`, { environmentId: "env-1", templateName: "Blog" });
-        expect((await add()).body).toEqual({ appIds: ["db-1", "web-1"], message: "Postgres and Ghost added" });
+        const add = (deploy = true) =>
+            call("POST", `/projects/${PROJECT}/apps/from-template`, {
+                environmentId: "env-1",
+                templateName: "Blog",
+                deploy,
+            });
+        expect((await add(false)).body).toEqual({ appIds: ["db-1", "web-1"], message: "Postgres and Ghost added" });
+        expect(mocks.buildAndDeploy).not.toHaveBeenCalled();
+        expect((await add()).body).toEqual({
+            appIds: ["db-1", "web-1"],
+            message: "Postgres and Ghost added and deploying",
+        });
         expect(mocks.backUpNewApps).toHaveBeenCalledWith("org-1", ["db-1", "web-1"]);
         expect(mocks.hostname).toHaveBeenCalledWith("org-1", "web-1");
+        const origin = { trigger: "deploy", triggeredBy: "Ada" };
+        expect(mocks.buildAndDeploy.mock.calls).toEqual([
+            ["db-1", false, undefined, undefined, origin],
+            ["web-1", false, undefined, undefined, origin],
+        ]);
+        mocks.buildAndDeploy.mockRejectedValueOnce(new ServiceException("Compute is offline."));
+        expect((await add()).body).toMatchObject({
+            message: "Postgres and Ghost added, but its deploy didn't start: Compute is offline.",
+        });
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
         mocks.hostname.mockRejectedValue(new Error("no domain"));
         expect((await add()).status).toBe(200);

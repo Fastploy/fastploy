@@ -7,7 +7,6 @@ import {
 } from "@tabler/icons-react";
 import React from "react";
 import { backupsContracts } from "@/shared/contracts/app/backups";
-import { formatCron } from "@/shared/format/cron";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { VolumeBackupExtendedModel } from "@/shared/model/volume-backup-extended.model";
 import { CollectionCard } from "@/web/components/custom/collection-card";
@@ -19,6 +18,7 @@ import { saveThrough } from "@/web/lib/api/use-api-form";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
+import { BACKUP_KIND_LABELS, scheduleSummary } from "@/web/pages/backups/backup-view.utils";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
 import VolumeBackupEditDialog from "./volume-backup-edit-overlay";
 
@@ -106,14 +106,13 @@ export default function VolumeBackupList({
                         <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex min-w-0 items-center gap-2">
                                 <span className="truncate text-label-14">{backup.name}</span>
-                                <StatusBadge size="sm">{backupMethodLabel(backup.kind)}</StatusBadge>
+                                <StatusBadge size="sm">{BACKUP_KIND_LABELS[backup.kind] ?? backup.kind}</StatusBadge>
                             </div>
                             <p
                                 className="truncate text-copy-13 text-muted-foreground"
                                 title={`${backup.schedule} (UTC)`}
                             >
-                                {formatCron(backup.schedule, timeZone)} · {retentionLabel(backup)} ·{" "}
-                                {backup.storageConnection.name}
+                                {scheduleSummary(backup, timeZone)} · {backup.storageConnection.name}
                             </p>
                         </div>
                         {!readonly && (
@@ -153,16 +152,4 @@ export default function VolumeBackupList({
             </ListRowGroup>
         </CollectionCard>
     );
-}
-
-function backupMethodLabel(kind: string): string {
-    if (kind === "POSTGRES_PHYSICAL") return "Continuous PostgreSQL";
-    if (kind === "DATABASE_LOGICAL") return "Database";
-    return "Volume";
-}
-
-function retentionLabel(backup: Pick<VolumeBackupExtendedModel, "retentionMode" | "retentionCount" | "retentionDays">) {
-    if (backup.retentionMode === "TIME") return `Keeps ${backup.retentionDays} days`;
-    if (backup.retentionMode === "GFS") return "Long-term history";
-    return `Keeps ${backup.retentionCount}`;
 }

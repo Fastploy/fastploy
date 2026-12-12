@@ -244,13 +244,14 @@ export default function CreateProjectActions({
             next && NEXT_TAB[next],
         );
 
+    // A database has nothing to set before it first runs, so it deploys as it is added.
     const createFromTemplate = (template: TemplateOption, postgresMajor?: PostgresMajor) =>
         void run(`template:${template.name}${postgresMajor ?? ""}`, async () => {
             const created = await Toast.fromMutation(
                 () =>
                     fromTemplate.mutateAsync({
                         params: { projectId },
-                        body: { environmentId, templateName: template.name, postgresMajor },
+                        body: { environmentId, templateName: template.name, postgresMajor, deploy: true },
                     }),
                 ({ message }) => message,
                 `Adding ${template.name}…`,

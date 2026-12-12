@@ -505,6 +505,19 @@ describe("Backup schedules", () => {
     beforeEach(() => vi.clearAllMocks());
     afterEach(cleanup);
 
+    it("tells a database's two default schedules apart by their kind and what each backs up", () => {
+        const daily = { ...policy, id: "policy-daily", name: "Database backups", kind: "DATABASE_LOGICAL", runs: [] };
+        const continuous = { ...policy, name: "Database continuous backups" };
+        render(<BackupsTable canChange={() => true} databases={databases} data={[daily, continuous]} />);
+        const card = (name: string) => screen.getByRole("button", { name: `${name}, Database` }).closest("li");
+        expect(card("Database backups")?.textContent).toContain("Database");
+        expect(card("Database backups")?.textContent).toContain("Every day at 02:00 UTC · Keeps 14 Backups");
+        expect(card("Database continuous backups")?.textContent).toContain("Continuous PostgreSQL");
+        expect(card("Database continuous backups")?.textContent).toContain(
+            "Restores to any second · Full Backup every day at 02:00 UTC · Keeps 14 Backups",
+        );
+    });
+
     it("says why a Backup failed, in full, inside its row", () => {
         const failedRun = {
             ...completedRun,

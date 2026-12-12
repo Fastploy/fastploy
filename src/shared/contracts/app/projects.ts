@@ -159,12 +159,13 @@ export const projectsContracts = {
         method: "POST",
         path: "/projects/:projectId/apps/from-template",
         summary:
-            "Add a template's Apps with its defaults and generated credentials; the last gets a public address. PostgreSQL takes its major version",
+            "Add a template's Apps with its defaults and generated credentials, deploying them when asked; the last gets a public address. PostgreSQL takes its major version",
         params: projectParams,
         body: z.object({
             environmentId: z.string().min(1),
             templateName: z.string().min(1),
             postgresMajor: postgresMajorZodModel.optional(),
+            deploy: z.boolean().default(false),
         }),
         response: z.object({ appIds: z.array(z.string()), message: z.string() }),
         access: createApps,
