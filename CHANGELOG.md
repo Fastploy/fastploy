@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.68.1](https://github.com/Fastploy/fastploy/compare/v0.68.0...v0.68.1) (2026-12-12)
+
+### Bug Fixes
+
+* **backups:** keep every role's grants when a PostgreSQL dump restores ([#78](https://github.com/Fastploy/fastploy/issues/78)) ([0d5adcb](https://github.com/Fastploy/fastploy/commit/0d5adcb7da724b474d3b76d9b3f370298282f49a))
+* **domains:** reserve a hostname only for a verified domain ([#86](https://github.com/Fastploy/fastploy/issues/86)) ([7d4100a](https://github.com/Fastploy/fastploy/commit/7d4100ab813023152fa7cfac88180be71aa7d4b1))
+* **tasks:** never run a one-off task twice after a restart ([#85](https://github.com/Fastploy/fastploy/issues/85)) ([2d2e714](https://github.com/Fastploy/fastploy/commit/2d2e714fd2c3b2015d5a2736ff47b10e8adce98c))
+* **deploy:** let the worker reach the Agent gateway the API records ([#89](https://github.com/Fastploy/fastploy/issues/89)) ([11cc161](https://github.com/Fastploy/fastploy/commit/11cc1615ca1bf5e48fb9bb917fefbe76ea11af41))
+* **dashboard:** keep typing in the New menu after a click opens a page ([#93](https://github.com/Fastploy/fastploy/issues/93)) ([0dcaf4d](https://github.com/Fastploy/fastploy/commit/0dcaf4de4b0819b979a0376de3a8942da4898595))
+* **agent:** free the disk when uninstall erases data ([#88](https://github.com/Fastploy/fastploy/issues/88)) ([7825046](https://github.com/Fastploy/fastploy/commit/7825046bcfcc0d301d22dfb284045274c89c44a0))
+* **agent-work:** deliver again when the Agent's open session does not answer ([#90](https://github.com/Fastploy/fastploy/issues/90)) ([a348201](https://github.com/Fastploy/fastploy/commit/a3482017d621ab2a05c5e61e8784cab44e9d9818))
+* **variables:** resolve a reference typed with the App's own name ([#94](https://github.com/Fastploy/fastploy/issues/94)) ([b6a3f69](https://github.com/Fastploy/fastploy/commit/b6a3f69c86d765ca3dde511a6e51534e1326122b))
+* **databases:** give a Redis URL the default user so every client signs in ([#95](https://github.com/Fastploy/fastploy/issues/95)) ([86cac6f](https://github.com/Fastploy/fastploy/commit/86cac6fe8f139da7defba0e2fc370a1b2fe1e032))
+* **jobs:** show a run's output while it runs ([#99](https://github.com/Fastploy/fastploy/issues/99)) ([c8d30c5](https://github.com/Fastploy/fastploy/commit/c8d30c50a0fab3fb81b0456153bfcb6e5a4fef14))
+* **apps:** add an image that exposes no port without a port or domain ([#98](https://github.com/Fastploy/fastploy/issues/98)) ([bcb3b84](https://github.com/Fastploy/fastploy/commit/bcb3b841c68ee27844b9348f94e27feceaa9937d))
+* **dashboard:** show on the canvas when an App's rollout ends ([#91](https://github.com/Fastploy/fastploy/issues/91)) ([7a57e26](https://github.com/Fastploy/fastploy/commit/7a57e26add2f1f5094ff4b365a3a66a4c9b88508))
+* **databases:** let a new database's image copy go before the release's ([#92](https://github.com/Fastploy/fastploy/issues/92)) ([86c315a](https://github.com/Fastploy/fastploy/commit/86c315abe680ec53168131dc5e31c50bdd59b1d2))
+* **team:** open the joined Organization's data right after accepting an invitation ([#101](https://github.com/Fastploy/fastploy/issues/101)) ([b157010](https://github.com/Fastploy/fastploy/commit/b157010179c08dbef306621c5f7a59224fe5775f))
+* **backups:** show a finished Backup on the Backups page without a reload ([#97](https://github.com/Fastploy/fastploy/issues/97)) ([4268611](https://github.com/Fastploy/fastploy/commit/4268611fe21238e9d46f7d8d4d83aa1bc0daf781))
+* **github:** connect an organization's installation for whoever administers its repositories ([#100](https://github.com/Fastploy/fastploy/issues/100)) ([8a95dc6](https://github.com/Fastploy/fastploy/commit/8a95dc61df6b732c172a3227176329873d8bcf3a))
+* **alerts:** resolve a deleted App's Alerts and still send their Resolved message ([#102](https://github.com/Fastploy/fastploy/issues/102)) ([1217445](https://github.com/Fastploy/fastploy/commit/121744523f9c6fa3d30927756364db7fea27a7f5))
+* **agent:** let a container open as many files as under Docker ([#96](https://github.com/Fastploy/fastploy/issues/96)) ([60ca125](https://github.com/Fastploy/fastploy/commit/60ca125a0e0b663d11486d93c17c2de68252d7d7))
+* **dashboard:** state one time for the data a relocated database holds ([#106](https://github.com/Fastploy/fastploy/issues/106)) ([b8aee3d](https://github.com/Fastploy/fastploy/commit/b8aee3ddaf0f33cc61e888c13512826ce3766824))
+
 ## [0.68.0](https://github.com/Fastploy/fastploy/compare/v0.67.0...v0.68.0) (2026-12-11)
 
 ### Features
