@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.69.2](https://github.com/Fastploy/fastploy/compare/v0.69.1...v0.69.2) (2026-12-12)
+
+### Bug Fixes
+
+* **proxy:** stop logging every request, and never log query strings ([#123](https://github.com/Fastploy/fastploy/issues/123)) ([d02edf2](https://github.com/Fastploy/fastploy/commit/d02edf20fdb8137481b04fdcca03f4cfe7e365ae))
+
 ## [0.69.1](https://github.com/Fastploy/fastploy/compare/v0.69.0...v0.69.1) (2026-12-12)
 
 ### Bug Fixes
