@@ -107,11 +107,16 @@ class GitConnectionService {
     async deleteById(organizationId: string, id: string) {
         const connection = await dataAccess.client.gitConnection.findFirst({
             where: { id, organizationId },
-            select: { _count: { select: { apps: true } } },
+            select: {
+                apps: { select: { name: true, environment: { select: { name: true } } }, orderBy: { name: "asc" } },
+            },
         });
         if (!connection) throw new ServiceException("Git Connection not found.");
-        if (connection._count.apps > 0) {
-            throw new ServiceException("Remove this Git Connection from its Apps before deleting it.");
+        if (connection.apps.length > 0) {
+            const names = connection.apps.map((app) => `${app.name} (${app.environment.name})`).join(", ");
+            throw new ServiceException(
+                `Can't delete it while these Apps use it: ${names}. Give them another source first.`,
+            );
         }
         await dataAccess.client.gitConnection.deleteMany({ where: { id, organizationId } });
         liveChanges.publish({ topic: "organization", id: organizationId, kind: "connections" });

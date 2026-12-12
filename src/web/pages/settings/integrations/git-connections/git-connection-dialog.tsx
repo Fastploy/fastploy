@@ -17,6 +17,7 @@ import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import { DialogBody } from "@/web/components/ui/dialog";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 import { useOpenState } from "@/web/lib/hooks/use-open-state";
+import { switchHost } from "./git-connection.utils";
 
 export function GitConnectionDialog({
     children,
@@ -62,7 +63,10 @@ export function GitConnectionDialog({
                     render={({ field }) => (
                         <ChoiceSelect
                             value={field.value}
-                            onValueChange={field.onChange}
+                            onValueChange={(provider) => {
+                                switchHost(form, field.value, provider as GitConnectionEditModel["provider"]);
+                                field.onChange(provider);
+                            }}
                             formControl
                             options={[
                                 {

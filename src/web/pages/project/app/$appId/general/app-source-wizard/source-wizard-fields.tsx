@@ -50,12 +50,14 @@ export function SecretInput({
     note?: string | false;
 }) {
     const EyeIcon = visible ? EyeOff : Eye;
+    const id = useId();
     return (
         <div className="flex flex-col gap-3">
-            <Label>{label}</Label>
+            <Label htmlFor={id}>{label}</Label>
             <div className="relative">
                 <Icon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
+                    id={id}
                     className="pl-9 pr-12"
                     type={visible ? "text" : "password"}
                     value={value}

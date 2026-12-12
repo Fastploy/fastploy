@@ -247,7 +247,7 @@ describe("UserService Better Auth credentials", () => {
             },
         });
         await expect(gitConnectionService.deleteById(first.organization.id, gitConnection.id)).rejects.toThrow(
-            "Remove this Git Connection",
+            /^Can't delete it while these Apps use it: .+ \(.+\)\. Give them another source first\.$/,
         );
         await expect(
             containerRegistryConnectionService.deleteById(first.organization.id, registryConnection.id),
