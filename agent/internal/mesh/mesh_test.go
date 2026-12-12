@@ -580,10 +580,17 @@ func TestTheFirewallsNetworkFollowsItsState(t *testing.T) {
 		!slices.Equal(firewallState.Forward, hub.Self.Forward) {
 		t.Fatalf("set %d times, the firewall holds %+v: %v", sets, firewallState, err)
 	}
-	// A firewall from before it held the Server's address gets it.
+	// A firewall from before it held the Server's address gets it from the next document, and when the Agent starts.
 	firewallState.Address = ""
 	if _, err := m.Apply(ctx, "sha256:2", hub); err != nil || sets != 4 || firewallState.Address != "10.192.37.2" {
 		t.Fatalf("set %d times, the firewall holds %+v: %v", sets, firewallState, err)
+	}
+	firewallState.Address = ""
+	if err := m.SyncNetwork(ctx); err != nil || sets != 5 || firewallState.Address != "10.192.37.2" {
+		t.Fatalf("set %d times at start, the firewall holds %+v: %v", sets, firewallState, err)
+	}
+	if err := m.SyncNetwork(ctx); err != nil || sets != 5 {
+		t.Fatalf("set %d times by a second start: %v", sets, err)
 	}
 }
 
