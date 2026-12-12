@@ -337,6 +337,19 @@ func TestIntegrationContainersReachEachOtherAcrossServersWithTheirOwnAddresses(t
 	}
 }
 
+// As under Docker, a process that is not root listens on port 80 in a container: an App's image that runs as a user
+// crashed with EACCES on the port its Domain targets.
+func TestIntegrationAContainerLetsAnyUserListenOnLowPorts(t *testing.T) {
+	n := newNetwork(t)
+	namespace, _ := n.container(n.servers["a"], "r-low", netip.Addr{})
+	var value []byte
+	var err error
+	inside(t, namespace, func() { value, err = os.ReadFile(unprivilegedPortStart) })
+	if err != nil || strings.TrimSpace(string(value)) != "0" {
+		t.Fatalf("ip_unprivileged_port_start %q: %v", value, err)
+	}
+}
+
 func TestIntegrationAFullSizePacketCrossesTheHubUnfragmented(t *testing.T) {
 	n := newNetwork(t)
 	nsB, _ := n.container(n.servers["b"], "r-b", netip.Addr{})

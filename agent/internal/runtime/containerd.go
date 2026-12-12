@@ -421,10 +421,6 @@ func containerOpts(config ocispec.Image, create Create) []oci.SpecOpts {
 		// A system workload of the Agent's own, such as the Compute's registry, on the Server's network.
 		opts = append(opts, oci.WithHostNamespace(specs.NetworkNamespace), oci.WithHostHostsFile,
 			oci.WithHostResolvconf)
-	} else {
-		// As under Docker, a process that is not root listens on any port of its own network namespace, such as 80:
-		// an App's image that runs as a user still serves the port its Domain targets.
-		opts = append(opts, withSysctl("net.ipv4.ip_unprivileged_port_start", "0"))
 	}
 	if create.JoinNetwork != "" {
 		// A task's sidecar, in its task's network namespace: the two reach each other on 127.0.0.1.
@@ -495,20 +491,6 @@ func withAppArmorProfile(profile string) oci.SpecOpts {
 			s.Process = &specs.Process{}
 		}
 		s.Process.ApparmorProfile = profile
-		return nil
-	}
-}
-
-// withSysctl sets a namespaced kernel parameter in the container's namespaces.
-func withSysctl(name, value string) oci.SpecOpts {
-	return func(_ context.Context, _ oci.Client, _ *containers.Container, s *oci.Spec) error {
-		if s.Linux == nil {
-			s.Linux = &specs.Linux{}
-		}
-		if s.Linux.Sysctl == nil {
-			s.Linux.Sysctl = map[string]string{}
-		}
-		s.Linux.Sysctl[name] = value
 		return nil
 	}
 }
