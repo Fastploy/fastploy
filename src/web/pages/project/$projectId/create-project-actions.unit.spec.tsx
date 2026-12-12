@@ -39,10 +39,13 @@ vi.mock("@/web/lib/api/use-api", () => ({
                 }));
             if (path.endsWith("/from-template")) {
                 if (body.postgresMajor !== undefined) mocks.postgresMajor(body.postgresMajor);
-                return answer(mocks.template(params.projectId, body.environmentId, body.templateName), (appIds) => ({
-                    appIds,
-                    message: "added",
-                }));
+                return answer(
+                    mocks.template(params.projectId, body.environmentId, body.templateName, body.deploy),
+                    (appIds) => ({
+                        appIds,
+                        message: "added",
+                    }),
+                );
             }
             return answer(mocks.linkFile(params.projectId, body));
         },
@@ -159,7 +162,7 @@ describe("CreateProjectActions", () => {
         // The page title names them: they need no heading.
         expect(screen.queryByText("Databases")).toBeNull();
         await act(async () => fireEvent.click(row(/^Redis/)));
-        expect(mocks.template).toHaveBeenCalledWith("project", "env", "Redis");
+        expect(mocks.template).toHaveBeenCalledWith("project", "env", "Redis", true);
     });
 
     it("asks a PostgreSQL database for its major version, the recommended one first", async () => {
@@ -176,7 +179,7 @@ describe("CreateProjectActions", () => {
         const other = POSTGRES_VERSIONS.find(({ major }) => major !== recommended);
         if (!other) return;
         await act(async () => fireEvent.click(row(new RegExp(`^PostgreSQL ${other.major}`))));
-        expect(mocks.template).toHaveBeenCalledWith("project", "env", "PostgreSQL");
+        expect(mocks.template).toHaveBeenCalledWith("project", "env", "PostgreSQL", true);
         expect(mocks.postgresMajor).toHaveBeenCalledWith(other.major);
     });
 
@@ -185,9 +188,9 @@ describe("CreateProjectActions", () => {
         search("clickh");
         expect(rowNames()).toEqual(["ClickHouseColumn-oriented database for analytics"]);
         await act(async () => key("Enter"));
-        expect(mocks.template).toHaveBeenCalledWith("project", "env", "ClickHouse");
+        expect(mocks.template).toHaveBeenCalledWith("project", "env", "ClickHouse", true);
         expect(routing.navigate).toHaveBeenCalledWith(
-            expect.objectContaining({ href: "/project/env/template-app", resetScroll: false }),
+            expect.objectContaining({ href: "/project/env/template-app/deployments", resetScroll: false }),
         );
     });
 
