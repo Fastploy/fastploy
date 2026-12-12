@@ -18,7 +18,7 @@ import (
 
 func TestMiddleware_LoggingMiddleware(t *testing.T) {
 	out := &strings.Builder{}
-	logger := slog.New(slog.NewJSONHandler(out, nil))
+	logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		LoggingRequestContext(r).AppID = "app-1"
 		LoggingRequestContext(r).RouteID = "route-1"
@@ -59,7 +59,6 @@ func TestMiddleware_LoggingMiddleware(t *testing.T) {
 		ReqContentType    string `json:"req_content_type"`
 		RespContentLength int64  `json:"resp_content_length"`
 		RespContentType   string `json:"resp_content_type"`
-		Query             string `json:"query"`
 		AppID             string `json:"app_id"`
 		RouteID           string `json:"route_id"`
 		Target            string `json:"target"`
@@ -71,7 +70,7 @@ func TestMiddleware_LoggingMiddleware(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "Request", logline.Message)
-	assert.Equal(t, "INFO", logline.Level)
+	assert.Equal(t, "DEBUG", logline.Level)
 	assert.Equal(t, "request-id", logline.RequestID)
 	assert.Equal(t, "app.example.com", logline.Host)
 	assert.Equal(t, 80, logline.Port)
@@ -84,7 +83,7 @@ func TestMiddleware_LoggingMiddleware(t *testing.T) {
 	assert.Equal(t, "Robot/1", logline.UserAgent)
 	assert.Equal(t, "application/json", logline.ReqContentType)
 	assert.Equal(t, "text/html", logline.RespContentType)
-	assert.Equal(t, "q=ok", logline.Query)
+	assert.NotContains(t, out.String(), "q=ok")
 	assert.Equal(t, int64(5), logline.ReqContentLength)
 	assert.Equal(t, int64(8), logline.RespContentLength)
 	assert.Equal(t, "upstream:3000", logline.Target)
@@ -93,4 +92,18 @@ func TestMiddleware_LoggingMiddleware(t *testing.T) {
 	assert.Equal(t, uint64(1), tracker.Stats()["app-1"].Requests)
 	assert.Equal(t, "HTTP/1.1", logline.Proto)
 	assert.Equal(t, "http", logline.Scheme)
+}
+
+func TestMiddleware_LoggingMiddlewareQuietByDefault(t *testing.T) {
+	out := &strings.Builder{}
+	tracker := metrics.New()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		LoggingRequestContext(r).AppID = "app-1"
+	})
+	middleware := WithLoggingMiddleware(slog.New(slog.NewJSONHandler(out, nil)), tracker, 80, 443, handler)
+
+	middleware.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "http://app.example.com/", nil))
+
+	assert.Empty(t, out.String())
+	assert.Equal(t, uint64(1), tracker.Stats()["app-1"].Requests)
 }
