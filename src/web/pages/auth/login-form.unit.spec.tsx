@@ -1,8 +1,17 @@
 import { cleanup, fireEvent, render as renderDom, screen, waitFor } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ signIn: vi.fn(), verifyTotp: vi.fn(), assign: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    signIn: vi.fn(),
+    verifyTotp: vi.fn(),
+    sendVerificationEmail: vi.fn(),
+    assign: vi.fn(),
+}));
 vi.mock("@/web/lib/auth-client", () => ({
-    authClient: { signIn: { email: mocks.signIn }, twoFactor: { verifyTotp: mocks.verifyTotp } },
+    authClient: {
+        signIn: { email: mocks.signIn },
+        twoFactor: { verifyTotp: mocks.verifyTotp },
+        sendVerificationEmail: mocks.sendVerificationEmail,
+    },
 }));
 
 import { createTestRouter } from "@/__tests__/router-test.utils";
@@ -46,8 +55,34 @@ describe("UserLoginForm", () => {
         await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("/operator/accept-invitation#token=abc"));
     });
 
+    it("sends an unverified address a new link that still leads to the invitation", async () => {
+        mocks.signIn.mockResolvedValue({ data: null, error: { code: "EMAIL_NOT_VERIFIED", message: "ignored" } });
+        mocks.sendVerificationEmail.mockResolvedValueOnce({ data: { status: true }, error: null });
+        render(<UserLoginForm callbackUrl="/accept-invitation?id=inv-1" />);
+        signIn();
+        expect(await screen.findByText("Verify your email first. We just sent you a new link.")).toBeTruthy();
+        expect(mocks.sendVerificationEmail).toHaveBeenCalledWith({
+            email: "me@example.com",
+            callbackURL: "/accept-invitation?id=inv-1",
+        });
+        expect(mocks.assign).not.toHaveBeenCalled();
+
+        mocks.sendVerificationEmail.mockResolvedValueOnce({ data: null, error: { status: 429 } });
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+        expect(
+            await screen.findByText("Verify your email first. Couldn't send a new link: try again in a minute."),
+        ).toBeTruthy();
+
+        mocks.sendVerificationEmail.mockRejectedValueOnce(new Error("offline"));
+        mocks.signIn.mockResolvedValue({ data: null, error: { code: "EMAIL_NOT_VERIFIED" } });
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+        await waitFor(() => expect(mocks.sendVerificationEmail).toHaveBeenCalledTimes(3));
+        expect(
+            await screen.findByText("Verify your email first. Couldn't send a new link: try again in a minute."),
+        ).toBeTruthy();
+    });
+
     it.each([
-        [{ code: "EMAIL_NOT_VERIFIED", message: "ignored" }, "Verify your email first. We just sent you a new link."],
         [{ code: "INVALID", message: "Invalid email or password" }, "Invalid email or password"],
         [{ code: "INVALID" }, "Couldn't sign in. Try again."],
     ])("explains a rejected sign in (%o)", async (error, message) => {

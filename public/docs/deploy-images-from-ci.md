@@ -35,7 +35,7 @@ Commit the file, then link the repository once with `fastploy link` and commit `
 
 ## 2. Create a deploy key
 
-In the dashboard, open Settings, then Account and security, then API keys, and create a key with the role **Deploy**, limited to the Projects the workflow deploys. It can plan, apply, deploy and set variables, but cannot change the Organization. Store it as a repository secret named `FASTPLOY_TOKEN`.
+In the dashboard, open Settings, then API keys, and create a key with the role **Deploy**, limited to the Projects the workflow deploys. It can plan, apply, deploy and set variables, but cannot change the Organization. Store it as a repository secret named `FASTPLOY_TOKEN`.
 
 ## 3. Let Fastploy pull the image
 

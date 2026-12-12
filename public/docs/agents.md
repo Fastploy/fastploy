@@ -80,7 +80,7 @@ Fastploy supports every common way of deploying, and the agent uses the one your
 
 ## Keys for CI and cloud agents
 
-An agent without a browser, such as a cloud agent or a CI job, uses a key instead of `fastploy login`, and so does a pipeline that runs `fastploy deploy`. Both are normal ways to use Fastploy. Create the key in Settings, Account and security, API keys: choose the Deploy role and limit it to the Projects it works on. Store it as `FASTPLOY_TOKEN` in the CI's or the cloud agent's secret settings yourself: a key never goes into a prompt, a chat or a file, so the agent never sees one. The agent can write the workflow that reads `FASTPLOY_TOKEN` and tell you where to store it. See [CI and GitHub Actions](ci.md).
+An agent without a browser, such as a cloud agent or a CI job, uses a key instead of `fastploy login`, and so does a pipeline that runs `fastploy deploy`. Both are normal ways to use Fastploy. Create the key in Settings, API keys: choose the Deploy role and limit it to the Projects it works on. Store it as `FASTPLOY_TOKEN` in the CI's or the cloud agent's secret settings yourself: a key never goes into a prompt, a chat or a file, so the agent never sees one. The agent can write the workflow that reads `FASTPLOY_TOKEN` and tell you where to store it. See [CI and GitHub Actions](ci.md).
 
 ## Software factories
 

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { profileNameZodModel } from "./account.model";
 
 export const authFormInputSchemaZod = z.object({
     email: z.string().trim().email(),
@@ -10,6 +11,8 @@ const newPasswordZod = z.string().trim().min(12);
 
 export const registgerFormInputSchemaZod = authFormInputSchemaZod
     .extend({
+        /** The name the person's team sees, which Account and security changes later. */
+        name: profileNameZodModel.shape.name,
         password: newPasswordZod,
         confirmPassword: z.string().trim(),
         /** Names the new Organization; empty keeps the name derived from the email. */

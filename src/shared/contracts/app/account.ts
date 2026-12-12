@@ -23,10 +23,17 @@ const getAccount = defineContract({
     surface: "app",
     method: "GET",
     path: "/account",
-    summary:
-        "What Account and security shows besides /me: whether email changes are available, the person's API keys in the active Organization, and the Projects a key can be limited to",
+    summary: "What Account and security shows besides /me: whether email changes are available",
+    response: z.object({ emailAvailable: z.boolean() }),
+    access: { kind: "signedIn" },
+});
+
+const listApiKeys = defineContract({
+    surface: "app",
+    method: "GET",
+    path: "/account/api-keys",
+    summary: "The signed-in person's API keys in the active Organization, and the Projects a new key can be limited to",
     response: z.object({
-        emailAvailable: z.boolean(),
         apiKeys: z.array(apiKeyZodModel),
         projects: z.array(z.object({ id: z.string(), name: z.string() })),
     }),
@@ -45,6 +52,7 @@ function apiKeyActivity(action: string, summary: (name: string) => string, from:
 
 export const accountContracts = {
     getAccount,
+    listApiKeys,
     saveProfileName: defineContract({
         surface: "app",
         method: "POST",
@@ -81,7 +89,7 @@ export const accountContracts = {
         body: restApiKeyCreateZodModel,
         response: z.object({ rawApiKey: z.string() }),
         access: { kind: "signedIn" },
-        invalidates: () => [keys.prefix(getAccount)],
+        invalidates: () => [keys.prefix(listApiKeys)],
         activity: apiKeyActivity("restApiKey.create", (name) => `Created the API key ${name}`, "body"),
     }),
     deleteApiKey: defineContract({
@@ -94,7 +102,7 @@ export const accountContracts = {
         response: z.undefined(),
         access: { kind: "resource", resource: "restApiKey", param: "keyId", level: "delete" },
         destructive: true,
-        invalidates: () => [keys.prefix(getAccount)],
+        invalidates: () => [keys.prefix(listApiKeys)],
         activity: apiKeyActivity("restApiKey.delete", (name) => `Deleted the API key ${name}`, "query"),
     }),
 };

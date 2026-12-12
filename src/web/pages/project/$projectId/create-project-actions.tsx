@@ -674,7 +674,7 @@ function ConnectGitHub({ canConnectGitHub }: { canConnectGitHub: boolean }) {
                 GitHub isn't connected yet. Ask an admin to connect it.
             </p>
         );
-    return <MenuRow icon={Connect} label="Install the GitHub App" onSelect={() => void installGitHubApp(client)} />;
+    return <MenuRow icon={Connect} label="Connect GitHub" onSelect={() => void installGitHubApp(client)} />;
 }
 
 /** Always shown below the repositories, whatever the search: the way to a repository that is not listed. */

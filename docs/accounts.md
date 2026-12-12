@@ -14,7 +14,7 @@ A URL with any scheme other than `smtp://` or `smtps://` stops startup with an e
 
 ## Registration and verification
 
-The sign-up form asks for the email, the password twice, and an optional company name. The company name becomes the new Organization's name; without one, the Organization is named after the email's local part (`dev's Organization`). Owners and admins rename it later in **Settings > General**, which the Organization menu in the sidebar also links to.
+The sign-up form asks for the person's name, the email, the password twice, and an optional company name. The name is what the team sees, and Account and security changes it. The company name becomes the new Organization's name; without one, the Organization is named after the email's local part (`dev's Organization`). Owners and admins rename it later in **Settings > General**, which the Organization menu in the sidebar also links to.
 
 ### Password policy
 
@@ -24,13 +24,15 @@ Passwords need at least 12 characters after trimming, and Fastploy refuses any p
 
 Signing up with a taken address gets the same answer as a new account, and the address receives an email pointing to sign-in and Forgot password. The form therefore reveals no accounts, and both answers send one email, so they take about as long. Where email verification is off (development without SMTP), there is no email to hide behind and the form says the account exists.
 
-Registration checks delivery configuration before creating an account. After creation it sends a verification link and keeps instructions visible. The user verifies the email and then signs in; email verification does not automatically establish a session. Signing in with the correct password while email remains unverified sends another verification link.
+Registration checks delivery configuration before creating an account. After creation it sends a verification link, valid for one hour, and the form says which address it went to, with **Send another link** (Better Auth's `/send-verification-email`, at most three a minute) and the way back to sign-in. The user verifies the email and then signs in; email verification does not automatically establish a session. Signing in with the correct password while email remains unverified sends another verification link: Better Auth refuses the sign-in with `EMAIL_NOT_VERIFIED` (its own `sendOnSignIn` is off, since its link would drop the callback), and the form sends the link with the callback it continues to.
+
+Every verification link, from sign-up, Send another link, a sign-in before verifying or an email change, lands on sign-in (`/auth?verified=1`, keeping the `callbackURL` it was sent with, such as an invitation): `landOnSignIn` in `src/server/auth/verification-link.utils.ts` rewrites the link Better Auth builds. Sign-in then says the email is verified, or, when Better Auth adds `error` because the link expired or is not valid, how to get a new one. The same link and page serve the new address of an email change, so their words fit both.
 
 A provider failure after account creation leaves an unverified account. The UI says the account exists and the email could not be sent, and directs the user to try signing in to request another message. It does not claim delivery succeeded or ask the user to create the account again. Production cannot run without delivery configuration, since the control plane does not start without it.
 
 ## Name and email
 
-**Settings > Account and security** holds the person's name and email. A new account's name is its email, which the page shows as an empty name; once set, the sidebar shows the name above the email, and team lists refresh in every Organization the person belongs to.
+**Settings > Account and security** holds the person's name and email. Sign-up asks for the name; an account made without one, such as the development account, starts with the first part of its email. The sidebar shows the name above the email, and a change refreshes team lists in every Organization the person belongs to.
 
 Changing the email needs email delivery; without it, the page says so and offers no form. With it, the change takes two confirmations, so neither a stolen session nor a typo can move the account:
 
@@ -54,11 +56,11 @@ The link is `PUBLIC_URL/auth/reset-password#token=…`, built from `PUBLIC_URL` 
 - emails a notice that the password changed, in the background, so a slow SMTP server never delays the reset;
 - keeps two-factor authentication on: signing in with the new password still asks for the code.
 
-A reset does not revoke REST API keys, which authenticate independently of the password; delete them from the profile if the account was compromised.
+A reset does not revoke REST API keys, which authenticate independently of the password; delete them in Settings, API keys, if the account was compromised.
 
 ## REST API keys
 
-A key belongs to one user and one Organization and never does more than its user can. It can also do less: its role is `FULL` (everything the user can), `DEPLOY` (read, deploy, apply `fastploy.yaml` and set variables) or `READ`, and it can be limited to some Projects. Authorization also enforces a limit to some Environments (`environmentIds`, which also limits the key to their Projects), but neither Settings nor the CLI login sets one yet. Every REST route checks the key's scope next to the user's permissions; changes to the whole Organization, such as creating a Project, need a `FULL` key without limits. A key records when it was last used, to the hour, and the User-Agent of that request (`lastUserAgent`, at most 200 characters), which names the CLI and the coding agent or CI that ran it; another client using the key updates it at once. A key made by a CLI login (`source` `CLI`) expires 90 days after it is made; a use once fewer than 60 days remain moves the expiry to 90 days after that use, so an unused key lapses 60 to 90 days after its last use. Settings, Account and security, lists every key with its role, reach, last use and that User-Agent.
+A key belongs to one user and one Organization and never does more than its user can. It can also do less: its role is `FULL` (everything the user can), `DEPLOY` (read, deploy, apply `fastploy.yaml` and set variables) or `READ`, and it can be limited to some Projects. Authorization also enforces a limit to some Environments (`environmentIds`, which also limits the key to their Projects), but neither Settings nor the CLI login sets one yet. Every REST route checks the key's scope next to the user's permissions; changes to the whole Organization, such as creating a Project, need a `FULL` key without limits. A key records when it was last used, to the hour, and the User-Agent of that request (`lastUserAgent`, at most 200 characters), which names the CLI and the coding agent or CI that ran it; another client using the key updates it at once. A key made by a CLI login (`source` `CLI`) expires 90 days after it is made; a use once fewer than 60 days remain moves the expiry to 90 days after that use, so an unused key lapses 60 to 90 days after its last use. Settings, API keys, lists every key with its role, reach, last use and that User-Agent.
 
 ## Operator password reset
 

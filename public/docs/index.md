@@ -1,6 +1,6 @@
 # Fastploy
 
-Fastploy runs your applications on your own Servers and operates everything underneath them: the cluster, storage, the private network, HTTPS, backups, monitoring and updates. You connect Servers once. After that you deploy Apps, databases and cron jobs, and Fastploy keeps them running.
+Fastploy runs your applications on your own Servers and operates everything underneath them: the container runtime, storage, the private network, HTTPS, backups, monitoring and updates, so they need no Docker. You connect Servers once. After that you deploy Apps, databases and cron jobs, and Fastploy keeps them running.
 
 Use Fastploy Cloud at [app.fastploy.com](https://app.fastploy.com), where Fastploy runs the control plane for you, or run the control plane yourself. Instructions for running your own are coming.
 

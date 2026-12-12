@@ -74,6 +74,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 const get = (path: string) => handle(new Request(`${ORIGIN}/api/app${path}`));
 
 const account = {
+    name: "Ada Lovelace",
     email: "Ada@Example.com",
     password: "long-test-password",
     confirmPassword: "long-test-password",
@@ -93,18 +94,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /auth/register", () => {
-    it("creates the account and sends the verification email that leads back through sign-in", async () => {
+    it("creates the account with its name and sends the verification email, which goes on to the invitation", async () => {
         const response = await post("/auth/register", { ...account, organizationName: "Initech" });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ next: "verify" });
         expect(mocks.registerUser).toHaveBeenCalledWith("ada@example.com", "long-test-password", {
+            name: "Ada Lovelace",
             organizationName: "Initech",
         });
         expect(mocks.sendVerificationEmail).toHaveBeenCalledWith({
             headers: expect.any(Headers),
             body: {
                 email: "ada@example.com",
-                callbackURL: `/auth?callbackURL=${encodeURIComponent("/accept-invitation?id=inv-1")}`,
+                callbackURL: "/accept-invitation?id=inv-1",
             },
         });
         expect(identify).not.toHaveBeenCalled();
@@ -113,9 +115,11 @@ describe("POST /auth/register", () => {
     it("gives an invited person who names no Organization none of their own", async () => {
         mocks.pendingInvitations.mockResolvedValue([{ id: "inv-1", organizationName: "Acme" }]);
         await post("/auth/register", { ...account, callbackURL: undefined });
-        expect(mocks.registerInvitedUser).toHaveBeenCalledWith("ada@example.com", "long-test-password");
+        expect(mocks.registerInvitedUser).toHaveBeenCalledWith("ada@example.com", "long-test-password", {
+            name: "Ada Lovelace",
+        });
         expect(mocks.registerUser).not.toHaveBeenCalled();
-        expect(mocks.sendVerificationEmail.mock.calls[0]?.[0].body.callbackURL).toBe("/auth");
+        expect(mocks.sendVerificationEmail.mock.calls[0]?.[0].body.callbackURL).toBe("/");
     });
 
     it("lets the dashboard sign the new account in when no verification is required", async () => {

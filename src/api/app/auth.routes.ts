@@ -7,13 +7,9 @@ import { isEmailDeliveryEnabled } from "@/server/config/platform-config";
 import emailService from "@/server/platform/email.service";
 import { requiredPublicOrigin } from "@/server/utils/public-origin.utils";
 import { authContracts } from "@/shared/contracts/app/auth";
+import type { RegisterFormInputSchema } from "@/shared/model/auth-form";
 import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import { safeAuthCallback } from "@/shared/utils/auth-redirect.utils";
-
-function signInPath(callbackURL: string | undefined) {
-    const callback = safeAuthCallback(callbackURL);
-    return callback === "/" ? "/auth" : `/auth?callbackURL=${encodeURIComponent(callback)}`;
-}
 
 /**
  * An address that already has an account gets the answer a new one gets, and its owner an email pointing to
@@ -27,10 +23,10 @@ async function answerExistingAccount(email: string, requiresVerification: boolea
     return { next: "verify" as const };
 }
 
-async function createAccount(email: string, password: string, organizationName: string | undefined) {
+async function createAccount(email: string, { name, password, organizationName }: RegisterFormInputSchema) {
     const invited = (await userService.pendingInvitations(email)).length > 0;
-    if (invited && !organizationName) await userService.registerInvitedUser(email, password);
-    else await userService.registerUser(email, password, { organizationName });
+    if (invited && !organizationName) await userService.registerInvitedUser(email, password, { name });
+    else await userService.registerUser(email, password, { name, organizationName });
 }
 
 export const authRoutes = [
@@ -40,12 +36,12 @@ export const authRoutes = [
         if (requiresVerification) await emailService.assertConfigured();
         await assertPasswordNotCompromised(body.password);
         if (await userService.emailInUse(email)) return answerExistingAccount(email, requiresVerification);
-        await createAccount(email, body.password, body.organizationName);
+        await createAccount(email, body);
         if (!requiresVerification) return { next: "signIn" as const };
         try {
             await auth.api.sendVerificationEmail({
                 headers: request.headers,
-                body: { email, callbackURL: signInPath(body.callbackURL) },
+                body: { email, callbackURL: safeAuthCallback(body.callbackURL) },
             });
         } catch {
             throw new ServiceException(

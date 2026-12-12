@@ -90,14 +90,18 @@ describe("Production email ownership through real Better Auth handlers", () => {
         await seed("owner@example.com");
         const rejected = await post("sign-in/email", { email: "owner@example.com", password });
         expect(rejected.status).toBe(403);
+        expect(await rejected.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
         expect(rejected.headers.get("set-cookie")).toBeNull();
-        const email = store.emails.find((message) => message.to === "owner@example.com");
-        expect(email).toBeDefined();
-        const verificationUrl = email?.text.match(/https:\/\/\S+/)?.[0];
-        expect(verificationUrl).toBeTruthy();
-        if (!verificationUrl) throw new Error("Verification URL missing from captured mail");
-        const verified = await auth.handler(new Request(verificationUrl));
-        expect([200, 302]).toContain(verified.status);
+        // The sign-in form asks for the link itself, with where it continues to (login-form.tsx `refusal`).
+        expect(store.emails.some((message) => message.to === "owner@example.com")).toBe(false);
+        const sent = await post("send-verification-email", {
+            email: "owner@example.com",
+            callbackURL: "/accept-invitation?id=inv-1",
+        });
+        expect(sent.status).toBe(200);
+        const verified = await auth.handler(new Request(linkIn("owner@example.com")));
+        expect(verified.status).toBe(302);
+        expect(verified.headers.get("location")).toBe("/auth?verified=1&callbackURL=%2Faccept-invitation%3Fid%3Dinv-1");
         const signedIn = await post("sign-in/email", { email: "owner@example.com", password });
         expect(signedIn.status).toBe(200);
         expect(signedIn.headers.get("set-cookie")).toContain("session_token");

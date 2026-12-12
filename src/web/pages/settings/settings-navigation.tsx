@@ -1,4 +1,5 @@
 import {
+    IconApi as Api,
     IconBell as Bell,
     IconBuilding as Building,
     IconPlug as Plug,
@@ -14,7 +15,10 @@ export default function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
     const groups = [
         {
             label: "Account",
-            items: [{ label: "Account and security", href: "/settings/account", icon: UserShield, visible: true }],
+            items: [
+                { label: "Account and security", href: "/settings/account", icon: UserShield, visible: true },
+                { label: "API keys", href: "/settings/api-keys", icon: Api, visible: true },
+            ],
         },
         {
             label: "Organization",
@@ -26,9 +30,6 @@ export default function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
             ],
         },
     ];
-
-    // A sub-navigation with one destination is just a second title.
-    if (groups.flatMap(({ items }) => items).filter(({ visible }) => visible).length < 2) return null;
 
     return (
         <aside className="lg:sticky lg:top-20 lg:h-fit">

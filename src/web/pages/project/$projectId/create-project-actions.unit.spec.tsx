@@ -349,7 +349,7 @@ describe("CreateProjectActions", () => {
         expect(row(/Empty App/)).toBeTruthy();
     });
 
-    it("installs the GitHub App in a new tab for an admin, and asks others to find one", async () => {
+    it("connects GitHub in a new tab for an admin, and asks others to find one", async () => {
         const tab = { location: { href: "" }, close: vi.fn() };
         const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
         mocks.installUrl.mockResolvedValue({
@@ -358,12 +358,12 @@ describe("CreateProjectActions", () => {
         });
         openMenu([{ ...installation("gone", "old"), removedAt: new Date(0) }]);
         fireEvent.click(row(/GitHub Repository/));
-        await act(async () => fireEvent.click(row("Install the GitHub App")));
+        await act(async () => fireEvent.click(row("Connect GitHub")));
         expect(open).toHaveBeenCalledWith("", "_blank");
         expect(tab.location.href).toBe("https://github.com/apps/fastploy/installations/new?state=s");
 
         mocks.installUrl.mockResolvedValue({ status: "error", message: "GitHub App is not configured." });
-        await act(async () => fireEvent.click(row("Install the GitHub App")));
+        await act(async () => fireEvent.click(row("Connect GitHub")));
         expect(tab.close).toHaveBeenCalled();
 
         cleanup();

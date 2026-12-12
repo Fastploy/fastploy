@@ -6,7 +6,7 @@ What the owner provides before a drill day, and what the operator checks before 
 
 | What | Details | Used by |
 | --- | --- | --- |
-| 3 throwaway Servers | Hourly billing (Hetzner CX22, DigitalOcean, Vultr or similar). Ubuntu 24.04, public IPv4, 2 vCPU, 4 GB RAM, 40 GB disk. Add the operator's drill SSH public key at creation (the key pair lives in `~/.ssh/fastploy-drill` on the operator's machine, never in this repository). | 01, 02, 03, 04, 05, 06, 08 |
+| 3 throwaway Servers | Hourly billing (Hetzner, DigitalOcean, Vultr or similar). Ubuntu 26.04, public IPv4, 2 vCPU, 4 GB RAM, a disk with 40 GiB free (a 40 GB disk is too small), no Docker needed. The installer's preflight is the rule ([Agent protocol](../agent-protocol.md)). Add the operator's drill SSH public key at creation (the key pair lives in `~/.ssh/fastploy-drill` on the operator's machine, never in this repository). | 01, 02, 03, 04, 05, 06, 08 |
 | A spare domain on Cloudflare | Any cheap domain, full setup on the Fastploy Cloudflare account or connected through OAuth. Not fastploy.app, fastploy.com or any domain that serves real users. | 04 |
 | A second test account | A second email address that can receive an invitation, for the Team checks. | 06 |
 | A scratch VM on Proxmox | Ubuntu 26.04, 2 vCPU, 4 GB RAM, 40 GB disk, on the tailnet, with no route to the public internet needed after setup. | 07 |
