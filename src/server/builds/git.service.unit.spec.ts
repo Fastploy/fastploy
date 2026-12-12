@@ -268,6 +268,36 @@ describe("GitService", () => {
         );
     });
 
+    it("asks for credentials when a private repository has none", async () => {
+        gitMock.mockRejectedValue(
+            new Error(
+                'Command failed: sh -c trap "" XFSZ && exec git "$@" git ls-remote\nfatal: could not read Username for \'https://github.com\': terminal prompts disabled',
+            ),
+        );
+
+        await expect(
+            gitService.listRemoteBranches({
+                id: "app-1",
+                sourceType: "GIT",
+                gitUrl: "https://github.com/o/private.git",
+            }),
+        ).rejects.toThrow(
+            /^Git: this repository needs credentials. Choose a Git Connection, or enter a username and token.$/,
+        );
+    });
+
+    it("leaves out the command Fastploy ran when git fails for an unknown reason", async () => {
+        gitMock.mockRejectedValue(
+            new Error(
+                "Command failed: sh -c ulimit -f 1 && exec git -c http.curloptResolve=github.com:443:140.82.121.3 ls-remote\nfatal: early EOF\n",
+            ),
+        );
+
+        await expect(
+            gitService.listRemoteBranches({ id: "app-1", sourceType: "GIT", gitUrl: "https://github.com/o/r.git" }),
+        ).rejects.toThrow(/^Error while connecting to the git repository: fatal: early EOF$/);
+    });
+
     it("refuses a remote that resolves outside the public internet before running git", async () => {
         dnsLookup.mockResolvedValue([
             { address: "140.82.112.3", family: 4 },

@@ -43,8 +43,23 @@ const GIT_ERRORS: { says: string; fix: string; ssh?: string }[] = [
     { says: "Host key verification failed", fix: "Git: SSH host key verification failed." },
     { says: "Repository not found", fix: "Git repository not found. Please check the repository URL." },
     { says: "Authentication failed", fix: "Git authentication failed. Please check your credentials." },
+    {
+        says: "could not read Username",
+        fix: "Git: this repository needs credentials. Choose a Git Connection, or enter a username and token.",
+    },
+    { says: "Could not resolve host", fix: "Git: the host was not found. Please check the repository URL." },
     { says: "File too large", fix: REPOSITORY_TOO_LARGE },
 ];
+
+/** What Git printed, without the "Command failed:" line, which holds the internal command and the pinned address. */
+function gitOutput(message: string) {
+    const lines = message.split("\n");
+    if (lines[0]?.startsWith("Command failed:")) lines.shift();
+    return lines
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join(" ");
+}
 
 function runGit(args: string[], options: { cwd?: string; sshCommand?: string; input?: string } = {}) {
     return new Promise<string>((resolve, reject) => {
@@ -137,6 +152,10 @@ class GitService {
         return await this.openGitContext(input as AppExecutionModel, async (ctx) => ctx.detectDockerfilePath());
     }
 
+    async readFile(input: GitDockerfileDetectionInfo, filePath: string): Promise<string | undefined> {
+        return await this.openGitContext(input as AppExecutionModel, async (ctx) => ctx.readFile(filePath));
+    }
+
     /**
      * GitHub's Git servers can answer "Repository not found" to a GitHub App token minted a moment ago, and
      * accept it seconds later, so a clone with one is tried again before it fails.
@@ -227,7 +246,9 @@ class GitService {
         const message = error instanceof Error ? error.message : "";
         const known = GIT_ERRORS.find(({ says }) => message.includes(says));
         if (known) return new ServiceException(sourceType === "GIT_SSH" ? (known.ssh ?? known.fix) : known.fix);
-        return new ServiceException(`Error while connecting to the git repository: ${message || String(error)}`);
+        return new ServiceException(
+            `Error while connecting to the git repository: ${gitOutput(message) || String(error)}`,
+        );
     }
 
     private redactGitError(error: unknown, token?: string | null) {
@@ -306,6 +327,13 @@ export class InternalGitService {
     async detectDockerfilePath() {
         const [preferred] = await this.sortedDockerfiles();
         return preferred && `./${preferred}`;
+    }
+
+    /** The file at the latest commit; undefined when it is missing, or a link out of the repository. */
+    async readFile(filePath: string) {
+        if ((await this.kindOf(filePath)) !== "blob") return undefined;
+        const normalized = path.posix.normalize(filePath).replace(/^\/+/, "");
+        return this.git(["cat-file", "-p", `HEAD:${normalized}`]);
     }
 
     /** What the path is at the latest commit, following links as a checkout would; undefined when nothing is there. */
