@@ -9,21 +9,16 @@ import dataAccess from "../adapters/db.client";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { PathUtils } from "../utils/path.utils";
+import { KNOWN_GIT_HOSTS } from "./known-git-hosts";
 
 const execFileAsync = promisify(execFile);
 
 class AppGitSshKeyService {
+    /** The hosts every control plane trusts, and those its operator adds in FP_GIT_SSH_KNOWN_HOSTS_FILE. */
     async knownHosts(): Promise<string> {
         const file = process.env.FP_GIT_SSH_KNOWN_HOSTS_FILE || path.join(os.homedir(), ".ssh", "known_hosts");
-        try {
-            const contents = await fs.promises.readFile(file, "utf8");
-            if (!contents.trim()) throw new Error("empty trust file");
-            return contents;
-        } catch {
-            throw new Error(
-                "Configure trusted Git SSH host keys in FP_GIT_SSH_KNOWN_HOSTS_FILE (defaults to ~/.ssh/known_hosts).",
-            );
-        }
+        const added = await fs.promises.readFile(file, "utf8").catch(() => "");
+        return `${KNOWN_GIT_HOSTS}\n${added}`.trim();
     }
 
     async getPublicKey(appId: string): Promise<string | undefined> {

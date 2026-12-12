@@ -28,7 +28,7 @@ import { GitSshUrlStep } from "./git-ssh-url-step";
 import { GitHubRepositoryStep } from "./github-repository-step";
 import { SourceSummaryStep } from "./source-summary-step";
 import { SourceTypeStep } from "./source-type-step";
-import { defaultDockerfilePath, type SourceType, type StepId } from "./types";
+import { defaultDockerfilePath, type SourceFormPatch, type SourceType, type StepId } from "./types";
 import { useGitLookups } from "./use-git-lookups";
 import { useGitSshKey } from "./use-git-ssh-key";
 import { useGitHubRepositoryOptions } from "./use-github-repository-options";
@@ -99,6 +99,12 @@ export function AppSourceWizardDialog({
 
     const loadRepositories = repositoryOptions.reload;
 
+    /** Another repository or credential makes the last branch lookup, and its error, stale. */
+    const changeRepository = (patch: SourceFormPatch) => {
+        branchOptions.setState({ status: "ready", items: [], error: null });
+        updateFormData(patch);
+    };
+
     const selectGitHubInstallation = (githubAppInstallationId: string) => {
         branchOptions.setState({ status: "ready", items: [], error: null });
         repositoryOptions.setState({ status: "ready", items: [], error: null });
@@ -160,7 +166,7 @@ export function AppSourceWizardDialog({
                 showToken={showGitToken}
                 setShowToken={setShowGitToken}
                 asksToken={asksPassword}
-                onChange={updateFormData}
+                onChange={changeRepository}
                 isLoadingBranches={isLoadingBranches}
                 branchError={branchError}
                 onRetry={loadBranches}
@@ -185,7 +191,7 @@ export function AppSourceWizardDialog({
                 isEnsuringKey={isEnsuringKey}
                 isLoadingBranches={isLoadingBranches}
                 branchError={branchError}
-                onChange={updateFormData}
+                onChange={changeRepository}
                 onRegenerate={Actions.handler(regenerateKey)}
                 onRetry={loadBranches}
             />

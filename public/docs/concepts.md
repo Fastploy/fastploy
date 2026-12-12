@@ -28,7 +28,7 @@ Deleting a Project deletes its Apps one by one, each with its domains, Volumes a
 
 ## Apps and databases
 
-An **App** is one thing that runs: a web service, a worker, or a database. Apps come from a GitHub repository, any other Git repository over HTTPS (with a token or a Git Connection) or SSH (with a deploy key Fastploy generates for the App), each built automatically or from its Dockerfile, a container image, or a database template: PostgreSQL, MySQL, MariaDB, MongoDB, ClickHouse or Redis. An App runs one or more **replicas** and can scale on CPU.
+An **App** is one thing that runs: a web service, a worker, or a database. Apps come from a GitHub repository, any other Git repository over HTTPS (with a token or a Git Connection) or SSH (with a deploy key Fastploy generates for the App; Fastploy trusts the host keys GitHub, GitLab.com and Bitbucket publish, and those its operator adds), each built automatically or from its Dockerfile, a container image, or a database template: PostgreSQL, MySQL, MariaDB, MongoDB, ClickHouse or Redis. An App runs one or more **replicas** and can scale on CPU.
 
 Every App has a **private domain** inside its Environment, like `svc-<appId>`. An App that `fastploy.yaml` declares answers at its service name instead: other Apps reach a database named `db` at `db:5432`. Web Apps also get public **domains**: a generated domain below their Compute's built-in domain, like `web.northwind.fastploy.app`, and custom domains on your own **Domains**, each with automatic HTTPS. A database with **public access** answers clients outside Fastploy at an address of the same kind, over TLS only.
 

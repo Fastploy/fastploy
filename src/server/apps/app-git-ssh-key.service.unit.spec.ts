@@ -17,6 +17,7 @@ import { mockPathUtilsForTests } from "@/__tests__/path-test.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { PathUtils } from "../utils/path.utils";
 import appGitSshKeyService from "./app-git-ssh-key.service";
+import { KNOWN_GIT_HOSTS } from "./known-git-hosts";
 
 const { originalInternalDataRoot, originalTempDataRoot } = mockPathUtilsForTests();
 
@@ -69,7 +70,7 @@ describe("AppGitSshKeyService", () => {
     });
 });
 
-it("uses the same operator-trusted host file for local Git and builds", async () => {
+it("trusts the big Git hosts, and the operator's own, for local Git and builds", async () => {
     const hosts = "[git.example.test]:2222 ssh-ed25519 trusted-key\n";
     vi.stubEnv("FP_GIT_SSH_KNOWN_HOSTS_FILE", "/operator/known_hosts");
     const read = vi.spyOn(fs.promises, "readFile").mockResolvedValue(hosts);
@@ -79,12 +80,16 @@ it("uses the same operator-trusted host file for local Git and builds", async ()
     vi.spyOn(fs.promises, "rm").mockResolvedValue();
     vi.spyOn(appGitSshKeyService, "getDecryptedPrivateKey").mockResolvedValue("private-key");
     try {
-        await expect(appGitSshKeyService.knownHosts()).resolves.toBe(hosts);
+        const trusted = `${KNOWN_GIT_HOSTS}\n${hosts}`.trim();
+        await expect(appGitSshKeyService.knownHosts()).resolves.toBe(trusted);
         await appGitSshKeyService.writePrivateKeyToTempFile("app");
         expect(read).toHaveBeenCalledWith("/operator/known_hosts", "utf8");
-        expect(write).toHaveBeenCalledWith(expect.stringContaining("/known_hosts"), hosts, { mode: 0o600 });
+        expect(write).toHaveBeenCalledWith(expect.stringContaining("/known_hosts"), trusted, { mode: 0o600 });
         read.mockRejectedValue(new Error("missing"));
-        await expect(appGitSshKeyService.knownHosts()).rejects.toThrow("Configure trusted Git SSH host keys");
+        const builtIn = await appGitSshKeyService.knownHosts();
+        expect(builtIn).toBe(KNOWN_GIT_HOSTS);
+        for (const host of ["github.com", "gitlab.com", "bitbucket.org"])
+            expect(builtIn.split("\n").filter((line) => line.startsWith(`${host} `))).toHaveLength(3);
     } finally {
         vi.restoreAllMocks();
         vi.unstubAllEnvs();

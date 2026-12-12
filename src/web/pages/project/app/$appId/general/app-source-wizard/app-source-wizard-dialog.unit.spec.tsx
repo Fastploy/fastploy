@@ -191,6 +191,8 @@ it("stays on the repository step when branches cannot be loaded", async () => {
     fireEvent.click(continueButton());
     expect(await screen.findByText("Repository not found")).toBeTruthy();
     expect(title()).toBe("Connect a Git HTTPS repository");
+    type("Git URL", "https://git.example.com/team/repo.git");
+    expect(screen.queryByText("Repository not found")).toBeNull();
 });
 
 it("clears a saved branch the repository no longer has, and says when the new one has no Dockerfile", async () => {
