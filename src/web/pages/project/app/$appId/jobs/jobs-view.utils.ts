@@ -1,7 +1,11 @@
 import { formatDuration } from "@/shared/format/date";
 import type { AppJobRun, AppJobRunStatus, CronJobView } from "@/shared/model/app-job.model";
 
-type RunStatus = { label: string; tone: "info" | "success" | "destructive" | "warning" | "neutral"; busy?: boolean };
+export type RunStatus = {
+    label: string;
+    tone: "info" | "success" | "destructive" | "warning" | "neutral";
+    busy?: boolean;
+};
 
 const RUN_STATUS: Record<AppJobRunStatus, RunStatus> = {
     RUNNING: { label: "Running", tone: "info", busy: true },

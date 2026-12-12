@@ -1,4 +1,5 @@
 import { appContracts } from "@/shared/contracts/app";
+import { formatDuration } from "@/shared/format/date";
 import type { AppJobRun } from "@/shared/model/app-job.model";
 import { AppLogParser } from "@/shared/utils/app-log.utils";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -14,8 +15,9 @@ import {
 } from "@/web/components/ui/dialog";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiQuery } from "@/web/lib/api/use-api";
+import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import CancelRunButton from "./cancel-run-button";
-import { runDuration, runStatus } from "./jobs-view.utils";
+import { type RunStatus, runDuration, runStatus } from "./jobs-view.utils";
 
 const LIVE_OUTPUT_MS = 2_000;
 
@@ -48,9 +50,7 @@ export default function JobRunDialog({
                         status && (
                             <>
                                 {!readonly && <CancelRunButton appId={appId} run={run} name={title} />}
-                                <StatusBadge tone={status.tone} busy={status.busy}>
-                                    {run.status === "SKIPPED" ? status.label : `${status.label} · ${runDuration(run)}`}
-                                </StatusBadge>
+                                <RunStatusBadge run={run} status={status} />
                             </>
                         )
                     }
@@ -70,6 +70,17 @@ export default function JobRunDialog({
                 </DialogBody>
             </DialogContent>
         </Dialog>
+    );
+}
+
+/** How the run stands and how long it ran, counting each second while it runs. */
+function RunStatusBadge({ run, status }: { run: AppJobRun; status: RunStatus }) {
+    const elapsed = useElapsedSeconds(run.startedAt, run.status === "RUNNING");
+    const duration = run.status === "RUNNING" && elapsed !== undefined ? formatDuration(elapsed) : runDuration(run);
+    return (
+        <StatusBadge tone={status.tone} busy={status.busy}>
+            {run.status === "SKIPPED" ? status.label : `${status.label} · ${duration}`}
+        </StatusBadge>
     );
 }
 
