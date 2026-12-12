@@ -102,10 +102,11 @@ func (h *LoggingMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("user_agent", r.Header.Get("User-Agent")),
 			slog.String("proto", r.Proto),
 			slog.String("scheme", scheme),
-			slog.String("query", r.URL.RawQuery),
 		}
 
-		h.logger.LogAttrs(context.Background(), slog.LevelInfo, "Request", attrs...)
+		// Debug, so a Server's journal and syslog do not take a line per request (the counts are in metrics), and
+		// never the query string, which can carry an App's reset links and tokens.
+		h.logger.LogAttrs(context.Background(), slog.LevelDebug, "Request", attrs...)
 
 		if h.metrics != nil {
 			h.metrics.TrackRequest(loggingRequestContext.AppID, loggingRequestContext.RouteID, r.Method, writer.statusCode, elapsed,
