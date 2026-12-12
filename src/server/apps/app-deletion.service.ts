@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
+import alertService from "../alerts/alert.service";
 import { ACTIVE_RESTORE_STATUSES } from "../backups/backup-artifact-fence.utils";
 import backupExecutionService from "../backups/backup-execution.service";
 import postgresWalStreamService from "../backups/postgres-wal-stream.service";
@@ -98,6 +99,8 @@ class AppDeletionService {
                 deletionSkipsLastBackup: options.withoutLastBackup === true,
             },
         });
+        // Its Alerts end with it: whoever heard of them hears they are resolved.
+        await alertService.resolveForDeletedApp(appId);
         // Deleting means gone from the internet at once, though its last Backup still reads it from inside.
         if (app.publicDomain) await this.closePublicAccess(appId);
         await this.refreshPages(appId);
