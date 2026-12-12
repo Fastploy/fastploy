@@ -22,12 +22,7 @@ export default function ProfileNameCard({ name }: { name: string }) {
             saved="Name saved"
             contentClassName="max-w-md"
         >
-            <InputFormField
-                control={form.control}
-                name="name"
-                label="Full name"
-                inputProps={{ autoComplete: "name" }}
-            />
+            <InputFormField control={form.control} name="name" label="Name" inputProps={{ autoComplete: "name" }} />
         </SettingsFormCard>
     );
 }

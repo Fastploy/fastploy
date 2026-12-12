@@ -1,5 +1,17 @@
 import fc from "fast-check";
-import { safeAuthCallback } from "./auth-redirect.utils";
+import { safeAuthCallback, verifiedSignInPath } from "./auth-redirect.utils";
+
+describe("verifiedSignInPath", () => {
+    it("lands on sign-in, keeping a local callback to go on to", () => {
+        expect(verifiedSignInPath("/accept-invitation?id=inv-1")).toBe(
+            "/auth?verified=1&callbackURL=%2Faccept-invitation%3Fid%3Dinv-1",
+        );
+    });
+
+    it.each([undefined, "/", "https://evil.test"])("drops a callback of %j that leads nowhere else", (value) => {
+        expect(verifiedSignInPath(value)).toBe("/auth?verified=1");
+    });
+});
 
 it.each(["//evil.test", "/\\evil.test", "/\t/evil.test", "/\n/evil.test", "https://evil.test", null, ["/safe"]])(
     "rejects unsafe callback %j",

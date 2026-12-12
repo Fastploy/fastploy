@@ -8,6 +8,7 @@ import {
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { GitHubInstallationHealthModel } from "@/shared/model/github-app.model";
+import { LearnMore } from "@/web/components/custom/learn-more";
 import { Button } from "@/web/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { StatusBadge } from "@/web/components/ui/status-badge";
@@ -60,7 +61,12 @@ export default function GitHubInstallationsCard({
             status={
                 !checking && installations.length > 0 && <ConnectedCount count={connected} emptyLabel="0 connected" />
             }
-            description="Repository access for your Apps."
+            description={
+                <>
+                    Deploys the repositories you choose on GitHub.{" "}
+                    <LearnMore href="/docs/dashboard#what-the-github-app-can-access">What it can access</LearnMore>
+                </>
+            }
             actions={
                 configured && (
                     <Button variant="outline" size="sm" onClick={Actions.handler(connect)}>

@@ -32,11 +32,12 @@ test("an admin invites a Member, who signs up from the link and joins with Membe
         () => visitor.getByRole("tab", { name: "Create account" }).click(),
         visitor.getByText("You join the Organization that invited you."),
     );
+    await visitor.getByLabel("Name", { exact: true }).fill("Grace Hopper");
     await visitor.getByLabel("Email").fill(email);
     await visitor.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await visitor.getByLabel("Confirm password").fill(PASSWORD);
     await visitor.getByRole("button", { name: "Create account" }).click();
-    await expect(visitor.getByText("Account created. Verify your email, then sign in.")).toBeVisible();
+    await expect(visitor.getByText(`Open the link we sent to ${email} within an hour, then sign in.`)).toBeVisible();
     await visitor.goto(await mailbox.linkIn(email, "Verify your Fastploy email"));
 
     // Signing in continues to the invitation.
