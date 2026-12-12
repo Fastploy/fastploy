@@ -1,7 +1,6 @@
 import type { DeploymentInfoModel } from "@/shared/model/deployment-info.model";
 import {
     cancelPrompt,
-    deploymentEventStatus,
     deploymentOrigin,
     deploymentSourceId,
     deploymentTiming,
@@ -149,15 +148,6 @@ describe("deployment line", () => {
         );
     });
 
-    it("words a Deployment as an event, like every Deployments list", () => {
-        expect(deploymentEventStatus("PENDING")).toMatchObject({ label: "Queued", tone: "info" });
-        expect(deploymentEventStatus("BUILDING").label).toBe("Building");
-        expect(deploymentEventStatus("DEPLOYED")).toMatchObject({ label: "Deployed", tone: "success" });
-        expect(deploymentEventStatus("SHUTDOWN").label).toBe("Replaced");
-        expect(deploymentEventStatus("ERROR")).toMatchObject({ label: "Failed", tone: "destructive" });
-        expect(deploymentEventStatus("UNKNOWN").label).toBe("Unknown");
-    });
-
     it("shows the clock while active, else the Build time", () => {
         expect(deploymentTiming(deployment({ buildSeconds: 80 }), true, 65)).toBe("1:05");
         expect(deploymentTiming(deployment({ buildSeconds: 80 }), true)).toBe("Built in 1m 20s");
@@ -238,7 +228,6 @@ describe("cancelled Deployments", () => {
             ["deploy", "cancelled", "Cancelled", false],
             ["live", "todo", undefined, false],
         ]);
-        expect(deploymentEventStatus("CANCELLED")).toMatchObject({ label: "Cancelled", tone: "neutral" });
     });
 
     it("says what cancelling does at each stage", () => {

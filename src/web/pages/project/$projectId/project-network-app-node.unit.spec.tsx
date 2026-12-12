@@ -55,7 +55,8 @@ describe("AppNode", () => {
         });
         expect(screen.getByText("shop.example.com").className).toContain("font-mono");
         expect(screen.getByText("Running")).toBeTruthy();
-        expect(screen.getByText("29m ago").getAttribute("title")).toBe("2026-12-07T09:31:00Z");
+        // The words every list uses, and the full time in the chosen zone (UTC here), not the raw ISO string.
+        expect(screen.getByText("29 minutes ago").getAttribute("title")).toBe("7 Dec 2026, 09:31 UTC");
         expect(screen.queryByText(/:80/)).toBeNull();
         expect(screen.queryByLabelText("Health check on")).toBeNull();
         expect(screen.queryByText("/var/lib/data")).toBeNull();

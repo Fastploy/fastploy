@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
-import { formatDuration, formatRelativeTime } from "@/shared/format/date";
+import { formatDuration } from "@/shared/format/date";
 import type { GlobalBuildJobModel } from "@/shared/model/global-build-job.model";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import BuildStatusBadge from "@/web/components/custom/build-status-badge";
 import { Kpi, KpiUnit } from "@/web/components/custom/kpi";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { Button } from "@/web/components/ui/button";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -90,7 +90,6 @@ function BuildAppCell({ item }: { item: GlobalBuildJobModel }) {
 
 /** The Builds of the Apps the person may read; a deploy starting or changing status reads them again. */
 export default function BuildsTable() {
-    const { formatDateTime } = useDateFormat();
     const openConfirmDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const { permissions } = usePermissions();
     const [selectedBuildForLogs, setSelectedBuildForLogs] = useState<GlobalBuildJobModel | undefined>(undefined);
@@ -162,12 +161,10 @@ export default function BuildsTable() {
                         "Started",
                         true,
                         (item) => (
-                            <span
-                                className="whitespace-nowrap font-mono text-copy-13 tabular-nums text-muted-foreground"
-                                title={formatDateTime(item.startTime)}
-                            >
-                                {formatRelativeTime(new Date(item.startTime))}
-                            </span>
+                            <RelativeTime
+                                at={item.startTime}
+                                className="whitespace-nowrap text-copy-13 tabular-nums text-muted-foreground"
+                            />
                         ),
                     ],
                     [

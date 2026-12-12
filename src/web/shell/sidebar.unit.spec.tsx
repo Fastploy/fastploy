@@ -4,7 +4,16 @@ import type { Me } from "@/web/lib/permissions/use-permissions";
 
 const mocks = vi.hoisted(() => ({ me: undefined as unknown, setOpen: vi.fn() }));
 vi.mock("@/web/lib/permissions/use-permissions", () => ({ usePermissions: () => ({ me: mocks.me }) }));
-vi.mock("@/web/lib/api/use-api", () => ({ useApiQuery: () => ({ data: { count: 3 } }) }));
+/** The Alerts page's list: three open unread, one open read, one resolved unread. */
+vi.mock("@/web/lib/api/use-api", () => ({
+    useApiQuery: () => ({
+        data: [
+            ...["a", "b", "c"].map((id) => ({ id, resolvedAt: null, read: false })),
+            { id: "d", resolvedAt: null, read: true },
+            { id: "e", resolvedAt: new Date(), read: false },
+        ],
+    }),
+}));
 vi.mock("@/web/components/custom/command-palette", () => ({ default: () => null }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useCommandPalette: (selector: (state: { setOpen: typeof mocks.setOpen }) => unknown) =>

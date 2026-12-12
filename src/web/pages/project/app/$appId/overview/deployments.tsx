@@ -23,9 +23,11 @@ import {
     isDeploymentInProgress,
 } from "@/shared/model/deployment-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
+import { describeStatus } from "@/shared/status/registry";
 import { isGitSource } from "@/shared/utils/git-source.utils";
 import BuildLogsStreamed from "@/web/components/custom/build-logs-streamed";
 import EmptyState from "@/web/components/custom/empty-state";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
@@ -54,8 +56,6 @@ import {
     ACTIVE,
     BUILD_METHOD_IN_ROW,
     type DeployStep,
-    deploymentEventKey,
-    deploymentEventStatus,
     deploymentOrigin,
     deploymentSourceId,
     deploymentTiming,
@@ -392,7 +392,7 @@ function DeploymentItem({ app, item, expanded, isRunning, logHeight, onToggle, r
 /** A short name for the row's toggle: the commit, or the image; the title stays on screen. */
 function deploymentLabel(item: DeploymentInfoModel, app: AppExtendedModel) {
     const source = (!item.image && item.gitCommit?.slice(0, 7)) || deploymentTitle(item, app);
-    return `Deploy ${source}, ${deploymentEventStatus(item.status).label}, ${formatRelativeTime(new Date(item.createdAt))}`;
+    return `Deploy ${source}, ${describeStatus("deployment", item.status).label}, ${formatRelativeTime(new Date(item.createdAt))}`;
 }
 
 /** One line per deploy: title, commit and build method, age, then its status and timing. */
@@ -407,7 +407,6 @@ function DeploymentSummary({
     isRunning: boolean;
     timing: string;
 }) {
-    const { formatDateTime } = useDateFormat();
     return (
         <>
             <span className="min-w-0 flex-1">
@@ -416,9 +415,9 @@ function DeploymentSummary({
                 </span>
                 <span className="flex min-w-0 items-center gap-2 text-copy-13 text-muted-foreground">
                     <DeploymentSource item={item} />
-                    <span className="truncate" title={formatDateTime(item.createdAt)}>
+                    <span className="truncate">
                         <OriginText item={item} gitBranch={app.gitBranch} />
-                        {formatRelativeTime(new Date(item.createdAt))}
+                        <RelativeTime at={item.createdAt} />
                     </span>
                 </span>
                 <FailureReason item={item} />
@@ -432,7 +431,7 @@ function DeploymentSummary({
 function DeploymentStatus({ item, timing, live }: { item: DeploymentInfoModel; timing: string; live: boolean }) {
     return (
         <span className="flex shrink-0 flex-col items-end gap-1">
-            <StatusBadge object="deployment" status={live ? "LIVE" : deploymentEventKey(item.status)} />
+            <StatusBadge object="deployment" status={live ? "LIVE" : item.status} />
             {timing && <span className="text-label-12 tabular-nums text-muted-foreground">{timing}</span>}
         </span>
     );

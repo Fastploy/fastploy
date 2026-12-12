@@ -166,22 +166,6 @@ export function formatRelativeTime(date: Date | string | number): string {
     return relativeTime.format(value, unit);
 }
 
-/** "5m ago", "2h ago", "3d ago": a row's time in a fixed, narrow column. The full time is its tooltip. */
-export function formatShortAgo(date: Date | string | number): string {
-    const seconds = Math.max(0, (Date.now() - new Date(date).getTime()) / 1000);
-    if (seconds < 60) return "just now";
-    const [unit, size] = shortUnits.find(([, size]) => seconds >= size) ?? shortUnits[shortUnits.length - 1];
-    return `${Math.floor(seconds / size)}${unit} ago`;
-}
-
-const shortUnits: [string, number][] = [
-    ["y", 31_536_000],
-    ["mo", 2_592_000],
-    ["d", 86_400],
-    ["h", 3_600],
-    ["m", 60],
-];
-
 /** How long since a moment, until now or `until`, without a suffix: "12 minutes". */
 export function formatTimeSince(date: Date | string | number, until: Date | string | number = Date.now()): string {
     const { unit, value } = largestUnit(Math.max(0, (new Date(until).getTime() - new Date(date).getTime()) / 1000));

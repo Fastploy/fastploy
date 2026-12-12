@@ -161,7 +161,7 @@ describe("the fastploy CLI against Fastploy", () => {
         const started = await cli(deploy, "--yes", "--no-wait");
         expect(started.text).toContain("Deploying fffffff to");
         const deploying = await cli(status, "--commit", "fffffff");
-        expect(deploying).toMatchObject({ exitCode: 1, text: "fffffff is deploying: PENDING." });
+        expect(deploying).toMatchObject({ exitCode: 1, text: "fffffff is deploying: Queued." });
         expect((await cli(status)).data).toMatchObject({
             services: [{ name: "api" }],
             latestDeployment: { status: "PENDING" },
@@ -380,7 +380,7 @@ describe("the fastploy CLI against Fastploy", () => {
             expect(await deployed(stagingStack.id)).toEqual([]);
             expect(await cli(status, "--commit", "eeeeeee")).toMatchObject({
                 exitCode: 1,
-                text: "eeeeeee is deploying: PENDING.",
+                text: "eeeeeee is deploying: Queued.",
             });
             await finish();
             expect(await cli(status, "--commit", "eeeeeee", "--wait")).toMatchObject({

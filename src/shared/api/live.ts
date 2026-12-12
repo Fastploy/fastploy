@@ -64,25 +64,28 @@ export function liveRoomName(subscription: LiveSubscription, organizationId: str
         : `${subscription.topic}:${organizationId}`;
 }
 
-/** So only those who may see it hear of it. */
-export function liveRoomOf(change: LiveChange): string {
+/**
+ * So only those who may see it hear of it. An App's Alert also reaches owners and admins, who see every Alert, so the
+ * sidebar's count and the Alerts page follow it without that App open.
+ */
+export function liveRoomsOf(change: LiveChange): string[] {
     switch (change.topic) {
         case "app":
         case "stack":
         case "compute":
-            return `${change.topic}:${change.id}`;
+            return [`${change.topic}:${change.id}`];
         case "build":
         case "run":
-            return `app:${change.appId}`;
+            return [`app:${change.appId}`];
         case "backup":
-            return `backups:${change.organizationId}`;
+            return [`backups:${change.organizationId}`];
         case "domain":
-            return `domains:${change.organizationId}`;
+            return [`domains:${change.organizationId}`];
         case "alert":
-            if (change.appId) return `app:${change.appId}`;
-            return change.kind === "backup" ? `backups:${change.organizationId}` : `admins:${change.organizationId}`;
+            if (change.appId) return [`app:${change.appId}`, `admins:${change.organizationId}`];
+            return [change.kind === "backup" ? `backups:${change.organizationId}` : `admins:${change.organizationId}`];
         case "organization":
-            return `organization:${change.id}`;
+            return [`organization:${change.id}`];
         default:
             return change satisfies never;
     }

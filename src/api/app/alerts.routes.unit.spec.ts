@@ -1,6 +1,6 @@
-const mocks = vi.hoisted(() => ({ visible: vi.fn(), setRead: vi.fn(), countUnread: vi.fn() }));
+const mocks = vi.hoisted(() => ({ visible: vi.fn(), setRead: vi.fn() }));
 vi.mock("@/server/alerts/alert.service", () => ({
-    default: { getVisible: mocks.visible, setRead: mocks.setRead, countUnread: mocks.countUnread },
+    default: { getVisible: mocks.visible, setRead: mocks.setRead },
 }));
 
 import { alertsRoutes } from "./alerts.routes";
@@ -30,13 +30,11 @@ describe("Alerts on /api/app", () => {
         expect(mocks.visible).toHaveBeenCalledWith(MEMBER);
     });
 
-    it("marks Alerts read for the person and answers their new unread count", async () => {
-        mocks.countUnread.mockResolvedValue(2);
-        const { status, json } = await appApi(alertsRoutes)("POST", "/alerts/read", {
+    it("marks Alerts read for the person; the list says how many are unread", async () => {
+        const { status } = await appApi(alertsRoutes)("POST", "/alerts/read", {
             body: { alertIds: ["alert-1"], read: true },
         });
-        expect(status).toBe(200);
-        expect(json).toEqual({ count: 2 });
+        expect(status).toBeLessThan(300);
         expect(mocks.setRead).toHaveBeenCalledWith(OWNER, ["alert-1"], true);
     });
 

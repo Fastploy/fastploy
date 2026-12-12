@@ -7,7 +7,6 @@ import {
     type DeploymentTrigger,
     rollbackBlocker,
 } from "@/shared/model/deployment-info.model";
-import { describeStatus } from "@/shared/status/registry";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { imageReferenceLabel, shortImageLabel } from "@/web/lib/utils/app-source.utils";
 import { queuedStep } from "@/web/pages/deployments/deployment-history.utils";
@@ -148,23 +147,6 @@ const ROLLBACK_BLOCKED: Record<NonNullable<ReturnType<typeof rollbackBlocker>>, 
 export function rollbackUnavailable(item: DeploymentInfoModel, history: DeploymentInfoModel[]) {
     const blocker = rollbackBlocker(item, history);
     return blocker && ROLLBACK_BLOCKED[blocker];
-}
-
-/** The history's own keys for a Deployment's live status: the one serving was applied, an older one superseded. */
-const HISTORY_KEYS: Partial<Record<DeploymentStatus, string>> = {
-    DEPLOYED: "APPLIED",
-    SHUTDOWN: "SUPERSEDED",
-    SHUTTING_DOWN: "SUPERSEDED",
-};
-
-/** The registry's Deployment status a live status reads as, so every Deployments list uses the same words. */
-export function deploymentEventKey(status: DeploymentStatus): string {
-    return HISTORY_KEYS[status] ?? status;
-}
-
-/** A Deployment as an event, in the words and tones of every Deployments list. */
-export function deploymentEventStatus(status: DeploymentStatus) {
-    return describeStatus("deployment", deploymentEventKey(status));
 }
 
 /** The running clock while a deploy is active, else how long its Build took. */

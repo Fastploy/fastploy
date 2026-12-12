@@ -1,4 +1,3 @@
-import { formatShortAgo } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import { describeStatus } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
@@ -7,12 +6,12 @@ import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { PageSection } from "@/web/components/custom/page-header";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { ServerUsageMeters } from "@/web/components/custom/usage-meter";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -57,7 +56,6 @@ export function RecentDeploymentsSection({ deployments }: { deployments: Overvie
 }
 
 function DeploymentRow({ group, reason }: { group: DeploymentGroup; reason?: string }) {
-    const { formatDateTime } = useDateFormat();
     const [deployment, ...others] = group.deployments;
     return (
         <ListRow interactive density="comfortable" className="relative">
@@ -102,12 +100,10 @@ function DeploymentRow({ group, reason }: { group: DeploymentGroup; reason?: str
                     {deployment.source}
                 </span>
             )}
-            <span
-                className="w-16 shrink-0 whitespace-nowrap text-right font-mono text-copy-13 tabular-nums text-muted-foreground"
-                title={formatDateTime(deployment.createdAt)}
-            >
-                {formatShortAgo(deployment.createdAt)}
-            </span>
+            <RelativeTime
+                at={deployment.createdAt}
+                className="shrink-0 whitespace-nowrap text-right text-copy-13 tabular-nums text-muted-foreground"
+            />
         </ListRow>
     );
 }

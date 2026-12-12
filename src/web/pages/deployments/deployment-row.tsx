@@ -1,16 +1,16 @@
 import { IconCheck, IconFileText, IconGitCommit, IconPackage } from "@tabler/icons-react";
 import type { DeploymentRow as DeploymentRecord } from "@/shared/contracts/app/deployments";
-import { formatClock, formatRelativeTime } from "@/shared/format/date";
+import { formatClock } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import type { ImageCopy } from "@/shared/model/deployment-info.model";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -114,14 +114,11 @@ function Failure({ row }: { row: DeploymentListRow }) {
 
 /** When it started, with the full time on hover. */
 function Timing({ row }: { row: DeploymentListRow }) {
-    const { formatDateTime } = useDateFormat();
     return (
-        <span
+        <RelativeTime
+            at={row.createdAt}
             className="shrink-0 text-copy-13 tabular-nums text-muted-foreground md:text-right"
-            title={formatDateTime(row.createdAt)}
-        >
-            {formatRelativeTime(new Date(row.createdAt))}
-        </span>
+        />
     );
 }
 
