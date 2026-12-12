@@ -179,8 +179,10 @@ Re-run `yarn dev:build` after source changes.
 Before starting the app, `dev:build` copies the file named by `FP_GIT_SSH_KNOWN_HOSTS_FILE`
 (or the host's `~/.ssh/known_hosts`) into a Docker-managed
 configuration volume. The app mounts it read-only. No repository bind mount is
-needed, including when the checkout is on an external macOS drive. If no default
-file exists, the trust file is empty; SSH host verification remains enforced.
+needed, including when the checkout is on an external macOS drive. Fastploy always
+trusts the published host keys of GitHub, GitLab.com and Bitbucket
+(`src/server/apps/known-git-hosts.ts`); the file adds other hosts. If no default
+file exists, only those three are trusted; SSH host verification remains enforced.
 Re-run `dev:build` after updating trusted host keys.
 The Cloudflare DNS API token file is copied into the app container as a Compose secret at
 `/run/secrets/cloudflare-dns-token`, mode 0400 and owned by the app user, and

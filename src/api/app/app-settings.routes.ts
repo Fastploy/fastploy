@@ -4,6 +4,7 @@ import { bind } from "@/api/bind";
 import appService from "@/server/apps/app.service";
 import appGitSshKeyService from "@/server/apps/app-git-ssh-key.service";
 import appVariablesService from "@/server/apps/app-variables.service";
+import exposedPortService from "@/server/apps/exposed-port.service";
 import gitService from "@/server/builds/git.service";
 import containerRegistryConnectionService from "@/server/connections/container-registry-connection.service";
 import gitConnectionService from "@/server/connections/git-connection.service";
@@ -192,6 +193,14 @@ async function saveContainerSource(existingApp: App, organizationId: string, inp
     });
 }
 
+/** Before the first deploy, the port follows what the new source exposes. */
+async function adoptExposedPort(organizationId: string, appId: string) {
+    const app = await appService.getById(appId);
+    if (app.sourceType === "CONTAINER") return exposedPortService.adoptFromImage(organizationId, app);
+    const source = await detectionSource(organizationId, app as AppDockerfileDetectionModel).catch(() => undefined);
+    if (source) await exposedPortService.adoptFromDockerfile(app, { ...source, id: app.id });
+}
+
 const sourceSavers: Record<
     AppSourceInfoInputModel["sourceType"],
     (existingApp: App, organizationId: string, inputData: AppSourceInfoInputModel) => Promise<void>
@@ -283,6 +292,7 @@ export const appSettingsRoutes = [
         if (existingApp.appType !== "APP" && body.sourceType !== "CONTAINER")
             throw new ServiceException("A database runs from a container image.");
         await sourceSavers[body.sourceType](existingApp, session.organizationId, body);
+        await adoptExposedPort(session.organizationId, params.appId);
         return undefined;
     }),
     bind(appSettingsContracts.ensureAppGitSshKey, async ({ params }) => ({
