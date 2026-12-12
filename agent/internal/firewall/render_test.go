@@ -9,6 +9,7 @@ import (
 
 	"github.com/fastploy/fastploy/agent/internal/hostpolicy"
 	v1 "github.com/fastploy/fastploy/agent/internal/proto/v1"
+	"github.com/fastploy/fastploy/agent/internal/registry"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of the rendered table")
@@ -275,13 +276,44 @@ func TestANetworkOutsideTheContainerRangeOrNotIPv4IsRefused(t *testing.T) {
 		{ContainerSubnet: "fd00::/64"},
 		{Forward: []v1.MeshForward{{From: "10.42.2.0/23", To: "not a network"}}},
 		{Forward: []v1.MeshForward{{From: "2001:db8::/64", To: "10.42.2.0/23"}}},
+		{Address: "10.192.37.2/24"},
+		{Address: "fd00::1"},
 	} {
 		if err := network.Validate(); err == nil {
 			t.Errorf("%+v was accepted", network)
 		}
 	}
-	if err := (Network{ContainerSubnet: "10.42.254.0/23", Forward: []v1.MeshForward{
+	if err := (Network{Address: "10.192.37.2", ContainerSubnet: "10.42.254.0/23", Forward: []v1.MeshForward{
 		{From: "10.192.37.2/32", To: "10.192.37.3/32"}}}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A build on the registry's own Server reaches it on the Server's wg0 address from a container's veth, so the lockdown
+// lets containers reach that address on the registry's port, and no other port of it.
+func TestTheLockdownLetsContainersReachTheRegistryOnTheServersMeshAddress(t *testing.T) {
+	if registryPort != registry.Port {
+		t.Fatalf("the firewall opens port %d, the registry listens on %d", registryPort, registry.Port)
+	}
+	accept := `iifname "fpc*" ip saddr @container_subnets ip daddr 10.192.37.2 tcp dport 5000 accept`
+	rendered := Render(State{Security: standard(), Network: Network{Address: "10.192.37.2"}})
+	if got := strings.Count(rendered, "\t\t"+accept+"\n"); got != 1 {
+		t.Errorf("%q is in %d chains:\n%s", accept, got, rendered)
+	}
+	for _, state := range []State{{Security: standard()}, {Network: Network{Address: "10.192.37.2"}}} {
+		if strings.Contains(Render(state), "tcp dport 5000") {
+			t.Errorf("%+v opens the registry's port without a lockdown and a mesh address", state)
+		}
+	}
+}
+
+func TestTheNetworkOfAMeshDocumentHoldsTheServersAddressWithoutItsPrefixLength(t *testing.T) {
+	subnet := "10.42.2.0/23"
+	network := NetworkOfMesh(v1.MeshSelf{Address: "10.192.37.2/24", ContainerSubnet: &subnet})
+	if network.Address != "10.192.37.2" || network.ContainerSubnet != subnet {
+		t.Errorf("got %+v", network)
+	}
+	if err := network.Validate(); err != nil {
 		t.Fatal(err)
 	}
 }

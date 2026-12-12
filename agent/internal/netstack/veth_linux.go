@@ -45,6 +45,9 @@ func connect(host *netlink.Handle, namespace, id string, address, gateway netip.
 	if loopback, err := container.LinkByName("lo"); err != nil || container.LinkSetUp(loopback) != nil {
 		return fmt.Errorf("the container's loopback: %w", err)
 	}
+	if err := allowLowPorts(target); err != nil {
+		return fmt.Errorf("the container's ports: %w", err)
+	}
 	if err := host.LinkSetUp(hostEnd); err != nil {
 		return err
 	}
