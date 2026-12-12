@@ -13,6 +13,7 @@ import {
     pullWords,
     refusedPortWords,
     startCommandWords,
+    wrongPortWords,
 } from "./replica-words.utils";
 
 /**
@@ -101,6 +102,8 @@ const EXITED = /; it starts again in \S+\.$/;
 const STARTUP_KILL =
     /^The container was stopped because the startup check failed \d+ times in a row: ([\s\S]*?); it starts again in \S+\.$/;
 const CHECK_FAILS = /^The (startup|readiness) check fails: ([\s\S]*)$/;
+/** The ports the Agent found the container listening on, when the check's port is not among them. */
+const LISTENS_ON = /^nothing answers on port \d+ \([\s\S]*\); the container listens on (\d+(?:, \d+)*)$/;
 /** An executable the start command names that cannot run: the start command's fault, not the Server's. */
 const START_COMMAND = /executable file not found|no such file or directory|permission denied|exec format error/i;
 
@@ -201,20 +204,28 @@ function crashProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | u
     return { kind: "CRASH", detail, terminal, output };
 }
 
+/** The ports a Replica listens on instead of the checked one: an App that serves elsewhere never answers there. */
+function otherPorts(failure: string, port: number | string | undefined) {
+    const listening = LISTENS_ON.exec(failure)?.[1]?.split(", ");
+    if (port === undefined || !listening || listening.includes(String(port))) return undefined;
+    return listening;
+}
+
 /**
- * A check that keeps answering a client error, such as 404, fails after half a minute: waiting will not make the App
- * serve it.
+ * A check that keeps answering a client error, such as 404, or a Replica that listens on another port fails after half
+ * a minute: waiting will not make the App serve it.
  */
 function checkProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | undefined {
     const failure = CHECK_FAILS.exec(replica.message ?? "")?.[2];
     if (failure === undefined || replica.ready || !["STARTING", "RUNNING"].includes(replica.phase)) return undefined;
     const answered = /answered (4\d\d)/.exec(failure)?.[1];
     const http = (facts.rollout.startup ?? facts.rollout.readiness)?.http;
-    if (answered && http) {
-        const running = facts.now.getTime() - time(replica.startedAt);
-        return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal: running >= START_GRACE_MS };
-    }
+    const terminal = facts.now.getTime() - time(replica.startedAt) >= START_GRACE_MS;
+    if (answered && http) return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal };
     const port = checkPort(facts.rollout.readiness);
+    const elsewhere = otherPorts(failure, port);
+    if (port !== undefined && elsewhere)
+        return { kind: "NOT_READY", detail: wrongPortWords(port, elsewhere), terminal };
     const detail =
         port !== undefined && /connection refused/i.test(failure)
             ? refusedPortWords(port)

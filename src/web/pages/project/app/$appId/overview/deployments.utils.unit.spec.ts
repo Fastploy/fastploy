@@ -74,6 +74,14 @@ describe("getDeploySteps", () => {
         ]);
     });
 
+    it.each([
+        ["DEPLOYED", "Live"],
+        ["SHUTTING_DOWN", "Stopping"],
+        ["SHUTDOWN", "Stopped"],
+    ] as const)("ends a %s deploy at %s: a stopped App never reads Live", (status, label) => {
+        expect(getDeploySteps(deployment({ status }), false).at(-1)?.label).toBe(label);
+    });
+
     it("fails at the Build when it never finished, otherwise at the rollout", () => {
         expect(states(deployment({ status: "ERROR" }))[1]).toEqual(["build", "failed", "Failed", false]);
         expect(states(deployment({ status: "ERROR", buildSeconds: 3 }))[2]).toEqual([

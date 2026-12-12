@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -245,6 +246,24 @@ func TestServer_KeptTargetsKeepTheirStateAcrossDocuments(t *testing.T) {
 	replaced := p.server.router.services.Get("web").lb.Targets()[0]
 	assert.NotSame(t, first, replaced)
 	assert.Equal(t, TargetStateHealthy, replaced.State())
+}
+
+// Every change on a Compute sends each entrance a new document: a route it keeps goes on with the next Replica in
+// turn, not the same first one after each apply.
+func TestServer_KeptRouteGoesOnRoundRobinAcrossDocuments(t *testing.T) {
+	p := startTestProxy(t)
+	_, one := backend(t, "one")
+	_, two := backend(t, "two")
+	certificates := []config.Certificate{p.cert("c1", "app.example.com")}
+	bodies := map[string]int{}
+	for revision := range 4 {
+		doc := document(fmt.Sprintf("r%d", revision), route("web", "app.example.com", one, two))
+		doc.Certificates = certificates
+		p.mustApply(doc)
+		_, body := p.get("https://app.example.com/")
+		bodies[strings.Fields(body)[0]]++
+	}
+	assert.Equal(t, map[string]int{"one": 2, "two": 2}, bodies)
 }
 
 func TestServer_RemovedTargetDrainsWebSocketsForTheWindow(t *testing.T) {

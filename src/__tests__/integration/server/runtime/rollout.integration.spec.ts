@@ -426,6 +426,43 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect((await liveReplicas(appId)).every(({ deploymentId }) => deploymentId === rollback.id)).toBe(true);
     });
 
+    it("says at once why a Replica is not ready, and fails one that listens on another port within a minute", async () => {
+        const { appId } = await seed(1);
+        await db().app.update({ where: { id: appId }, data: { healthCheckTcpPort: 3000 } });
+        const notListening =
+            (ports: string, startedAt: string): Behaviour =>
+            () => ({
+                phase: "STARTING",
+                ready: false,
+                startedAt,
+                message: `The startup check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${ports}`,
+            });
+        const deploymentId = await appService.buildAndDeploy(appId);
+        const now = new Date().toISOString();
+        for (let round = 0; round < 3; round++) {
+            await rolloutService.follow(appId);
+            await agentsApply(fake?.servers ?? [], () => notListening("no TCP port", now));
+        }
+        await rolloutService.follow(appId);
+        expect(await deployment(deploymentId)).toMatchObject({ status: "DEPLOYING" });
+        const warnings = vi.mocked(dlog).mock.calls.filter(([, line]) => line.startsWith("[WARN] Replica"));
+        expect(warnings).toEqual([
+            [
+                deploymentId,
+                expect.stringMatching(
+                    /is not ready yet: No Replica accepts connections on port 3000\. .* The rollout fails if it is not ready within \d+ minutes of its last progress\.$/,
+                ),
+            ],
+        ]);
+        await settle(appId, () => notListening("8080", MINUTE_AGO()));
+        expect(await deployment(deploymentId)).toMatchObject({
+            status: "ERROR",
+            failedStage: "ROLLOUT",
+            errorMessage:
+                "A Replica listens on port 8080, not 3000. Change the App's port to 8080, or make the App listen on 0.0.0.0:3000.",
+        });
+    });
+
     it("stops a superseded version's Replicas at once, and a cancel puts the previous version back", async () => {
         const { appId } = await seed(1);
         const first = await appService.buildAndDeploy(appId);

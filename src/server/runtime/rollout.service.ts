@@ -10,7 +10,7 @@ import endpointsPort from "./endpoints.port";
 import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
 import { isWait, type MachineFacts, type MachineReplica, type Step, step } from "./rollout.machine";
-import { type RolloutServer, reportIsFresh, type Waiting } from "./rollout-decide.utils";
+import { type RolloutServer, replicaProblems, reportIsFresh, type Waiting } from "./rollout-decide.utils";
 import { type RuntimeSpec, startupSeconds } from "./runtime-spec.utils";
 import volumeService from "./volume.service";
 import workloadDesiredService from "./workload-desired.service";
@@ -76,6 +76,8 @@ type OpenRollout = Prisma.RolloutGetPayload<{ select: typeof OPEN_ROLLOUT }>;
 
 /** So a rollout waiting for room says so once per reason. */
 const toldRefusals = new Map<string, string>();
+/** So a Replica that is not ready says why once, as soon as its Agent reports it, not only at the deadline. */
+const toldProblems = new Map<string, Set<string>>();
 
 /**
  * It never acts on a Server's word before that Server applied its current document. Every write is conditional, so a
@@ -130,7 +132,9 @@ class RolloutService {
             });
             // Opened by a deploy whose request turns DEPLOYING once its step returns: nothing is decided before.
             if (!rollout || UNSTARTED.includes(rollout.deployment.status)) break;
-            const next = step(await this.facts(rollout));
+            const facts = await this.facts(rollout);
+            await tellProblems(rollout.deploymentId, facts);
+            const next = step(facts);
             if (isWait(next)) break;
             if (await this.carryOut(rollout, next)) rollBack.push(rollout.deploymentId);
         }
@@ -423,6 +427,7 @@ class RolloutService {
         if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
         if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
         liveChanges.publish({ topic: "app", id: appId });
+        if (next.fail || next.finish || next.end) toldProblems.delete(deploymentId);
         if (next.fail) return this.failed(rollout, next.fail);
         if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
@@ -692,6 +697,25 @@ function surplusOf(present: PresentReplica[], count: number) {
         return index < 0 ? a.id.localeCompare(b.id) : (left[index] ?? 0) - (right[index] ?? 0);
     };
     return [...present].sort(byRank).slice(0, Math.max(0, count));
+}
+
+/** Terminal ones fail the rollout in the same pass, which logs them. */
+async function tellProblems(deploymentId: string, facts: MachineFacts) {
+    if (!facts.open || facts.rollout.acceptedAt) return;
+    const replicas = facts.replicas.filter(({ rolloutId }) => rolloutId === facts.rollout.id);
+    const told = toldProblems.get(deploymentId) ?? new Set<string>();
+    toldProblems.set(deploymentId, told);
+    const minutes = Math.round(facts.rollout.progressDeadlineSeconds / 60);
+    for (const { replicaId, detail, terminal } of replicaProblems({ ...facts, replicas })) {
+        if (terminal || told.has(detail)) continue;
+        told.add(detail);
+        const [plain, ...technical] = detail.split("\n");
+        const deadline = `The rollout fails if it is not ready within ${minutes} ${minutes === 1 ? "minute" : "minutes"} of its last progress.`;
+        await dlog(
+            deploymentId,
+            [`[WARN] Replica ${replicaId} is not ready yet: ${plain} ${deadline}`, ...technical].join("\n"),
+        );
+    }
 }
 
 type PlacementStateLike = { servers: PlacementServer[]; replicas: PlacedReplica[] };

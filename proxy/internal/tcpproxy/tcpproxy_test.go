@@ -94,6 +94,31 @@ func TestDrainClosesConnectionsLeftAtTheEnd(t *testing.T) {
 	assert.Equal(t, []string{"tcp:" + strconv.Itoa(port)}, l.forgotten)
 }
 
+func TestApplyKeepsARouteTurnAcrossDocuments(t *testing.T) {
+	var addresses []string
+	for range 2 {
+		backend, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		defer backend.Close()
+		addresses = append(addresses, backend.Addr().String())
+	}
+	port := freePort(t)
+	proxy := New(&listeners{}, "127.0.0.1", func() *certs.Store { return nil }, metrics.New())
+	defer proxy.Close()
+	routes := []config.TCPRoute{{ID: "db", AppID: "app", Port: port, Host: "db.example.com",
+		Targets: []config.Target{{Address: addresses[0]}, {Address: addresses[1]}}}}
+
+	dialed := map[string]int{}
+	for range 4 {
+		require.NoError(t, proxy.Apply(routes, ""))
+		conn, err := (*proxy.ports[port].routes.Load())["db.example.com"].dial()
+		require.NoError(t, err)
+		dialed[conn.RemoteAddr().String()]++
+		conn.Close()
+	}
+	assert.Equal(t, map[string]int{addresses[0]: 2, addresses[1]: 2}, dialed)
+}
+
 func freePort(t *testing.T) int {
 	t.Helper()
 	probe, err := net.Listen("tcp", "127.0.0.1:0")

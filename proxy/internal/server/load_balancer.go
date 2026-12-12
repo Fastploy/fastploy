@@ -67,6 +67,14 @@ func NewLoadBalancer(targets TargetList) *LoadBalancer {
 	return lb
 }
 
+// continueFrom takes the turn of the balancer a route had under the previous document: every change on a Compute
+// sends a new document, and a balancer that started over at each one would send the next request to the same target.
+func (lb *LoadBalancer) continueFrom(previous *LoadBalancer) {
+	previous.lock.Lock()
+	defer previous.lock.Unlock()
+	lb.index = previous.index
+}
+
 func (lb *LoadBalancer) Targets() TargetList {
 	return lb.all
 }

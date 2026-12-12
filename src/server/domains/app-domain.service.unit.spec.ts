@@ -580,6 +580,20 @@ describe("App domain deployment and removal", () => {
         expect(appDomainService.sync).toHaveBeenCalledExactlyOnceWith("app-domain-3", "deployment-1");
     });
 
+    it("takes a stopped App's live domains out of Live at once, as their next check would", async () => {
+        mocks.updateManyAppDomains.mockResolvedValue({ count: 1 });
+
+        await appDomainService.appStopped({ id: "app-1", projectId: "project-1" });
+
+        expect(mocks.updateManyAppDomains).toHaveBeenCalledWith({
+            where: { appId: "app-1", status: "ACTIVE" },
+            data: {
+                status: "WAITING_FOR_DEPLOYMENT",
+                statusMessage: "HTTPS is ready. The App serves traffic once one of its Replicas runs.",
+            },
+        });
+    });
+
     it("removes an App domain, wakes the Compute's Servers and drops the hostname's records once nothing uses it", async () => {
         mocks.findAppDomain.mockResolvedValue({
             id: "app-domain-1",

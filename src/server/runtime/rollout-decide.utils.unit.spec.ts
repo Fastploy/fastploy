@@ -222,8 +222,9 @@ describe("decide", () => {
         });
         expect(decide(facts([failing(notFound, ago(10_000))], { startup: http }))).toBeUndefined();
         const refused =
-            "The readiness check fails: nothing answers on port 8080 (dial tcp 127.0.0.1:8080: connect: connection refused); the container listens on 80";
+            "The readiness check fails: nothing answers on port 8080 (dial tcp 127.0.0.1:8080: connect: connection refused); the container listens on no TCP port";
         const late = { progressDeadlineSeconds: 60 };
+        expect(decide(facts([failing(refused)], { readiness: tcp }))).toBeUndefined();
         expect(decide(facts([failing(refused)], { readiness: tcp, ...late }))).toMatchObject({
             detail: "No Replica accepts connections on port 8080. Check that the App listens on 0.0.0.0:8080, or change its port. The new Replicas did not become ready within 1 minute.",
         });
@@ -246,6 +247,30 @@ describe("decide", () => {
                 detail: `A Replica fails its Health Check. The new Replicas did not become ready within 1 minute.\n${words}`,
             });
         }
+    });
+
+    it("fails a Replica that listens on another port than its check's after half a minute, not at the deadline", () => {
+        const tcp = { http: null, tcp: { port: 3000 }, command: null };
+        const listening = (ports: string, startedAt: Date) =>
+            replica({
+                phase: "RUNNING",
+                ready: false,
+                readySince: null,
+                startedAt,
+                message: `The readiness check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${ports}`,
+            });
+        expect(decide(facts([listening("80", ago(10_000))], { readiness: tcp }))).toBeUndefined();
+        expect(decide(facts([listening("80", ago(31_000))], { readiness: tcp }))).toEqual({
+            failed: true,
+            detail: "A Replica listens on port 80, not 3000. Change the App's port to 80, or make the App listen on 0.0.0.0:3000.",
+            image: false,
+            stopped: false,
+        });
+        expect(decide(facts([listening("80, 9229", ago(31_000))], { readiness: tcp }))).toMatchObject({
+            detail: "A Replica listens on ports 80, 9229, not 3000. Change the App's port to 80, or make the App listen on 0.0.0.0:3000.",
+        });
+        // Listening on the checked port, as on ::1 alone, is no other port: it waits for the deadline.
+        expect(decide(facts([listening("3000", ago(31_000))], { readiness: tcp }))).toBeUndefined();
     });
 
     it("says what the Replicas wait for at the deadline, and fails at once on a wait that never ends by itself", () => {
