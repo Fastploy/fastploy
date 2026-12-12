@@ -463,7 +463,7 @@ back:
 | Other start errors | 30 seconds | that a Replica can't start, and that deploying again recreates its variables and files |
 | HTTP check answers a client error, such as 404 | 30 seconds | the path the App does not serve and its answer |
 | No Server has room | the progress deadline | what is missing, once in the log as `[WARN] Waiting for room: ...` |
-| Listens on another port than its check's | 30 seconds | the ports the container listens on, and the check's port |
+| Listens only on other ports than its check's | a minute, or the startup check's allowance, on a fresh report | the ports the container listens on, and the check's port; the Agent reports each new reason, so a port the App opens late counts |
 | Not ready (readiness check) | the progress deadline | the check's failure, or that nothing accepts connections on the port; in the log as `[WARN] Replica ... is not ready yet: ...` as soon as its Agent reports it |
 
 The progress deadline is 300 seconds, Railway's health check window, or the startup check's full allowance plus a

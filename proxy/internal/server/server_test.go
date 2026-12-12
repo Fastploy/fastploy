@@ -266,6 +266,37 @@ func TestServer_KeptRouteGoesOnRoundRobinAcrossDocuments(t *testing.T) {
 	assert.Equal(t, map[string]int{"one": 2, "two": 2}, bodies)
 }
 
+// A kept route whose Replicas changed, as after a scale out and in, spreads over the targets it has now.
+func TestServer_KeptRouteWithOtherTargetsSpreadsOverThem(t *testing.T) {
+	p := startTestProxy(t)
+	_, one := backend(t, "one")
+	_, two := backend(t, "two")
+	_, three := backend(t, "three")
+	certificates := []config.Certificate{p.cert("c1", "app.example.com")}
+	apply := func(revision string, targets ...string) {
+		doc := document(revision, route("web", "app.example.com", targets...))
+		doc.Certificates = certificates
+		p.mustApply(doc)
+	}
+	serve := func(count int) map[string]int {
+		bodies := map[string]int{}
+		for range count {
+			_, body := p.get("https://app.example.com/")
+			bodies[strings.Fields(body)[0]]++
+		}
+		return bodies
+	}
+
+	apply("r1", one, two, three)
+	serve(5)
+	apply("r2", one, two)
+	assert.Equal(t, map[string]int{"one": 2, "two": 2}, serve(4))
+	apply("r3", one, two, three)
+	assert.Equal(t, map[string]int{"one": 2, "two": 2, "three": 2}, serve(6))
+	apply("r4", three)
+	assert.Equal(t, map[string]int{"three": 3}, serve(3))
+}
+
 func TestServer_RemovedTargetDrainsWebSocketsForTheWindow(t *testing.T) {
 	p := startTestProxy(t)
 	_, ws := testBackendWithHandler(t, echoWebSocket)

@@ -76,7 +76,7 @@ type OpenRollout = Prisma.RolloutGetPayload<{ select: typeof OPEN_ROLLOUT }>;
 
 /** So a rollout waiting for room says so once per reason. */
 const toldRefusals = new Map<string, string>();
-/** So a Replica that is not ready says why once, as soon as its Agent reports it, not only at the deadline. */
+/** Per rollout, so a Replica that is not ready says why once, as soon as its Agent reports it, not at the deadline. */
 const toldProblems = new Map<string, Set<string>>();
 
 /**
@@ -96,6 +96,7 @@ class RolloutService {
                 where: { id: { in: open.map((rollout) => rollout.id) } },
                 data: { endedAt: new Date() },
             });
+            for (const rollout of open) toldProblems.delete(rollout.id);
             const { id } = await tx.rollout.create({ data: { deploymentId, appId, ...plan }, select: { id: true } });
             await tx.app.update({ where: { id: appId }, data: { liveReplicas: plan.replicas } });
             return { id, replaced: open.filter((rollout) => rollout.deploymentId !== deploymentId) };
@@ -136,7 +137,11 @@ class RolloutService {
             await tellProblems(rollout.deploymentId, facts);
             const next = step(facts);
             if (isWait(next)) break;
-            if (await this.carryOut(rollout, next)) rollBack.push(rollout.deploymentId);
+            const rolledBack = await this.carryOut(rollout, next).catch((error: unknown) => {
+                toldProblems.delete(rollout.id);
+                throw error;
+            });
+            if (rolledBack) rollBack.push(rollout.deploymentId);
         }
         return rollBack;
     }
@@ -427,7 +432,7 @@ class RolloutService {
         if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
         if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
         liveChanges.publish({ topic: "app", id: appId });
-        if (next.fail || next.finish || next.end) toldProblems.delete(deploymentId);
+        if (next.fail || next.finish || next.end) toldProblems.delete(rollout.id);
         if (next.fail) return this.failed(rollout, next.fail);
         if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
@@ -699,22 +704,23 @@ function surplusOf(present: PresentReplica[], count: number) {
     return [...present].sort(byRank).slice(0, Math.max(0, count));
 }
 
-/** Terminal ones fail the rollout in the same pass, which logs them. */
+/**
+ * Terminal ones fail the rollout in the same pass, which logs them. Each problem is told once by its plain sentence,
+ * whatever facts below it change, such as a check command's output; only one that waits for the progress deadline
+ * names it, since the others fail sooner by themselves.
+ */
 async function tellProblems(deploymentId: string, facts: MachineFacts) {
     if (!facts.open || facts.rollout.acceptedAt) return;
-    const replicas = facts.replicas.filter(({ rolloutId }) => rolloutId === facts.rollout.id);
-    const told = toldProblems.get(deploymentId) ?? new Set<string>();
-    toldProblems.set(deploymentId, told);
+    const { id } = facts.rollout;
+    const replicas = facts.replicas.filter(({ rolloutId }) => rolloutId === id);
     const minutes = Math.round(facts.rollout.progressDeadlineSeconds / 60);
-    for (const { replicaId, detail, terminal } of replicaProblems({ ...facts, replicas })) {
-        if (terminal || told.has(detail)) continue;
-        told.add(detail);
-        const [plain, ...technical] = detail.split("\n");
-        const deadline = `The rollout fails if it is not ready within ${minutes} ${minutes === 1 ? "minute" : "minutes"} of its last progress.`;
-        await dlog(
-            deploymentId,
-            [`[WARN] Replica ${replicaId} is not ready yet: ${plain} ${deadline}`, ...technical].join("\n"),
-        );
+    const deadline = ` The rollout fails if it is not ready within ${minutes} ${minutes === 1 ? "minute" : "minutes"} of its last progress.`;
+    for (const { replicaId, detail, terminal, untilDeadline } of replicaProblems({ ...facts, replicas })) {
+        const [plain = "", ...technical] = detail.split("\n");
+        if (terminal || toldProblems.get(id)?.has(plain)) continue;
+        toldProblems.set(id, (toldProblems.get(id) ?? new Set()).add(plain));
+        const line = `[WARN] Replica ${replicaId} is not ready yet: ${plain}${untilDeadline ? deadline : ""}`;
+        await dlog(deploymentId, [line, ...technical].join("\n"));
     }
 }
 

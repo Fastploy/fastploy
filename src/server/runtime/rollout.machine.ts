@@ -29,7 +29,6 @@ interface MachineRollout extends Omit<RolloutSpec, "startedAt" | "replicas"> {
     replicas: number;
     drainSeconds: number;
     startedAt: Date;
-    /** How long its startup check lets the App start. */
     startupSeconds: number;
 }
 

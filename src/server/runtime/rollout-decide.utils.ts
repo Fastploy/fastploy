@@ -60,6 +60,8 @@ export interface RolloutSpec {
     memoryLimitBytes: number | null;
     startup: CheckShape | null;
     readiness: CheckShape | null;
+    /** How long its startup check lets the App start; none without one. */
+    startupSeconds?: number;
 }
 
 /** Why Replicas wait before they run, as a Volume not made yet or no Server with room: what a deadline then says. */
@@ -82,6 +84,8 @@ export type Problem = {
     detail: string;
     terminal: boolean;
     output?: string;
+    /** It fails the rollout only at the progress deadline, never by itself. */
+    untilDeadline?: true;
 };
 
 /** agent/internal/runtime/report.go */
@@ -92,6 +96,11 @@ const RECENT_CRASH_MS = 10 * 60_000;
 const RESTARTS_BEFORE_FAILING = 2;
 /** Grace for what may clear by itself: a slow registry, a start that waits for its sealed files. */
 const START_GRACE_MS = 30_000;
+/**
+ * An App may open another port first, as a debugger, a metrics endpoint or a sidecar does, and its own one later: a
+ * minute, or the startup check's whole allowance.
+ */
+const OTHER_PORT_GRACE_MS = 60_000;
 const PULL_GRACE_MS = 2 * 60_000;
 /** The Agent gives a pull that no longer moves up by itself; this ends one that moves without ever arriving. */
 const LONGEST_PULL_MS = 24 * 60 * 60_000;
@@ -212,25 +221,30 @@ function otherPorts(failure: string, port: number | string | undefined) {
 }
 
 /**
- * A check that keeps answering a client error, such as 404, or a Replica that listens on another port fails after half
- * a minute: waiting will not make the App serve it.
+ * A check that keeps answering a client error, such as 404, fails after half a minute, and a Replica that still
+ * listens only on other ports on a fresh report fails after its grace: waiting will not make the App serve it. The
+ * Agent reports each new reason, so a port the App opened since shows.
  */
-function checkProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | undefined {
+function checkProblem(replica: RolloutReplica, facts: RolloutFacts, server?: RolloutServer): Problem | undefined {
     const failure = CHECK_FAILS.exec(replica.message ?? "")?.[2];
     if (failure === undefined || replica.ready || !["STARTING", "RUNNING"].includes(replica.phase)) return undefined;
     const answered = /answered (4\d\d)/.exec(failure)?.[1];
     const http = (facts.rollout.startup ?? facts.rollout.readiness)?.http;
-    const terminal = facts.now.getTime() - time(replica.startedAt) >= START_GRACE_MS;
-    if (answered && http) return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal };
+    const running = facts.now.getTime() - time(replica.startedAt);
+    if (answered && http)
+        return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal: running >= START_GRACE_MS };
     const port = checkPort(facts.rollout.readiness);
     const elsewhere = otherPorts(failure, port);
-    if (port !== undefined && elsewhere)
+    if (port !== undefined && elsewhere) {
+        const grace = Math.max(OTHER_PORT_GRACE_MS, (facts.rollout.startupSeconds ?? 0) * 1000);
+        const terminal = running >= grace && reportIsFresh(server, facts.now);
         return { kind: "NOT_READY", detail: wrongPortWords(port, elsewhere), terminal };
+    }
     const detail =
         port !== undefined && /connection refused/i.test(failure)
             ? refusedPortWords(port)
             : failsCheckWords(checkResult(failure, port));
-    return { kind: "NOT_READY", detail, terminal: false };
+    return { kind: "NOT_READY", detail, terminal: false, untilDeadline: true };
 }
 
 function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<string, RolloutServer>) {
@@ -238,7 +252,7 @@ function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<s
         pullProblem(replica, facts, servers.get(replica.serverId)),
         startProblem(replica, facts),
         crashProblem(replica, facts),
-        checkProblem(replica, facts),
+        checkProblem(replica, facts, servers.get(replica.serverId)),
     ].filter((problem): problem is Problem => problem !== undefined);
 }
 

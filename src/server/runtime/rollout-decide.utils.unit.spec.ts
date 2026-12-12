@@ -249,7 +249,7 @@ describe("decide", () => {
         }
     });
 
-    it("fails a Replica that listens on another port than its check's after half a minute, not at the deadline", () => {
+    it("fails a Replica that listens only on other ports after a minute on a fresh report, not at the deadline", () => {
         const tcp = { http: null, tcp: { port: 3000 }, command: null };
         const listening = (ports: string, startedAt: Date) =>
             replica({
@@ -259,18 +259,41 @@ describe("decide", () => {
                 startedAt,
                 message: `The readiness check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${ports}`,
             });
-        expect(decide(facts([listening("80", ago(10_000))], { readiness: tcp }))).toBeUndefined();
-        expect(decide(facts([listening("80", ago(31_000))], { readiness: tcp }))).toEqual({
+        expect(decide(facts([listening("80", ago(59_000))], { readiness: tcp }))).toBeUndefined();
+        expect(decide(facts([listening("80", ago(61_000))], { readiness: tcp }))).toEqual({
             failed: true,
             detail: "A Replica listens on port 80, not 3000. Change the App's port to 80, or make the App listen on 0.0.0.0:3000.",
             image: false,
             stopped: false,
         });
-        expect(decide(facts([listening("80, 9229", ago(31_000))], { readiness: tcp }))).toMatchObject({
-            detail: "A Replica listens on ports 80, 9229, not 3000. Change the App's port to 80, or make the App listen on 0.0.0.0:3000.",
+        // The App's own port is likelier one above the system ports, as beside sshd.
+        expect(decide(facts([listening("22, 8080", ago(61_000))], { readiness: tcp }))).toMatchObject({
+            detail: "A Replica listens on ports 22, 8080, not 3000. Change the App's port to 8080, or make the App listen on 0.0.0.0:3000.",
         });
         // Listening on the checked port, as on ::1 alone, is no other port: it waits for the deadline.
-        expect(decide(facts([listening("3000", ago(31_000))], { readiness: tcp }))).toBeUndefined();
+        expect(decide(facts([listening("3000", ago(61_000))], { readiness: tcp }))).toBeUndefined();
+        // A report from a Server that went quiet may predate the port the App opened since.
+        const stale = facts([listening("80", ago(61_000))], { readiness: tcp });
+        stale.servers = [{ ...stale.servers[0], heartbeatAt: ago(2 * HEARTBEAT_MS + 1) }] as RolloutFacts["servers"];
+        expect(decide(stale)).toBeUndefined();
+        // A Health Check that lets the App start for longer gets that whole allowance.
+        expect(decide(facts([listening("80", ago(61_000))], { readiness: tcp, startupSeconds: 300 }))).toBeUndefined();
+    });
+
+    it("waits for a slow App that opens an auxiliary port first, and counts it ready once its own port answers", () => {
+        const tcp = { http: null, tcp: { port: 3000 }, command: null };
+        // Node's inspector answers at once; the App itself still runs its migrations.
+        const inspecting = replica({
+            phase: "RUNNING",
+            ready: false,
+            readySince: null,
+            startedAt: ago(45_000),
+            message:
+                "The readiness check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on 9229",
+        });
+        expect(decide(facts([inspecting], { readiness: tcp, minReadySeconds: 0 }))).toBeUndefined();
+        const serving = { ...inspecting, ready: true, readySince: ago(1_000), message: null };
+        expect(decide(facts([serving], { readiness: tcp, minReadySeconds: 0 }))).toEqual({ failed: false });
     });
 
     it("says what the Replicas wait for at the deadline, and fails at once on a wait that never ends by itself", () => {

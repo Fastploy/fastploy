@@ -4,6 +4,7 @@ import dataAccess from "../adapters/db.client";
 import { offlineJudged, serverOffline } from "../compute/server-connection.utils";
 import { FIREWALL_EVIDENCE, firewallWorks } from "../compute/server-firewall.utils";
 import { type RolloutFacts, replicaProblems } from "../runtime/rollout-decide.utils";
+import { startupSeconds } from "../runtime/runtime-spec.utils";
 import serverLeaseService from "../runtime/server-lease.service";
 import type { FenceableKind, LossEvidence } from "../runtime/server-loss.utils";
 import { OPEN_PHASES } from "../runtime/volume-relocation.utils";
@@ -459,6 +460,7 @@ async function replicaFacts(rollout: Rollout, replicas: RunningApp["replicaRows"
             memoryLimitBytes: spec?.resources.memoryLimitBytes ?? null,
             startup: spec?.startup ?? null,
             readiness: spec?.readiness ?? null,
+            startupSeconds: startupSeconds(spec?.startup ?? null),
         },
         replicas: replicas.map(({ server: _server, ...replica }) => replica),
         servers: [...servers.values()],

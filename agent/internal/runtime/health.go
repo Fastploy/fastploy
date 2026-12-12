@@ -226,12 +226,14 @@ func awaitStartup(ctx context.Context, probe v1.Probe, run check, failed func(er
 }
 
 // watchReadiness runs the readiness check until ctx ends, and calls set at each change: ready after SuccessThreshold
-// passes in a row, not ready after FailureThreshold failures in a row, with the last failure.
+// passes in a row, not ready after FailureThreshold failures in a row, with the last failure. While it stays not
+// ready, a failure that says something else is reported too, so the control plane reads the current reason, such as
+// the ports an App opened since.
 func watchReadiness(ctx context.Context, probe v1.Probe, run check, set func(ready bool, err error)) {
 	if !sleep(ctx, seconds(probe.InitialDelaySeconds)) {
 		return
 	}
-	ready, passes, failures := false, 0, 0
+	ready, passes, failures, reported := false, 0, 0, ""
 	for {
 		err := once(ctx, probe, run)
 		if ctx.Err() != nil {
@@ -245,8 +247,10 @@ func watchReadiness(ctx context.Context, probe v1.Probe, run check, set func(rea
 			}
 		} else {
 			passes = 0
-			if failures++; failures >= probe.FailureThreshold && (ready || failures == probe.FailureThreshold) {
-				ready = false
+			failures++
+			changed := ready || failures == probe.FailureThreshold || err.Error() != reported
+			if failures >= probe.FailureThreshold && changed {
+				ready, reported = false, err.Error()
 				set(false, err)
 			}
 		}

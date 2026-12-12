@@ -29,6 +29,7 @@ import systemUpdateService from "@/server/compute/system-update.service";
 import deploymentService from "@/server/deployments/deployment.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import { dlog } from "@/server/deployments/deployment-logs.service";
+import appDomainService from "@/server/domains/app-domain.service";
 import endpointsPort from "@/server/runtime/endpoints.port";
 import rolloutService from "@/server/runtime/rollout.service";
 import { closeListenConnection } from "@/server/signals/notify";
@@ -426,35 +427,52 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect((await liveReplicas(appId)).every(({ deploymentId }) => deploymentId === rollback.id)).toBe(true);
     });
 
-    it("says at once why a Replica is not ready, and fails one that listens on another port within a minute", async () => {
+    it("says at once why a Replica is not ready, once per problem, and fails one that listens elsewhere for a minute", async () => {
         const { appId } = await seed(1);
-        await db().app.update({ where: { id: appId }, data: { healthCheckTcpPort: 3000 } });
-        const notListening =
-            (ports: string, startedAt: string): Behaviour =>
+        // Its domain gives it the default readiness check on port 3000, with no startup check.
+        await db().appDomain.create({ data: { appId, hostname: "web.fastploy.test", port: 3000 } });
+        const failing =
+            (failure: string, startedAt: string): Behaviour =>
             () => ({
-                phase: "STARTING",
+                phase: "RUNNING",
                 ready: false,
                 startedAt,
-                message: `The startup check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${ports}`,
+                message: `The readiness check fails: ${failure}`,
             });
+        const refused = (ports: string) =>
+            `nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${ports}`;
         const deploymentId = await appService.buildAndDeploy(appId);
         const now = new Date().toISOString();
-        for (let round = 0; round < 3; round++) {
+        const rounds = async (behaviours: Behaviour[]) => {
+            for (const behaviour of behaviours) {
+                await rolloutService.follow(appId);
+                await agentsApply(fake?.servers ?? [], () => behaviour);
+            }
             await rolloutService.follow(appId);
-            await agentsApply(fake?.servers ?? [], () => notListening("no TCP port", now));
-        }
-        await rolloutService.follow(appId);
-        expect(await deployment(deploymentId)).toMatchObject({ status: "DEPLOYING" });
-        const warnings = vi.mocked(dlog).mock.calls.filter(([, line]) => line.startsWith("[WARN] Replica"));
-        expect(warnings).toEqual([
-            [
-                deploymentId,
-                expect.stringMatching(
-                    /is not ready yet: No Replica accepts connections on port 3000\. .* The rollout fails if it is not ready within \d+ minutes of its last progress\.$/,
-                ),
-            ],
+        };
+        await rounds([failing(refused("no TCP port"), now), failing(refused("no TCP port"), now)]);
+        // A check whose output changes each time is still one problem.
+        await rounds([
+            failing("sh exited with code 1: ts=1", now),
+            failing("sh exited with code 1: ts=2", now),
+            failing(refused("9229"), now),
         ]);
-        await settle(appId, () => notListening("8080", MINUTE_AGO()));
+        expect(await deployment(deploymentId)).toMatchObject({ status: "DEPLOYING" });
+        const warnings = vi
+            .mocked(dlog)
+            .mock.calls.filter(([, line]) => line.startsWith("[WARN] Replica"))
+            .map(([, line]) => line);
+        expect(warnings).toEqual([
+            expect.stringMatching(
+                /is not ready yet: No Replica accepts connections on port 3000\. .* The rollout fails if it is not ready within 5 minutes of its last progress\.$/,
+            ),
+            expect.stringMatching(
+                /is not ready yet: A Replica fails its Health Check\. The rollout fails if it is not ready within 5 minutes of its last progress\.\nThe Health Check said: ts=1$/,
+            ),
+            // It fails sooner than the deadline by itself, so the line names none.
+            expect.stringMatching(/is not ready yet: A Replica listens on port 9229, not 3000\. .*0\.0\.0\.0:3000\.$/),
+        ]);
+        await settle(appId, () => failing(refused("8080"), MINUTE_AGO()));
         expect(await deployment(deploymentId)).toMatchObject({
             status: "ERROR",
             failedStage: "ROLLOUT",
@@ -567,10 +585,24 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
 
     it("keeps a stopped App stopped through a deploy, and Start runs that Deployment with the App's count", async () => {
         const { appId } = await seed(2);
+        const { id: domainId } = await db().appDomain.create({
+            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "ACTIVE" },
+        });
         await appService.buildAndDeploy(appId);
         await settle(appId, () => healthy);
         await deploymentService.stopApp(await appService.getExtendedById(appId));
         await agentsApply(fake?.servers ?? [], () => healthy);
+        // A stopped App's domain never reads Live.
+        expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({
+            status: "WAITING_FOR_DEPLOYMENT",
+        });
+        // Its DNS and certificate are another spec's; here they are in place.
+        const lookUp = vi
+            .spyOn(appDomainService as unknown as { evaluate: () => Promise<unknown> }, "evaluate")
+            .mockImplementation(async function (this: unknown) {
+                const ready = await db().replica.count({ where: { appId, desiredState: "RUN", ready: true } });
+                return [ready > 0 ? "ACTIVE" : "WAITING_FOR_DEPLOYMENT", null];
+            });
 
         setFakeRegistry(registry(v2));
         const next = await appService.buildAndDeploy(appId);
@@ -583,6 +615,9 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(running).toHaveLength(2);
         expect(running.every(({ deploymentId }) => deploymentId === next)).toBe(true);
         expect(await serving(appId)).toBe(2);
+        // And Live again once it runs.
+        expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({ status: "ACTIVE" });
+        lookUp.mockRestore();
     });
 
     it("starts an autoscaled App at its minimum, and a restart keeps the count it runs", async () => {
