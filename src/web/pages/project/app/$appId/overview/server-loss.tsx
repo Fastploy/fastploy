@@ -95,8 +95,10 @@ function RecoveryState({ recovery, away }: { recovery: Recovery; away: boolean }
             <AlertDescription className="space-y-1">
                 <p>
                     {recovery.lostServerName} was lost at {formatDateTime(recovery.lostAt, true)}.
+                    {/* The estimate it started with, until the replayed data says exactly what it holds. */}
                     {recovery.dataUpTo &&
                         !unchanged &&
+                        !recovery.lastCommit &&
                         ` The restored data reaches ${formatDateTime(recovery.dataUpTo, true)}.`}
                 </p>
                 {recovery.lastCommit && <p>{dataUpToWords(format, recovery)}</p>}
