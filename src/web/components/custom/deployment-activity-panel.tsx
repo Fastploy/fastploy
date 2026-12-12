@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { formatClock } from "@/shared/format/date";
 import type { DeploymentActivityModel } from "@/shared/model/deployment-activity.model";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
-import { describeStatus } from "@/shared/status/registry";
+import { describeStatus, latestDeploymentObject } from "@/shared/status/registry";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -126,7 +126,7 @@ function ActivityRow({ activity, onNavigate }: { activity: DeploymentActivityMod
                         active ? "text-info" : activity.status === "ERROR" ? "text-danger" : "text-muted-foreground",
                     )}
                 >
-                    {describeStatus("deployment", activity.status).label}
+                    {describeStatus(latestDeploymentObject(activity.status), activity.status).label}
                 </span>
                 <span className="text-label-12 tabular-nums text-muted-foreground">{when}</span>
             </span>

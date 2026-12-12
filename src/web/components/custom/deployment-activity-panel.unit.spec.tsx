@@ -54,6 +54,7 @@ describe("DeploymentActivityButton", () => {
                     startedAt: "2026-09-16T10:00:00Z",
                 }),
                 activity({ deploymentId: "d3", status: "DEPLOYED" }),
+                activity({ deploymentId: "d4", status: "SHUTDOWN" }),
             ],
         });
         renderButton();
@@ -70,7 +71,10 @@ describe("DeploymentActivityButton", () => {
         // A Deployment, in the Deployments page's word: the App it runs is Running, the Deployment Deployed.
         expect(links[2].textContent).toContain("Deployed");
         expect(links[2].querySelector(".text-info, .text-danger")).toBeNull();
-        expect(links[3].getAttribute("href")).toBe("/deployments");
+        // A stopped App's latest Deployment was stopped, not replaced.
+        expect(links[3].textContent).toContain("Stopped");
+        expect(links[3].textContent).not.toContain("Replaced");
+        expect(links[4].getAttribute("href")).toBe("/deployments");
         vi.useRealTimers();
 
         fireEvent.click(screen.getByRole("button", { name: "Clear" }));

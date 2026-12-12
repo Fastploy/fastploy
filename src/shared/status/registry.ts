@@ -337,6 +337,15 @@ export function describeStatus(object: StatusObject, status: string | null | und
     return { label: enumLabel(key), tone: statusTone(key), description: "", ...(busy && { busy }) };
 }
 
+/**
+ * The vocabulary for an App's latest Deployment as its live status reports it. A stopped App's latest Deployment is
+ * SHUTDOWN or SHUTTING_DOWN because the App stopped, not because a newer one replaced it, so it reads as the App does
+ * (Stopped, Stopping) rather than Replaced.
+ */
+export function latestDeploymentObject(status: string | null | undefined): "app" | "deployment" {
+    return status === "SHUTDOWN" || status === "SHUTTING_DOWN" ? "app" : "deployment";
+}
+
 /** An App whose deletion is queued or running; a failed one waits for a retry instead. */
 export function isDeleting(app: { deletionStatus?: string | null }): boolean {
     return app.deletionStatus === "PENDING" || app.deletionStatus === "RUNNING";

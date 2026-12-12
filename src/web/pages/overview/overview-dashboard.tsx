@@ -9,6 +9,7 @@ import { environmentLabel } from "@/shared/format/environment";
 import { splitDetail } from "@/shared/model/alert.model";
 import type { ComputeOptionModel } from "@/shared/model/compute-management.model";
 import { computeFleetStatus } from "@/shared/status/compute";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageSection } from "@/web/components/custom/page-header";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Button } from "@/web/components/ui/button";
@@ -16,6 +17,7 @@ import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { openAlerts, useAlertReads, useAlerts } from "@/web/lib/hooks/use-alerts";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
@@ -55,7 +57,8 @@ export default function OverviewDashboard({
     const counts = countStates(apps.map(({ id }) => stateOf(id)));
     const answer = overviewAnswer(apps.length, counts);
     const reads = useAlertReads();
-    const alerts = openAlerts(useAlerts().data ?? []);
+    const alertList = useAlerts();
+    const alerts = openAlerts(alertList.data ?? []);
     const unreadAlerts = alerts.unread;
     const readOpenAlerts = alerts.read.length;
     const attention = attentionItems(
@@ -74,6 +77,8 @@ export default function OverviewDashboard({
                 description={overviewContext(data, counts, readOpenAlerts, stateOf)}
                 actions={data.projects.length > 0 && createProject}
             />
+            {/* Without the list, an empty Needs attention would claim nothing is wrong. */}
+            {alertList.error && !alertList.data && <ErrorBlock presentation={presentFailure(alertList.error)} />}
             {attention.length > 0 && (
                 <AttentionSection items={attention} onRead={(ids) => reads.mark(ids, true, true)} />
             )}

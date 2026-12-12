@@ -62,7 +62,8 @@ type MutationOptions<C extends Contract> = {
 /**
  * The pages that sum up the whole Organization: the Overview (its Projects, Apps, Deployments and Compute) and the
  * Domains page (every App's domains). Nearly any change shows on one of them, and a page left within the 30 s its
- * answer stays fresh would otherwise show it as it was. Marking one nobody watches costs nothing until it opens.
+ * answer stays fresh would otherwise show it as it was. Marking one nobody watches costs nothing until it opens; one
+ * on screen reads again in the background, so a change's pending state never waits on a whole summary.
  */
 const ORGANIZATION_SUMMARIES: KeyPrefix[] = [
     ["app", "overview"],
@@ -81,7 +82,8 @@ export function useApiMutation<C extends Contract>(contract: C, options: Mutatio
     const mutation = useMutation<OutputOf<C>, unknown, InputOf<C>>({
         mutationFn: (input) => callWith(client, contract, input),
         onSuccess: async (data, input) => {
-            const stale = [...(contract.invalidates?.(input as SentInput, data) ?? []), ...ORGANIZATION_SUMMARIES];
+            for (const queryKey of ORGANIZATION_SUMMARIES) void queryClient.invalidateQueries({ queryKey });
+            const stale = contract.invalidates?.(input as SentInput, data) ?? [];
             await Promise.all(stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
             if (options.announce)
                 announce(typeof options.announce === "function" ? options.announce(data) : options.announce);

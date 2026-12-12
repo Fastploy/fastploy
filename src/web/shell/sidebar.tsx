@@ -20,7 +20,7 @@ import FastployLogo from "@/web/components/custom/fastploy-logo";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
-import { openAlerts, useAlerts } from "@/web/lib/hooks/use-alerts";
+import { useUnreadAlertCount } from "@/web/lib/hooks/use-alerts";
 import { useProjectRoute } from "@/web/lib/hooks/use-project-route";
 import { type Me, usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useCommandPalette } from "@/web/lib/states/zustand.states";
@@ -46,11 +46,6 @@ interface NavGroup {
 }
 
 /** Open Alerts the person sees and has not read, in an Organization: those the Alerts page lists as unread. */
-function useUnreadAlerts(enabled: boolean) {
-    const { data } = useAlerts(enabled);
-    return enabled ? openAlerts(data ?? []).unread.length : 0;
-}
-
 const startsWith = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
 
 /** The Organization's destinations, then its Settings group. */
@@ -186,7 +181,7 @@ export function Sidebar() {
     const { me } = usePermissions();
     const path = useLocation({ select: (location) => location.pathname });
     const inProject = useProjectRoute().projectId !== undefined;
-    const unreadAlerts = useUnreadAlerts(!!me?.organization);
+    const unreadAlerts = useUnreadAlertCount(!!me?.organization);
     const openPalette = useCommandPalette((state) => state.setOpen);
     if (!me) return null;
     const hasPlatformAccess = isPlatformRole(me.platformRole ?? "user");

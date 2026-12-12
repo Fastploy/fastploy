@@ -2,9 +2,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { type AlertRow, alertsContracts } from "@/shared/contracts/app/alerts";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { useUnreadAlertCount } from "@/web/lib/hooks/use-alerts";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import type { OverviewData } from "./overview.utils";
 import OverviewDashboard from "./overview-dashboard";
@@ -102,11 +104,17 @@ const alertRow = (row: Omit<AlertRow, "openedAt" | "resolvedAt" | "read"> & Part
     ...row,
 });
 
-function renderDashboard(overview: OverviewData, alerts: AlertRow[] = []) {
+/** The sidebar's count beside the dashboard, as the shell shows both. */
+function SidebarCount() {
+    return <output aria-label="Unread Alerts">{useUnreadAlertCount(true)}</output>;
+}
+
+function renderDashboard(overview: OverviewData, alerts: AlertRow[] | ApiProblem = []) {
     api = createTestApi();
+    if (alerts instanceof ApiProblem) api.answer(alertsContracts.listAlerts, alerts);
     // The server keeps the marks, so the list read again after one still has it.
-    let rows = alerts;
-    api.answer(alertsContracts.listAlerts, () => rows);
+    let rows = alerts instanceof ApiProblem ? [] : alerts;
+    if (!(alerts instanceof ApiProblem)) api.answer(alertsContracts.listAlerts, () => rows);
     api.answer(alertsContracts.setAlertsRead, ({ body }) => {
         const { alertIds, read } = body as { alertIds: string[]; read: boolean };
         rows = rows.map((row) => (alertIds.includes(row.id) ? { ...row, read } : row));
@@ -114,6 +122,7 @@ function renderDashboard(overview: OverviewData, alerts: AlertRow[] = []) {
     });
     return render(
         <TooltipProvider>
+            <SidebarCount />
             <OverviewDashboard data={overview} computeOptions={[]} />
         </TooltipProvider>,
         { wrapper: withRouting(api) },
@@ -284,10 +293,42 @@ it("takes a read Alert off Needs attention while the line under the answer keeps
     expect(await screen.findByText(/1 read Alert still open/)).toBeTruthy();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark as read" })));
-    const reads = api.calls.filter(({ contract }) => contract === alertsContracts.setAlertsRead);
-    expect(reads.map(({ body }) => body)).toEqual([{ alertIds: ["a1"], read: true }]);
+    const reads = () => api.calls.filter(({ contract }) => contract === alertsContracts.setAlertsRead);
+    await waitFor(() => expect(reads().map(({ body }) => body)).toEqual([{ alertIds: ["a1"], read: true }]));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull());
     expect(screen.getByText(/2 read Alerts still open/)).toBeTruthy();
+});
+
+it("counts in the sidebar exactly what Needs attention lists, from one read of the Alerts list", async () => {
+    const row = (id: string, read = false) =>
+        alertRow({
+            id,
+            kind: "SERVER_OFFLINE",
+            subjectName: id,
+            detail: "Gone.",
+            path: "/compute/c1",
+            appId: null,
+            read,
+        });
+    renderDashboard(data({ deployments: [] }), [row("s1"), row("s2"), row("s3", true)]);
+    setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
+    const count = screen.getByRole("status", { name: "Unread Alerts" });
+    await waitFor(() => expect(count.textContent).toBe("2"));
+    expect(screen.getAllByRole("button", { name: "Mark as read" })).toHaveLength(2);
+    expect(api.calls.filter(({ contract }) => contract === alertsContracts.listAlerts)).toHaveLength(1);
+
+    await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Mark as read" })[0]));
+    await waitFor(() => expect(count.textContent).toBe("1"));
+    expect(screen.getAllByRole("button", { name: "Mark as read" })).toHaveLength(1);
+});
+
+it("says the Alerts could not be read instead of an empty Needs attention", async () => {
+    renderDashboard(
+        data({ deployments: [] }),
+        new ApiProblem(409, { detail: "The database is not answering.", code: "conflict" }),
+    );
+    setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
+    expect(await screen.findByText("The database is not answering.")).toBeTruthy();
 });
 
 it("offers no Mark as read for a failed App that no Alert names", () => {

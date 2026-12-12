@@ -5,6 +5,7 @@ import type { AppPageView } from "@/shared/contracts/app/apps";
 import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
+import { latestDeploymentObject } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
@@ -179,17 +180,17 @@ function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; eve
     const [, openTab] = useTabNavigation();
     if (!live) return everDeployed ? CHECKING : <span className="text-muted-foreground">None yet</span>;
     if (!live.hasDeployment) return <span className="text-muted-foreground">None yet</span>;
-    const stopped = live.deploymentStatus === "SHUTDOWN" || live.deploymentStatus === "SHUTTING_DOWN";
-    const badge = stopped
-        ? ({ object: "app", status: live.deploymentStatus } as const)
-        : ({ object: "deployment", status: live.deploymentStatus } as const);
     return (
         <button
             type="button"
             onClick={() => openTab("deployments")}
             className="inline-flex items-center gap-2 rounded-sm outline-none hover:underline focus-visible:focus-ring"
         >
-            <StatusBadge object={badge.object} status={badge.status} size="sm" />
+            <StatusBadge
+                object={latestDeploymentObject(live.deploymentStatus)}
+                status={live.deploymentStatus}
+                size="sm"
+            />
             {live.deploymentStartedAt && (
                 <RelativeTime at={live.deploymentStartedAt} className="text-muted-foreground" />
             )}
