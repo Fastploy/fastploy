@@ -13,7 +13,7 @@ export const LEAVING_SERVER_STATUSES = ["DECOMMISSIONING", "CLEANED", "ERROR"];
 
 export type ComputeOptionModel = Pick<Compute, "id" | "name">;
 
-type ComputeSummaryModel = Pick<Compute, "id" | "name" | "status" | "publicIpv4"> & {
+type ComputeSummaryModel = Pick<Compute, "id" | "name" | "status"> & {
     serverCount?: number;
     projectCount: number;
     environmentCount: number;
@@ -23,9 +23,9 @@ type ComputeSummaryModel = Pick<Compute, "id" | "name" | "status" | "publicIpv4"
 export const toComputeOption = ({ id, name }: ComputeOptionModel): ComputeOptionModel => ({ id, name });
 
 export const toComputeSummary = (
-    { id, name, status, publicIpv4 }: Pick<Compute, "id" | "name" | "status" | "publicIpv4">,
+    { id, name, status }: Pick<Compute, "id" | "name" | "status">,
     metrics: Pick<ComputeSummaryModel, "serverCount" | "projectCount" | "environmentCount" | "appCount">,
-): ComputeSummaryModel => ({ id, name, status, publicIpv4, ...metrics });
+): ComputeSummaryModel => ({ id, name, status, ...metrics });
 
 export function countComputeWorkloads(
     computeId: string,

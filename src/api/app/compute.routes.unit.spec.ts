@@ -78,7 +78,6 @@ const compute = (overrides: Record<string, unknown> = {}) => ({
     id: "compute-1",
     name: "Production",
     status: "READY",
-    publicIpv4: "203.0.113.10",
     generation: 2,
     agentCredentialHash: "hash",
     entranceAddresses: ["203.0.113.10", "203.0.113.11"],
@@ -253,7 +252,7 @@ describe("the Compute page", () => {
     });
 
     it("shows a Compute that does not answer from what its Servers last reported, without their usage", async () => {
-        resolved = compute({ status: "UNREACHABLE", publicIpv4: null, entranceAddresses: [] });
+        resolved = compute({ status: "UNREACHABLE", entranceAddresses: [] });
         mocks.resources.mockRejectedValue(new Error("offline"));
         const page = await call("GET", "/computes/compute-1");
         expect(page.body).toMatchObject({

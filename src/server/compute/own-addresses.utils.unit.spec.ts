@@ -6,16 +6,23 @@ import { CONTAINER_NETWORK, ownAddresses, withOwnAddresses } from "./own-address
 beforeEach(() => {
     findMany.mockReset();
     findMany.mockResolvedValue([
-        { publicIpv4: "198.51.100.20", privateIp: "10.10.0.2" },
-        { publicIpv4: null, privateIp: "10.10.0.3" },
+        { observedPublicIpv4: "198.51.100.20", entranceAddress: "198.51.100.20", privateIp: "10.10.0.2" },
+        { observedPublicIpv4: "198.51.100.30", entranceAddress: null, privateIp: null },
+        { observedPublicIpv4: null, entranceAddress: null, privateIp: "10.10.0.3" },
     ]);
 });
 
-it("names the container network and each Server's public and private addresses", async () => {
-    expect(await ownAddresses("compute-1")).toEqual([CONTAINER_NETWORK, "10.10.0.2", "10.10.0.3", "198.51.100.20"]);
+it("names the container network and each Server's public and private addresses once", async () => {
+    expect(await ownAddresses("compute-1")).toEqual([
+        CONTAINER_NETWORK,
+        "10.10.0.2",
+        "10.10.0.3",
+        "198.51.100.20",
+        "198.51.100.30",
+    ]);
     expect(findMany).toHaveBeenCalledWith({
         where: { computeId: "compute-1" },
-        select: { publicIpv4: true, privateIp: true },
+        select: { observedPublicIpv4: true, entranceAddress: true, privateIp: true },
     });
 });
 

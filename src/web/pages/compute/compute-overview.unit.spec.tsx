@@ -22,7 +22,6 @@ const summary = (overrides: Partial<ComputeSummary>): ComputeSummary => ({
     id: "compute-1",
     name: "Production",
     status: "READY",
-    publicIpv4: "203.0.113.10",
     serverCount: 2,
     projectCount: 1,
     environmentCount: 3,
@@ -53,7 +52,6 @@ describe("ComputeOverview", () => {
                         id: "compute-2",
                         name: "Edge",
                         status: "CONNECTING",
-                        publicIpv4: null,
                         serverCount: undefined,
                     }),
                     summary({ id: "compute-3", name: "Old", status: "UNREACHABLE" }),
@@ -63,9 +61,8 @@ describe("ComputeOverview", () => {
         );
         const ready = within(row("Production"));
         expect(ready.getByText("Connected")).toBeTruthy();
-        expect(ready.getByText("203.0.113.10")).toBeTruthy();
         expect(ready.getByText("2 Servers · 3 Environments · 4 Apps")).toBeTruthy();
-        // Nothing but its address sets a Compute apart: no availability choice.
+        // No availability choice sets a Compute apart.
         expect(ready.queryByText(/Highly available|Standard|private network/)).toBeNull();
         expect(ready.queryByRole("button")).toBeNull();
 

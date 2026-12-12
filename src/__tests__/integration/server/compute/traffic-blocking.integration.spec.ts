@@ -54,7 +54,7 @@ describe("Traffic blocking with PostgreSQL", () => {
                 computeId: compute.id,
                 name: "test-bed-1",
                 privateIp: "10.206.140.1",
-                publicIpv4: "203.0.113.10",
+                observedPublicIpv4: "203.0.113.10",
                 networkInterface: "wg0",
                 agentCredentialHash: crypto.randomUUID(),
                 status: "ACTIVE",

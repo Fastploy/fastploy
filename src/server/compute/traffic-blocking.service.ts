@@ -142,15 +142,20 @@ class TrafficBlockingService {
             activeAddresses(computeId, now),
             dataAccess.client.computeNode.findMany({
                 where: { computeId },
-                select: { publicIpv4: true, privateIp: true },
+                select: { observedPublicIpv4: true, entranceAddress: true, privateIp: true },
             }),
             ipCountryService.currentSha256(),
         ]);
         const cloudflare = currentCloudflareRanges();
         const fastploy = controlPlaneAddress();
-        const own = [...nodes.flatMap(({ publicIpv4, privateIp }) => [publicIpv4, privateIp]), fastploy].filter(
-            (address): address is string => !!address,
-        );
+        const own = [
+            ...nodes.flatMap(({ observedPublicIpv4, entranceAddress, privateIp }) => [
+                observedPublicIpv4,
+                entranceAddress,
+                privateIp,
+            ]),
+            fastploy,
+        ].filter((address): address is string => !!address);
         const edge = [...cloudflare.ipv4, ...cloudflare.ipv6];
         // Sorted, so the firewall revision changes only when what it holds does: the database returns Servers in any
         // order.

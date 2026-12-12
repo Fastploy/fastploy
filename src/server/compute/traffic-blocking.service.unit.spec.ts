@@ -24,8 +24,8 @@ import trafficBlockingService from "./traffic-blocking.service";
 
 it("describes the same blocking whatever order the Servers come back in, so the firewall revision holds still", async () => {
     const servers = [
-        { publicIpv4: "31.97.12.116", privateIp: "10.206.140.1" },
-        { publicIpv4: "72.60.68.205", privateIp: "10.206.140.2" },
+        { observedPublicIpv4: "31.97.12.116", entranceAddress: "31.97.12.116", privateIp: "10.206.140.1" },
+        { observedPublicIpv4: "72.60.68.205", entranceAddress: null, privateIp: "10.206.140.2" },
     ];
     mocks.nodeFindMany.mockResolvedValueOnce(servers).mockResolvedValueOnce([...servers].reverse());
 

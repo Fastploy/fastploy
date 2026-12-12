@@ -28,7 +28,10 @@ export function securityGaps(servers: Server[]): { label: string; servers: strin
         ["Waiting for a Fastploy OS update", (server) => server.status === "UPDATE_AGENT"],
         ["Waiting for the first report", (server) => server.status === "WAITING"],
         ["Report out of date", (server) => server.findings.some((finding) => finding.id === "report-outdated")],
-        ["No public IPv4 address, so not scanned from outside", (server) => installed(server) && !server.publicIpv4],
+        [
+            "Behind NAT or without a public address, so not scanned from outside",
+            (server) => installed(server) && !server.publicIpv4,
+        ],
         ["Not scanned from outside yet", (server) => installed(server) && !!server.publicIpv4 && !server.scannedAt],
     ];
     return gaps

@@ -172,7 +172,6 @@ export const ComputeModel = z.object({
     agentEnrolledAt: z.date().nullish(),
     agentLastSeenAt: z.date().nullish(),
     agentRevokedAt: z.date().nullish(),
-    publicIpv4: z.string().nullish(),
     registryHost: z.string().nullish(),
     addressLabel: z.string().nullish(),
     createdAt: z.date(),

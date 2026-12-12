@@ -49,7 +49,6 @@ export default function ComputeOverview({ computeResources }: { computeResources
                                 </Link>
                                 <StatusBadge object="compute" status={compute.status} />
                             </div>
-                            <ComputeFacts compute={compute} />
                         </div>
                         <div className="flex items-center gap-4">
                             <span className="text-copy-13 text-muted-foreground tabular-nums">{counts(compute)}</span>
@@ -60,16 +59,6 @@ export default function ComputeOverview({ computeResources }: { computeResources
             </ListRowGroup>
             {paged.pager}
         </div>
-    );
-}
-
-/** Only what sets a Compute apart: its address. */
-function ComputeFacts({ compute }: { compute: ComputeSummary }) {
-    if (!compute.publicIpv4) return null;
-    return (
-        <p className="truncate text-copy-13 text-muted-foreground">
-            <span className="font-mono tabular-nums">{compute.publicIpv4}</span>
-        </p>
     );
 }
 

@@ -53,7 +53,7 @@ vi.mock("../adapters/db.client", () => ({
 import { cleanSecurityReport, securityReportAsJson } from "@/__tests__/server-security-test.utils";
 import exposureScanService from "./exposure-scan.service";
 
-const target = { id: "node-1", computeId: "compute-1", publicIpv4: "45.33.1.10" };
+const target = { id: "node-1", computeId: "compute-1", address: "45.33.1.10" };
 const scanned = () => mocks.scanUpsert.mock.lastCall?.[0].update;
 
 beforeEach(() => {

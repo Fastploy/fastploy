@@ -47,7 +47,6 @@ export const overviewComputeSchema = z.object({
     id: z.string(),
     name: z.string(),
     status: z.string(),
-    publicIpv4: z.string().nullable(),
     serverCount: z.number().optional(),
     projectCount: z.number(),
     environmentCount: z.number(),

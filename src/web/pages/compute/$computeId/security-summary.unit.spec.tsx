@@ -163,7 +163,7 @@ it("says what it cannot vouch for yet: old Fastploy OS, no report, no public add
         />,
     );
     expect(screen.getByText("Waiting for a Fastploy OS update")).toBeTruthy();
-    expect(screen.getByText("No public IPv4 address, so not scanned from outside")).toBeTruthy();
+    expect(screen.getByText("Behind NAT or without a public address, so not scanned from outside")).toBeTruthy();
     expect(screen.getByText("Not scanned from outside yet")).toBeTruthy();
     expect(screen.getByText("fresh")).toBeTruthy();
     expect(screen.queryByText("Open from the internet")).toBeNull();

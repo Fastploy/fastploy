@@ -48,7 +48,7 @@ function server(name: string, connected = true, diskUsed = 40) {
 }
 
 const page = (overrides: Partial<ComputePage> = {}): ComputePage => ({
-    compute: { id: "compute-1", name: "Frankfurt", status: "READY", publicIpv4: null },
+    compute: { id: "compute-1", name: "Frankfurt", status: "READY" },
     servers: [server("fra-1", true, 41), server("fra-2", true, 63)],
     lifecycleNodes: [],
     environmentCount: 2,

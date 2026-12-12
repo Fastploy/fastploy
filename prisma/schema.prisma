@@ -360,7 +360,6 @@ model Compute {
   agentEnrolledAt            DateTime?
   agentLastSeenAt            DateTime?
   agentRevokedAt             DateTime?
-  publicIpv4                 String?
   /// Where the Compute's registry answers now: its Server's wg0 address and port, which every Server's
   /// network document names for pulls and builds.
   registryHost               String?
@@ -437,7 +436,6 @@ model ComputeNode {
   compute                  Compute                 @relation("ComputeNodes", fields: [computeId], references: [id], onDelete: Cascade)
   name                     String
   privateIp                String? // generation 1 only
-  publicIpv4               String?
   networkInterface         String? // generation 1 only
   status                   String                  @default("ENROLLING") // ENROLLING | ACTIVE | OFFLINE | DECOMMISSIONING | CLEANED | ERROR
   agentCredentialHash      String?                 @unique // generation 1 only
