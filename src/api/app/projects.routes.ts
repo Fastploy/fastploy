@@ -57,17 +57,30 @@ function nameFromImage(image: string) {
     return last.split(/[:@]/)[0] || "App";
 }
 
-/** The App exists either way, so a deploy that cannot start only says why. */
-async function added(session: UserSession, appId: string, name: string, deploy: boolean) {
-    if (!deploy) return { appId, message: `${name} added` };
-    try {
-        const origin = await originOf({ type: "session", session }, "deploy");
-        await appService.buildAndDeploy(appId, false, undefined, undefined, origin);
-        return { appId, message: `${name} added and deploying` };
-    } catch (error) {
-        const reason = error instanceof ServiceException ? error.message : "Deploy it from its Deployments.";
-        return { appId, message: `${name} added, but its deploy didn't start: ${reason}` };
+/** Why an App's deploy didn't start, in words for the person; anything unexpected is logged. */
+function deployProblem(appId: string, error: unknown) {
+    if (error instanceof ServiceException) return error.message;
+    console.warn(`[Routes] The deploy of new App ${appId} didn't start:`, error);
+    return "Deploy it from its Deployments.";
+}
+
+/** The Apps exist either way, so each deploys on its own and one that cannot start only says why. */
+async function added(session: UserSession, apps: { id: string; name: string }[], label: string, deploy: boolean) {
+    if (!deploy) return `${label} added`;
+    const origin = await originOf({ type: "session", session }, "deploy");
+    const failed: { name: string; reason: string }[] = [];
+    for (const { id, name } of apps) {
+        try {
+            await appService.buildAndDeploy(id, false, undefined, undefined, origin);
+        } catch (error) {
+            failed.push({ name, reason: deployProblem(id, error) });
+        }
     }
+    if (failed.length === 0) return `${label} added and deploying`;
+    const reasons = [...new Set(failed.map(({ reason }) => reason))].join(" ");
+    if (apps.length === 1) return `${label} added, but its deploy didn't start: ${reasons}`;
+    const names = listFormat.format(failed.map(({ name }) => name));
+    return `${label} added, but the deploy of ${names} didn't start: ${reasons}`;
 }
 
 type QuickSource = z.output<typeof projectsContracts.createAppFromQuickSource.body>["source"];
@@ -99,7 +112,10 @@ async function createGitHubApp(session: UserSession, base: Base, source: Extract
     );
     if (port !== undefined) await appService.savePort({ appId: app.id, port });
     await givePublicAddress(session.organizationId, app.id);
-    return added(session, app.id, repository.name, source.deploy);
+    return {
+        appId: app.id,
+        message: await added(session, [{ id: app.id, name: repository.name }], repository.name, source.deploy),
+    };
 }
 
 /** A database, cache or queue such as `redis:7` gets no public address, and an image exposing no port gets no port. */
@@ -123,7 +139,7 @@ async function createImageApp(session: UserSession, base: Base, source: Extract<
     const [port] = exposed;
     if (port !== undefined) await appService.savePort({ appId: app.id, port });
     if (looksLikeWebService(exposed)) await givePublicAddress(organizationId, app.id);
-    return added(session, app.id, app.name, source.deploy);
+    return { appId: app.id, message: await added(session, [{ id: app.id, name: app.name }], app.name, source.deploy) };
 }
 
 async function readCanvas(session: UserSession, project: { id: string; name: string }, environmentId?: string) {
@@ -221,7 +237,8 @@ export const projectsRoutes = [
         const last = appIds.at(-1);
         if (last) await givePublicAddress(session.organizationId, last);
         const names = template.templates.map(({ appModel }) => appModel.name);
-        return { appIds, message: `${listFormat.format(names)} added` };
+        const apps = appIds.map((id, index) => ({ id, name: names[index] ?? id }));
+        return { appIds, message: await added(session, apps, listFormat.format(names), body.deploy) };
     }),
     bind(projectsContracts.createAppFromQuickSource, async ({ identity: { session }, params, body }) => {
         await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);

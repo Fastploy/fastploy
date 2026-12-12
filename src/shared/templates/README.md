@@ -1,6 +1,6 @@
 # Fastploy Database Templates
 
-This directory holds the templates the New menu offers: one per database engine Fastploy connects to (PostgreSQL, MongoDB, MariaDB, MySQL, ClickHouse and Redis). Adding one creates a single App of that engine with a generated password, a pinned image, a data Volume and the engine's standard port.
+This directory holds the templates the New menu offers: one per database engine Fastploy connects to (PostgreSQL, MongoDB, MariaDB, MySQL, ClickHouse and Redis). Adding one creates a single App of that engine with a generated password, a pinned image, a data Volume and the engine's standard port, and deploys it.
 
 ## Template structure
 

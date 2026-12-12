@@ -8,7 +8,6 @@ import {
     IconTrash as Trash,
 } from "@tabler/icons-react";
 import { useState } from "react";
-import { formatCron } from "@/shared/format/cron";
 import { formatRelativeTime } from "@/shared/format/date";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";
@@ -26,7 +25,7 @@ import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { isActiveStatus, isDatabasePolicy, retentionLabel } from "./backup-view.utils";
+import { BACKUP_KIND_LABELS, isActiveStatus, isDatabasePolicy, scheduleSummary } from "./backup-view.utils";
 import { RecoveryPointRow } from "./recovery-point-row";
 import type { BackupActions } from "./use-backup-actions";
 
@@ -68,6 +67,7 @@ export function BackupScheduleCard({
                     <span className="min-w-0 flex-1">
                         <span className="flex min-w-0 items-center gap-2">
                             <span className="truncate text-heading-14">{policy.name}</span>
+                            <StatusBadge size="sm">{BACKUP_KIND_LABELS[policy.kind] ?? policy.kind}</StatusBadge>
                             {(policy.keptUntil || !policy.enabled) && (
                                 <StatusBadge tone="neutral" size="sm">
                                     {policy.keptUntil ? "Deleted" : "Paused"}
@@ -178,7 +178,7 @@ function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions
     return (
         <div className="space-y-3 border-t px-4 pb-4 pt-3 animate-in fade-in-0 duration-base">
             <p className="text-copy-13 text-muted-foreground">
-                {formatCron(policy.schedule, timeZone)} · {retentionLabel(policy)} · Stored in {policy.storageName}
+                {scheduleSummary(policy, timeZone)} · Stored in {policy.storageName}
             </p>
             {!actions && (
                 <p className="text-copy-13 text-muted-foreground">
