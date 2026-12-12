@@ -24,6 +24,7 @@ import { exposedPort, looksLikeWebService } from "@/server/projects/quick-source
 import stackService from "@/server/stacks/stack.service";
 import { ensureWriteApp } from "@/server/utils/shared-authorization.utils";
 import { projectsContracts } from "@/shared/contracts/app/projects";
+import { normalizeRootDirectory } from "@/shared/model/app-build-config.model";
 import { toComputeOption } from "@/shared/model/compute-management.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
@@ -49,9 +50,9 @@ async function dockerfilePort(
     organizationId: string,
     selection: GitHubRepositorySelection,
     branch: string,
-    rootDirectory: string,
+    rootDirectory: string | null,
 ) {
-    const path = rootDirectory ? `${rootDirectory.replace(/\/+$/, "")}/Dockerfile` : "Dockerfile";
+    const path = rootDirectory ? `${rootDirectory}/Dockerfile` : "Dockerfile";
     const dockerfile = await githubAppService
         .readRepositoryFile(organizationId, selection, branch, path)
         .catch(() => undefined);
@@ -109,7 +110,8 @@ async function createGitHubApp(session: UserSession, base: Base, source: Extract
         !(await githubAppService.listBranches(session.organizationId, selection)).includes(branch)
     )
         throw new ServiceException(`${repository.name} has no branch ${branch}. Choose one of its branches.`);
-    const port = await dockerfilePort(session.organizationId, selection, branch, source.rootDirectory);
+    const rootDirectory = normalizeRootDirectory(source.rootDirectory);
+    const port = await dockerfilePort(session.organizationId, selection, branch, rootDirectory);
     const app = await appService.save(
         {
             ...base,
@@ -118,7 +120,7 @@ async function createGitHubApp(session: UserSession, base: Base, source: Extract
             sourceType: "GITHUB",
             buildMethod: "AUTOMATIC",
             gitBranch: branch,
-            rootDirectory: source.rootDirectory || null,
+            rootDirectory,
             gitUrl: `https://github.com/${repository.owner}/${repository.name}.git`,
         },
         port === undefined,

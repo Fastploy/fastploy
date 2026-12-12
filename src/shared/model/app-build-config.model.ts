@@ -8,6 +8,15 @@ export function isRepositoryPath(path: string) {
     return !path.startsWith("/") && !path.includes("\\") && !path.includes("\0") && !path.split("/").includes("..");
 }
 
+/**
+ * A root directory as the build and the GitHub API read it: `./apps//web/` is `apps/web`, and the repository root is
+ * null.
+ */
+export function normalizeRootDirectory(path: string) {
+    const folders = path.split("/").filter((folder) => folder && folder !== ".");
+    return folders.join("/") || null;
+}
+
 export function isDockerStage(target: string) {
     return !target || /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(target);
 }

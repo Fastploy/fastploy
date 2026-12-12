@@ -13,7 +13,11 @@ import previewDeploymentService from "@/server/deployments/preview-deployment.se
 import environmentPreviewService from "@/server/stacks/file/environment-preview.service";
 import { ensureOrgAdmin } from "@/server/utils/shared-authorization.utils";
 import { appSettingsContracts } from "@/shared/contracts/app/app-settings";
-import { type AppBuildConfigModel, rootDirectoryZodModel } from "@/shared/model/app-build-config.model";
+import {
+    type AppBuildConfigModel,
+    normalizeRootDirectory,
+    rootDirectoryZodModel,
+} from "@/shared/model/app-build-config.model";
 import { type appContainerConfigZodModel, containerCommandText } from "@/shared/model/app-container-config.model";
 import { toWatchPaths } from "@/shared/model/app-git-automation.model";
 import type { AppResourceLimitsModel } from "@/shared/model/app-resource-limits.model";
@@ -65,7 +69,7 @@ function railpackRootDirectory(
         throw new FormValidationException("Correct the highlighted fields.", {
             rootDirectory: [parsed.error.issues[0]?.message ?? "Enter a folder inside the repository."],
         });
-    return parsed.data.replace(/^\.(\/|$)/, "").replace(/\/$/, "") || null;
+    return normalizeRootDirectory(parsed.data);
 }
 
 function dockerfilePathFor(

@@ -7,7 +7,8 @@ import { actorName, originOf } from "@/server/deployments/deployment-origin.util
 import { rolloutSignal } from "@/server/signals/rollout.signal";
 import { requiredPublicOrigin } from "@/server/utils/public-origin.utils";
 import { deployContracts } from "@/shared/contracts/v1/app-deploy";
-import { ApiNotFoundException } from "@/shared/model/service.exception.model";
+import { leftImage, NO_IMAGE_TO_ROLL_BACK_TO } from "@/shared/model/deployment-info.model";
+import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 
 export const deployRoutes = [
     bind(deployContracts.listDeployments, async ({ resolved }) => {
@@ -34,7 +35,8 @@ export const deployRoutes = [
         return { deploymentId };
     }),
     bind(deployContracts.rollbackDeployment, async ({ params, identity, resolved: { app } }) => {
-        await requireDeployment(app, params.deploymentId);
+        const target = await requireDeployment(app, params.deploymentId);
+        if (!leftImage(target.status)) throw new ServiceException(NO_IMAGE_TO_ROLL_BACK_TO);
         const origin = await originOf(identity, "rollback");
         return { deploymentId: await appService.redeployPrevious(app.id, params.deploymentId, origin) };
     }),

@@ -1,10 +1,10 @@
 import type { App } from "@prisma/client";
 import * as z from "zod";
-import { formatBytes } from "@/shared/format/number";
 import { isBuildArgsJson, isDockerStage, isRepositoryPath } from "@/shared/model/app-build-config.model";
 import { AUTOSCALE_NEEDS_CPU } from "@/shared/model/app-resource-limits.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { isCommandLine } from "@/shared/utils/command-words.utils";
+import { SizeConverter } from "@/shared/utils/size-converter.utils";
 
 /** Every writer must keep these consistent: the dashboard, the REST API, a Stack or fastploy.yaml. */
 export type AppSettings = Partial<
@@ -95,17 +95,23 @@ const rules: ((app: AppSettings) => string | false | undefined)[] = [
 
 type VolumeSettings = { size?: number; sharedAccess?: boolean; shareWithOtherApps?: boolean };
 
-/** An existing Volume keeps its size or grows, and keeps whether all replicas share it. */
 const MIB = 1024 * 1024;
 
+type StoredVolume = Required<Pick<VolumeSettings, "size" | "sharedAccess">> & { imageSize?: number | null };
+
+/**
+ * An existing Volume never gets smaller than the image its Server made, and keeps whether all replicas share it. The
+ * image is the floor, not the saved size, so a growth the Server refused can be set back to a size that fits.
+ */
 export function assertVolumeSettings(
     volume: VolumeSettings,
-    previous: Required<Pick<VolumeSettings, "size" | "sharedAccess">> | undefined,
+    previous: StoredVolume | undefined,
     app: AppSettings,
 ): boolean {
-    if (previous && volume.size !== undefined && volume.size < previous.size)
+    const floor = previous && (previous.imageSize ?? previous.size);
+    if (floor !== undefined && volume.size !== undefined && volume.size < floor)
         throw new ServiceException(
-            `A Volume can't shrink, and this one has ${formatBytes(previous.size * MIB)}. Choose that size or more.`,
+            `A Volume can't shrink, and this one has ${SizeConverter.convertBytesToReadableSize(floor * MIB)} on its Server. Choose that size or more.`,
         );
     const sharedAccess = previous?.sharedAccess ?? volume.sharedAccess ?? false;
     if (maximumReplicas(app) > 1 && !sharedAccess)

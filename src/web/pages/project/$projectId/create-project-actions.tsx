@@ -153,7 +153,7 @@ function useMenuPages() {
     const [open, setOpen] = useState(false);
     const [page, setPage] = useState<Page>("root");
     const [search, setSearch] = useState("");
-    const [picked, setPicked] = useState<PickedRepository>();
+    const [picked, setPicked] = useState<PickedRepository & { from: Page; search: string }>();
     const go = (next: Page, keepSearch = "") => {
         setPage(next);
         setSearch(keepSearch);
@@ -164,12 +164,12 @@ function useMenuPages() {
         search,
         setSearch,
         go,
-        // A repository's branches go back to the repositories.
-        back: () => go(page === "repository" ? "github" : "root"),
+        // A repository's branches go back to where it was picked, with that search.
+        back: () => (page === "repository" && picked ? go(picked.from, picked.search) : go("root")),
         close: () => setOpen(false),
         picked,
         pickRepository: ((installation, repository) => {
-            setPicked({ installation, repository });
+            setPicked({ installation, repository, from: page, search });
             go("repository");
         }) satisfies PickRepository,
         // Reset on open rather than on close, so the closing animation finishes on the page it started from.
@@ -414,7 +414,7 @@ const isBackKey = (key: string, search: string, page: Page) => key === "Backspac
 /** Pages whose rows cmdk filters say so when nothing matches; a repository page only once it has rows. */
 function showsEmptyMessage(page: Page, repositories: Repositories) {
     if (page === "github" || page === "file") return repositories.groups.length > 0 && !repositories.failed;
-    return page !== "image";
+    return page !== "image" && page !== "repository";
 }
 
 type PageRowsProps = {
@@ -451,7 +451,7 @@ function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: Page
         case "root":
             return <RootPage search={search} busy={busy} quickCreate={quickCreate} {...props} />;
         case "github":
-            return <GitHubPage {...repositoryPage} busyPrefix="github" onPick={props.pickRepository} next />;
+            return <GitHubPage {...repositoryPage} onPick={props.pickRepository} next />;
         case "database":
             return <TemplateRows templates={props.templates} busy={busy} pickTemplate={props.pickTemplate} />;
         case "file":
@@ -585,7 +585,6 @@ function RootPage({
                                 key={`${installation.id}:${repository.id}`}
                                 repository={repository}
                                 withOwner
-                                busy={false}
                                 next
                                 onSelect={() => pickRepository(installation, repository)}
                             />
@@ -655,7 +654,8 @@ type RepositoryPageProps = {
     canConnectGitHub: boolean;
     search: string;
     busy?: string;
-    busyPrefix: string;
+    /** What `busy` starts with while a pick on this page works; a pick that opens the branches has none. */
+    busyPrefix?: string;
     onPick: PickRepository;
     /** Rows lead to the repository's branches; a fastploy.yaml link follows the file at once. */
     next?: boolean;
@@ -684,7 +684,7 @@ function GitHubPage({ installations, repositories, busy, busyPrefix, onPick, nex
                             key={repository.id}
                             value={`${installation.id}:${repository.fullName}`}
                             repository={repository}
-                            busy={busy === `${busyPrefix}:${repository.id}`}
+                            busy={!!busyPrefix && busy === `${busyPrefix}:${repository.id}`}
                             next={next}
                             onSelect={() => onPick(installation, repository)}
                         />
@@ -908,7 +908,7 @@ function RepositoryRow({
 }: {
     repository: GitHubRepositoryViewModel;
     value?: string;
-    busy: boolean;
+    busy?: boolean;
     withOwner?: boolean;
     next?: boolean;
     onSelect: () => void;

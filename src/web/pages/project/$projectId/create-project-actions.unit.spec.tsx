@@ -428,6 +428,11 @@ describe("CreateProjectActions", () => {
         await waitFor(() => expect(row(/storefront/)).toBeTruthy());
         fireEvent.click(row(/storefront/));
         expect(mocks.branches).toHaveBeenCalledWith("r-storefront");
+        // Back goes to the first page's search it was found in, not to the repositories page.
+        fireEvent.keyDown(input(), { key: "Escape" });
+        expect((input() as HTMLInputElement).value).toBe("storef");
+        expect(screen.queryByText("Search repositories…")).toBeNull();
+        fireEvent.click(row(/storefront/));
         await act(async () => key("Enter"));
         expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
             kind: "github",
@@ -459,6 +464,16 @@ describe("CreateProjectActions", () => {
         expect(mocks.quick).not.toHaveBeenCalled();
 
         fireEvent.change(root, { target: { value: "apps/web" } });
+        // Enter in the root directory, and Home or End, stay in it.
+        await act(async () => fireEvent.keyDown(root, { key: "Enter" }));
+        fireEvent.keyDown(root, { key: "End" });
+        expect(mocks.quick).not.toHaveBeenCalled();
+        expect(row(/^main/).getAttribute("aria-selected")).toBe("true");
+
+        search("search");
+        expect(rowNames()).toEqual(["feature/search"]);
+        search("release");
+        expect(screen.getByText("No branch matches.")).toBeTruthy();
         search("feature");
         await act(async () => key("Enter"));
         expect(mocks.quick).toHaveBeenCalledWith("project", "env", {
@@ -469,6 +484,20 @@ describe("CreateProjectActions", () => {
             rootDirectory: "apps/web",
             deploy: true,
         });
+    });
+
+    it("says nothing matches only once a repository's branches are listed", async () => {
+        mocks.branches.mockReturnValue({ data: undefined, isLoading: true, error: null });
+        mocks.repositories.mockResolvedValue({ status: "success", data: [repository("web")] });
+        openMenu([installation("one", "acme")]);
+        fireEvent.click(row(/GitHub Repository/));
+        await waitFor(() => expect(row(/^web/)).toBeTruthy());
+        fireEvent.click(row(/^web/));
+        search("feat");
+
+        expect(screen.getByRole("status").textContent).toContain("Loading branches");
+        expect(screen.queryByText(/Nothing matches/)).toBeNull();
+        expect(screen.queryByText("No branch matches.")).toBeNull();
     });
 
     it("deploys the default branch when its repository's branches can't be listed, and goes back to repositories", async () => {

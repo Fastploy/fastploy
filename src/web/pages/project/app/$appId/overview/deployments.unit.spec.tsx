@@ -470,6 +470,43 @@ describe("Deployments timeline", () => {
         );
     });
 
+    it("says a rollback replaces the Deployment in progress, which can't itself be rolled back to", async () => {
+        mocks.confirm.mockResolvedValue(false);
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d5", status: "BUILDING", createdAt: minutesAgo(1), gitCommit: "5555555ccc" },
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+        ]);
+        renderTab();
+        openMenu((await screen.findByRole("button", { name: /5555555/ })).closest("li") as HTMLElement);
+        const building = screen.getByRole("menuitem", { name: /Roll back to this Deployment/ });
+        expect(building.getAttribute("aria-disabled")).toBe("true");
+        expect(building.textContent).toContain("It is still deploying, so it has no image to go back to yet.");
+        fireEvent.keyDown(building, { key: "Escape" });
+
+        openMenu(screen.getByRole("button", { name: /9999999/ }).closest("li") as HTMLElement);
+        fireEvent.click(screen.getByRole("menuitem", { name: /Roll back to this Deployment/ }));
+        await waitFor(() =>
+            expect(mocks.confirm).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    description: expect.stringContaining("It replaces the Deployment in progress, which stops."),
+                }),
+            ),
+        );
+    });
+
+    it("keeps the App's current Deployment current while a linked deploy is not listed yet", async () => {
+        mocks.search.value = "logs=d9";
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+            { deploymentId: "d3", status: "SHUTDOWN", createdAt: minutesAgo(60), gitCommit: "abcdef1234" },
+        ]);
+        renderTab();
+        openMenu((await screen.findByRole("button", { name: /9999999/ })).closest("li") as HTMLElement);
+        const current = screen.getByRole("menuitem", { name: /Roll back to this Deployment/ });
+        expect(current.getAttribute("aria-disabled")).toBe("true");
+        expect(current.textContent).toContain("This is the App's current Deployment.");
+    });
+
     it("names the Zeeli Vault version a deploy delivered, and rolls back to it", async () => {
         mocks.confirm.mockResolvedValue(false);
         const vault = { version: 7, projectName: "shop", environmentName: "production" };

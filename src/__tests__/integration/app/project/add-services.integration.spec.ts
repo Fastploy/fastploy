@@ -300,7 +300,8 @@ describe("adding services to an Environment", () => {
         const result = await createAppFromQuickSource(projectId, environmentId, {
             ...source,
             gitBranch: "feature/search",
-            rootDirectory: "apps/web",
+            // Read and stored as apps/web, as App settings store it.
+            rootDirectory: "./apps//web/",
         });
         expect(result).toMatchObject({ status: "success", message: "api added" });
         const [app] = await apps();

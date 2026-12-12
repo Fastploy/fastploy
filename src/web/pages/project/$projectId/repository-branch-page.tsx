@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { isRepositoryPath } from "@/shared/model/app-build-config.model";
 import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
-import { CommandGroup } from "@/web/components/ui/command";
+import { CommandEmpty, CommandGroup } from "@/web/components/ui/command";
 import { Input } from "@/web/components/ui/input";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { LoadingRow, Row } from "./menu-rows";
@@ -62,6 +62,11 @@ export function RepositoryBranchPage({
                         placeholder="The repository root, or a folder like apps/web"
                         aria-invalid={rootInvalid}
                         onChange={(event) => setRootDirectory(event.target.value)}
+                        // The menu's keys are for its rows: Enter here must not deploy, nor Home and End move the
+                        // selection. Escape still goes back.
+                        onKeyDown={(event) => {
+                            if (event.key !== "Escape") event.stopPropagation();
+                        }}
                     />
                 </div>
                 {rootInvalid && (
@@ -73,6 +78,7 @@ export function RepositoryBranchPage({
                     </p>
                 )}
             </div>
+            {!branches.isLoading && <CommandEmpty>No branch matches.</CommandEmpty>}
             {branches.isLoading ? (
                 <LoadingRow label="Loading branches" />
             ) : (
@@ -80,7 +86,7 @@ export function RepositoryBranchPage({
                     {names.map((branch) => (
                         <Row
                             key={branch}
-                            value={`branch:${branch}`}
+                            value={branch}
                             icon={Branch}
                             label={branch}
                             mono

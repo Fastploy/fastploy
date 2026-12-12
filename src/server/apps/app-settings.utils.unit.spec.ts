@@ -83,8 +83,24 @@ describe("assertVolumeSettings", () => {
         expect(assertVolumeSettings({ size: 4_096, sharedAccess: true }, previous, {})).toBe(false);
     });
 
-    it.each<[Parameters<typeof assertVolumeSettings>[0], typeof previous | undefined, AppSettings, string]>([
-        [{ size: 1_024 }, previous, {}, "A Volume can't shrink, and this one has 2 GB. Choose that size or more."],
+    it("lets a Volume whose growth its Server refused go back down to the image it made", () => {
+        const refusedGrowth = { size: 51_200, imageSize: 10_240, sharedAccess: false };
+        expect(assertVolumeSettings({ size: 20_480 }, refusedGrowth, {})).toBe(false);
+        expect(() => assertVolumeSettings({ size: 5_120 }, refusedGrowth, {})).toThrow(
+            "this one has 10 GB on its Server",
+        );
+    });
+
+    it.each<
+        [Parameters<typeof assertVolumeSettings>[0], Parameters<typeof assertVolumeSettings>[1], AppSettings, string]
+    >([
+        [
+            { size: 1_024 },
+            previous,
+            {},
+            "A Volume can't shrink, and this one has 2 GB on its Server. Choose that size or more.",
+        ],
+        [{ size: 1_024 }, { ...previous, size: 4_194_304 }, {}, "this one has 4 TB on its Server"],
         [{}, undefined, { replicas: 2 }, "all of them must mount its Volume. Set Mounted by to All replicas."],
         [{}, previous, autoscaling, "all of them must mount its Volume. Set Mounted by to All replicas."],
         [{ shareWithOtherApps: true }, undefined, {}, "Other Apps can attach only a Volume all Replicas mount."],

@@ -17,9 +17,10 @@ import { appContracts } from "@/shared/contracts/app";
 import { formatRelativeTime, formatTimeSince } from "@/shared/format/date";
 import { splitDetail } from "@/shared/model/alert.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import type {
-    DeploymentInfoModel,
-    DeploymentStatus as DeploymentStatusName,
+import {
+    type DeploymentInfoModel,
+    type DeploymentStatus as DeploymentStatusName,
+    isDeploymentInProgress,
 } from "@/shared/model/deployment-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import { isGitSource } from "@/shared/utils/git-source.utils";
@@ -83,7 +84,7 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
     const canWrite = role === RolePermissionEnum.READWRITE;
     const history = useDeploymentHistory(app.id);
     const { logsParam, expandedId, toggle } = useOpenDeployment(history.activeId);
-    const rollBackTo = useRollBack(app, history.refresh);
+    const rollBackTo = useRollBack(app, history.refresh, history.deployments);
     useEffect(() => () => panel?.setExpanded(false), [panel?.setExpanded]);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: a new link starts a new clock.
@@ -111,6 +112,7 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
                 app={app}
                 error={history.error}
                 deployments={deployments}
+                history={history.deployments}
                 onRetry={Actions.handler(history.refresh)}
                 expandedId={expandedId}
                 logHeight={panel?.expanded ? "h-[calc(100dvh-22rem)]" : "h-[420px]"}
@@ -194,13 +196,15 @@ function useOpenDeployment(activeId: string | undefined) {
  * Deploys an earlier Deployment again once someone confirms. Cancelling one under way is the header's: the App
  * has one open Deployment at a time, and the header offers it on every tab.
  */
-function useRollBack(app: AppExtendedModel, refresh: () => Promise<unknown>) {
+function useRollBack(app: AppExtendedModel, refresh: () => Promise<unknown>, history?: DeploymentInfoModel[]) {
     const navigate = useNavigate();
     const { formatDateTime } = useDateFormat();
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const rollBack = useApiMutation(appContracts.rollBackApp, { problems: "caller" });
     return async (item: DeploymentInfoModel) => {
-        const prompt = rollbackPrompt(item, formatDateTime(item.createdAt));
+        const latest = history?.[0];
+        const replacesInProgress = !!latest && isDeploymentInProgress(latest.status);
+        const prompt = rollbackPrompt(item, formatDateTime(item.createdAt), replacesInProgress);
         const confirm = await openDialog({ ...prompt, okButton: "Roll back" });
         if (!confirm) return;
         const started = await Toast.fromMutation(
@@ -262,6 +266,7 @@ function DeploymentHistory({
     app,
     error,
     deployments,
+    history,
     onRetry,
     expandedId,
     logHeight,
@@ -271,6 +276,8 @@ function DeploymentHistory({
     app: AppExtendedModel;
     error?: string;
     deployments?: DeploymentInfoModel[];
+    /** The history as the server lists it, without the row a link adds while its Deployment is being written. */
+    history?: DeploymentInfoModel[];
     onRetry: () => void;
     expandedId?: string;
     logHeight: string;
@@ -318,7 +325,7 @@ function DeploymentHistory({
                         onToggle={() => onToggle(item.deploymentId)}
                         rollBack={
                             onRollBack && {
-                                unavailable: rollbackUnavailable(item, deployments),
+                                unavailable: rollbackUnavailable(item, history ?? deployments),
                                 run: () => onRollBack(item),
                             }
                         }

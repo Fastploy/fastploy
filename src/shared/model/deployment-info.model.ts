@@ -118,14 +118,26 @@ export type DeploymentStatus = z.infer<typeof deploymentStatusEnumZod>;
 /** Statuses of a Deployment whose image ran: the one serving, and one another replaced. */
 const RAN: ReadonlySet<DeploymentStatus> = new Set(["DEPLOYED", "SHUTDOWN"]);
 
+/** Statuses of a Deployment still on its way: queued, building, or rolling out. */
+const IN_PROGRESS: ReadonlySet<DeploymentStatus> = new Set(["PENDING", "BUILDING", "DEPLOYING"]);
+
+export const isDeploymentInProgress = (status: DeploymentStatus) => IN_PROGRESS.has(status);
+
+/** Whether a Deployment ran, so it left an image and a configuration a rollback can run again. */
+export const leftImage = (status: DeploymentStatus) => RAN.has(status);
+
+/** What the API answers for a rollback to a Deployment that never ran. */
+export const NO_IMAGE_TO_ROLL_BACK_TO = "That Deployment never ran, so it has no image to go back to.";
+
 /**
- * Why a Deployment of an App's history, newest first, can't be rolled back to: it is the App's latest, or it never
- * ran, so it left no image to run again. Undefined when it can. The dashboard and `fastploy rollback` share it.
+ * Why a Deployment of an App's history, newest first, can't be rolled back to: it is still on its way or it never
+ * ran, so it has no image to run again, or it ran and is the App's latest. Undefined when it can. The dashboard,
+ * `fastploy rollback` and the API share it.
  */
 export function rollbackBlocker(
     item: Pick<DeploymentInfoModel, "deploymentId" | "status">,
     history: Pick<DeploymentInfoModel, "deploymentId">[],
-): "current" | "no-image" | undefined {
-    if (item.deploymentId === history[0]?.deploymentId) return "current";
-    return RAN.has(item.status) ? undefined : "no-image";
+): "current" | "in-progress" | "no-image" | undefined {
+    if (!leftImage(item.status)) return IN_PROGRESS.has(item.status) ? "in-progress" : "no-image";
+    return item.deploymentId === history[0]?.deploymentId ? "current" : undefined;
 }

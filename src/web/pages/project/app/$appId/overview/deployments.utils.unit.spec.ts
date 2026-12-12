@@ -144,6 +144,9 @@ describe("deployment line", () => {
         expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", vault }), when).description).toBe(
             "It deploys the Deployment of Dec 12, 21:04 again: this image with the settings and variables it ran with and Zeeli Vault version 7.",
         );
+        expect(rollbackPrompt(deployment({ gitCommit: "abcdef1234" }), when, true).description).toMatch(
+            /rebuilding only if its image is gone\. It replaces the Deployment in progress, which stops\.$/,
+        );
     });
 
     it("words a Deployment as an event, like every Deployments list", () => {
@@ -183,11 +186,18 @@ describe("deployment line", () => {
         const replaced = deployment({ deploymentId: "d2", status: "SHUTDOWN" });
         const failed = deployment({ deploymentId: "d1", status: "ERROR" });
         const history = [latest, serving, replaced, failed];
-        expect(rollbackUnavailable(latest, history)).toBe("This is the App's current Deployment.");
+        // A failed latest is not what the App runs: the one serving before it is.
+        expect(rollbackUnavailable(latest, history)).toBe("It never ran, so it has no image to go back to.");
         expect(rollbackUnavailable(serving, history)).toBeUndefined();
         expect(rollbackUnavailable(replaced, history)).toBeUndefined();
         expect(rollbackUnavailable(failed, history)).toBe("It never ran, so it has no image to go back to.");
         expect(rollbackUnavailable(serving, [serving, replaced])).toBe("This is the App's current Deployment.");
+        for (const status of ["PENDING", "BUILDING", "DEPLOYING"] as const) {
+            const building = deployment({ deploymentId: "d5", status });
+            expect(rollbackUnavailable(building, [building, serving])).toBe(
+                "It is still deploying, so it has no image to go back to yet.",
+            );
+        }
     });
 
     it("shows a linked deploy as pending until the history lists it", () => {
