@@ -2,12 +2,13 @@ import { IconChevronRight as ChevronRight, IconRocket as Rocket } from "@tabler/
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { formatClock, formatRelativeTime } from "@/shared/format/date";
+import { formatClock } from "@/shared/format/date";
 import type { DeploymentActivityModel } from "@/shared/model/deployment-activity.model";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus } from "@/shared/status/registry";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { Popover, PopoverContent, PopoverTrigger } from "@/web/components/ui/popover";
@@ -105,12 +106,8 @@ function ActivityRow({ activity, onNavigate }: { activity: DeploymentActivityMod
     const active = activeStatuses.has(activity.status);
     const elapsed = useElapsedSeconds(activity.startedAt, active);
     const when = active
-        ? elapsed !== undefined
-            ? formatClock(elapsed)
-            : ""
-        : activity.startedAt
-          ? formatRelativeTime(new Date(activity.startedAt))
-          : "";
+        ? elapsed !== undefined && formatClock(elapsed)
+        : activity.startedAt && <RelativeTime at={activity.startedAt} />;
     return (
         <Link
             href={deploymentHref(activity)}
@@ -129,7 +126,7 @@ function ActivityRow({ activity, onNavigate }: { activity: DeploymentActivityMod
                         active ? "text-info" : activity.status === "ERROR" ? "text-danger" : "text-muted-foreground",
                     )}
                 >
-                    {describeStatus("app", activity.status).label}
+                    {describeStatus("deployment", activity.status).label}
                 </span>
                 <span className="text-label-12 tabular-nums text-muted-foreground">{when}</span>
             </span>

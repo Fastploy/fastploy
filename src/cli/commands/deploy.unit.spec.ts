@@ -208,9 +208,9 @@ describe("deploy", () => {
         const result = await run(deploy, { ...context, yes: true });
         expect(result.exitCode).toBe(0);
         expect(result.text).toBe(
-            "Deployed aaaaaaa to Production.\n  web                  DEPLOYED   https://shop.example.com",
+            "Deployed aaaaaaa to Production.\n  web                  Deployed   https://shop.example.com",
         );
-        expect(context.logs).toEqual(expect.arrayContaining(["web: BUILDING", "web: DEPLOYED"]));
+        expect(context.logs).toEqual(expect.arrayContaining(["web: Building", "web: Deployed"]));
         // Each run sends its own key, so its retries never start a second deployment.
         expect(server.calls.find(({ path: call }) => call.endsWith("/apply"))?.body).toEqual({
             deleteOrphans: [],
@@ -256,7 +256,7 @@ describe("deploy", () => {
         expect(result.text).toBe(
             [
                 "Deployed aaaaaaa to Production.",
-                "  web                  DEPLOYED   https://shop.example.com",
+                "  web                  Deployed   https://shop.example.com",
                 "      https://docs.example.com is not live yet: Add a CNAME record for docs.example.com.",
             ].join("\n"),
         );
@@ -317,7 +317,7 @@ describe("deploy", () => {
         expect((await run(deploy, context, "--yes")).text).toBe(
             [
                 "Deployed aaaaaaa to Production.",
-                "  web                  DEPLOYED   https://shop.example.com",
+                "  web                  Deployed   https://shop.example.com",
                 "  worker               runs bbbbbbb, no changes in apps/worker",
             ].join("\n"),
         );
@@ -415,7 +415,7 @@ describe("deploy", () => {
         expect(failed.text).toBe(
             [
                 "The deployment to Production failed.",
-                "  web                  ERROR      The build failed: exit code 1. Its log shows the error. Run fastploy logs web --deployment for its log.",
+                "  web                  Failed     The build failed: exit code 1. Its log shows the error. Run fastploy logs web --deployment for its log.",
                 "      Cloning",
                 "      error: no Dockerfile",
             ].join("\n"),
@@ -547,7 +547,7 @@ describe("status", () => {
         });
         const result = await run(status, context);
         expect(result.text).toMatch(
-            /^Production follows acme\/shop@main:fastploy\.yaml, deploying on push\.\nLatest deployment: DEPLOYED at aaaaaaa, /,
+            /^Production follows acme\/shop@main:fastploy\.yaml, deploying on push\.\nLatest deployment: Deployed at aaaaaaa, /,
         );
         expect(result.text).toContain("  web                  https://shop.example.com");
         expect(result.text).not.toContain("Not in fastploy.yaml");
@@ -583,7 +583,7 @@ describe("status", () => {
         const running = setup({ [deployments]: [deployment("DEPLOYING", [web("DEPLOYING")])] });
         expect(await run(status, running.context, "--commit", sha)).toMatchObject({
             exitCode: 1,
-            text: "aaaaaaa is deploying: DEPLOYING.",
+            text: "aaaaaaa is deploying: Deploying.",
         });
         // Without a failed service that says why, the deployment's own reason heads the result.
         const failed = setup({

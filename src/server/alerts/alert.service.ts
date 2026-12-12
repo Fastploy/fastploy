@@ -217,17 +217,6 @@ class AlertService {
             .map(({ reads, ...alert }) => ({ ...alert, read: reads.length > 0 }));
     }
 
-    async countUnread(session: UserSession) {
-        const where = {
-            organizationId: session.organizationId,
-            resolvedAt: null,
-            reads: { none: { userId: session.userId } },
-        };
-        if (UserGroupUtils.isAdmin(session)) return dataAccess.client.alert.count({ where });
-        const open = await dataAccess.client.alert.findMany({ where, select: { kind: true, appId: true } });
-        return open.filter((alert) => alertVisibleTo(session, alert)).length;
-    }
-
     /** Alerts this person does not see, of their Organization or not, are ignored. */
     async setRead(session: UserSession, alertIds: string[], read: boolean) {
         const alerts = await dataAccess.client.alert.findMany({

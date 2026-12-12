@@ -38,6 +38,17 @@ const deployment = {
     LIVE: entry("Live", "success", "This is the version that serves now.", undefined),
 } satisfies Entries<DeploymentRecordStatus | "LIVE">;
 
+/**
+ * A Deployment's status where it is reported in its App's words (deployment-info.model's DeploymentStatus: an App's
+ * history, the REST API and the CLI, the activity list, a Stack's Deployments): the one that runs is DEPLOYED, one a
+ * later one replaced SHUTDOWN. Each reads as the stored status it stands for, so a Deployment has one word everywhere.
+ */
+const DEPLOYMENT_IN_APP_WORDS: Record<string, DeploymentRecordStatus> = {
+    DEPLOYED: "APPLIED",
+    SHUTDOWN: "SUPERSEDED",
+    SHUTTING_DOWN: "SUPERSEDED",
+};
+
 /** An App's live state, from its newest Deployment and Replicas (deployment-info.model's DeploymentStatus). */
 const app = {
     DEPLOYED: entry("Running", "success", "Its Replicas run the deployed version.", undefined),
@@ -317,7 +328,8 @@ export type StatusObject = keyof typeof STATUS_REGISTRY;
  * its own word in its generic tone.
  */
 export function describeStatus(object: StatusObject, status: string | null | undefined): StatusEntry {
-    const key = (status ?? "UNKNOWN").toUpperCase();
+    const given = (status ?? "UNKNOWN").toUpperCase();
+    const key = (object === "deployment" && DEPLOYMENT_IN_APP_WORDS[given]) || given;
     const entries: Record<string, StatusEntry> = STATUS_REGISTRY[object];
     if (Object.hasOwn(entries, key)) return entries[key] as StatusEntry;
     if (object === "compute") return compute.CONNECTING;

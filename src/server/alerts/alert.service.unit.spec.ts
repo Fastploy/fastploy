@@ -389,16 +389,6 @@ describe("Alert pages and settings", () => {
         expect(alertVisibleTo({ ...OWNER, organizationRole: "member" }, app)).toBe(false);
     });
 
-    it("counts an admin's unread Alerts in the database, and a member's among those they see", async () => {
-        client.alert.count.mockResolvedValue(3 as never);
-        await expect(alertService.countUnread(OWNER)).resolves.toBe(3);
-        client.alert.findMany.mockResolvedValue([
-            { kind: "SERVER_OFFLINE", appId: null },
-            { kind: "DEPLOYMENT_FAILED", appId: "app-1" },
-        ] as never);
-        await expect(alertService.countUnread(memberWith({ canAccessBackups: false }))).resolves.toBe(1);
-    });
-
     it("reads and saves the Organization switch and the signed-in member's own", async () => {
         client.member.findUniqueOrThrow.mockResolvedValue({
             alertEmails: false,

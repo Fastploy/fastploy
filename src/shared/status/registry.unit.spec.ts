@@ -71,6 +71,27 @@ describe("describeStatus", () => {
         expect(isInProgress("DEPLOYING")).toBe(true);
     });
 
+    it("gives a Deployment one word whether it comes stored or in its App's words, as the history and the CLI read it", () => {
+        const label = (status: string) => describeStatus("deployment", status).label;
+        expect(["PENDING", "BUILDING", "DEPLOYING", "ERROR", "CANCELLED", "UNKNOWN"].map(label)).toEqual([
+            "Queued",
+            "Building",
+            "Deploying",
+            "Failed",
+            "Cancelled",
+            "Unknown",
+        ]);
+        expect([label("APPLIED"), label("DEPLOYED")]).toEqual(["Deployed", "Deployed"]);
+        expect([label("SUPERSEDED"), label("SHUTDOWN"), label("SHUTTING_DOWN")]).toEqual([
+            "Replaced",
+            "Replaced",
+            "Replaced",
+        ]);
+        expect(describeStatus("deployment", "DEPLOYED").tone).toBe("success");
+        // The App itself keeps its own words: the Deployment it runs is Deployed, the App Running.
+        expect(describeStatus("app", "DEPLOYED").label).toBe("Running");
+    });
+
     it("reads a missing status as unknown", () => {
         expect(describeStatus("app", undefined)).toMatchObject({ label: "Unknown", tone: "neutral" });
         expect(describeStatus("app", null).label).toBe("Unknown");

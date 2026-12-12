@@ -2,7 +2,7 @@ import { type UseQueryOptions, useInfiniteQuery, useMutation, useQuery, useQuery
 import { toast } from "sonner";
 import type { ApiClient, InputOf, OutputOf } from "@/shared/api/client";
 import type { Contract, SentInput } from "@/shared/api/contract";
-import { keys } from "@/shared/api/keys";
+import { type KeyPrefix, keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { useAnnounce } from "@/web/lib/accessibility/live-announcer";
 import { useApiContext } from "./api-provider";
@@ -60,8 +60,18 @@ type MutationOptions<C extends Contract> = {
 };
 
 /**
- * A change through the API: on success it invalidates what its contract's `invalidates` names and announces itself;
- * a failure shows its problem.
+ * The pages that sum up the whole Organization: the Overview (its Projects, Apps, Deployments and Compute) and the
+ * Domains page (every App's domains). Nearly any change shows on one of them, and a page left within the 30 s its
+ * answer stays fresh would otherwise show it as it was. Marking one nobody watches costs nothing until it opens.
+ */
+const ORGANIZATION_SUMMARIES: KeyPrefix[] = [
+    ["app", "overview"],
+    ["app", "domains"],
+];
+
+/**
+ * A change through the API: on success it invalidates what its contract's `invalidates` names and the Organization's
+ * summaries, and announces itself; a failure shows its problem.
  */
 export function useApiMutation<C extends Contract>(contract: C, options: MutationOptions<C> = {}) {
     const { client } = useApiContext();
@@ -71,7 +81,7 @@ export function useApiMutation<C extends Contract>(contract: C, options: Mutatio
     const mutation = useMutation<OutputOf<C>, unknown, InputOf<C>>({
         mutationFn: (input) => callWith(client, contract, input),
         onSuccess: async (data, input) => {
-            const stale = contract.invalidates?.(input as SentInput, data) ?? [];
+            const stale = [...(contract.invalidates?.(input as SentInput, data) ?? []), ...ORGANIZATION_SUMMARIES];
             await Promise.all(stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
             if (options.announce)
                 announce(typeof options.announce === "function" ? options.announce(data) : options.announce);

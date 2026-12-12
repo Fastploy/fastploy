@@ -16,10 +16,10 @@ import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { openAlerts, useAlertReads, useAlerts } from "@/web/lib/hooks/use-alerts";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { useAlertReads } from "../alerts/use-alert-reads";
 import { ConnectComputeDialog } from "../compute/compute-dialogs";
 import { EditProjectDialog } from "../projects/edit-project-dialog";
 import {
@@ -55,8 +55,9 @@ export default function OverviewDashboard({
     const counts = countStates(apps.map(({ id }) => stateOf(id)));
     const answer = overviewAnswer(apps.length, counts);
     const reads = useAlertReads();
-    const unreadAlerts = data.alerts.filter(({ id }) => !reads.isRead({ id, read: false }));
-    const readOpenAlerts = data.readOpenAlerts + data.alerts.length - unreadAlerts.length;
+    const alerts = openAlerts(useAlerts().data ?? []);
+    const unreadAlerts = alerts.unread;
+    const readOpenAlerts = alerts.read.length;
     const attention = attentionItems(
         unreadAlerts,
         apps,

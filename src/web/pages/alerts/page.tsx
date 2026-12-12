@@ -1,4 +1,3 @@
-import { alertsContracts } from "@/shared/contracts/app/alerts";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageShell } from "@/web/components/custom/page-header";
@@ -7,7 +6,7 @@ import { HelpHint } from "@/web/components/ui/help-hint";
 import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
-import { useApiQuery } from "@/web/lib/api/use-api";
+import { useAlerts } from "@/web/lib/hooks/use-alerts";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import AlertsList from "./alerts-list";
 
@@ -39,7 +38,7 @@ export default function AlertsPage() {
 }
 
 function Alerts() {
-    const alerts = useApiQuery(alertsContracts.listAlerts);
+    const alerts = useAlerts();
     if (alerts.data) return <AlertsList alerts={alerts.data} />;
     if (alerts.error) return <ErrorBlock presentation={presentFailure(alerts.error)} />;
     return <Skeleton className="h-40 w-full" />;

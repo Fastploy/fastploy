@@ -133,7 +133,7 @@ describe("Alerts", () => {
         await expect(alertService.getVisible(ownerOf(organizationId, owner))).resolves.toHaveLength(2);
     });
 
-    it("keeps each person's read Alerts, only for their Organization's Alerts, and counts the open unread ones", async () => {
+    it("keeps each person's read Alerts, only for their Organization's Alerts", async () => {
         const owner = await member("owner@example.com", "owner");
         await alertService.open(alert("node-1"));
         await alertService.open(alert("node-2"));
@@ -141,25 +141,24 @@ describe("Alerts", () => {
         const [open, resolved] = await db().alert.findMany({ orderBy: { subjectId: "asc" } });
         const session = ownerOf(organizationId, owner);
         const elsewhere = ownerOf("another-organization", owner);
-        expect(await alertService.countUnread(session)).toBe(1);
+        const readOf = async () =>
+            Object.fromEntries((await alertService.getVisible(session)).map(({ id, read }) => [id, read]));
+        expect(await readOf()).toEqual({ [open.id]: false, [resolved.id]: false });
 
         await alertService.setRead(session, [open.id, resolved.id, "elsewhere"], true);
         await alertService.setRead(session, [open.id], true);
-        expect(await alertService.countUnread(session)).toBe(0);
         expect(await db().alertRead.count()).toBe(2);
-        const listed = await alertService.getVisible(session);
-        expect(listed.map(({ read }) => read)).toEqual([true, true]);
-        await expect(alertService.countUnread(elsewhere)).resolves.toBe(0);
+        expect(await readOf()).toEqual({ [open.id]: true, [resolved.id]: true });
+        await expect(alertService.getVisible(elsewhere)).resolves.toEqual([]);
 
         await alertService.setRead(session, [open.id], false);
-        expect(await alertService.countUnread(session)).toBe(1);
+        expect(await readOf()).toEqual({ [open.id]: false, [resolved.id]: true });
         await alertService.setRead(elsewhere, [open.id], true);
-        expect(await alertService.countUnread(session)).toBe(1);
+        expect(await readOf()).toEqual({ [open.id]: false, [resolved.id]: true });
 
         // A member without a group sees no Server's Alert, and cannot mark one.
         const withoutGroup = { ...session, organizationRole: "member" };
         await expect(alertService.getVisible(withoutGroup)).resolves.toEqual([]);
-        await expect(alertService.countUnread(withoutGroup)).resolves.toBe(0);
         await alertService.setRead(withoutGroup, [open.id], true);
         expect(await db().alertRead.count({ where: { alertId: open.id } })).toBe(0);
     });

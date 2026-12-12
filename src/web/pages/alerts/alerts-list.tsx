@@ -9,11 +9,11 @@ import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { useAlertReads } from "@/web/lib/hooks/use-alerts";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { cn } from "@/web/lib/utils/utils";
 import { alertRank, wholeAppId } from "../overview/overview.utils";
-import { useAlertReads } from "./use-alert-reads";
 
 /**
  * An App's open Alerts as one row, worst first: a Replica that keeps crashing also fails the App's
@@ -30,7 +30,7 @@ function byApp(alerts: AlertRow[]): AlertRow[][] {
 
 export default function AlertsList({ alerts }: { alerts: AlertRow[] }) {
     const reads = useAlertReads();
-    const isRead = (row: AlertRow[]) => row.every(reads.isRead);
+    const isRead = (row: AlertRow[]) => row.every(({ read }) => read);
     // Unread first, as they were when the page loaded, so a row marked here stays where it is; newest first within.
     // An Alert that opened since counts as unread.
     const [readAtLoad] = useState(() => new Set(alerts.filter((alert) => alert.read).map(({ id }) => id)));

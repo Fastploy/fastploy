@@ -67,7 +67,8 @@ describe("DeploymentActivityButton", () => {
         expect(links[1].getAttribute("href")).toBe("/p1/env/app-1/deployments?logs=d2");
         expect(links[1].querySelector(".text-danger")?.textContent).toBe("Failed");
         expect(links[1].textContent).toContain("2 hours ago");
-        expect(links[2].textContent).toContain("Running");
+        // A Deployment, in the Deployments page's word: the App it runs is Running, the Deployment Deployed.
+        expect(links[2].textContent).toContain("Deployed");
         expect(links[2].querySelector(".text-info, .text-danger")).toBeNull();
         expect(links[3].getAttribute("href")).toBe("/deployments");
         vi.useRealTimers();

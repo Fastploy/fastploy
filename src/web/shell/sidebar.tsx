@@ -14,14 +14,13 @@ import {
 } from "@tabler/icons-react";
 import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { appContracts } from "@/shared/contracts/app";
 import { isPlatformRole } from "@/shared/utils/platform-role.utils";
 import CommandPalette from "@/web/components/custom/command-palette";
 import FastployLogo from "@/web/components/custom/fastploy-logo";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
-import { useApiQuery } from "@/web/lib/api/use-api";
+import { openAlerts, useAlerts } from "@/web/lib/hooks/use-alerts";
 import { useProjectRoute } from "@/web/lib/hooks/use-project-route";
 import { type Me, usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useCommandPalette } from "@/web/lib/states/zustand.states";
@@ -46,13 +45,10 @@ interface NavGroup {
     items: NavItem[];
 }
 
-/**
- * Open Alerts the person sees and has not read, in an Organization. A live `alert` change makes it stale, so the badge
- * follows without polling.
- */
+/** Open Alerts the person sees and has not read, in an Organization: those the Alerts page lists as unread. */
 function useUnreadAlerts(enabled: boolean) {
-    const { data } = useApiQuery(appContracts.getUnreadAlertCount, {}, { enabled });
-    return enabled ? (data?.count ?? 0) : 0;
+    const { data } = useAlerts(enabled);
+    return enabled ? openAlerts(data ?? []).unread.length : 0;
 }
 
 const startsWith = (path: string, href: string) => path === href || path.startsWith(`${href}/`);

@@ -84,7 +84,12 @@ describe("useApiMutation", () => {
             saved = await result.current.rename.mutateAsync({ ...web, body: { name: "Shop" } });
         });
         expect(saved).toEqual({ name: "Shop" });
-        expect(invalidate).toHaveBeenCalledWith({ queryKey: ["app", "apps", "app-web"] });
+        expect(invalidate.mock.calls.map(([filters]) => filters)).toEqual([
+            { queryKey: ["app", "apps", "app-web"] },
+            // The Overview and the Domains page sum up every App, so a page opened within 30 s shows the change.
+            { queryKey: ["app", "overview"] },
+            { queryKey: ["app", "domains"] },
+        ]);
         await waitFor(() => expect(screen.getByTestId("live-polite").textContent).toBe("Renamed to Shop"));
     });
 

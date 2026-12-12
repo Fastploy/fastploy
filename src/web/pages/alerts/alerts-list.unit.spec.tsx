@@ -3,7 +3,8 @@ import type { ReactElement, ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { ApiProblem } from "@/shared/api/problem";
-import { alertsContracts } from "@/shared/contracts/app/alerts";
+import { type AlertRow, alertsContracts } from "@/shared/contracts/app/alerts";
+import { useAlerts } from "@/web/lib/hooks/use-alerts";
 import AlertsList from "./alerts-list";
 
 /** The test API's providers inside a router at `url`, for components that link or navigate. */
@@ -15,12 +16,31 @@ function withRouting(api: ReturnType<typeof createTestApi>, routing = createTest
     );
 }
 
-/** Renders inside a test API whose `POST /alerts/read` answers `answer`. */
-function render(ui: ReactElement, answer: unknown = { count: 0 }) {
+/**
+ * Renders inside a test API whose `GET /alerts` answers `listed` and whose `POST /alerts/read` keeps the marks, as the
+ * server does, or answers `refusal`.
+ */
+function render(ui: ReactElement, refusal?: ApiProblem, listed: AlertRow[] = []) {
     const api = createTestApi();
-    api.answer(alertsContracts.setAlertsRead, answer);
+    let rows = listed;
+    api.answer(alertsContracts.listAlerts, () => rows);
+    api.answer(
+        alertsContracts.setAlertsRead,
+        refusal ??
+            (({ body }: { body: unknown }) => {
+                const { alertIds, read } = body as { alertIds: string[]; read: boolean };
+                rows = rows.map((row) => (alertIds.includes(row.id) ? { ...row, read } : row));
+                return undefined;
+            }),
+    );
     renderUi(ui, { wrapper: withRouting(api) });
     return api;
+}
+
+/** The list as the Alerts page shows it: from the Alerts every surface reads. */
+function Listed() {
+    const { data } = useAlerts();
+    return data ? <AlertsList alerts={data} /> : null;
 }
 
 const readCalls = (api: ReturnType<typeof createTestApi>) =>
@@ -163,13 +183,14 @@ describe("AlertsList", () => {
     });
 
     it("lists unread open Alerts first, marks one or all read, and has the sidebar's count read again", async () => {
-        const api = render(
-            <AlertsList
-                alerts={[alert("1", { read: true }), alert("2"), alert("3"), alert("4", { resolvedAt: new Date() })]}
-            />,
-            { count: 1 },
-        );
-        // The list, the sidebar's unread count and the Overview go stale after the change.
+        const api = render(<Listed />, undefined, [
+            alert("1", { read: true }),
+            alert("2"),
+            alert("3"),
+            alert("4", { resolvedAt: new Date() }),
+        ]);
+        await screen.findByRole("heading", { name: "Open" });
+        // The list, which the sidebar counts and the Overview shows, goes stale after the change.
         const invalidate = vi.spyOn(api.queryClient, "invalidateQueries");
         const titles = screen.getAllByRole("link").map(({ textContent }) => textContent);
         expect(titles.slice(0, 3)).toEqual([
@@ -189,11 +210,12 @@ describe("AlertsList", () => {
 
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark all as read" })));
         expect(readCalls(api).at(-1)).toEqual({ alertIds: ["3"], read: true });
-        expect(screen.queryByRole("button", { name: "Mark all as read" })).toBeNull();
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Mark all as read" })).toBeNull());
     });
 
     it("puts an Alert back when the server refuses to mark it", async () => {
-        const api = render(<AlertsList alerts={[alert("1")]} />, new ApiProblem(403, { title: "Not allowed." }));
+        const api = render(<Listed />, new ApiProblem(403, { title: "Not allowed." }), [alert("1")]);
+        await screen.findByRole("button", { name: "Mark as read" });
         const invalidate = vi.spyOn(api.queryClient, "invalidateQueries");
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark as read" })));
         expect(await screen.findByRole("button", { name: "Mark as read" })).toBeTruthy();

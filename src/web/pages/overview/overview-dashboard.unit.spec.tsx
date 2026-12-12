@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
-import { alertsContracts } from "@/shared/contracts/app/alerts";
+import { type AlertRow, alertsContracts } from "@/shared/contracts/app/alerts";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
@@ -49,8 +49,6 @@ function data(overrides: Partial<OverviewData> = {}): OverviewData {
                 createdAt: new Date().toISOString(),
             },
         ],
-        alerts: [],
-        readOpenAlerts: 0,
         computes: [
             {
                 id: "c1",
@@ -96,9 +94,24 @@ function setStatuses(statuses: Record<string, DeploymentStatus>) {
 
 let api = createTestApi();
 
-function renderDashboard(overview: OverviewData) {
+/** An open, unread Alert as the Alerts page lists it. */
+const alertRow = (row: Omit<AlertRow, "openedAt" | "resolvedAt" | "read"> & Partial<AlertRow>): AlertRow => ({
+    openedAt: new Date(),
+    resolvedAt: null,
+    read: false,
+    ...row,
+});
+
+function renderDashboard(overview: OverviewData, alerts: AlertRow[] = []) {
     api = createTestApi();
-    api.answer(alertsContracts.setAlertsRead, { count: 0 });
+    // The server keeps the marks, so the list read again after one still has it.
+    let rows = alerts;
+    api.answer(alertsContracts.listAlerts, () => rows);
+    api.answer(alertsContracts.setAlertsRead, ({ body }) => {
+        const { alertIds, read } = body as { alertIds: string[]; read: boolean };
+        rows = rows.map((row) => (alertIds.includes(row.id) ? { ...row, read } : row));
+        return undefined;
+    });
     return render(
         <TooltipProvider>
             <OverviewDashboard data={overview} computeOptions={[]} />
@@ -178,7 +191,7 @@ it("asks an admin without Compute to connect one before creating a Project", () 
     expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(1);
 });
 
-it("names a failing App once in Needs attention, worst reason first, with its logs", () => {
+it("names a failing App once in Needs attention, worst reason first, with its logs", async () => {
     const detail = "A Replica stopped with exit code 1 and keeps restarting.";
     renderDashboard(
         data({
@@ -189,28 +202,29 @@ it("names a failing App once in Needs attention, worst reason first, with its lo
                     apps: [{ id: "api", name: "api", environmentId: "env-1", environmentName: "staging" }],
                 },
             ],
-            alerts: [
-                {
-                    id: "a1",
-                    kind: "DEPLOYMENT_FAILED",
-                    subjectName: "api (Shop · staging)",
-                    detail,
-                    path: "/shop/env-1/api/deployments",
-                    appId: "api",
-                },
-                {
-                    id: "a2",
-                    kind: "REPLICA_CRASH_LOOP",
-                    subjectName: "api (Shop · staging)",
-                    detail,
-                    path: "/shop/env-1/api/overview",
-                    appId: "api",
-                },
-            ],
         }),
+        [
+            alertRow({
+                id: "a1",
+                kind: "DEPLOYMENT_FAILED",
+                subjectName: "api (Shop · staging)",
+                detail,
+                path: "/shop/env-1/api/deployments",
+                appId: "api",
+            }),
+            alertRow({
+                id: "a2",
+                kind: "REPLICA_CRASH_LOOP",
+                subjectName: "api (Shop · staging)",
+                detail,
+                path: "/shop/env-1/api/overview",
+                appId: "api",
+            }),
+        ],
     );
     setStatuses({ api: "ERROR" });
 
+    await screen.findByText("Replicas keep crashing");
     const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section") as HTMLElement;
     expect(within(attention).getAllByRole("link", { name: "api · Shop · Staging" })).toHaveLength(1);
     expect(within(attention).getByText("Replicas keep crashing")).toBeTruthy();
@@ -219,7 +233,7 @@ it("names a failing App once in Needs attention, worst reason first, with its lo
     expect(within(attention).getByRole("link", { name: "Logs" }).getAttribute("href")).toBe("/shop/env-1/api/overview");
 });
 
-it("keeps a Volume's mount path in its own row, and folds raw text under Technical details", () => {
+it("keeps a Volume's mount path in its own row, and folds raw text under Technical details", async () => {
     renderDashboard(
         data({
             projects: [
@@ -229,20 +243,22 @@ it("keeps a Volume's mount path in its own row, and folds raw text under Technic
                     apps: [{ id: "db", name: "PostgreSQL", environmentId: "env-1", environmentName: "staging" }],
                 },
             ],
-            alerts: [
-                {
-                    id: "a1",
-                    kind: "VOLUME_UNHEALTHY",
-                    subjectName: "/var/lib/fp-postgres of PostgreSQL (Shop · Staging)",
-                    detail: "This Volume has fewer copies than it should.\nrobustness: degraded",
-                    path: "/shop/env-1/db/storage",
-                    appId: "db",
-                },
-            ],
         }),
+        [
+            alertRow({
+                id: "a1",
+                kind: "VOLUME_UNHEALTHY",
+                subjectName: "/var/lib/fp-postgres of PostgreSQL (Shop · Staging)",
+                detail: "This Volume has fewer copies than it should.\nrobustness: degraded",
+                path: "/shop/env-1/db/storage",
+                appId: "db",
+            }),
+        ],
     );
 
-    const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section") as HTMLElement;
+    const attention = (await screen.findByRole("heading", { name: "Needs attention" })).closest(
+        "section",
+    ) as HTMLElement;
     expect(
         within(attention).getByRole("link", { name: "/var/lib/fp-postgres of PostgreSQL · Shop · Staging" }),
     ).toBeTruthy();
@@ -252,27 +268,25 @@ it("keeps a Volume's mount path in its own row, and folds raw text under Technic
 });
 
 it("takes a read Alert off Needs attention while the line under the answer keeps it counted", async () => {
-    renderDashboard(
-        data({
-            alerts: [
-                {
-                    id: "a1",
-                    kind: "SERVER_SIGN_IN",
-                    subjectName: "test-bed-1 (internal-compute)",
-                    detail: "Someone signed in to this Server without the Fastploy Server terminal.",
-                    path: "/compute/c1?tabName=security",
-                    appId: null,
-                },
-            ],
-            readOpenAlerts: 1,
-        }),
-    );
+    const signIn = alertRow({
+        id: "a1",
+        kind: "SERVER_SIGN_IN",
+        subjectName: "test-bed-1 (internal-compute)",
+        detail: "Someone signed in to this Server without the Fastploy Server terminal.",
+        path: "/compute/c1?tabName=security",
+        appId: null,
+    });
+    renderDashboard(data(), [
+        signIn,
+        { ...signIn, id: "a0", subjectName: "test-bed-2 (internal-compute)", read: true },
+    ]);
     setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
-    expect(screen.getByText(/1 read Alert still open/)).toBeTruthy();
+    expect(await screen.findByText(/1 read Alert still open/)).toBeTruthy();
 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark as read" })));
-    expect(api.calls.map(({ body }) => body)).toEqual([{ alertIds: ["a1"], read: true }]);
-    expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull();
+    const reads = api.calls.filter(({ contract }) => contract === alertsContracts.setAlertsRead);
+    expect(reads.map(({ body }) => body)).toEqual([{ alertIds: ["a1"], read: true }]);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull());
     expect(screen.getByText(/2 read Alerts still open/)).toBeTruthy();
 });
 
