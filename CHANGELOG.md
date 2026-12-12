@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.69.3](https://github.com/Fastploy/fastploy/compare/v0.69.2...v0.69.3) (2026-12-12)
+
+### Bug Fixes
+
+* **platform:** prune records that grew forever, page on a dead tunnel or full disk, keep App names reachable ([#124](https://github.com/Fastploy/fastploy/issues/124)) ([e328c4d](https://github.com/Fastploy/fastploy/commit/e328c4d1fe6875582d661289fb0dc5804cdbe0e6))
+
 ## [0.69.2](https://github.com/Fastploy/fastploy/compare/v0.69.1...v0.69.2) (2026-12-12)
 
 ### Bug Fixes
