@@ -98,3 +98,18 @@ func TestEveryContainerKeepsItsImagesRun(t *testing.T) {
 		t.Errorf("a mount hides the image's /run: %+v", spec.Mounts)
 	}
 }
+
+// A container may open as many files as under Docker: containerd's default spec allows 1024, so Redis cut its
+// clients to 992 and a busy App ran out of sockets.
+func TestEveryContainerMayOpenAsManyFilesAsUnderDocker(t *testing.T) {
+	ctx := namespaces.WithNamespace(context.Background(), Namespace)
+	spec, err := oci.GenerateSpecWithPlatform(ctx, nil, "linux/amd64", &containers.Container{ID: "r1"},
+		containerOpts(ocispec.Image{}, Create{ID: "r1", Spec: v1.RuntimeSpec{Image: "redis"}})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := specs.POSIXRlimit{Type: "RLIMIT_NOFILE", Hard: openFiles, Soft: openFiles}
+	if !slices.Contains(spec.Process.Rlimits, want) {
+		t.Errorf("rlimits %+v, want %+v", spec.Process.Rlimits, want)
+	}
+}
