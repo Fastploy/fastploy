@@ -53,8 +53,9 @@ export default function AuthPage() {
 }
 
 /**
- * Where an emailed verification link lands (`verifiedSignInPath`): Better Auth adds `error` when the link expired, was
- * used, or names no account, and sign-in sends a new link to an address that is still unverified.
+ * Where an emailed verification link lands (`verifiedSignInPath`), after sign-up or an email change: Better Auth adds
+ * `error` when the link expired or is not valid. Sign-in sends a new link to an address that is still unverified, and
+ * an email change sends one when it is asked for again.
  */
 function VerificationOutcome() {
     const search = new URLSearchParams(useLocation({ select: (location) => location.searchStr }));
@@ -63,7 +64,8 @@ function VerificationOutcome() {
         return (
             <Alert variant="destructive">
                 <AlertDescription>
-                    This verification link expired or was already used. Sign in to get a new one.
+                    This verification link expired or is not valid. Sign in, or change your email again, to get a new
+                    one.
                 </AlertDescription>
             </Alert>
         );

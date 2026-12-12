@@ -368,8 +368,8 @@ function SetupRequirements({ roles = DEFAULT_SERVER_ROLES }: { roles?: readonly 
             <ul className="mt-2 list-disc space-y-1 pl-6 text-muted-foreground">
                 <li>Ubuntu 26.04 on amd64 or arm64, root access</li>
                 <li>
-                    2 CPUs, 4 GB memory, {roles.includes("build") ? "60 GiB free" : "40 GiB free"} disk on an ext4 or
-                    XFS root
+                    2 CPUs, 4 GB memory, at least {roles.includes("build") ? "60 GiB free" : "40 GiB free"} on an ext4
+                    or XFS root disk, more on a larger disk
                 </li>
                 <li>No Docker needed; one already installed can stay</li>
                 <li>ufw turned off: Fastploy's firewall replaces it</li>

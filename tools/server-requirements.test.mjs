@@ -14,8 +14,11 @@ const checks = read("agent/internal/preflight/checks.go");
 const plan = read("agent/internal/volumes/plan.go");
 const ubuntu = checks.match(/facts\.OS\.ID != "ubuntu" \|\| facts\.OS\.Version != "([\d.]+)"/)?.[1];
 const cpus = checks.match(/minCPUs = (\d+)/)?.[1];
+/** "4 GB": the preflight counts a little under 4 GiB, as a 4 GB machine reports. */
+const memoryGB = Math.ceil((Number(checks.match(/minMemoryKiB = ([\d_]+)/)?.[1].replaceAll("_", "")) * 1024) / 1e9);
 const volumeGiB = Number(plan.match(/MinBytes = (\d+) \* GiB/)?.[1]);
 const reserveGiB = Number(plan.match(/return max\((\d+)\*GiB, rootBytes\/4\)/)?.[1]);
+const buildsReserveGiB = Number(plan.match(/return max\((\d+)\*GiB, rootBytes\*2\/5\)/)?.[1]);
 
 /** Where a customer, or someone connecting a test Server, reads what a Server needs. */
 const PLACES = [
@@ -34,6 +37,15 @@ describe("Server requirements", () => {
         expect(cpus).toMatch(/^\d+$/);
         expect(volumeGiB).toBeGreaterThan(0);
         expect(reserveGiB).toBeGreaterThan(0);
+        expect(buildsReserveGiB).toBeGreaterThan(reserveGiB);
+        expect(memoryGB).toBe(4);
+    });
+
+    it("gives a Builds Server the larger free disk its reserve needs, as a minimum", () => {
+        const dialog = read("src/web/pages/compute/compute-dialogs.tsx");
+        expect(dialog).toContain(`${volumeGiB + buildsReserveGiB} GiB free`);
+        expect(dialog).toMatch(/at least \{/);
+        expect(dialog).toContain("more on a larger disk");
     });
 
     it.each(PLACES)("%s names only the Ubuntu release the preflight accepts", (file) => {
@@ -45,10 +57,11 @@ describe("Server requirements", () => {
     });
 
     it.each(PLACES.filter((file) => file !== "CONTRIBUTING.md" && file !== "public/docs/concepts.md"))(
-        "%s asks for the CPUs and the free disk the preflight checks, and for no Docker",
+        "%s asks for the CPUs, memory and free disk the preflight checks, and for no Docker",
         (file) => {
             const text = read(file);
             expect(text).toMatch(new RegExp(`${cpus} (v)?CPUs?`));
+            expect(text).toContain(`${memoryGB} GB`);
             expect(text).toContain(`${volumeGiB + reserveGiB} GiB free`);
             expect(text).toMatch(/[Nn]o Docker/);
             expect(text).not.toMatch(/Docker may stay/);

@@ -77,7 +77,8 @@ export const auth = betterAuth({
         },
     },
     emailVerification: {
-        sendOnSignIn: true,
+        // The sign-in form sends the new link itself, with the callback it continues to (login-form.tsx `refusal`).
+        sendOnSignIn: false,
         autoSignInAfterVerification: false,
         // The verification email says the link works for an hour.
         expiresIn: 60 * 60,

@@ -12,6 +12,18 @@ import { continueTo } from "@/web/lib/utils/auth-callback.utils";
 import { SignInFooter } from "./sign-in-footer";
 import TwoFaAuthForm from "./two-fa-auth";
 
+/**
+ * Why sign-in refused, as the form says it. An unverified address gets a new verification link that keeps the
+ * callback, such as an invitation, which Better Auth's own link on sign-in would lose.
+ */
+async function refusal(error: { code?: string; message?: string }, email: string, callbackUrl: string) {
+    if (error.code !== "EMAIL_NOT_VERIFIED") return error.message ?? "Couldn't sign in. Try again.";
+    const sent = await authClient.sendVerificationEmail({ email, callbackURL: callbackUrl }).catch(() => undefined);
+    return sent && !sent.error
+        ? "Verify your email first. We just sent you a new link."
+        : "Verify your email first. Couldn't send a new link: try again in a minute.";
+}
+
 /** `onSignedIn` keeps the person where they are, as the sign-in prompt does; without it they go to `callbackUrl`. */
 export default function UserLoginForm({ callbackUrl, onSignedIn }: { callbackUrl: string; onSignedIn?: () => void }) {
     const form = useForm<AuthFormInputSchema>({
@@ -34,13 +46,7 @@ export default function UserLoginForm({ callbackUrl, onSignedIn }: { callbackUrl
                 email: data.email,
                 password: data.password,
             });
-            if (error) {
-                throw new Error(
-                    error.code === "EMAIL_NOT_VERIFIED"
-                        ? "Verify your email first. We just sent you a new link."
-                        : (error.message ?? "Couldn't sign in. Try again."),
-                );
-            }
+            if (error) throw new Error(await refusal(error, data.email, callbackUrl));
             if (authData && "twoFactorRedirect" in authData && authData.twoFactorRedirect) {
                 setRequiresTwoFactor(true);
                 return;

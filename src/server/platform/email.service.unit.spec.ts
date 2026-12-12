@@ -61,9 +61,7 @@ describe("Email delivery", () => {
         expect(message.html).toContain('href="https://example.com/verify?token=a&amp;b"');
         expect(message.text).toContain("Verify your email to sign in to Fastploy.");
         expect(message.text).toContain("Verify email https://example.com/verify?token=a&b");
-        expect(message.text).toContain(
-            "The link expires in one hour; signing in sends a new one. If you did not sign up, ignore this email.",
-        );
+        expect(message.text).toContain("The link expires in one hour. If you did not ask for it, ignore this email.");
     });
     it("keeps a long link on one line in the plain-text part", async () => {
         const url = `https://example.com/api/auth/verify-email?token=${"a".repeat(200)}&callbackURL=%2F`;

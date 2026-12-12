@@ -108,7 +108,7 @@ it("says the email is verified where the verification link lands, and still lead
 it("says why a verification link failed and how to get a new one", async () => {
     await renderPage(undefined, "/auth?verified=1&error=TOKEN_EXPIRED");
     expect(screen.getByRole("alert").textContent).toBe(
-        "This verification link expired or was already used. Sign in to get a new one.",
+        "This verification link expired or is not valid. Sign in, or change your email again, to get a new one.",
     );
     expect(screen.queryByText("Email verified. Sign in to continue.")).toBeNull();
 });
