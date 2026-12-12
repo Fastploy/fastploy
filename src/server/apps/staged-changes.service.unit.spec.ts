@@ -121,13 +121,13 @@ describe("list", () => {
                 deletionStatus: null,
                 project: { organizationId: "org-1" },
             },
-            select: { id: true },
+            select: { id: true, vaultDigest: true },
         });
         expect(mocks.snapshots).toHaveBeenCalledWith("env-1", ["demo-app"]);
         expect(mocks.findDeployment).toHaveBeenCalledWith({
             where: { appId: "demo-app", status: { in: ["APPLIED", "DEPLOYING"] }, errorMessage: null },
             orderBy: { sequence: "desc" },
-            select: { encryptedApp: true },
+            select: { encryptedApp: true, status: true, vaultDigest: true },
         });
         expect(mocks.decode).toHaveBeenCalledWith("v1:snapshot");
         expect(changes["demo-app"].map(({ key }) => key)).toEqual([
@@ -142,6 +142,32 @@ describe("list", () => {
             "file:f2",
             "file:f1",
         ]);
+    });
+
+    it("lists Vault values that changed since the running Deployment read them, which only a deploy brings", async () => {
+        mocks.snapshots.mockResolvedValue([running]);
+        mocks.findApps.mockResolvedValue([{ id: "demo-app", vaultDigest: "digest-2" }]);
+        mocks.findDeployment.mockResolvedValue({
+            encryptedApp: "v1:snapshot",
+            status: "APPLIED",
+            vaultDigest: "digest-1",
+        });
+        const vaultValues = {
+            key: "vault:values",
+            label: "Zeeli Vault values",
+            kind: "changed",
+            discardable: false,
+            destructive: false,
+        };
+        await expect(service.list("org-1", "env-1", ["demo-app"])).resolves.toEqual({ "demo-app": [vaultValues] });
+        await expect(service.discard("org-1", "demo-app", ["vault:values"])).rejects.toThrow("can't be put back here");
+
+        mocks.findDeployment.mockResolvedValue({
+            encryptedApp: "v1:snapshot",
+            status: "APPLIED",
+            vaultDigest: "digest-2",
+        });
+        await expect(service.list("org-1", "env-1", ["demo-app"])).resolves.toEqual({ "demo-app": [] });
     });
 
     it("lists nothing for an App that never ran, and nothing at all for Apps it cannot see", async () => {
@@ -170,7 +196,7 @@ describe("the running Deployment", () => {
         expect(mocks.runningRollouts).toHaveBeenCalledWith(["demo-app"]);
         expect(mocks.findDeployment).toHaveBeenCalledWith({
             where: { id: "dep-b", appId: "demo-app", errorMessage: null },
-            select: { encryptedApp: true },
+            select: { encryptedApp: true, status: true, vaultDigest: true },
         });
         expect(mocks.decode).not.toHaveBeenCalledWith("v1:a");
         expect(mocks.save).toHaveBeenCalledWith({ id: "demo-app", cpuLimit: 750 });
@@ -186,7 +212,7 @@ describe("the running Deployment", () => {
         expect(mocks.findDeployment).toHaveBeenLastCalledWith({
             where: { appId: "demo-app", status: { in: ["APPLIED", "DEPLOYING"] }, errorMessage: null },
             orderBy: { sequence: "desc" },
-            select: { encryptedApp: true },
+            select: { encryptedApp: true, status: true, vaultDigest: true },
         });
         expect(mocks.decode).toHaveBeenCalledWith("v1:snapshot");
 

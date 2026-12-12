@@ -3,10 +3,24 @@ import type { StagedChange } from "@/shared/model/staged-change.model";
 import type { ZeeliVaultSelectionFormModel } from "@/shared/model/zeeli-vault.model";
 import dataAccess from "../adapters/db.client";
 import { decodeAppDeploymentSnapshot } from "../deployments/app-deployment.service";
+import { zeeliVaultValuesChanged } from "../deployments/app-pending-changes.utils";
 import rolloutService from "../runtime/rollout.service";
 import appService from "./app.service";
 import appVariablesService from "./app-variables.service";
 import { type Revert, type StagedEntry, stagedChanges } from "./staged-changes.utils";
+
+const RUNNING_FIELDS = { encryptedApp: true, status: true, vaultDigest: true } as const;
+
+/** Vault's values changed since the running Deployment read them; only a deploy brings them, so it cannot be discarded. */
+const VAULT_VALUES_CHANGE: StagedEntry = {
+    change: {
+        key: "vault:values",
+        label: "Zeeli Vault values",
+        kind: "changed",
+        discardable: false,
+        destructive: false,
+    },
+};
 
 class StagedChangesService {
     /** An App that never ran lists nothing: all of it is new. */
@@ -47,7 +61,7 @@ class StagedChangesService {
     private async entries(organizationId: string, environmentId: string, appIds: string[]) {
         const owned = await dataAccess.client.app.findMany({
             where: { id: { in: appIds }, environmentId, deletionStatus: null, project: { organizationId } },
-            select: { id: true },
+            select: { id: true, vaultDigest: true },
         });
         const ids = owned.map(({ id }) => id);
         if (ids.length === 0) return new Map<string, StagedEntry[]>();
@@ -55,10 +69,15 @@ class StagedChangesService {
             appService.getSnapshotsForEnvironment(environmentId, ids),
             this.running(ids),
         ]);
+        const digests = new Map(owned.map(({ id, vaultDigest }) => [id, vaultDigest]));
         return new Map(
             current.map((app) => {
-                const previous = runningById.get(app.id);
-                return [app.id, previous ? stagedChanges(app, previous) : []];
+                const running = runningById.get(app.id);
+                if (!running?.snapshot) return [app.id, []];
+                const entries = stagedChanges(app, running.snapshot);
+                if (zeeliVaultValuesChanged(digests.get(app.id) ?? null, running.deployment))
+                    entries.push(VAULT_VALUES_CHANGE);
+                return [app.id, entries];
             }),
         );
     }
@@ -74,10 +93,10 @@ class StagedChangesService {
                 const deployment =
                     (await this.templateDeployment(appId, rollouts.get(appId)?.deploymentId)) ??
                     (await this.newestRolledOut(appId));
-                return [
-                    appId,
-                    deployment?.encryptedApp ? decodeAppDeploymentSnapshot(deployment.encryptedApp) : undefined,
-                ] as const;
+                const snapshot = deployment?.encryptedApp
+                    ? decodeAppDeploymentSnapshot(deployment.encryptedApp)
+                    : undefined;
+                return [appId, { deployment, snapshot }] as const;
             }),
         );
         return new Map(running);
@@ -87,7 +106,7 @@ class StagedChangesService {
         if (!id) return null;
         return dataAccess.client.appDeployment.findFirst({
             where: { id, appId, errorMessage: null },
-            select: { encryptedApp: true },
+            select: RUNNING_FIELDS,
         });
     }
 
@@ -95,7 +114,7 @@ class StagedChangesService {
         return dataAccess.client.appDeployment.findFirst({
             where: { appId, status: { in: ["APPLIED", "DEPLOYING"] }, errorMessage: null },
             orderBy: { sequence: "desc" },
-            select: { encryptedApp: true },
+            select: RUNNING_FIELDS,
         });
     }
 
