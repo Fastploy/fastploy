@@ -102,6 +102,9 @@ func (s *Service) Run(ctx context.Context, welcomed <-chan struct{}) {
 		return
 	case <-welcomed:
 	}
+	if err := s.Mesh.SyncNetwork(ctx); err != nil {
+		slog.Warn("the firewall's container network and forwarding were not set from the mesh document", "error", err)
+	}
 	every := s.Every
 	if every == 0 {
 		every = reportEvery

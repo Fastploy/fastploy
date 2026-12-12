@@ -136,6 +136,18 @@ func (m *Mesh) Boot(ctx context.Context) error {
 	return m.System.bringUp(ctx, key, plan)
 }
 
+// SyncNetwork holds the firewall to the saved document's network when the Agent starts, so an Agent whose firewall
+// keeps more of it, such as the Server's address, sets it without waiting for the next document.
+func (m *Mesh) SyncNetwork(ctx context.Context) error {
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	state, err := m.applied()
+	if err != nil || state == nil {
+		return err
+	}
+	return m.network(ctx, state.Document.Self)
+}
+
 // applied is the document on disk, nil before the first one and while its file is damaged.
 func (m *Mesh) applied() (*State, error) {
 	state, err := LoadState(m.Paths)
