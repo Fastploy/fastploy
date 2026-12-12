@@ -1,8 +1,10 @@
 import type { Alert } from "@prisma/client";
+import { createElement } from "react";
 import { dateFormat, formatTimeSince } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import { alertKindLabels, splitDetail } from "@/shared/model/alert.model";
-import { escapeHtml } from "../platform/email.service";
+import { AlertEmail } from "../emails/alert-email";
+import { renderEmail } from "../emails/render-email";
 import type { AlertEvent } from "./alert.service";
 
 // Alert details and emails are stored or sent once, for readers in any zone: their times stay in UTC.
@@ -64,9 +66,6 @@ function body(alert: AlertMessageInput, event: AlertEvent): { lines: string[]; t
     return { lines: [resolved, summary && `Was: ${firstSentence(summary)}`].filter(Boolean) };
 }
 
-const indent = (text: string) => text.replace(/^/gm, "    ");
-
-/** Carries names, times and the Alert's own detail, never variable values or credentials. */
 export function alertEmail(alert: AlertMessageInput, event: AlertEvent, origin: string | undefined) {
     const title = heading(alert, event);
     const { lines, technical } = body(alert, event);
@@ -75,32 +74,18 @@ export function alertEmail(alert: AlertMessageInput, event: AlertEvent, origin: 
         ["Organization", alert.organizationName],
         ["Opened", formatDateTime(alert.openedAt)],
     ];
-    const url = link(origin, alert.path);
-    const settingsUrl = link(origin, "/settings/notifications");
-    const footer = `You receive this email as an owner or admin of ${alert.organizationName}. Turn Alert emails off in Settings > Notifications.`;
-    const text = [
+    return renderEmail(
         title,
-        ...lines,
-        technical && `Technical details:\n${indent(technical)}`,
-        facts.map(([label, value]) => `${label}: ${value}`).join("\n"),
-        url && `Open in Fastploy: ${url}`,
-        settingsUrl ? `${footer}\n${settingsUrl}` : footer,
-    ]
-        .filter(Boolean)
-        .join("\n\n");
-    const html = [
-        `<p><strong>${escapeHtml(title)}</strong></p>`,
-        ...lines.map((line) => `<p>${escapeHtml(line)}</p>`),
-        technical &&
-            `<p>Technical details</p><pre style="font-family:monospace;white-space:pre-wrap">${escapeHtml(technical)}</pre>`,
-        `<p>${facts.map(([label, value]) => `${escapeHtml(label)}: ${escapeHtml(value)}`).join("<br>")}</p>`,
-        url && `<p><a href="${escapeHtml(url)}">Open in Fastploy</a></p>`,
-        `<p>${escapeHtml(footer)}${settingsUrl ? ` <a href="${escapeHtml(settingsUrl)}">Notification settings</a>` : ""}</p>`,
-    ]
-        .filter(Boolean)
-        .join("");
-    // A header line break would start a new header; names are the only free text in the subject.
-    return { subject: title.replace(/[\r\n]+/g, " "), text, html };
+        createElement(AlertEmail, {
+            title,
+            lines,
+            technical,
+            facts,
+            url: link(origin, alert.path),
+            settingsUrl: link(origin, "/settings/notifications"),
+            organizationName: alert.organizationName,
+        }),
+    );
 }
 
 /** `text` is for Slack and Discord. */

@@ -45,7 +45,11 @@ export default defineConfig({
                     environment: "node",
                     pool: "threads",
                     include: ["src/**/*.spec.ts"],
-                    setupFiles: ["src/__tests__/no-network-setup.ts", "src/__tests__/no-postgres-setup.ts"],
+                    setupFiles: [
+                        "src/__tests__/no-network-setup.ts",
+                        "src/__tests__/no-postgres-setup.ts",
+                        "src/__tests__/react-setup.ts",
+                    ],
                     exclude: ["src/__tests__/integration/**"],
                 },
             },

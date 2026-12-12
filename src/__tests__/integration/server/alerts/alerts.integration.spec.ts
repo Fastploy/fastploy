@@ -241,9 +241,7 @@ describe("Alerts", () => {
         expect(mocks.send).toHaveBeenCalledTimes(2);
         expect(mocks.send).toHaveBeenLastCalledWith(
             "owner@example.com",
-            expect.stringMatching(/^Resolved/),
-            expect.any(String),
-            expect.any(String),
+            expect.objectContaining({ subject: expect.stringMatching(/^Resolved/) }),
         );
     });
 
@@ -266,12 +264,11 @@ describe("Alerts", () => {
             await alertDeliveryService.sendDue();
 
             expect(mocks.send).toHaveBeenCalledOnce();
-            expect(mocks.send).toHaveBeenCalledWith(
-                "owner@example.com",
-                "Server offline: Server node-1",
-                expect.stringContaining("https://fastploy.example/compute/"),
-                expect.stringContaining("Compute: alerts Compute\nOrganization: alerts Organization"),
-            );
+            expect(mocks.send).toHaveBeenCalledWith("owner@example.com", {
+                subject: "Server offline: Server node-1",
+                html: expect.stringContaining("https://fastploy.example/compute/"),
+                text: expect.stringContaining("Compute: alerts Compute\nOrganization: alerts Organization"),
+            });
             const [delivery] = await db().alertDelivery.findMany({ where: { recipient: owner } });
             expect(delivery).toMatchObject({ attempts: 1, sentAt: expect.any(Date), lastError: null });
         });

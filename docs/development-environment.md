@@ -83,6 +83,8 @@ The Cloudflare DNS API token stays a mode-0600 file because the server reads it 
 
 Email delivery is optional in development. Set `FP_SMTP_URL` to a Nodemailer SMTP connection URL such as `smtp://user:pass@smtp.example.com:587` or `smtps://user:pass@smtp.example.com:465`, and `FP_EMAIL_FROM` to the sender. Without `FP_SMTP_URL`, email delivery is off.
 
+Every email Fastploy sends is a React Email template in `src/server/emails/`, one file each, sharing the look of `email-layout.tsx`; `render-email.ts` renders the HTML and, from the same template, the plain-text part. `yarn emails:preview` renders each template with its `PreviewProps` into `out/email-preview/`; open `index.html` there to see every email beside its subject and plain text. The logo is `public/brand/fastploy-mark-email.png`, a PNG because email clients do not show SVG, served from `PUBLIC_URL`.
+
 `dev:setup` generates the secrets Fastploy creates itself (`BETTER_AUTH_SECRET`, `FP_ENCRYPTION_KEY`, `FP_AGENT_GATEWAY_KEY`, `FP_DEV_ACCOUNT_PASSWORD`, and `FP_PLATFORM_BOOTSTRAP_TOKEN`) when `.env` or the vault does not hold them yet. It lists names only, never reads a value, and prints the names it stored. `--rotate-platform-bootstrap-token` replaces the bootstrap token. The development-only account it configures is:
 
 - Email: `dev@fastploy.com`

@@ -92,7 +92,7 @@ describe("Alert deliveries", () => {
             where: { id: "delivery-1", sentAt: null, nextAttemptAt: new Date("2026-09-25T11:59:00Z") },
             data: { nextAttemptAt: new Date("2026-09-25T12:05:00Z") },
         });
-        const [to, subject, html, text] = mocks.send.mock.calls[0];
+        const [to, { subject, html, text }] = mocks.send.mock.calls[0];
         expect(to).toBe("owner@example.com");
         expect(subject).toBe("Backup failed: Nightly database");
         expect(html).toContain('href="https://fastploy.example/backups"');
@@ -152,9 +152,7 @@ describe("Alert deliveries", () => {
         await send(delivery({ event: "RESOLVED" }, { resolvedAt: new Date("2026-09-25T11:59:30Z") }));
         expect(mocks.send).toHaveBeenCalledWith(
             "owner@example.com",
-            "Resolved: Backup failed: Nightly database",
-            expect.any(String),
-            expect.any(String),
+            expect.objectContaining({ subject: "Resolved: Backup failed: Nightly database" }),
         );
     });
 

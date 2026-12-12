@@ -112,8 +112,7 @@ class AlertDeliveryService {
             select: { email: true, banned: true, deletedAt: true },
         });
         if (!user || user.banned || user.deletedAt) return false;
-        const { subject, html, text } = alertEmail(message, event, origin);
-        await emailService.send(user.email, subject, html, text);
+        await emailService.send(user.email, await alertEmail(message, event, origin));
         return true;
     }
 

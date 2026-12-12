@@ -1,6 +1,13 @@
 import nodemailer, { type NodemailerError } from "nodemailer";
 import { isEmailDeliveryEnabled, readSmtpUrl } from "@/server/config/platform-config";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { EmailChangeEmail } from "../emails/email-change-email";
+import { InvitationEmail } from "../emails/invitation-email";
+import { PasswordChangedEmail } from "../emails/password-changed-email";
+import { type RenderedEmail, renderEmail } from "../emails/render-email";
+import { ResetPasswordEmail } from "../emails/reset-password-email";
+import { SignUpAttemptEmail } from "../emails/sign-up-attempt-email";
+import { VerifyEmail } from "../emails/verify-email";
 
 /** Applies to each step: DNS, connecting, the greeting and every reply. */
 const SMTP_TIMEOUT_MS = 10_000;
@@ -15,18 +22,6 @@ function requiresStartTls(url: string) {
     return protocol === "smtp:" && !LOOPBACK_HOSTS.includes(hostname);
 }
 
-const htmlEntities: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-};
-
-export function escapeHtml(value: string): string {
-    return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
-}
-
 class EmailService {
     async assertConfigured(): Promise<void> {
         if (!isEmailDeliveryEnabled()) return;
@@ -36,51 +31,28 @@ class EmailService {
     }
 
     async sendVerification(email: string, url: string): Promise<void> {
-        await this.send(
-            email,
-            "Verify your Fastploy email",
-            `<p>Verify your email to sign in to Fastploy.</p><p><a href="${escapeHtml(url)}">Verify email</a></p>`,
-            `Verify your email to sign in to Fastploy.\n\n${url}`,
-        );
+        await this.send(email, await renderEmail("Verify your Fastploy email", <VerifyEmail url={url} />));
     }
 
     async sendPasswordReset(email: string, url: string): Promise<void> {
-        const notice = "The link works once and expires in one hour. If you did not ask for it, ignore this email.";
-        await this.send(
-            email,
-            "Reset your Fastploy password",
-            `<p>Choose a new password for Fastploy.</p><p><a href="${escapeHtml(url)}">Reset password</a></p><p>${notice}</p>`,
-            `Choose a new password for Fastploy.\n\n${url}\n\n${notice}`,
-        );
+        await this.send(email, await renderEmail("Reset your Fastploy password", <ResetPasswordEmail url={url} />));
     }
 
     async sendPasswordChanged(email: string): Promise<void> {
-        const message =
-            "Your Fastploy password was changed and every session signed out. If this wasn't you, reset it now from the sign-in page.";
-        await this.send(email, "Your Fastploy password was changed", `<p>${message}</p>`, message);
+        await this.send(email, await renderEmail("Your Fastploy password was changed", <PasswordChangedEmail />));
     }
 
-    /** Sent instead of telling the form the address is taken. */
     async sendSignUpAttempt(email: string, signInUrl: string): Promise<void> {
-        const message =
-            "Someone tried to create a Fastploy account with this email, which already has one. Sign in, or choose Forgot password on the sign-in page. If this was not you, ignore this email.";
         await this.send(
             email,
-            "You already have a Fastploy account",
-            `<p>${message}</p><p><a href="${escapeHtml(signInUrl)}">Sign in to Fastploy</a></p>`,
-            `${message}\n\n${signInUrl}`,
+            await renderEmail("You already have a Fastploy account", <SignUpAttemptEmail signInUrl={signInUrl} />),
         );
     }
 
-    /** Goes to the current address; approving it sends a verification link to the new one. */
     async sendEmailChangeConfirmation(email: string, newEmail: string, url: string): Promise<void> {
-        const notice = "Your email does not change until you open this link and then verify the new address.";
-        const ignore = "If you did not ask for this, ignore this email and consider changing your password.";
         await this.send(
             email,
-            "Confirm your new Fastploy email",
-            `<p>Someone asked to change your Fastploy email to ${escapeHtml(newEmail)}.</p><p><a href="${escapeHtml(url)}">Approve the change</a></p><p>${notice} ${ignore}</p>`,
-            `Someone asked to change your Fastploy email to ${newEmail}.\n\n${url}\n\n${notice} ${ignore}`,
+            await renderEmail("Confirm your new Fastploy email", <EmailChangeEmail newEmail={newEmail} url={url} />),
         );
     }
 
@@ -88,14 +60,12 @@ class EmailService {
         const name = organizationName.replace(/[\r\n]+/g, " ").trim();
         await this.send(
             email,
-            `Join ${name} on Fastploy`,
-            `<p>You were invited to join ${escapeHtml(name)} on Fastploy.</p><p><a href="${escapeHtml(url)}">Accept invitation</a></p>`,
-            `You were invited to join ${name} on Fastploy.\n\n${url}`,
+            await renderEmail(`Join ${name} on Fastploy`, <InvitationEmail organizationName={name} url={url} />),
         );
     }
 
     /** Stays quiet without an SMTP server; throws a ServiceException when delivery fails. */
-    async send(to: string, subject: string, html: string, text: string): Promise<void> {
+    async send(to: string, { subject, html, text }: RenderedEmail): Promise<void> {
         const url = readSmtpUrl();
         if (!url) return;
         await this.assertConfigured();

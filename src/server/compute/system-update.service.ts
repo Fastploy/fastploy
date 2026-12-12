@@ -14,6 +14,7 @@ import { currentWindowStart, isFirstWindowOfMonth, nextWindowStart } from "@/sha
 import dataAccess from "../adapters/db.client";
 import { alertEmailRecipients } from "../alerts/alert.service";
 import { isEmailDeliveryEnabled } from "../config/platform-config";
+import { restartNoticeEmail } from "../emails/restart-notice-email";
 import emailService from "../platform/email.service";
 import drainService from "../runtime/drain.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
@@ -28,7 +29,6 @@ import { failedKernels, recordFailedKernel } from "./failed-kernel.utils";
 import maintenanceService from "./maintenance.service";
 import { signalNodeWork } from "./node-work-signal.utils";
 import { restartCheck } from "./restart-check.utils";
-import { restartNoticeEmail } from "./restart-notice.utils";
 import securityPolicyService from "./security-policy.service";
 import { signalSystemUpdate } from "./system-update-signal.utils";
 
@@ -655,7 +655,7 @@ async function sendNotice(
     });
     if (!organization.alertEmails || !isEmailDeliveryEnabled()) return;
     const origin = configuredPublicOrigin();
-    const { subject, html, text } = restartNoticeEmail({
+    const email = await restartNoticeEmail({
         organizationName: policy.compute.organization.name,
         computeName: policy.compute.name,
         serverName,
@@ -666,7 +666,7 @@ async function sendNotice(
     await Promise.all(
         organization.members.map(({ user }) =>
             emailService
-                .send(user.email, subject, html, text)
+                .send(user.email, email)
                 .catch((error) => console.warn("[SystemUpdates] Restart notice not sent", error)),
         ),
     );

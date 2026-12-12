@@ -271,6 +271,6 @@ function verify(secret, rawBody, header, now = Date.now()) {
 - `src/server/alerts/backup-overdue.utils.ts`: the scheduled Backup a schedule missed.
 - `src/server/alerts/certificate-cause.utils.ts`: what a certificate's error means and what to do about it.
 - `src/server/alerts/alert-delivery.service.ts` and `alert-message.utils.ts`: sending emails and webhook
-  messages.
+  messages; the email's template is `src/server/emails/alert-email.tsx`.
 - `src/worker/jobs/alert-monitor.service.ts`: the schedule. Checks of the database and sending run
   every minute, Replicas every 5 minutes, and Volumes every 15.
