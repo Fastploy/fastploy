@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.68.3](https://github.com/Fastploy/fastploy/compare/v0.68.2...v0.68.3) (2026-12-12)
+
+### Bug Fixes
+
+* **agent:** set the firewall's network from the mesh document at start ([#112](https://github.com/Fastploy/fastploy/issues/112)) ([a8c0f2e](https://github.com/Fastploy/fastploy/commit/a8c0f2e812b65d9676809f88e7a6d5c4aa94b3a8))
+
 ## [0.68.2](https://github.com/Fastploy/fastploy/compare/v0.68.1...v0.68.2) (2026-12-12)
 
 ### Bug Fixes
