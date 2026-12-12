@@ -49,7 +49,9 @@ import {
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
 import appService from "@/server/apps/app.service";
+import deploymentService from "@/server/deployments/deployment.service";
 import { deliveredVariables } from "@/server/deployments/deployment-variables.utils";
+import imagePullService from "@/server/deployments/image-pull.service";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import { appContracts } from "@/shared/contracts/app";
 import { allTemplates, databaseTemplates } from "@/shared/templates/all.templates";
@@ -59,11 +61,16 @@ const SECRET_NAME = /(PASSWORD|SECRET|TOKEN|_KEY)$/;
 
 /** The New menu's domains, as the signed-in owner calls them. */
 const api = appApiAs(() => auth.session);
-const createAppFromTemplate = async (projectId: string, environmentId: string, templateName: string) => {
+const createAppFromTemplate = async (
+    projectId: string,
+    environmentId: string,
+    templateName: string,
+    deploy = false,
+) => {
     const result = await api.call(
         api.client.call(appContracts.createAppsFromTemplate, {
             params: { projectId },
-            body: { environmentId, templateName },
+            body: { environmentId, templateName, deploy },
         }),
     );
     return { ...result, data: result.data?.appIds, message: result.data?.message ?? result.message };
@@ -196,6 +203,24 @@ describe("adding services to an Environment", () => {
             }
         },
     );
+
+    it("deploys a database as it is added when asked", async () => {
+        // Its registry resolves Redis's pinned image, and the Compute, which has no Server here, takes the rollout.
+        const pin = vi
+            .spyOn(imagePullService, "pin")
+            .mockImplementation(async (_id, app) => app.containerImageSource ?? "");
+        const rollout = vi.spyOn(deploymentService, "createDeployment").mockResolvedValue(undefined as never);
+        const result = await createAppFromTemplate(projectId, environmentId, "Redis", true);
+        pin.mockRestore();
+        rollout.mockRestore();
+        expect(result).toMatchObject({ status: "success", message: "Redis added and deploying" });
+        const [database] = await apps();
+        const deployments = await ctx.getDataAccess().client.appDeployment.findMany({
+            where: { appId: database.id },
+            select: { trigger: true, status: true },
+        });
+        expect(deployments).toEqual([{ trigger: "deploy", status: "DEPLOYING" }]);
+    });
 
     it("refuses an unknown template and an Environment of another Project", async () => {
         await expect(createAppFromTemplate(projectId, environmentId, "Nope")).resolves.toMatchObject({

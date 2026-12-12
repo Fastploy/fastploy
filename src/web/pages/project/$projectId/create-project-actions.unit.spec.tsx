@@ -190,7 +190,7 @@ describe("CreateProjectActions", () => {
         await act(async () => key("Enter"));
         expect(mocks.template).toHaveBeenCalledWith("project", "env", "ClickHouse", true);
         expect(routing.navigate).toHaveBeenCalledWith(
-            expect.objectContaining({ href: "/project/env/template-app", resetScroll: false }),
+            expect.objectContaining({ href: "/project/env/template-app/deployments", resetScroll: false }),
         );
     });
 

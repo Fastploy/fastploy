@@ -246,18 +246,22 @@ export default function CreateProjectActions({
 
     // A database has nothing to set before it first runs, so it deploys as it is added.
     const createFromTemplate = (template: TemplateOption, postgresMajor?: PostgresMajor) =>
-        void run(`template:${template.name}${postgresMajor ?? ""}`, async () => {
-            const created = await Toast.fromMutation(
-                () =>
-                    fromTemplate.mutateAsync({
-                        params: { projectId },
-                        body: { environmentId, templateName: template.name, postgresMajor, deploy: true },
-                    }),
-                ({ message }) => message,
-                `Adding ${template.name}…`,
-            );
-            return created?.appIds[0];
-        });
+        void run(
+            `template:${template.name}${postgresMajor ?? ""}`,
+            async () => {
+                const created = await Toast.fromMutation(
+                    () =>
+                        fromTemplate.mutateAsync({
+                            params: { projectId },
+                            body: { environmentId, templateName: template.name, postgresMajor, deploy: true },
+                        }),
+                    ({ message }) => message,
+                    `Adding ${template.name}…`,
+                );
+                return created?.appIds[0];
+            },
+            NEXT_TAB.deploy,
+        );
     // PostgreSQL asks for its major version first.
     const pickTemplate = (template: TemplateOption) =>
         template.name === POSTGRES_TEMPLATE ? go("postgres") : createFromTemplate(template);
