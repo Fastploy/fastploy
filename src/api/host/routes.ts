@@ -6,7 +6,7 @@ import { handleAuthRequest } from "@/api/raw/auth";
 import { pollCliLogin, startCliLogin } from "@/api/raw/cli-device";
 import { cloudflareCallback } from "@/api/raw/cloudflare-callback";
 import { deployHook } from "@/api/raw/deploy-hook";
-import { githubCallback } from "@/api/raw/github-callback";
+import { githubCallback, githubCallbackPath } from "@/api/raw/github-callback";
 import { githubWebhook } from "@/api/raw/github-webhook";
 import { health } from "@/api/raw/health";
 import { verifyRouteAccess } from "@/api/raw/route-auth";
@@ -40,7 +40,7 @@ const ALL: HostRoute["methods"] = ["GET", "POST", "DELETE"];
 export const hostRoutes: HostRoute[] = [
     ...prefix(ALL, "/api/app", handleAppApiRequest),
     ...prefix(ALL, "/api/v1", handleApiV1Request),
-    route(["GET"], "/api/v1/integrations/github/oauth/callback", githubCallback),
+    route(["GET"], githubCallbackPath, githubCallback),
     route(["POST"], "/api/v1/integrations/github/webhook", githubWebhook),
     route(["POST"], "/api/v1/deploy-hook", deployHook),
     ...prefix(["GET", "POST"], "/api/agent/v1", handleAgentV1Request),

@@ -6,7 +6,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 const GITHUB_API_URL = "https://api.github.com";
 const GITHUB_API_VERSION = "2026-03-10";
 
-type GitHubInstallation = {
+export type GitHubInstallation = {
     id: number;
     account: { id: number; login: string; type: string };
     repository_selection: string;
@@ -104,6 +104,10 @@ class GitHubAppAdapter {
 
     getAppSlug() {
         return this.getConfiguration().appSlug;
+    }
+
+    getClientId() {
+        return this.getConfiguration().clientId;
     }
 
     getWebhookSecret() {
@@ -482,11 +486,22 @@ class GitHubAppAdapter {
     }
 
     /**
-     * Whether the person owns the account an installation is on: it is their own, or they are an owner of the
-     * organization. GitHub lists installations (`/user/installations`) for everyone who can read one repository, so
-     * that list proves nothing. `/user/memberships/orgs` needs no permission of the GitHub App, unlike a single
-     * organization's membership, which needs Members.
+     * Every installation of the GitHub App the person can reach, which takes only reading one of its repositories, so
+     * `userOwnsAccount` decides which of them they may link.
      */
+    async listUserInstallations(userToken: string): Promise<GitHubInstallation[]> {
+        const installations: GitHubInstallation[] = [];
+        for (let page = 1; page <= 100; page += 1) {
+            const response = await this.request<{ installations: GitHubInstallation[] }>(
+                `/user/installations?per_page=100&page=${page}`,
+                userToken,
+            );
+            installations.push(...response.installations);
+            if (response.installations.length < 100) break;
+        }
+        return installations;
+    }
+
     /**
      * A person owns their own account. An organization's installation is theirs when they administer every repository
      * it grants: GitHub tells an App user token who administers a repository, but not who owns an organization unless

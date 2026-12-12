@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/server/connections/git-connection.service", () => ({
     default: { save: mocks.saveGit, deleteById: mocks.deleteGit },
 }));
-vi.mock("@/server/connections/github-app.service", () => ({ default: { createInstallUrl: mocks.installUrl } }));
+vi.mock("@/server/connections/github-app.service", () => ({ default: { createConnectUrl: mocks.installUrl } }));
 vi.mock("@/server/connections/container-registry-connection.service", () => ({
     default: {
         save: mocks.saveRegistry,
@@ -78,8 +78,13 @@ describe("Credentials on /api/app", () => {
         expect((await call("POST", "/git-connections", { body: { ...body, host: "127.0.0.1" } })).status).toBe(400);
         await call("DELETE", `/git-connections/${connectionId}`);
         expect(mocks.deleteGit).toHaveBeenCalledWith("org-1", connectionId);
-        mocks.installUrl.mockResolvedValue("https://github.com/apps/fastploy/installations/new");
+        mocks.installUrl.mockResolvedValue("https://github.com/login/oauth/authorize");
         expect((await call("POST", "/git-connections/github-install-url")).json.url).toContain("github.com");
+        expect(mocks.installUrl).toHaveBeenCalledWith(
+            "org-1",
+            "user-1",
+            "https://fastploy.example.com/api/v1/integrations/github/oauth/callback",
+        );
     });
 
     it("saves a Container Registry with what the test said, and lets any member look images up", async () => {

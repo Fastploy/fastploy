@@ -85,6 +85,21 @@ describe("GitHubAppAdapter", () => {
         await expect(owns()).resolves.toBe(false);
     });
 
+    it("lists every installation the person reaches, page by page, with their own token", async () => {
+        const installations = Array.from({ length: 101 }, (_, id) => ({ id, account: { login: `account-${id}` } }));
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+            const page = Number(new URL(String(url)).searchParams.get("page"));
+            return json({ total_count: 101, installations: installations.slice((page - 1) * 100, page * 100) });
+        });
+        await expect(githubAppAdapter.listUserInstallations("ghu_x")).resolves.toEqual(installations);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock).toHaveBeenLastCalledWith(
+            "https://api.github.com/user/installations?per_page=100&page=2",
+            expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer ghu_x" }) }),
+        );
+        expect(githubAppAdapter.getClientId()).toBe("Iv1.client");
+    });
+
     it("treats any other kind of account as owned by nobody", async () => {
         const fetchMock = vi.spyOn(globalThis, "fetch");
         await expect(
