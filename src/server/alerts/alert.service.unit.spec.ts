@@ -19,7 +19,7 @@ vi.mock("@/server/config/platform-config", () => ({ isEmailDeliveryEnabled: mock
 import dataAccess from "@/server/adapters/db.client";
 import { liveChangeSignal } from "@/server/signals/live-change.signal";
 import type { UserSession } from "@/shared/model/sim-session.model";
-import alertService, { type AlertInput, alertVisibleTo } from "./alert.service";
+import alertService, { type AlertInput, visibleAlertsWhere } from "./alert.service";
 
 const client = vi.mocked(dataAccess.client, true);
 
@@ -335,27 +335,33 @@ describe("App Alerts", () => {
 describe("Alert pages and settings", () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it("lists open Alerts and those resolved in the last seven days, with whether this person read each", async () => {
-        client.alert.findMany.mockResolvedValue([
-            { id: "a-1", reads: [{ readAt: new Date() }] },
-            { id: "a-2", reads: [] },
-        ] as never);
+    it("lists every open Alert and the newest resolved in the last seven days, newest first, with whether this person read each", async () => {
+        const at = (day: number) => new Date(`2026-09-${String(day).padStart(2, "0")}T12:00:00Z`);
+        client.alert.findMany
+            .mockResolvedValueOnce([{ id: "open-old", openedAt: at(1), reads: [] }] as never)
+            .mockResolvedValueOnce([{ id: "resolved", openedAt: at(24), reads: [{ readAt: at(24) }] }] as never);
         vi.useFakeTimers({ now: new Date("2026-09-25T12:00:00Z"), toFake: ["Date"] });
         try {
             await expect(alertService.getVisible(OWNER)).resolves.toEqual([
-                { id: "a-1", read: true },
-                { id: "a-2", read: false },
+                { id: "resolved", openedAt: at(24), read: true },
+                { id: "open-old", openedAt: at(1), read: false },
             ]);
         } finally {
             vi.useRealTimers();
         }
-        expect(client.alert.findMany).toHaveBeenCalledWith(
+        const [[open], [resolved]] = client.alert.findMany.mock.calls;
+        // Open Alerts are never capped, so one opened long ago still counts in the sidebar and Needs attention.
+        expect(open).toEqual(
             expect.objectContaining({
-                where: {
-                    organizationId: "org-1",
-                    OR: [{ resolvedAt: null }, { resolvedAt: { gte: new Date("2026-09-18T12:00:00Z") } }],
-                },
+                where: { organizationId: "org-1", resolvedAt: null },
                 orderBy: { openedAt: "desc" },
+            }),
+        );
+        expect(open).not.toHaveProperty("take");
+        expect(resolved).toEqual(
+            expect.objectContaining({
+                where: { organizationId: "org-1", resolvedAt: { gte: new Date("2026-09-18T12:00:00Z") } },
+                take: 200,
                 // The App an Alert is about, so its rows group and link by App, not by parsing its path.
                 select: expect.objectContaining({
                     appId: true,
@@ -365,38 +371,26 @@ describe("Alert pages and settings", () => {
         );
     });
 
-    it("shows an App's Alerts to whoever reads the App, a Backup's to Backups, and the rest to admins", () => {
-        const server = { kind: "SERVER_OFFLINE" as const, appId: null };
-        const app = { kind: "DEPLOYMENT_FAILED" as const, appId: "app-1" };
-        const appBackup = { kind: "BACKUP_FAILED" as const, appId: "app-1" };
-        const backup = { kind: "BACKUP_OVERDUE" as const, appId: null };
-        expect([server, app, appBackup, backup].every((alert) => alertVisibleTo(OWNER, alert))).toBe(true);
-
-        const reader = memberWith({ canAccessBackups: false });
-        expect([server, app, appBackup, backup].map((alert) => alertVisibleTo(reader, alert))).toEqual([
-            false,
-            true,
-            false,
-            false,
-        ]);
-        const backups = memberWith({ canAccessBackups: true });
-        expect([server, app, appBackup, backup].map((alert) => alertVisibleTo(backups, alert))).toEqual([
-            false,
-            true,
-            true,
-            true,
-        ]);
-        expect(alertVisibleTo({ ...OWNER, organizationRole: "member" }, app)).toBe(false);
+    it("asks only for a member's own Alerts, so others' cannot crowd theirs out", async () => {
+        client.alert.findMany.mockResolvedValue([] as never);
+        await alertService.getVisible(memberWith({ canAccessBackups: false }));
+        expect(client.alert.findMany.mock.calls[0]?.[0]?.where).toEqual(
+            expect.objectContaining({ OR: [{ appId: { in: ["app-1"] }, kind: { notIn: expect.any(Array) } }] }),
+        );
     });
 
-    it("counts an admin's unread Alerts in the database, and a member's among those they see", async () => {
-        client.alert.count.mockResolvedValue(3 as never);
-        await expect(alertService.countUnread(OWNER)).resolves.toBe(3);
-        client.alert.findMany.mockResolvedValue([
-            { kind: "SERVER_OFFLINE", appId: null },
-            { kind: "DEPLOYMENT_FAILED", appId: "app-1" },
-        ] as never);
-        await expect(alertService.countUnread(memberWith({ canAccessBackups: false }))).resolves.toBe(1);
+    it("shows an App's Alerts to whoever reads the App, a Backup's to Backups, and the rest to admins", () => {
+        expect(visibleAlertsWhere(OWNER)).toEqual({});
+        const backupKinds = ["BACKUP_FAILED", "BACKUP_OVERDUE", "BACKUP_STUCK"];
+        const reader = visibleAlertsWhere(memberWith({ canAccessBackups: false }));
+        expect(reader).toEqual({ OR: [{ appId: { in: ["app-1"] }, kind: { notIn: expect.any(Array) } }] });
+        expect(reader.OR?.[0]?.kind).toEqual({ notIn: expect.arrayContaining(backupKinds) });
+        expect(visibleAlertsWhere(memberWith({ canAccessBackups: true }))).toEqual({
+            OR: [{ appId: { in: ["app-1"] } }, { appId: null, kind: { in: expect.arrayContaining(backupKinds) } }],
+        });
+        expect(visibleAlertsWhere({ ...OWNER, organizationRole: "member" })).toEqual({
+            OR: [{ appId: { in: [] }, kind: { notIn: expect.any(Array) } }],
+        });
     });
 
     it("reads and saves the Organization switch and the signed-in member's own", async () => {

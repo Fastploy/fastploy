@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("./overview-dashboard", () => ({
@@ -39,8 +39,6 @@ it("shows the Overview the API answers, with the Computes a new Project may use"
             isAdmin: true,
             projects: [{ id: "p", name: "Shop", apps: [] }],
             deployments: [],
-            alerts: [],
-            readOpenAlerts: 0,
             computes: [],
         },
         computeOptions: [{ id: "c", name: "Primary" }],
@@ -54,4 +52,23 @@ it("says what failed when the Overview cannot load", async () => {
     api.answer(appContracts.getOverview, new ApiProblem(500, { requestId: "req-1" }));
     renderPage();
     expect(await screen.findByText("Something failed on our side. Try again.")).toBeTruthy();
+});
+
+it("reads the usage again on its own, as Monitoring does", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+        vi.useRealTimers();
+    });
+    api.answer(appContracts.getOverview, {
+        data: { isAdmin: true, projects: [], deployments: [], computes: [] },
+        computeOptions: [],
+    });
+    renderPage();
+    await screen.findByText("0 Projects, 0 Computes");
+    const reads = () => api.calls.filter(({ contract }) => contract === appContracts.getOverview).length;
+    expect(reads()).toBe(1);
+    await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(reads()).toBe(2);
 });

@@ -32,36 +32,49 @@ function subscriptionsOfKey(key: readonly unknown[]): LiveSubscription[] {
         case "me":
         case "projects":
         case "team":
+        case "overview":
+        case "monitoring":
             return [{ topic: "organization" }];
         default:
             return [];
     }
 }
 
+type Watched = Pick<Query, "queryKey" | "state">;
+type DomainRow = { appDomains: { app: { id: string } }[] };
+type DomainsAnswer = DomainRow[] | { domains: DomainRow[]; builtIn: DomainRow[] };
+
+/** `/domains` answers the Domains and the built-in domains, `/domains/checked` the Domains alone. */
+function appsOfDomains(answer: DomainsAnswer | undefined): string[] {
+    if (!answer) return [];
+    const rows = Array.isArray(answer) ? answer : [...answer.domains, ...answer.builtIn];
+    return rows.flatMap(({ appDomains }) => appDomains.map(({ app }) => app.id));
+}
+
 /**
- * The Apps a Project's canvas lists: their status, such as a rollout that ended, changes in each App's room, which the
- * canvas's own key does not name.
+ * The Apps a list shows the state of. Their changes reach only each App's room, which the list's own key does not
+ * name: a Project's canvas shows their status, such as a rollout that ended, and the Domains page their App domains,
+ * such as one secured once its App deployed.
  */
-function appsOnCanvas(query: Pick<Query, "queryKey" | "state">): string[] {
+function appsListed(query: Watched): string[] {
     const [surface, collection, , view] = query.queryKey;
-    if (surface !== "app" || collection !== "projects" || view !== "canvas") return [];
-    const apps = (query.state.data as { apps?: { id: string }[] } | undefined)?.apps ?? [];
-    return apps.map(({ id }) => id);
+    if (surface !== "app") return [];
+    if (collection === "projects" && view === "canvas")
+        return ((query.state.data as { apps?: { id: string }[] } | undefined)?.apps ?? []).map(({ id }) => id);
+    if (collection === "domains") return appsOfDomains(query.state.data as DomainsAnswer | undefined);
+    return [];
 }
 
-/** The key prefixes of the canvases that list the App. */
-function canvasesListing(queries: Pick<Query, "queryKey" | "state">[], appId: string): KeyPrefix[] {
-    const prefixes: KeyPrefix[] = [];
-    for (const query of queries)
-        for (const id of appsOnCanvas(query)) if (id === appId) prefixes.push(query.queryKey.slice(0, 4));
-    return prefixes;
+/** The keys of the lists that show the App. */
+function listsShowing(queries: Watched[], appId: string): KeyPrefix[] {
+    return queries.filter((query) => new Set(appsListed(query)).has(appId)).map((query) => query.queryKey);
 }
 
-/** The rooms one query needs: its key's, and those of the Apps a canvas lists. */
-function subscriptionsOfQuery(query: Pick<Query, "queryKey" | "state">): LiveSubscription[] {
+/** The rooms one query needs: its key's, and those of the Apps it lists. */
+function subscriptionsOfQuery(query: Watched): LiveSubscription[] {
     return [
         ...subscriptionsOfKey(query.queryKey),
-        ...appsOnCanvas(query).map((id): LiveSubscription => ({ topic: "app", id })),
+        ...appsListed(query).map((id): LiveSubscription => ({ topic: "app", id })),
     ];
 }
 
@@ -100,10 +113,10 @@ function connectLiveQueries(queryClient: QueryClient, socket: LiveSocket) {
     const onChanged = (received: unknown) => {
         const change = liveChangeSchema.safeParse(received);
         if (!change.success) return;
-        // Most App changes do not name their Project: the canvases listing the App read again too.
+        // Most App changes do not name their Project: the lists showing the App read again too.
         const { data } = change;
-        const canvases = data.topic === "app" ? canvasesListing(cache.getAll(), data.id) : [];
-        for (const prefix of [...invalidatedBy(data), ...canvases]) {
+        const lists = data.topic === "app" ? listsShowing(cache.getAll(), data.id) : [];
+        for (const prefix of [...invalidatedBy(data), ...lists]) {
             const key = JSON.stringify(prefix);
             clearTimeout(timers.get(key));
             timers.set(
@@ -126,9 +139,9 @@ function connectLiveQueries(queryClient: QueryClient, socket: LiveSocket) {
         CatchUtils.detach(readAgain, "[Live changes] Reading what a joined room covers");
     });
     const stopWatching = cache.subscribe((event) => {
-        // A canvas's rooms follow the Apps it lists, so a read can change them.
+        // A list's rooms follow the Apps it shows, so a read can change them.
         if (event.type === "observerAdded" || event.type === "observerRemoved" || event.type === "removed") sync();
-        else if (event.type === "updated" && event.action.type === "success" && appsOnCanvas(event.query).length > 0)
+        else if (event.type === "updated" && event.action.type === "success" && appsListed(event.query).length > 0)
             sync();
     });
     attachLiveRooms(socket);

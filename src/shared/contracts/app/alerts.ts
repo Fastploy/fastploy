@@ -3,7 +3,6 @@ import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
 import { alertKindLabels } from "@/shared/model/alert.model";
-import { overviewContracts } from "./overview";
 
 const alertKind = z.enum(Object.keys(alertKindLabels) as [AlertKind, ...AlertKind[]]);
 
@@ -22,6 +21,7 @@ const alertRow = z.object({
 
 export type AlertRow = z.infer<typeof alertRow>;
 
+/** The one source of what the sidebar counts, the Overview's Needs attention and the Alerts page list. */
 const listAlertsContract = defineContract({
     surface: "app",
     method: "GET",
@@ -41,9 +41,8 @@ export const alertsContracts = {
         path: "/alerts/read",
         summary: "Mark Alerts the signed-in person sees read or unread for them; others are ignored",
         body: z.object({ alertIds: z.array(z.string().min(1)).min(1).max(200), read: z.boolean() }),
-        response: z.object({ count: z.number().int().min(0) }),
+        response: z.undefined(),
         access: { kind: "signedIn" },
-        // `/alerts` starts the list's key and the sidebar's count; the Overview shows Needs attention.
-        invalidates: () => [keys.prefix(listAlertsContract), keys.prefix(overviewContracts.getOverview)],
+        invalidates: () => [keys.prefix(listAlertsContract)],
     }),
 };
