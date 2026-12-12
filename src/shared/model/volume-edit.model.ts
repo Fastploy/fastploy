@@ -12,7 +12,8 @@ export function rollsWithoutDowntime(volumes: { sharedAccess: boolean }[]) {
 
 export const appVolumeEditZodModel = z
     .object({
-        containerMountPath: z.string().trim().min(1),
+        /** Absolute, as fastploy.yaml's mount paths: the Server mounts nothing at a relative path. */
+        containerMountPath: z.string().trim().startsWith("/", "Enter a mount path that starts with /, like /data."),
         /** In MB. */
         size: stringToNumber.pipe(z.number().positive("Storage size must be greater than zero.")),
         sharedAccess: z.boolean().default(false),

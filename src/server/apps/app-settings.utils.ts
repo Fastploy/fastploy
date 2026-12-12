@@ -1,5 +1,6 @@
 import type { App } from "@prisma/client";
 import * as z from "zod";
+import { formatBytes } from "@/shared/format/number";
 import { isBuildArgsJson, isDockerStage, isRepositoryPath } from "@/shared/model/app-build-config.model";
 import { AUTOSCALE_NEEDS_CPU } from "@/shared/model/app-resource-limits.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
@@ -95,18 +96,26 @@ const rules: ((app: AppSettings) => string | false | undefined)[] = [
 type VolumeSettings = { size?: number; sharedAccess?: boolean; shareWithOtherApps?: boolean };
 
 /** An existing Volume keeps its size or grows, and keeps whether all replicas share it. */
+const MIB = 1024 * 1024;
+
 export function assertVolumeSettings(
     volume: VolumeSettings,
     previous: Required<Pick<VolumeSettings, "size" | "sharedAccess">> | undefined,
     app: AppSettings,
 ): boolean {
     if (previous && volume.size !== undefined && volume.size < previous.size)
-        throw new ServiceException("Volume size cannot be decreased");
+        throw new ServiceException(
+            `A Volume can't shrink, and this one has ${formatBytes(previous.size * MIB)}. Choose that size or more.`,
+        );
     const sharedAccess = previous?.sharedAccess ?? volume.sharedAccess ?? false;
     if (maximumReplicas(app) > 1 && !sharedAccess)
-        throw new ServiceException("This App runs several replicas, so the volume must be shared by all replicas.");
+        throw new ServiceException(
+            "This App runs several Replicas, so all of them must mount its Volume. Set Mounted by to All replicas.",
+        );
     if (volume.shareWithOtherApps && !sharedAccess)
-        throw new ServiceException("Only volumes shared by all replicas can be shared with other Apps.");
+        throw new ServiceException(
+            "Other Apps can attach only a Volume all Replicas mount. Set Mounted by to All replicas.",
+        );
     return sharedAccess;
 }
 

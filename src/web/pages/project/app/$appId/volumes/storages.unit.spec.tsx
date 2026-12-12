@@ -229,6 +229,23 @@ it("says while a Volume's image is made or grown on its Server, and why it could
     expect(screen.queryByRole("button", { name: /Replicated/ })).toBeNull();
 });
 
+it("says in plain words why a Volume could not be made, with the Server's own words folded away", async () => {
+    renderVolumes([
+        volume({
+            id: "c",
+            containerMountPath: "/c",
+            state: "FAILED",
+            stateError: "Its Server couldn't make this Volume. Deploy the App to try again.\nlosetup: exit status 1",
+        }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Not created: why" }));
+    const why = await screen.findByRole("dialog");
+    expect(within(why).getByText("Its Server couldn't make this Volume. Deploy the App to try again.")).toBeTruthy();
+    const details = within(why).getByText("Technical details").closest("details");
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain("losetup: exit status 1");
+});
+
 it("marks a Volume moving to another Server, and offers no second move", () => {
     renderVolumes([
         volume({ id: "a", containerMountPath: "/a", state: "READY", movingSince: new Date("2026-12-08T10:00:00Z") }),

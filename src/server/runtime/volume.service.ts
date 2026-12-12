@@ -21,6 +21,7 @@ import {
     type StorageReport,
     spareRoom,
     unknownImages,
+    volumeFailureDetail,
     volumeRoom,
     volumeWaitWords,
 } from "./volume.utils";
@@ -478,7 +479,7 @@ class VolumeService {
                 where: { handle, serverId, state: "RESIZING" },
                 data: succeeded
                     ? { state: "READY", stateError: null, imageSize: Math.round((sizeBytes ?? 0) / MIB) }
-                    : { state: "READY", stateError: error },
+                    : { state: "READY", stateError: volumeFailureDetail("grow", error) },
             });
         } else if (work.kind === "volume.delete") {
             await this.recordDelete(serverId, handle, succeeded ? null : error);
@@ -558,9 +559,10 @@ class VolumeService {
     private async recordCreate(serverId: string, handle: string, error: string | null) {
         const waits = await this.waitsForDeletions(serverId, error);
         const state = error === null ? "READY" : waits ? "CREATING" : "FAILED";
+        const stateError = state === "FAILED" && error !== null ? volumeFailureDetail("make", error) : error;
         await dataAccess.client.appVolume.updateMany({
             where: { handle, serverId, state: "CREATING" },
-            data: { state, stateError: error },
+            data: { state, stateError },
         });
         // Its Replicas join the Server's workloads document once the image is there.
         if (state !== "FAILED") signalNodeWork(serverId);

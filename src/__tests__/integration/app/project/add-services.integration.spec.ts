@@ -17,6 +17,7 @@ const github = vi.hoisted(() => ({
         owner: { login: string };
     }[],
     files: new Map<string, string>(),
+    branches: [] as string[],
 }));
 vi.mock("@/server/adapters/github-app.adapter", async (importOriginal) => {
     const original = await importOriginal<typeof import("@/server/adapters/github-app.adapter")>();
@@ -24,6 +25,7 @@ vi.mock("@/server/adapters/github-app.adapter", async (importOriginal) => {
         ...original,
         default: {
             listRepositories: async () => github.repositories,
+            listBranches: async () => github.branches.map((name) => ({ name })),
             readRepositoryFile: async (
                 _installation: string,
                 _id: string,
@@ -122,6 +124,7 @@ describe("adding services to an Environment", () => {
         vi.stubEnv("FP_ENCRYPTION_KEY", "k".repeat(64));
         github.repositories = [];
         github.files.clear();
+        github.branches = [];
         const { organization, compute } = await createTestOrganizationAndCompute("add");
         const { project, environment } = await createTestProjectAndEnvironment("Shop", organization.id, compute.id);
         projectId = project.id;
@@ -268,6 +271,51 @@ describe("adding services to an Environment", () => {
             gitBranch: "main",
             githubRepositoryName: "api",
         });
+    });
+
+    it("adds a repository on the branch and root directory chosen, reading its Dockerfile there", async () => {
+        github.branches = ["feature/search", "main"];
+        github.files.set("acme/api@feature/search:apps/web/Dockerfile", "FROM node:24-slim\nEXPOSE 4000\n");
+        const source = repository("api");
+        const listed = await api.call(
+            api.client.call(appContracts.listStackBranches, {
+                params: { projectId },
+                query: {
+                    githubAppInstallationId: installationId,
+                    githubRepositoryId: "1",
+                    githubRepositoryOwner: "acme",
+                    githubRepositoryName: "api",
+                },
+            }),
+        );
+        expect(listed).toMatchObject({ status: "success" });
+        expect(listed.data?.[0]).toBe("main");
+
+        const refused = await createAppFromQuickSource(projectId, environmentId, { ...source, gitBranch: "gone" });
+        expect(refused).toMatchObject({
+            status: "error",
+            message: "api has no branch gone. Choose one of its branches.",
+        });
+
+        const result = await createAppFromQuickSource(projectId, environmentId, {
+            ...source,
+            gitBranch: "feature/search",
+            rootDirectory: "apps/web",
+        });
+        expect(result).toMatchObject({ status: "success", message: "api added" });
+        const [app] = await apps();
+        expect(app.appPorts.map(({ port }) => port)).toEqual([4000]);
+        const stored = await ctx.getDataAccess().client.app.findUniqueOrThrow({ where: { id: app.id } });
+        expect(stored).toMatchObject({ gitBranch: "feature/search", rootDirectory: "apps/web" });
+    });
+
+    it("refuses a root directory outside the repository", async () => {
+        const result = await createAppFromQuickSource(projectId, environmentId, {
+            ...repository("api"),
+            rootDirectory: "../etc",
+        });
+        expect(result).toMatchObject({ status: "error" });
+        expect(await apps()).toEqual([]);
     });
 
     it("keeps port 80 for a repository Railpack builds", async () => {

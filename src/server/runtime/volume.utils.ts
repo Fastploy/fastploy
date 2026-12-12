@@ -21,6 +21,20 @@ export const NO_ROOM = "does not fit";
 
 export const refusedForRoom = (error: string | null) => error?.includes(NO_ROOM) ?? false;
 
+/**
+ * What a Volume's `stateError` holds once its Server could not make or grow its image: a plain sentence the Storage tab
+ * shows, then the Agent's own words, which it folds under "Technical details".
+ */
+export function volumeFailureDetail(action: "make" | "grow", error: string) {
+    const plain = refusedForRoom(error)
+        ? `Its Server has no room to ${action} this Volume. Delete Volumes on that Server or choose a smaller size, then deploy again.`
+        : `Its Server couldn't ${action} this Volume. Deploy the App to try again.`;
+    return `${plain}\n${error}`;
+}
+
+/** The Agent's own words in a `stateError`, below the sentence `volumeFailureDetail` put first. */
+const agentWords = (stateError: string) => stateError.split("\n").slice(1).join("\n").trim();
+
 /** Why an image waits, the same for an App's Volume and every other image a Server makes. */
 export const deletionWaitWords = (server: string, image: string) =>
     `Server ${server} is still deleting Volumes to make room for ${image}.`;
@@ -132,5 +146,6 @@ export function volumeWaitWords(wait: VolumeWait, volume: { path: string; server
     const plain = refusedForRoom(error)
         ? `Server ${server} has no room for the App's Volume at ${path}. Delete Volumes on ${server} or choose a smaller size, then deploy again.`
         : `Server ${server} could not make the App's Volume at ${path}. Deploy again to try once more.`;
-    return { detail: error ? `${plain}\n${error}` : plain, terminal: true };
+    const technical = error && agentWords(error);
+    return { detail: technical ? `${plain}\n${technical}` : plain, terminal: true };
 }

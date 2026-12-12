@@ -46,10 +46,10 @@ import { installationSettingsUrl } from "@/web/lib/utils/github-installation.uti
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ContainerImagePage } from "./container-image-page";
-import { QuickActions } from "./quick-actions";
-import { pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
+import { branchBusyKey, pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
+import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
 
-type Page = "root" | "github" | "database" | "file" | "image" | "postgres";
+type Page = "root" | "github" | "database" | "file" | "image" | "postgres" | "repository";
 
 const PAGE_TITLES: Record<Exclude<Page, "root">, { title: string; placeholder: string }> = {
     github: { title: "GitHub Repository", placeholder: "Search repositories…" },
@@ -57,6 +57,7 @@ const PAGE_TITLES: Record<Exclude<Page, "root">, { title: string; placeholder: s
     file: { title: "fastploy.yaml", placeholder: "Search repositories…" },
     image: { title: "Container Image", placeholder: "Image name, like nginx:alpine or ghcr.io/acme/web:1.2" },
     postgres: { title: "PostgreSQL", placeholder: "Search versions…" },
+    repository: { title: "Branch", placeholder: "Search branches…" },
 };
 
 /** The template whose database chooses its PostgreSQL major on its own page. */
@@ -66,11 +67,7 @@ type RepositoryGroup = { installation: GitHubInstallationViewModel; repositories
 type Repositories = { loading: boolean; groups: RepositoryGroup[]; failed: boolean };
 type QuickSource = InputOf<typeof appContracts.createAppFromQuickSource>["body"]["source"];
 type QuickCreate = (key: string, input: object, label: string, next?: QuickNext) => Promise<void>;
-type PickRepository = (
-    installation: GitHubInstallationViewModel,
-    repository: GitHubRepositoryViewModel,
-    next?: QuickNext,
-) => void;
+type PickRepository = (installation: GitHubInstallationViewModel, repository: GitHubRepositoryViewModel) => void;
 
 /** The App's tab a pick opens: its Deployments when it deploys now, its Variables when they come first. */
 const NEXT_TAB: Record<QuickNext, string> = { deploy: "deployments", variables: "variables" };
@@ -151,11 +148,12 @@ function useGitHubRepositories(open: boolean, installations: GitHubInstallationV
     return loaded ?? NO_REPOSITORIES;
 }
 
-/** Whether the menu is open, the page it shows and that page's search. */
+/** Whether the menu is open, the page it shows, that page's search, and the repository whose branches it lists. */
 function useMenuPages() {
     const [open, setOpen] = useState(false);
     const [page, setPage] = useState<Page>("root");
     const [search, setSearch] = useState("");
+    const [picked, setPicked] = useState<PickedRepository>();
     const go = (next: Page, keepSearch = "") => {
         setPage(next);
         setSearch(keepSearch);
@@ -166,8 +164,14 @@ function useMenuPages() {
         search,
         setSearch,
         go,
-        back: () => go("root"),
+        // A repository's branches go back to the repositories.
+        back: () => go(page === "repository" ? "github" : "root"),
         close: () => setOpen(false),
+        picked,
+        pickRepository: ((installation, repository) => {
+            setPicked({ installation, repository });
+            go("repository");
+        }) satisfies PickRepository,
         // Reset on open rather than on close, so the closing animation finishes on the page it started from.
         show: () => {
             go("root");
@@ -202,7 +206,7 @@ export default function CreateProjectActions({
     const quickSource = useApiMutation(appContracts.createAppFromQuickSource, { problems: "caller" });
     const fromTemplate = useApiMutation(appContracts.createAppsFromTemplate, { problems: "caller" });
     const linkFileStack = useApiMutation(appContracts.linkFileStack, { problems: "caller" });
-    const { open, page, search, setSearch, go, back, close, show } = useMenuPages();
+    const { open, page, search, setSearch, go, back, close, show, picked, pickRepository } = useMenuPages();
     const [busy, setBusy] = useState<string>();
     const installations = useMemo(
         () => githubInstallations.filter(({ suspendedAt, removedAt }) => !suspendedAt && !removedAt),
@@ -268,13 +272,22 @@ export default function CreateProjectActions({
     const postgresTemplate = templates.find(({ name }) => name === POSTGRES_TEMPLATE);
     const pickPostgres = (major: PostgresMajor) => postgresTemplate && createFromTemplate(postgresTemplate, major);
 
-    const pickRepository: PickRepository = (installation, repository, next = "deploy") =>
+    const addFromBranch: AddFromBranch = (branch, rootDirectory, next) => {
+        if (!picked) return;
+        const { installation, repository } = picked;
         void quickCreate(
-            `github:${repository.id}`,
-            { kind: "github", githubAppInstallationId: installation.id, githubRepositoryId: repository.id },
+            branchBusyKey(repository, branch),
+            {
+                kind: "github",
+                githubAppInstallationId: installation.id,
+                githubRepositoryId: repository.id,
+                gitBranch: branch,
+                rootDirectory,
+            },
             repository.name,
             next,
         );
+    };
 
     const linkFile: PickRepository = (installation, repository) => {
         if (busy) return;
@@ -367,6 +380,9 @@ export default function CreateProjectActions({
                                 <CommandEmpty>Nothing matches “{search}”.</CommandEmpty>
                             )}
                             <PageRows
+                                projectId={projectId}
+                                picked={picked}
+                                addFromBranch={addFromBranch}
                                 page={page}
                                 search={search}
                                 busy={busy}
@@ -402,6 +418,9 @@ function showsEmptyMessage(page: Page, repositories: Repositories) {
 }
 
 type PageRowsProps = {
+    projectId: string;
+    picked?: PickedRepository;
+    addFromBranch: AddFromBranch;
     page: Page;
     search: string;
     busy?: string;
@@ -432,7 +451,7 @@ function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: Page
         case "root":
             return <RootPage search={search} busy={busy} quickCreate={quickCreate} {...props} />;
         case "github":
-            return <GitHubPage {...repositoryPage} busyPrefix="github" onPick={props.pickRepository} quick />;
+            return <GitHubPage {...repositoryPage} busyPrefix="github" onPick={props.pickRepository} next />;
         case "database":
             return <TemplateRows templates={props.templates} busy={busy} pickTemplate={props.pickTemplate} />;
         case "file":
@@ -443,6 +462,17 @@ function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: Page
             );
         case "postgres":
             return <PostgresVersions busy={busy} pickPostgres={props.pickPostgres} />;
+        case "repository":
+            return (
+                props.picked && (
+                    <RepositoryBranchPage
+                        projectId={props.projectId}
+                        picked={props.picked}
+                        busy={busy}
+                        add={props.addFromBranch}
+                    />
+                )
+            );
     }
 }
 
@@ -555,9 +585,9 @@ function RootPage({
                                 key={`${installation.id}:${repository.id}`}
                                 repository={repository}
                                 withOwner
-                                busy={busy === `github:${repository.id}`}
+                                busy={false}
+                                next
                                 onSelect={() => pickRepository(installation, repository)}
-                                onVariablesFirst={() => pickRepository(installation, repository, "variables")}
                             />
                         )),
                     )}
@@ -627,8 +657,8 @@ type RepositoryPageProps = {
     busy?: string;
     busyPrefix: string;
     onPick: PickRepository;
-    /** Rows offer "Deploy now" and "Add variables first"; a fastploy.yaml link has one action. */
-    quick?: boolean;
+    /** Rows lead to the repository's branches; a fastploy.yaml link follows the file at once. */
+    next?: boolean;
     searchEverything: () => void;
 };
 
@@ -637,7 +667,7 @@ type RepositoryPageProps = {
  * ends in a dead end: without the App it installs it, and a missing repository is one click from GitHub's access
  * settings.
  */
-function GitHubPage({ installations, repositories, busy, busyPrefix, onPick, quick, ...props }: RepositoryPageProps) {
+function GitHubPage({ installations, repositories, busy, busyPrefix, onPick, next, ...props }: RepositoryPageProps) {
     if (installations.length === 0) return <ConnectGitHub canConnectGitHub={props.canConnectGitHub} />;
     if (repositories.loading) return <LoadingRows />;
     return (
@@ -655,8 +685,8 @@ function GitHubPage({ installations, repositories, busy, busyPrefix, onPick, qui
                             value={`${installation.id}:${repository.fullName}`}
                             repository={repository}
                             busy={busy === `${busyPrefix}:${repository.id}`}
+                            next={next}
                             onSelect={() => onPick(installation, repository)}
-                            onVariablesFirst={quick ? () => onPick(installation, repository, "variables") : undefined}
                         />
                     ))}
                 </CommandGroup>
@@ -719,9 +749,9 @@ function RepositoryAccessRows({
     );
 }
 
-/** The menu's keys; on a page of repositories or an image, Enter deploys now and ⌘Enter adds variables first. */
+/** The menu's keys; on a repository's branches or an image, Enter deploys now and ⌘Enter adds variables first. */
 function MenuKeys({ page }: { page: Page }) {
-    const quick = page === "github" || page === "image";
+    const quick = page === "repository" || page === "image";
     return (
         <div className="flex items-center gap-4 border-t px-4 py-3 text-label-12 text-muted-foreground">
             <span>
@@ -764,7 +794,6 @@ function MenuRow({
     monoHint,
     busy,
     forceMount,
-    actions,
     onSelect,
 }: {
     icon?: ComponentType<{ className?: string }>;
@@ -780,8 +809,6 @@ function MenuRow({
     monoHint?: boolean;
     busy?: boolean;
     forceMount?: boolean;
-    /** Choices shown on the selected row, such as "Add variables first". */
-    actions?: ReactNode;
     onSelect: () => void;
 }) {
     return (
@@ -793,40 +820,19 @@ function MenuRow({
             className="group h-11 gap-3 rounded-lg px-3 text-label-14 data-[selected=true]:bg-surface-active"
         >
             <RowIcon icon={Icon} image={image} />
-            <RowText label={label} detail={detail} mono={mono} compact={Boolean(actions)} />
+            <RowText label={label} detail={detail} mono={mono} />
             <span className="ml-auto flex shrink-0 items-center gap-2 text-label-12 text-muted-foreground">
-                {!busy && actions}
-                <RowTrailing
-                    busy={busy}
-                    hint={hint}
-                    hintClassName={cn(monoHint && "font-mono", actions && "max-md:hidden")}
-                    next={next}
-                />
+                <RowTrailing busy={busy} hint={hint} hintClassName={cn(monoHint && "font-mono")} next={next} />
             </span>
         </CommandItem>
     );
 }
 
-/** The row's name and its detail; `compact` rows leave the detail out on a phone, for their choices. */
-function RowText({
-    label,
-    detail,
-    mono,
-    compact,
-}: {
-    label: string;
-    detail?: string;
-    mono?: boolean;
-    compact: boolean;
-}) {
+function RowText({ label, detail, mono }: { label: string; detail?: string; mono?: boolean }) {
     return (
         <>
             <span className={cn("min-w-0 truncate text-foreground", mono && "font-mono text-label-13")}>{label}</span>
-            {detail && (
-                <span className={cn("min-w-0 truncate text-copy-13 text-muted-foreground", compact && "max-md:hidden")}>
-                    {detail}
-                </span>
-            )}
+            {detail && <span className="min-w-0 truncate text-copy-13 text-muted-foreground">{detail}</span>}
         </>
     );
 }
@@ -868,17 +874,24 @@ const wholePercent = new Intl.NumberFormat("en", { style: "percent", maximumFrac
 const statsHint = (stats: TemplateOption["stats"]) =>
     stats && `${compactCount.format(stats.deploys)} deploys · ${wholePercent.format(stats.successRate)} succeed`;
 
-/** A database, found by its name and what it is for. */
+const eitherVersion = new Intl.ListFormat("en", { type: "disjunction" });
+
+/** "Version 9.7.4 · Relational database", or "Version 18 or 19 · …" for one whose version is chosen next. */
+const templateDetail = ({ versions, description }: TemplateOption) =>
+    versions.length ? `Version ${eitherVersion.format(versions)} · ${description}` : description;
+
+/** A database, found by its name and what it is for, with the version it runs or the choice of one. */
 function TemplateRow({ template, busy, onSelect }: { template: TemplateOption; busy: boolean; onSelect: () => void }) {
     return (
         <MenuRow
             image={resolveTemplateIconSource(template.iconName)}
             icon={Stack}
             label={template.name}
-            detail={template.description}
+            detail={templateDetail(template)}
             hint={statsHint(template.stats)}
-            keywords={[template.description, "database"]}
+            keywords={[template.description, "database", ...template.versions]}
             busy={busy}
+            next={template.versions.length > 1}
             onSelect={onSelect}
         />
     );
@@ -890,15 +903,15 @@ function RepositoryRow({
     value,
     busy,
     withOwner,
+    next,
     onSelect,
-    onVariablesFirst,
 }: {
     repository: GitHubRepositoryViewModel;
     value?: string;
     busy: boolean;
     withOwner?: boolean;
+    next?: boolean;
     onSelect: () => void;
-    onVariablesFirst?: () => void;
 }) {
     return (
         <MenuRow
@@ -910,7 +923,7 @@ function RepositoryRow({
             hint={repository.defaultBranch}
             monoHint
             busy={busy}
-            actions={onVariablesFirst && <QuickActions onVariablesFirst={onVariablesFirst} />}
+            next={next}
             onSelect={onSelect}
         />
     );

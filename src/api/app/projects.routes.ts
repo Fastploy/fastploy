@@ -45,9 +45,15 @@ async function requireEnvironmentInProject(organizationId: string, projectId: st
     if (!environments.some(({ id }) => id === environmentId)) throw new ServiceException("Environment not found.");
 }
 
-async function dockerfilePort(organizationId: string, selection: GitHubRepositorySelection, branch: string) {
+async function dockerfilePort(
+    organizationId: string,
+    selection: GitHubRepositorySelection,
+    branch: string,
+    rootDirectory: string,
+) {
+    const path = rootDirectory ? `${rootDirectory.replace(/\/+$/, "")}/Dockerfile` : "Dockerfile";
     const dockerfile = await githubAppService
-        .readRepositoryFile(organizationId, selection, branch, "Dockerfile")
+        .readRepositoryFile(organizationId, selection, branch, path)
         .catch(() => undefined);
     return dockerfile && exposedPort(dockerfile.content);
 }
@@ -97,7 +103,13 @@ async function createGitHubApp(session: UserSession, base: Base, source: Extract
         githubRepositoryOwner: repository.owner,
         githubRepositoryName: repository.name,
     };
-    const port = await dockerfilePort(session.organizationId, selection, repository.defaultBranch);
+    const branch = source.gitBranch ?? repository.defaultBranch;
+    if (
+        branch !== repository.defaultBranch &&
+        !(await githubAppService.listBranches(session.organizationId, selection)).includes(branch)
+    )
+        throw new ServiceException(`${repository.name} has no branch ${branch}. Choose one of its branches.`);
+    const port = await dockerfilePort(session.organizationId, selection, branch, source.rootDirectory);
     const app = await appService.save(
         {
             ...base,
@@ -105,7 +117,8 @@ async function createGitHubApp(session: UserSession, base: Base, source: Extract
             name: repository.name,
             sourceType: "GITHUB",
             buildMethod: "AUTOMATIC",
-            gitBranch: repository.defaultBranch,
+            gitBranch: branch,
+            rootDirectory: source.rootDirectory || null,
             gitUrl: `https://github.com/${repository.owner}/${repository.name}.git`,
         },
         port === undefined,
@@ -214,6 +227,7 @@ export const projectsRoutes = [
     bind(projectsContracts.listProjectRepositories, ({ identity: { session }, query }) =>
         githubAppService.listRepositories(session.organizationId, query.installationId),
     ),
+
     bind(projectsContracts.createApp, async ({ identity: { session }, params, body }) => {
         await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);
         const { id } = await appService.save({

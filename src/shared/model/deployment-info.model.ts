@@ -114,3 +114,18 @@ export const deploymentDetailsResponseZodModel = deploymentInfoZodModel
 
 export type DeploymentInfoModel = z.infer<typeof deploymentInfoZodModel>;
 export type DeploymentStatus = z.infer<typeof deploymentStatusEnumZod>;
+
+/** Statuses of a Deployment whose image ran: the one serving, and one another replaced. */
+const RAN: ReadonlySet<DeploymentStatus> = new Set(["DEPLOYED", "SHUTDOWN"]);
+
+/**
+ * Why a Deployment of an App's history, newest first, can't be rolled back to: it is the App's latest, or it never
+ * ran, so it left no image to run again. Undefined when it can. The dashboard and `fastploy rollback` share it.
+ */
+export function rollbackBlocker(
+    item: Pick<DeploymentInfoModel, "deploymentId" | "status">,
+    history: Pick<DeploymentInfoModel, "deploymentId">[],
+): "current" | "no-image" | undefined {
+    if (item.deploymentId === history[0]?.deploymentId) return "current";
+    return RAN.has(item.status) ? undefined : "no-image";
+}

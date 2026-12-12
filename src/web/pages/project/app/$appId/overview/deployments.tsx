@@ -61,13 +61,15 @@ import {
     deploymentTitle,
     findQuietBuild,
     getDeploySteps,
-    isRollbackTarget,
     rollbackPrompt,
+    rollbackUnavailable,
     withLinkedDeployment,
     withLiveStatus,
 } from "./deployments.utils";
 
 type CanvasPanel = ReturnType<typeof useCanvasPanel>;
+/** Rolling back to one Deployment, or why it can't be. */
+type RollBackAction = { unavailable?: string; run: () => void };
 
 const LOAD_FAILED = "Couldn't load Deployments. Retry in a moment.";
 
@@ -194,10 +196,12 @@ function useOpenDeployment(activeId: string | undefined) {
  */
 function useRollBack(app: AppExtendedModel, refresh: () => Promise<unknown>) {
     const navigate = useNavigate();
+    const { formatDateTime } = useDateFormat();
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const rollBack = useApiMutation(appContracts.rollBackApp, { problems: "caller" });
     return async (item: DeploymentInfoModel) => {
-        const confirm = await openDialog({ ...rollbackPrompt(item), okButton: "Roll back" });
+        const prompt = rollbackPrompt(item, formatDateTime(item.createdAt));
+        const confirm = await openDialog({ ...prompt, okButton: "Roll back" });
         if (!confirm) return;
         const started = await Toast.fromMutation(
             () => rollBack.mutateAsync({ params: { appId: app.id, deploymentId: item.deploymentId } }),
@@ -312,7 +316,12 @@ function DeploymentHistory({
                         isRunning={item.deploymentId === runningId}
                         logHeight={logHeight}
                         onToggle={() => onToggle(item.deploymentId)}
-                        onRollBack={onRollBack && isRollbackTarget(item) ? () => onRollBack(item) : undefined}
+                        rollBack={
+                            onRollBack && {
+                                unavailable: rollbackUnavailable(item, deployments),
+                                run: () => onRollBack(item),
+                            }
+                        }
                     />
                 ))}
             </ol>
@@ -328,10 +337,11 @@ type DeploymentItemProps = {
     isRunning: boolean;
     logHeight: string;
     onToggle: () => void;
-    onRollBack?: () => void;
+    /** Only for someone who may deploy the App. */
+    rollBack?: RollBackAction;
 };
 
-function DeploymentItem({ app, item, expanded, isRunning, logHeight, onToggle, onRollBack }: DeploymentItemProps) {
+function DeploymentItem({ app, item, expanded, isRunning, logHeight, onToggle, rollBack }: DeploymentItemProps) {
     const active = ACTIVE.has(item.status);
     const elapsed = useElapsedSeconds(item.createdAt, active);
     // An open deploy shows its clock and Build time on its steps; the row's would say it again.
@@ -362,10 +372,12 @@ function DeploymentItem({ app, item, expanded, isRunning, logHeight, onToggle, o
                         aria-hidden="true"
                     />
                 </button>
-                <DeploymentMenu deploymentId={item.deploymentId} onRollBack={onRollBack} />
+                <DeploymentMenu deploymentId={item.deploymentId} rollBack={rollBack} />
             </div>
 
-            {expanded && <DeploymentDetails app={app} item={item} elapsed={elapsed} logHeight={logHeight} />}
+            {expanded && (
+                <DeploymentDetails app={app} item={item} elapsed={elapsed} logHeight={logHeight} rollBack={rollBack} />
+            )}
         </li>
     );
 }
@@ -463,7 +475,7 @@ function DeploymentSource({ item }: { item: DeploymentInfoModel }) {
     );
 }
 
-function DeploymentMenu({ deploymentId, onRollBack }: { deploymentId: string; onRollBack?: () => void }) {
+function DeploymentMenu({ deploymentId, rollBack }: { deploymentId: string; rollBack?: RollBackAction }) {
     const copyId = async () => {
         await navigator.clipboard.writeText(deploymentId);
         toast.success("Deployment ID copied");
@@ -476,9 +488,15 @@ function DeploymentMenu({ deploymentId, onRollBack }: { deploymentId: string; on
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-                {onRollBack && (
-                    <DropdownMenuItem onSelect={onRollBack}>
-                        <RollBack /> Roll back to this Deployment
+                {rollBack && (
+                    <DropdownMenuItem disabled={Boolean(rollBack.unavailable)} onSelect={rollBack.run}>
+                        <RollBack />
+                        <span>
+                            <span className="block">Roll back to this Deployment</span>
+                            {rollBack.unavailable && (
+                                <span className="block text-copy-13 text-muted-foreground">{rollBack.unavailable}</span>
+                            )}
+                        </span>
                     </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onSelect={() => void copyId()}>
@@ -495,11 +513,13 @@ function DeploymentDetails({
     item,
     elapsed,
     logHeight,
+    rollBack,
 }: {
     app: AppExtendedModel;
     item: DeploymentInfoModel;
     elapsed?: number;
     logHeight: string;
+    rollBack?: RollBackAction;
 }) {
     // An image deploy has nothing to build; its log is the deploy alone.
     const builds = isGitSource(app.sourceType);
@@ -507,6 +527,7 @@ function DeploymentDetails({
         <div className="space-y-4 border-t px-3 py-4 animate-in fade-in-0 duration-base">
             <DeploySteps steps={getDeploySteps(item, builds, elapsed)} />
             <FailureReason item={item} full />
+            {rollBack && <RollBackButton rollBack={rollBack} />}
             {item.vault && (
                 <p className="text-copy-13 text-muted-foreground">
                     Zeeli Vault version {item.vault.version} ({item.vault.projectName} / {item.vault.environmentName})
@@ -519,6 +540,24 @@ function DeploymentDetails({
             <div className={cn("flex min-h-0 flex-col", logHeight)}>
                 <BuildLogsStreamed deploymentId={item.deploymentId} fullHeight />
             </div>
+        </div>
+    );
+}
+
+/** An open Deployment's Roll back, with the reason beside it when it can't be. */
+function RollBackButton({ rollBack }: { rollBack: RollBackAction }) {
+    return (
+        <div className="flex flex-wrap items-center gap-3">
+            <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={Boolean(rollBack.unavailable)}
+                onClick={rollBack.run}
+            >
+                <RollBack /> Roll back to this Deployment
+            </Button>
+            {rollBack.unavailable && <span className="text-copy-13 text-muted-foreground">{rollBack.unavailable}</span>}
         </div>
     );
 }

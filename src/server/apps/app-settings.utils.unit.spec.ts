@@ -84,10 +84,10 @@ describe("assertVolumeSettings", () => {
     });
 
     it.each<[Parameters<typeof assertVolumeSettings>[0], typeof previous | undefined, AppSettings, string]>([
-        [{ size: 1_024 }, previous, {}, "Volume size cannot be decreased"],
-        [{}, undefined, { replicas: 2 }, "the volume must be shared by all replicas"],
-        [{}, previous, autoscaling, "the volume must be shared by all replicas"],
-        [{ shareWithOtherApps: true }, undefined, {}, "Only volumes shared by all replicas can be shared"],
+        [{ size: 1_024 }, previous, {}, "A Volume can't shrink, and this one has 2 GB. Choose that size or more."],
+        [{}, undefined, { replicas: 2 }, "all of them must mount its Volume. Set Mounted by to All replicas."],
+        [{}, previous, autoscaling, "all of them must mount its Volume. Set Mounted by to All replicas."],
+        [{ shareWithOtherApps: true }, undefined, {}, "Other Apps can attach only a Volume all Replicas mount."],
     ])("refuses %j over %j", (volume, stored, app, message) => {
         expect(() => assertVolumeSettings(volume, stored, app)).toThrow(message);
     });

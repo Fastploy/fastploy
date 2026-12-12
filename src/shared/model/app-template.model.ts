@@ -101,6 +101,8 @@ export type TemplateOption = {
     name: string;
     description: string;
     iconName?: string | null;
+    /** The versions it runs: more than one when the person chooses, as PostgreSQL's majors. */
+    versions: string[];
     /** How its Apps' first deploys went across the platform, once there are enough to mean something. */
     stats?: TemplateStats;
 };
