@@ -616,6 +616,21 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
     }
 
     /** Rows committed together in a WAL segment of their own, which the database then finishes. */
+    /**
+     * With summarize_wal on, a checkpoint keeps the WAL its summarizer has not read yet, which on a busy machine is
+     * the change just made: a second checkpoint, once the summarizer reached the first, frees it.
+     */
+    async function checkpointFreeingWal(source: StartedTestContainer) {
+        await query(source, "CHECKPOINT");
+        const redo = await query(source, "SELECT redo_lsn FROM pg_control_checkpoint()");
+        await waitFor(
+            "The WAL summarizer at the checkpoint",
+            async () =>
+                (await query(source, `SELECT summarized_lsn >= '${redo}' FROM pg_get_wal_summarizer_state()`)) === "t",
+        );
+        await query(source, "CHECKPOINT");
+    }
+
     async function segmentOfRows(source: StartedTestContainer, count: number) {
         for (let row = 0; row < count; row++)
             await query(source, "INSERT INTO ledger (note) VALUES (md5(random()::text))");
@@ -864,7 +879,7 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
                             object.startsWith(`${walPrefix}/${written.segment}.wal.json`),
                         ),
                     );
-                    await query(source, "CHECKPOINT");
+                    await checkpointFreeingWal(source);
                     await query(source, "VACUUM filler");
                     last = await segmentOfRows(source, 1);
                 }
