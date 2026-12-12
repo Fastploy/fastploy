@@ -81,6 +81,25 @@ describe("buildLogReason", () => {
         ).toMatch(/^The Dockerfile's "# syntax=" line names docker\.io\/acme\/syntax:1\./);
     });
 
+    it("says Railpack found no app at the root directory, and the folders it holds", () => {
+        const log = [
+            "  ✖ Railpack could not determine how to build the app.",
+            "  The app contents that Railpack analyzed contains:",
+            "  ./",
+            "  ├── .github/",
+            "  ├── app/",
+            "  ├── scripts/",
+            "  ├── README.md",
+            "  └── compose.yaml",
+        ].join("\n");
+        expect(buildLogReason(log)).toBe(
+            "Railpack found no app to build in the App's root directory, which holds app/, scripts/. Set Root directory to the folder with the app, or add a Dockerfile.",
+        );
+        expect(buildLogReason("✖ Railpack could not determine how to build the app.")).toBe(
+            "Railpack found no app to build in the App's root directory. Set Root directory to the folder with the app, or add a Dockerfile.",
+        );
+    });
+
     it("gives BuildKit's last error, shortened", () => {
         const log = `error: failed to solve: first\nerror: failed to solve: ${"x".repeat(500)}`;
         expect(buildLogReason(log)).toBe(`The build failed: ${"x".repeat(400)}…`);
