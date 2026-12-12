@@ -20,6 +20,7 @@ import maintenanceTasksService from "@/server/platform/maintenance-tasks.service
 import platformArtifactService from "@/server/platform/platform-artifact.service";
 import { pruneActivity } from "@/server/utils/activity-retention.utils";
 import { pruneRateLimitBuckets } from "@/server/utils/rate-limit-bucket.utils";
+import { pruneExpiredRecords } from "@/server/utils/record-retention.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import scheduleService from "./schedule.service";
 
@@ -162,6 +163,12 @@ class MaintenanceService {
             pruneActivity().then(
                 () => undefined,
                 (error: unknown) => console.error("[Maintenance] Old Activity could not be deleted.", error),
+            ),
+        );
+        scheduleService.scheduleJob("record-retention", "47 3 * * *", () =>
+            pruneExpiredRecords().then(
+                () => undefined,
+                (error: unknown) => console.error("[Maintenance] Expired records could not be deleted.", error),
             ),
         );
         scheduleService.scheduleJob("backup-defaults", "*/5 * * * *", () => this.backUpMissingDefaults(), 30 * 60_000);

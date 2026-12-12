@@ -9,6 +9,8 @@ type NetPlanExposure = { publicPort: number; protocol: string; port: number; kee
 type NetPlanApp = {
     id: string;
     environmentId: string;
+    /** The App's own name, which reaches it in its Environment unless a Stack alias took it. */
+    name?: string;
     address: string;
     poolerAddress?: string | null;
     rules: NetPlanRules;
@@ -51,6 +53,8 @@ export function freePrivateAddresses(taken: Iterable<string>, count: number): st
 
 /**
  * A Stack alias another App of the Environment holds already stays with that App, so the Stack applied first keeps it.
+ * Each App's own name comes after every alias, so an App that left its Stack keeps the name its neighbours use (a
+ * Compose service's App is named after the service) without taking one a Stack gave another App.
  */
 function namesOf(apps: NetPlanApp[], aliases: NetPlanAlias[]): Map<string, string[]> {
     const names = new Map(apps.map((app) => [app.id, [ResourceNameUtils.toPrivateDomain(app.id).toLowerCase()]]));
@@ -67,6 +71,13 @@ function namesOf(apps: NetPlanApp[], aliases: NetPlanAlias[]): Map<string, strin
         if (!environmentId || !DNS_LABEL.test(label) || taken.has(key)) continue;
         taken.add(key);
         names.get(appId)?.push(label);
+    }
+    for (const app of apps) {
+        const label = app.name?.toLowerCase() ?? "";
+        const key = `${app.environmentId}/${label}`;
+        if (!DNS_LABEL.test(label) || taken.has(key)) continue;
+        taken.add(key);
+        names.get(app.id)?.push(label);
     }
     return names;
 }

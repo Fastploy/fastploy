@@ -45,6 +45,25 @@ describe("networkPlan", () => {
         ]);
     });
 
+    it("names each App by its own name after every Stack alias, so one that left its Stack keeps its name", () => {
+        const { document } = networkPlan(
+            [
+                { ...apps[0], name: "Web" },
+                { ...apps[1], name: "db" },
+                { id: "api", environmentId: "prod", address: "10.43.0.11", name: "web", rules },
+                { id: "admin", environmentId: "prod", address: "10.43.0.12", name: "Admin Panel", rules },
+            ],
+            [{ appId: "api", name: "web", createdAt: at(1) }],
+            [],
+        );
+        expect(document.addresses.map(({ app, names }) => [app, names])).toEqual([
+            ["db", ["db", "svc-db"]],
+            ["web", ["svc-web"]],
+            ["api", ["svc-api", "web"]],
+            ["admin", ["svc-admin"]],
+        ]);
+    });
+
     it("leaves an alias with the App of the Stack that took it first, and drops names that are not DNS labels", () => {
         const { document } = networkPlan(
             apps,

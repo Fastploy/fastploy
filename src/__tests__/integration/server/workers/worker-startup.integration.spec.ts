@@ -50,6 +50,7 @@ const SCHEDULES = [
     "postgres-upgrades",
     "queued-pushes",
     "rate-limit-buckets",
+    "record-retention",
     "registry-cleanup",
     "replica-spread",
     "replication-slots",

@@ -1225,8 +1225,8 @@ from the network document `net.config`, with the control plane away as with it.
 Compute, the first time the Compute's document is made (`PrivateAddress`, `src/server/runtime/net-config.service.ts`),
 and keeps it for the App's life. `net.config` (`work.net.config.json`, capability `net`) is the same for every Server of
 the Compute (`network-plan.utils.ts`): each App's address, App, Environment, names and endpoints, ordered by address,
-with its isolation ("Isolation and Traffic rules") and its public ports ("TCP and UDP ports"), its revision `sha256:` and the SHA-256 of the document. An App's names are `svc-<appId>` and its Stack aliases (a Stack
-service's name); an alias another App of the Environment holds stays with the Stack member made first. Its endpoints
+with its isolation ("Isolation and Traffic rules") and its public ports ("TCP and UDP ports"), its revision `sha256:` and the SHA-256 of the document. An App's names are `svc-<appId>`, its Stack aliases (a Stack
+service's name) and then its own name, when it is a DNS label no alias of the Environment took; an alias another App of the Environment holds stays with the Stack member made first. Its endpoints
 are the addresses of its Replicas that are ready and meant to run (`RUN`; a draining one takes no new connection). A
 new Replica state from `report.runtime`, a deploy and a Stack change publish it; `fastploy_node_work` wakes only the
 Servers whose applied revision differs. The Agent refuses a document with an address outside `10.43.0.0/16` or given
