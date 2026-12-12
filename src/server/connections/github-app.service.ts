@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import githubAppAdapter, { GitHubRequestError } from "@/server/adapters/github-app.adapter";
+import githubAppAdapter, { type GitHubInstallation, GitHubRequestError } from "@/server/adapters/github-app.adapter";
 import type {
     GitHubConnectOutcome,
     GitHubInstallationViewModel,
@@ -28,6 +28,8 @@ export type GitHubRepositorySelection = {
     githubRepositoryName: string;
 };
 
+type GitHubCallback = { state: string; code: string; userId: string; redirectUri: string };
+
 type GitHubBranchSource = { sourceType: string; gitBranch: string | null } & {
     [Key in keyof GitHubRepositorySelection]: string | null;
 };
@@ -49,7 +51,57 @@ class GitHubAppService {
         });
     }
 
-    async createInstallUrl(organizationId: string, userId: string) {
+    /**
+     * GitHub's user authorization comes back for an account where the GitHub App is installed already; its install
+     * page offers only Configure there, which never returns to Fastploy.
+     */
+    async createConnectUrl(organizationId: string, userId: string, redirectUri: string) {
+        const state = await this.createState(organizationId, userId);
+        const query = new URLSearchParams({
+            client_id: githubAppAdapter.getClientId(),
+            state,
+            redirect_uri: redirectUri,
+        });
+        return `https://github.com/login/oauth/authorize?${query}`;
+    }
+
+    async completeInstallation(input: GitHubCallback & { installationId: string }) {
+        const { state, userToken } = await this.authorize(input);
+        const installation = await githubAppAdapter.getInstallation(input.installationId);
+        if (!(await githubAppAdapter.userOwnsAccount(userToken, installation))) {
+            throw new GitHubConnectError(
+                "not-yours",
+                "The GitHub installation is on an account the authorized GitHub user does not own.",
+            );
+        }
+        const [saved] = await this.link(state, [installation]);
+        return saved;
+    }
+
+    /**
+     * Links the GitHub App's installations the person may link that no Organization has. With none, they install it
+     * on the install page, under a state of its own, since this one is used.
+     */
+    async completeAuthorization(input: GitHubCallback): Promise<{ installUrl?: string }> {
+        const { state, userToken } = await this.authorize(input);
+        const linkable: GitHubInstallation[] = [];
+        for (const installation of await githubAppAdapter.listUserInstallations(userToken)) {
+            if (await this.mayLink(state.organizationId, userToken, installation)) linkable.push(installation);
+        }
+        if (linkable.length > 0) {
+            await this.link(state, linkable);
+            return {};
+        }
+        await this.consumeState(dataAccess.client, state.id);
+        return { installUrl: await this.createInstallUrl(state.organizationId, input.userId) };
+    }
+
+    private async createInstallUrl(organizationId: string, userId: string) {
+        const state = await this.createState(organizationId, userId);
+        return `https://github.com/apps/${encodeURIComponent(githubAppAdapter.getAppSlug())}/installations/new?state=${encodeURIComponent(state)}`;
+    }
+
+    private async createState(organizationId: string, userId: string) {
         if (!githubAppAdapter.isConfigured())
             throw new ServiceException("GitHub App is not configured for this Fastploy instance.");
         const state = randomBytes(32).toString("base64url");
@@ -61,90 +113,82 @@ class GitHubAppService {
                 expiresAt: new Date(Date.now() + 15 * 60_000),
             },
         });
-        return `https://github.com/apps/${encodeURIComponent(githubAppAdapter.getAppSlug())}/installations/new?state=${encodeURIComponent(state)}`;
+        return state;
     }
 
-    async completeInstallation(input: {
-        state: string;
-        code: string;
-        installationId: string;
-        userId: string;
-        redirectUri: string;
-    }) {
-        const now = new Date();
+    private async authorize(input: GitHubCallback) {
         const state = await dataAccess.client.gitHubIntegrationState.findFirst({
             where: {
                 tokenDigest: this.digest(input.state),
                 userId: input.userId,
                 consumedAt: null,
-                expiresAt: { gt: now },
+                expiresAt: { gt: new Date() },
                 organization: { members: { some: { userId: input.userId } } },
             },
         });
         if (!state) throw new GitHubConnectError("expired", "GitHub connection request is invalid or expired.");
+        return { state, userToken: await githubAppAdapter.exchangeUserCode(input.code, input.redirectUri) };
+    }
 
-        const userToken = await githubAppAdapter.exchangeUserCode(input.code, input.redirectUri);
-        const installation = await githubAppAdapter.getInstallation(input.installationId);
-        if (!(await githubAppAdapter.userOwnsAccount(userToken, installation))) {
-            throw new GitHubConnectError(
-                "not-yours",
-                "The GitHub installation is on an account the authorized GitHub user does not own.",
-            );
-        }
+    /** One this Organization has is linked already, unless GitHub reported it uninstalled. */
+    private async mayLink(organizationId: string, userToken: string, installation: GitHubInstallation) {
+        const existing = await dataAccess.client.gitHubAppInstallation.findUnique({
+            where: { installationId: String(installation.id) },
+            select: { organizationId: true, removedAt: true },
+        });
+        if (existing && (existing.organizationId !== organizationId || !existing.removedAt)) return false;
+        return await githubAppAdapter.userOwnsAccount(userToken, installation);
+    }
+
+    /** The state is consumed only once GitHub authorized the person, together with linking all or none. */
+    private async link(state: { id: string; organizationId: string }, installations: GitHubInstallation[]) {
         try {
-            // Consume state only after GitHub authorization succeeds, then link atomically.
             return await dataAccess.client.$transaction(async (tx) => {
-                const stateResult = await tx.gitHubIntegrationState.updateMany({
-                    where: { id: state.id, consumedAt: null, expiresAt: { gt: now } },
-                    data: { consumedAt: now },
-                });
-                if (stateResult.count !== 1) {
-                    throw new GitHubConnectError("expired", "GitHub connection request was already used or expired.");
-                }
-
-                const existing = await tx.gitHubAppInstallation.findUnique({
-                    where: { installationId: String(installation.id) },
-                });
-                if (existing && existing.organizationId !== state.organizationId) {
-                    throw new GitHubConnectError(
-                        "other-organization",
-                        "This GitHub installation is already connected to another Organization.",
-                    );
-                }
-
-                const savedInstallation = await tx.gitHubAppInstallation.upsert({
-                    where: { installationId: String(installation.id) },
-                    create: {
-                        organizationId: state.organizationId,
-                        installationId: String(installation.id),
-                        accountLogin: installation.account.login,
-                        accountType: installation.account.type,
-                        repositorySelection: installation.repository_selection,
-                        permissions: installation.permissions,
-                        removedAt: null,
-                        suspendedAt: installation.suspended_at ? new Date(installation.suspended_at) : null,
-                    },
-                    update: {
-                        accountLogin: installation.account.login,
-                        accountType: installation.account.type,
-                        repositorySelection: installation.repository_selection,
-                        permissions: installation.permissions,
-                        removedAt: null,
-                        suspendedAt: installation.suspended_at ? new Date(installation.suspended_at) : null,
-                    },
-                });
-                if (savedInstallation.organizationId !== state.organizationId) {
-                    throw new GitHubConnectError(
-                        "other-organization",
-                        "This GitHub installation is already connected to another Organization.",
-                    );
-                }
-                await this.adoptReplacedInstallations(tx, savedInstallation);
-                return savedInstallation;
+                await this.consumeState(tx, state.id);
+                const saved = [];
+                for (const installation of installations)
+                    saved.push(await this.linkInstallation(tx, state.organizationId, installation));
+                return saved;
             });
         } finally {
             liveChanges.publish({ topic: "organization", id: state.organizationId, kind: "connections" });
         }
+    }
+
+    private async consumeState(db: Prisma.TransactionClient, id: string) {
+        const now = new Date();
+        const consumed = await db.gitHubIntegrationState.updateMany({
+            where: { id, consumedAt: null, expiresAt: { gt: now } },
+            data: { consumedAt: now },
+        });
+        if (consumed.count !== 1)
+            throw new GitHubConnectError("expired", "GitHub connection request was already used or expired.");
+    }
+
+    private async linkInstallation(
+        tx: Prisma.TransactionClient,
+        organizationId: string,
+        installation: GitHubInstallation,
+    ) {
+        const installationId = String(installation.id);
+        const existing = await tx.gitHubAppInstallation.findUnique({ where: { installationId } });
+        if (existing && existing.organizationId !== organizationId) throw linkedElsewhere();
+        const fields = {
+            accountLogin: installation.account.login,
+            accountType: installation.account.type,
+            repositorySelection: installation.repository_selection,
+            permissions: installation.permissions,
+            removedAt: null,
+            suspendedAt: installation.suspended_at ? new Date(installation.suspended_at) : null,
+        };
+        const saved = await tx.gitHubAppInstallation.upsert({
+            where: { installationId },
+            create: { organizationId, installationId, ...fields },
+            update: fields,
+        });
+        if (saved.organizationId !== organizationId) throw linkedElsewhere();
+        await this.adoptReplacedInstallations(tx, saved);
+        return saved;
     }
 
     /**
@@ -425,6 +469,13 @@ class GitHubAppService {
         const ordered = [...prioritySet];
         return [...ordered, ...branches.filter((item) => !prioritySet.has(item)).sort((a, b) => a.localeCompare(b))];
     }
+}
+
+function linkedElsewhere() {
+    return new GitHubConnectError(
+        "other-organization",
+        "This GitHub installation is already connected to another Organization.",
+    );
 }
 
 /** Installing again on the account moves its Apps and Stacks over. */
