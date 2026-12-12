@@ -283,7 +283,34 @@ describe("RestoreRunReconcilerService", () => {
 
             running({ updatedAt: new Date(Date.now() - 10 * 60_000) });
             await restoreRunReconcilerService.reconcile("restore-1");
-            failedWith("RESTORE_RUNNER_MISSING");
+            failedWith(
+                "RESTORE_RUNNER_MISSING",
+                "The restore stopped before it finished, so the data may be incomplete. Undo the restore to bring back the saved copy.",
+            );
+            expect(mocks.updateManyRestore.mock.calls[0]?.[0].data).toMatchObject({ databaseEmptied: true });
+        });
+
+        it("fails a lost restore into a new database without marking any database emptied", async () => {
+            running({ intoNewDatabase: true, updatedAt: new Date(Date.now() - 10 * 60_000) });
+            mocks.findTask.mockResolvedValue(null);
+            await restoreRunReconcilerService.reconcile("restore-1");
+            failedWith(
+                "RESTORE_RUNNER_MISSING",
+                "The restore stopped before it finished, so the data may be incomplete. The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.",
+            );
+            expect(mocks.updateManyRestore.mock.calls[0]?.[0].data).not.toHaveProperty("databaseEmptied");
+
+            mocks.updateManyRestore.mockClear();
+            running({ intoNewDatabase: true });
+            mocks.findTask.mockResolvedValue(
+                ended({ finishedAt: null, createdAt: new Date(Date.now() - 2 * 86_400_000) }),
+            );
+            await restoreRunReconcilerService.reconcile("restore-1");
+            failedWith(
+                "RUNNER_DEADLINE_EXCEEDED",
+                expect.stringContaining("The database the Backup came from was not changed."),
+            );
+            expect(mocks.updateManyRestore.mock.calls[0]?.[0].data).not.toHaveProperty("databaseEmptied");
         });
 
         it("finishes stopping a cancelling restore", async () => {

@@ -4,7 +4,9 @@ import type { DeploymentOrigin } from "@/shared/model/deployment-info.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
+import appDeletionService from "../apps/app-deletion.service";
 import appTemplateService from "../apps/app-template.service";
+import appDeploymentService from "../deployments/app-deployment.service";
 import { lockArtifactForUse } from "./backup-artifact-fence.utils";
 import { restoreRunChanged } from "./backup-live.utils";
 import backupPolicyService from "./backup-policy.service";
@@ -26,6 +28,8 @@ class NewDatabaseRestoreService {
         artifactId: string,
         target: { environment: TargetEnvironment; name?: string; origin: DeploymentOrigin },
     ) {
+        if (target.environment.type === "PREVIEW")
+            throw new ServiceException("A Preview takes no databases of its own. Choose another Environment.");
         const source = await dataAccess.client.backupArtifact.findFirst({
             where: { id: artifactId, run: { organizationId } },
             select: { kind: true },
@@ -46,22 +50,16 @@ class NewDatabaseRestoreService {
             name: restoredName(sourceApp?.name, target.name),
             postgresMajor: plan.postgresMajor,
         });
-        await backupPolicyService.backUpNewApps(organizationId, [appId]);
-        const restore = await dataAccess.client.$transaction(async (tx) => {
-            await lockArtifactForUse(tx, artifact.id);
-            return tx.restoreRun.create({
-                data: {
-                    id: randomUUID(),
-                    organizationId,
-                    computeId: target.environment.computeId,
-                    artifactId: artifact.id,
-                    targetEnvironmentId: target.environment.id,
-                    targetAppId: appId,
-                    status: "PREPARING",
-                    intoNewDatabase: true,
-                },
-            });
-        });
+        const restore = await this.record(organizationId, artifact.id, appId, target.environment).catch(
+            async (error: unknown) => {
+                await appDeletionService
+                    .deleteById(appId, { withoutLastBackup: true })
+                    .catch((cleanup) =>
+                        console.error("[DatabaseRestore] The new database could not be deleted.", appId, cleanup),
+                    );
+                throw error;
+            },
+        );
         restoreRunChanged(restore.id);
         await this.deploy(restore.id, appId, target.origin);
         const { name } = await dataAccess.client.app.findUniqueOrThrow({
@@ -71,11 +69,40 @@ class NewDatabaseRestoreService {
         return { id: restore.id, appId, name };
     }
 
-    /** The database stays when its deploy can't start, so the person can fix and deploy it. */
+    /** Until a restore holds the database, no database is left behind that nobody asked for. */
+    private async record(organizationId: string, artifactId: string, appId: string, environment: TargetEnvironment) {
+        await backupPolicyService.backUpNewApps(organizationId, [appId]);
+        return dataAccess.client.$transaction(async (tx) => {
+            await lockArtifactForUse(tx, artifactId);
+            return tx.restoreRun.create({
+                data: {
+                    id: randomUUID(),
+                    organizationId,
+                    computeId: environment.computeId,
+                    artifactId,
+                    targetEnvironmentId: environment.id,
+                    targetAppId: appId,
+                    status: "PREPARING",
+                    intoNewDatabase: true,
+                },
+            });
+        });
+    }
+
+    /**
+     * The database stays when its deploy can't start, so the person can fix and deploy it. A Deployment whose attempt
+     * failed is retried for a while before it errs, and `proceed` waits for it as for any other.
+     */
     private async deploy(restoreId: string, appId: string, origin: DeploymentOrigin) {
         try {
             await appService.buildAndDeploy(appId, false, undefined, undefined, origin);
         } catch (error) {
+            const latest = await dataAccess.client.appDeployment.findFirst({
+                where: { appId },
+                orderBy: { sequence: "desc" },
+                select: { status: true },
+            });
+            if (latest && latest.status !== "ERROR") return;
             const reason = error instanceof ServiceException ? ` ${error.message}` : "";
             await failRestoreRun(
                 restoreId,
@@ -133,20 +160,52 @@ class NewDatabaseRestoreService {
         });
     }
 
-    /** From here on the database is the restore's: it changes no further until the restore ends. */
+    /**
+     * From here on the database is the restore's: it changes no further until the restore ends. It is taken under the
+     * App's lock, as any restore takes its database, so no deployment, upgrade or deletion starts beside it.
+     */
     private async begin(organizationId: string, restoreId: string, appId: string) {
         try {
-            await dataAccess.client.restoreRun.update({
-                where: { id: restoreId, status: "PREPARING" },
-                data: { activeTargetKey: `database:${appId}` },
-            });
-        } catch (error) {
-            if ((error as { code?: string }).code !== "P2002") throw error;
-            return failRestoreRun(
-                restoreId,
-                "RESTORE_ALREADY_RUNNING",
-                "Another restore into the new database started first.",
+            const taken = await appDeploymentService.withAppLock(appId, () =>
+                dataAccess.client.$transaction(async (tx) => {
+                    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${appId}, 0))`;
+                    await appDeploymentService.assertNotHeld(appId, tx);
+                    const app = await tx.app.findFirst({
+                        where: { id: appId, deletionStatus: null },
+                        select: { id: true },
+                    });
+                    if (!app) return false;
+                    await tx.appDeployment.updateMany({
+                        where: { appId, status: { in: ["PENDING", "BUILDING"] } },
+                        data: { status: "SUPERSEDED" },
+                    });
+                    await tx.restoreRun.update({
+                        where: { id: restoreId, status: "PREPARING" },
+                        data: { activeTargetKey: `database:${appId}` },
+                    });
+                    return true;
+                }),
             );
+            if (!taken)
+                return failRestoreRun(
+                    restoreId,
+                    "NEW_DATABASE_DELETED",
+                    "The new database was deleted before the restore started.",
+                );
+        } catch (error) {
+            if ((error as { code?: string }).code === "P2002")
+                return failRestoreRun(
+                    restoreId,
+                    "RESTORE_ALREADY_RUNNING",
+                    "Another restore into the new database started first.",
+                );
+            if (error instanceof ServiceException)
+                return failRestoreRun(
+                    restoreId,
+                    "NEW_DATABASE_BUSY",
+                    `${error.message} The database the Backup came from was not changed. Restore into the new database again once that ended.`,
+                );
+            throw error;
         }
         restoreRunChanged(restoreId);
         await databaseRestoreService.startPrepared(organizationId, restoreId);

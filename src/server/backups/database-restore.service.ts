@@ -11,7 +11,7 @@ import backupExecutionService from "./backup-execution.service";
 import { restoreRunChanged } from "./backup-live.utils";
 import backupPolicyUtils, { restorableSchedules } from "./backup-policy.utils";
 import databaseRestoreRunService from "./database-restore-run.service";
-import { failRestoreRun, withFreeRestoreLock, withRestoreLock } from "./restore-execution.utils";
+import { failRestoreRun, unchangedWords, withFreeRestoreLock, withRestoreLock } from "./restore-execution.utils";
 import { tooLargeForVolumeWords } from "./restore-room.utils";
 import volumeRestoreService from "./volume-restore.service";
 
@@ -249,12 +249,17 @@ class DatabaseRestoreService {
             if (!restore) throw new ServiceException("Restore is not ready.");
             await databaseRestoreRunService.start(restore);
         } catch (error) {
+            const run = await dataAccess.client.restoreRun.findUnique({
+                where: { id: restoreId },
+                select: { intoNewDatabase: true },
+            });
+            const unchanged = unchangedWords(run?.intoNewDatabase ?? false);
             await failRestoreRun(
                 restoreId,
                 "SCHEDULE_FAILED",
                 error instanceof ServiceException
-                    ? `Couldn't start the restore: ${error.message} Nothing was changed.`
-                    : "Couldn't start the restore on your Compute. Nothing was changed. Try again.",
+                    ? `Couldn't start the restore: ${error.message} ${unchanged}`
+                    : `Couldn't start the restore on your Compute. ${unchanged}${run?.intoNewDatabase ? "" : " Try again."}`,
             );
             throw error;
         }
