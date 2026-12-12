@@ -218,6 +218,35 @@ describe("Alerts", () => {
         expect(await db().alert.count()).toBe(0);
     });
 
+    it("resolves a deleted App's open Alerts, and still sends their Resolved message once the App's rows are gone", async () => {
+        const owner = await member("owner@example.com", "owner");
+        mocks.send.mockResolvedValue(undefined);
+        const { environment, project } = await createTestProjectAndEnvironment("alerts", organizationId, computeId);
+        const app = await db().app.create({
+            data: { name: "web", projectId: project.id, environmentId: environment.id },
+        });
+        await alertService.openForApp(app.id, "DEPLOYMENT_FAILED", "A Replica keeps restarting.");
+        await alertDeliveryService.sendDue();
+
+        await alertService.resolveForDeletedApp(app.id);
+        await db().app.delete({ where: { id: app.id } });
+        await alertDeliveryService.sendDue();
+
+        const [resolved] = await db().alert.findMany({ where: { kind: "DEPLOYMENT_FAILED" } });
+        expect(resolved).toMatchObject({ appId: null, openKey: null, resolvedAt: expect.any(Date) });
+        expect(await deliveries()).toEqual([
+            { event: "OPENED", recipient: owner },
+            { event: "RESOLVED", recipient: owner },
+        ]);
+        expect(mocks.send).toHaveBeenCalledTimes(2);
+        expect(mocks.send).toHaveBeenLastCalledWith(
+            "owner@example.com",
+            expect.stringMatching(/^Resolved/),
+            expect.any(String),
+            expect.any(String),
+        );
+    });
+
     it("saves the Organization switch and the member's own", async () => {
         const owner = await member("owner@example.com", "owner");
         await alertService.saveEmailSettings(organizationId, owner, { organization: false, me: false });

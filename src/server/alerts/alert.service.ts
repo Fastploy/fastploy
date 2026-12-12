@@ -165,6 +165,22 @@ class AlertService {
         }
     }
 
+    /**
+     * The App is being deleted, so its open Alerts resolve and send their "Resolved" message. Those still to send keep
+     * their row without the App, since deleting the App's rows deletes its Alerts and their deliveries.
+     */
+    async resolveForDeletedApp(appId: string): Promise<void> {
+        const open = await dataAccess.client.alert.findMany({
+            where: { appId, resolvedAt: null },
+            select: { kind: true, subjectId: true },
+        });
+        for (const { kind, subjectId } of open) await this.resolve(kind, subjectId);
+        await dataAccess.client.alert.updateMany({
+            where: { appId, deliveries: { some: { sentAt: null } } },
+            data: { appId: null },
+        });
+    }
+
     /** Never throws, like `openForApp`. */
     async resolveForApp(appId: string, kind: AlertKind): Promise<void> {
         await this.resolve(kind, appId).catch((error) =>
