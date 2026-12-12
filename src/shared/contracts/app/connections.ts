@@ -68,7 +68,7 @@ export const connectionContracts = {
         surface: "app",
         method: "POST",
         path: "/git-connections/github-install-url",
-        summary: "Where to install the Fastploy GitHub App for this Organization",
+        summary: "Where to connect a GitHub account to this Organization",
         response: z.object({ url: z.string() }),
         access: admin,
     }),

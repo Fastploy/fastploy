@@ -44,13 +44,13 @@ Vault; set each secret with `zeeli-vault set development NAME --stdin`.
 
 ## Security Contract
 
-- Installation callback state is random, hashed in the database, expires after 15 minutes,
-  binds to one user and Organization, and can be consumed once.
+- Callback state is random, hashed in the database, expires after 15 minutes, binds to one user
+  and Organization, and can be consumed once.
 - Callback `installation_id` is not trusted by itself. Fastploy exchanges the OAuth code and
   links the installation only when it is on that person's own GitHub account, or on an organization
-  they own (`role: admin` in `GET /user/memberships/orgs`, which needs no permission of the App).
-  Reading one of its repositories is not enough. Anyone else, an administrator of one repository
-  included, is told to ask an owner.
+  where they administer every repository the installation shares (`GET /user/installations/{id}/repositories`
+  with their token; the App asks for no organization permission, so GitHub tells it nothing about
+  organization owners). Reading one of its repositories is not enough. Anyone else is told to ask an owner.
 - GitHub installation access tokens are short-lived and never persisted. Tokens for cloning, reading
   files, committing fastploy.yaml, checks, pull requests and Deployments are limited to one repository;
   listing an installation's repositories and branches uses a token for the whole installation.
@@ -66,9 +66,24 @@ Vault; set each secret with `zeeli-vault set development NAME --stdin`.
   stops no other; the delivery then fails, and its redelivery deploys the Apps that did not.
 - Installation records and every repository operation are Organization-scoped.
 
+## Connecting a GitHub account
+
+Add GitHub account (Settings, Integrations) first sends the person to GitHub's user authorization
+for the App (`https://github.com/login/oauth/authorize`, with the callback URL and a state). GitHub comes back
+to the callback with a code and the state, and no `installation_id`. Fastploy lists the App's installations
+the person can reach (`GET /user/installations` with their token) and links, in one transaction that consumes
+the state, each one the rule above lets them link that no Organization has yet. When none is left to link,
+it sends them on to the install page (`https://github.com/apps/<slug>/installations/new`) with a new state;
+GitHub comes back from installing with `installation_id`, which links that installation.
+
+Starting with authorization lets someone link an account where the App is installed already: after a
+GitHub account was removed in Fastploy, which leaves the installation on GitHub, or when the
+installation is older than the Organization. GitHub's install page offers only Configure for such an
+account, and Configure never comes back to Fastploy.
+
 ## Deployment Flow
 
-1. Organization admin installs the GitHub App.
+1. Organization admin connects a GitHub account, installing the GitHub App on it when it has none.
 2. User chooses a connected GitHub account, repository, branch, and build method.
 3. Fastploy validates repository access and saves only public repository identity.
 4. Build execution mints a repository-scoped installation token and passes it to the build's clone

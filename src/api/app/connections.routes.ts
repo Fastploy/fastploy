@@ -1,4 +1,5 @@
 import { bind } from "@/api/bind";
+import { githubCallbackPath } from "@/api/raw/github-callback";
 import computeCredentialsService from "@/server/compute/compute-credentials.service";
 import computeStorageService from "@/server/compute/compute-storage.service";
 import s3Service from "@/server/connections/aws-s3.service";
@@ -11,6 +12,7 @@ import objectStorageConnectionService, {
 import r2StorageService from "@/server/connections/r2-storage.service";
 import imagePullService from "@/server/deployments/image-pull.service";
 import { assertPublicHostname, assertSafeOutboundHostname } from "@/server/utils/outbound-hostname.utils";
+import { getPublicOrigin } from "@/server/utils/public-origin.utils";
 import { connectionContracts } from "@/shared/contracts/app/connections";
 import type { ObjectStorageConnectionEditModel } from "@/shared/model/object-storage-connection-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
@@ -79,8 +81,12 @@ export const connectionRoutes = [
         await gitConnectionService.deleteById(session.organizationId, params.connectionId);
         return undefined;
     }),
-    bind(connectionContracts.getGitHubInstallUrl, async ({ identity: { session } }) => ({
-        url: await githubAppService.createInstallUrl(session.organizationId, session.userId),
+    bind(connectionContracts.getGitHubInstallUrl, async ({ identity: { session }, request }) => ({
+        url: await githubAppService.createConnectUrl(
+            session.organizationId,
+            session.userId,
+            `${getPublicOrigin(request.url)}${githubCallbackPath}`,
+        ),
     })),
     bind(connectionContracts.saveRegistryConnection, async ({ identity: { session }, body }) => {
         await assertSafeOutboundHostname(urlOf(body.registryHost).hostname);
