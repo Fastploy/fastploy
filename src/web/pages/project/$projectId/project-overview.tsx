@@ -747,33 +747,29 @@ export function CanvasSkeleton({ toolbar = true }: { toolbar?: boolean }) {
     );
 }
 
+/** The tabs every App has (`appTabs`); a database adds Connect, and PostgreSQL Extensions, before Settings. */
 const TAB_PLACEHOLDER_WIDTHS = {
     overview: 64,
     deployments: 88,
     logs: 32,
     variables: 64,
-    networking: 80,
-    storage: 56,
     settings: 60,
 };
 
-/** The App panel while its settings load: the meta line, one bar per tab sized like its label, then sections. */
+/** The App panel while it loads: the meta line, one bar per tab sized like its label, then the Overview's sections. */
 export function PanelSkeleton() {
     return (
-        <div className="space-y-6 pt-1" role="status" aria-busy="true" aria-label="Loading App settings">
+        <div className="space-y-6 pt-1" role="status" aria-busy="true" aria-label="Loading App">
             <span className="block h-4 w-64 max-w-full animate-pulse rounded bg-surface-active" />
             <div className="flex gap-6 border-b pb-3">
                 {Object.entries(TAB_PLACEHOLDER_WIDTHS).map(([tab, width]) => (
                     <span key={tab} className="h-4 animate-pulse rounded bg-surface-active" style={{ width }} />
                 ))}
             </div>
-            {[0, 1, 2].map((section) => (
-                <div key={section} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-4">
-                    <span className="size-8 animate-pulse rounded-full bg-surface-active" />
-                    <div className="space-y-3 pb-6 pt-2">
-                        <span className="block h-4 w-32 animate-pulse rounded bg-surface-active" />
-                        <span className="block h-20 animate-pulse rounded-lg bg-surface-hover" />
-                    </div>
+            {[0, 1].map((section) => (
+                <div key={section} className="space-y-3">
+                    <span className="block h-4 w-32 animate-pulse rounded bg-surface-active" />
+                    <span className="block h-24 animate-pulse rounded-lg bg-surface-hover" />
                 </div>
             ))}
         </div>

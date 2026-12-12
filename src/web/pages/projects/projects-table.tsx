@@ -252,11 +252,14 @@ function ProjectRow({
             <ProjectMonogram name={project.name} />
             <div className="min-w-0 flex-1 md:w-60 md:flex-none">
                 {deleting ? (
-                    <p className="truncate text-heading-14">{project.name}</p>
+                    <p className="truncate text-heading-14" title={project.name}>
+                        {project.name}
+                    </p>
                 ) : (
                     <Link
                         href={projectPath(project.id)}
                         aria-label={`Open ${project.name}`}
+                        title={project.name}
                         className={cn("block truncate text-heading-14 outline-none", LIST_ROW_LINK)}
                     >
                         {project.name}

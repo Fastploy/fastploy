@@ -138,6 +138,7 @@ function AlertItem({
             <div className="min-w-0 flex-1 space-y-1">
                 <Link
                     href={alert.path}
+                    title={`${alertKindLabels[alert.kind]} · ${alert.subjectName}`}
                     className={cn("block text-heading-14 md:truncate", read && "text-muted-foreground", LIST_ROW_LINK)}
                 >
                     {alertKindLabels[alert.kind]}{" "}

@@ -157,6 +157,7 @@ function AppNodeHeader({ app, change }: { app: AppExtendedModel; change?: Pendin
                 <button
                     type="button"
                     className="block max-w-full truncate rounded-sm text-heading-14 outline-none focus-visible:focus-ring"
+                    title={app.name}
                 >
                     {app.name}
                 </button>

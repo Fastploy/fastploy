@@ -83,7 +83,9 @@ export function BreadcrumbsGenerator() {
                     className="flex min-w-0 items-center gap-1 text-label-14 text-muted-foreground transition-colors duration-fast hover:text-foreground md:hidden"
                 >
                     <ChevronLeft className="shrink-0" size={16} />
-                    <span className="truncate">{breadcrumbs[breadcrumbs.length - 2].name}</span>
+                    <span className="truncate" title={breadcrumbs[breadcrumbs.length - 2].name}>
+                        {breadcrumbs[breadcrumbs.length - 2].name}
+                    </span>
                 </Link>
             )}
             {breadcrumbs && (
@@ -96,7 +98,9 @@ export function BreadcrumbsGenerator() {
                                     {x.dropdownItems ? (
                                         <DropdownMenu>
                                             <DropdownMenuTrigger className="flex min-w-0 items-center gap-1 transition-colors hover:text-foreground">
-                                                <span className="truncate">{x.name}</span>
+                                                <span className="truncate" title={x.name}>
+                                                    {x.name}
+                                                </span>
                                                 <ChevronDown className="shrink-0" size={14} />
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align="start">
@@ -122,6 +126,7 @@ export function BreadcrumbsGenerator() {
                                                 x.chip && "rounded-chip border px-2 text-label-12",
                                             )}
                                             href={x.url ?? undefined}
+                                            title={x.name}
                                         >
                                             {x.name}
                                         </BreadcrumbLink>

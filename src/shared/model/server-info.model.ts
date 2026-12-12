@@ -60,6 +60,8 @@ export const serverInfoZodModel = z.object({
     connected: z.boolean(),
     /** The failure detector declared it lost: its Apps moved to other Servers until it is back. */
     lost: z.boolean(),
+    /** Lost, offline for 5 minutes, or its removal stopped: it may be forgotten (`serverForgettable`). */
+    forgettable: z.boolean(),
     /** "ubuntu 26.04", null before its first hello. */
     os: z.string().nullable(),
     architecture: z.string().nullable(),

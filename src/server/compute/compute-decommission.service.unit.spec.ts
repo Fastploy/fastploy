@@ -38,6 +38,10 @@ const mocks = vi.hoisted(() => ({
     setNodeStatus: vi.fn(),
     closeServerSessions: vi.fn(),
     closeComputeSessions: vi.fn(),
+    volumeFindMany: vi.fn(),
+    nodeCount: vi.fn(),
+    unpublishCompute: vi.fn(),
+    syncCloudflareCompute: vi.fn(),
 }));
 vi.mock("../adapters/db.client", () => ({
     default: {
@@ -45,7 +49,8 @@ vi.mock("../adapters/db.client", () => ({
             $transaction: async (callback: (transaction: unknown) => Promise<unknown>) =>
                 callback({
                     computeDecommission: { upsert: mocks.decommissionUpsert },
-                    computeNode: { update: mocks.nodeUpdate },
+                    computeNode: { update: mocks.nodeUpdate, deleteMany: mocks.nodeDeleteMany },
+                    workloadOwnership: { updateMany: mocks.ownershipUpdateMany },
                     computeNodeCleanupTask: {
                         upsert: mocks.taskUpsert,
                         update: mocks.taskUpdate,
@@ -69,7 +74,9 @@ vi.mock("../adapters/db.client", () => ({
                 deleteMany: mocks.nodeDeleteMany,
                 findFirst: mocks.nodeFindFirst,
                 findMany: mocks.nodeFindMany,
+                count: mocks.nodeCount,
             },
+            appVolume: { findMany: mocks.volumeFindMany },
             workloadOwnership: { count: mocks.ownershipCount, updateMany: mocks.ownershipUpdateMany },
             computeNodeCleanupTask: {
                 findUnique: mocks.taskFindUnique,
@@ -89,11 +96,12 @@ vi.mock("../adapters/db.client", () => ({
     },
 }));
 vi.mock("../domains/generated-domain.service", () => ({
-    default: { unpublishCompute: vi.fn() },
+    default: { unpublishCompute: mocks.unpublishCompute },
 }));
 vi.mock("../domains/cloudflare-domain.service", () => ({
-    default: { detachCompute: mocks.detachCloudflareDomains },
+    default: { detachCompute: mocks.detachCloudflareDomains, syncCompute: mocks.syncCloudflareCompute },
 }));
+vi.mock("../utils/database-now.utils", () => ({ databaseNow: async () => new Date() }));
 vi.mock("./server-mesh.service", () => ({ default: { replan: mocks.replanMesh } }));
 vi.mock("./entrance.service", () => ({ default: { publish: mocks.publishEntrances, mayLeave: mocks.mayLeave } }));
 vi.mock("./compute-server.service", () => ({
@@ -621,44 +629,158 @@ describe("Server removal", () => {
             "Server not found.",
         );
     });
+});
 
-    it("closes a Server's session before forgetting it", async () => {
-        mocks.nodeFindFirst.mockResolvedValue({ ...worker, status: "ERROR" });
+describe("Forgetting a Server", () => {
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    /** A Server with the facts `forgetNode` reads, heard from a minute ago. */
+    const server = (name: string, facts: Record<string, unknown> = {}) => ({
+        id: `${name}-id`,
+        name,
+        status: "ACTIVE",
+        lostAt: null,
+        lossConfirmedAt: null,
+        lastSeenAt: minutesAgo(1),
+        agentSessions: [],
+        eventCursor: null,
+        ...facts,
+    });
+    const gone = (name: string, facts: Record<string, unknown> = {}) =>
+        server(name, { lastSeenAt: minutesAgo(6), ...facts });
+    const forget = (name = "worker-1") => computeDecommissionService.forgetNode("org-id", "compute-id", name, name);
 
-        await computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1");
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.spyOn(process, "uptime").mockReturnValue(3600);
+        mocks.ownershipCount.mockResolvedValue(0);
+        mocks.nodeDeleteMany.mockResolvedValue({ count: 1 });
+        mocks.volumeFindMany.mockResolvedValue([]);
+        mocks.nodeCount.mockResolvedValue(1);
+        mocks.publishEntrances.mockResolvedValue(undefined);
+    });
 
+    afterEach(() => vi.restoreAllMocks());
+
+    it("closes a Server's session, then deletes it only while no session opened since", async () => {
+        mocks.nodeFindMany.mockResolvedValue([server("worker-1", { status: "ERROR" })]);
+
+        await forget();
+
+        expect(mocks.closeServerSessions).toHaveBeenCalledWith("worker-1-id", "removed");
+        expect(mocks.nodeDeleteMany).toHaveBeenCalledWith({
+            where: { id: "worker-1-id", agentSessions: { none: { closedAt: null } } },
+        });
+        expect(mocks.closeServerSessions.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.nodeDeleteMany.mock.invocationCallOrder[0] ?? 0,
+        );
+        expect(mocks.ownershipUpdateMany).toHaveBeenCalledWith({
+            where: { movedFrom: "worker-1-id" },
+            data: { movedFrom: null },
+        });
         expect(mocks.replanMesh).toHaveBeenCalledWith("compute-id");
-        expect(mocks.nodeDelete).toHaveBeenCalledWith({ where: { id: "worker-id" } });
-        const [deleteOrder] = mocks.nodeDelete.mock.invocationCallOrder;
-        const [sessionsOrder] = mocks.closeServerSessions.mock.invocationCallOrder;
-        expect(mocks.closeServerSessions).toHaveBeenCalledWith("worker-id", "removed");
-        expect(sessionsOrder).toBeLessThan(deleteOrder);
     });
 
-    it("refuses to forget a Server that still owns a Cron job, which would start elsewhere while it may run it", async () => {
-        mocks.nodeFindFirst.mockResolvedValue({ ...worker, status: "OFFLINE" });
-        mocks.ownershipCount.mockResolvedValueOnce(2);
+    it("keeps a Server that connected again before its row went", async () => {
+        mocks.nodeFindMany.mockResolvedValue([gone("worker-1")]);
+        mocks.nodeDeleteMany.mockResolvedValue({ count: 0 });
 
-        await expect(
-            computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1"),
-        ).rejects.toThrow("worker-1 still owns 2 Cron jobs.");
-        expect(mocks.closeServerSessions).not.toHaveBeenCalled();
-        expect(mocks.nodeDelete).not.toHaveBeenCalled();
+        await expect(forget()).rejects.toThrow("worker-1 connected again, so it was not forgotten.");
+        expect(mocks.ownershipUpdateMany).not.toHaveBeenCalled();
     });
 
-    it("forgets only a confirmed Server that is offline or failed", async () => {
+    it("refuses an unconfirmed name, an unknown Server, one that never joined, and one heard from recently", async () => {
         await expect(
             computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker"),
         ).rejects.toThrow("Enter the Server name exactly.");
-        mocks.nodeFindFirst.mockResolvedValueOnce(null);
-        await expect(
-            computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1"),
-        ).rejects.toThrow("Server not found.");
-        mocks.nodeFindFirst.mockResolvedValueOnce(worker);
-        await expect(
-            computeDecommissionService.forgetNode("org-id", "compute-id", "worker-1", "worker-1"),
-        ).rejects.toThrow("Only an offline or failed cleanup can be forgotten.");
-        expect(mocks.nodeDelete).not.toHaveBeenCalled();
+        mocks.nodeFindMany.mockResolvedValueOnce([]);
+        await expect(forget()).rejects.toThrow("Server not found.");
+        mocks.nodeFindMany.mockResolvedValueOnce([server("worker-1", { agentSessions: [{ id: "session" }] })]);
+        await expect(forget()).rejects.toThrow("Fastploy heard from worker-1 in the last 5 minutes.");
+        mocks.nodeFindMany.mockResolvedValueOnce([server("worker-1", { lastSeenAt: minutesAgo(4) })]);
+        await expect(forget()).rejects.toThrow("Fastploy heard from worker-1 in the last 5 minutes.");
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1", { status: "ENROLLING" })]);
+        await expect(forget()).rejects.toThrow("worker-1 has not joined this Compute yet");
+        expect(mocks.nodeDeleteMany).not.toHaveBeenCalled();
+    });
+
+    it("refuses while every Server of the Compute is offline at once, an outage rather than a lost Server", async () => {
+        mocks.nodeFindMany.mockResolvedValue([gone("worker-1"), gone("worker-2", { lostAt: minutesAgo(2) })]);
+
+        await expect(forget()).rejects.toThrow("Every Server of this Compute is offline at once");
+        await expect(forget("worker-2")).rejects.toThrow("Every Server of this Compute is offline at once");
+        expect(mocks.nodeDeleteMany).not.toHaveBeenCalled();
+    });
+
+    it("refuses every offline Server while the control plane has just started and Agents reconnect", async () => {
+        vi.spyOn(process, "uptime").mockReturnValue(30);
+        mocks.nodeFindMany.mockResolvedValue([gone("worker-1")]);
+
+        await expect(forget()).rejects.toThrow("Fastploy heard from worker-1");
+    });
+
+    it("forgets an active Server the failure detector lost, or one offline for 5 minutes", async () => {
+        mocks.nodeFindMany.mockResolvedValueOnce([server("worker-1", { lostAt: minutesAgo(1) }), server("web-1")]);
+        await forget();
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1"), server("web-1")]);
+        await forget();
+
+        expect(mocks.nodeDeleteMany).toHaveBeenCalledTimes(2);
+    });
+
+    it("refuses while it owns a Cron job, waiting for the lease rule only when it is lost and others are left", async () => {
+        mocks.ownershipCount.mockResolvedValueOnce(2);
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1", { lostAt: minutesAgo(1) }), server("web-1")]);
+        await expect(forget()).rejects.toThrow(
+            "worker-1 still owns 2 Cron jobs. Fastploy starts them on another Server only once its other Servers confirm",
+        );
+        mocks.ownershipCount.mockResolvedValueOnce(1);
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1")]);
+        await expect(forget()).rejects.toThrow(
+            "worker-1 still owns a Cron job. Delete it first, then forget worker-1.",
+        );
+        expect(mocks.closeServerSessions).not.toHaveBeenCalled();
+        expect(mocks.nodeDeleteMany).not.toHaveBeenCalled();
+    });
+
+    it("refuses while it keeps Apps' Volumes, which would stay READY on no Server", async () => {
+        mocks.volumeFindMany.mockResolvedValue([
+            { app: { name: "web" } },
+            { app: { name: "api" } },
+            { app: { name: "web" } },
+        ]);
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1")]);
+        await expect(forget()).rejects.toThrow(
+            "The Volumes of api and web are on worker-1. Delete those Apps or their Volumes first, then forget worker-1.",
+        );
+        expect(mocks.volumeFindMany).toHaveBeenCalledWith({
+            where: { serverId: "worker-1-id" },
+            select: { app: { select: { name: true } } },
+        });
+        const confirmed = { lostAt: minutesAgo(3), lossConfirmedAt: minutesAgo(2) };
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1", confirmed), server("web-1")]);
+        await expect(forget()).rejects.toThrow("Restore each on another Server from the App's page");
+        expect(mocks.nodeDeleteMany).not.toHaveBeenCalled();
+    });
+
+    it("lists the Web traffic Servers left in DNS, or empties it when none is left", async () => {
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1"), server("web-1")]);
+        await forget();
+        expect(mocks.nodeCount).toHaveBeenCalledWith({
+            where: { computeId: "compute-id", status: "ACTIVE", roles: { has: "ingress" } },
+        });
+        expect(mocks.publishEntrances).toHaveBeenCalledWith("compute-id");
+        expect(mocks.unpublishCompute).not.toHaveBeenCalled();
+
+        mocks.nodeCount.mockResolvedValue(0);
+        mocks.nodeFindMany.mockResolvedValueOnce([gone("worker-1")]);
+        await forget();
+        expect(mocks.computeUpdate).toHaveBeenCalledWith({
+            where: { id: "compute-id" },
+            data: { entranceAddresses: [], entranceDnsPending: false },
+        });
+        expect(mocks.unpublishCompute).toHaveBeenCalledWith("compute-id");
+        expect(mocks.syncCloudflareCompute).toHaveBeenCalledWith("compute-id");
+        expect(mocks.publishEntrances).toHaveBeenCalledTimes(1);
     });
 });
 
