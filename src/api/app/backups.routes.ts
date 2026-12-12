@@ -4,14 +4,13 @@ import dataAccess from "@/server/adapters/db.client";
 import appService from "@/server/apps/app.service";
 import appSourceOwnershipService from "@/server/apps/app-source-ownership.service";
 import backupCatalogService from "@/server/backups/backup-catalog.service";
-import backupExecutionService from "@/server/backups/backup-execution.service";
 import backupOperationCancellationService from "@/server/backups/backup-operation-cancellation.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import backupRecoveryPackageService from "@/server/backups/backup-recovery-package.service";
 import backupVerificationService from "@/server/backups/backup-verification.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
+import manualBackupService from "@/server/backups/manual-backup.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
-import volumeBackupService from "@/server/backups/volume-backup.service";
 import volumeRestoreService from "@/server/backups/volume-restore.service";
 import objectStorageConnectionService from "@/server/connections/object-storage-connection.service";
 import type { RequesterIdentity } from "@/server/utils/shared-authorization.utils";
@@ -139,10 +138,7 @@ export const backupsRoutes = [
         const policy = await policyOfApp(identity, appId, policyId);
         const { organizationId } = identity.session;
         if (policy.deletedAt) throw new ServiceException("Backup schedule not found.");
-        if (policy.kind === "DATABASE_LOGICAL" || policy.kind === "POSTGRES_PHYSICAL")
-            await backupExecutionService.startManual(organizationId, policyId);
-        else if (policy.kind === "VOLUME") await volumeBackupService.startManual(organizationId, policyId);
-        else throw new ServiceException("This backup schedule can't run manually. Wait for its next run.");
+        await manualBackupService.start(organizationId, policy);
         return undefined;
     }),
 ];

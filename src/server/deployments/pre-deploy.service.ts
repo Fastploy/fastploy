@@ -4,7 +4,7 @@ import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import { appBackupsService } from "../backups/backup-catalog.service";
-import backupExecutionService from "../backups/backup-execution.service";
+import manualBackupService from "../backups/manual-backup.service";
 import { taskFailure } from "../jobs/job-run-failure.utils";
 import taskService from "../runtime/task.service";
 import { dlog } from "./deployment-logs.service";
@@ -67,8 +67,8 @@ class PreDeployService {
         await Promise.all(
             databases.map(async (database) => {
                 await dlog(deploymentId, `Backing up ${database.name} before the pre-deploy step...`);
-                const run = await backupExecutionService
-                    .startManualForApp(organizationId, database.id)
+                const run = await manualBackupService
+                    .startForApp(organizationId, database.id)
                     .catch((error: unknown) => {
                         throw backupFailed(database.name, error instanceof Error ? error.message : String(error));
                     });

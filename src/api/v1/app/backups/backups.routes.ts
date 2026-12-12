@@ -1,8 +1,8 @@
 import { bind } from "@/api/bind";
 import { requireApiAppAccess } from "@/api/v1/app/app-access";
 import { appBackupsService } from "@/server/backups/backup-catalog.service";
-import backupExecutionService from "@/server/backups/backup-execution.service";
 import databaseRestoreService from "@/server/backups/database-restore.service";
+import manualBackupService from "@/server/backups/manual-backup.service";
 import { auditRestoreRequest } from "@/server/backups/restore-audit.utils";
 import volumeRelocationService from "@/server/runtime/volume-relocation.service";
 import type { RequesterIdentity } from "@/server/utils/shared-authorization.utils";
@@ -23,7 +23,7 @@ export const backupRoutes = [
     }),
     bind(backupContracts.startBackup, async ({ params, identity }) => {
         const app = await requireBackupAccess(identity, params.appId, "deploy");
-        const run = await backupExecutionService.startManualForApp(identity.session.organizationId, app.id);
+        const run = await manualBackupService.startForApp(identity.session.organizationId, app.id);
         return { backupId: run.id };
     }),
     bind(backupContracts.getBackup, async ({ params, identity }) => {

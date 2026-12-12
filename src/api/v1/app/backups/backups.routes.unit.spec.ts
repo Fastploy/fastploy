@@ -24,7 +24,7 @@ vi.mock("@/server/backups/backup-catalog.service", () => ({
 }));
 vi.mock("@/server/backups/database-restore.service", () => ({ default: { start: mocks.restore } }));
 vi.mock("@/server/platform/platform-audit.service", () => ({ default: { record: mocks.audit } }));
-vi.mock("@/server/backups/backup-execution.service", () => ({ default: { startManualForApp: mocks.start } }));
+vi.mock("@/server/backups/manual-backup.service", () => ({ default: { startForApp: mocks.start } }));
 vi.mock("@/shared/utils/role.utils", () => ({ UserGroupUtils: { sessionHasAccessToBackups: mocks.backups } }));
 vi.mock("@/server/platform/param.service", () => ({
     default: { getBoolean: vi.fn() },
