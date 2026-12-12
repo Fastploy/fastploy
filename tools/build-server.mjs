@@ -22,8 +22,11 @@ const shared = {
     legalComments: "none",
     logLevel: "warning",
 };
-/** Dependencies the server code does not import: the Prisma CLI `migrate deploy` runs, and the addon ws loads when it is installed. */
-const UNIMPORTED_DEPENDENCIES = new Set(["prisma", "bufferutil"]);
+/**
+ * Dependencies the server code does not import: the Prisma CLI `migrate deploy` runs, the addon ws loads when it is
+ * installed, and the peer React Email's renderer loads to render emails.
+ */
+const UNIMPORTED_DEPENDENCIES = new Set(["prisma", "bufferutil", "react-dom"]);
 /** The development server alone loads Vite (src/api/host/spa.ts). */
 const DEVELOPMENT_IMPORTS = new Set(["vite"]);
 

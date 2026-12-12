@@ -52,13 +52,20 @@ describe("Email delivery", () => {
             greetingTimeout: 10_000,
             socketTimeout: 10_000,
         });
-        expect(mocks.sendMail).toHaveBeenCalledWith({
+        const message = mocks.sendMail.mock.calls[0][0];
+        expect(message).toMatchObject({
             from: "Fastploy <verify@example.com>",
             to: "owner@example.com",
             subject: "Verify your Fastploy email",
-            html: '<p>Verify your email to sign in to Fastploy.</p><p><a href="https://example.com/verify?token=a&amp;b">Verify email</a></p>',
-            text: "Verify your email to sign in to Fastploy.\n\nhttps://example.com/verify?token=a&b",
         });
+        expect(message.html).toContain('href="https://example.com/verify?token=a&amp;b"');
+        expect(message.text).toContain("Verify your email to sign in to Fastploy.");
+        expect(message.text).toContain("Verify email https://example.com/verify?token=a&b");
+    });
+    it("keeps a long link on one line in the plain-text part", async () => {
+        const url = `https://example.com/api/auth/verify-email?token=${"a".repeat(200)}&callbackURL=%2F`;
+        await emailService.sendVerification("owner@example.com", url);
+        expect(mocks.sendMail.mock.calls[0][0].text.match(/https?:\/\/\S+/)?.[0]).toBe(url);
     });
     it.each([
         ["smtp://mailer:secret@smtp.example.com:587", true],
@@ -82,17 +89,17 @@ describe("Email delivery", () => {
         expect(message.html).toContain("&lt;img src=x&gt;");
         expect(message.html).toContain("&amp;next=&quot;x&quot;");
         expect(message.html).not.toContain("<img src=x>");
-        expect(message.text).toBe(
-            'You were invited to join <img src=x> Organization on Fastploy.\n\nhttps://example.com/invite?id=1&next="x"',
-        );
+        expect(message.text).toContain("You were invited to join <img src=x> Organization on Fastploy.");
+        expect(message.text).toContain('Accept invitation https://example.com/invite?id=1&next="x"');
     });
     it("sends an escaped reset link that says it works once and expires in an hour", async () => {
         await emailService.sendPasswordReset("owner@example.com", 'https://example.com/auth/reset-password#token=a&"b');
         const message = mocks.sendMail.mock.calls[0][0];
         expect(message).toMatchObject({ to: "owner@example.com", subject: "Reset your Fastploy password" });
         expect(message.html).toContain('href="https://example.com/auth/reset-password#token=a&amp;&quot;b"');
-        expect(message.text).toBe(
-            'Choose a new password for Fastploy.\n\nhttps://example.com/auth/reset-password#token=a&"b\n\nThe link works once and expires in one hour. If you did not ask for it, ignore this email.',
+        expect(message.text).toContain('Reset password https://example.com/auth/reset-password#token=a&"b');
+        expect(message.text).toContain(
+            "The link works once and expires in one hour. If you did not ask for it, ignore this email.",
         );
     });
     it("points a repeated sign-up to sign-in without saying more to the form", async () => {
@@ -105,15 +112,21 @@ describe("Email delivery", () => {
 
     it("tells the user their password changed and how to react if it was not them", async () => {
         await emailService.sendPasswordChanged("owner@example.com");
-        const text =
-            "Your Fastploy password was changed and every session signed out. If this wasn't you, reset it now from the sign-in page.";
-        expect(mocks.sendMail).toHaveBeenCalledWith({
-            from: "Fastploy <verify@example.com>",
-            to: "owner@example.com",
-            subject: "Your Fastploy password was changed",
-            html: `<p>${text}</p>`,
-            text,
-        });
+        const message = mocks.sendMail.mock.calls[0][0];
+        expect(message.subject).toBe("Your Fastploy password was changed");
+        expect(message.text).toContain(
+            "Your Fastploy password was changed and every session signed out. If this wasn't you, reset it now from the sign-in page.",
+        );
+    });
+    it("shows the logo from PUBLIC_URL, and leaves it out without one", async () => {
+        vi.stubEnv("PUBLIC_URL", "https://fastploy.example/dashboard");
+        await emailService.sendPasswordChanged("owner@example.com");
+        expect(mocks.sendMail.mock.calls[0][0].html).toContain(
+            'src="https://fastploy.example/brand/fastploy-mark-email.png"',
+        );
+        vi.stubEnv("PUBLIC_URL", "");
+        await emailService.sendPasswordChanged("owner@example.com");
+        expect(mocks.sendMail.mock.calls[1][0].html).not.toContain("<img");
     });
     it("fails delivery on an SMTP error and logs only the error codes", async () => {
         const log = vi.spyOn(console, "error").mockImplementation(() => undefined);

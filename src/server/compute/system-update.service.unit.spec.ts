@@ -1243,11 +1243,13 @@ describe("sendRestartNotices", () => {
 
         await systemUpdateService.sendRestartNotices(dayBefore);
 
-        expect(mocks.send.mock.calls.map(([to, subject]) => [to, subject])).toEqual([
+        expect(mocks.send.mock.calls.map(([to, { subject }]) => [to, subject])).toEqual([
             ["owner@example.com", "Planned restart: test-bed-1 (Production)"],
             ["admin@example.com", "Planned restart: test-bed-1 (Production)"],
         ]);
-        expect(mocks.send.mock.calls[0][3]).toContain("https://app.fastploy.com/compute/compute-1?tabName=updates");
+        expect(mocks.send.mock.calls[0][1].text).toContain(
+            "https://app.fastploy.com/compute/compute-1?tabName=updates",
+        );
         expect(mocks.policyUpdate).toHaveBeenCalledWith({
             where: { computeId: "compute-1" },
             data: { restartNoticeSentFor: new Date("2026-09-27T03:00:00Z") },

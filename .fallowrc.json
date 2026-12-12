@@ -19,7 +19,8 @@
         "src/server/platform/revoke-credentials.ts",
         "src/web/main.tsx",
         "vite.config.mts",
-        "tools/build-server.mjs"
+        "tools/build-server.mjs",
+        "tools/email-preview.ts"
     ],
     "dynamicallyLoaded": ["src/shared/contracts/app/*.ts", "src/api/app/*.routes.ts"],
     "typeAware": {
