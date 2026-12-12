@@ -1,4 +1,3 @@
-import alertService from "@/server/alerts/alert.service";
 import monitoringService from "@/server/apps/monitoring.service";
 import computeService from "@/server/compute/compute.service";
 import computeServerService from "@/server/compute/compute-server.service";
@@ -99,12 +98,11 @@ class OverviewService {
             ? computeService.getAllForOrganization(session.organizationId)
             : Promise.resolve([]);
         // Each Compute's live state loads as soon as the Compute list does, alongside the rest.
-        const [allProjects, computeResources, computeLiveStates, recent, alerts, appUsage] = await Promise.all([
+        const [allProjects, computeResources, computeLiveStates, recent, appUsage] = await Promise.all([
             projectService.getAll(session.organizationId),
             computesPromise,
             computesPromise.then((computes) => Promise.all(computes.map(loadComputeLiveState))),
             appDeploymentService.getRecentForOrganization(session.organizationId, RECENT_DEPLOYMENTS),
-            alertService.getVisible(session),
             CatchUtils.resultOrUndefined(() => monitoringService.getMonitoringForAllApps(session.organizationId)),
         ]);
 
@@ -125,23 +123,11 @@ class OverviewService {
                     })),
             }));
         const appIds = new Set(projects.flatMap(({ apps }) => apps.map(({ id }) => id)));
-        const openAlerts = alerts.filter(({ resolvedAt }) => !resolvedAt);
 
         const data: Overview["data"] = {
             isAdmin,
             projects,
             deployments: recent.filter(({ appId }) => appIds.has(appId)).map(toOverviewDeployment),
-            alerts: openAlerts
-                .filter(({ read }) => !read)
-                .map(({ id, kind, subjectName, detail, path, appId }) => ({
-                    id,
-                    kind,
-                    subjectName,
-                    detail,
-                    path,
-                    appId,
-                })),
-            readOpenAlerts: openAlerts.filter(({ read }) => read).length,
             computes: computeResources.map((compute, index) => {
                 const { servers, usageNodes } = computeLiveStates[index] ?? {};
                 return {

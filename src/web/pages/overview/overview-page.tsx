@@ -11,10 +11,12 @@ import OverviewDashboard from "./overview-dashboard";
 const CRUMBS = [{ name: "Overview", url: "/" }];
 /** A Deployment that starts or ends moves Recent Deployments and the line under the title. */
 const DEPLOY_STALE = [keys.prefix(appContracts.getOverview)];
+/** Compute and App usage are samples, not events: read again as Monitoring reads them, less often. */
+const USAGE_REFRESH_MS = 30_000;
 
 /** The Overview, read in one call: what the person may read in the active Organization. */
 export default function OverviewPage() {
-    const overview = useApiQuery(appContracts.getOverview);
+    const overview = useApiQuery(appContracts.getOverview, {}, { refetchInterval: USAGE_REFRESH_MS });
     useDeployChanges(DEPLOY_STALE);
     return (
         <PageShell>

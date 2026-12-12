@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AlertKind, Prisma } from "@prisma/client";
+import { AlertKind, type Prisma } from "@prisma/client";
 import { environmentLabel } from "@/shared/format/environment";
 import type { AlertEmailSettingsModel } from "@/shared/model/alert.model";
 import { organizationAdminRoles } from "@/shared/model/role-extended.model";
@@ -31,6 +31,10 @@ export const WEBHOOK_RECIPIENT_PREFIX = "webhook:";
 
 /** Resolved Alerts stay on the Alerts page this long. */
 const RESOLVED_VISIBLE_MS = 7 * 24 * 60 * 60_000;
+/** A flapping check can resolve many Alerts in a week; the Alerts page lists the newest of them. */
+const MAX_RESOLVED_LISTED = 200;
+const OPENED_FIRST = { openedAt: "desc" } as const;
+const BACKUP_KINDS = Object.values(AlertKind).filter((kind) => kind.startsWith("BACKUP"));
 const MAX_DETAIL_LENGTH = 500;
 const ALERT_WRITE_CONCURRENCY = 4;
 
@@ -189,52 +193,44 @@ class AlertService {
     }
 
     /**
-     * An App's Alerts reach whoever may read the App, a Backup's whoever has access to Backups, and the rest owners and
-     * admins.
+     * Every open Alert this person sees, and the newest of those resolved in the last seven days. Open ones are never
+     * capped, so an old open Alert still counts in the sidebar and Needs attention; visibility is part of the query, so
+     * Alerts someone else sees cannot crowd theirs out.
      */
     async getVisible(session: UserSession) {
-        const alerts = await dataAccess.client.alert.findMany({
-            where: {
-                organizationId: session.organizationId,
-                OR: [{ resolvedAt: null }, { resolvedAt: { gte: new Date(Date.now() - RESOLVED_VISIBLE_MS) } }],
-            },
-            orderBy: { openedAt: "desc" },
-            take: 200,
-            select: {
-                id: true,
-                kind: true,
-                subjectName: true,
-                path: true,
-                detail: true,
-                appId: true,
-                openedAt: true,
-                resolvedAt: true,
-                reads: { where: { userId: session.userId }, select: { readAt: true } },
-            },
-        });
-        return alerts
-            .filter((alert) => alertVisibleTo(session, alert))
+        const where = { organizationId: session.organizationId, ...visibleAlertsWhere(session) };
+        const select = {
+            id: true,
+            kind: true,
+            subjectName: true,
+            path: true,
+            detail: true,
+            appId: true,
+            openedAt: true,
+            resolvedAt: true,
+            reads: { where: { userId: session.userId }, select: { readAt: true } },
+        } satisfies Prisma.AlertSelect;
+        const [open, resolved] = await Promise.all([
+            dataAccess.client.alert.findMany({ where: { ...where, resolvedAt: null }, orderBy: OPENED_FIRST, select }),
+            dataAccess.client.alert.findMany({
+                where: { ...where, resolvedAt: { gte: new Date(Date.now() - RESOLVED_VISIBLE_MS) } },
+                orderBy: OPENED_FIRST,
+                take: MAX_RESOLVED_LISTED,
+                select,
+            }),
+        ]);
+        return [...open, ...resolved]
+            .sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime())
             .map(({ reads, ...alert }) => ({ ...alert, read: reads.length > 0 }));
-    }
-
-    async countUnread(session: UserSession) {
-        const where = {
-            organizationId: session.organizationId,
-            resolvedAt: null,
-            reads: { none: { userId: session.userId } },
-        };
-        if (UserGroupUtils.isAdmin(session)) return dataAccess.client.alert.count({ where });
-        const open = await dataAccess.client.alert.findMany({ where, select: { kind: true, appId: true } });
-        return open.filter((alert) => alertVisibleTo(session, alert)).length;
     }
 
     /** Alerts this person does not see, of their Organization or not, are ignored. */
     async setRead(session: UserSession, alertIds: string[], read: boolean) {
         const alerts = await dataAccess.client.alert.findMany({
-            where: { organizationId: session.organizationId, id: { in: alertIds } },
-            select: { id: true, kind: true, appId: true },
+            where: { organizationId: session.organizationId, id: { in: alertIds }, ...visibleAlertsWhere(session) },
+            select: { id: true },
         });
-        const ids = alerts.filter((alert) => alertVisibleTo(session, alert)).map(({ id }) => id);
+        const ids = alerts.map(({ id }) => id);
         const { userId } = session;
         if (read) {
             await dataAccess.client.alertRead.createMany({
@@ -268,12 +264,21 @@ class AlertService {
     }
 }
 
-export function alertVisibleTo(session: UserSession, alert: { kind: AlertKind; appId: string | null }) {
-    if (UserGroupUtils.isAdmin(session)) return true;
-    const backup = alert.kind.startsWith("BACKUP");
-    if (backup && !UserGroupUtils.sessionHasAccessToBackups(session)) return false;
-    if (alert.appId) return UserGroupUtils.sessionHasReadAccessForApp(session, alert.appId);
-    return backup;
+/**
+ * The Alerts a person sees: owners and admins every one; anyone else an App's Alerts for the Apps they may read, and a
+ * Backup's only with access to Backups. A Server's or a Domain's Alert without an App stays with owners and admins.
+ */
+export function visibleAlertsWhere(session: UserSession): Prisma.AlertWhereInput {
+    if (UserGroupUtils.isAdmin(session)) return {};
+    const backups = UserGroupUtils.sessionHasAccessToBackups(session);
+    const readable = (session.userGroup?.roleProjectPermissions ?? [])
+        .flatMap(({ project }) => project?.apps?.map(({ id }) => id) ?? [])
+        .filter((appId) => UserGroupUtils.sessionHasReadAccessForApp(session, appId));
+    const appAlerts: Prisma.AlertWhereInput = {
+        appId: { in: readable },
+        ...(!backups && { kind: { notIn: BACKUP_KINDS } }),
+    };
+    return { OR: backups ? [appAlerts, { appId: null, kind: { in: BACKUP_KINDS } }] : [appAlerts] };
 }
 
 function openKey({ kind, subjectId }: Pick<AlertInput, "kind" | "subjectId">) {

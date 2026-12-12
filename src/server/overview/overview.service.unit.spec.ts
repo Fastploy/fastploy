@@ -3,7 +3,6 @@ import { UserGroupUtils } from "@/shared/utils/role.utils";
 const mocks = vi.hoisted(() => ({
     projects: vi.fn(),
     deployments: vi.fn(),
-    alerts: vi.fn(),
     usage: vi.fn(),
     computes: vi.fn(),
     serverInfo: vi.fn(),
@@ -13,7 +12,6 @@ vi.mock("@/server/projects/project.service", () => ({ default: { getAll: mocks.p
 vi.mock("@/server/deployments/app-deployment.service", () => ({
     default: { getRecentForOrganization: mocks.deployments },
 }));
-vi.mock("@/server/alerts/alert.service", () => ({ default: { getVisible: mocks.alerts } }));
 vi.mock("@/server/apps/monitoring.service", () => ({ default: { getMonitoringForAllApps: mocks.usage } }));
 vi.mock("@/server/compute/compute.service", () => ({ default: { getAllForOrganization: mocks.computes } }));
 vi.mock("@/server/compute/compute-server.service", () => ({
@@ -78,9 +76,8 @@ beforeEach(() => {
     mocks.usage.mockResolvedValue([usage("api"), usage("billing")]);
 });
 
-it("sends a member only the Apps, Deployments and usage they may read, and the Alerts they see", async () => {
+it("sends a member only the Apps, Deployments and usage they may read", async () => {
     vi.spyOn(UserGroupUtils, "isAdmin").mockReturnValue(false);
-    mocks.alerts.mockResolvedValue([]);
 
     const { data, computeOptions } = await overviewService.read(session("member"));
 
@@ -100,33 +97,12 @@ it("sends a member only the Apps, Deployments and usage they may read, and the A
     expect(
         (data.busiestApps ?? []).map(({ appId, projectId, environmentId }) => [appId, projectId, environmentId]),
     ).toEqual([["api", "project-1", "env-1"]]);
-    expect(data.alerts).toEqual([]);
     expect(computeOptions).toEqual([]);
-    expect(mocks.alerts).toHaveBeenCalledWith(session("member"));
     expect(mocks.computes).not.toHaveBeenCalled();
-});
-
-it("shows an admin the open Alerts only", async () => {
-    vi.spyOn(UserGroupUtils, "isAdmin").mockReturnValue(true);
-    const alert = {
-        id: "a",
-        kind: "SERVER_OFFLINE",
-        subjectName: "s",
-        path: "/compute",
-        detail: "d",
-        openedAt: new Date(),
-    };
-    mocks.alerts.mockResolvedValue([alert, { ...alert, id: "resolved", resolvedAt: new Date() }]);
-    mocks.computes.mockResolvedValue([]);
-
-    const { data } = await overviewService.read(session("admin"));
-
-    expect(data.alerts.map(({ id }) => id)).toEqual(["a"]);
 });
 
 it("shows each Compute's stored status, which follows its Servers' sessions and heartbeats, whatever its usage query got", async () => {
     vi.spyOn(UserGroupUtils, "isAdmin").mockReturnValue(true);
-    mocks.alerts.mockResolvedValue([]);
     mocks.computes.mockResolvedValue([
         { status: "READY", id: "compute-1", name: "Primary" },
         { status: "UNREACHABLE", id: "compute-2", name: "Edge" },

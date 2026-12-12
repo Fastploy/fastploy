@@ -2,7 +2,6 @@ import { formatClock, formatDuration } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppBuildMethod } from "@/shared/model/app-source-info.model";
 import type { DeploymentInfoModel, DeploymentStatus, DeploymentTrigger } from "@/shared/model/deployment-info.model";
-import { describeStatus } from "@/shared/status/registry";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { imageReferenceLabel, shortImageLabel } from "@/web/lib/utils/app-source.utils";
 import { queuedStep } from "@/web/pages/deployments/deployment-history.utils";
@@ -118,23 +117,6 @@ export function rollbackPrompt(item: DeploymentInfoModel) {
         title: `Roll back to ${item.gitCommit?.slice(0, 7) ?? "this Deployment"}?`,
         description: `It deploys this commit again with the settings and variables it ran with${vault}, rebuilding only if its image is gone.`,
     };
-}
-
-/** The history's own keys for a Deployment's live status: the one serving was applied, an older one superseded. */
-const HISTORY_KEYS: Partial<Record<DeploymentStatus, string>> = {
-    DEPLOYED: "APPLIED",
-    SHUTDOWN: "SUPERSEDED",
-    SHUTTING_DOWN: "SUPERSEDED",
-};
-
-/** The registry's Deployment status a live status reads as, so every Deployments list uses the same words. */
-export function deploymentEventKey(status: DeploymentStatus): string {
-    return HISTORY_KEYS[status] ?? status;
-}
-
-/** A Deployment as an event, in the words and tones of every Deployments list. */
-export function deploymentEventStatus(status: DeploymentStatus) {
-    return describeStatus("deployment", deploymentEventKey(status));
 }
 
 /** The running clock while a deploy is active, else how long its Build took. */

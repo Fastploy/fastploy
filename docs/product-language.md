@@ -212,7 +212,11 @@ catches up.
 - **Not found:** "{Thing} not found." **No access:** "You don't have access to this."
 - **Ellipsis:** always "…", never "...".
 - **Statuses:** Queued, Building, Deploying, Running, Failed, Stopped, Needs attention for
-  things that run; Done, Failed, Cancelled for runs (backups, cron jobs, builds: Built).
+  things that run; Done, Failed, Cancelled for runs (backups, cron jobs, builds: Built). A
+  Deployment is Queued, Building, Deploying, Deployed, Replaced, Failed or Cancelled, and the one
+  serving now is Live, wherever it shows (the Deployments page, the Overview, an App's history,
+  the activity list, the CLI); the App it runs is Running. Every surface reads these words from
+  `src/shared/status/registry.ts`.
 
 ## Code boundary
 

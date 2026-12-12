@@ -109,9 +109,11 @@ describe("subscriptionsFor", () => {
                 ["app", "computes", {}],
                 ["app", "backups", {}],
                 ["app", "domains", {}],
-                ["app", "alerts", "unread-count", {}],
+                ["app", "alerts", {}],
                 ["app", "me", {}],
                 ["app", "projects", {}],
+                ["app", "overview", {}],
+                ["app", "monitoring", "computes", {}],
                 ["v1", "projects", {}],
             ]),
         ).toEqual([
@@ -153,8 +155,41 @@ describe("useLiveChanges", () => {
         });
         expect(invalidate.mock.calls.map(([filters]) => filters)).toEqual([
             { queryKey: ["app", "apps", appId] },
-            { queryKey: ["app", "projects", "p-1", "canvas"] },
+            { queryKey: ["app", "projects", "p-1", "canvas", {}] },
             { queryKey: ["app", "apps", "app-other-170e0559"] },
+        ]);
+    });
+
+    it("joins the rooms of the Apps whose domains the Domains page lists, and reads it again when one of them changes", async () => {
+        const listKey = ["app", "domains", {}];
+        const checkedKey = ["app", "domains", "checked", {}];
+        const appDomain = (id: string) => ({ app: { id } });
+        queryClient.setQueryDefaults(listKey, {
+            queryFn: () => ({
+                domains: [{ appDomains: [appDomain(appId)] }],
+                builtIn: [{ appDomains: [appDomain("app-db-1")] }],
+            }),
+        });
+        queryClient.setQueryDefaults(checkedKey, { queryFn: () => [{ appDomains: [appDomain(appId)] }] });
+        mount([listKey, checkedKey]);
+        await vi.waitFor(() =>
+            expect(socket.emitted).toEqual(
+                expect.arrayContaining([
+                    ["subscribe", { topic: "domains" }],
+                    ["subscribe", { topic: "app", id: appId }],
+                    ["subscribe", { topic: "app", id: "app-db-1" }],
+                ]),
+            ),
+        );
+        useFakeClock();
+        const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+        socket.deliver("changed", { topic: "app", id: "app-db-1" });
+        act(() => {
+            vi.advanceTimersByTime(300);
+        });
+        expect(invalidate.mock.calls.map(([filters]) => filters)).toEqual([
+            { queryKey: ["app", "apps", "app-db-1"] },
+            { queryKey: listKey },
         ]);
     });
 
