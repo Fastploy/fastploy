@@ -75,7 +75,7 @@ it("deletes a key only after its name is entered, then reads the keys again", as
             }),
         ]),
     );
-    await waitFor(() => expect(stale).toHaveBeenCalledWith({ queryKey: keys.prefix(appContracts.getAccount) }));
+    await waitFor(() => expect(stale).toHaveBeenCalledWith({ queryKey: keys.prefix(appContracts.listApiKeys) }));
 });
 
 it("names the role like the create dialog, and puts the last client in a tooltip", () => {

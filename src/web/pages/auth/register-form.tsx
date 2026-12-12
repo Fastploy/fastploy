@@ -12,8 +12,7 @@ import { authClient } from "@/web/lib/auth-client";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { continueTo } from "@/web/lib/utils/auth-callback.utils";
 import { AuthNotice, SignInFooter } from "./sign-in-footer";
-
-const VERIFY = "Account created. Verify your email, then sign in.";
+import { VerifyEmailNotice } from "./verify-email-notice";
 
 /** Signs the new account in with the password it was created with; a failure leaves it to the sign-in form. */
 async function signInNewAccount(email: string, password: string, callbackUrl: string) {
@@ -38,6 +37,7 @@ export default function UserRegistrationForm({
     const form = useForm<RegisterFormInputSchema>({
         resolver: zodResolver(registgerFormInputSchemaZod),
         defaultValues: {
+            name: "",
             email: "",
             organizationName: "",
             password: "",
@@ -47,16 +47,18 @@ export default function UserRegistrationForm({
     });
     // Success replaces the form with what happens next.
     const [notice, setNotice] = useState<string>();
+    const [verifying, setVerifying] = useState<string>();
     const register = useApiForm(appContracts.registerAccount, {
         form,
         input: (values) => ({ body: values }),
         onSuccess: ({ next }, { email, password }) => {
-            if (next === "verify") return setNotice(VERIFY);
+            if (next === "verify") return setVerifying(email);
             // signInNewAccount answers every failure with a notice of its own.
             CatchUtils.detach(signInNewAccount(email, password, callbackUrl).then(setNotice), "Sign-in after sign-up");
         },
     });
 
+    if (verifying) return <VerifyEmailNotice email={verifying} callbackUrl={callbackUrl} />;
     if (notice) return <AuthNotice message={notice} />;
 
     return (
@@ -64,6 +66,14 @@ export default function UserRegistrationForm({
             <Form {...form}>
                 <form method="post" onSubmit={Actions.handler(register.submit)} className="space-y-8">
                     <CardContent className="space-y-4 pt-6">
+                        <InputFormField
+                            control={form.control}
+                            name="name"
+                            label="Name"
+                            description="How your team sees you in Fastploy."
+                            inputProps={{ autoComplete: "name" }}
+                        />
+
                         <InputFormField
                             control={form.control}
                             name="email"

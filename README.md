@@ -33,9 +33,10 @@ commercial service where we run it for you.
 ## How It Works
 
 1. A user creates an Organization on Fastploy.
-2. From **Add Compute**, they run one generated command on a fresh Server. Supported
-   systems are Ubuntu 22.04/24.04/26.04 and Debian 12/13 with root access, at least
-   2 CPU cores, 4 GB RAM, and 40 GB storage.
+2. From **Add Compute**, they run one generated command on a fresh Server: Ubuntu 26.04
+   on amd64 or arm64 with root access, at least 2 CPUs, 4 GB memory and 40 GiB free disk.
+   The Server needs no Docker. The installer checks all of it before it changes anything
+   (`agent/internal/preflight`, listed in [the Agent protocol](docs/agent-protocol.md)).
 3. The installed Agent opens an outbound HTTPS/WebSocket connection to Fastploy. The
    Server opens no port to the control plane.
 4. Fastploy installs and updates **Fastploy OS** on each Server, the signed release of its

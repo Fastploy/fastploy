@@ -19,6 +19,7 @@ export function settingsFixtures(ids: OrganizationIds) {
     const invitation = { params: { invitationId: ids.invitationId } };
     return {
         getAccount: {},
+        listApiKeys: {},
         saveProfileName: { body: { name: "Owner" } },
         changePassword: { body: { oldPassword: "old", newPassword: password, confirmNewPassword: password } },
         requestEmailChange: { body: { newEmail: "new@example.com" } },

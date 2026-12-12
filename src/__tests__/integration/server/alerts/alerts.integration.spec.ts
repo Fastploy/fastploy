@@ -133,7 +133,7 @@ describe("Alerts", () => {
         await expect(alertService.getVisible(ownerOf(organizationId, owner))).resolves.toHaveLength(2);
     });
 
-    it("keeps each person's read Alerts, only for their Organization's Alerts, and counts the open unread ones", async () => {
+    it("keeps each person's read Alerts, only for their Organization's Alerts", async () => {
         const owner = await member("owner@example.com", "owner");
         await alertService.open(alert("node-1"));
         await alertService.open(alert("node-2"));
@@ -141,27 +141,80 @@ describe("Alerts", () => {
         const [open, resolved] = await db().alert.findMany({ orderBy: { subjectId: "asc" } });
         const session = ownerOf(organizationId, owner);
         const elsewhere = ownerOf("another-organization", owner);
-        expect(await alertService.countUnread(session)).toBe(1);
+        const readOf = async () =>
+            Object.fromEntries((await alertService.getVisible(session)).map(({ id, read }) => [id, read]));
+        expect(await readOf()).toEqual({ [open.id]: false, [resolved.id]: false });
 
         await alertService.setRead(session, [open.id, resolved.id, "elsewhere"], true);
         await alertService.setRead(session, [open.id], true);
-        expect(await alertService.countUnread(session)).toBe(0);
         expect(await db().alertRead.count()).toBe(2);
-        const listed = await alertService.getVisible(session);
-        expect(listed.map(({ read }) => read)).toEqual([true, true]);
-        await expect(alertService.countUnread(elsewhere)).resolves.toBe(0);
+        expect(await readOf()).toEqual({ [open.id]: true, [resolved.id]: true });
+        await expect(alertService.getVisible(elsewhere)).resolves.toEqual([]);
 
         await alertService.setRead(session, [open.id], false);
-        expect(await alertService.countUnread(session)).toBe(1);
+        expect(await readOf()).toEqual({ [open.id]: false, [resolved.id]: true });
         await alertService.setRead(elsewhere, [open.id], true);
-        expect(await alertService.countUnread(session)).toBe(1);
+        expect(await readOf()).toEqual({ [open.id]: false, [resolved.id]: true });
 
         // A member without a group sees no Server's Alert, and cannot mark one.
         const withoutGroup = { ...session, organizationRole: "member" };
         await expect(alertService.getVisible(withoutGroup)).resolves.toEqual([]);
-        await expect(alertService.countUnread(withoutGroup)).resolves.toBe(0);
         await alertService.setRead(withoutGroup, [open.id], true);
         expect(await db().alertRead.count({ where: { alertId: open.id } })).toBe(0);
+    });
+
+    it("lists an old open Alert past many newer resolved ones, and a member's App Alert past others' Alerts", async () => {
+        const { environment, project } = await createTestProjectAndEnvironment("alerts", organizationId, computeId);
+        const app = await db().app.create({
+            data: { name: "web", projectId: project.id, environmentId: environment.id },
+        });
+        await alertService.openForApp(app.id, "REPLICA_CRASH_LOOP", "A Replica keeps crashing.");
+        const [appAlert] = await db().alert.findMany({ where: { appId: app.id } });
+        await db().alert.update({
+            where: { id: appAlert.id },
+            data: { openedAt: new Date(Date.now() - 30 * 86_400_000) },
+        });
+        const hourAgo = new Date(Date.now() - 3_600_000);
+        await db().alert.createMany({
+            data: Array.from({ length: 250 }, (_, index) => ({
+                ...alert(`node-${index}`),
+                openedAt: hourAgo,
+                resolvedAt: hourAgo,
+            })),
+        });
+
+        const owner = await alertService.getVisible(ownerOf(organizationId, crypto.randomUUID()));
+        expect(owner).toHaveLength(201);
+        expect(owner.at(-1)?.id).toBe(appAlert.id);
+
+        const now = new Date();
+        const reader: UserSession = {
+            ...ownerOf(organizationId, crypto.randomUUID()),
+            organizationRole: "member",
+            userGroup: {
+                id: "group-1",
+                name: "Readers",
+                createdAt: now,
+                updatedAt: now,
+                canAccessBackups: false,
+                everyProject: false,
+                organizationId,
+                roleProjectPermissions: [
+                    {
+                        projectId: project.id,
+                        project: { apps: [{ id: app.id, name: "web" }] },
+                        createApps: false,
+                        deleteApps: false,
+                        writeApps: false,
+                        readApps: true,
+                        roleAppPermissions: [],
+                    },
+                ],
+            },
+        };
+        await expect(alertService.getVisible(reader)).resolves.toEqual([
+            expect.objectContaining({ id: appAlert.id, read: false }),
+        ]);
     });
 
     it("reconciles one kind: opens new problems, resolves those gone, and leaves other kinds alone", async () => {

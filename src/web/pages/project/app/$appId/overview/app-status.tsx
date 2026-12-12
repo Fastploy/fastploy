@@ -2,11 +2,12 @@ import { IconArrowUpRight, IconPlus } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppPageView } from "@/shared/contracts/app/apps";
-import { formatRelativeTime } from "@/shared/format/date";
 import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
+import { latestDeploymentObject } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -17,14 +18,12 @@ import {
 import { Link } from "@/web/components/ui/link";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { notReadyNote, partlyReady, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { deploymentEventKey } from "./deployments.utils";
 
 const CHECKING = <span className="text-muted-foreground">Checking…</span>;
 
@@ -178,25 +177,22 @@ function DomainLinks({ domains }: { domains: AppExtendedModel["domains"] }) {
 
 /** The latest Deployment's word and age; it opens the Deployments tab. A stopped App says Stopped, not Replaced. */
 function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; everDeployed: boolean }) {
-    const { formatDateTime } = useDateFormat();
     const [, openTab] = useTabNavigation();
     if (!live) return everDeployed ? CHECKING : <span className="text-muted-foreground">None yet</span>;
     if (!live.hasDeployment) return <span className="text-muted-foreground">None yet</span>;
-    const stopped = live.deploymentStatus === "SHUTDOWN" || live.deploymentStatus === "SHUTTING_DOWN";
-    const badge = stopped
-        ? ({ object: "app", status: live.deploymentStatus } as const)
-        : ({ object: "deployment", status: deploymentEventKey(live.deploymentStatus) } as const);
     return (
         <button
             type="button"
             onClick={() => openTab("deployments")}
             className="inline-flex items-center gap-2 rounded-sm outline-none hover:underline focus-visible:focus-ring"
         >
-            <StatusBadge object={badge.object} status={badge.status} size="sm" />
+            <StatusBadge
+                object={latestDeploymentObject(live.deploymentStatus)}
+                status={live.deploymentStatus}
+                size="sm"
+            />
             {live.deploymentStartedAt && (
-                <span className="text-muted-foreground" title={formatDateTime(live.deploymentStartedAt)}>
-                    {formatRelativeTime(live.deploymentStartedAt)}
-                </span>
+                <RelativeTime at={live.deploymentStartedAt} className="text-muted-foreground" />
             )}
         </button>
     );

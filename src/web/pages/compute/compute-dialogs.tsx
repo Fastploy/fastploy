@@ -357,16 +357,22 @@ export function RemoveServerDialog({
 }
 
 /**
- * What a Server needs, folded: what the installer's preflight checks, and the ports its roles need open, with the
- * network fine print one level down.
+ * What a Server needs, folded: what the installer's preflight checks (`agent/internal/preflight`, which is the rule;
+ * the disk is loop mode's 20 GiB of Volumes above its reserve, `volumes.Reserve`), and the ports its roles need open,
+ * with the network fine print one level down.
  */
 function SetupRequirements({ roles = DEFAULT_SERVER_ROLES }: { roles?: readonly ServerRole[] }) {
     return (
         <details className="group rounded-lg border px-3 py-3 text-copy-13">
             <summary className="cursor-pointer text-label-14 text-foreground">Requirements</summary>
             <ul className="mt-2 list-disc space-y-1 pl-6 text-muted-foreground">
-                <li>Ubuntu 26.04, root access</li>
-                <li>2 CPUs, 4 GB memory, 40 GB free disk</li>
+                <li>Ubuntu 26.04 on amd64 or arm64, root access</li>
+                <li>
+                    2 CPUs, 4 GB memory, at least {roles.includes("build") ? "60 GiB free" : "40 GiB free"} on an ext4
+                    or XFS root disk, more on a larger disk
+                </li>
+                <li>No Docker needed; one already installed can stay</li>
+                <li>ufw turned off: Fastploy's firewall replaces it</li>
                 <li>
                     {roles.includes("ingress")
                         ? "TCP 80 and 443 and UDP 443 free, and open to the internet for web traffic"
@@ -388,7 +394,6 @@ function SetupRequirements({ roles = DEFAULT_SERVER_ROLES }: { roles?: readonly 
                     <li>Outbound HTTPS and WSS on port 443 to Fastploy</li>
                     <li>Nothing else listening on TCP 5432, 6379, 6543 and 27017, or on port 53 on every address</li>
                     <li>No network of the Server inside 10.42.0.0/16, which its containers use</li>
-                    <li>Docker may stay installed</li>
                 </ul>
             </details>
         </details>

@@ -7,20 +7,23 @@ test("sign up, verify the email, and sign in to the new Organization", async ({ 
     await page.goto("/auth");
     const organizationField = page.getByLabel("Organization name (optional)");
     await untilVisible(() => page.getByRole("tab", { name: "Create account" }).click(), organizationField);
+    await page.getByLabel("Name", { exact: true }).fill("Ada Lovelace");
     await page.getByLabel("Email").fill(email);
     await organizationField.fill(organizationName);
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByLabel("Confirm password").fill(PASSWORD);
     await page.getByRole("button", { name: "Create account" }).click();
-    await expect(page.getByText("Account created. Verify your email, then sign in.")).toBeVisible();
+    await expect(page.getByText(`Open the link we sent to ${email} within an hour, then sign in.`)).toBeVisible();
 
     await page.goto(await mailbox.linkIn(email, "Verify your Fastploy email"));
-    await expect(page).toHaveURL(/\/auth/);
+    await expect(page).toHaveURL(/\/auth\?verified=1/);
+    await expect(page.getByText("Email verified. Sign in to continue.")).toBeVisible();
     await signInThroughForm(page, email);
     await expect(page.getByRole("button", { name: `Switch organization: ${organizationName}` })).toBeVisible();
 
     const user = await db.user.findUniqueOrThrow({ where: { email }, include: { members: true } });
     expect(user.emailVerified).toBe(true);
+    expect(user.name).toBe("Ada Lovelace");
     expect(user.members).toEqual([expect.objectContaining({ role: "owner" })]);
 });
 

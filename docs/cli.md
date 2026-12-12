@@ -22,9 +22,9 @@ The control plane serves the CLI it ships with, so the CLI and the API it talks 
 
 ## Log in
 
-`fastploy login` opens `/device` in the browser with a code. The person signs in as usual, checks the code, chooses what the computer may do (full access, deploy or read, for every Project or some) and approves. The CLI then receives a REST API key named after the computer ("CLI on work-laptop"), valid for 90 days and renewed while it is used. It lives in the operating system's keychain, or in `~/.config/fastploy/credentials.json` (mode 0600) where no keychain works. Settings > Account and security > REST API keys lists these keys with their last use and the User-Agent that made it, and revokes them; logging in again from the same computer replaces its key.
+`fastploy login` opens `/device` in the browser with a code. The person signs in as usual, checks the code, chooses what the computer may do (full access, deploy or read, for every Project or some) and approves. The CLI then receives a REST API key named after the computer ("CLI on work-laptop"), valid for 90 days and renewed while it is used. It lives in the operating system's keychain, or in `~/.config/fastploy/credentials.json` (mode 0600) where no keychain works. Settings > API keys lists these keys with their last use and the User-Agent that made it, and revokes them; logging in again from the same computer replaces its key.
 
-CI jobs and cloud agents set `FASTPLOY_TOKEN` to a key created in Settings > Account and security > REST API keys, ideally a deploy key limited to the Projects it needs. It overrides the login.
+CI jobs and cloud agents set `FASTPLOY_TOKEN` to a key created in Settings > API keys, ideally a deploy key limited to the Projects it needs. It overrides the login.
 
 ## Commands
 

@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ signIn: vi.fn(), assign: vi.fn() }));
-vi.mock("@/web/lib/auth-client", () => ({ authClient: { signIn: { email: mocks.signIn } } }));
+const mocks = vi.hoisted(() => ({ signIn: vi.fn(), sendVerificationEmail: vi.fn(), assign: vi.fn() }));
+vi.mock("@/web/lib/auth-client", () => ({
+    authClient: { signIn: { email: mocks.signIn }, sendVerificationEmail: mocks.sendVerificationEmail },
+}));
 
 import { createTestApi } from "@/__tests__/api-test-client";
 import { ApiProblem } from "@/shared/api/problem";
@@ -19,6 +21,7 @@ function renderForm(props: { callbackUrl: string; invited?: boolean }) {
 }
 
 function fillAndSubmit(password = "long-test-password", confirmation = password) {
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada Lovelace" } });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "New@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: confirmation } });
@@ -36,17 +39,54 @@ describe("Registration", () => {
         vi.unstubAllGlobals();
     });
 
-    it("keeps verification instructions visible and provides a route back to sign in", async () => {
+    it("says where the verification link went, and keeps a route back to sign in", async () => {
         api.answer(appContracts.registerAccount, { next: "verify" });
         renderForm({ callbackUrl: "/" });
         fillAndSubmit();
         expect((await screen.findByRole("status")).textContent).toBe(
-            "Account created. Verify your email, then sign in.",
+            "Open the link we sent to New@example.com within an hour, then sign in.",
         );
+        expect(screen.getByText("Check your email")).toBeTruthy();
         expect(screen.getByRole("link", { name: "Return to sign in" }).getAttribute("href")).toBe("/auth");
         expect(screen.queryByRole("button", { name: "Create account" })).toBeNull();
-        expect(api.calls[0]?.body).toMatchObject({ email: "New@example.com", callbackURL: "/" });
+        expect(api.calls[0]?.body).toMatchObject({ name: "Ada Lovelace", email: "New@example.com", callbackURL: "/" });
         expect(mocks.signIn).not.toHaveBeenCalled();
+    });
+
+    it("asks for a name before creating the account", async () => {
+        renderForm({ callbackUrl: "/" });
+        fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.com" } });
+        fireEvent.change(screen.getByLabelText("Password"), { target: { value: "long-test-password" } });
+        fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "long-test-password" } });
+        fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+        expect(await screen.findByText("Enter your name.")).toBeTruthy();
+        expect(api.calls).toEqual([]);
+    });
+
+    it("sends another verification link that leads back to the invitation", async () => {
+        api.answer(appContracts.registerAccount, { next: "verify" });
+        mocks.sendVerificationEmail.mockResolvedValueOnce({ data: { status: true }, error: null });
+        renderForm({ callbackUrl: "/accept-invitation?id=inv-1", invited: true });
+        fillAndSubmit();
+        fireEvent.click(await screen.findByRole("button", { name: "Send another link" }));
+        expect(await screen.findByText("Sent another link")).toBeTruthy();
+        expect(mocks.sendVerificationEmail).toHaveBeenCalledWith({
+            email: "New@example.com",
+            callbackURL: "/accept-invitation?id=inv-1",
+        });
+        expect(screen.getByRole("link", { name: "Return to sign in" }).getAttribute("href")).toBe(
+            "/auth?callbackURL=%2Faccept-invitation%3Fid%3Dinv-1",
+        );
+
+        mocks.sendVerificationEmail.mockResolvedValueOnce({ data: null, error: { status: 429 } });
+        fireEvent.click(screen.getByRole("button", { name: "Send another link" }));
+        expect((await screen.findByRole("alert")).textContent).toBe("Too many attempts. Try again in a minute.");
+
+        mocks.sendVerificationEmail.mockRejectedValueOnce(new Error("offline"));
+        fireEvent.click(screen.getByRole("button", { name: "Send another link" }));
+        await waitFor(() =>
+            expect(screen.getByRole("alert").textContent).toBe("Couldn't send another link. Try again."),
+        );
     });
 
     it("signs the new account in and continues to the invitation", async () => {

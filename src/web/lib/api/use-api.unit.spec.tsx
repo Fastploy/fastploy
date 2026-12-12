@@ -77,14 +77,25 @@ describe("useApiMutation", () => {
             { wrapper: api.wrapper },
         );
         await waitFor(() => expect(result.current.app.isSuccess).toBe(true));
-        const invalidate = vi.spyOn(api.queryClient, "invalidateQueries");
+        const invalidateQueries = api.queryClient.invalidateQueries.bind(api.queryClient);
+        // A summary's read never ends here: the change still finishes, as it waits only on what its contract names.
+        const invalidate = vi
+            .spyOn(api.queryClient, "invalidateQueries")
+            .mockImplementation((filters) =>
+                filters?.queryKey?.[1] === "apps" ? invalidateQueries(filters) : new Promise<void>(() => undefined),
+            );
 
         let saved: { name: string } | undefined;
         await act(async () => {
             saved = await result.current.rename.mutateAsync({ ...web, body: { name: "Shop" } });
         });
         expect(saved).toEqual({ name: "Shop" });
-        expect(invalidate).toHaveBeenCalledWith({ queryKey: ["app", "apps", "app-web"] });
+        expect(invalidate.mock.calls.map(([filters]) => filters)).toEqual([
+            // The Overview and the Domains page sum up every App, so a page opened within 30 s shows the change.
+            { queryKey: ["app", "overview"] },
+            { queryKey: ["app", "domains"] },
+            { queryKey: ["app", "apps", "app-web"] },
+        ]);
         await waitFor(() => expect(screen.getByTestId("live-polite").textContent).toBe("Renamed to Shop"));
     });
 

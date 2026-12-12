@@ -1,4 +1,4 @@
-import { LIVE_TOPICS, liveChangeSchema, liveRoomOf, liveSubscriptionSchema, refreshOfRoom } from "../live";
+import { LIVE_TOPICS, liveChangeSchema, liveRoomsOf, liveSubscriptionSchema, refreshOfRoom } from "../live";
 import { invalidatedBy } from "./index";
 
 const appId = "app-web-170e0559";
@@ -56,6 +56,7 @@ describe("live invalidation", () => {
                 [
                     ["app", "team"],
                     ["app", "me"],
+                    ["app", "overview"],
                 ],
             ],
         } as const;
@@ -71,14 +72,24 @@ describe("live invalidation", () => {
         expect(of("projects")).toEqual([
             ["app", "projects"],
             ["app", "me"],
+            ["app", "overview"],
         ]);
-        expect(of("apps")).toEqual([["app", "projects"]]);
+        // A new App or database shows on the Overview, and a new Compute in Monitoring's picker too.
+        expect(of("apps")).toEqual([
+            ["app", "projects"],
+            ["app", "overview"],
+        ]);
+        expect(of("computes")).toEqual([
+            ["app", "computes"],
+            ["app", "overview"],
+            ["app", "monitoring"],
+        ]);
         expect(of("settings")).toEqual([["app", "me"]]);
         expect(liveChangeSchema.safeParse({ topic: "organization", id: "org-1", kind: "secrets" }).success).toBe(false);
     });
 
-    it("sends each change to its room: the App's, the resource's, or the Organization's for its audience", () => {
-        const room = (change: object) => liveRoomOf(liveChangeSchema.parse(change));
+    it("sends each change to its rooms: the App's, the resource's, or the Organization's for its audience, and an App's Alert to the admins too", () => {
+        const room = (change: object) => liveRoomsOf(liveChangeSchema.parse(change)).join(" ");
         expect(room({ topic: "app", id: appId })).toBe(`app:${appId}`);
         expect(room({ topic: "build", id: "b-1", appId })).toBe(`app:${appId}`);
         expect(room({ topic: "run", id: "run-1", appId })).toBe(`app:${appId}`);
@@ -86,7 +97,10 @@ describe("live invalidation", () => {
         expect(room({ topic: "compute", id })).toBe(`compute:${id}`);
         expect(room({ topic: "backup", id: "r", organizationId: "org-1" })).toBe("backups:org-1");
         expect(room({ topic: "domain", id: "d", organizationId: "org-1" })).toBe("domains:org-1");
-        expect(room({ topic: "alert", id: "a", appId, organizationId: "org-1" })).toBe(`app:${appId}`);
+        expect(room({ topic: "alert", id: "a", appId, organizationId: "org-1" })).toBe(`app:${appId} admins:org-1`);
+        expect(room({ topic: "alert", id: "a", appId, organizationId: "org-1", kind: "backup" })).toBe(
+            `app:${appId} admins:org-1`,
+        );
         expect(room({ topic: "alert", id: "a", organizationId: "org-1", kind: "backup" })).toBe("backups:org-1");
         expect(room({ topic: "alert", id: "a", organizationId: "org-1" })).toBe("admins:org-1");
         expect(room({ topic: "organization", id: "org-1", kind: "apps" })).toBe("organization:org-1");
@@ -117,8 +131,10 @@ describe("live invalidation", () => {
         expect(refresh("organization:org-1")).toEqual([
             ["app", "projects"],
             ["app", "me"],
+            ["app", "overview"],
             ["app", "team"],
             ["app", "me"],
+            ["app", "overview"],
         ]);
         // A socket's own room, which Socket.IO names by its ID, has nothing to read again.
         expect(refreshOfRoom("Zx81_abc")).toEqual([]);

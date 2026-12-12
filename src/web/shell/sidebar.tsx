@@ -14,14 +14,13 @@ import {
 } from "@tabler/icons-react";
 import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { appContracts } from "@/shared/contracts/app";
 import { isPlatformRole } from "@/shared/utils/platform-role.utils";
 import CommandPalette from "@/web/components/custom/command-palette";
 import FastployLogo from "@/web/components/custom/fastploy-logo";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
-import { useApiQuery } from "@/web/lib/api/use-api";
+import { useUnreadAlertCount } from "@/web/lib/hooks/use-alerts";
 import { useProjectRoute } from "@/web/lib/hooks/use-project-route";
 import { type Me, usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useCommandPalette } from "@/web/lib/states/zustand.states";
@@ -46,15 +45,7 @@ interface NavGroup {
     items: NavItem[];
 }
 
-/**
- * Open Alerts the person sees and has not read, in an Organization. A live `alert` change makes it stale, so the badge
- * follows without polling.
- */
-function useUnreadAlerts(enabled: boolean) {
-    const { data } = useApiQuery(appContracts.getUnreadAlertCount, {}, { enabled });
-    return enabled ? (data?.count ?? 0) : 0;
-}
-
+/** Open Alerts the person sees and has not read, in an Organization: those the Alerts page lists as unread. */
 const startsWith = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
 
 /** The Organization's destinations, then its Settings group. */
@@ -190,7 +181,7 @@ export function Sidebar() {
     const { me } = usePermissions();
     const path = useLocation({ select: (location) => location.pathname });
     const inProject = useProjectRoute().projectId !== undefined;
-    const unreadAlerts = useUnreadAlerts(!!me?.organization);
+    const unreadAlerts = useUnreadAlertCount(!!me?.organization);
     const openPalette = useCommandPalette((state) => state.setOpen);
     if (!me) return null;
     const hasPlatformAccess = isPlatformRole(me.platformRole ?? "user");

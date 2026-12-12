@@ -19,12 +19,13 @@ async function betterAuth<T>(call: () => Promise<T>) {
 }
 
 export const accountRoutes = [
-    bind(accountContracts.getAccount, async ({ identity: { session } }) => {
+    bind(accountContracts.getAccount, async () => ({ emailAvailable: isEmailDeliveryEnabled() })),
+    bind(accountContracts.listApiKeys, async ({ identity: { session } }) => {
         const [apiKeys, projects] = await Promise.all([
             restApiKeyService.listByUserId(session.userId, session.organizationId),
             projectService.getReadable(session),
         ]);
-        return { emailAvailable: isEmailDeliveryEnabled(), apiKeys, projects };
+        return { apiKeys, projects };
     }),
     bind(accountContracts.saveProfileName, async ({ identity: { session }, body }) => {
         await userService.updateUser(session.userId, { name: body.name });

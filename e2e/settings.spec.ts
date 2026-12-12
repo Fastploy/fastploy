@@ -135,6 +135,8 @@ test.describe("Account", () => {
 
 test("an API key is created, works, and stops working once deleted", async ({ page, freshOwner, request }) => {
     await page.goto("/settings/account");
+    await page.getByRole("link", { name: "API keys" }).click();
+    await expect(page).toHaveURL("/settings/api-keys");
     const create = await openDialog(page, "Create API key");
     await create.getByLabel("Name").fill("CI deploys");
     await create.getByRole("button", { name: "Create key" }).click();

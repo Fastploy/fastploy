@@ -1,7 +1,7 @@
 import type { AlertKind } from "@prisma/client";
 import type * as z from "zod";
+import type { AlertRow } from "@/shared/contracts/app/alerts";
 import type {
-    overviewAlertSchema,
     overviewAppSchema,
     overviewAppUsageSchema,
     overviewComputeSchema,
@@ -16,7 +16,8 @@ import { appPath } from "@/shared/utils/dashboard-paths.utils";
 export type OverviewApp = z.output<typeof overviewAppSchema>;
 export type OverviewProject = OverviewData["projects"][number];
 export type OverviewDeployment = z.output<typeof overviewDeploymentSchema>;
-export type OverviewAlert = z.output<typeof overviewAlertSchema>;
+/** An open Alert as Needs attention shows it, from the Alerts page's list. */
+export type OverviewAlert = Pick<AlertRow, "id" | "kind" | "subjectName" | "detail" | "path" | "appId">;
 export type OverviewCompute = z.output<typeof overviewComputeSchema>;
 export type OverviewAppUsage = z.output<typeof overviewAppUsageSchema>;
 export type OverviewData = z.output<typeof overviewDataSchema>;

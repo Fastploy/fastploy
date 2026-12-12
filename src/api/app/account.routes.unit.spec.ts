@@ -50,16 +50,23 @@ describe("Account and security on /api/app", () => {
     it("answers 401 to someone signed out", async () => {
         const call = appApi(accountRoutes, null);
         expect((await call("GET", "/account")).status).toBe(401);
+        expect((await call("GET", "/account/api-keys")).status).toBe(401);
+        expect(mocks.listKeys).not.toHaveBeenCalled();
+    });
+
+    it("says whether email changes are available, without reading keys", async () => {
+        const { status, json } = await appApi(accountRoutes, MEMBER)("GET", "/account");
+        expect(status).toBe(200);
+        expect(json).toEqual({ emailAvailable: true });
         expect(mocks.listKeys).not.toHaveBeenCalled();
     });
 
     it("reads the person's keys and the Projects they may limit a key to", async () => {
         mocks.listKeys.mockResolvedValue([key]);
         mocks.projects.mockResolvedValue([{ id: "p-2", name: "Blog" }]);
-        const { status, json } = await appApi(accountRoutes, MEMBER)("GET", "/account");
+        const { status, json } = await appApi(accountRoutes, MEMBER)("GET", "/account/api-keys");
         expect(status).toBe(200);
         expect(json).toEqual({
-            emailAvailable: true,
             apiKeys: [{ ...key, createdAt: "2026-11-01T00:00:00.000Z" }],
             projects: [{ id: "p-2", name: "Blog" }],
         });

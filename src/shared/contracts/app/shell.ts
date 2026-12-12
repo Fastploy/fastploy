@@ -25,14 +25,6 @@ const paletteAppRef = z.object({
 });
 
 export const shellContracts = {
-    getUnreadAlertCount: defineContract({
-        surface: "app",
-        method: "GET",
-        path: "/alerts/unread-count",
-        summary: "How many open Alerts the signed-in person sees and has not read",
-        response: z.object({ count: z.number().int().min(0) }),
-        access: { kind: "signedIn" },
-    }),
     searchPalette: defineContract({
         surface: "app",
         method: "GET",

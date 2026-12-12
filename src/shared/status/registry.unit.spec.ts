@@ -1,4 +1,4 @@
-import { describeStatus, isDeleting, STATUS_REGISTRY, type StatusObject } from "./registry";
+import { describeStatus, isDeleting, latestDeploymentObject, STATUS_REGISTRY, type StatusObject } from "./registry";
 import { FAILING_STATUSES, isInProgress, statusTone } from "./tone";
 
 const objects = Object.keys(STATUS_REGISTRY) as StatusObject[];
@@ -69,6 +69,36 @@ describe("describeStatus", () => {
             busy: true,
         });
         expect(isInProgress("DEPLOYING")).toBe(true);
+    });
+
+    it("gives a Deployment one word whether it comes stored or in its App's words, as the history and the CLI read it", () => {
+        const label = (status: string) => describeStatus("deployment", status).label;
+        expect(["PENDING", "BUILDING", "DEPLOYING", "ERROR", "CANCELLED", "UNKNOWN"].map(label)).toEqual([
+            "Queued",
+            "Building",
+            "Deploying",
+            "Failed",
+            "Cancelled",
+            "Unknown",
+        ]);
+        expect([label("APPLIED"), label("DEPLOYED")]).toEqual(["Deployed", "Deployed"]);
+        expect([label("SUPERSEDED"), label("SHUTDOWN"), label("SHUTTING_DOWN")]).toEqual([
+            "Replaced",
+            "Replaced",
+            "Replaced",
+        ]);
+        expect(describeStatus("deployment", "DEPLOYED").tone).toBe("success");
+        // The App itself keeps its own words: the Deployment it runs is Deployed, the App Running.
+        expect(describeStatus("app", "DEPLOYED").label).toBe("Running");
+    });
+
+    it("reads a stopped App's latest Deployment as the App does, and any other as a Deployment", () => {
+        expect(latestDeploymentObject("SHUTDOWN")).toBe("app");
+        expect(latestDeploymentObject("SHUTTING_DOWN")).toBe("app");
+        expect(describeStatus(latestDeploymentObject("SHUTDOWN"), "SHUTDOWN").label).toBe("Stopped");
+        expect(describeStatus(latestDeploymentObject("DEPLOYED"), "DEPLOYED").label).toBe("Deployed");
+        expect(latestDeploymentObject("ERROR")).toBe("deployment");
+        expect(latestDeploymentObject(undefined)).toBe("deployment");
     });
 
     it("reads a missing status as unknown", () => {

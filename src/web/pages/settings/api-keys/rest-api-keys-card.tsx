@@ -109,7 +109,7 @@ export default function RestApiKeysCard({
                     </Button>
                 }
             >
-                <CardTitle>API keys</CardTitle>
+                <CardTitle>Your keys</CardTitle>
                 <CardDescription>
                     For the CLI, CI and scripts. <LearnMore href="/docs/api" />
                 </CardDescription>

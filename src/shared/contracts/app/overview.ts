@@ -1,9 +1,5 @@
-import type { AlertKind } from "@prisma/client";
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
-import { alertKindLabels } from "@/shared/model/alert.model";
-
-const alertKind = z.enum(Object.keys(alertKindLabels) as [AlertKind, ...AlertKind[]]);
 
 const usage = z.object({
     cpuPercent: z.number().optional(),
@@ -32,15 +28,6 @@ export const overviewDeploymentSchema = z.object({
     title: z.string().nullable(),
     errorMessage: z.string().nullable(),
     createdAt: z.string(),
-});
-
-export const overviewAlertSchema = z.object({
-    id: z.string(),
-    kind: alertKind,
-    subjectName: z.string(),
-    detail: z.string(),
-    path: z.string(),
-    appId: z.string().nullable(),
 });
 
 export const overviewComputeSchema = z.object({
@@ -72,9 +59,6 @@ export const overviewDataSchema = z.object({
     isAdmin: z.boolean(),
     projects: z.array(z.object({ id: z.string(), name: z.string(), apps: z.array(overviewAppSchema) })),
     deployments: z.array(overviewDeploymentSchema),
-    alerts: z.array(overviewAlertSchema),
-    /** They leave Needs attention but are not fixed yet. */
-    readOpenAlerts: z.number(),
     computes: z.array(overviewComputeSchema),
     busiestApps: z.array(overviewAppUsageSchema).optional(),
 });
@@ -86,7 +70,7 @@ export const overviewContracts = {
         method: "GET",
         path: "/overview",
         summary:
-            "The Overview of the active Organization: the Projects and Apps the person may read, recent Deployments, the open Alerts they see, and for owners and admins Compute",
+            "The Overview of the active Organization: the Projects and Apps the person may read, recent Deployments, and for owners and admins Compute; its Alerts are the Alerts page's",
         response: z.object({
             data: overviewDataSchema,
             computeOptions: z.array(z.object({ id: z.string(), name: z.string() })),
