@@ -257,4 +257,33 @@ describe("JobRunDialog", () => {
         view.rerender(dialog({ ...running, status: "SUCCEEDED" }));
         expect(await screen.findByText("migrating orders")).toBeTruthy();
     });
+
+    it("counts a running run's time each second", async () => {
+        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+        try {
+            vi.setSystemTime(new Date("2026-10-20T03:00:05Z"));
+            mocks.getRunOutput.mockResolvedValue({ status: "success", data: "" });
+            render(
+                <JobRunDialog
+                    appId="web"
+                    open
+                    title="Command"
+                    readonly
+                    onClose={vi.fn()}
+                    run={{
+                        id: "a0000000-0000-4000-8000-000000000007",
+                        trigger: "PERSON",
+                        command: "./seed.sh",
+                        status: "RUNNING",
+                        startedAt: new Date("2026-10-20T03:00:02Z"),
+                    }}
+                />,
+            );
+            expect(screen.getByText("Running · 3s")).toBeTruthy();
+            await act(async () => vi.advanceTimersByTime(2_000));
+            expect(screen.getByText("Running · 5s")).toBeTruthy();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });
