@@ -104,12 +104,21 @@ it("says why it cannot be restored yet, and offers nothing to a reader", async (
     expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
 });
 
-it("states a relocated database's last replayed commit", async () => {
+it("states a relocated database's last replayed commit, and not the estimate it started with", async () => {
     show({ ...none, recovery: recovery() });
     expect(await screen.findByText("Automatic restore on another Server on server-b")).toBeTruthy();
     expect(
         screen.getByText(/Data up to 7 Dec 2026, 14:02:11 UTC; its Backups could not restore the writes after it/),
     ).toBeTruthy();
+    expect(screen.queryByText(/The restored data reaches/)).toBeNull();
+});
+
+it("states the data a restore expects while it replays", async () => {
+    show({
+        ...none,
+        recovery: recovery({ phase: "RESTORING", lastCommit: null, lastCommitAt: null, completeUntil: null }),
+    });
+    expect(await screen.findByText(/The restored data reaches 7 Dec 2026, 14:04:10 UTC\./)).toBeTruthy();
 });
 
 it("states apart until when an idle database's data is whole and when its last commit was made", async () => {
@@ -154,7 +163,7 @@ it("says a failed restore left the App on its Server, which is back, and offers 
 it("says nothing of the lost Server's data when a restore failed after its swap", async () => {
     show({ ...none, recovery: recovery({ phase: "FAILED", error: "Its Backup did not restore into it." }) });
     expect(await screen.findByText("Its Backup did not restore into it.")).toBeTruthy();
-    expect(screen.getByText(/The restored data reaches/)).toBeTruthy();
+    expect(screen.getByText(/Data up to 7 Dec 2026, 14:02:11 UTC/)).toBeTruthy();
     expect(screen.queryByText(/Its data stayed on/)).toBeNull();
 });
 
