@@ -14,7 +14,7 @@ describe("Server terminal with PostgreSQL", () => {
         mocks.verifyTOTP.mockResolvedValue({ token: "session" });
     });
 
-    async function setup({ twoFactorEnabled = true, agentVersion = "0.3.0" } = {}) {
+    async function setup({ twoFactorEnabled = true, capabilities = ["terminal", "workloads"] } = {}) {
         const { organization, compute } = await createTestOrganizationAndCompute("terminal");
         const email = `admin-${crypto.randomUUID()}@example.com`;
         const user = await dataAccess.client.user.create({
@@ -30,7 +30,8 @@ describe("Server terminal with PostgreSQL", () => {
                 networkInterface: "wg0",
                 agentCredentialHash: crypto.randomUUID(),
                 status: "ACTIVE",
-                agentVersion,
+                agentVersion: "0.68.0",
+                capabilities,
             },
         });
         const session: UserSession = {
@@ -112,7 +113,7 @@ describe("Server terminal with PostgreSQL", () => {
         ]);
     });
 
-    it("refuses without a reason, two-factor authentication, a current Agent, or while turned off", async () => {
+    it("refuses without a reason, two-factor authentication, an Agent that opens terminals, or while turned off", async () => {
         const { compute, open } = await setup();
         await expect(open({ reason: "short" })).rejects.toThrow("Give a reason between 8 and 500 characters.");
         await expect(open({ nodeId: crypto.randomUUID() })).rejects.toThrow("That Server is not part of this Compute.");
@@ -124,11 +125,10 @@ describe("Server terminal with PostgreSQL", () => {
         await expect((await setup({ twoFactorEnabled: false })).open()).rejects.toThrow(
             "Turn on two-factor authentication",
         );
-        const outdated = await setup({ agentVersion: "0.2.9" });
-        await expect(outdated.open()).rejects.toThrow(
-            "This Server gets the terminal with the next Fastploy OS update.",
-        );
-        await expect(serverTerminalService.getView(outdated.compute.id)).resolves.toMatchObject({ servers: [] });
+        // An Agent that never said it opens terminals would end the session at once, so none is offered.
+        const without = await setup({ capabilities: ["workloads", "volumes"] });
+        await expect(without.open()).rejects.toThrow("This Server's Agent can't open a terminal yet.");
+        await expect(serverTerminalService.getView(without.compute.id)).resolves.toMatchObject({ servers: [] });
         expect(mocks.verifyTOTP).not.toHaveBeenCalled();
     });
 

@@ -8,8 +8,10 @@ import platformAuditService from "../platform/platform-audit.service";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { signalNodeWork } from "./node-work-signal.utils";
 import securityActivityService from "./security-activity.service";
-import { agentSupportsSecurity } from "./security-agent.utils";
 import securityPolicyService from "./security-policy.service";
+
+/** What an Agent reports in its hello once it can run `terminal.open`. */
+const TERMINAL_CAPABILITY = "terminal";
 
 export const TERMINAL_CONNECT_MS = 2 * 60_000;
 const VERIFY_WINDOW_MS = 15 * 60_000;
@@ -36,11 +38,11 @@ class ServerTerminalService {
         if (!policy.terminalEnabled) throw new ServiceException("The Server terminal is turned off for this Compute.");
         const node = await dataAccess.client.computeNode.findFirst({
             where: { id: nodeId, computeId, status: "ACTIVE" },
-            select: { id: true, name: true, agentVersion: true },
+            select: { id: true, name: true, capabilities: true },
         });
         if (!node) throw new ServiceException("That Server is not part of this Compute.");
-        if (!agentSupportsSecurity(node.agentVersion)) {
-            throw new ServiceException("This Server gets the terminal with the next Fastploy OS update.");
+        if (!node.capabilities.includes(TERMINAL_CAPABILITY)) {
+            throw new ServiceException("This Server's Agent can't open a terminal yet.");
         }
         await verifyCode(session, code, requestHeaders, node.id);
         const created = await dataAccess.client.serverTerminalSession.create({
@@ -150,18 +152,17 @@ class ServerTerminalService {
     async getView(computeId: string): Promise<ServerTerminalView> {
         const [policy, nodes, sessions] = await Promise.all([
             securityPolicyService.getPolicy(computeId),
+            // Only Servers whose Agent said it opens terminals: the others would end every session at once.
             dataAccess.client.computeNode.findMany({
-                where: { computeId, status: "ACTIVE" },
-                select: { id: true, name: true, agentVersion: true },
+                where: { computeId, status: "ACTIVE", capabilities: { has: TERMINAL_CAPABILITY } },
+                select: { id: true, name: true },
                 orderBy: { name: "asc" },
             }),
             this.listSessions(computeId),
         ]);
         return {
             enabled: policy.terminalEnabled,
-            servers: nodes
-                .filter(({ agentVersion }) => agentSupportsSecurity(agentVersion))
-                .map(({ id, name }) => ({ id, name })),
+            servers: nodes,
             sessions,
         };
     }
