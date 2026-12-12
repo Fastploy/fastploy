@@ -14,7 +14,7 @@ vi.mock("./deployment-logs.service", () => ({ dlog: mocks.dlog }));
 vi.mock("./service-variables.service", () => ({
     default: { directory: (environmentId: string) => environmentId, databases: mocks.databases },
 }));
-vi.mock("../backups/backup-execution.service", () => ({ default: { startManualForApp: mocks.startBackup } }));
+vi.mock("../backups/manual-backup.service", () => ({ default: { startForApp: mocks.startBackup } }));
 vi.mock("../backups/backup-catalog.service", () => ({ appBackupsService: { get: mocks.getBackup } }));
 
 import type { Task } from "@prisma/client";

@@ -47,28 +47,6 @@ class BackupExecutionService {
         return this.start(organizationId, policyId, "MANUAL");
     }
 
-    /**
-     * The database's own Backup, else its data Volume's: Redis, and a database whose only schedule is its Volume's, have
-     * no other.
-     */
-    async startManualForApp(organizationId: string, appId: string) {
-        const policies = await dataAccess.client.backupPolicy.findMany({
-            where: {
-                organizationId,
-                appId,
-                deletedAt: null,
-                enabled: true,
-                kind: { in: ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL", "VOLUME"] },
-            },
-            orderBy: { createdAt: "desc" },
-            select: { id: true, kind: true },
-        });
-        const policy = policies.find(({ kind }) => kind !== "VOLUME") ?? policies[0];
-        if (!policy)
-            throw new ServiceException("This database has no Backup schedule. Add one on Backups or in fastploy.yaml.");
-        return this.startManual(organizationId, policy.id);
-    }
-
     /** It runs even when Fastploy Backups is full, so no Restore waits on space. */
     async startSafety(organizationId: string, policyId: string) {
         return this.start(organizationId, policyId, "MANUAL", undefined, false);

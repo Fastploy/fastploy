@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
     decrypt: vi.fn().mockReturnValue("recovery-key"),
     getDatabase: vi.fn(),
     getPolicy: vi.fn(),
-    listPolicies: vi.fn(),
     artifactFindFirst: vi.fn(),
     artifactCount: vi.fn(),
     runFindFirst: vi.fn(),
@@ -16,12 +15,13 @@ const mocks = vi.hoisted(() => ({
     usage: vi.fn(),
     available: vi.fn(),
     enforceRetention: vi.fn(),
+    volumeManual: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
-            backupPolicy: { findFirst: mocks.getPolicy, findMany: mocks.listPolicies },
+            backupPolicy: { findFirst: mocks.getPolicy },
             backupArtifact: { count: mocks.artifactCount, findFirst: mocks.artifactFindFirst },
             backupRun: {
                 create: mocks.runCreate,
@@ -44,37 +44,11 @@ vi.mock("../connections/fastploy-backups.service", () => ({
     default: { usage: mocks.usage, available: mocks.available },
 }));
 vi.mock("./backup-retention.service", () => ({ default: { enforce: mocks.enforceRetention } }));
+vi.mock("./volume-backup.service", () => ({ default: { startManual: mocks.volumeManual } }));
 
 import backupExecutionService from "./backup-execution.service";
 
 describe("BackupExecutionService", () => {
-    it("backs a database up now on its newest running schedule, and says when it has none", async () => {
-        const manual = vi.spyOn(backupExecutionService, "startManual").mockResolvedValue({ id: "run-1" } as never);
-        onTestFinished(() => manual.mockRestore());
-        mocks.listPolicies.mockResolvedValueOnce([
-            { id: "volume-policy", kind: "VOLUME" },
-            { id: "policy-2", kind: "DATABASE_LOGICAL" },
-        ]);
-        await expect(backupExecutionService.startManualForApp("organization-1", "app-1")).resolves.toEqual({
-            id: "run-1",
-        });
-        expect(mocks.listPolicies).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({ appId: "app-1", deletedAt: null, enabled: true }),
-                orderBy: { createdAt: "desc" },
-            }),
-        );
-        expect(manual).toHaveBeenCalledWith("organization-1", "policy-2");
-        // Redis, or a database backed up only with its data Volume, backs that Volume up.
-        mocks.listPolicies.mockResolvedValueOnce([{ id: "volume-policy", kind: "VOLUME" }]);
-        await backupExecutionService.startManualForApp("organization-1", "app-1");
-        expect(manual).toHaveBeenLastCalledWith("organization-1", "volume-policy");
-        mocks.listPolicies.mockResolvedValueOnce([]);
-        await expect(backupExecutionService.startManualForApp("organization-1", "app-1")).rejects.toThrow(
-            "This database has no Backup schedule.",
-        );
-    });
-
     const originalImage = process.env.FP_BACKUP_RUNNER_IMAGE;
 
     beforeEach(() => {
