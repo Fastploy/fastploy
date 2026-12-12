@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { v1Contracts } from "@/shared/contracts/v1";
 import { type FastployFileIssue, fastployFileJsonSchema, parseFastployFile } from "@/shared/utils/fastploy-file.utils";
@@ -45,9 +45,26 @@ export const validate: Command = {
     },
 };
 
-type Detected = { dependencies: Set<string>; port: number; prismaMigrations: boolean };
+type Detected = { folder: string; dependencies: Set<string>; port: number; prismaMigrations: boolean };
 
-async function detect(root: string): Promise<Detected> {
+const hasApp = (folder: string) => ["package.json", "Dockerfile"].some((name) => existsSync(path.join(folder, name)));
+
+/**
+ * The repository root when the app is there, else the one folder below it that holds an app, as an app/ next to a
+ * compose.yaml.
+ */
+async function appFolder(root: string) {
+    if (hasApp(root)) return "";
+    const folders = (await readdir(root, { withFileTypes: true })).filter(
+        (entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules",
+    );
+    const apps = folders.filter((entry) => hasApp(path.join(root, entry.name)));
+    return apps.length === 1 ? apps[0].name : "";
+}
+
+async function detect(repository: string): Promise<Detected> {
+    const folder = await appFolder(repository);
+    const root = path.join(repository, folder);
     const manifest = JSON.parse((await readText(path.join(root, "package.json"))) ?? "{}") as {
         dependencies?: object;
         devDependencies?: object;
@@ -58,6 +75,7 @@ async function detect(root: string): Promise<Detected> {
     ]);
     const exposed = (await readText(path.join(root, "Dockerfile")))?.match(/^\s*EXPOSE\s+(\d+)/im)?.[1];
     return {
+        folder,
         dependencies,
         port: Number(exposed ?? 3000),
         prismaMigrations: existsSync(path.join(root, "prisma", "migrations")),
@@ -77,7 +95,7 @@ const DATABASES: [engine: string, packages: string[], reference: string, variabl
 const REDIS = ["ioredis", "redis", "bullmq"];
 const CLICKHOUSE = ["@clickhouse/client", "@clickhouse/client-web", "clickhouse-connect", "clickhouse-driver"];
 
-function starterFile({ dependencies, port, prismaMigrations }: Detected) {
+function starterFile({ folder, dependencies, port, prismaMigrations }: Detected) {
     const database = DATABASES.find(([, packages]) => packages.some((name) => dependencies.has(name)));
     const redis = REDIS.some((name) => dependencies.has(name));
     const clickhouse = CLICKHOUSE.some((name) => dependencies.has(name));
@@ -92,6 +110,7 @@ function starterFile({ dependencies, port, prismaMigrations }: Detected) {
         "version: 1",
         "services:",
         "  web:",
+        ...(folder ? [`    build: { root: ${folder} }`] : []),
         `    port: ${port}`,
         "    healthcheck: { path: / }",
         ...(prismaMigrations ? ["    predeploy: npx prisma migrate deploy"] : []),

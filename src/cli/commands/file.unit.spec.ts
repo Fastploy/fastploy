@@ -38,6 +38,21 @@ describe("init", () => {
         expect(file).toContain("  clickhouse:\n    database: clickhouse\n");
     });
 
+    it("builds the one folder that holds the app when the repository root has none", async () => {
+        const { root, git } = tempRepository();
+        git("rm", "-q", "fastploy.yaml");
+        await mkdir(path.join(root, "app"));
+        await mkdir(path.join(root, "scripts"));
+        await writeFile(path.join(root, "app", "package.json"), JSON.stringify({ dependencies: { pg: "8" } }));
+        await writeFile(path.join(root, "app", "Dockerfile"), "FROM node\nEXPOSE 3000\n");
+        await writeFile(path.join(root, "compose.yaml"), "services: {}\n");
+        const result = await run(init, testContext({ cwd: root }));
+        expect(result.data).toMatchObject({ services: ["web", "db"] });
+        expect(await readFile(path.join(root, "fastploy.yaml"), "utf8")).toContain(
+            "  web:\n    build: { root: app }\n    port: 3000\n",
+        );
+    });
+
     it("writes one web service for a repository without packages", async () => {
         const { root, git } = tempRepository();
         git("rm", "-q", "fastploy.yaml");
