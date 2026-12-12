@@ -76,7 +76,6 @@ async function computePage(organizationId: string, compute: Compute) {
         id: compute.id,
         name: compute.name,
         status: compute.status,
-        publicIpv4: compute.publicIpv4,
     };
     const projects = getProjectsForCompute(await projectService.getAll(organizationId), compute.id);
     const environmentIds = getEnvironmentIds(projects, compute.id);

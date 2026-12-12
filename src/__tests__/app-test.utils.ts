@@ -39,7 +39,6 @@ export function createTestApp(overrides: Partial<AppExecutionModel> = {}): AppEx
                 agentEnrolledAt: null,
                 agentLastSeenAt: null,
                 agentRevokedAt: null,
-                publicIpv4: null,
                 registryHost: null,
                 addressLabel: null,
                 createdAt: now,

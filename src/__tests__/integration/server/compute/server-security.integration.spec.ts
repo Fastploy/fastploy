@@ -36,7 +36,7 @@ describe("Server security with PostgreSQL", () => {
                 computeId: compute.id,
                 name: "test-bed-1",
                 privateIp: "10.206.140.1",
-                publicIpv4: "127.0.0.1",
+                observedPublicIpv4: "127.0.0.1",
                 networkInterface: "wg0",
                 agentCredentialHash: crypto.randomUUID(),
                 status: "ACTIVE",
@@ -242,7 +242,7 @@ describe("Server security with PostgreSQL", () => {
             update: facts,
         });
         try {
-            await exposureScanService.scanServer({ id: nodeId, computeId: compute.id, publicIpv4: "127.0.0.1" });
+            await exposureScanService.scanServer({ id: nodeId, computeId: compute.id, address: "127.0.0.1" });
         } finally {
             listener.close();
         }

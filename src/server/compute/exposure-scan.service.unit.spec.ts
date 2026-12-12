@@ -80,11 +80,18 @@ describe("ExposureScanService", () => {
 
     afterEach(() => vi.restoreAllMocks());
 
-    it("scans never-scanned, stale and requested Servers first, five per pass, skipping private addresses", async () => {
-        const node = (id: string, publicIpv4: string, scannedAt: Date | null, requested: Date | null = null) => ({
+    it("scans never-scanned, stale and requested Servers first, five per pass, skipping private addresses and Servers behind NAT", async () => {
+        const node = (
+            id: string,
+            observedPublicIpv4: string,
+            scannedAt: Date | null,
+            requested: Date | null = null,
+            reachability = "PUBLIC",
+        ) => ({
             id,
             computeId: "compute-1",
-            publicIpv4,
+            reachability,
+            observedPublicIpv4,
             securityCheckRequestedAt: requested,
             exposureScan: scannedAt ? { scannedAt } : null,
         });
@@ -94,6 +101,7 @@ describe("ExposureScanService", () => {
             node("stale", "45.33.1.12", hoursAgo(7)),
             node("never", "45.33.1.13", null),
             node("private", "10.0.0.5", null),
+            node("behind-nat", "45.33.1.17", null, null, "NAT"),
             node("stale-2", "45.33.1.14", hoursAgo(8)),
             node("stale-3", "45.33.1.15", hoursAgo(9)),
             node("stale-4", "45.33.1.16", hoursAgo(10)),
@@ -106,10 +114,12 @@ describe("ExposureScanService", () => {
         await exposureScanService.scanDue(now);
 
         expect(mocks.nodeFindMany).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { status: "ACTIVE", publicIpv4: { not: null } } }),
+            expect.objectContaining({
+                where: { status: "ACTIVE", reachability: "PUBLIC", observedPublicIpv4: { not: null } },
+            }),
         );
         expect(scanned).toEqual(["never", "stale-4", "stale-3", "stale-2", "stale"]);
-        expect(scanServer).toHaveBeenCalledWith({ id: "never", computeId: "compute-1", publicIpv4: "45.33.1.13" });
+        expect(scanServer).toHaveBeenCalledWith({ id: "never", computeId: "compute-1", address: "45.33.1.13" });
         expect(SCAN_INTERVAL_MS).toBe(6 * 3_600_000);
     });
 
@@ -124,7 +134,7 @@ describe("ExposureScanService", () => {
         mocks.exposureFindMany.mockResolvedValue([{ publicPort: 30432 }, { publicPort: 70000 }]);
         mocks.intendedTcpPorts.mockResolvedValueOnce([[port, port]]);
         try {
-            await exposureScanService.scanServer({ id: "node-1", computeId: "compute-1", publicIpv4: "127.0.0.1" });
+            await exposureScanService.scanServer({ id: "node-1", computeId: "compute-1", address: "127.0.0.1" });
         } finally {
             server.close();
         }
@@ -145,7 +155,7 @@ describe("ExposureScanService", () => {
 
     it("finds nothing open on an address it cannot reach, ignoring an unreadable report", async () => {
         mocks.reportFindUnique.mockResolvedValue({ facts: { not: "a report" } });
-        await exposureScanService.scanServer({ id: "node-1", computeId: "compute-1", publicIpv4: "invalid.invalid" });
+        await exposureScanService.scanServer({ id: "node-1", computeId: "compute-1", address: "invalid.invalid" });
 
         expect(mocks.scanUpsert.mock.calls[0][0].update).toMatchObject({
             openTcpPorts: [],
@@ -155,7 +165,7 @@ describe("ExposureScanService", () => {
 
     it("keeps no scan while the Server's firewall has a change to apply, such as a public database closing", async () => {
         const { server, port } = await listen();
-        const target = { id: "node-1", computeId: "compute-1", publicIpv4: "127.0.0.1" };
+        const target = { id: "node-1", computeId: "compute-1", address: "127.0.0.1" };
         mocks.exposureFindMany.mockResolvedValue([{ publicPort: port }]);
         try {
             mocks.desiredStateFor.mockResolvedValueOnce({ revision: "rev-2" });

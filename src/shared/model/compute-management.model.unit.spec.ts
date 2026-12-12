@@ -5,7 +5,6 @@ describe("Compute client models", () => {
         id: "compute-1",
         name: "Production",
         status: "READY",
-        publicIpv4: "203.0.113.10",
         agentCredentialHash: "hashed-agent-credential",
         agentVersion: "0.1.0",
     };
@@ -21,7 +20,6 @@ describe("Compute client models", () => {
             id: "compute-1",
             name: "Production",
             status: "READY",
-            publicIpv4: "203.0.113.10",
             serverCount: 2,
             projectCount: 1,
             environmentCount: 2,

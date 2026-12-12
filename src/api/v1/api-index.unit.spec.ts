@@ -502,7 +502,7 @@ describe("REST API v1", () => {
     it("lists Computes for an owner's unlimited key, so it can create Projects on them", async () => {
         const owner = { organizationId: "org-1", organizationRole: "owner", userGroup: null };
         mocks.identity.mockResolvedValue({ session: owner });
-        mocks.computes.mockResolvedValue([{ id: "c-1", name: "Loads", status: "READY", publicIpv4: "203.0.113.1" }]);
+        mocks.computes.mockResolvedValue([{ id: "c-1", name: "Loads", status: "READY" }]);
         expect(await (await request("/computes")).json()).toEqual([{ id: "c-1", name: "Loads", status: "READY" }]);
         mocks.identity.mockResolvedValue({
             session: owner,

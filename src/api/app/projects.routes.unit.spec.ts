@@ -102,7 +102,7 @@ beforeEach(() => {
         subject: {},
     });
     mocks.environments.mockResolvedValue([environment("staging", "STAGING"), environment("production", "PRODUCTION")]);
-    mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU", publicIpv4: "203.0.113.10" }]);
+    mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU" }]);
     mocks.installations.mockResolvedValue([]);
     mocks.stacks.mockResolvedValue([]);
     mocks.imported.mockResolvedValue([]);
@@ -315,7 +315,7 @@ describe("the Projects list", () => {
             },
             { ...base, id: "other", name: "Other", deletionRequestedAt: null, apps: [] },
         ]);
-        mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU", publicIpv4: "203.0.113.10" }]);
+        mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU" }]);
         const { body } = await call("GET", "/projects");
         expect(body).toMatchObject({
             projects: [{ id: PROJECT, apps: [{ id: "api" }], deletion: null }],

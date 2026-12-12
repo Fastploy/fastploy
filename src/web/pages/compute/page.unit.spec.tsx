@@ -32,7 +32,6 @@ const compute = {
     id: "compute-1",
     name: "Production",
     status: "READY",
-    publicIpv4: null,
     serverCount: 1,
     projectCount: 1,
     environmentCount: 1,

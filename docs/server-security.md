@@ -39,7 +39,8 @@ for a Server whose report has neither.
 
 ## The outside scan
 
-The control plane connects to each Server's public IPv4 address on 71 common service ports
+The control plane connects to each Server's public IPv4 address (the one Cloudflare saw at enrollment, once the
+reachability probe proved it reaches the Server; a Server behind NAT is not scanned) on 71 common service ports
 (`COMMON_TCP_PORTS` in `exposure-scan.service.ts`), the ports Fastploy opens on purpose, every App public port of the Compute, and every TCP port the Server reported
 listening on publicly. It scans each Server every six hours, after **Check now**, and after the Server applies a lockdown or
 firewall change, at most five Servers a minute. UDP cannot be scanned reliably from outside; a public UDP listener counts as open while the Server
@@ -87,7 +88,7 @@ critical finding.
 The top of the Security tab sums up every Server: how many there are, the findings by severity, when the
 newest report arrived, and the ports the latest outside scans reached, on one line when every Server agrees
 and per group of Servers otherwise. It also names the Servers it cannot vouch for: waiting for a Fastploy OS
-update, waiting for a first report, with a report a day or more old, without a public IPv4 address, or not
+update, waiting for a first report, with a report a day or more old, behind NAT or without a public address, or not
 scanned yet. The Lockdown section counts what SSH does on the Servers (off, keys only, accepting passwords,
 or keeping them because no account has a key), and a firewall rule that opens TCP 22 says when SSH is off on
 the Servers it applies to. Both read only current reports and say nothing while one is missing or out of date.

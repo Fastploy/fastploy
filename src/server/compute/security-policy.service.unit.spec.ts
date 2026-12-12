@@ -157,7 +157,9 @@ describe("desiredStateFor", () => {
             },
             { id: "exposure-2", protocol: "UDP", publicPort: 30053, app: { name: "dns", allowedAddresses: [] } },
         ]);
-        mocks.nodeFindMany.mockResolvedValue([{ id: "node-1", publicIpv4: "198.51.100.20", privateIp: "10.10.0.2" }]);
+        mocks.nodeFindMany.mockResolvedValue([
+            { id: "node-1", observedPublicIpv4: "198.51.100.20", privateIp: "10.10.0.2" },
+        ]);
         const database = (name: string, appType: string, connectionPooling = false, publicPort?: number) => ({
             name,
             appType,

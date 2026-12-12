@@ -23,6 +23,7 @@ import { liveChanges } from "../utils/live-changes.utils";
 import { failedKernelsByCompute } from "./failed-kernel.utils";
 import { signalNodeWork } from "./node-work-signal.utils";
 import { privateNetworkPort } from "./private-network.utils";
+import { scannedAddress } from "./scanned-address.utils";
 import { agentSupportsSecurity } from "./security-agent.utils";
 import { openAt } from "./security-policy.service";
 import serverAccessService from "./server-access.service";
@@ -40,7 +41,8 @@ const serverSelect = {
     status: true,
     enrollmentTokenId: true,
     computeId: true,
-    publicIpv4: true,
+    reachability: true,
+    observedPublicIpv4: true,
     agentVersion: true,
     securityCheckRequestedAt: true,
     ...FIREWALL_EVIDENCE,
@@ -307,7 +309,7 @@ function serverView(row: SecurityServerRow, context: SecurityContext, now: Date)
     return {
         nodeId: row.id,
         name: row.name,
-        publicIpv4: row.publicIpv4,
+        publicIpv4: scannedAddress(row),
         status: report ? "REPORTED" : agentSupportsSecurity(row.agentVersion) ? "WAITING" : "UPDATE_AGENT",
         install: null,
         receivedAt: row.securityReport?.receivedAt.toISOString() ?? null,

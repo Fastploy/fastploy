@@ -67,7 +67,7 @@ describe("securityGaps", () => {
             { label: "Waiting for a Fastploy OS update", servers: "old-os" },
             { label: "Waiting for the first report", servers: "new" },
             { label: "Report out of date", servers: "quiet" },
-            { label: "No public IPv4 address, so not scanned from outside", servers: "old-os" },
+            { label: "Behind NAT or without a public address, so not scanned from outside", servers: "old-os" },
             { label: "Not scanned from outside yet", servers: "unscanned" },
         ]);
         expect(securityGaps([server("fine")])).toEqual([]);

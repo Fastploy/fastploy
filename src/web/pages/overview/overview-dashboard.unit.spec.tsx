@@ -56,7 +56,6 @@ function data(overrides: Partial<OverviewData> = {}): OverviewData {
                 id: "c1",
                 name: "internal-compute",
                 status: "READY",
-                publicIpv4: null,
                 serverCount: 2,
                 projectCount: 1,
                 environmentCount: 1,

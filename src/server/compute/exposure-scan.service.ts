@@ -3,8 +3,8 @@ import { serverSecurityReportZodModel } from "@/shared/model/server-security-rep
 import { EXPECTED_PUBLIC_TCP_PORTS } from "@/shared/utils/server-security-findings.utils";
 import dataAccess from "../adapters/db.client";
 import { eachApart } from "../utils/pass.utils";
-import { isPublicIpv4 } from "../utils/public-ipv4.utils";
 import { isAgentSilent } from "./agent-liveness.utils";
+import { scannedAddress } from "./scanned-address.utils";
 import { agentSupportsSecurity } from "./security-agent.utils";
 import securityPolicyService from "./security-policy.service";
 import serverSecurityService from "./server-security.service";
@@ -23,30 +23,33 @@ const CONCURRENCY = 24;
 /** A pass runs every minute, so a large fleet is spread out rather than scanned at once. */
 const SCANS_PER_PASS = 5;
 
-type ScanTarget = { id: string; computeId: string; publicIpv4: string };
+type ScanTarget = { id: string; computeId: string; address: string };
 
 class ExposureScanService {
     async scanDue(now = new Date()) {
         const nodes = await dataAccess.client.computeNode.findMany({
-            where: { status: "ACTIVE", publicIpv4: { not: null } },
+            where: { status: "ACTIVE", reachability: "PUBLIC", observedPublicIpv4: { not: null } },
             select: {
                 id: true,
                 computeId: true,
-                publicIpv4: true,
+                reachability: true,
+                observedPublicIpv4: true,
                 securityCheckRequestedAt: true,
                 exposureScan: { select: { scannedAt: true } },
             },
         });
         const due = nodes
-            .filter((node) => isPublicIpv4(node.publicIpv4 ?? "") && scanDue(node, now))
+            .flatMap((node) => {
+                const address = scannedAddress(node);
+                return address && scanDue(node, now) ? [{ ...node, address }] : [];
+            })
             .sort((a, b) => (a.exposureScan?.scannedAt.getTime() ?? 0) - (b.exposureScan?.scannedAt.getTime() ?? 0))
             .slice(0, SCANS_PER_PASS);
         await eachApart(
             due,
             SCANS_PER_PASS,
             ({ id }) => `[Security] Server ${id} was not scanned.`,
-            (node) =>
-                this.scanServer({ id: node.id, computeId: node.computeId, publicIpv4: node.publicIpv4 as string }),
+            ({ id, computeId, address }) => this.scanServer({ id, computeId, address }),
         );
     }
 
@@ -68,12 +71,12 @@ class ExposureScanService {
         // Some providers drop the Server's refusal (Hostinger does), so a port nobody serves is as silent as a blocked
         // one. Only a port that should answer can be blocked in front.
         const shouldAnswer = (port: number) => covers(served, port) || listeningPorts.includes(port);
-        const { open: openTcpPorts, silent } = await probePorts(node.publicIpv4, ports);
+        const { open: openTcpPorts, silent } = await probePorts(node.address, ports);
         // Every port is silent while the Server is down; only a Server that is up tells a firewall in front of it.
         const blockedTcpPorts = firewall.online
             ? (
                   await probePorts(
-                      node.publicIpv4,
+                      node.address,
                       silent.filter((port) => isIntended(port) && shouldAnswer(port)),
                       RETRY_TIMEOUT_MS,
                   )
@@ -81,7 +84,7 @@ class ExposureScanService {
             : [];
         if ((await settledFirewall(node.id))?.revision !== firewall.revision) return;
         const values = {
-            address: node.publicIpv4,
+            address: node.address,
             openTcpPorts,
             intendedOpenTcpPorts: openTcpPorts.filter(isIntended),
             blockedTcpPorts,

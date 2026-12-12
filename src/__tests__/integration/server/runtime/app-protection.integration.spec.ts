@@ -173,7 +173,7 @@ describe("App protection and Traffic blocking through fastploy-proxy", () => {
                 generation: 2,
                 identityPublicKey: identity.identityKey,
                 status: "ACTIVE",
-                publicIpv4: "203.0.113.10",
+                observedPublicIpv4: "203.0.113.10",
                 sealingPublicKey: identity.sealingKey,
                 roles: ["general", "ingress"],
             },

@@ -3388,10 +3388,6 @@ paths:
                                 - type: string
                                   format: date-time
                                 - type: "null"
-                            publicIpv4:
-                              type:
-                                - string
-                                - "null"
                             registryHost:
                               type:
                                 - string
@@ -4832,10 +4828,6 @@ paths:
                               - type: string
                                 format: date-time
                               - type: "null"
-                          publicIpv4:
-                            type:
-                              - string
-                              - "null"
                           registryHost:
                             type:
                               - string
@@ -5835,10 +5827,6 @@ paths:
                               - type: string
                                 format: date-time
                               - type: "null"
-                          publicIpv4:
-                            type:
-                              - string
-                              - "null"
                           registryHost:
                             type:
                               - string

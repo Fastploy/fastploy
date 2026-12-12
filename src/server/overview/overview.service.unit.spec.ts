@@ -127,10 +127,9 @@ it("shows an admin the open Alerts only", async () => {
 it("shows each Compute's stored status, which follows its Servers' sessions and heartbeats, whatever its usage query got", async () => {
     vi.spyOn(UserGroupUtils, "isAdmin").mockReturnValue(true);
     mocks.alerts.mockResolvedValue([]);
-    const compute = { publicIpv4: null };
     mocks.computes.mockResolvedValue([
-        { ...compute, status: "READY", id: "compute-1", name: "Primary" },
-        { ...compute, status: "UNREACHABLE", id: "compute-2", name: "Edge" },
+        { status: "READY", id: "compute-1", name: "Primary" },
+        { status: "UNREACHABLE", id: "compute-2", name: "Edge" },
     ]);
     mocks.serverInfo.mockResolvedValue([]);
     mocks.serverUsage.mockImplementation(async (id: string) => {

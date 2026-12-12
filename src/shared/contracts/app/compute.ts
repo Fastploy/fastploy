@@ -22,7 +22,6 @@ const computeSummary = z.object({
     id: z.string(),
     name: z.string(),
     status: z.string(),
-    publicIpv4: z.string().nullable(),
     serverCount: z.number().optional(),
     projectCount: z.number(),
     environmentCount: z.number(),
@@ -58,7 +57,6 @@ const computePage = z.object({
         id: true,
         name: true,
         status: true,
-        publicIpv4: true,
     }),
     /** Null while the Compute cannot answer. */
     servers: z.array(serverInfoZodModel.extend({ resources: serverResourceZodModel.optional() })).nullable(),

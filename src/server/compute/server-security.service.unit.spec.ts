@@ -62,7 +62,8 @@ function row(overrides: Record<string, unknown> = {}) {
     return {
         id: "node-1",
         name: "test-bed-1",
-        publicIpv4: "203.0.113.10",
+        reachability: "PUBLIC",
+        observedPublicIpv4: "203.0.113.10",
         computeId: "compute-1",
         agentVersion: "0.3.0",
         securityCheckRequestedAt: null,
