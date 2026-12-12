@@ -209,10 +209,12 @@ export class FakeServer {
         );
     }
 
+    /** Each operation once, as first delivered: the control plane delivers one again when the Agent's answer is late. */
     operations<K extends AgentWorkItem["kind"]>(kind?: K) {
-        return this.received.filter(
-            (item): item is Extract<AgentWorkItem, { kind: K }> =>
-                item.revision === null && (kind === undefined || item.kind === kind),
+        const first = new Map<string, AgentWorkItem>();
+        for (const item of this.received) if (item.revision === null && !first.has(item.id)) first.set(item.id, item);
+        return [...first.values()].filter(
+            (item): item is Extract<AgentWorkItem, { kind: K }> => kind === undefined || item.kind === kind,
         );
     }
 
