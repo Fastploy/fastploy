@@ -50,6 +50,8 @@ const row = (name: string, patch: Record<string, unknown> = {}) => ({
     containerdVersion: "2.2.0",
     entranceAddress: "203.0.113.7",
     observedPublicIpv4: "198.51.100.1",
+    status: "ACTIVE",
+    lastSeenAt: NOW,
     lostAt: null,
     agentSessions: [{ id: "session" }],
     eventCursor: {
@@ -78,7 +80,20 @@ describe("compute-server.service", () => {
         mocks.changed.mockResolvedValue([]);
     });
 
+    afterEach(() => vi.restoreAllMocks());
+
+    it("offers to forget no Server while every one of several is offline, an outage rather than a loss", async () => {
+        vi.spyOn(process, "uptime").mockReturnValue(3600);
+        const quiet = { agentSessions: [], eventCursor: null, lastSeenAt: new Date(NOW.getTime() - 6 * 60_000) };
+        mocks.findMany.mockResolvedValue([row("a", quiet), row("b", quiet)]);
+
+        const servers = await computeServerService.getServerInfo("compute-1", NOW);
+
+        expect(servers.map(({ forgettable }) => forgettable)).toEqual([false, false]);
+    });
+
     it("reads each Server from its row, its latest hello and its latest heartbeat, without asking the Server", async () => {
+        vi.spyOn(process, "uptime").mockReturnValue(3600);
         mocks.findMany.mockResolvedValue([
             row("a"),
             row("b", {
@@ -105,6 +120,7 @@ describe("compute-server.service", () => {
                 securityFailedAt: NOW,
                 securityApplyError: "firewall: refused",
             }),
+            row("d", { agentSessions: [], eventCursor: null, lastSeenAt: new Date(NOW.getTime() - 6 * 60_000) }),
         ]);
 
         const servers = await computeServerService.getServerInfo("compute-1", NOW);
@@ -120,6 +136,7 @@ describe("compute-server.service", () => {
                 name: "a",
                 connected: true,
                 lost: false,
+                forgettable: false,
                 os: "ubuntu 26.04",
                 architecture: "amd64",
                 cpuMillis: 4000,
@@ -139,6 +156,7 @@ describe("compute-server.service", () => {
                 name: "b",
                 connected: false,
                 lost: true,
+                forgettable: true,
                 cpuMillis: null,
                 memoryBytes: null,
                 ip: "198.51.100.1",
@@ -152,10 +170,12 @@ describe("compute-server.service", () => {
             expect.objectContaining({
                 name: "c",
                 connected: false,
+                forgettable: false,
                 runtimeHealthy: null,
                 firewallOk: false,
                 roles: [],
             }),
+            expect.objectContaining({ name: "d", connected: false, lost: false, forgettable: true }),
         ]);
     });
 

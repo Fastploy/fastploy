@@ -127,7 +127,9 @@ function RunEntryItem({
         >
             <span className={cn("mt-2 size-2 shrink-0 rounded-full", STATE_DOT[state])} />
             <span className="min-w-0 flex-1">
-                <span className="block truncate text-heading-14">{entry.name}</span>
+                <span className="block truncate text-heading-14" title={entry.name}>
+                    {entry.name}
+                </span>
                 <span
                     className={cn(
                         "block truncate text-copy-13",

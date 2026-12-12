@@ -21,6 +21,7 @@ function server(name: string, connected = true, diskUsed = 40) {
         name,
         connected,
         lost: false,
+        forgettable: false,
         os: "ubuntu 26.04",
         architecture: "amd64",
         cpuMillis: 4000,

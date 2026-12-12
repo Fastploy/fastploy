@@ -69,7 +69,7 @@ function ConnectionRows({ credentials, tunnel }: { credentials: Credentials; tun
             {credentials.databaseName && <ConnectionRow label="Database name" value={credentials.databaseName} />}
             {credentials.username && <ConnectionRow label="Username" value={credentials.username} />}
             {credentials.password && <ConnectionRow label="Password" value={credentials.password} secret />}
-            <ConnectionRow label="Private host" value={credentials.hostname} />
+            <ConnectionRow label="Private domain" value={credentials.hostname} />
             <ConnectionRow label="Private port" value={`${credentials.port}`} />
             <ConnectionRow
                 label="Private URL"

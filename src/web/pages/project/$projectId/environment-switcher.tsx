@@ -276,7 +276,9 @@ function EnvironmentToolbar({
                 {environments.map((environment) => (
                     <DropdownMenuItem key={environment.id} onSelect={() => onSelect(environment.id)}>
                         <span className="min-w-0 flex-1">
-                            <span className="block truncate">{environment.name}</span>
+                            <span className="block truncate" title={environment.name}>
+                                {environment.name}
+                            </span>
                             <span className="block truncate text-copy-13 text-muted-foreground">
                                 {enumLabel(environment.type)} · {environment.compute.name}
                             </span>

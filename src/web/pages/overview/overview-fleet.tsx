@@ -97,6 +97,7 @@ function FleetRow({ project, statuses }: { project: OverviewProject; statuses: S
             <Link
                 href={projectPath(project.id)}
                 className={cn("min-w-0 truncate text-label-14 md:w-48 md:shrink-0", LIST_ROW_LINK)}
+                title={project.name}
             >
                 {project.name}
             </Link>

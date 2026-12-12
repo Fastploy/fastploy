@@ -79,7 +79,9 @@ export default function PageHeader({
                 {leading && <div className="flex shrink-0 items-center">{leading}</div>}
                 <div className="min-w-0 space-y-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-                        <h1 className="min-w-0 truncate text-heading-20">{title}</h1>
+                        <h1 className="min-w-0 truncate text-heading-20" title={title}>
+                            {title}
+                        </h1>
                         {status}
                         {trailing}
                     </div>

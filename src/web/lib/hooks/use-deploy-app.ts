@@ -56,9 +56,7 @@ export function useDeployApp() {
         try {
             const start = () =>
                 deployment.mutateAsync({ params: { appId: app.id }, body: { forceBuild, deploymentId } });
-            const started = bulk
-                ? await start()
-                : await Toast.fromMutation(start, "Successfully started deployment.", "Working…");
+            const started = bulk ? await start() : await Toast.fromMutation(start, "Deployment started", "Working…");
             if (!started) throw new Error("The deploy did not start.");
             if (!bulk) await navigate({ href: deploymentLogsHref({ ...identity, deploymentId }) });
             return true;

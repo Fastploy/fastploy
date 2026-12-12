@@ -232,7 +232,9 @@ export default function AppTable({
                             <span className="flex items-center gap-3">
                                 <AppNodeLogo app={item} label={item.name} className="size-8 rounded-md" />
                                 <span className="min-w-0">
-                                    <span className="block truncate font-medium">{item.name}</span>
+                                    <span className="block truncate font-medium" title={item.name}>
+                                        {item.name}
+                                    </span>
                                     <span className="block truncate text-xs text-muted-foreground">
                                         {item.previewPullRequest
                                             ? `Preview of pull request #${item.previewPullRequest}`

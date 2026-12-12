@@ -100,7 +100,11 @@ function Storage({ page }: { page: ComputePage }) {
                         ) : (
                             <span className="block space-y-1">
                                 {page.publicAddresses.map((address) => (
-                                    <span key={address} className="block truncate font-mono text-label-14">
+                                    <span
+                                        key={address}
+                                        className="block truncate font-mono text-label-14"
+                                        title={address}
+                                    >
                                         {address}
                                     </span>
                                 ))}

@@ -80,7 +80,7 @@ export default memo(function LogsStreamed({
                 <SearchInput
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search logs..."
+                    placeholder="Search logs…"
                     containerClassName="h-8 min-w-0 flex-1 md:max-w-[320px]"
                     className="text-xs"
                 />
@@ -119,7 +119,7 @@ export default memo(function LogsStreamed({
                 <LogLines
                     lines={filteredLogs}
                     showTimestamps={showTimestamps}
-                    placeholder={isLoading ? "Connecting to log stream..." : "No logs match these filters."}
+                    placeholder={isLoading ? "Connecting to log stream…" : "No logs match these filters."}
                 />
             </div>
             <LogStreamStatus

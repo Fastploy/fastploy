@@ -135,6 +135,7 @@ function ComputeCard({ compute }: { compute: OverviewCompute }) {
                     <Link
                         href={`/compute/${compute.id}`}
                         className={cn("min-w-0 truncate text-label-14 text-foreground", LIST_ROW_LINK)}
+                        title={compute.name}
                     >
                         {compute.name}
                     </Link>
@@ -144,7 +145,9 @@ function ComputeCard({ compute }: { compute: OverviewCompute }) {
             {servers.length > 1
                 ? servers.slice(0, SUMMARY_ROWS).map((server) => (
                       <div key={server.name} className="space-y-2 px-4 py-3">
-                          <p className="truncate font-mono text-label-13 text-foreground">{server.name}</p>
+                          <p className="truncate font-mono text-label-13 text-foreground" title={server.name}>
+                              {server.name}
+                          </p>
                           <ServerUsageMeters usage={server} diskThresholds={DISK_USAGE_THRESHOLDS} />
                       </div>
                   ))
