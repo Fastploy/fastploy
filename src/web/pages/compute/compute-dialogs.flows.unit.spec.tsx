@@ -86,7 +86,10 @@ describe("ConnectComputeDialog", () => {
         fireEvent.click(screen.getByRole("button", { name: "Add Compute" }));
         // Requirements are folded on the same screen as the fields: what the installer's preflight checks.
         expect(screen.getByText("Requirements")).toBeTruthy();
-        expect(screen.getByText("Ubuntu 26.04, root access")).toBeTruthy();
+        expect(screen.getByText("Ubuntu 26.04 on amd64 or arm64, root access")).toBeTruthy();
+        expect(screen.getByText("2 CPUs, 4 GB memory, 40 GiB free disk on an ext4 or XFS root")).toBeTruthy();
+        expect(screen.getByText("No Docker needed; one already installed can stay")).toBeTruthy();
+        expect(screen.getByText("ufw turned off: Fastploy's firewall replaces it")).toBeTruthy();
         expect(screen.getByText("UDP 51820 open between Servers")).toBeTruthy();
         expect(screen.queryByText(/Control Servers: private TCP/)).toBeNull();
         fireEvent.change(screen.getByRole("textbox", { name: "Compute name" }), { target: { value: "Production" } });
@@ -184,6 +187,8 @@ describe("AddServerDialog", () => {
         await act(async () => fireEvent.click(await screen.findByRole("option", { name: "Builds" })));
         expect(screen.getByText("Runs builds and no Apps, and serves no web traffic.")).toBeTruthy();
         expect(screen.getByText("TCP 80 and 443 and UDP 443 free")).toBeTruthy();
+        // BuildKit's cache shares the root with the Volumes' loop file, so a Builds Server keeps a larger reserve.
+        expect(screen.getByText("2 CPUs, 4 GB memory, 60 GiB free disk on an ext4 or XFS root")).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: "Show command" }));
 
         expect(await screen.findByText(command)).toBeTruthy();

@@ -4,7 +4,7 @@ A pipeline uses the CLI with a key instead of a login. It can deploy, or it can 
 
 ## Create a key
 
-In the dashboard, open Settings, then Account and security, then API keys, and create a key:
+In the dashboard, open Settings, then API keys, and create a key:
 
 - **Role:** Deploy. It can plan, apply, deploy and set variables, but cannot change the Organization.
 - **Projects:** only those the pipeline deploys. A key reaches every Environment of its Projects, Production included, so store the key of a pipeline that may deploy Production behind a GitHub Environment with required reviewers.

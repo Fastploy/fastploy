@@ -1,9 +1,10 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import CenteredPage from "@/web/components/custom/centered-page";
 import FastployLogo from "@/web/components/custom/fastploy-logo";
+import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import UserLoginForm from "./login-form";
@@ -31,6 +32,7 @@ export default function AuthPage() {
             title="Fastploy"
             description="Deploy apps on your own servers."
         >
+            <VerificationOutcome />
             <Tabs defaultValue="signin" className="flex w-full flex-col gap-4">
                 <TabsList variant="segmented" className="mx-auto">
                     <TabsTrigger value="signin">Sign in</TabsTrigger>
@@ -47,5 +49,27 @@ export default function AuthPage() {
                 </TabsContent>
             </Tabs>
         </CenteredPage>
+    );
+}
+
+/**
+ * Where an emailed verification link lands (`verifiedSignInPath`): Better Auth adds `error` when the link expired, was
+ * used, or names no account, and sign-in sends a new link to an address that is still unverified.
+ */
+function VerificationOutcome() {
+    const search = new URLSearchParams(useLocation({ select: (location) => location.searchStr }));
+    if (search.get("verified") !== "1") return null;
+    if (search.get("error"))
+        return (
+            <Alert variant="destructive">
+                <AlertDescription>
+                    This verification link expired or was already used. Sign in to get a new one.
+                </AlertDescription>
+            </Alert>
+        );
+    return (
+        <Alert role="status">
+            <AlertDescription>Email verified. Sign in to continue.</AlertDescription>
+        </Alert>
     );
 }

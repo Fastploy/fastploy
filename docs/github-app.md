@@ -2,7 +2,9 @@
 
 Each control plane uses one GitHub App, set in its configuration: Fastploy Cloud has its own, and a
 control plane you run yourself uses one you register. Organizations install it, select repository
-access in GitHub, then choose repositories and branches in the App source wizard.
+access in GitHub, then choose repositories and branches in the App source wizard. What the App can
+access, as customers read it, is in [Add services in the dashboard](../public/docs/dashboard.md#what-the-github-app-can-access);
+change it together with the permissions below.
 
 ## GitHub App Configuration
 
@@ -10,7 +12,7 @@ access in GitHub, then choose repositories and branches in the App source wizard
   `https://dev.fastploy.com/api/v1/integrations/github/oauth/callback` in development
 - Webhook URL: `<control plane>/api/v1/integrations/github/webhook`
 - Request user authorization during installation: enabled
-- Repository permissions: Contents, read and write, to read fastploy.yaml and Compose files and to
+- Repository permissions: Metadata, read, which GitHub sets for every App; Contents, read and write, to read fastploy.yaml and Compose files and to
   commit the fastploy.yaml changes made in the dashboard on a new branch; Pull requests, read and write,
   which GitHub requires before the App can subscribe to the Pull request event, and which opens those
   changes as pull requests (without write access for either, Fastploy links to GitHub's editor for the
@@ -84,7 +86,10 @@ account, and Configure never comes back to Fastploy.
 ## Deployment Flow
 
 1. Organization admin connects a GitHub account, installing the GitHub App on it when it has none.
-2. User chooses a connected GitHub account, repository, branch, and build method.
+2. User chooses a repository of a connected GitHub account. From the dashboard's New menu the App starts on the
+   repository's default branch, its root directory, automatic build (its `Dockerfile` when the root has one) and
+   deploys on push; the App source wizard and the App's Settings change them
+   ([Add services in the dashboard](../public/docs/dashboard.md#what-a-new-app-starts-with)).
 3. Fastploy validates repository access and saves only public repository identity.
 4. Build execution mints a repository-scoped installation token and passes it to the build's clone
    container on the Server only, never to BuildKit.

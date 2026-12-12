@@ -17,6 +17,7 @@ it.each([false, true])(
         );
         fireEvent.keyDown(screen.getByRole("button", { name: /test@example.com/ }), { key: "ArrowDown" });
         expect(await screen.findByRole("menuitem", { name: "Account and security" })).toBeTruthy();
+        expect(screen.getByRole("menuitem", { name: "API keys" }).getAttribute("href")).toBe("/settings/api-keys");
         expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeTruthy();
         // The sidebar links to the console; the menu only leads back out of it.
         expect(screen.queryByRole("menuitem", { name: "Platform console" })).toBeNull();

@@ -34,7 +34,7 @@ fastploy login
 
 Your browser opens on a page with a code. Sign in, check the code matches your terminal, choose what this computer may do (full access, deploy, or read, for every Project or some), and approve. The CLI receives a key named after the computer, stored in the operating system's keychain, or in `~/.config/fastploy/credentials.json`, readable only by you, where no keychain works. The key lasts 90 days and renews while you use it.
 
-`fastploy whoami` shows the user, Organization and access of the key in use. `fastploy logout` forgets it. Settings, Account and security, API keys lists every computer's key and revokes it.
+`fastploy whoami` shows the user, Organization and access of the key in use. `fastploy logout` forgets it. Settings, API keys lists every computer's key and revokes it.
 
 On a machine without a browser, `fastploy login --no-browser` prints the link to open elsewhere. In CI and cloud agents, set `FASTPLOY_TOKEN` to a key instead; it replaces the login.
 
@@ -271,7 +271,7 @@ Without `--service`, they act on the Environment's shared variables. `--service`
 
 These ask before they change anything, so an agent or CI job gets exit code 2 until it runs them again with `--yes`: `deploy`, `promote` and `rollback` of the whole Environment when the plan changes a service, `unlink`, `deploy-hook --rotate`, `changes discard` of something added since the last deploy, and `backups restore`. A new image tag alone never asks. `logs --follow` and `db connect` without a command run until you stop them. When a command needs a choice it cannot make, such as which service, it exits 1 with the code `choice_required` and the options in `error.choices`.
 
-`fastploy help --json` prints every command with its options, and `changes`: whether it can change anything in Fastploy or on your computer. `fastploy <command> --help --json` prints one. Each request names the CLI's version, and the coding agent or CI running it, in its User-Agent, such as `fastploy-cli/0.17.0 (claude-code)`. Settings > Account and security > API keys shows it next to each key's last use, so you can tell which agent used a key.
+`fastploy help --json` prints every command with its options, and `changes`: whether it can change anything in Fastploy or on your computer. `fastploy <command> --help --json` prints one. Each request names the CLI's version, and the coding agent or CI running it, in its User-Agent, such as `fastploy-cli/0.17.0 (claude-code)`. Settings > API keys shows it next to each key's last use, so you can tell which agent used a key.
 
 | Exit code | Meaning |
 | --- | --- |

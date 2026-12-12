@@ -24,13 +24,13 @@ const me = (role: string, manageOrganization: boolean) => ({
 });
 
 describe("SettingsFrame", () => {
-    it("shows a Member no Organization group, only their account", async () => {
+    it("shows a Member no Organization group, only their account and API keys", async () => {
         const api = createTestApi();
         api.answer(appContracts.getMe, me("member", false));
         render(
             <api.wrapper>
                 <SettingsFrame>
-                    <p>Account</p>
+                    <p>Account page</p>
                 </SettingsFrame>
             </api.wrapper>,
             { wrapper: createTestRouter("/settings/account").wrapper },
@@ -38,7 +38,9 @@ describe("SettingsFrame", () => {
         await waitFor(() => expect(api.calls).toHaveLength(1));
         expect(screen.queryByRole("link", { name: "General" })).toBeNull();
         expect(screen.queryByRole("link", { name: "Team" })).toBeNull();
-        expect(screen.getByText("Account")).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Account and security" }).getAttribute("aria-current")).toBe("page");
+        expect(screen.getByRole("link", { name: "API keys" }).getAttribute("href")).toBe("/settings/api-keys");
+        expect(screen.getByText("Account page")).toBeTruthy();
     });
 
     it("shows an admin the Organization's settings", async () => {
@@ -47,7 +49,7 @@ describe("SettingsFrame", () => {
         render(
             <api.wrapper>
                 <SettingsFrame>
-                    <p>Account</p>
+                    <p>Account page</p>
                 </SettingsFrame>
             </api.wrapper>,
             { wrapper: createTestRouter("/settings/account").wrapper },

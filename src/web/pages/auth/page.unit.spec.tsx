@@ -39,8 +39,8 @@ const me = (organization: { id: string; name: string; role: string } | null) => 
 let api: ReturnType<typeof createTestApi>;
 let routing: ReturnType<typeof createTestRouter>;
 
-async function renderPage(callbackURL?: string) {
-    routing = createTestRouter(callbackURL ? `/auth?callbackURL=${encodeURIComponent(callbackURL)}` : "/auth");
+async function renderPage(callbackURL?: string, at?: string) {
+    routing = createTestRouter(at ?? (callbackURL ? `/auth?callbackURL=${encodeURIComponent(callbackURL)}` : "/auth"));
     await act(async () => {
         render(
             <api.wrapper>
@@ -97,4 +97,24 @@ it("tells someone without an Organization or invitation whom to ask", async () =
         await screen.findByText(/Ask an admin of the Organization you work with to invite you, or create your own./),
     ).toBeTruthy();
     expect(screen.getByRole("form", { name: "Create an Organization" })).toBeTruthy();
+});
+
+it("says the email is verified where the verification link lands, and still leads on to the invitation", async () => {
+    await renderPage(undefined, "/auth?verified=1&callbackURL=%2Faccept-invitation%3Fid%3Dinv-1");
+    expect(screen.getByRole("status").textContent).toBe("Email verified. Sign in to continue.");
+    expect(screen.getByText("sign in to /accept-invitation?id=inv-1")).toBeTruthy();
+});
+
+it("says why a verification link failed and how to get a new one", async () => {
+    await renderPage(undefined, "/auth?verified=1&error=TOKEN_EXPIRED");
+    expect(screen.getByRole("alert").textContent).toBe(
+        "This verification link expired or was already used. Sign in to get a new one.",
+    );
+    expect(screen.queryByText("Email verified. Sign in to continue.")).toBeNull();
+});
+
+it("says nothing about verification on a plain visit", async () => {
+    await renderPage();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
 });

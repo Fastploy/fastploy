@@ -122,7 +122,7 @@ The `dev:*` commands that run `tools/dev-stack.mjs` (`dev:stack`, `dev:local`, `
 
 ## Test Server
 
-Use a fresh Ubuntu 22.04/24.04/26.04 or Debian 12/13 Server with root access, at least 2 CPU cores, 4 GB RAM, and 30 GB storage. Choose **Add Server** on a Compute and run the command it shows on the Server (`curl -fsSL https://agents.<platform domain>/install.sh | sudo sh`), then paste the setup code when the script asks for it. The command uses the public Cloudflare URL exactly as a customer Server would, so the Server needs only outbound HTTPS. For a Compute of several Servers, they also need to reach each other on the ports the Add Server dialog lists.
+Use a fresh Ubuntu 26.04 Server on amd64 or arm64 with root access, at least 2 CPUs, 4 GB memory and 40 GiB free disk, and no Docker needed: what the installer's preflight checks ([Agent protocol](agent-protocol.md)). Choose **Add Server** on a Compute and run the command it shows on the Server (`curl -fsSL https://agents.<platform domain>/install.sh | sudo sh`), then paste the setup code when the script asks for it. The command uses the public Cloudflare URL exactly as a customer Server would, so the Server needs only outbound HTTPS. For a Compute of several Servers, they also need to reach each other on the ports the Add Server dialog lists.
 
 The installer checks the Server first (`fastploy-agent preflight`) and changes nothing on one that fails. Run on a Server that already enrolled, it repairs that installation instead of installing a second one; a Server whose identity the control plane refuses (revoked or removed) must be uninstalled first. To take a Server back to clean, run:
 

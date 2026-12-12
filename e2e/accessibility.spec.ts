@@ -18,6 +18,7 @@ const pages: { name: string; path: (seed: SeedData) => string; heading: string |
     { name: "Settings: Team", path: () => "/settings/team", heading: "Team" },
     { name: "Settings: Notifications", path: () => "/settings/notifications", heading: "Notifications" },
     { name: "Settings: Account", path: () => "/settings/account", heading: "Account and security" },
+    { name: "Settings: API keys", path: () => "/settings/api-keys", heading: "API keys" },
 ];
 
 test.describe("axe, signed in as the owner", () => {

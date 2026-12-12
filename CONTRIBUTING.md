@@ -16,7 +16,7 @@ yarn dev:local
 
 `yarn dev:local` runs the dashboard and the API on `http://localhost:3851` with a local PostgreSQL, and needs no account anywhere: it generates its own secrets into `.dev/local.env`. Sign in as `dev@fastploy.com` with `FP_DEV_ACCOUNT_PASSWORD` from that file. It covers most work on the UI and the API.
 
-To connect real Servers you need the full stack: a domain on a Cloudflare zone you control, a Cloudflare Tunnel for the public URL, and a fresh Ubuntu or Debian Server. Copy `.env.example` to `.env`, run `yarn dev:setup` to generate the secrets, fill in the rest, and start it with `yarn dev:stack`. [docs/development-environment.md](docs/development-environment.md) walks through it.
+To connect real Servers you need the full stack: a domain on a Cloudflare zone you control, a Cloudflare Tunnel for the public URL, and a fresh Ubuntu 26.04 Server. Copy `.env.example` to `.env`, run `yarn dev:setup` to generate the secrets, fill in the rest, and start it with `yarn dev:stack`. [docs/development-environment.md](docs/development-environment.md) walks through it.
 
 ## Make a change
 
