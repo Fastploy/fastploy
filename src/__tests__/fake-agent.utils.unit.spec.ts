@@ -90,7 +90,7 @@ describe("the fake gateway", () => {
         expect(server.received.map(({ id }) => id)).toEqual([document.id, operation.id, operation.id]);
         expect(server.documents("security.desired")).toEqual([document]);
         expect(server.latest("security.desired")?.revision).toBe("4");
-        expect(server.operations()).toEqual([operation, operation]);
+        expect(server.operations()).toEqual([operation]);
     });
 
     it("refuses an item when scripted to, a request without the gateway key, and a Server it does not hold", async () => {
