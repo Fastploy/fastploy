@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.68.4](https://github.com/Fastploy/fastploy/compare/v0.68.3...v0.68.4) (2026-12-12)
+
+### Bug Fixes
+
+* **cli:** show the Apps fastploy.yaml does not name in fastploy status ([#114](https://github.com/Fastploy/fastploy/issues/114)) ([ae3068b](https://github.com/Fastploy/fastploy/commit/ae3068b9c3d89efcf6aaed41cc433e1e0f019710))
+* **changes:** list changed Zeeli Vault values in an App's changes ([#116](https://github.com/Fastploy/fastploy/issues/116)) ([f0c650a](https://github.com/Fastploy/fastploy/commit/f0c650afabe1e8c26cd07b1197b1ab9a67b8c670))
+* **backups:** back a database up now on its Volume schedule when it has no other ([#113](https://github.com/Fastploy/fastploy/issues/113)) ([d059c15](https://github.com/Fastploy/fastploy/commit/d059c15341c36b5543e96db72ff75a318f39ba64))
+
 ## [0.68.3](https://github.com/Fastploy/fastploy/compare/v0.68.2...v0.68.3) (2026-12-12)
 
 ### Bug Fixes
