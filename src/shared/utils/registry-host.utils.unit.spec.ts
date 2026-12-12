@@ -123,6 +123,20 @@ describe("pullConnectionForApp", () => {
     it("uses no connection when the App has credentials of its own, even hidden ones", () => {
         expect(pullConnectionForApp({ ...image, containerRegistryUsername: "" }, connections)).toBeUndefined();
     });
+
+    it("pulls Fastploy's public images without the Organization's connection, unless the App names it", () => {
+        const postgres = { containerImageSource: "ghcr.io/fastploy/postgres:18.7@sha256:abc" };
+        expect(pullConnectionForApp(postgres, connections)).toBeUndefined();
+        expect(pullConnectionForApp({ containerImageSource: "ghcr.io/fastploy/backup-runner:1" }, connections)).toBe(
+            undefined,
+        );
+        expect(pullConnectionForApp({ ...postgres, containerRegistryConnectionId: "chosen" }, connections)?.id).toBe(
+            "chosen",
+        );
+        expect(pullConnectionForApp({ containerImageSource: "ghcr.io/fastploy/private-app" }, connections)?.id).toBe(
+            "ghcr",
+        );
+    });
 });
 
 it.each([
