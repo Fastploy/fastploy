@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.68.5](https://github.com/Fastploy/fastploy/compare/v0.68.4...v0.68.5) (2026-12-12)
+
+### Bug Fixes
+
+* **backups:** run a Volume schedule through the Volume backup service when backing an App up now ([#117](https://github.com/Fastploy/fastploy/issues/117)) ([ae25170](https://github.com/Fastploy/fastploy/commit/ae25170ffc6222ac9035e3eced0f9e40a6240e2c))
+
 ## [0.68.4](https://github.com/Fastploy/fastploy/compare/v0.68.3...v0.68.4) (2026-12-12)
 
 ### Bug Fixes
