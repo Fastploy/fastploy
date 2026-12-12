@@ -46,7 +46,8 @@ then reads the digest instead ([The check before a deploy](#the-check-before-a-d
    It must cover the image (`assertRegistryHostMatches`), or the credentials are never decrypted.
 2. The App's own `containerRegistryUsername` and `containerRegistryPassword`.
 3. `findRegistryConnectionForImage`: connections whose `registryHost` covers the image, an optional namespace
-   included (`ghcr.io/acme`), most specific first, then oldest.
+   included (`ghcr.io/acme`), most specific first, then oldest. `pullConnectionForApp` skips this for Fastploy's
+   public images (`ghcr.io/fastploy/postgres`, `ghcr.io/fastploy/backup-runner`), which pull anonymously.
 
 The match is never stored on the App: storing it would freeze the first match, and a fastploy.yaml service
 without `registry` would plan a change on every push. `resolveConnectionCredentials` in `app.service.ts` calls

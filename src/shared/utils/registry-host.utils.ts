@@ -93,6 +93,17 @@ export function findRegistryConnectionForImage<T extends MatchableConnection>(co
         )[0];
 }
 
+/**
+ * Fastploy's own public images, such as the PostgreSQL template's. Anyone can pull them, so an Organization's
+ * Registry connection never does unless the App names it: a revoked token must not stop its databases, and deleting
+ * the connection must not wait on them.
+ */
+const FASTPLOY_PUBLIC_IMAGES = ["ghcr.io/fastploy/postgres", "ghcr.io/fastploy/backup-runner"];
+
+function isFastployPublicImage(image: string) {
+    return FASTPLOY_PUBLIC_IMAGES.some((scope) => registryConnectionCovers(scope, image));
+}
+
 type PullingApp = {
     containerImageSource?: string | null;
     containerRegistryConnectionId?: string | null;
@@ -101,7 +112,7 @@ type PullingApp = {
 
 /**
  * The connection that pulls an App's image: the one chosen for the App, none when the App has credentials of
- * its own, otherwise the best match for the image at the time.
+ * its own or runs a Fastploy public image, otherwise the best match for the image at the time.
  */
 export function pullConnectionForApp<T extends MatchableConnection & { id: string }>(
     app: PullingApp,
@@ -109,6 +120,7 @@ export function pullConnectionForApp<T extends MatchableConnection & { id: strin
 ) {
     if (app.containerRegistryConnectionId)
         return connections.find(({ id }) => id === app.containerRegistryConnectionId);
-    if (app.containerRegistryUsername != null) return undefined;
-    return findRegistryConnectionForImage(connections, app.containerImageSource ?? "");
+    const image = app.containerImageSource ?? "";
+    if (app.containerRegistryUsername != null || isFastployPublicImage(image)) return undefined;
+    return findRegistryConnectionForImage(connections, image);
 }

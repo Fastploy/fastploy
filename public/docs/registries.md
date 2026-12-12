@@ -30,7 +30,7 @@ A registry on a private network, which your Servers reach but Fastploy's control
 
 1. The Registry connection chosen for the App, in the App's source settings or with `registry` in `fastploy.yaml`.
 2. Otherwise, credentials entered for that one App.
-3. Otherwise, the connection that covers the image best, picked again at every deploy. A connection covers an image when its host matches, and its owner too when it has one: `ghcr.io/acme` covers `ghcr.io/acme/web` but not `ghcr.io/other/web`. The most specific connection wins; between equally specific ones, the oldest.
+3. Otherwise, the connection that covers the image best, picked again at every deploy. A connection covers an image when its host matches, and its owner too when it has one: `ghcr.io/acme` covers `ghcr.io/acme/web` but not `ghcr.io/other/web`. The most specific connection wins; between equally specific ones, the oldest. Fastploy's own public images, such as the PostgreSQL template's `ghcr.io/fastploy/postgres`, are pulled without one.
 
 Because the match happens at each deploy, a connection added later is used on the next deploy without touching the App, and so is one added for an image that used to build from source. The App's settings show which connection pulls its image under **Pulled with**.
 
