@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.69.0](https://github.com/Fastploy/fastploy/compare/v0.68.6...v0.69.0) (2026-12-12)
+
+### Features
+
+* **emails:** design every email as a React Email template ([#121](https://github.com/Fastploy/fastploy/issues/121)) ([03eceac](https://github.com/Fastploy/fastploy/commit/03eceacf21f024ff4105269a58f84f202ba20e76))
+
 ## [0.68.6](https://github.com/Fastploy/fastploy/compare/v0.68.5...v0.68.6) (2026-12-12)
 
 ### Bug Fixes
