@@ -214,6 +214,7 @@ class NetConfigService {
                 where: { environment: { computeId } },
                 select: {
                     id: true,
+                    name: true,
                     environmentId: true,
                     ...rulesSelect,
                     privateAddresses: { select: { address: true, computeId: true, role: true } },
@@ -229,6 +230,7 @@ class NetConfigService {
             if (lacking.length === 0) {
                 return apps.map((app) => ({
                     id: app.id,
+                    name: app.name,
                     environmentId: app.environmentId,
                     address: addressOf(app, "APP") ?? "",
                     poolerAddress: hasPooler(app) ? addressOf(app, "POOLER") : null,

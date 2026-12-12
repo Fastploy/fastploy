@@ -272,5 +272,7 @@ function verify(secret, rawBody, header, now = Date.now()) {
 - `src/server/alerts/certificate-cause.utils.ts`: what a certificate's error means and what to do about it.
 - `src/server/alerts/alert-delivery.service.ts` and `alert-message.utils.ts`: sending emails and webhook
   messages; the email's template is `src/server/emails/alert-email.tsx`.
-- `src/worker/jobs/alert-monitor.service.ts`: the schedule. Checks of the database and sending run
-  every minute, Replicas every 5 minutes, and Volumes every 15.
+- `src/worker/jobs/alert-monitor.service.ts`: the schedule. Checks of the database, Servers and Replicas
+  among them, and sending run every minute, usage half a minute past each minute, and Volumes every 15.
+- `src/server/utils/record-retention.utils.ts`: resolved Alerts, with their notifications, are deleted
+  30 days after they resolved.

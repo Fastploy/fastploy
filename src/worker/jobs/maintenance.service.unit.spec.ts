@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     pruneActivity: vi.fn(),
     pruneBuckets: vi.fn(),
     pruneOldActivity: vi.fn(),
+    pruneRecords: vi.fn(),
     pooledApps: vi.fn(),
     execution: vi.fn(),
     prepare: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("@/server/compute/compute-storage-usage.service", () => ({ default: { me
 vi.mock("./schedule.service", () => ({ default: { scheduleJob: vi.fn() } }));
 vi.mock("@/server/utils/rate-limit-bucket.utils", () => ({ pruneRateLimitBuckets: mocks.pruneBuckets }));
 vi.mock("@/server/utils/activity-retention.utils", () => ({ pruneActivity: mocks.pruneOldActivity }));
+vi.mock("@/server/utils/record-retention.utils", () => ({ pruneExpiredRecords: mocks.pruneRecords }));
 vi.mock("@/server/compute/security-activity.service", () => ({ default: { prune: mocks.pruneActivity } }));
 vi.mock("@/server/compute/traffic-blocking.service", () => ({ default: { reconcile: mocks.reconcileBlocking } }));
 vi.mock("@/server/compute/agent-request.service", () => ({ default: { sweepExpired: mocks.sweepNonces } }));
@@ -291,6 +293,23 @@ it("deletes Activity past its retention daily and logs a failure instead of reje
     expect(log).toHaveBeenCalledWith("[Maintenance] Old Activity could not be deleted.", expect.any(Error));
 });
 
+it("deletes expired records daily and logs a failure instead of rejecting", async () => {
+    const scheduleService = (await import("./schedule.service")).default;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    maintenanceService.configureMaintenanceCronJobs();
+    const [, cron, callback] =
+        vi.mocked(scheduleService.scheduleJob).mock.calls.find(([name]) => name === "record-retention") ?? [];
+    const prune = callback as () => Promise<void>;
+    expect(cron).toBe("47 3 * * *");
+    mocks.pruneRecords.mockResolvedValueOnce({});
+    await prune();
+    expect(mocks.pruneRecords).toHaveBeenCalledOnce();
+    mocks.pruneRecords.mockRejectedValueOnce(new Error("database restarting"));
+    await expect(prune()).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith("[Maintenance] Expired records could not be deleted.", expect.any(Error));
+});
+
 it("gives what lacks its default Backups them at startup and every 5 minutes, logging a failure instead of rejecting", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     onTestFinished(() => log.mockRestore());
@@ -324,6 +343,7 @@ describe("connection poolers during an encryption key rotation", () => {
             "compute-storage-usage",
             "rate-limit-buckets",
             "activity-retention",
+            "record-retention",
             "backup-defaults",
         ]);
 

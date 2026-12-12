@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
     cancelJob: vi.fn(),
     markAlive: vi.fn(),
     probeGateway: vi.fn(),
+    statfs: vi.fn(),
+}));
+vi.mock("node:fs/promises", async (original) => ({
+    ...(await original<typeof import("node:fs/promises")>()),
+    statfs: mocks.statfs,
 }));
 vi.mock("@/server/compute/compute-gateway.utils", () => ({ probeGateway: mocks.probeGateway }));
 vi.mock("../liveness", () => ({ markAlive: mocks.markAlive }));
@@ -47,6 +52,8 @@ describe("ControlPlaneHealthService", () => {
         vi.stubGlobal("fetch", fetch);
         vi.stubEnv("FP_DEAD_MAN_URL", "https://hc-ping.com/check-1");
         vi.stubEnv("NODE_ENV", "production");
+        vi.stubEnv("PUBLIC_URL", "");
+        mocks.statfs.mockResolvedValue({ bavail: 60, blocks: 100 });
         mocks.queryRaw.mockResolvedValue([{ "?column?": 1 }]);
         mocks.overdueJobs.mockReturnValue([]);
         mocks.allJobs.mockReturnValue(["compute-maintenance", "worker-heartbeat"]);
@@ -144,6 +151,60 @@ describe("ControlPlaneHealthService", () => {
         // It is no reason to restart the worker.
         await controlPlaneHealthService.beat(minutes(12));
         expect(exit).not.toHaveBeenCalled();
+    });
+
+    it("pages when the host's disk is over nine tenths full, and pings as healthy when it cannot be read", async () => {
+        mocks.statfs.mockResolvedValueOnce({ bavail: 8, blocks: 100 });
+        await controlPlaneHealthService.beat(minutes(1));
+        expect(fetch).toHaveBeenLastCalledWith("https://hc-ping.com/check-1/fail", {
+            method: "POST",
+            signal: expect.any(AbortSignal),
+            body: "The control plane's disk is 92% full: the database, its WAL and the stored logs share it.",
+        });
+
+        mocks.statfs.mockRejectedValueOnce(new Error("ENOENT"));
+        await controlPlaneHealthService.beat(minutes(2));
+        expect(fetch).toHaveBeenLastCalledWith("https://hc-ping.com/check-1", {
+            method: "POST",
+            signal: expect.any(AbortSignal),
+        });
+    });
+
+    it("pages once the public address has not reached Fastploy for three minutes in a row", async () => {
+        vi.stubEnv("PUBLIC_URL", "https://app.example.com/");
+        const fastploy = () => new Response("OK", { headers: { "X-Request-Id": "request-1" } });
+        const deadMan = (call: unknown[]) => String(call[0]).startsWith("https://hc-ping.com");
+        // Each minute asks the public address first, then pings the dead-man check.
+        const minute = (publicAnswer: Response | Error) =>
+            publicAnswer instanceof Error
+                ? fetch.mockRejectedValueOnce(publicAnswer).mockResolvedValueOnce(new Response("OK"))
+                : fetch.mockResolvedValueOnce(publicAnswer).mockResolvedValueOnce(new Response("OK"));
+        minute(new Error("tunnel down"));
+        minute(new Error("tunnel down"));
+
+        await controlPlaneHealthService.beat(minutes(1));
+        await controlPlaneHealthService.beat(minutes(2));
+        expect(fetch.mock.calls.filter(deadMan).map(([url]) => url)).toEqual([
+            "https://hc-ping.com/check-1",
+            "https://hc-ping.com/check-1",
+        ]);
+        expect(fetch).toHaveBeenCalledWith("https://app.example.com/api/health", { signal: expect.any(AbortSignal) });
+
+        // Cloudflare's own error page answers without Fastploy's request ID.
+        minute(new Response("Bad gateway", { status: 502 }));
+        await controlPlaneHealthService.beat(minutes(3));
+        expect(fetch.mock.calls.filter(deadMan).at(-1)).toEqual([
+            "https://hc-ping.com/check-1/fail",
+            {
+                method: "POST",
+                signal: expect.any(AbortSignal),
+                body: "https://app.example.com has not reached Fastploy from the internet for 3 minutes: check Cloudflare and the tunnel.",
+            },
+        ]);
+
+        minute(fastploy());
+        await controlPlaneHealthService.beat(minutes(4));
+        expect(fetch.mock.calls.filter(deadMan).at(-1)?.[0]).toBe("https://hc-ping.com/check-1");
     });
 
     it("pings as healthy when the archive's state cannot be read", async () => {
