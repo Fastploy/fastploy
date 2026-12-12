@@ -302,7 +302,9 @@ function ServerIdentity({ server }: { server: ComputeServerModel }) {
                     className={cn("size-2 shrink-0 rounded-full", up ? "bg-success" : "bg-danger")}
                     aria-hidden="true"
                 />
-                <span className="truncate font-mono text-label-14 text-foreground">{server.name}</span>
+                <span className="truncate font-mono text-label-14 text-foreground" title={server.name}>
+                    {server.name}
+                </span>
                 <span className={up ? "sr-only" : "text-copy-13 text-danger"}>{up ? "Online" : downLabel(server)}</span>
             </p>
             <p className="truncate text-copy-13 text-muted-foreground">
@@ -352,7 +354,7 @@ function GoneNotice({ computeId, server }: { computeId: string; server: ComputeS
     const forget = useForgetServer(
         computeId,
         server.name,
-        `Removes ${server.name} from this Compute without waiting for it to answer. If the machine comes back, run the cleanup command on it.`,
+        `Removes ${server.name} from this Compute without waiting for it to answer. If the Server comes back, run the cleanup command on it.`,
     );
     return (
         <div className="flex flex-col gap-2 px-4 pb-3 md:flex-row md:items-center md:justify-between">

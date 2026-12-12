@@ -12,7 +12,7 @@ export function deployNowAction(appId: string) {
         onClick: () =>
             void Toast.fromMutation(
                 () => createApiClient({ origin: "" }).call(appContracts.deployApp, { params: { appId }, body: {} }),
-                "Successfully started deployment.",
+                "Deployment started",
                 "Deploying…",
             ),
     };

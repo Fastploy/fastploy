@@ -44,7 +44,10 @@ export function serverForgettable(
 ): boolean {
     if (LEAVING_OR_OFFLINE.includes(server.status) || server.lostAt) return true;
     const sessionOpen = server.agentSessions.length > 0;
-    return serverOffline({ sessionOpen, heartbeatAt: server.eventCursor?.heartbeatAt, lastSeenAt: server.lastSeenAt }, now);
+    return serverOffline(
+        { sessionOpen, heartbeatAt: server.eventCursor?.heartbeatAt, lastSeenAt: server.lastSeenAt },
+        now,
+    );
 }
 
 /** What `serverReach` reads from a ComputeNode. */

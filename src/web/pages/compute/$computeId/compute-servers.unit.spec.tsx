@@ -405,7 +405,7 @@ it("offers to forget a Server Fastploy can't reach, even the Compute's last, aft
         expect.objectContaining({
             title: "Forget gone-1?",
             description:
-                "Removes gone-1 from this Compute without waiting for it to answer. If the machine comes back, run the cleanup command on it.",
+                "Removes gone-1 from this Compute without waiting for it to answer. If the Server comes back, run the cleanup command on it.",
             confirmationValue: "gone-1",
             okButton: "Forget Server",
         }),

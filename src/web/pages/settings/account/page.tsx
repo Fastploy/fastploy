@@ -1,9 +1,11 @@
 import { IconApi, IconAt, IconClock, IconKey, IconKeyboard, IconShieldLock, IconUser } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageShell } from "@/web/components/custom/page-header";
 import { SettingsSections } from "@/web/components/custom/settings-sections";
 import { Skeleton } from "@/web/components/ui/skeleton";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import EmailChangeCard from "./email-change-card";
@@ -27,7 +29,8 @@ export default function AccountPage() {
 /** The person from `/me`, their API keys and the Projects a key can be limited to from `/account`. */
 function AccountSections() {
     const { me } = usePermissions();
-    const { data: account } = useApiQuery(appContracts.getAccount);
+    const { data: account, error } = useApiQuery(appContracts.getAccount);
+    if (error) return <ErrorBlock presentation={presentFailure(error)} />;
     if (!me || !account) return <Skeleton className="h-40 w-full max-w-2xl" />;
     const { user } = me;
     return (

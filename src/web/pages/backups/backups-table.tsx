@@ -134,8 +134,12 @@ const activityColumns: [string, string, boolean, (row: ActivityRow) => ReactNode
         true,
         (row) => (
             <div className="min-w-0 max-w-[480px] space-y-1">
-                <p className="truncate text-heading-14">{row.schedule}</p>
-                <p className="truncate text-copy-13 text-muted-foreground">{row.source}</p>
+                <p className="truncate text-heading-14" title={row.schedule}>
+                    {row.schedule}
+                </p>
+                <p className="truncate text-copy-13 text-muted-foreground" title={row.source}>
+                    {row.source}
+                </p>
                 {row.status === "FAILED" && row.errorMessage && (
                     <p className="wrap-anywhere whitespace-normal text-copy-13 text-danger">{row.errorMessage}</p>
                 )}

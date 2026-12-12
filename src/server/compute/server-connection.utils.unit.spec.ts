@@ -75,8 +75,6 @@ describe("serverForgettable", () => {
 
     it("keeps an active Server Fastploy heard from recently, or that holds a session", () => {
         expect(serverForgettable(active, now)).toBe(false);
-        expect(serverForgettable({ ...active, lastSeenAt: null, agentSessions: [{ id: "session" }] }, now)).toBe(
-            false,
-        );
+        expect(serverForgettable({ ...active, lastSeenAt: null, agentSessions: [{ id: "session" }] }, now)).toBe(false);
     });
 });

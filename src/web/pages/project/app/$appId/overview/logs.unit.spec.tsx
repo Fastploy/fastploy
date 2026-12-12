@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, cleanup, render as renderUi, screen } from "@testing-library/react";
+import { act, cleanup, render as renderUi, screen, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
@@ -156,15 +156,16 @@ describe("App Logs replica refresh", () => {
         expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
     });
 
-    it("keeps polling quietly when Replicas cannot be loaded", async () => {
+    it("says Replicas could not be loaded, without a toast, and keeps polling until they load", async () => {
         mocks.replicas.mockResolvedValueOnce(new ApiProblem(503, { detail: "Compute is offline." }));
         render(<Logs app={app} role={RolePermissionEnum.READWRITE} />);
         await tick(0);
-        expect(screen.getByRole("status", { name: "Loading logs" })).toBeTruthy();
+        expect(screen.queryByRole("status", { name: "Loading logs" })).toBeNull();
+        expect(within(screen.getByRole("alert")).getByRole("button", { name: "Retry" })).toBeTruthy();
         mocks.replicas.mockResolvedValueOnce(new ApiProblem(503, { detail: "Compute is offline." }));
         await tick(31_000);
         expect(mocks.replicas).toHaveBeenCalledTimes(2);
-        expect(screen.getByRole("status", { name: "Loading logs" })).toBeTruthy();
+        expect(screen.getByRole("alert")).toBeTruthy();
         expect(mocks.toastError).not.toHaveBeenCalled();
         mocks.replicas.mockResolvedValue(live);
         await tick(31_000);

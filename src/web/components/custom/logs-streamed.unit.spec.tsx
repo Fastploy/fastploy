@@ -122,7 +122,7 @@ it("narrows the stream by level and search, counts active filters, and exports w
     expect(screen.getByText("hello")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
 
-    fireEvent.change(screen.getByPlaceholderText("Search logs..."), { target: { value: "HELLO" } });
+    fireEvent.change(screen.getByPlaceholderText("Search logs…"), { target: { value: "HELLO" } });
     expect(screen.queryByText("boom")).toBeNull();
     expect(screen.getByText("hello")).toBeTruthy();
 

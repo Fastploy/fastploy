@@ -214,7 +214,7 @@ describe("App lifecycle controls", () => {
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel deployment" })));
         expect(useConfirmDialog.getState().data).toMatchObject({
             title: "Cancel this deployment?",
-            description: "Its rollout stops and the previous version runs again.",
+            description: "Its Deployment stops and the previous version runs again.",
             okButton: "Cancel deployment",
         });
         await act(async () => useConfirmDialog.getState().closeDialog(false));
@@ -245,7 +245,7 @@ describe("App lifecycle controls", () => {
         renderButtons(<AppContextMenu {...props} />);
         await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Cancel deployment" })));
         expect(useConfirmDialog.getState().data).toMatchObject({
-            description: "It stops before it rolls out. The previous version keeps running.",
+            description: "It stops before it deploys. The previous version keeps running.",
         });
         await act(async () => useConfirmDialog.getState().closeDialog(true));
         expect(callsTo(appContracts.cancelAppDeployment)[0]?.params).toEqual({ appId: app.id, deploymentId: "d-2" });

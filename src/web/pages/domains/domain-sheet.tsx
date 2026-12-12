@@ -183,7 +183,9 @@ function AppDomainList({
                 return (
                     <ListRow key={appDomain.id} className="flex-wrap justify-between">
                         <span className="min-w-0">
-                            <span className="block truncate font-mono text-copy-13">{appDomain.address}</span>
+                            <span className="block truncate font-mono text-copy-13" title={appDomain.address}>
+                                {appDomain.address}
+                            </span>
                             <Link
                                 href={appPath({
                                     ...appDomain.app,
@@ -192,6 +194,7 @@ function AppDomainList({
                                     section: "networking",
                                 })}
                                 className="block truncate text-copy-13 text-muted-foreground hover:underline"
+                                title={appDomain.app.name}
                             >
                                 {appDomain.app.name}
                             </Link>
