@@ -2,6 +2,7 @@ import { formatClock, formatDuration } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppBuildMethod } from "@/shared/model/app-source-info.model";
 import type { DeploymentInfoModel, DeploymentStatus, DeploymentTrigger } from "@/shared/model/deployment-info.model";
+import { describeStatus } from "@/shared/status/registry";
 import { imageDeploymentSource } from "@/shared/utils/image-reference.utils";
 import { imageReferenceLabel, shortImageLabel } from "@/web/lib/utils/app-source.utils";
 import { queuedStep } from "@/web/pages/deployments/deployment-history.utils";
