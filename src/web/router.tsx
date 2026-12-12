@@ -138,6 +138,7 @@ const routeTree = rootRoute.addChildren([
     settingsRoute.addChildren([
         pageRoute(settings, "/", () => import("./pages/settings/page")),
         pageRoute(settings, "account", () => import("./pages/settings/account/page")),
+        pageRoute(settings, "api-keys", () => import("./pages/settings/api-keys/page")),
         pageRoute(settings, "general", () => import("./pages/settings/general/page")),
         pageRoute(settings, "integrations", () => import("./pages/settings/integrations/page")),
         pageRoute(settings, "notifications", () => import("./pages/settings/notifications/page")),

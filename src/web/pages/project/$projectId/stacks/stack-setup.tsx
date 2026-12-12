@@ -439,8 +439,8 @@ function setupSections(
     if (state.analysis?.spec) {
         sections.push({
             id: "services",
-            title: "Services",
-            description: "Choose which services get a public domain.",
+            title: "Apps",
+            description: "Choose which Apps get a domain.",
             icon: <IconStack2 />,
             content: <ServiceRows analysis={state.analysis} urls={urls} />,
         });

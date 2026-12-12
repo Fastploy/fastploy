@@ -1,9 +1,10 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import CenteredPage from "@/web/components/custom/centered-page";
 import FastployLogo from "@/web/components/custom/fastploy-logo";
+import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import UserLoginForm from "./login-form";
@@ -29,8 +30,9 @@ export default function AuthPage() {
         <CenteredPage
             mark={<FastployLogo className="size-6" />}
             title="Fastploy"
-            description="Deploy apps on your own servers."
+            description="Deploy Apps on your own Servers."
         >
+            <VerificationOutcome />
             <Tabs defaultValue="signin" className="flex w-full flex-col gap-4">
                 <TabsList variant="segmented" className="mx-auto">
                     <TabsTrigger value="signin">Sign in</TabsTrigger>
@@ -47,5 +49,29 @@ export default function AuthPage() {
                 </TabsContent>
             </Tabs>
         </CenteredPage>
+    );
+}
+
+/**
+ * Where an emailed verification link lands (`verifiedSignInPath`), after sign-up or an email change: Better Auth adds
+ * `error` when the link expired or is not valid. Sign-in sends a new link to an address that is still unverified, and
+ * an email change sends one when it is asked for again.
+ */
+function VerificationOutcome() {
+    const search = new URLSearchParams(useLocation({ select: (location) => location.searchStr }));
+    if (search.get("verified") !== "1") return null;
+    if (search.get("error"))
+        return (
+            <Alert variant="destructive">
+                <AlertDescription>
+                    This verification link expired or is not valid. Sign in, or change your email again, to get a new
+                    one.
+                </AlertDescription>
+            </Alert>
+        );
+    return (
+        <Alert role="status">
+            <AlertDescription>Email verified. Sign in to continue.</AlertDescription>
+        </Alert>
     );
 }

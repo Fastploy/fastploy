@@ -1,4 +1,5 @@
 import {
+    IconApi as Api,
     IconChevronDown as ChevronDown,
     IconShield as Shield,
     IconUserShield as UserShield,
@@ -21,7 +22,7 @@ export function SidebarAccountMenu({
     operatorMode,
 }: {
     email: string;
-    /** Accounts start with their email as the name until the person sets one. */
+    /** Empty only for an account made outside sign-up, which then shows its email. */
     name: string;
     operatorMode: boolean;
 }) {
@@ -51,6 +52,12 @@ export function SidebarAccountMenu({
                     <Link href="/settings/account">
                         <UserShield />
                         <span>Account and security</span>
+                    </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <Link href="/settings/api-keys">
+                        <Api />
+                        <span>API keys</span>
                     </Link>
                 </DropdownMenuItem>
                 {/* The sidebar links to the Platform console; inside it, this is the way back. */}

@@ -68,7 +68,7 @@ vi.mock("@/server/connections/object-storage-connection.service", () => ({ defau
 vi.mock("@/server/compute/system-update.service", () => ({ default: mocks.updates }));
 vi.mock("@/server/compute/security-change.utils", () => ({ auditSecurityChange: mocks.audit }));
 
-import { ApiNotFoundException } from "@/shared/model/service.exception.model";
+import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import { appRoutesUnderTest, TEST_SESSION } from "./app-routes-test.utils";
 import { computeRoutes } from "./compute.routes";
 
@@ -87,6 +87,7 @@ const server = (name: string) => ({
     name,
     connected: true,
     lost: false,
+    forgettable: false,
     os: "ubuntu 26.04",
     architecture: "amd64",
     cpuMillis: 2000,
@@ -346,6 +347,20 @@ describe("removing Compute and Servers", () => {
         expect(mocks.decommission.keepNode).toHaveBeenCalledWith("org-1", "compute-1", "worker-1");
         expect(mocks.decommission.forgetNode).toHaveBeenCalledWith("org-1", "compute-1", "worker-1", "worker-1");
         expect(mocks.decommission.retryCompute).toHaveBeenCalledWith("org-1", "compute-1");
+    });
+
+    it("answers why a Server cannot be forgotten, forgets nothing elsewhere, and needs the typed name", async () => {
+        const refusal =
+            "The Volumes of web are on worker-1. Delete that App or its Volumes first, then forget worker-1.";
+        mocks.decommission.forgetNode.mockRejectedValueOnce(new ServiceException(refusal));
+        const forget = (computeId: string, body: object) => call("POST", `/computes/${computeId}/servers/forget`, body);
+
+        const refused = await forget("compute-1", { server: "worker-1", confirmation: "worker-1" });
+        expect(refused.status).toBe(400);
+        expect(refused.body).toMatchObject({ detail: refusal });
+        expect((await forget("elsewhere", { server: "worker-1", confirmation: "worker-1" })).status).toBe(404);
+        expect((await forget("compute-1", { server: "worker-1" })).status).toBe(422);
+        expect(mocks.decommission.forgetNode).toHaveBeenCalledTimes(1);
     });
 
     it("keeps nothing on another Organization's Compute", async () => {

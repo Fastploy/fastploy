@@ -110,7 +110,8 @@ The sidebar has no group labels, only two clusters; Settings sits on the rail ab
 
 Builds are a view inside Deployments (`/deployments?view=builds`). Alerts, like Compute and Domains,
 is for owners and admins. Settings (`/settings`, which opens General for admins and Account for
-others) holds Account and security (`/settings/account`), plus General (`/settings/general`, the
+others) holds Account and security (`/settings/account`) and API keys (`/settings/api-keys`, also in
+the account menu), plus General (`/settings/general`, the
 Organization name), Team (`/settings/team`), Integrations (`/settings/integrations`, grouped as
 Services and Credentials), and Notifications (`/settings/notifications`) for admins.
 

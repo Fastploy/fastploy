@@ -30,7 +30,9 @@ export default function StacksList({ stacks }: { stacks: FileStackSummary[] }) {
                                 <StackIcon className="size-4" />
                             </span>
                             <span className="min-w-0 flex-1">
-                                <span className="block truncate text-heading-14">{stack.name}</span>
+                                <span className="block truncate text-heading-14" title={stack.name}>
+                                    {stack.name}
+                                </span>
                                 <span className="block truncate text-copy-13 text-muted-foreground">
                                     {["fastploy.yaml", repositoryOf(stack)].filter(Boolean).join(" · ")} ·{" "}
                                     {stack.members.length} {stack.members.length === 1 ? "App" : "Apps"}

@@ -42,7 +42,7 @@ it("shows a retryable error instead of an endless credential spinner", async () 
 it("lists private rows with copy, masks secrets until revealed, and hides the public URL while access is off", async () => {
     vi.mocked(getDatabaseCredentials).mockResolvedValue({ status: "success", data: credentials });
     renderCredentials();
-    expect(await screen.findByText("Private host")).toBeTruthy();
+    expect(await screen.findByText("Private domain")).toBeTruthy();
     expect(screen.getByText("svc-db-1")).toBeTruthy();
     expect(screen.getByText("5432")).toBeTruthy();
     expect(screen.queryByText("postgresql://direct")).toBeNull();

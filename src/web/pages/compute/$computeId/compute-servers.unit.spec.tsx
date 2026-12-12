@@ -230,6 +230,7 @@ const fullServer = (overrides: Record<string, unknown> = {}) => ({
     ip: "10.0.0.1",
     connected: true,
     lost: false,
+    forgettable: false,
     cpuMillis: 2000,
     memoryBytes: 4 * 1024 ** 3,
     os: "ubuntu 26.04",
@@ -377,4 +378,41 @@ it("says a lost Server's Apps run on other Servers until it is back", async () =
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     const details = await screen.findByRole("dialog");
     expect(within(details).getByText("Lost: its Apps run on other Servers until it is back")).toBeTruthy();
+});
+
+it("offers to forget a Server Fastploy can't reach, even the Compute's last, after its name is confirmed", async () => {
+    mocks.input.mockResolvedValueOnce("gone-1");
+    render(
+        <ComputeServers
+            computeId="compute-1"
+            servers={
+                [
+                    fullServer({ name: "gone-1", connected: false, forgettable: true }),
+                    fullServer({ name: "quiet-1", connected: false }),
+                    fullServer({ name: "back-1", connected: true, lost: true, forgettable: true }),
+                ] as never
+            }
+            lifecycleNodes={[]}
+        />,
+    );
+
+    expect(screen.getByText("Fastploy can't reach gone-1. If it is gone for good, forget it.")).toBeTruthy();
+    // Not heard from for under 5 minutes: it may still come back.
+    expect(screen.queryByText(/Fastploy can't reach quiet-1/)).toBeNull();
+    // Lost, but connected again while it catches up.
+    expect(screen.queryByText(/Fastploy can't reach back-1/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Forget Server" })).toHaveLength(1);
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Forget Server" })));
+    expect(mocks.input).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+            title: "Forget gone-1?",
+            description:
+                "Removes gone-1 from this Compute without waiting for it to answer. If the Server comes back, run the cleanup command on it.",
+            confirmationValue: "gone-1",
+            okButton: "Forget Server",
+        }),
+    );
+    await waitFor(() => expect(mocks.forgetServer).toHaveBeenCalledWith("compute-1", "gone-1", "gone-1"));
+    expect(mocks.fromMutation).toHaveBeenCalledWith(expect.any(Function), "Server forgotten");
 });

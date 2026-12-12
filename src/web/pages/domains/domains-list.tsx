@@ -73,6 +73,7 @@ export function DomainsList({
                                 <button
                                     type="button"
                                     className={cn(LIST_ROW_LINK, "min-w-0 flex-1 truncate text-left text-copy-13")}
+                                    title={item.name}
                                     onClick={() => selection.open(item.name)}
                                 >
                                     {item.name}
@@ -148,7 +149,9 @@ function DomainName({ domain }: { domain: DomainRow }) {
     return (
         <span className="flex min-w-0 items-center gap-3">
             <ProviderMark domain={domain} />
-            <span className="truncate text-foreground">{domain.name}</span>
+            <span className="truncate text-foreground" title={domain.name}>
+                {domain.name}
+            </span>
         </span>
     );
 }

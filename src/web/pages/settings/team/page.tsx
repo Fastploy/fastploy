@@ -1,9 +1,11 @@
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageShell } from "@/web/components/custom/page-header";
 import QueryTabs from "@/web/components/custom/query-tabs";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { NoAccess } from "@/web/lib/permissions/can";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
@@ -25,8 +27,9 @@ export default function TeamPage() {
 function Team() {
     const { me, permissions } = usePermissions();
     const allowed = permissions?.can.manageTeam === true;
-    const { data } = useApiQuery(appContracts.getTeam, {}, { enabled: allowed });
+    const { data, error } = useApiQuery(appContracts.getTeam, {}, { enabled: allowed });
     if (permissions && !allowed) return <NoAccess />;
+    if (error && !data) return <ErrorBlock presentation={presentFailure(error)} />;
     if (!me || !data) return <Skeleton className="h-40 w-full" />;
     return (
         <QueryTabs defaultValue="members" values={["members", "groups"]}>

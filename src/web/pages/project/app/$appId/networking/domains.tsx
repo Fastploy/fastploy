@@ -158,11 +158,15 @@ function AppDomainAddress({ appDomain, readonly }: { appDomain: AppDomain; reado
                         rel="noopener noreferrer"
                         className="inline-flex min-w-0 items-center gap-2 font-mono text-copy-13 hover:underline"
                     >
-                        <span className="truncate">{address}</span>
+                        <span className="truncate" title={address}>
+                            {address}
+                        </span>
                         <OpenIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     </a>
                 ) : (
-                    <span className="truncate font-mono text-copy-13">{address}</span>
+                    <span className="truncate font-mono text-copy-13" title={address}>
+                        {address}
+                    </span>
                 )}
             </span>
             {appDomain.domain?.cloudflareZoneId && (

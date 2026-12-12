@@ -66,7 +66,9 @@ export function BackupScheduleCard({
                     </span>
                     <span className="min-w-0 flex-1">
                         <span className="flex min-w-0 items-center gap-2">
-                            <span className="truncate text-heading-14">{policy.name}</span>
+                            <span className="truncate text-heading-14" title={policy.name}>
+                                {policy.name}
+                            </span>
                             <StatusBadge size="sm">{BACKUP_KIND_LABELS[policy.kind] ?? policy.kind}</StatusBadge>
                             {(policy.keptUntil || !policy.enabled) && (
                                 <StatusBadge tone="neutral" size="sm">
@@ -74,7 +76,10 @@ export function BackupScheduleCard({
                                 </StatusBadge>
                             )}
                         </span>
-                        <span className="block truncate text-copy-13 text-muted-foreground">
+                        <span
+                            className="block truncate text-copy-13 text-muted-foreground"
+                            title={`${policy.projectName} / ${policy.appName}`}
+                        >
                             {policy.projectName} / {policy.appName}
                             {policy.keptUntil && ` · restorable until ${formatDate(policy.keptUntil)}`}
                             {policy.restorableUpTo && ` · Restorable up to ${formatDateTime(policy.restorableUpTo)}`}

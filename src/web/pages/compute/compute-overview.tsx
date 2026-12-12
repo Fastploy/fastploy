@@ -43,6 +43,7 @@ export default function ComputeOverview({ computeResources }: { computeResources
                             <div className="flex min-w-0 items-center gap-2">
                                 <Link
                                     href={`/compute/${compute.id}`}
+                                    title={compute.name}
                                     className={`truncate text-label-14 text-foreground focus-visible:outline-none ${LIST_ROW_LINK}`}
                                 >
                                     {compute.name}

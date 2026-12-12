@@ -1,4 +1,5 @@
 import { hashPassword, verifyPassword } from "better-auth/crypto";
+import { migrationStatements } from "@/__tests__/migration-test.utils";
 import { createPrismaTestContext } from "@/__tests__/prisma-test.utils";
 import organizationService from "@/server/auth/organization.service";
 import userService from "@/server/auth/user.service";
@@ -74,6 +75,31 @@ describe("UserService Better Auth credentials", () => {
         expect(account.accountId).toBe(user.id);
         expect(account.password).toBeTruthy();
         expect(await verifyPassword({ hash: required(account.password), password: "initial-password" })).toBe(true);
+    });
+
+    it("keeps the name entered at sign-up, and names an account made without one after its email's first part", async () => {
+        const named = await userService.registerUser("ada@example.com", "initial-password", { name: " Ada Lovelace " });
+        expect(named.user.name).toBe("Ada Lovelace");
+        const invited = await userService.registerInvitedUser("grace@example.com", "initial-password", {
+            name: "Grace Hopper",
+        });
+        expect(invited.user.name).toBe("Grace Hopper");
+        const unnamed = await userService.registerUser("solo.dev@example.com", "initial-password");
+        expect(unnamed.user.name).toBe("solo.dev");
+    });
+
+    it("names each account its email named after the email's first part, and leaves real names", async () => {
+        const client = ctx.getDataAccess().client;
+        const byEmail = await client.user.create({
+            data: { id: crypto.randomUUID(), email: "named-by-email@example.com", name: "named-by-email@example.com" },
+        });
+        const named = await client.user.create({
+            data: { id: crypto.randomUUID(), email: "named@example.com", name: "Ada Lovelace" },
+        });
+        for (const statement of await migrationStatements("20270119090000_account_names"))
+            await client.$executeRawUnsafe(statement);
+        expect((await client.user.findUniqueOrThrow({ where: { id: byEmail.id } })).name).toBe("named-by-email");
+        expect((await client.user.findUniqueOrThrow({ where: { id: named.id } })).name).toBe("Ada Lovelace");
     });
 
     it("names the new Organization after the company entered at sign-up, or after the email without one", async () => {

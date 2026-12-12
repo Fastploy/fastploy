@@ -8,10 +8,12 @@ import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LogsDialog } from "@/web/components/custom/logs-overlay";
 import LogsStreamed from "@/web/components/custom/logs-streamed";
+import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Skeleton } from "@/web/components/ui/skeleton";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { TerminalDialog } from "./terminal-overlay";
@@ -26,11 +28,11 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
     const [fullscreen, setFullscreen] = useState(false);
     // Live status reports Replicas coming and going; reading every 30 s catches one that starts after its last report.
     // A failed read keeps the Replicas shown until the next one.
-    const { data: replicas, refetch } = useApiQuery(
-        appContracts.listAppReplicas,
-        { params: { appId: app.id } },
-        { refetchInterval: 30_000 },
-    );
+    const {
+        data: replicas,
+        error,
+        refetch,
+    } = useApiQuery(appContracts.listAppReplicas, { params: { appId: app.id } }, { refetchInterval: 30_000 });
 
     // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- the returned cleanup unsubscribes and clears the one pending timer
     useEffect(() => {
@@ -68,7 +70,12 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
                 <CardTitle>Logs</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-                {!replicas && <Skeleton role="status" aria-label="Loading logs" className="h-40 w-full" />}
+                {!replicas &&
+                    (error ? (
+                        <RetryNotice message={presentFailure(error).summary} onRetry={refetch} />
+                    ) : (
+                        <Skeleton role="status" aria-label="Loading logs" className="h-40 w-full" />
+                    ))}
                 {replicas && replicas.length === 0 && <EmptyState size="sm" title="No running Replicas" />}
                 {selectedReplica && !fullscreen && <LogsStreamed replicaId={selectedReplica.replicaId} />}
             </CardContent>

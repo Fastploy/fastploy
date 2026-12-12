@@ -216,13 +216,13 @@ describe("cancelled Deployments", () => {
 
     it("says what cancelling does at each stage", () => {
         expect(cancelPrompt("DEPLOYING")).toMatchObject({
-            description: "Its rollout stops and the previous version runs again.",
+            description: "Its deployment stops and the previous version runs again.",
             okButton: "Cancel deployment",
             cancelButton: "Keep deploying",
             destructive: true,
         });
         expect(cancelPrompt("BUILDING").description).toBe(
-            "It stops before it rolls out. The previous version keeps running.",
+            "It stops before it deploys. The previous version keeps running.",
         );
     });
 });

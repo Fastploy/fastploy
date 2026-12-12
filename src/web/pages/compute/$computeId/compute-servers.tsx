@@ -129,31 +129,39 @@ function ServerInstallCard({
     );
 }
 
-function ServerCleanupCard({ computeId, node }: { computeId: string; node: ComputeNodeLifecycleModel }) {
+/** Asks for the Server's name, then removes it from the Compute without waiting for it to answer. */
+function useForgetServer(computeId: string, name: string, description: string) {
     const openInputDialog = useInputDialog((state) => state.openInputDialog);
     const forgetServer = useApiMutation(computeContracts.forgetServer, { problems: "caller" });
+    return async () => {
+        const confirmation = await openInputDialog({
+            title: `Forget ${name}?`,
+            description,
+            confirmationValue: name,
+            placeholder: name,
+            destructive: true,
+            okButton: "Forget Server",
+        });
+        if (!confirmation) return;
+        await Toast.fromMutation(
+            () => forgetServer.mutateAsync({ params: { computeId }, body: { server: name, confirmation } }),
+            "Server forgotten",
+        );
+    };
+}
+
+function ServerCleanupCard({ computeId, node }: { computeId: string; node: ComputeNodeLifecycleModel }) {
     const retryCleanup = useApiMutation(computeContracts.retryServerCleanup, { problems: "caller" });
     const keepServer = useApiMutation(computeContracts.keepServer, { problems: "caller" });
     const failed = node.status === "ERROR";
     // Fastploy still moves its Apps, Volumes and Cron jobs off; the Server serves until they have moved.
     const draining = node.phase === "DRAIN";
     const onServer = { params: { computeId }, body: { server: node.name } };
-
-    const forget = async () => {
-        const confirmation = await openInputDialog({
-            title: `Forget ${node.name}?`,
-            description: `Disconnects ${node.name} from Fastploy. Run the cleanup command to remove the software.`,
-            confirmationValue: node.name,
-            placeholder: node.name,
-            destructive: true,
-            okButton: "Forget Server",
-        });
-        if (!confirmation) return;
-        await Toast.fromMutation(
-            () => forgetServer.mutateAsync({ ...onServer, body: { ...onServer.body, confirmation } }),
-            "Server forgotten",
-        );
-    };
+    const forget = useForgetServer(
+        computeId,
+        node.name,
+        `Disconnects ${node.name} from Fastploy. Run the cleanup command to remove the software.`,
+    );
 
     return (
         <li className="space-y-3 bg-warning/5 px-4 py-3">
@@ -265,6 +273,7 @@ function ServerLine({
                     <ServerUsageMeters usage={usagePercents(server.resources)} diskThresholds={DISK_USAGE_THRESHOLDS} />
                 </div>
                 <RemovalNotice computeId={computeId} nodeName={server.name} lifecycle={lifecycle} />
+                {server.forgettable && !server.connected && <GoneNotice computeId={computeId} server={server} />}
                 <CollapsibleContent className="border-t">
                     <ServerMetricCharts resources={server.resources} />
                 </CollapsibleContent>
@@ -293,7 +302,9 @@ function ServerIdentity({ server }: { server: ComputeServerModel }) {
                     className={cn("size-2 shrink-0 rounded-full", up ? "bg-success" : "bg-danger")}
                     aria-hidden="true"
                 />
-                <span className="truncate font-mono text-label-14 text-foreground">{server.name}</span>
+                <span className="truncate font-mono text-label-14 text-foreground" title={server.name}>
+                    {server.name}
+                </span>
                 <span className={up ? "sr-only" : "text-copy-13 text-danger"}>{up ? "Online" : downLabel(server)}</span>
             </p>
             <p className="truncate text-copy-13 text-muted-foreground">
@@ -330,6 +341,28 @@ function RemovalNotice({
                 onClick={() => keepServer.mutate({ params: { computeId }, body: { server: nodeName } })}
             >
                 Dismiss
+            </Button>
+        </div>
+    );
+}
+
+/**
+ * A Server Fastploy lost or has not heard from for 5 minutes. Removing it would wait for it to answer, so one gone for
+ * good is forgotten instead, even the Compute's last.
+ */
+function GoneNotice({ computeId, server }: { computeId: string; server: ComputeServerModel }) {
+    const forget = useForgetServer(
+        computeId,
+        server.name,
+        `Removes ${server.name} from this Compute without waiting for it to answer. If the Server comes back, run the cleanup command on it.`,
+    );
+    return (
+        <div className="flex flex-col gap-2 px-4 pb-3 md:flex-row md:items-center md:justify-between">
+            <p className="text-xs text-muted-foreground">
+                Fastploy can't reach {server.name}. If it is gone for good, forget it.
+            </p>
+            <Button variant="destructive" size="sm" onClick={() => void forget()}>
+                Forget Server
             </Button>
         </div>
     );

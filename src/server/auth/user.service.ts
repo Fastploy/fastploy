@@ -22,14 +22,26 @@ function organizationSlug(source: string): string {
     return `${prefix || "organization"}-${randomBytes(4).toString("hex")}`;
 }
 
+/**
+ * Sign-up asks for a name; an account made without one, such as the development account, starts with the email's
+ * first part.
+ */
+function accountName(email: string, name: string | undefined) {
+    return name?.trim() || email.split("@")[0] || email;
+}
+
+type NewAccount = { name?: string; emailVerified?: boolean };
+
 async function createAccount(
     transaction: Prisma.TransactionClient,
     email: string,
     passwordHash: string,
-    emailVerified: boolean,
+    { name, emailVerified = false }: NewAccount,
 ) {
     const userId = randomUUID();
-    const user = await transaction.user.create({ data: { id: userId, name: email, email, emailVerified } });
+    const user = await transaction.user.create({
+        data: { id: userId, name: accountName(email, name), email, emailVerified },
+    });
     await transaction.account.create({
         data: { id: randomUUID(), accountId: userId, providerId: "credential", userId, password: passwordHash },
     });
@@ -89,11 +101,11 @@ class UserService {
     async registerUser(
         email: string,
         password: string,
-        { emailVerified = false, organizationName }: { emailVerified?: boolean; organizationName?: string } = {},
+        { organizationName, ...account }: NewAccount & { organizationName?: string } = {},
     ) {
         const passwordHash = await hashPassword(password);
         const created = await dataAccess.client.$transaction(async (transaction) => {
-            const user = await createAccount(transaction, email, passwordHash, emailVerified);
+            const user = await createAccount(transaction, email, passwordHash, account);
             const organization = await createOwnedOrganization(transaction, user, organizationName);
             return { user, organization };
         });
@@ -112,10 +124,10 @@ class UserService {
     }
 
     /** An invited person's account has no Organization of its own: they join by accepting the invitation. */
-    async registerInvitedUser(email: string, password: string, { emailVerified = false } = {}) {
+    async registerInvitedUser(email: string, password: string, account: NewAccount = {}) {
         const passwordHash = await hashPassword(password);
         const user = await dataAccess.client.$transaction((transaction) =>
-            createAccount(transaction, email, passwordHash, emailVerified),
+            createAccount(transaction, email, passwordHash, account),
         );
         return { user };
     }
