@@ -575,6 +575,16 @@ describe("Backup recovery actions", () => {
             expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-1", mode: "RECOVERY_POINT" }),
         );
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+        // Opened again for the same Backup, it asks again.
+        fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
+        const again = await screen.findByRole("dialog");
+        expect(
+            within(again)
+                .getByRole("checkbox", { name: /^Replace all data in/ })
+                .getAttribute("data-state"),
+        ).toBe("unchecked");
+        expect(within(again).getByRole<HTMLButtonElement>("button", { name: "Replace data" }).disabled).toBe(true);
     });
 
     it("says the time a Continuous PostgreSQL restore brought the data back to", () => {

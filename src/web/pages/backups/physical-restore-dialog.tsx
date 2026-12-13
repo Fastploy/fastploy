@@ -37,12 +37,6 @@ export function PhysicalRestoreDialog({
     const [confirmedFor, setConfirmedFor] = useState<string>();
     const confirmed = target !== undefined && confirmedFor === target.artifactId;
     const name = target?.policy.appName ?? "";
-    const close = () => {
-        setMode("RECOVERY_POINT");
-        setTime(NO_TIME);
-        setConfirmedFor(undefined);
-        onClose();
-    };
     return (
         <RestoreDialogFrame
             open={Boolean(target)}
@@ -50,7 +44,7 @@ export function PhysicalRestoreDialog({
             description={replacesDescription(name)}
             canRestore={!busy && confirmed && !(mode === "POINT_IN_TIME" && !moment)}
             replaces
-            onClose={close}
+            onClose={onClose}
             onRestore={() => target && onRestore(target, mode, mode === "POINT_IN_TIME" ? moment : undefined)}
         >
             <div className="space-y-2">
