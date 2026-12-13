@@ -163,10 +163,19 @@ describe("AppStatusSummary", () => {
         expect(screen.queryByText(/replicas running/)).toBeNull();
     });
 
-    it("says a stopped App is stopped, and a database has no domains row", () => {
-        mocks.appStatus.set("demo-app", live({ replicas: 0, deploymentStatus: "SHUTDOWN" }));
+    it("says a stopped App is stopped since it was stopped, and a database has no domains row", () => {
+        mocks.appStatus.set(
+            "demo-app",
+            live({
+                replicas: 0,
+                deploymentStatus: "SHUTDOWN",
+                deploymentStartedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+                stoppedAt: new Date(Date.now() - 120_000).toISOString(),
+            }),
+        );
         render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
         expect(screen.getAllByText("Stopped")).toHaveLength(2);
+        expect(screen.getByRole("button", { name: /Stopped/ }).textContent).toContain("2 minutes ago");
         expect(screen.queryByText("Domains")).toBeNull();
     });
 
@@ -184,8 +193,7 @@ describe("AppStatusSummary", () => {
             replica({}),
             replica({ replicaId: "r-2", serverName: "server-b", ready: false }),
             replica({ replicaId: "r-3", serverName: "server-c", phase: "STARTING", ready: false }),
-            replica({ replicaId: "r-4", serverName: "server-a", draining: true }),
-            replica({ replicaId: "r-5", serverName: "server-d", serverReach: "LOST" }),
+            replica({ replicaId: "r-4", serverName: "server-d", serverReach: "LOST" }),
         ];
         mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 1, placement }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
@@ -194,8 +202,7 @@ describe("AppStatusSummary", () => {
             "Replica 1on server-aReady",
             "Replica 2on server-bNot ready",
             "Replica 3on server-cStarting",
-            "Replica 4on server-aStopping",
-            "Replica 5on server-dServer lost",
+            "Replica 4on server-dServer lost",
         ]);
         cleanup();
 

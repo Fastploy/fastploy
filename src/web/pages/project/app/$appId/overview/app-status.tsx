@@ -145,12 +145,11 @@ function ReplicaCount({ live, everDeployed }: { live?: AppLiveStatusModel; everD
 }
 
 /**
- * What one Replica does for the App now: "Ready" while it serves, "Starting" or "Backoff" on its way there, "Stopping"
- * once taken out of rotation, or what its Server's state says instead.
+ * What one Replica does for the App now: "Ready" while it serves, "Starting" or "Backoff" on its way there, or what its
+ * Server's state says instead. The list holds no Replica on its way out, which the count does not count either.
  */
 function replicaState(replica: ReplicaPlacement) {
     if (replica.serverReach !== "CONNECTED") return replicaLabel(replica);
-    if (replica.draining) return "Stopping";
     if (replica.ready) return "Ready";
     return replica.phase === "RUNNING" ? "Not ready" : replicaLabel(replica);
 }
@@ -207,11 +206,15 @@ function DomainLinks({ domains }: { domains: AppExtendedModel["domains"] }) {
     );
 }
 
-/** The latest Deployment's word and age; it opens the Deployments tab. A stopped App says Stopped, not Replaced. */
+/**
+ * The latest Deployment's word and age; it opens the Deployments tab. A stopped App says Stopped, not Replaced, since
+ * it was stopped.
+ */
 function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; everDeployed: boolean }) {
     const [, openTab] = useTabNavigation();
     if (!live) return everDeployed ? CHECKING : <span className="text-muted-foreground">None yet</span>;
     if (!live.hasDeployment) return <span className="text-muted-foreground">None yet</span>;
+    const since = live.stoppedAt ?? live.deploymentStartedAt;
     return (
         <button
             type="button"
@@ -223,9 +226,7 @@ function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; eve
                 status={live.deploymentStatus}
                 size="sm"
             />
-            {live.deploymentStartedAt && (
-                <RelativeTime at={live.deploymentStartedAt} className="text-muted-foreground" />
-            )}
+            {since && <RelativeTime at={since} className="text-muted-foreground" />}
         </button>
     );
 }

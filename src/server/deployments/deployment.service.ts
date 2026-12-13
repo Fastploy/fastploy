@@ -277,6 +277,10 @@ class DeploymentService {
         await appDeploymentService.reopenRollout(app.id, deploymentId);
         const rolloutId = await rolloutService.open(deploymentId, app.id, {
             ...rolloutTiming(app, spec),
+            // A Start runs a Deployment that served before, with nothing else running: no old Replica waits on its
+            // Replicas staying ready, so it is accepted as they are ready, and the App reads Running and its domains go
+            // live the moment its count reads ready.
+            ...(reason === "START" ? { minReadySeconds: 0 } : {}),
             ...autoscaleOf(app),
             replicas: await replicasOf(app, reason),
         });

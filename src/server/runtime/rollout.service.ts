@@ -255,12 +255,18 @@ class RolloutService {
     /**
      * `appStopped` marks the App stopped in the same transaction that takes its Replicas out of rotation: never stopped
      * while they serve, never running once they left, and the proxy documents that take them out already say so. A
-     * failure after it leaves a stopped App whose Replicas are on their way out, which a Stop again finishes.
+     * failure after it leaves a stopped App whose Replicas are on their way out, which a Stop again finishes. It is
+     * stopped since the first of those Stops.
      */
     async stopAll(appId: string, { appStopped = false } = {}) {
         const computeId = await computeOf(appId);
-        const stopped = appStopped ? { desiredState: "STOPPED" } : {};
         const drained = await placementService.withPlacement(computeId, async (tx) => {
+            if (appStopped)
+                await tx.app.updateMany({
+                    where: { id: appId, desiredState: { not: "STOPPED" } },
+                    data: { stoppedAt: new Date() },
+                });
+            const stopped = appStopped ? { desiredState: "STOPPED" } : {};
             await tx.app.update({ where: { id: appId }, data: { liveReplicas: 0, ...stopped } });
             const serving = await tx.replica.findMany({
                 where: { appId, role: "APP", desiredState: "RUN" },

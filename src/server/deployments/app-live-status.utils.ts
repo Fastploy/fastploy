@@ -13,6 +13,7 @@ type LatestDeployment = {
 };
 
 type LatestRollout = {
+    id: string;
     deploymentId: string;
     replicas: number;
     acceptedAt: Date | null;
@@ -31,13 +32,20 @@ export type LiveReplica = {
     message: string | null;
     /** When its container last started; none before it ran. */
     startedAt: Date | null;
+    /** The rollout that started it. */
+    rolloutId: string | null;
+    /** The Replica it replaces on another Server, which serves until this one is available. */
+    replacesId: string | null;
     server: ReplicaServer;
 };
 
 /** All of it in PostgreSQL. */
 export type AppLiveFacts = {
-    /** `keepsData`: it has Volumes, which live on its Server and never move by themselves. */
-    app: AppIdentity & { desiredState: string; keepsData: boolean; startPeriodSeconds: number };
+    /**
+     * `keepsData`: it has Volumes, which live on its Server and never move by themselves. `stoppedAt`: when someone
+     * last stopped it.
+     */
+    app: AppIdentity & { desiredState: string; stoppedAt: Date | null; keepsData: boolean; startPeriodSeconds: number };
     /** Follows its Servers' sessions and heartbeats. */
     computeStatus: string;
     latest?: LatestDeployment;
@@ -48,6 +56,28 @@ export type AppLiveFacts = {
 
 /** Replicas that are gone, or on their way out, never count. */
 const GONE = new Set(["STOPPED", "LOST"]);
+
+const isServing = ({ desiredState, ready, server }: LiveReplica) =>
+    desiredState === "RUN" && ready && server.reach === "CONNECTED";
+
+/**
+ * The Replicas the count counts from and the list shows, so the two agree throughout a rollout: none told to stop,
+ * yielded to a higher priority class or draining; a Replica that replaces another on another Server once that one no
+ * longer serves; and no more ready ones than the App runs. A rollout's new Replica is ready a moment before an old one
+ * drains (`rollout.machine.ts`), and the old one gives way first.
+ */
+function countedReplicas(replicas: LiveReplica[], wanted: number, rolloutId: string) {
+    const staying = replicas.filter(({ desiredState, phase }) => desiredState === "RUN" && !GONE.has(phase));
+    const replaced = new Set(staying.filter(isServing).map(({ id }) => id));
+    const counted = staying.filter(({ replacesId }) => !replacesId || !replaced.has(replacesId));
+    const serving = counted.flatMap((replica, index) => (isServing(replica) ? [index] : []));
+    const older = (index: number) => Number(counted[index]?.rolloutId !== rolloutId);
+    // Older rollouts' Replicas give way first, oldest first: the sort keeps the list's order within each.
+    const surplus = new Set(
+        serving.toSorted((a, b) => older(b) - older(a)).slice(0, Math.max(0, serving.length - wanted)),
+    );
+    return counted.filter((_, index) => !surplus.has(index));
+}
 
 /**
  * An App on a Compute that can't be reached reads Unknown, never Failed; one with fewer Replicas ready than it runs
@@ -74,14 +104,14 @@ function tellsWhy({ ready, phase, message, startedAt }: LiveReplica, startPeriod
 }
 
 function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveStatusModel {
-    const { desiredState, keepsData, startPeriodSeconds, ...identity } = app;
+    const { desiredState, stoppedAt, keepsData, startPeriodSeconds, ...identity } = app;
     if (!rollout) return { ...identity, deploymentStatus: "SHUTDOWN", hasDeployment: false, notReadyReason: null };
     const wanted = desiredState === "STOPPED" ? 0 : rollout.replicas;
     const live = replicas.filter(({ desiredState: desired, phase }) => desired !== "STOP" && !GONE.has(phase));
-    const answering = live.filter(({ server }) => server.reach === "CONNECTED");
-    const away = live.find(({ server }) => server.reach !== "CONNECTED");
-    const serving = answering.filter((replica) => replica.ready && replica.desiredState === "RUN");
-    const ready = Math.min(wanted, serving.length);
+    const counted = countedReplicas(live, wanted, rollout.id);
+    const answering = counted.filter(({ server }) => server.reach === "CONNECTED");
+    const away = counted.find(({ server }) => server.reach !== "CONNECTED");
+    const ready = counted.filter(isServing).length;
     const notReady =
         ready < wanted ? answering.find((replica) => tellsWhy(replica, startPeriodSeconds, now)) : undefined;
     return {
@@ -89,13 +119,14 @@ function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveSt
         deploymentStatus: runningWord(rollout, wanted, ready, live.length, !!away),
         replicas: wanted,
         readyReplicas: ready,
-        placement: live.map(placementOf),
+        placement: counted.map(placementOf),
         notReadyReason: notReady?.message ?? null,
         serverReason: away && ready < wanted ? awayWords(away.server, keepsData) : null,
         errorMessage: null,
         hasDeployment: true,
         deploymentId: rollout.deploymentId,
         deploymentStartedAt: rollout.deployment.createdAt.toISOString(),
+        stoppedAt: wanted === 0 && stoppedAt ? stoppedAt.toISOString() : null,
     };
 }
 

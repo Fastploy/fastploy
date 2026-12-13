@@ -28,6 +28,11 @@ export interface AppLiveStatusModel {
     hasDeployment: boolean;
     deploymentId?: string;
     deploymentStartedAt?: string;
+    /**
+     * When someone stopped the App, while it is stopped: it reads "Stopped" since then, not since its deploy. Null
+     * clears an earlier one once it runs again.
+     */
+    stoppedAt?: string | null;
     buildJobName?: string;
     resourceVersion?: { kind: "Job" | "Deployment"; value: string };
 }

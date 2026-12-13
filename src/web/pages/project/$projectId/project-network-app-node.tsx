@@ -229,13 +229,13 @@ function AppNodeState({
     );
 }
 
-/** When the App last deployed, from its live status; the full time is the tooltip. */
+/** When the App last deployed, or was stopped, from its live status; the full time is the tooltip. */
 function LastDeploy({ appId }: { appId: string }) {
     const startedAt = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStartedAt);
-    if (!startedAt) return null;
-    return (
-        <RelativeTime at={startedAt} className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" />
-    );
+    const stoppedAt = useAppStatus((state) => state.appStatus.get(appId)?.stoppedAt);
+    const at = stoppedAt ?? startedAt;
+    if (!at) return null;
+    return <RelativeTime at={at} className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" />;
 }
 
 function cardClassName({

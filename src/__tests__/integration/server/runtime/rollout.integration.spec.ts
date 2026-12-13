@@ -786,7 +786,10 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await appService.buildAndDeploy(appId);
         await settle(appId, () => healthy);
         const state = async () => ({
-            app: (await db().app.findUniqueOrThrow({ where: { id: appId } })).desiredState,
+            app: await db().app.findUniqueOrThrow({
+                where: { id: appId },
+                select: { desiredState: true, stoppedAt: true },
+            }),
             replicas: (await db().replica.findMany({ where: { appId }, select: { desiredState: true } })).map(
                 ({ desiredState }) => desiredState,
             ),
@@ -799,7 +802,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         } finally {
             placement.mockRestore();
         }
-        expect(await state()).toEqual({ app: "RUNNING", replicas: ["RUN", "RUN"] });
+        expect(await state()).toEqual({ app: { desiredState: "RUNNING", stoppedAt: null }, replicas: ["RUN", "RUN"] });
 
         // It fails once they left: stopped, none serving, and a Stop again finishes it.
         const changed = vi.spyOn(endpointsPort, "changed").mockRejectedValueOnce(new Error("unreachable"));
@@ -810,9 +813,22 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         } finally {
             changed.mockRestore();
         }
-        expect(await state()).toEqual({ app: "STOPPED", replicas: ["DRAIN", "DRAIN"] });
+        // Stopped since the Stop that took them out, not since its deploy.
+        const stopped = { desiredState: "STOPPED", stoppedAt: expect.any(Date) };
+        expect(await state()).toEqual({ app: stopped, replicas: ["DRAIN", "DRAIN"] });
+        const { app: firstStop } = await state();
+        const { createdAt: deployedAt } = await db().appDeployment.findFirstOrThrow({ where: { appId } });
+        expect(firstStop.stoppedAt?.getTime()).toBeGreaterThan(deployedAt.getTime());
         await deploymentService.stopApp(await appService.getExtendedById(appId));
-        expect(await state()).toEqual({ app: "STOPPED", replicas: ["STOP", "STOP"] });
+        expect(await state()).toEqual({
+            app: { ...stopped, stoppedAt: firstStop.stoppedAt },
+            replicas: ["STOP", "STOP"],
+        });
+        expect((await deploymentLiveStatusService.statusOf([appId]))[0]).toMatchObject({
+            deploymentStatus: "SHUTDOWN",
+            deploymentStartedAt: deployedAt.toISOString(),
+            stoppedAt: firstStop.stoppedAt?.toISOString(),
+        });
     });
 
     it("keeps a stopped App stopped through a deploy, and Start runs that Deployment with the App's count", async () => {
@@ -854,6 +870,49 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
                 status: "ACTIVE",
             }),
         );
+    });
+
+    it("reads a started App Running and puts its domains live the moment its Replicas are ready", async () => {
+        const { appId } = await seed(2);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        await deploymentService.stopApp(await appService.getExtendedById(appId));
+        await agentsApply(fake?.servers ?? [], () => healthy);
+        // The minute's reconcile reads a starting App's domain as waiting for it to run.
+        const { id: domainId } = await db().appDomain.create({
+            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "WAITING_FOR_DEPLOYMENT" },
+        });
+        const lookUp = vi
+            .spyOn(appDomainService as unknown as { evaluate: () => Promise<unknown> }, "evaluate")
+            .mockImplementation(async () => [(await serving(appId)) > 0 ? "ACTIVE" : "WAITING_FOR_DEPLOYMENT", null]);
+        onTestFinished(() => lookUp.mockRestore());
+
+        const opened = await db().rollout.count({ where: { appId } });
+        const started = deploymentService.startApp(await appService.getExtendedById(appId));
+        await vi.waitFor(async () => expect(await db().rollout.count({ where: { appId } })).toBeGreaterThan(opened), {
+            timeout: 20_000,
+        });
+        // Its Replicas report ready just now, with no Health Check: the pass their report wakes decides.
+        const justReady: Behaviour = () => ({
+            phase: "RUNNING",
+            ready: true,
+            startedAt: MINUTE_AGO(),
+            readySince: new Date().toISOString(),
+        });
+        for (let round = 0; round < 10 && (await serving(appId)) < 2; round++) {
+            await rolloutService.follow(appId);
+            await agentsApply(fake?.servers ?? [], () => justReady);
+        }
+        await rolloutService.follow(appId);
+
+        const [status] = await deploymentLiveStatusService.statusOf([appId]);
+        expect(status).toMatchObject({ readyReplicas: 2, replicas: 2, deploymentStatus: "DEPLOYED" });
+        await vi.waitFor(async () =>
+            expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({
+                status: "ACTIVE",
+            }),
+        );
+        await started;
     });
 
     it("starts an autoscaled App at its minimum, and a restart keeps the count it runs", async () => {

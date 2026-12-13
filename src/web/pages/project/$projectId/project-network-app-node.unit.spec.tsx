@@ -62,6 +62,20 @@ describe("AppNode", () => {
         expect(screen.queryByText("/var/lib/data")).toBeNull();
     });
 
+    it("dates a stopped App from when it was stopped, not from its deploy", () => {
+        vi.useFakeTimers({ now: new Date("2026-12-07T10:00:00Z") });
+        setStatus({
+            deploymentStatus: "SHUTDOWN",
+            replicas: 0,
+            deploymentStartedAt: "2026-12-07T07:00:00Z",
+            stoppedAt: "2026-12-07T09:58:00Z",
+        });
+        renderNode();
+        expect(screen.getByText("Stopped")).toBeTruthy();
+        expect(screen.getByText("2 minutes ago")).toBeTruthy();
+        expect(screen.queryByText("3 hours ago")).toBeNull();
+    });
+
     it("names the App kind when there is no hostname", () => {
         setStatus();
         renderNode({ app: createTestApp({ name: "Container image" }) });
