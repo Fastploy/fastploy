@@ -193,7 +193,9 @@ describe("what the rules do on the Servers", () => {
 
     it("says when a temporary rule closes, and that SSH is off behind the rule for port 22", () => {
         render(<FirewallRules computeId="compute-1" view={view()} reported={[reportedServer()]} />);
-        expect(screen.getByText("Closes in 42 minutes")).toBeTruthy();
+        const closes = screen.getByText("in 42 minutes");
+        expect(closes.parentElement?.textContent).toBe("Closes in 42 minutes");
+        expect(closes.getAttribute("title")).toBe("23 Oct 2026, 12:42 UTC");
         expect(screen.getByText("SSH is off on test-bed-1, so nothing answers on port 22.")).toBeTruthy();
     });
 
