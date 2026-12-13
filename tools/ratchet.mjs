@@ -9,6 +9,7 @@
  * It counts the checkout and the commit where it left REF (origin/main by default; CI passes the pull request's
  * base), and fails when a count rose. No committed baseline holds the counts: a pull request that lowers one changes
  * nothing else, and the next is held to the lower count once it merges, so parallel pull requests never conflict here.
+ * A metric with an `allowed` count fails above it whatever the base holds: a pattern already gone stays gone.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -36,7 +37,10 @@ const FIXED_WAIT = /\bwaitForTimeout\(|\bsetTimeout\(\s*(?:resolve|res|r|done)\b
 const ELAPSED_LIMIT =
     /(?:Date\.now\(\)|performance\.now\(\)|getTime\(\)\s*-|\b(?:started|elapsed\w*|duration\w*|took|\w+At)\b|\.seconds\b|\w+Seconds\()[^;\n]*\.toBeLessThan(?:OrEqual)?\(|(?:Date\.now\(\)\s*-\s*\w+|\belapsed\w*)\s*<=?\s*[\w(]/g;
 
-/** Each metric: the files it reads and what it counts in one, a boolean for a file that counts once. */
+/**
+ * Each metric: the files it reads and what it counts in one, a boolean for a file that counts once, and for a pattern
+ * removed everywhere the count it may never pass.
+ */
 export const METRICS = {
     testFixedWaits: {
         label: "fixed waits in tests (setTimeout, sleep or waitForTimeout as the wait; wait for a condition)",
@@ -57,6 +61,7 @@ export const METRICS = {
         label: "dashboard files that put formatRelativeTime beside a formatDateTime title (use RelativeTime)",
         files: (file) => isSource(file) && file.startsWith("src/web/") && !file.endsWith("/relative-time.tsx"),
         counts: ({ text }) => HAND_MADE_RELATIVE_TIME.test(text),
+        allowed: 0,
     },
     intlOutsideFormat: {
         label: "files formatting dates or numbers with Intl or toLocale*String outside src/shared/format",
@@ -77,11 +82,13 @@ export function countMetrics(files) {
     );
 }
 
-/** Every count that rose above the base's: a count may only fall. */
+/** Every count that rose above the base's, or above the count its metric allows: a count may only fall. */
 export function compareWithBase(counts, base) {
-    return Object.entries(METRICS).flatMap(([name, { label }]) =>
-        counts[name] > base[name] ? [`${label} rose to ${counts[name]}, above ${base[name]} at the base.`] : [],
-    );
+    return Object.entries(METRICS).flatMap(([name, { label, allowed }]) => {
+        if (allowed !== undefined && counts[name] > allowed)
+            return [`${label} is ${counts[name]}, above ${allowed} allowed.`];
+        return counts[name] > base[name] ? [`${label} rose to ${counts[name]}, above ${base[name]} at the base.`] : [];
+    });
 }
 
 const SOURCE_FOLDERS = ["src", "e2e", "agent", "backup-runner"];

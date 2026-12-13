@@ -4,6 +4,7 @@ import type { ReturnedVolumeModel } from "@/shared/model/server-loss.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { CollectionCard } from "@/web/components/custom/collection-card";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
@@ -36,7 +37,7 @@ export function ReturnedCopies({ appId }: { appId: string }) {
 }
 
 function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
-    const { formatDateTime } = useDateFormat();
+    const { formatDate } = useDateFormat();
     const download = useApiMutation(appContracts.downloadReturnedVolume, { problems: "caller" });
     const { prepare, preparing, received, href } = usePreparedDownload(
         () => download.mutateAsync({ params: { handle: copy.handle } }),
@@ -53,8 +54,8 @@ function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
                 </div>
                 <p className="text-copy-13 text-muted-foreground">
                     On {copy.serverName} · {SizeConverter.convertBytesToReadableSize(copy.sizeBytes)} · set apart{" "}
-                    {formatDateTime(copy.createdAt)}
-                    {copy.expiresAt && ` · deleted ${formatDateTime(copy.expiresAt)}`}
+                    <RelativeTime at={copy.createdAt} />
+                    {copy.expiresAt && ` · deleted ${formatDate(copy.expiresAt)}`}
                 </p>
                 {copy.sha256 && (
                     <p className="flex min-w-0 items-center gap-1 text-copy-13 text-muted-foreground">

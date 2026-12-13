@@ -44,6 +44,8 @@ it("offers a returned copy's image for download with its SHA-256, behind a link 
 
     expect(await screen.findByText(`SHA-256 ${SHA}`)).toBeTruthy();
     expect(screen.getByText("On its Server")).toBeTruthy();
+    const setApart = screen.getByTitle("7 Dec 2026, 15:00 UTC");
+    expect(setApart.parentElement?.textContent).toMatch(/set apart .+ · deleted 14 Dec 2026$/);
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     const file = await screen.findByRole("link", { name: "Save file" });
     expect(file.getAttribute("href")).toBe("/api/volume-data-download?ticket=ticket-1");

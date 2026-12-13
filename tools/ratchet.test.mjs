@@ -73,6 +73,12 @@ describe("ratchet comparison", () => {
         expect(compareWithBase({ ...base, intlOutsideFormat: 19 }, base)).toEqual([]);
     });
 
+    it("fails a count above the one its metric allows, even when the base held more", () => {
+        expect(compareWithBase({ ...base, handMadeRelativeTimes: 1 }, { ...base, handMadeRelativeTimes: 3 })).toEqual([
+            "dashboard files that put formatRelativeTime beside a formatDateTime title (use RelativeTime) is 1, above 0 allowed.",
+        ]);
+    });
+
     it("fails a count that rose above the base's", () => {
         expect(compareWithBase({ ...base, testFixedWaits: 11, intlOutsideFormat: 19 }, base)).toEqual([
             "fixed waits in tests (setTimeout, sleep or waitForTimeout as the wait; wait for a condition) rose to 11, above 10 at the base.",
