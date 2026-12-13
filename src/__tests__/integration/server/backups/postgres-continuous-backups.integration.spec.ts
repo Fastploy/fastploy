@@ -820,7 +820,9 @@ describe("Continuous PostgreSQL Backups on the runtime", () => {
     async function relocate(lost: FakeServer, target: FakeServer) {
         await db().computeNode.update({ where: { id: lost.id }, data: { netTakeover: [target.id] } });
         // When it may is the lease rule's, which has its own specs.
-        const verdict = vi.spyOn(serverLeaseService, "verdict").mockResolvedValue({ decision: "move" } as never);
+        const verdict = vi
+            .spyOn(serverLeaseService, "verdictAndMoveAt")
+            .mockResolvedValue({ verdict: { decision: "move" }, moveAt: new Date() } as never);
         onTestFinished(() => verdict.mockRestore());
         const { renewedAt } = await db().serverLease.findUniqueOrThrow({ where: { serverId: lost.id } });
         const waits = await volumeRelocationService.relocateLost([

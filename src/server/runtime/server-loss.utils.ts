@@ -81,6 +81,15 @@ export function moveTime(evidence: Pick<LossEvidence, "kind" | "t0" | "observing
     return new Date(start + MOVE_WAIT_MS[evidence.kind]);
 }
 
+/** The end of the wait on both clocks, never before now; the members' word may still hold the move after it. */
+export function earliestMove(
+    evidence: Pick<LossEvidence, "kind" | "t0" | "observingSince" | "now" | "monotonic">,
+): Date {
+    const { nowMs, observedMs } = evidence.monotonic;
+    const monotonicLeft = Math.max(MOVE_WAIT_MS[evidence.kind] - (nowMs - observedMs), 0);
+    return new Date(Math.max(moveTime(evidence).getTime(), evidence.now.getTime() + monotonicLeft));
+}
+
 type Held = Exclude<LossVerdict, { decision: "move" }>;
 
 function memberVerdict(member: LossMember, t0: Date, moveAt: Date, now: Date): Held | null {

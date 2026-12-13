@@ -207,7 +207,7 @@ describe("noTargetWords", () => {
 describe("relocationWaitWords", () => {
     it("says when the database moves by itself", () => {
         expect(relocationWaitWords("server-1", at("15:12:00"))).toBe(
-            "If server-1 is still gone at 7 Dec 2026, 15:12 UTC, Fastploy then restores it on another Server by itself from its latest Backups.",
+            "If server-1 is still gone at 7 Dec 2026, 15:12 UTC, Fastploy then restores the database on another Server by itself from its latest Backups.",
         );
     });
 });

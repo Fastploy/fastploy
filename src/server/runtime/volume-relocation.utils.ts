@@ -133,7 +133,7 @@ export function relocationTurnWords(turn: RelocationTurn): string | undefined {
 
 /** A database on a Server whose loss is confirmed waits out the lease, then moves by itself. */
 export function relocationWaitWords(server: string, moveAt: Date): string {
-    return `If ${server} is still gone at ${formatDateTime(moveAt)}, Fastploy then restores it on another Server by itself from its latest Backups.`;
+    return `If ${server} is still gone at ${formatDateTime(moveAt)}, Fastploy then restores the database on another Server by itself from its latest Backups.`;
 }
 
 const readable = (bytes: number) => SizeConverter.convertBytesToReadableSize(Math.max(bytes, 0));

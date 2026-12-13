@@ -23,7 +23,6 @@ import { liveChanges } from "../utils/live-changes.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import netConfigService from "./net-config.service";
 import serverLeaseService from "./server-lease.service";
-import { moveTime } from "./server-loss.utils";
 import volumeService from "./volume.service";
 import { imageBytes, restoredMegabytes } from "./volume.utils";
 import volumeMoveService from "./volume-move.service";
@@ -232,21 +231,34 @@ class VolumeRelocationService {
         });
         if (await controlPlaneRestoreService.held(lost.computeId)) return;
         const { signals, disturbed, observingSince } = server;
-        const verdict = await serverLeaseService.verdict(server.id, {
+        const { verdict, moveAt } = await serverLeaseService.verdictAndMoveAt(server.id, {
             kind: "postgres",
             signals,
             disturbed,
             observingSince,
         });
         const appIds = owned.map(({ workload }) => workload.slice(postgresWorkload("").length));
-        if (verdict.decision === "wait" && verdict.reason !== "NOT_LOST" && verdict.reason !== "RESTORED") {
-            const moveAt = moveTime({ kind: "postgres", t0: lost.lease?.renewedAt ?? observingSince, observingSince });
-            for (const appId of appIds) waits.set(appId, relocationWaitWords(server.name, moveAt));
-        }
-        if (verdict.decision !== "move") return;
         const t0 = lost.lease?.renewedAt ?? server.lostAt;
+        const movesAfterWait =
+            verdict.decision === "wait" && verdict.reason !== "NOT_LOST" && verdict.reason !== "RESTORED";
+        if (movesAfterWait) await this.noteWait(appIds, { server, t0, moveAt }, waits);
+        if (verdict.decision !== "move") return;
         for (const appId of await this.largestFirst(appIds)) {
             const why = await this.relocateTurn(appId, server, t0, lost.netTakeover);
+            if (why) waits.set(appId, why);
+        }
+    }
+
+    /** Until the lease rule's wait is over, each database says when it moves, or why its earlier try did not. */
+    private async noteWait(
+        appIds: string[],
+        loss: { server: LostServer; t0: Date; moveAt: Date },
+        waits: Map<string, string>,
+    ) {
+        for (const appId of appIds) {
+            const turn = await this.pastTurn(appId, loss.server.id, loss.t0);
+            const why =
+                turn.kind === "TRY" ? relocationWaitWords(loss.server.name, loss.moveAt) : relocationTurnWords(turn);
             if (why) waits.set(appId, why);
         }
     }
@@ -263,8 +275,15 @@ class VolumeRelocationService {
     }
 
     private async relocateTurn(appId: string, server: LostServer, t0: Date, takeover: string[]) {
+        const turn = await this.pastTurn(appId, server.id, t0);
+        if (turn.kind !== "TRY") return relocationTurnWords(turn);
+        return this.relocateDatabase(appId, server, t0, takeover);
+    }
+
+    /** By its earlier tries for this loss. */
+    private async pastTurn(appId: string, lostServerId: string, t0: Date) {
         const past = await dataAccess.client.serverLossRecovery.findMany({
-            where: { appIds: { has: appId }, lostServerId: server.id, lostAt: t0 },
+            where: { appIds: { has: appId }, lostServerId, lostAt: t0 },
             select: {
                 kind: true,
                 phase: true,
@@ -273,9 +292,7 @@ class VolumeRelocationService {
                 restores: { select: { volumePhase: true } },
             },
         });
-        const turn = relocationTurn(past, new Date());
-        if (turn.kind !== "TRY") return relocationTurnWords(turn);
-        return this.relocateDatabase(appId, server, t0, takeover);
+        return relocationTurn(past, new Date());
     }
 
     /** Answers why it waits when it does not relocate now. */

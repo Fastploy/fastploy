@@ -1035,7 +1035,7 @@ describe("A Server loss", () => {
             expect([...leaseWaits.keys()].toSorted()).toEqual(databases.map(({ app }) => app.id).toSorted());
             for (const words of leaseWaits.values()) {
                 expect(words).toMatch(
-                    /^If fake-server-1 is still gone at .+, Fastploy then restores it on another Server/,
+                    /^If fake-server-1 is still gone at .+, Fastploy then restores the database on another Server/,
                 );
             }
 
@@ -1175,6 +1175,12 @@ describe("A Server loss", () => {
             expect((await stuckAlert(ledger?.app.id ?? "")).detail).toMatch(
                 /Restoring it on another Server by itself failed: fake-server-3, where it was being restored, stopped responding\. .*Fastploy tries again at /,
             );
+            // A restarted worker waits out the lease rule again, and the failure keeps its words meanwhile.
+            vi.mocked(performance.now).mockReturnValue(0);
+            expect((await volumeRelocationService.relocateLost([lost])).get(ledger?.app.id ?? "")).toMatch(
+                /Restoring it on another Server by itself failed: .*Fastploy tries again at /,
+            );
+            vi.mocked(performance.now).mockReturnValue(MOVE_WAIT_MS.postgres);
 
             // Once the wait passed it is tried again, on a Server that can take it, its old copy still kept apart.
             await db().serverLossRecovery.update({
