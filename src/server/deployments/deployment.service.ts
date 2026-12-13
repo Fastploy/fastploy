@@ -322,7 +322,7 @@ class DeploymentService {
                 .filter((request) => !listed.has(request.id))
                 .map((request) => historyEntry(request, rolledOut, buildMethods.get(request.id))),
         ];
-        // Keyed by build and Deployment: a roll back, or a deploy that reuses an image, names a build it did not run.
+        // Keyed by build and Deployment: a rollback, or a deploy that reuses an image, names a build it did not run.
         const buildSecondsByName = new Map(
             builds.flatMap((build) =>
                 build.startTime && build.completionTime
@@ -342,7 +342,7 @@ class DeploymentService {
             appId,
             revisions.map(({ deploymentId }) => deploymentId),
         );
-        // Newest first; a cancel and the roll back it starts may share a time, and the request's own time tells them
+        // Newest first; a cancel and the rollback it starts may share a time, and the request's own time tells them
         // apart.
         const requestedAt = (entry: DeploymentInfoModel) =>
             (records.get(entry.deploymentId)?.requestedAt ?? entry.createdAt).getTime();

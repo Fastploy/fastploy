@@ -1,14 +1,13 @@
-import { formatRelativeTime } from "@/shared/format/date";
 import {
     type MaintenanceRunView,
     maintenanceComponentLabels,
     type OperatorMaintenanceView,
 } from "@/shared/model/maintenance.model";
 import EmptyState from "@/web/components/custom/empty-state";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 
 type Tone = "success" | "neutral" | "destructive" | "warning";
@@ -75,7 +74,6 @@ function UpdateHistory({ runs }: { runs: MaintenanceRunView[] }) {
 }
 
 function RunRow({ run }: { run: MaintenanceRunView }) {
-    const { formatDateTime } = useDateFormat();
     const badge = stateBadges[run.state];
     return (
         <ListRow density="comfortable" className="flex-col items-stretch gap-2">
@@ -86,9 +84,7 @@ function RunRow({ run }: { run: MaintenanceRunView }) {
                 <StatusBadge tone={badge.tone} busy={run.state === "RUNNING"}>
                     {badge.label}
                 </StatusBadge>
-                <span className="ml-auto text-copy-13 text-muted-foreground" title={formatDateTime(run.createdAt)}>
-                    {formatRelativeTime(run.createdAt)}
-                </span>
+                <RelativeTime at={run.createdAt} className="ml-auto text-copy-13 text-muted-foreground" />
             </div>
             {run.lastError && !run.steps.some((step) => step.error) && (
                 <p className="text-copy-13 text-danger">{run.lastError}</p>

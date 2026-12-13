@@ -1,5 +1,5 @@
 import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
-import { formatRelativeTime } from "@/shared/format/date";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { CommandLine } from "./compute-removal-content";
 import { installStepLabels } from "./server-install-steps";
 
@@ -15,7 +15,12 @@ export function UnfinishedInstall({ install }: { install: ServerInstallState }) 
             <p>
                 {failed ? "Failed step" : "Last step"}:{" "}
                 <span className="text-foreground">{installStepLabels[step]}</span>
-                {reportedAt && ` · Reported ${formatRelativeTime(reportedAt)}`}
+                {reportedAt && (
+                    <>
+                        {" "}
+                        · Reported <RelativeTime at={reportedAt} />
+                    </>
+                )}
             </p>
             {detail && (
                 <p className={failed ? "whitespace-pre-line break-words text-danger" : "break-words"}>{detail}</p>

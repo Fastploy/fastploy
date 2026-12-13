@@ -2,10 +2,10 @@ import { IconPencil as EditIcon, IconPlus as Plus, IconTrash as TrashIcon } from
 import { appContracts } from "@/shared/contracts/app";
 import type { TeamGroup, TeamProject } from "@/shared/contracts/app/team";
 import { memberGroupName } from "@/shared/model/role-extended.model";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { Button } from "@/web/components/ui/button";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -18,7 +18,6 @@ export default function UserGroupsTable({
     userGroups: TeamGroup[];
     projects: TeamProject[];
 }) {
-    const { formatDateTime } = useDateFormat();
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const deleteGroup = useApiMutation(appContracts.deleteGroup, { problems: "caller" });
 
@@ -50,8 +49,8 @@ export default function UserGroupsTable({
                 ["id", "ID", false],
                 ["name", "Name", true],
                 ["roleProjectPermissions", "Projects", true, projectsLabel],
-                ["createdAt", "Created", true, (item) => formatDateTime(item.createdAt)],
-                ["updatedAt", "Updated", false, (item) => formatDateTime(item.updatedAt)],
+                ["createdAt", "Created", true, (item) => <RelativeTime at={item.createdAt} />],
+                ["updatedAt", "Updated", false, (item) => <RelativeTime at={item.updatedAt} />],
             ]}
             data={userGroups}
             actionCol={(item) => (

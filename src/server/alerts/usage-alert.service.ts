@@ -16,7 +16,7 @@ import {
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import dataAccess from "../adapters/db.client";
-import alertService, { type AlertInput, appSubjectName } from "./alert.service";
+import alertService, { type AlertInput, appSubjectName, serverSubjectName } from "./alert.service";
 
 const MINUTE = 60_000;
 /** An open Alert closes only once usage falls this far under its level, so usage hovering at it never flaps. */
@@ -255,7 +255,7 @@ class UsageAlertService {
                 organizationId: node.compute.organizationId,
                 kind,
                 subjectId: node.id,
-                subjectName: `${node.name} (${node.compute.name})`,
+                subjectName: serverSubjectName(node.name, node.compute.name),
                 path: `/compute/${node.computeId}`,
                 detail,
                 computeId: node.computeId,

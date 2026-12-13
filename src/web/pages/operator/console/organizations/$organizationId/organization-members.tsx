@@ -3,6 +3,7 @@ import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import EmptyState from "@/web/components/custom/empty-state";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -13,7 +14,6 @@ import {
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { useOrganizationStatusChange } from "../../../operator-tables";
@@ -42,7 +42,6 @@ export function OrganizationStateAction({
 const MEMBER_ROLES = ["owner", "admin", "member"] as const;
 
 export function OrganizationMembers({ data, canManage }: { data: OrganizationMember[]; canManage: boolean }) {
-    const { formatDate } = useDateFormat();
     const auditReason = useAuditReason();
     const setRole = useOperatorChange(appContracts.setOrganizationMemberRole);
     const removeMember = useOperatorChange(appContracts.removeOrganizationMember);
@@ -99,11 +98,8 @@ export function OrganizationMembers({ data, canManage }: { data: OrganizationMem
                         <StatusBadge tone={member.role === "owner" ? "info" : "neutral"} className="shrink-0">
                             {enumLabel(member.role)}
                         </StatusBadge>
-                        <span
-                            className="w-24 shrink-0 text-right font-mono text-copy-13 tabular-nums text-muted-foreground max-md:hidden"
-                            title="Joined"
-                        >
-                            {formatDate(member.createdAt)}
+                        <span className="w-24 shrink-0 text-right text-copy-13 tabular-nums text-muted-foreground max-md:hidden">
+                            Joined <RelativeTime at={member.createdAt} />
                         </span>
                         {canManage && (
                             <DropdownMenu>

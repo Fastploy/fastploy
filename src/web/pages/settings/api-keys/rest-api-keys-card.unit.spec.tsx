@@ -97,8 +97,15 @@ it("names the role like the create dialog, and puts the last client in a tooltip
         </TooltipProvider>,
     );
     expect(screen.getAllByText("Deploy only, all Projects")).toHaveLength(2);
-    expect(screen.getByText(/^Never used · Created /)).toBeTruthy();
-    expect(screen.getByText(/^Last used /)).toBeTruthy();
+    const lines = screen.getAllByText(
+        (_, element) => element?.tagName === "P" && /used/.test(element.textContent ?? ""),
+    );
+    expect(lines.map(({ textContent }) => textContent)).toEqual([
+        expect.stringMatching(/^Never used · Created \d+ years ago$/),
+        expect.stringMatching(/^Last used \d+ years ago · Created /),
+    ]);
+    // When it was last used shows on hover, in full.
+    expect(lines[1].querySelector("time")?.getAttribute("title")).toBe("1 Jan 1970, 00:00 UTC");
     expect(screen.queryByText(/fastploy-cli/)).toBeNull();
 });
 

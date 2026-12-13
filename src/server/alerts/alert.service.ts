@@ -53,6 +53,15 @@ export function appSubjectName(
     return `${name} (${app.project.name} · ${environmentLabel(app.environment.name)})`;
 }
 
+/** Says which name is the Server's and which the Compute's, since a customer may give both the same one. */
+export function serverSubjectName(server: string | null, compute: string): string {
+    return server ? `Server ${server} on Compute ${compute}` : `A Server on Compute ${compute}`;
+}
+
+export function computeSubjectName(compute: string): string {
+    return `Compute ${compute}`;
+}
+
 /**
  * A subject has at most one open Alert per kind, so seeing a problem again never notifies again. There are no
  * reminders: an Alert notifies once when it opens and once when it resolves; in between its detail follows the problem

@@ -102,11 +102,11 @@ describe("backups list", () => {
         expect(result.text).toBe(
             [
                 "Schedules:",
-                "  db backups: 0 * * * * UTC to r2, continuous, restorable up to 2026-09-27T09:58:30.000Z",
+                "  db backups: 0 * * * * UTC to r2, continuous, restorable up to 27 Sep 2026, 09:58:30 UTC",
                 "Latest Backups:",
-                "  run-1  2026-09-27T10:00:00.000Z  completed, 512 MB, restore test passed",
-                "  run-1  2026-09-27T10:00:00.000Z  completed, 0.6 KB, restore test FAILED",
-                "  run-0  2026-09-27T10:00:00.000Z  failed: Compute offline.",
+                "  run-1  27 Sep 2026, 10:00 UTC  completed, 512 MB, restore test passed",
+                "  run-1  27 Sep 2026, 10:00 UTC  completed, 0.6 KB, restore test FAILED",
+                "  run-0  27 Sep 2026, 10:00 UTC  failed: Compute offline.",
             ].join("\n"),
         );
     });
@@ -136,8 +136,8 @@ describe("backups list", () => {
                 "Schedules:",
                 "  web /data backups: 30 3 * * * UTC to Fastploy Backups, Volume",
                 "Latest Backups:",
-                "  run-2  2026-09-27T10:00:00.000Z  completed, 2 KB, restore test passed",
-                "  run-1  2026-09-27T10:00:00.000Z  completed, 2 KB, restore test FAILED",
+                "  run-2  27 Sep 2026, 10:00 UTC  completed, 2 KB, restore test passed",
+                "  run-1  27 Sep 2026, 10:00 UTC  completed, 2 KB, restore test FAILED",
             ].join("\n"),
         );
     });
@@ -159,7 +159,7 @@ describe("backups run", () => {
         });
         const waited = await run(backupsRun, context, "db");
         expect(waited.exitCode).toBe(0);
-        expect(waited.text).toBe("db:  run-1  2026-09-27T10:00:00.000Z  completed, 512 MB, restore test passed");
+        expect(waited.text).toBe("db:  run-1  27 Sep 2026, 10:00 UTC  completed, 512 MB, restore test passed");
         expect(waited.data).toEqual({
             service: "db",
             backupId: "run-1",
@@ -292,7 +292,7 @@ describe("backups restore", () => {
             "--yes",
         );
         expect(restored.text).toBe(
-            "Restored db from Backup run-1. Its data is as of 2026-12-08T09:30:00.000Z, WAL 0/3A0001F8, last written 2026-12-08T08:15:00.000Z; Undo restore on the Backups page brings back the data it replaced.",
+            "Restored db from Backup run-1. Its data is as of 8 Dec 2026, 09:30:00 UTC, WAL 0/3A0001F8, last written 8 Dec 2026, 08:15:00 UTC; Undo restore on the Backups page brings back the data it replaced.",
         );
         expect(server.calls.find(({ method }) => method === "POST")?.body).toEqual({ to: "2026-12-08T09:30:00Z" });
     });
@@ -312,7 +312,7 @@ describe("backups restore", () => {
         });
         const restored = await run(backupsRestore, context, "db", "--backup", "run-1", "--to", "latest", "--yes");
         expect(restored.text).toBe(
-            `Restored db from Backup run-1. Its data is as of 2026-12-09T16:49:59.120Z, ${words}, WAL 0/3000028; Undo restore on the Backups page brings back the data it replaced.`,
+            `Restored db from Backup run-1. Its data is as of 9 Dec 2026, 16:49:59 UTC, ${words}, WAL 0/3000028; Undo restore on the Backups page brings back the data it replaced.`,
         );
         expect(restored.data).toMatchObject({ recoveredLsn: "0/3000028", recoveredTo });
     });

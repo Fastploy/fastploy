@@ -45,6 +45,7 @@ import zeeliVaultLinkService from "@/server/connections/zeeli-vault-link.service
 import appDeploymentService from "@/server/deployments/app-deployment.service";
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import { ParamService } from "@/server/platform/param.service";
+import { dateFormat } from "@/shared/format/date";
 import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import registryService from "./registry.service";
 
@@ -89,7 +90,7 @@ describe("BuildService.buildApp", () => {
         expect(pin.mock.invocationCallOrder[0]).toBeLessThan(enqueue().mock.invocationCallOrder[0] ?? 0);
     });
 
-    it("runs the image a roll back names while the registry has it, long after its build Job is gone", async () => {
+    it("runs the image a rollback names while the registry has it, long after its build Job is gone", async () => {
         const app = createTestApp({ sourceType: "GITHUB", buildMethod: "DOCKERFILE" });
         vi.mocked(registryService.holdsBuild).mockResolvedValueOnce(true);
         const pin = vi.fn();
@@ -115,7 +116,7 @@ describe("BuildService.buildApp", () => {
     it.each([
         ["its image is gone", DIGEST],
         ["nothing recorded which image it ran", null],
-    ])("builds a roll back's commit again when %s, and says so", async (_why, buildDigest) => {
+    ])("builds a rollback's commit again when %s, and says so", async (_why, buildDigest) => {
         const app = createTestApp({ sourceType: "GITHUB", buildMethod: "DOCKERFILE" });
 
         const [buildName, commit, , image] = await buildService.buildApp("rollback-2", app, false, {
@@ -304,7 +305,7 @@ describe("BuildService.buildApp", () => {
                 );
                 expect(dlog).toHaveBeenCalledWith(
                     "new-deployment",
-                    "Reused the image web in Staging built for abc123 12 minutes ago; no build.",
+                    `Reused the image web in Staging built for abc123 at ${dateFormat("UTC").formatDateTime(builtAt)}; no build.`,
                 );
                 expect(enqueue()).not.toHaveBeenCalled();
             });

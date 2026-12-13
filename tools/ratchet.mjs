@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Keeps patterns we are removing from spreading. It counts files formatting dates or numbers outside src/shared/format;
+ * Keeps patterns we are removing from spreading. It counts files formatting dates or numbers outside src/shared/format,
+ * and dashboard files that build a relative time and its hover by hand instead of with RelativeTime;
  * in the tests it counts fixed waits, limits on elapsed time, and Go's time.Sleep, which fail under load.
  *
  *     node tools/ratchet.mjs [--base REF]
@@ -26,6 +27,9 @@ const occurrences =
 // Dates and numbers are formatted in src/shared/format alone, in one format and the zone the person picked.
 const INTL_FORMATTING = /\.toLocale(?:Date|Time)?String\(|new\s+Intl\.DateTimeFormat\b/;
 
+/** A relative time with its absolute time added by hand as a title, which `RelativeTime` already gives every list. */
+const HAND_MADE_RELATIVE_TIME = /title=\{[^}]*formatDateTime\([\s\S]{0,200}?formatRelativeTime\(/;
+
 /** A wait for a time instead of a condition: Playwright's waitForTimeout, a promise of setTimeout, or awaited sleep. */
 const FIXED_WAIT = /\bwaitForTimeout\(|\bsetTimeout\(\s*(?:resolve|res|r|done)\b|\bawait\s+(?:sleep|delay)\(/g;
 /** An upper limit on elapsed time: toBeLessThan on a clock reading or a duration, or `<` on an elapsed time. */
@@ -48,6 +52,11 @@ export const METRICS = {
         label: "time.Sleep calls in Go tests",
         files: isGoTest,
         counts: occurrences(/\btime\.Sleep\(/g),
+    },
+    handMadeRelativeTimes: {
+        label: "dashboard files that put formatRelativeTime beside a formatDateTime title (use RelativeTime)",
+        files: (file) => isSource(file) && file.startsWith("src/web/") && !file.endsWith("/relative-time.tsx"),
+        counts: ({ text }) => HAND_MADE_RELATIVE_TIME.test(text),
     },
     intlOutsideFormat: {
         label: "files formatting dates or numbers with Intl or toLocale*String outside src/shared/format",

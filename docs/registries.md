@@ -79,7 +79,7 @@ the same function, so the credentials a Deployment's sealed bundle carries to it
   `Compute.registryHost` address on any port, or the name `registry.fastploy.internal`. Servers pull from that
   address with the registry's pull credential, which reads every App's builds, so an image App could otherwise
   run another Project's image. A retry or roll back of such an image fails the same way.
-- A retried Deployment and a roll back reuse the recorded digest (`reserveRetryInTransaction` copies it), so they
+- A retried Deployment and a rollback reuse the recorded digest (`reserveRetryInTransaction` copies it), so they
   run the image they ran, even after the tag moved.
 
 A Server runs an image only by its digest (`isImageByDigest` in `runtime-spec.utils.ts`), so a Deployment whose
@@ -132,7 +132,7 @@ best match pulls. A file image service also clears the App's own registry creden
 route undici's `fetch` to it with `vi.mock("undici", …withFakeRegistry…)`, so the real client, its auth
 handshakes and redirects run. It serves the GitHub Packages versions API and the Hub tags API with dates, so
 tag order is tested against both. The adapter's unit spec, `app.service.registry.integration.spec.ts`
-(credentials, checks, digests, roll backs, deletion, failures on the live status stream, and a registry only the
+(credentials, checks, digests, rollbacks, deletion, failures on the live status stream, and a registry only the
 Compute's Servers reach, read through the FakeAgent),
 `file-stack.integration.spec.ts` (plans and applies) and `add-services.integration.spec.ts` (which new image
 Apps get a public address) use it.

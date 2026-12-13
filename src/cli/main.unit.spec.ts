@@ -1,6 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { MAIN_CLI_COMMANDS } from "@/web/pages/settings/cli/cli-commands";
 import { fakeApi, LINK, memoryKeychain, stackSummary, tempRepository } from "./cli-test.fixture";
 import { COMMANDS, createContext, helpText, main } from "./main";
 
@@ -30,6 +31,15 @@ describe("fastploy", () => {
         expect(await main(["--help", "--json"])).toBe(0);
         expect(io.out()).toContain('"name": "env request"');
         for (const command of COMMANDS) expect(helpText()).toContain(`  ${command.name} `);
+    });
+
+    it("has every command and option the dashboard's CLI page shows", () => {
+        for (const { command, example } of MAIN_CLI_COMMANDS) {
+            const found = COMMANDS.find(({ name }) => name === command);
+            expect(found, command).toBeDefined();
+            const options = example.match(/--[a-z-]+/g) ?? [];
+            for (const option of options) expect(Object.keys(found?.options ?? {}), example).toContain(option.slice(2));
+        }
     });
 
     it("describes every command for agents with help --json: options, and whether it changes anything", async () => {

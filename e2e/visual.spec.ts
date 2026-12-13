@@ -107,6 +107,12 @@ const screens: Screen[] = [
         ready: (page) => [page.getByText("Where Backups and each Compute's images are stored.")],
     },
     {
+        name: "settings-cli",
+        role: "owner",
+        path: () => "/settings/cli",
+        ready: (page) => [page.getByText("fastploy doctor", { exact: true })],
+    },
+    {
         name: "operator-overview",
         role: "operator",
         path: () => "/operator",

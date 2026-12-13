@@ -1,12 +1,12 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { DEFAULT_ORIGIN } from "@/shared/utils/cli-install.utils";
 import { CliError, ExitCode } from "./errors";
 
 /** Tests pass a plain object. */
 export type Env = Record<string, string | undefined>;
 
-export const DEFAULT_ORIGIN = "https://app.fastploy.com";
 /** A development build never reports itself as outdated. */
 export const CLI_VERSION = process.env.FASTPLOY_CLI_VERSION ?? "0.0.0-dev";
 

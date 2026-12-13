@@ -1,5 +1,6 @@
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
+import { dateFormat } from "@/shared/format/date";
 import type { BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
 import { restoredData } from "@/shared/utils/restored-data.utils";
 import { api } from "../api";
@@ -7,6 +8,8 @@ import { type Command, confirm, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
 import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
+
+const { formatDateTime } = dateFormat("UTC");
 
 type StorageConnection = OutputOf<typeof v1Contracts.listStorageConnections>[number];
 
@@ -88,13 +91,13 @@ async function waitUntilFinished<T extends { status: string }>(
 const KIND_WORDS: Record<string, string> = { POSTGRES_PHYSICAL: ", continuous", VOLUME: ", Volume" };
 
 /** The time until which the latest passed Test restore held every write. */
-const restorableUpTo = (at: Date | null) => (at ? `, restorable up to ${at.toISOString()}` : "");
+const restorableUpTo = (at: Date | null) => (at ? `, restorable up to ${formatDateTime(at, true)}` : "");
 
 function backupLine(backup: BackupApiModel) {
     const shown = backup.sizeBytes === null ? "" : `, ${size(backup.sizeBytes)}`;
     const tested = backup.verified === null ? "" : backup.verified ? ", restore test passed" : ", restore test FAILED";
     const error = backup.error ? `: ${backup.error}` : "";
-    return `  ${backup.id}  ${backup.createdAt.toISOString()}  ${backup.status.toLowerCase()}${shown}${tested}${error}`;
+    return `  ${backup.id}  ${formatDateTime(backup.createdAt)}  ${backup.status.toLowerCase()}${shown}${tested}${error}`;
 }
 
 export const backupsList: Command = {
@@ -271,10 +274,10 @@ function recoveredPoint(restore: RestoreApiModel) {
     const { recoveredTo, recoveredLsn } = restore;
     const { until, lastWrite } = restoredData(restore);
     return [
-        until && `as of ${new Date(until).toISOString()}`,
+        until && `as of ${formatDateTime(until, true)}`,
         recoveredTo && RECOVERED_TO[recoveredTo],
         `WAL ${recoveredLsn}`,
-        lastWrite && `last written ${new Date(lastWrite).toISOString()}`,
+        lastWrite && `last written ${formatDateTime(lastWrite, true)}`,
     ]
         .filter(Boolean)
         .join(", ");

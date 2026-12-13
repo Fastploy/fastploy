@@ -18,6 +18,8 @@ curl -fsSL --remote-name-all "$base/install-cli.mjs" "$base/release-signature.mj
 FASTPLOY_URL=https://app.fastploy.com node install-cli.mjs
 ```
 
+Settings > CLI (`src/web/pages/settings/cli`) shows the install and login commands for the control plane it is served from (`cliSetupCommands` in `src/shared/utils/cli-install.utils.ts`): another control plane than `https://app.fastploy.com` is named to the script with `FASTPLOY_URL` and to the login with `--url`. A test in `src/cli/main.unit.spec.ts` fails when a command or option the page lists does not exist.
+
 The control plane serves the CLI it ships with, so the CLI and the API it talks to always come from the same release. No npm registry account is involved; npm fetches only `@napi-rs/keyring`, which stores the key in the operating system's keychain.
 
 ## Log in

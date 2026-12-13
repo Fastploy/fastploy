@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { ComputeCredential } from "@prisma/client";
 import { type AgentStorageCredentials, storageKeyZodModel } from "@/shared/agent-protocol/v1/storage";
+import { dateFormat } from "@/shared/format/date";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
-import alertService from "../alerts/alert.service";
+import alertService, { computeSubjectName } from "../alerts/alert.service";
 import backupPolicyUtils from "../backups/backup-policy.utils";
 import netConfigService from "../runtime/net-config.service";
 import { LEASE_MS } from "../runtime/server-loss.utils";
@@ -307,10 +308,10 @@ class ComputeCredentialsService {
                     organizationId: first.compute.organizationId,
                     kind: "COMPUTE_CREDENTIALS_EXPIRING" as const,
                     subjectId: first.computeId,
-                    subjectName: first.compute.name,
+                    subjectName: computeSubjectName(first.compute.name),
                     path: `/compute/${first.computeId}`,
                     computeId: first.computeId,
-                    detail: `Fastploy could not renew this Compute's storage credentials. The first expires at ${first.heldExpiresAt?.toISOString()}; after that ${describeConsumers(expiring)} can no longer reach storage.${reason ? `\n${reason}` : ""}`,
+                    detail: `Fastploy could not renew this Compute's storage credentials. The first expires at ${dateFormat("UTC").formatDateTime(first.heldExpiresAt)}; after that ${describeConsumers(expiring)} can no longer reach storage.${reason ? `\n${reason}` : ""}`,
                 };
             }),
         );

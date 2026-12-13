@@ -65,6 +65,13 @@ const settingsPages: Destination[] = [
         keywords: ["token", "access key", "CLI", "CI"],
     },
     {
+        id: "settings:cli",
+        label: "CLI",
+        href: "/settings/cli",
+        icon: ProductIcon.settings,
+        keywords: ["command line", "terminal", "install", "fastploy login"],
+    },
+    {
         id: "settings:general",
         label: "General",
         href: "/settings/general",

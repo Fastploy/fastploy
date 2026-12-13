@@ -5,7 +5,7 @@ import { alertEmail, alertWebhookMessage } from "./alert-message.utils";
 const alert = {
     id: "alert-1",
     kind: "SERVER_OFFLINE" as const,
-    subjectName: "node-1 (Production)",
+    subjectName: "Server node-1 on Compute Production",
     detail: "Fastploy has not heard from this Server since 25 Sep 2026, 11:50 UTC. Apps on other Servers keep running.",
     path: "/compute/compute-1",
     openedAt: new Date("2026-09-25T11:55:00Z"),
@@ -35,9 +35,9 @@ const resolvedAt = new Date("2026-09-25T13:10:00Z");
 describe("Alert emails", () => {
     it("names the problem and where it is, links to its page and says how to stop the emails", async () => {
         const email = await alertEmail(alert, "OPENED", "https://fastploy.example");
-        expect(email.subject).toBe("Server offline: node-1 (Production)");
+        expect(email.subject).toBe("Server offline: Server node-1 on Compute Production");
         for (const line of [
-            "Server offline: node-1 (Production)",
+            "Server offline: Server node-1 on Compute Production",
             alert.detail,
             "Compute: Production\nOrganization: Acme\nOpened: 25 Sep 2026, 11:55 UTC",
             "Open in Fastploy https://fastploy.example/compute/compute-1",
@@ -72,7 +72,7 @@ describe("Alert emails", () => {
 
     it("leaves out an empty detail", async () => {
         const opened = await alertEmail({ ...alert, detail: "" }, "OPENED", undefined);
-        expect(opened.text).toContain("Server offline: node-1 (Production)\n\nCompute: Production");
+        expect(opened.text).toContain("Server offline: Server node-1 on Compute Production\n\nCompute: Production");
         const resolved = await alertEmail({ ...alert, detail: "", resolvedAt }, "RESOLVED", undefined);
         expect(resolved.text).not.toContain("Was:");
     });
@@ -126,7 +126,7 @@ describe("Alert webhook messages", () => {
         expect(message).toMatchObject({
             event: "alert.resolved",
             text: [
-                "Resolved: Server offline: node-1 (Production)",
+                "Resolved: Server offline: Server node-1 on Compute Production",
                 "Resolved at 25 Sep 2026, 13:10 UTC, 1 hour after it opened.",
                 "Was: Fastploy has not heard from this Server since 25 Sep 2026, 11:50 UTC.",
                 "Compute: Production",

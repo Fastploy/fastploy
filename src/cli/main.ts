@@ -4,6 +4,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { DEFAULT_ORIGIN } from "@/shared/utils/cli-install.utils";
 import type { Command, Input, Options, Result } from "./command";
 import { login, logout, whoami } from "./commands/auth";
 import { backupsList, backupsRestore, backupsRestoreNew, backupsRun, backupsStorage } from "./commands/backups";
@@ -24,7 +25,6 @@ import {
     CLI_VERSION,
     type CliContext,
     callingAgent,
-    DEFAULT_ORIGIN,
     defaultConfigDir,
     type KeyringModule,
     normalizeOrigin,

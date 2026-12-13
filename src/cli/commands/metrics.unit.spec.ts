@@ -95,7 +95,7 @@ describe("metrics", () => {
                 "Refused    30 rate limited (429)",
                 "Volume     1 GB used",
                 "",
-                "Deployments: abc1234 2026-10-23 11:30 UTC (APPLIED)",
+                "Deployments: abc1234 23 Oct 2026, 11:30 UTC (APPLIED)",
                 "",
                 "warn  Memory peaked at 94% of its 512 MB limit per Replica.",
                 "note  Usage was recorded for 1 of 60 points.",
@@ -144,12 +144,12 @@ describe("metrics", () => {
         expect(server.calls.at(-1)?.path).toBe("/api/v1/apps/app-web/metrics?range=24h&deploymentId=deploy-2");
         expect(result.text).toContain(
             [
-                "Around abc1234, deployed 2026-10-23 11:30 UTC",
-                "Before (2026-10-23 10:30 UTC to 2026-10-23 11:30 UTC):",
+                "Around abc1234, deployed 23 Oct 2026, 11:30 UTC",
+                "Before (23 Oct 2026, 10:30 UTC to 23 Oct 2026, 11:30 UTC):",
                 "  CPU        now 0.1 cores · avg 0.1 cores · peak 0.2 cores (40% of 0.5 cores per Replica)",
             ].join("\n"),
         );
-        expect(result.text).toContain("After (2026-10-23 11:30 UTC to 2026-10-23 12:30 UTC):\n  CPU");
+        expect(result.text).toContain("After (23 Oct 2026, 11:30 UTC to 23 Oct 2026, 12:30 UTC):\n  CPU");
         expect(result.text).toContain("  Memory     now 300 MB");
         expect(result.text).toContain("  Replicas   2 ready now, 1 to 2 in the range · 2 restarts");
         expect(result.text).toMatch(/note {2}No clear change after the deploy of abc1234\.$/);

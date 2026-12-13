@@ -312,7 +312,7 @@ describe("deploying", () => {
         expect(mocks.kept).not.toHaveBeenCalled();
     });
 
-    it("records a roll back as one, naming what it goes back to", async () => {
+    it("records a rollback as one, naming what it goes back to", async () => {
         mocks.entry.mockResolvedValueOnce({ deploymentId: DEPLOYMENT, status: "SHUTDOWN", image: "nginx:1" });
         mocks.redeploy.mockResolvedValue("new");
         const path = `/apps/${APP}/deployments/${DEPLOYMENT}/rollback`;
