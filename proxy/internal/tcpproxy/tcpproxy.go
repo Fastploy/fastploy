@@ -125,6 +125,13 @@ func (p *Proxy) Apply(routes []config.TCPRoute, sourceAddress string) error {
 			current = &port{number: number, listener: listener}
 			p.ports[number] = current
 			go p.serve(current)
+		} else {
+			// A route the document keeps goes on with the next target in turn, not the first one again.
+			for host, kept := range *current.routes.Load() {
+				if next := routes[host]; next != nil {
+					next.next.Store(kept.next.Load())
+				}
+			}
 		}
 		current.routes.Store(&routes)
 	}

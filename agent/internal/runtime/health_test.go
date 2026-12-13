@@ -182,6 +182,32 @@ func TestReadinessReportsEachChange(t *testing.T) {
 	}
 }
 
+// An App that opens a port after its first failures, as one that runs its migrations first, is reported again with
+// what the check says now; the same failure again is not.
+func TestReadinessReportsANewReasonWhileNotReady(t *testing.T) {
+	probe := v1.Probe{PeriodSeconds: 0, TimeoutSeconds: 1, FailureThreshold: 2, SuccessThreshold: 1}
+	none, other := errors.New("listens on no TCP port"), errors.New("listens on 8080")
+	results := []error{none, none, none, other, other, nil}
+	var i atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	run := func(context.Context) error {
+		n := int(i.Add(1)) - 1
+		if n >= len(results) {
+			cancel()
+			return nil
+		}
+		return results[n]
+	}
+	var changes []string
+	watchReadiness(ctx, probe, run, func(ready bool, err error) {
+		changes = append(changes, fmt.Sprint(ready, " ", err))
+	})
+	want := "false listens on no TCP port,false listens on 8080,true <nil>"
+	if got := strings.Join(changes, ","); got != want {
+		t.Fatalf("changes %s", got)
+	}
+}
+
 func TestListeningPortsReadTheProcTable(t *testing.T) {
 	table := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1 0 100 0 0 10 0

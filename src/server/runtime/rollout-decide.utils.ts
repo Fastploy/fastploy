@@ -13,6 +13,7 @@ import {
     pullWords,
     refusedPortWords,
     startCommandWords,
+    wrongPortWords,
 } from "./replica-words.utils";
 
 /**
@@ -59,6 +60,8 @@ export interface RolloutSpec {
     memoryLimitBytes: number | null;
     startup: CheckShape | null;
     readiness: CheckShape | null;
+    /** How long its startup check lets the App start; none without one. */
+    startupSeconds?: number;
 }
 
 /** Why Replicas wait before they run, as a Volume not made yet or no Server with room: what a deadline then says. */
@@ -81,6 +84,8 @@ export type Problem = {
     detail: string;
     terminal: boolean;
     output?: string;
+    /** It fails the rollout only at the progress deadline, never by itself. */
+    untilDeadline?: true;
 };
 
 /** agent/internal/runtime/report.go */
@@ -91,6 +96,11 @@ const RECENT_CRASH_MS = 10 * 60_000;
 const RESTARTS_BEFORE_FAILING = 2;
 /** Grace for what may clear by itself: a slow registry, a start that waits for its sealed files. */
 const START_GRACE_MS = 30_000;
+/**
+ * An App may open another port first, as a debugger, a metrics endpoint or a sidecar does, and its own one later: a
+ * minute, or the startup check's whole allowance.
+ */
+const OTHER_PORT_GRACE_MS = 60_000;
 const PULL_GRACE_MS = 2 * 60_000;
 /** The Agent gives a pull that no longer moves up by itself; this ends one that moves without ever arriving. */
 const LONGEST_PULL_MS = 24 * 60 * 60_000;
@@ -101,6 +111,8 @@ const EXITED = /; it starts again in \S+\.$/;
 const STARTUP_KILL =
     /^The container was stopped because the startup check failed \d+ times in a row: ([\s\S]*?); it starts again in \S+\.$/;
 const CHECK_FAILS = /^The (startup|readiness) check fails: ([\s\S]*)$/;
+/** The ports the Agent found the container listening on, when the check's port is not among them. */
+const LISTENS_ON = /^nothing answers on port \d+ \([\s\S]*\); the container listens on (\d+(?:, \d+)*)$/;
 /** An executable the start command names that cannot run: the start command's fault, not the Server's. */
 const START_COMMAND = /executable file not found|no such file or directory|permission denied|exec format error/i;
 
@@ -201,25 +213,38 @@ function crashProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | u
     return { kind: "CRASH", detail, terminal, output };
 }
 
+/** The ports a Replica listens on instead of the checked one: an App that serves elsewhere never answers there. */
+function otherPorts(failure: string, port: number | string | undefined) {
+    const listening = LISTENS_ON.exec(failure)?.[1]?.split(", ");
+    if (port === undefined || !listening || listening.includes(String(port))) return undefined;
+    return listening;
+}
+
 /**
- * A check that keeps answering a client error, such as 404, fails after half a minute: waiting will not make the App
- * serve it.
+ * A check that keeps answering a client error, such as 404, fails after half a minute, and a Replica that still
+ * listens only on other ports on a fresh report fails after its grace: waiting will not make the App serve it. The
+ * Agent reports each new reason, so a port the App opened since shows.
  */
-function checkProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | undefined {
+function checkProblem(replica: RolloutReplica, facts: RolloutFacts, server?: RolloutServer): Problem | undefined {
     const failure = CHECK_FAILS.exec(replica.message ?? "")?.[2];
     if (failure === undefined || replica.ready || !["STARTING", "RUNNING"].includes(replica.phase)) return undefined;
     const answered = /answered (4\d\d)/.exec(failure)?.[1];
     const http = (facts.rollout.startup ?? facts.rollout.readiness)?.http;
-    if (answered && http) {
-        const running = facts.now.getTime() - time(replica.startedAt);
+    const running = facts.now.getTime() - time(replica.startedAt);
+    if (answered && http)
         return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal: running >= START_GRACE_MS };
-    }
     const port = checkPort(facts.rollout.readiness);
+    const elsewhere = otherPorts(failure, port);
+    if (port !== undefined && elsewhere) {
+        const grace = Math.max(OTHER_PORT_GRACE_MS, (facts.rollout.startupSeconds ?? 0) * 1000);
+        const terminal = running >= grace && reportIsFresh(server, facts.now);
+        return { kind: "NOT_READY", detail: wrongPortWords(port, elsewhere), terminal };
+    }
     const detail =
         port !== undefined && /connection refused/i.test(failure)
             ? refusedPortWords(port)
             : failsCheckWords(checkResult(failure, port));
-    return { kind: "NOT_READY", detail, terminal: false };
+    return { kind: "NOT_READY", detail, terminal: false, untilDeadline: true };
 }
 
 function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<string, RolloutServer>) {
@@ -227,7 +252,7 @@ function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<s
         pullProblem(replica, facts, servers.get(replica.serverId)),
         startProblem(replica, facts),
         crashProblem(replica, facts),
-        checkProblem(replica, facts),
+        checkProblem(replica, facts, servers.get(replica.serverId)),
     ].filter((problem): problem is Problem => problem !== undefined);
 }
 

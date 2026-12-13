@@ -8,6 +8,9 @@ vi.mock("@/server/runtime/rollout.service", () => ({
     default: { open: vi.fn(), runningRollouts: vi.fn(), stopAll: vi.fn(), waitForEnd: vi.fn() },
 }));
 vi.mock("@/server/runtime/workload-desired.service", () => ({ default: { specOf: vi.fn() } }));
+vi.mock("@/server/domains/app-domain.service", () => ({
+    default: { appStopped: vi.fn(), syncWaitingForApp: vi.fn() },
+}));
 vi.mock("@/server/runtime/cron-job-placement.service", () => ({ default: { reconcileForApp: vi.fn() } }));
 vi.mock("./app-deployment.service", () => ({
     default: {
@@ -22,6 +25,7 @@ vi.mock("./app-deployment.service", () => ({
 import { createTestApp } from "@/__tests__/app-test.utils";
 import dataAccess from "../adapters/db.client";
 import buildService from "../builds/build.service";
+import appDomainService from "../domains/app-domain.service";
 import rolloutService from "../runtime/rollout.service";
 import { appRuntimeSpec } from "../runtime/runtime-spec.utils";
 import workloadDesiredService from "../runtime/workload-desired.service";
@@ -160,6 +164,8 @@ describe("deployment.service", () => {
             where: { id: "app-1" },
             data: { desiredState: "STOPPED" },
         });
+        // Its domains no longer read Live.
+        expect(appDomainService.appStopped).toHaveBeenCalledWith(app);
     });
 
     it("restarts the Deployment the App runs as a new rollout, its request open until it ends", async () => {
@@ -219,6 +225,7 @@ describe("deployment.service", () => {
 
         await deploymentService.startApp(app);
         expect(replicasOpened()).toBe(2);
+        expect(appDomainService.syncWaitingForApp).toHaveBeenCalledWith("app-1");
         await deploymentService.restartApp(app, false);
         expect(replicasOpened()).toBe(4);
         vi.mocked(dataAccess.client.app.findUnique).mockResolvedValue({ liveReplicas: 9 } as never);

@@ -139,6 +139,13 @@ export const checkPathWords = (path: string, code: string | number) =>
 export const refusedPortWords = (port: number | string) =>
     `No Replica accepts connections on port ${port}. Check that the App listens on 0.0.0.0:${port}, or change its port.`;
 
+/** The App's own port is likelier one above the system ports, as beside sshd's 22. */
+export function wrongPortWords(port: number | string, listening: string[]) {
+    const ports = `${listening.length > 1 ? "ports" : "port"} ${listening.join(", ")}`;
+    const likely = listening.find((other) => Number(other) >= 1024) ?? listening[0];
+    return `A Replica listens on ${ports}, not ${port}. Change the App's port to ${likely}, or make the App listen on 0.0.0.0:${port}.`;
+}
+
 export const failsCheckWords = (result?: string) => withTechnical("A Replica fails its Health Check.", result);
 
 /** The cause's plain sentence and the deadline stay on the first line, the one pages show; its facts fold below. */

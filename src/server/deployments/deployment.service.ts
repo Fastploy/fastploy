@@ -17,6 +17,7 @@ import buildService from "../builds/build.service";
 import registryService from "../builds/registry.service";
 import { signalCompute } from "../compute/security-policy.service";
 import zeeliVaultLinkService, { type ZeeliVaultDeploymentValues } from "../connections/zeeli-vault-link.service";
+import appDomainService from "../domains/app-domain.service";
 import certificateService from "../domains/certificate.service";
 import { covers } from "../domains/certificate-name.utils";
 import cronJobPlacementService from "../runtime/cron-job-placement.service";
@@ -231,6 +232,7 @@ class DeploymentService {
             await rolloutService.stopAll(app.id);
             await this.saveDesiredState(app.id, "STOPPED");
         });
+        await appDomainService.appStopped(app);
         // Its Cron jobs' Servers stop firing them.
         await cronJobPlacementService.reconcileForApp(app.id);
     }
@@ -245,12 +247,13 @@ class DeploymentService {
 
     /** Returns once they are available, or throws why they are not. */
     async startApp(app: AppExtendedModel) {
-        return appDeploymentService.withMutableApp(app.id, async () => {
+        await appDeploymentService.withMutableApp(app.id, async () => {
             await this.saveDesiredState(app.id, "RUNNING");
             await cronJobPlacementService.reconcileForApp(app.id);
             const { rolloutId } = await this.rollOutAgain({ ...app, desiredState: "RUNNING" }, "START");
             await this.waitForRollout(rolloutId);
         });
+        await appDomainService.syncWaitingForApp(app.id);
     }
 
     /** Each new Replica is available before an old one stops. Returns the Deployment ID the Replicas run. */
