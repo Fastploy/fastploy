@@ -8,6 +8,7 @@ import (
 	"github.com/fastploy/fastploy/proxy/internal/config"
 	"github.com/fastploy/fastploy/proxy/internal/metrics"
 	"github.com/fastploy/fastploy/proxy/internal/middleware"
+	"github.com/fastploy/fastploy/proxy/internal/pages"
 )
 
 const (
@@ -52,6 +53,9 @@ func newService(route config.Route, targetOptions TargetOptions, lb *LoadBalance
 	// The order a request meets them: who sends it, then the redirect to HTTPS, then the App's protection, so a
 	// password or login cookie never travels in clear text, then the security headers.
 	var handler http.Handler = lb
+	if route.Stopped {
+		handler = stoppedPage
+	}
 	handler = traffic.Headers(handler)
 	handler = middleware.Protect(route.Protection, handler)
 	handler = redirectToHTTPS(httpsPort, handler)
@@ -63,6 +67,12 @@ func newService(route config.Route, targetOptions TargetOptions, lb *LoadBalance
 
 	return s
 }
+
+// stoppedPage answers for an App its owner stopped. Unlike a route whose Replicas are all unready, waiting changes
+// nothing, so the page says why instead of asking the visitor to try again.
+var stoppedPage = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	pages.SetErrorResponse(w, r, http.StatusServiceUnavailable, pages.Unavailable{Stopped: true})
+})
 
 // targetOptionsFor is what a route asks of its targets.
 func targetOptionsFor(route config.Route, sourceAddress string) TargetOptions {

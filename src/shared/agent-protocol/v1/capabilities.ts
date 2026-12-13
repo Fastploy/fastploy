@@ -15,6 +15,7 @@ export const AGENT_CAPABILITIES = [
     "mesh.probe",
     "net",
     "proxy",
+    "proxy.stopped",
     "proxy.upgrade",
     "reboot",
     "registry",

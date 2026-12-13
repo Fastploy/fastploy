@@ -250,10 +250,16 @@ class RolloutService {
     }
 
     /** The Replicas leave every entrance's rotation first, so no new request reaches one, then stop. */
-    async stopAll(appId: string) {
+    /**
+     * `appStopped` marks the App stopped in the same transaction that takes its Replicas out of rotation: never stopped
+     * while they serve, never running once they left, and the proxy documents that take them out already say so. A
+     * failure after it leaves a stopped App whose Replicas are on their way out, which a Stop again finishes.
+     */
+    async stopAll(appId: string, { appStopped = false } = {}) {
         const computeId = await computeOf(appId);
+        const stopped = appStopped ? { desiredState: "STOPPED" } : {};
         const drained = await placementService.withPlacement(computeId, async (tx) => {
-            await tx.app.update({ where: { id: appId }, data: { liveReplicas: 0 } });
+            await tx.app.update({ where: { id: appId }, data: { liveReplicas: 0, ...stopped } });
             const serving = await tx.replica.findMany({
                 where: { appId, role: "APP", desiredState: "RUN" },
                 select: { id: true, serverId: true },
@@ -264,8 +270,10 @@ class RolloutService {
             });
             return serving.map(({ serverId }) => serverId);
         });
+        // The dashboard reads it stopping at once, not after the entrances applied it.
+        liveChanges.publish({ topic: "app", id: appId });
         if (drained.length > 0) await this.publish(computeId, drained, true);
-        const stopped = await placementService.withPlacement(computeId, async (tx) => {
+        const halted = await placementService.withPlacement(computeId, async (tx) => {
             const running = await tx.replica.findMany({
                 where: { appId, role: "APP", desiredState: { not: "STOP" } },
                 select: { id: true, serverId: true },
@@ -276,7 +284,7 @@ class RolloutService {
             });
             return running.map(({ serverId }) => serverId);
         });
-        if (stopped.length > 0) await this.publish(computeId, stopped, true);
+        if (halted.length > 0) await this.publish(computeId, halted, true);
     }
 
     /** Nothing writes to its Volumes once this returns. */

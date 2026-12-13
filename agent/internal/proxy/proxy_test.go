@@ -545,7 +545,7 @@ func jsonEqual(a, b any) bool {
 	return string(left) == string(right)
 }
 
-func TestRenderCarriesEachRouteProtection(t *testing.T) {
+func TestRenderCarriesEachRouteProtectionAndStop(t *testing.T) {
 	verify, cookie := "https://app.fastploy.com/api/route-auth/verify?app=app-3", "__Host-fastploy-app-3"
 	config := v1.ProxyConfig{DrainSeconds: 30, Routes: []v1.ProxyRoute{
 		{ID: "open", App: "app-1", Host: "open.c1.fastploy.app", PathPrefix: "/"},
@@ -553,6 +553,7 @@ func TestRenderCarriesEachRouteProtection(t *testing.T) {
 			Protection: &v1.ProxyProtection{Kind: "password", Logins: []v1.ProxyLogin{{Username: "team", PasswordHash: "$2b$10$hash"}}}},
 		{ID: "team", App: "app-3", Host: "team.c1.fastploy.app", PathPrefix: "/",
 			Protection: &v1.ProxyProtection{Kind: "team", Logins: []v1.ProxyLogin{}, VerifyURL: &verify, Cookie: &cookie}},
+		{ID: "stopped", App: "app-4", Host: "stopped.c1.fastploy.app", PathPrefix: "/", Stopped: true},
 	}}
 	data, _, err := render(Desired{Revision: "r1", Config: config}, t.TempDir(), nil)
 	if err != nil {
@@ -566,6 +567,12 @@ func TestRenderCarriesEachRouteProtection(t *testing.T) {
 	}
 	if _, ok := document.Routes[0]["protection"]; ok {
 		t.Errorf("an open route has protection: %v", document.Routes[0])
+	}
+	if _, ok := document.Routes[0]["stopped"]; ok {
+		t.Errorf("a running App's route is stopped: %v", document.Routes[0])
+	}
+	if document.Routes[3]["stopped"] != true {
+		t.Errorf("a stopped App's route is not stopped: %v", document.Routes[3])
 	}
 	want := []map[string]any{
 		{"kind": "password", "logins": []any{map[string]any{"username": "team", "passwordHash": "$2b$10$hash"}}},

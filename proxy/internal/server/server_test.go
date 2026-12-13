@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"crypto/tls"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -49,6 +48,35 @@ func TestServer_RoutesByHostAndPathOverHTTPS(t *testing.T) {
 	require.Len(t, status.Routes, 2)
 	assert.True(t, status.Routes[0].Secured)
 	assert.Equal(t, "healthy", status.Routes[0].Targets[0].State)
+}
+
+func TestServer_StoppedAppSaysItIsStopped(t *testing.T) {
+	p := startTestProxy(t)
+	_, web := backend(t, "web")
+	stopped := route("web", "app.example.com")
+	stopped.Stopped = true
+	waiting := route("api", "api.example.com")
+	doc := document("r1", stopped, waiting)
+	doc.Certificates = []config.Certificate{p.cert("c1", "*.example.com")}
+	p.mustApply(doc)
+
+	resp, body := p.get("https://app.example.com/")
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	assert.Contains(t, body, "This App is stopped.")
+	assert.Contains(t, body, "Its owner can start it again in Fastploy.")
+
+	// An App with no ready Replica yet, as while it deploys, may answer in a moment.
+	resp, body = p.get("https://api.example.com/")
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	assert.Contains(t, body, "Try again in a moment.")
+	assert.NotContains(t, body, "stopped")
+
+	started := document("r2", route("web", "app.example.com", web), waiting)
+	started.Certificates = doc.Certificates
+	p.mustApply(started)
+	resp, body = p.get("https://app.example.com/")
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "web 127.0.0.1", body)
 }
 
 func TestServer_UnknownHostIs404(t *testing.T) {
@@ -248,22 +276,32 @@ func TestServer_KeptTargetsKeepTheirStateAcrossDocuments(t *testing.T) {
 	assert.Equal(t, TargetStateHealthy, replaced.State())
 }
 
-// Every change on a Compute sends each entrance a new document: a route it keeps goes on with the next Replica in
-// turn, not the same first one after each apply.
-func TestServer_KeptRouteGoesOnRoundRobinAcrossDocuments(t *testing.T) {
+// A visitor whose every page view loads the page and its favicon, over one kept-alive connection, sees each Replica:
+// a strict turn would land every page on the same one.
+func TestServer_PageViewsWithAnAssetReachEveryReplica(t *testing.T) {
 	p := startTestProxy(t)
 	_, one := backend(t, "one")
 	_, two := backend(t, "two")
-	certificates := []config.Certificate{p.cert("c1", "app.example.com")}
-	bodies := map[string]int{}
-	for revision := range 4 {
-		doc := document(fmt.Sprintf("r%d", revision), route("web", "app.example.com", one, two))
-		doc.Certificates = certificates
-		p.mustApply(doc)
-		_, body := p.get("https://app.example.com/")
-		bodies[strings.Fields(body)[0]]++
+	doc := document("r1", route("web", "app.example.com", one, two))
+	doc.Certificates = []config.Certificate{p.cert("c1", "app.example.com")}
+	p.mustApply(doc)
+
+	client := p.client()
+	visit := func(path string) string {
+		resp, err := client.Get("https://app.example.com" + path)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return strings.Fields(string(body))[0]
 	}
-	assert.Equal(t, map[string]int{"one": 2, "two": 2}, bodies)
+	pages := map[string]int{}
+	for range 60 {
+		pages[visit("/")]++
+		visit("/favicon.ico")
+	}
+	assert.Greater(t, pages["one"], 0)
+	assert.Greater(t, pages["two"], 0)
 }
 
 // A kept route whose Replicas changed, as after a scale out and in, spreads over the targets it has now.
@@ -278,23 +316,25 @@ func TestServer_KeptRouteWithOtherTargetsSpreadsOverThem(t *testing.T) {
 		doc.Certificates = certificates
 		p.mustApply(doc)
 	}
-	serve := func(count int) map[string]int {
-		bodies := map[string]int{}
+	reached := func(count int) []string {
+		bodies := map[string]bool{}
 		for range count {
 			_, body := p.get("https://app.example.com/")
-			bodies[strings.Fields(body)[0]]++
+			bodies[strings.Fields(body)[0]] = true
 		}
-		return bodies
+		names := []string{}
+		for name := range bodies {
+			names = append(names, name)
+		}
+		return names
 	}
 
 	apply("r1", one, two, three)
-	serve(5)
+	assert.ElementsMatch(t, []string{"one", "two", "three"}, reached(60))
 	apply("r2", one, two)
-	assert.Equal(t, map[string]int{"one": 2, "two": 2}, serve(4))
-	apply("r3", one, two, three)
-	assert.Equal(t, map[string]int{"one": 2, "two": 2, "three": 2}, serve(6))
-	apply("r4", three)
-	assert.Equal(t, map[string]int{"three": 3}, serve(3))
+	assert.ElementsMatch(t, []string{"one", "two"}, reached(40))
+	apply("r3", three)
+	assert.Equal(t, []string{"three"}, reached(3))
 }
 
 func TestServer_RemovedTargetDrainsWebSocketsForTheWindow(t *testing.T) {

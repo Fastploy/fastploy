@@ -24,6 +24,8 @@ type ProxyServer = DnsListing & {
     computeId: string;
     sealingPublicKey: string | null;
     roles: readonly string[];
+    /** Its Agent's, from its last hello. */
+    capabilities: readonly string[];
 };
 
 const inRotation = {
@@ -59,6 +61,7 @@ const appDomainSelect = {
     app: {
         select: {
             id: true,
+            desiredState: true,
             rateLimit: true,
             rateLimitAverage: true,
             rateLimitPeriod: true,
@@ -127,6 +130,7 @@ class ProxyConfigService {
             tcpRoutes: databases.flatMap((database) => planTcpRoutes(database, own)),
             certificates,
             defaultCertificateId: issued.find(({ computeWide }) => computeWide)?.id ?? null,
+            tellsStopped: server.capabilities.includes("proxy.stopped"),
             seal: (certificate) =>
                 AgeSealUtils.seal(
                     recipient,
@@ -164,6 +168,7 @@ function planRoute(appDomain: AppDomainRow, own: string[], protection: PlanProte
         pathPrefix: appDomain.pathPrefix,
         port: appDomain.port,
         cloudflareProxied: appDomain.cloudflareProxied,
+        stopped: app.desiredState === "STOPPED",
         traffic: { ...app, allowedAddresses: withOwnAddresses(app.allowedAddresses, own) },
         protection,
         healthPath: app.healthChechHttpGetPath?.startsWith("/") ? app.healthChechHttpGetPath : null,

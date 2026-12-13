@@ -288,7 +288,7 @@ Go structs and Zod schemas are checked against the same JSON fixtures in both su
   buffering, error pages and metrics (served on localhost to the Agent).
 - **Not kept, because nothing in Fastploy uses them:** HTTP/3, pause and resume, read-only targets, and the rollout
   cookie and its scope.
-- **Load balancing:** round-robin across every healthy Replica of the App, on every Server, whichever entrance the
+- **Load balancing:** a random healthy Replica of the App for each request, on every Server, whichever entrance the
   request reached; a preference for nearby Replicas may come later, for Computes that span regions (decision 35).
 - **Added:** targets on other Servers over `wg0`, today's middlewares (the HTTPS redirect, Traffic protection,
   Password and Team login, blocking), TCP and TLS routes for public databases, WebSockets kept through the drain
@@ -514,10 +514,11 @@ owner chose. The first four are the owner's own answers.
     and its address goes into the Compute's DNS records; the user may untick it, for a Server without a public
     address, for example. *Why:* more entrances means no single front door to lose, and with the proxy reaching every
     Replica over `wg0` (decision 35), any entrance serves any App.
-35. **The proxy load-balances round-robin across every healthy Replica of an App, on every Server,** reaching Replicas
+35. **The proxy sends each request to a random healthy Replica of an App, on any Server,** reaching Replicas
     on other Servers over `wg0`. A preference for nearby Replicas may come later, for Computes that span regions.
     *Why:* an even spread whichever entrance a visitor reaches; within one region the extra hop over `wg0` costs less
-    than an uneven load.
+    than an uneven load. A strict turn would pin a visitor whose every page loads one more request, such as its
+    favicon, to one Replica of two.
 36. **The worker rebalances Replicas** when a Server joins, returns from maintenance, or the spread across Servers is
     lopsided: one Replica at a time, start before stop, and only for Apps with at least two Replicas. Volume Apps and
     databases never move by themselves. *Why:* a Compute that grows should use its new Server without a redeploy, and

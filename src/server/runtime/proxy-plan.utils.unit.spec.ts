@@ -35,6 +35,7 @@ const route = (changes: Partial<PlanRoute>): PlanRoute => ({
     pathPrefix: "/",
     port: 3000,
     cloudflareProxied: false,
+    stopped: false,
     traffic: DEFAULT_TRAFFIC_SETTINGS,
     protection: null,
     healthPath: null,
@@ -65,6 +66,7 @@ const input = (changes: Partial<ProxyPlanInput> = {}): ProxyPlanInput => ({
     tcpRoutes: [],
     certificates: [domain, compute, other],
     defaultCertificateId: compute.id,
+    tellsStopped: true,
     seal: (certificate) => `YWdlLWVuY3J5cHRpb24ub3JnL3Yx${certificate.fingerprint.slice(0, 4)}${sealed++}`,
     ...changes,
 });
@@ -216,6 +218,32 @@ describe("proxyPlan", () => {
         const plan = proxyPlan(input({ routes: [], tcpRoutes: [elsewhere, gate], defaultCertificateId: null }));
         expect(plan.payload.tcpRoutes.map(({ host }) => host)).toEqual(["shop.other.app"]);
         expect(plan.payload.certificates).toEqual([]);
+    });
+
+    it("marks the Route of a stopped App, so its proxy says so, and changes the revision when it stops", () => {
+        const running = proxyPlan(input());
+        const stopped = proxyPlan(input({ routes: [route({ stopped: true, replicas: [] })] }));
+        expect(proxyConfigZodModel.parse(stopped.payload).routes[0]).toMatchObject({ stopped: true, targets: [] });
+        expect(stopped.revision).not.toBe(running.revision);
+    });
+
+    it("sends stopped only to an Agent that names proxy.stopped, so an older one still decodes every document", () => {
+        // An Agent released before proxy.stopped decodes routes strictly, without the key.
+        const releasedRoute = proxyConfigZodModel.shape.routes.element.omit({ stopped: true }).strict();
+        const stoppedRoute = route({ stopped: true, replicas: [] });
+        for (const tellsStopped of [true, false]) {
+            const running = proxyPlan(input({ tellsStopped }));
+            expect(running.payload.routes[0]).not.toHaveProperty("stopped");
+            expect(() => releasedRoute.parse(running.payload.routes[0])).not.toThrow();
+        }
+        // A running App's document is the same for both, with the same revision.
+        expect(proxyPlan(input({ tellsStopped: false })).revision).toBe(proxyPlan(input()).revision);
+
+        const older = proxyPlan(input({ tellsStopped: false, routes: [stoppedRoute] }));
+        expect(older.payload.routes[0]).not.toHaveProperty("stopped");
+        expect(() => releasedRoute.parse(older.payload.routes[0])).not.toThrow();
+        const newer = proxyPlan(input({ routes: [stoppedRoute] }));
+        expect(() => releasedRoute.parse(newer.payload.routes[0])).toThrow();
     });
 
     it("carries each App's protection, and changes the revision when it changes", () => {

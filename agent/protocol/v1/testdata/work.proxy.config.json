@@ -49,6 +49,7 @@
                 "host": "docs.c1.fastploy.app",
                 "pathPrefix": "/",
                 "throughCloudflare": true,
+                "stopped": true,
                 "targets": [{ "address": "10.42.6.13:3000", "server": "test-bed-1" }],
                 "healthCheck": { "path": null, "port": null, "intervalSeconds": 1, "timeoutSeconds": 5 },
                 "traffic": { "allowedAddresses": [], "limit": null, "securityHeaders": false },

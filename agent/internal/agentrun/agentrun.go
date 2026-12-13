@@ -705,7 +705,7 @@ func Capabilities(installed, hub, ingress, containers bool) []v1.Capability {
 		capabilities = append(capabilities, v1.CapabilityUpdate, v1.CapabilityReboot)
 	}
 	if ingress {
-		capabilities = append(capabilities, v1.CapabilityProxy, v1.CapabilityProxyUpgrade)
+		capabilities = append(capabilities, v1.CapabilityProxy, v1.CapabilityProxyStopped, v1.CapabilityProxyUpgrade)
 	}
 	// The runtime's documents only once install step 8 put Fastploy's containerd in place: the workloads it runs, the
 	// network document its containers' private addresses and names come from, the storage credentials of the

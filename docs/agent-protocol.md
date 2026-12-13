@@ -141,7 +141,8 @@ document (`bundle.apply`, `mesh.config`, `security.desired`) carries the revisio
 | `workloads.desired` | the workloads document ("The runtime"): every Replica the Server holds, with its priority, desired state and runtime spec | `workloads` | provisional |
 
 Each kind's capability is in `kinds.json`. `cleanup`, `proxy.upgrade` and `runtime.check` were added after the
-hello was frozen; adding one is not a version bump ("What is frozen").
+hello was frozen; adding one is not a version bump ("What is frozen"). A capability may gate an optional field
+rather than a kind: `proxy.stopped` gates a route's `stopped` in `proxy.config`, sent only to an Agent that names it.
 
 **Results** are `{workId, attempt, state, output, error, data}`; `state` is `RUNNING`, `SUCCEEDED`, `FAILED`,
 `RESTARTING` (before a reboot) or `ROLLED_BACK` (an update that never confirmed). `data` is `{sshPasswordKept}` for
@@ -1377,12 +1378,16 @@ for a proxy that already runs the pin succeeds at once.
 **The document.** `proxy.config` is a desired-state document per Server: Cloudflare's ranges (the only sources whose
 forwarded headers the proxy believes), the certificates (each its PEM chain and its key sealed to the Server with
 age), the default certificate (the Compute's wildcard), the Compute's blocking of visitors Cloudflare forwards, the
-drain window, the HTTP routes (hostname, path prefix, whether Cloudflare proxies it, targets on any Server, health
-check, traffic protection) and the TCP routes of public databases: each with its `protocol`, `tls` (the
+drain window, the HTTP routes (hostname, path prefix, whether Cloudflare proxies it, `stopped` when its App is
+stopped, targets on any Server, health check, traffic protection) and the TCP routes of public databases: each with its `protocol`, `tls` (the
 proxy terminates TLS for the hostname on a shared port, PostgreSQL's `SSLRequest` included, and passes the plain stream
 on) or `mysql` (the gate on the database's own public port, which relays the greeting and lets through only a client
 that asks for TLS, answering the others with error 3159), its targets and its allowed addresses, checked before
-anything reaches a target. A new document ends the open connections of a route it removes or whose allowed addresses
+anything reaches a target. A stopped App's route answers every request with a 503 page that says the App is stopped
+and its owner can start it again in Fastploy; a route with no healthy target answers one that asks to try again in a
+moment. `stopped` is optional and sent only as `true`, only to an Agent whose hello names `proxy.stopped`: an Agent
+released before it decodes routes strictly and would refuse the key, so its documents, and their revisions, stay as
+they were. A new document ends the open connections of a route it removes or whose allowed addresses
 no longer admit them. The Agent refuses a document the proxy could not serve (a duplicate or
 missing certificate, a key it cannot open, a range that is not one), keeps the one it accepts at
 `/var/lib/fastploy/proxy/desired.json` (0600, keys still sealed), opens each key into

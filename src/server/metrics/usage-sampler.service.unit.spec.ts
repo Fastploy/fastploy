@@ -88,7 +88,15 @@ beforeEach(() => {
         { id: "server-2", name: "srv-2", cpuMillis: null, memoryBytes: null, capabilities: [] },
     ]);
     mocks.replicas.mockResolvedValue([
-        { id: "r-web1", appId: APP, role: "APP", ready: true, restarts: 0, createdAt: new Date(T0 - 3_600_000) },
+        {
+            id: "r-web1",
+            appId: APP,
+            role: "APP",
+            desiredState: "RUN",
+            ready: true,
+            restarts: 0,
+            createdAt: new Date(T0 - 3_600_000),
+        },
     ]);
     mocks.apps.mockResolvedValue([{ id: APP }]);
     mocks.serverStats.mockImplementation(async (serverId: string) => {
@@ -116,7 +124,7 @@ it("compares each sample with the consumer's last one, and reads every Agent of 
     });
     expect(mocks.replicas).toHaveBeenCalledWith({
         where: { server: { computeId: "compute-1" }, phase: { notIn: ["LOST", "STOPPED"] } },
-        select: { id: true, appId: true, role: true, ready: true, restarts: true, createdAt: true },
+        select: { id: true, appId: true, role: true, desiredState: true, ready: true, restarts: true, createdAt: true },
     });
     expect(mocks.serverStats).toHaveBeenCalledWith("server-1", expect.any(AbortSignal));
     // Only a Server running the proxy is asked for its requests.

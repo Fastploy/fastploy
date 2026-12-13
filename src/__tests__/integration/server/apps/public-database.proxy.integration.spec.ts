@@ -202,6 +202,7 @@ describe("public databases through the proxy", () => {
             blocking: { countries: [], addresses: [] },
             routes: [],
             tcpRoutes: routes.flatMap(publicDatabaseRoutes),
+            tellsStopped: true,
             certificates: [
                 {
                     id: CERTIFICATE_ID,

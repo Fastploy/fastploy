@@ -89,6 +89,8 @@ export type Problem = {
     output?: string;
     /** It fails the rollout only at the progress deadline, never by itself. */
     untilDeadline?: true;
+    /** Within the App's start, where it may clear by itself: no Alert or warning tells of it yet. */
+    early?: true;
 };
 
 /** agent/internal/runtime/report.go */
@@ -98,7 +100,7 @@ const RECENT_CRASH_MS = 10 * 60_000;
 /** About half a minute of back-off. */
 const RESTARTS_BEFORE_FAILING = 2;
 /** Grace for what may clear by itself: a slow registry, a start that waits for its sealed files. */
-const START_GRACE_MS = 30_000;
+export const START_GRACE_MS = 30_000;
 /**
  * An App may open another port first, as a debugger, a metrics endpoint or a sidecar does, and its own one later: a
  * minute, or the startup check's whole allowance.
@@ -116,6 +118,16 @@ const EXITED = /; it starts again in \S+\.$/;
 const STARTUP_KILL =
     /^The container was stopped because the startup check failed \d+ times in a row: ([\s\S]*?); it starts again in \S+\.$/;
 const CHECK_FAILS = /^The (startup|readiness) check fails: ([\s\S]*)$/;
+
+/**
+ * A Health Check that gets no answer, on a Replica that runs: what every App says for a moment as it starts, and what
+ * `portProblem` holds back until the start grace and the Start period passed. A crash, a pull or an HTTP answer is
+ * none of it, and is told at once.
+ */
+export function clearsAsItStarts(phase: string, message: string | null) {
+    const failure = CHECK_FAILS.exec(message ?? "")?.[2];
+    return ["STARTING", "RUNNING"].includes(phase) && failure !== undefined && !/answered [45]\d\d/.test(failure);
+}
 /** The ports the Agent found the container listening on, when the check's port is not among them. */
 const LISTENS_ON = /^nothing answers on port \d+ \([\s\S]*\); the container listens on (\d+(?:, \d+)*)$/;
 /** An executable the start command names that cannot run: the start command's fault, not the Server's. */
@@ -253,20 +265,25 @@ function answerProblem(failure: string, starting: boolean, facts: RolloutFacts, 
 
 /**
  * A Replica that still listens only on other ports on a fresh report fails after its grace: waiting will not make the
- * App serve the checked one. The Agent reports each new reason, so a port the App opened since shows.
+ * App serve the checked one. The Agent reports each new reason, so a port the App opened since shows. Every App
+ * answers nowhere for a moment as it starts, so none of this is told before the start grace and the Health Check's
+ * Start period passed.
  */
 function portProblem(failure: string, facts: RolloutFacts, ran: Ran): Problem {
     const port = checkPort(facts.rollout.readiness);
     const elsewhere = otherPorts(failure, port);
+    const early = ran.ms < START_GRACE_MS + (facts.rollout.startPeriodSeconds ?? 0) * 1000;
+    const told = early ? { early: true as const } : {};
     if (port !== undefined && elsewhere) {
         const grace = Math.max(OTHER_PORT_GRACE_MS, (facts.rollout.startupSeconds ?? 0) * 1000);
-        return { kind: "NOT_READY", detail: wrongPortWords(port, elsewhere), terminal: ran.ms >= grace && ran.fresh };
+        const detail = wrongPortWords(port, elsewhere);
+        return { kind: "NOT_READY", detail, terminal: ran.ms >= grace && ran.fresh, ...told };
     }
     const detail =
         port !== undefined && /connection refused/i.test(failure)
             ? refusedPortWords(port)
             : failsCheckWords(checkResult(failure, port));
-    return { kind: "NOT_READY", detail, terminal: false, untilDeadline: true };
+    return { kind: "NOT_READY", detail, terminal: false, untilDeadline: true, ...told };
 }
 
 /**
@@ -294,14 +311,14 @@ function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<s
 const isLive = ({ desiredState, phase }: RolloutReplica) =>
     desiredState !== "STOP" && !["STOPPED", "LOST"].includes(phase);
 
-/** The Alerts on Replicas read the same facts a rollout fails on. */
+/** The Alerts on Replicas read the same facts a rollout fails on, once a problem outlasted the App's start. */
 export function replicaProblems(facts: RolloutFacts): (Problem & { replicaId: string })[] {
     const servers = new Map(facts.servers.map((server) => [server.id, server]));
-    return facts.replicas
-        .filter(isLive)
-        .flatMap((replica) =>
-            problemsOf(replica, facts, servers).map((problem) => ({ ...problem, replicaId: replica.id })),
-        );
+    return facts.replicas.filter(isLive).flatMap((replica) =>
+        problemsOf(replica, facts, servers)
+            .filter((problem) => !problem.early)
+            .map((problem) => ({ ...problem, replicaId: replica.id })),
+    );
 }
 
 const failure = (problem: Problem, detail = problem.detail): Failure => ({

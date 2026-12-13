@@ -17,6 +17,11 @@ type errorResponse struct {
 
 var templates = template.Must(template.ParseFS(DefaultErrorPages, "*.html"))
 
+// Unavailable is what the 503 page says: Stopped for an App its owner stopped, else that it can't take requests now.
+type Unavailable struct {
+	Stopped bool
+}
+
 // SetErrorResponse asks the error page middleware to answer with statusCode once the handler returns. Headers the
 // handler set, such as Retry-After, go out with the page.
 func SetErrorResponse(w http.ResponseWriter, r *http.Request, statusCode int, templateArguments any) {
