@@ -114,8 +114,6 @@ class BuildService {
         const own = await this.ownBuild(deploymentId, app, buildsForApp, revision);
         if (own) return own;
         const buildMethod = this.getBuildMethod(app);
-        await dlog(deploymentId, `Initialized app build...`);
-        await dlog(deploymentId, `Selected build method: ${buildMethod}`);
         await dlog(deploymentId, `Trying to clone repository...`);
         const { latestRemoteGitHash, latestRemoteGitCommitMessage } = revision?.gitCommitHash
             ? {

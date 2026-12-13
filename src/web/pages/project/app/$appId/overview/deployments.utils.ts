@@ -28,14 +28,14 @@ export type DeployStep = {
 };
 
 /**
- * Queued (or where its image copy is), Build, Deploy, Live: where this deploy is, with the times we know. The version
- * of a stopped App ends at Stopped, never Live.
+ * Queued (or where its image copy is), Build (Reuse image when an earlier build's image runs), Deploy, Live: where
+ * this deploy is, with the times we know. The version of a stopped App ends at Stopped, never Live.
  */
 export function getDeploySteps(item: DeploymentInfoModel, withBuild: boolean, elapsed?: number): DeployStep[] {
     const stopped = item.status === "SHUTDOWN" || item.status === "SHUTTING_DOWN";
     const steps = [
         { id: "queued", label: queuedStep(item.imageCopy) },
-        ...(withBuild ? [{ id: "build", label: "Build" }] : []),
+        ...(withBuild ? [{ id: "build", label: item.reusedImage ? "Reuse image" : "Build" }] : []),
         { id: "deploy", label: "Deploy" },
         { id: "live", label: stopped ? describeStatus("app", item.status).label : "Live" },
     ];
@@ -48,7 +48,7 @@ export function getDeploySteps(item: DeploymentInfoModel, withBuild: boolean, el
         SHUTTING_DOWN: "live",
         UNKNOWN: "queued",
         // A failed deploy failed at its Build when the Build never finished, otherwise at rollout.
-        ERROR: withBuild && item.buildSeconds === undefined ? "build" : "deploy",
+        ERROR: withBuild && !item.reusedImage && item.buildSeconds === undefined ? "build" : "deploy",
         // A cancelled one stopped at its rollout once it had Replicas, otherwise before.
         CANCELLED: item.rolloutId ? "deploy" : "queued",
     };

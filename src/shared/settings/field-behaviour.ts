@@ -23,15 +23,23 @@ export const fieldBehaviour: Record<FieldId, Behaviour> = {
     availabilityMode: "staged",
 };
 
+/** A save toast's second line, or how to word it for the number of changes saved. */
+export type SavedDescription = string | ((changes: number) => string);
+
+/** The second line for `changes` saved changes. */
+export function describeSaved(description: SavedDescription | undefined, changes: number) {
+    return typeof description === "function" ? description(changes) : description;
+}
+
 /** What saving the fields says: a staged field among them waits for a deploy, so the card says to deploy. */
-const SAVED_NOTICE: Record<Behaviour, string> = {
-    staged: "Deploy the App to apply them.",
+const SAVED_NOTICE: Record<Behaviour, SavedDescription> = {
+    staged: (changes) => `Deploy the App to apply ${changes === 1 ? "it" : "them"}.`,
     noRestart: "Applied without a restart.",
     live: "Applied.",
 };
 
 /** The notice for saving `fields` together: the slowest behaviour among them decides. */
-export function savedNoticeOf(fields: readonly FieldId[]): string {
+export function savedNoticeOf(fields: readonly FieldId[]): SavedDescription {
     const behaviours = new Set(fields.map((field) => fieldBehaviour[field]));
     if (behaviours.has("staged")) return SAVED_NOTICE.staged;
     return behaviours.has("noRestart") ? SAVED_NOTICE.noRestart : SAVED_NOTICE.live;

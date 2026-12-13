@@ -24,6 +24,7 @@ function ProfileCard({ save }: { save: (state: unknown, values: Values) => Promi
             save={save}
             afterSave={(values, stored) => stored ?? values}
             saved="Profile saved"
+            savedDescription={(changes) => `Deploy the App to apply ${changes === 1 ? "it" : "them"}.`}
         >
             <input aria-label="Name" {...form.register("name")} />
             <input aria-label="First tag" {...form.register("tags.0")} />
@@ -125,6 +126,18 @@ describe.each(layouts)("SettingsFormCard $name", ({ wrap, saveButton }) => {
         await waitFor(() => expect(toast.success).toHaveBeenCalled());
         expect(value("Name")).toBe("Web");
         expect(unsaved()).toBe(false);
+    });
+
+    it.each([
+        { edits: ["Name"], description: "Deploy the App to apply it." },
+        { edits: ["Name", "First tag"], description: "Deploy the App to apply them." },
+    ])("words the saved toast for $edits.length changed fields", async ({ edits, description }) => {
+        render(wrap(<ProfileCard save={vi.fn().mockResolvedValue(stored({ name: "web", tags: ["x", "b"] }))} />));
+        for (const label of edits) type(label, label === "Name" ? "web" : "x");
+        fireEvent.click(screen.getByRole("button", { name: saveButton }));
+        await waitFor(() =>
+            expect(toast.success).toHaveBeenCalledWith("Profile saved", expect.objectContaining({ description })),
+        );
     });
 
     it("keeps every edit, sent or not, when the save fails", async () => {

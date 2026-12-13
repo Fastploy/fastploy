@@ -40,7 +40,8 @@ const request = (id: string, status: string, createdAt: string) => ({
     createdAt: new Date(createdAt),
     gitCommitHash: null,
     gitCommitMessage: null,
-    buildJobName: null,
+    buildJobName: null as string | null,
+    buildState: null as string | null,
     imageCopyStartedAt: null as Date | null,
     imageStorageBusySince: null as Date | null,
 });
@@ -112,6 +113,24 @@ describe("deployment.service", () => {
             ["d2", "COPYING"],
             ["d1", undefined],
             ["d0", undefined],
+        ]);
+    });
+
+    it("tells a Deployment that runs an earlier build's image from one that built its own", async () => {
+        vi.mocked(appDeploymentService.getRecentRequests).mockResolvedValue([
+            { ...request("d3", "APPLIED", "2026-12-03T00:00:00Z"), buildJobName: "b000000000001" },
+            {
+                ...request("d2", "APPLIED", "2026-12-02T00:00:00Z"),
+                buildJobName: "b000000000001",
+                buildState: "SUCCEEDED",
+            },
+            request("d1", "PENDING", "2026-12-01T00:00:00Z"),
+        ]);
+        const history = await deploymentService.getDeploymentHistory("app-1");
+        expect(history.map(({ deploymentId, reusedImage }) => [deploymentId, reusedImage])).toEqual([
+            ["d3", true],
+            ["d2", false],
+            ["d1", false],
         ]);
     });
 

@@ -14,10 +14,20 @@ vi.mock("sonner", () => ({ toast }));
 const schema = z.object({ name: z.string().min(1, "Enter a name.") });
 type Save = (state: unknown, values: { name: string }) => Promise<ServerActionResult<unknown, unknown>>;
 
-function NameCard({ label, save, saved = `${label} saved` }: { label: string; save: Save; saved?: string }) {
+function NameCard({
+    label,
+    save,
+    saved = `${label} saved`,
+    savedDescription,
+}: {
+    label: string;
+    save: Save;
+    saved?: string;
+    savedDescription?: (changes: number) => string;
+}) {
     const form = useForm({ resolver: zodResolver(schema), defaultValues: { name: label.toLowerCase() } });
     return (
-        <SettingsFormCard title={label} form={form} save={save} saved={saved}>
+        <SettingsFormCard title={label} form={form} save={save} saved={saved} savedDescription={savedDescription}>
             <input aria-label={label} {...form.register("name")} aria-invalid={!!form.formState.errors.name} />
             <p>{form.formState.errors.name?.message}</p>
         </SettingsFormCard>
@@ -85,6 +95,23 @@ it("saves every changed card with one toast, and only the changed ones", async (
     expect(saveBuild).toHaveBeenCalledWith(expect.anything(), { name: "docker" });
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith("Changes saved", { description: undefined, action: undefined });
+});
+
+it("words one toast for the changes every card saved together", async () => {
+    const deployToApply = (changes: number) => `Deploy the App to apply ${changes === 1 ? "it" : "them"}.`;
+    render(
+        <SettingsFormGroup>
+            <NameCard label="Source" save={ok()} savedDescription={deployToApply} />
+            <NameCard label="Build" save={ok()} />
+        </SettingsFormGroup>,
+    );
+    type("Source", "web");
+    type("Build", "docker");
+    await press("Save");
+    expect(toast.success).toHaveBeenCalledWith("Changes saved", {
+        description: "Deploy the App to apply them.",
+        action: undefined,
+    });
 });
 
 it("keeps a refused card's changes with its error in view, while the others save", async () => {

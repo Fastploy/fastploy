@@ -41,7 +41,8 @@ function withoutInternals(text: string) {
 /** Fastploy's own lines, where they name the IDs behind a step. */
 const FASTPLOY_LINES: [RegExp, (match: RegExpMatchArray) => string | undefined][] = [
     [/^Deployment \S+ for App \S+$/, () => "Deployment started."],
-    [/^Latest remote git hash: ([0-9a-f]{7})[0-9a-f]*$/, (match) => `Building commit ${match[1]}.`],
+    // Said before the Deployment knows whether it reuses an earlier build's image or builds one.
+    [/^Latest remote git hash: ([0-9a-f]{7})[0-9a-f]*$/, (match) => `Deploying commit ${match[1]}.`],
     [/^Build b[0-9a-f]{12} queued\.$/, () => "Build queued."],
     [/^Build Server pinned to: /, () => "Building on the Server chosen in the build settings."],
     [/^\[ERROR\] Build b[0-9a-f]{12} failed: (.*)$/, (match) => `[ERROR] ${match[1]}`],

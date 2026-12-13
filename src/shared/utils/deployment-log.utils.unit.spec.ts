@@ -8,7 +8,7 @@ describe("friendlyDeploymentLog", () => {
     it("rewrites Fastploy's own lines that name IDs", () => {
         expect(friendlyDeploymentLog("Deployment 2f1c for App app-web-0a05f4ae")).toBe("Deployment started.");
         expect(friendlyDeploymentLog("Latest remote git hash: e68016c9c677afe5e50f079d284f98b70465104f")).toBe(
-            "Building commit e68016c.",
+            "Deploying commit e68016c.",
         );
         expect(friendlyDeploymentLog("Build b0a05f4ae7492 queued.")).toBe("Build queued.");
         expect(friendlyDeploymentLog("Configured 1 Storage Volumes.")).toBe("Configured 1 Storage Volumes.");

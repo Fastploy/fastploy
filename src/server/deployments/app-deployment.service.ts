@@ -493,6 +493,7 @@ export class AppDeploymentService {
             gitCommitHash: true,
             gitCommitMessage: true,
             buildJobName: true,
+            buildState: true,
             imageCopyStartedAt: true,
             imageStorageBusySince: true,
         };

@@ -65,6 +65,24 @@ describe("getDeploySteps", () => {
         ]);
     });
 
+    it("names the step a deploy that reused an earlier build's image passed Reuse image, never Build", () => {
+        const steps = getDeploySteps(deployment({ status: "DEPLOYED", reusedImage: true }), true);
+        expect(steps.map(({ label, state }) => [label, state])).toEqual([
+            ["Queued", "done"],
+            ["Reuse image", "done"],
+            ["Deploy", "done"],
+            ["Live", "done"],
+        ]);
+        // Without a build of its own, a failure is the rollout's.
+        const failed = getDeploySteps(deployment({ status: "ERROR", reusedImage: true }), true);
+        expect(failed.map(({ id, state }) => [id, state])).toEqual([
+            ["queued", "done"],
+            ["build", "done"],
+            ["deploy", "failed"],
+            ["live", "todo"],
+        ]);
+    });
+
     it.each(["DEPLOYED", "SHUTDOWN", "SHUTTING_DOWN"] as const)("finishes every step when %s", (status) => {
         expect(states(deployment({ status }), false).map(([, state, , passed]) => [state, passed])).toEqual([
             ["done", true],

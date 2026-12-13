@@ -10,11 +10,18 @@ import {
     useState,
 } from "react";
 import { toast } from "sonner";
+import { describeSaved, type SavedDescription } from "@/shared/settings/field-behaviour";
 import { Button } from "@/web/components/ui/button";
 import { Spinner } from "@/web/components/ui/spinner";
 import { UNSAVED_ATTRIBUTE } from "./settings-form-group.utils";
 
-export type SavedNotice = { title: string; description?: string; action?: { label: string; onClick: () => void } };
+/** What a card saved: its toast, and how many changes it saved, which the toast's second line may count. */
+export type SavedNotice = {
+    title: string;
+    description?: SavedDescription;
+    action?: { label: string; onClick: () => void };
+    changes: number;
+};
 
 /** One settings card in a group: how many fields it changed, and how it saves or drops them. */
 type Member = {
@@ -36,11 +43,15 @@ function toastSaved(notices: SavedNotice[]) {
     const [first] = notices;
     if (!first) return;
     if (notices.length === 1) {
-        toast.success(first.title, { description: first.description, action: first.action });
+        toast.success(first.title, {
+            description: describeSaved(first.description, first.changes),
+            action: first.action,
+        });
         return;
     }
+    const changes = notices.reduce((sum, notice) => sum + notice.changes, 0);
     toast.success("Changes saved", {
-        description: notices.find(({ description }) => description)?.description,
+        description: describeSaved(notices.find(({ description }) => description)?.description, changes),
         action: notices.find(({ action }) => action)?.action,
     });
 }
