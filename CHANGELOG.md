@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.70.5](https://github.com/Fastploy/fastploy/compare/v0.70.4...v0.70.5) (2026-12-13)
+
+### Bug Fixes
+
+* **live:** show Replicas, domains, deploy changes and Backups as soon as the server knows ([#140](https://github.com/Fastploy/fastploy/issues/140)) ([212e2b8](https://github.com/Fastploy/fastploy/commit/212e2b832b8860d14c82177e5d9a15c3b4200ccf))
+* **ui:** searchable branch picker, counted save toast, reused-image deploy step, whole database names ([#141](https://github.com/Fastploy/fastploy/issues/141)) ([0ba523a](https://github.com/Fastploy/fastploy/commit/0ba523ac734339d7a6a1e6ed59fee23fcc58b791))
+
 ## [0.70.4](https://github.com/Fastploy/fastploy/compare/v0.70.3...v0.70.4) (2026-12-13)
 
 ### Bug Fixes
