@@ -25,12 +25,27 @@ export function runStatus({ status, cancelRequestedAt }: RunState): RunStatus {
 
 export const canCancel = ({ status, cancelRequestedAt }: RunState) => status === "RUNNING" && !cancelRequestedAt;
 
-/** What started a run: a Cron job on its schedule, someone's Run now, or a command. */
-export function runSource(run: AppJobRun, cronJobs: Pick<CronJobView, "id" | "name">[]) {
-    if (!run.cronJobId) return "Command";
-    const name = cronJobs.find(({ id }) => id === run.cronJobId)?.name ?? "Deleted cron job";
+type CronJobNames = Pick<CronJobView, "id" | "name">[];
+
+/**
+ * A deleted Cron job's runs keep its name but lose its ID, and a scheduled run whose job was deleted before the run
+ * was recorded has neither.
+ */
+const ofCronJob = (run: AppJobRun) => Boolean(run.cronJobId || run.job || run.trigger === "SCHEDULE");
+
+/**
+ * What started a run: a Cron job on its schedule, someone's Run now, or a command. A run keeps the name its job had
+ * when it ran, so renaming or deleting a job, or giving another job its name, never changes its past runs.
+ */
+export function runSource(run: AppJobRun, cronJobs: CronJobNames) {
+    if (!ofCronJob(run)) return "Command";
+    const name = run.job ?? cronJobs.find(({ id }) => id === run.cronJobId)?.name ?? "Deleted cron job";
     return run.trigger === "SCHEDULE" ? name : `${name} · Run now`;
 }
+
+/** A run of a Cron job the App no longer has, which its name alone does not say. */
+export const ofDeletedCronJob = (run: AppJobRun, cronJobs: CronJobNames) =>
+    Boolean(run.job) && !cronJobs.some(({ id }) => id === run.cronJobId);
 
 /** The newest run of each Cron job, from runs listed newest first. */
 export function lastRuns(runs: AppJobRun[]) {

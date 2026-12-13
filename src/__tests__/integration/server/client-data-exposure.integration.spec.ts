@@ -256,7 +256,7 @@ describe("client-facing reads", () => {
         });
         expect(reads.shareableVolumes).toEqual([expect.objectContaining({ app: { name: "files" } })]);
         expect(reads.appBackups).toEqual([
-            expect.objectContaining({ storageConnection: { name: "Backups", managed: false } }),
+            expect.objectContaining({ storageConnectionId: expect.any(String), lastRun: null }),
         ]);
         expect(reads.environments).toEqual([expect.not.objectContaining({ apps: expect.anything() })]);
         expect(reads.notificationWebhooks).toEqual([

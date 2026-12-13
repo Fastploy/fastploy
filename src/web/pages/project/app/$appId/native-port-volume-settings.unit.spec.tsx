@@ -105,3 +105,23 @@ it("retains a read-only volume mount when editing its size", async () => {
         expect(saveVolume).toHaveBeenCalledWith(expect.objectContaining({ id: "volume", readOnly: true, size: 2_048 })),
     );
 });
+
+it("adds a Volume with the mount path and size it shows, without typing either", async () => {
+    // The App mounts a Volume at /data already.
+    const app = { ...createTestApp(), appVolumes: [{ containerMountPath: "/data" }] as never };
+    render(
+        <StorageEditDialog app={app}>
+            <button type="button">Add volume</button>
+        </StorageEditDialog>,
+        { wrapper: settingsWrapper(api) },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add volume" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Mount path").value).toBe("/data-2");
+    expect(screen.getByLabelText<HTMLInputElement>("Storage size").value).toBe("10");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+        expect(saveVolume).toHaveBeenCalledWith(
+            expect.objectContaining({ containerMountPath: "/data-2", size: 10_240, sharedAccess: false }),
+        ),
+    );
+});

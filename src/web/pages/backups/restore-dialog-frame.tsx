@@ -10,7 +10,10 @@ import {
     DialogTitle,
 } from "@/web/components/ui/dialog";
 
-/** A database restore's dialog: what it replaces, the choices it needs, and the button that starts it. */
+/**
+ * A database restore's dialog: what it replaces, the choices it needs, and the button that starts it, worded and
+ * coloured for what it replaces when `replaces` names it.
+ */
 export function RestoreDialogFrame({
     open,
     title,
@@ -18,6 +21,7 @@ export function RestoreDialogFrame({
     canRestore,
     onClose,
     onRestore,
+    replaces,
     children,
 }: {
     open: boolean;
@@ -26,6 +30,7 @@ export function RestoreDialogFrame({
     canRestore: boolean;
     onClose: () => void;
     onRestore: () => void;
+    replaces?: boolean;
     children?: ReactNode;
 }) {
     return (
@@ -40,8 +45,8 @@ export function RestoreDialogFrame({
                     <Button variant="secondary" onClick={onClose}>
                         Cancel
                     </Button>
-                    <Button disabled={!canRestore} onClick={onRestore}>
-                        Restore database
+                    <Button variant={replaces ? "destructive" : "default"} disabled={!canRestore} onClick={onRestore}>
+                        {replaces ? "Replace data" : "Restore database"}
                     </Button>
                 </DialogFooter>
             </DialogContent>

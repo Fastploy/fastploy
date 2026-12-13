@@ -11,6 +11,7 @@ import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { DialogBody } from "@/web/components/ui/dialog";
 import { useFormActionResult } from "@/web/lib/hooks/use-form-action-result";
 import { deployNowAction } from "../deploy-now";
+import { getStorageDefaults } from "./storage-defaults.utils";
 import { StoragePolicyFields, StorageSizeFields } from "./storage-fields";
 import { useVolumeSaveAction } from "./use-volume-save-action";
 
@@ -26,7 +27,7 @@ export default function StorageEditDialog({
     const [isOpen, setIsOpen] = useState<boolean>(false);
     const form = useForm<z.input<typeof appVolumeEditZodModel>, unknown, z.output<typeof appVolumeEditZodModel>>({
         resolver: zodResolver(appVolumeEditZodModel),
-        defaultValues: getStorageDefaults(volume, app.replicas),
+        defaultValues: getStorageDefaults(volume, app.replicas, app.appVolumes),
     });
 
     const [state, formAction] = useVolumeSaveAction(app.id, volume?.id);
@@ -41,8 +42,8 @@ export default function StorageEditDialog({
     });
 
     useEffect(() => {
-        form.reset(getStorageDefaults(volume, app.replicas));
-    }, [volume, form, app.replicas]);
+        form.reset(getStorageDefaults(volume, app.replicas, app.appVolumes));
+    }, [volume, form, app.replicas, app.appVolumes]);
 
     return (
         <ActionFormDialog
@@ -64,15 +65,4 @@ export default function StorageEditDialog({
             <DialogFormFooter onCancel={() => setIsOpen(false)} />
         </ActionFormDialog>
     );
-}
-
-function getStorageDefaults(volume: AppVolume | undefined, replicas: number): z.input<typeof appVolumeEditZodModel> {
-    return {
-        containerMountPath: volume?.containerMountPath ?? "",
-        size: volume?.size ?? "",
-        sharedAccess: volume?.sharedAccess ?? replicas > 1,
-        shareWithOtherApps: volume?.shareWithOtherApps ?? false,
-        readOnly: volume?.readOnly ?? false,
-        sharedVolumeId: volume?.sharedVolumeId ?? undefined,
-    };
 }

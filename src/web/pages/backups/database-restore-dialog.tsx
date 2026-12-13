@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
+import { Checkbox } from "@/web/components/ui/checkbox";
 import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
@@ -16,14 +17,15 @@ type BackupChoice = { artifactId: string; label: string };
 
 const NEW = "new";
 
-const DESCRIPTIONS = {
-    existing: "This replaces the database's data. Fastploy saves a copy first, so you can undo it.",
-    new: "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.",
-};
+const NEW_DESCRIPTION =
+    "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.";
+
+const replacesDescription = (name: string) =>
+    `This deletes the data in ${name} and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.`;
 
 /**
  * A logical Backup restores into a new database, which leaves every other one as it is, or replaces the data of its
- * own database or any other of the same type. A deleted database's Backups restore into a new one by default.
+ * own database or any other of the same type. A new database is the default, as the one choice that changes nothing.
  */
 export function DatabaseRestoreDialog({
     open,
@@ -49,7 +51,7 @@ export function DatabaseRestoreDialog({
             <RestoreDialogFrame
                 open={open}
                 title="Restore database"
-                description={DESCRIPTIONS.new}
+                description={NEW_DESCRIPTION}
                 canRestore={false}
                 onClose={choices.onClose}
                 onRestore={() => undefined}
@@ -83,26 +85,36 @@ function RestoreChoices({
     const { policy } = target;
     const sameType = databases.filter(({ engine }) => engine === policy.databaseEngine);
     const defaults = newDatabaseDefaults(policy, environments);
-    const [into, setInto] = useState(sameType.some(({ id }) => id === policy.appId) ? (policy.appId ?? NEW) : NEW);
+    const [into, setInto] = useState(NEW);
+    const [confirmed, setConfirmed] = useState(false);
     const [name, setName] = useState(defaults.name);
     const [environmentId, setEnvironmentId] = useState(defaults.environmentId);
-    const isNew = into === NEW;
-    const canRestore = !busy && (isNew ? Boolean(name.trim() && environmentId) : Boolean(into));
+    const replaced = sameType.find(({ id }) => id === into);
+    const canRestore = !busy && (replaced ? confirmed : Boolean(name.trim() && environmentId));
     return (
         <RestoreDialogFrame
             open={open}
             title="Restore database"
-            description={isNew ? DESCRIPTIONS.new : DESCRIPTIONS.existing}
+            description={replaced ? replacesDescription(replaced.name) : NEW_DESCRIPTION}
             canRestore={canRestore}
+            replaces={Boolean(replaced)}
             onClose={onClose}
             onRestore={() =>
-                isNew ? onRestoreNew(target, { environmentId: environmentId ?? "", name }) : onRestore(target, into)
+                replaced
+                    ? onRestore(target, replaced.id)
+                    : onRestoreNew(target, { environmentId: environmentId ?? "", name })
             }
         >
             {children}
             <div className="space-y-2">
                 <Label htmlFor="restore-into">Restore into</Label>
-                <Select value={into} onValueChange={setInto}>
+                <Select
+                    value={into}
+                    onValueChange={(next) => {
+                        setInto(next);
+                        setConfirmed(false);
+                    }}
+                >
                     <SelectTrigger id="restore-into">
                         <SelectValue placeholder="Choose a database" />
                     </SelectTrigger>
@@ -117,7 +129,9 @@ function RestoreChoices({
                     </SelectContent>
                 </Select>
             </div>
-            {isNew && (
+            {replaced ? (
+                <ReplaceConfirmation name={replaced.name} confirmed={confirmed} onConfirmedChange={setConfirmed} />
+            ) : (
                 <NewDatabaseFields
                     name={name}
                     onNameChange={setName}
@@ -127,6 +141,30 @@ function RestoreChoices({
                 />
             )}
         </RestoreDialogFrame>
+    );
+}
+
+/** Replacing a database's data is never the default, and takes a second, explicit yes. */
+function ReplaceConfirmation({
+    name,
+    confirmed,
+    onConfirmedChange,
+}: {
+    name: string;
+    confirmed: boolean;
+    onConfirmedChange: (confirmed: boolean) => void;
+}) {
+    return (
+        <div className="flex items-start gap-3 rounded-lg border border-destructive/50 p-4">
+            <Checkbox
+                id="restore-replace-confirm"
+                checked={confirmed}
+                onCheckedChange={(state) => onConfirmedChange(state === true)}
+            />
+            <Label htmlFor="restore-replace-confirm" className="text-danger">
+                Replace all data in {name} with this Backup
+            </Label>
+        </div>
     );
 }
 

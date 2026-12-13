@@ -1,5 +1,13 @@
 import { APP_JOB_RUN_STATUSES, type AppJobRun } from "@/shared/model/app-job.model";
-import { canCancel, lastRuns, needsRefresh, runDuration, runSource, runStatus } from "./jobs-view.utils";
+import {
+    canCancel,
+    lastRuns,
+    needsRefresh,
+    ofDeletedCronJob,
+    runDuration,
+    runSource,
+    runStatus,
+} from "./jobs-view.utils";
 
 const run = (overrides: Partial<AppJobRun>): AppJobRun => ({
     id: "run-1",
@@ -16,6 +24,25 @@ it("names what started a run", () => {
     expect(runSource(run({ cronJobId: "job-1", trigger: "SCHEDULE" as const }), jobs)).toBe("Nightly cleanup");
     expect(runSource(run({ cronJobId: "job-1" }), jobs)).toBe("Nightly cleanup · Run now");
     expect(runSource(run({ cronJobId: "gone", trigger: "SCHEDULE" as const }), jobs)).toBe("Deleted cron job");
+});
+
+it("names a run after its job as it was when it ran, and marks a deleted job's runs", () => {
+    // Renamed since: the run keeps its old name.
+    const renamed = run({ cronJobId: "job-1", job: "Hourly cleanup", trigger: "SCHEDULE" as const });
+    expect(runSource(renamed, jobs)).toBe("Hourly cleanup");
+    expect(ofDeletedCronJob(renamed, jobs)).toBe(false);
+    // Deleted: its runs lose the job's ID but keep its name, even when another job now has that name.
+    const deleted = run({ job: "Nightly cleanup", trigger: "SCHEDULE" as const });
+    expect(runSource(deleted, jobs)).toBe("Nightly cleanup");
+    expect(ofDeletedCronJob(deleted, jobs)).toBe(true);
+    const deletedRunNow = run({ job: "Report" });
+    expect(runSource(deletedRunNow, jobs)).toBe("Report · Run now");
+    expect(ofDeletedCronJob(deletedRunNow, jobs)).toBe(true);
+    // Deleted before its Server reported the run: no name is left.
+    const unnamed = run({ trigger: "SCHEDULE" as const });
+    expect(runSource(unnamed, jobs)).toBe("Deleted cron job");
+    expect(ofDeletedCronJob(unnamed, jobs)).toBe(false);
+    expect(ofDeletedCronJob(run({}), jobs)).toBe(false);
 });
 
 it("finds each cron job's newest run", () => {
