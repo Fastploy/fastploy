@@ -35,6 +35,7 @@ import endpointsPort from "@/server/runtime/endpoints.port";
 import placementService from "@/server/runtime/placement.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import { closeListenConnection } from "@/server/signals/notify";
+import { liveChanges } from "@/server/utils/live-changes.utils";
 import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { netConfigZodModel } from "@/shared/agent-protocol/v1/net";
 import type { AgentContainerStatus, AgentRuntimeStats } from "@/shared/agent-protocol/v1/runtime";
@@ -707,22 +708,38 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await appService.buildAndDeploy(appId);
         await settle(appId, () => healthy);
         const states: string[][] = [];
+        const order: string[] = [];
         const changed = vi.spyOn(endpointsPort, "changed").mockImplementation(async () => {
+            order.push("proxy");
             const rows = await db().replica.findMany({ where: { appId }, select: { desiredState: true } });
             // Each proxy document already marks the App's routes stopped.
             const { desiredState } = await db().app.findUniqueOrThrow({ where: { id: appId } });
             states.push([desiredState, ...rows.map((row) => row.desiredState)]);
             return [];
         });
+        const withPlacement = placementService.withPlacement.bind(placementService);
+        const placed = vi.spyOn(placementService, "withPlacement").mockImplementation(async (computeId, work) => {
+            const result = await withPlacement(computeId, work);
+            order.push("committed");
+            return result;
+        });
+        const published = vi.spyOn(liveChanges, "publish").mockImplementation((change) => {
+            if (change.topic === "app" && change.id === appId) order.push("live");
+        });
         try {
             await deploymentService.stopApp(await appService.getExtendedById(appId));
         } finally {
             changed.mockRestore();
+            placed.mockRestore();
+            published.mockRestore();
         }
         expect(states).toEqual([
             ["STOPPED", "DRAIN", "DRAIN"],
             ["STOPPED", "STOP", "STOP"],
         ]);
+        // The dashboard hears it stopping as soon as it is, not once the entrances applied it.
+        const committed = order.indexOf("committed");
+        expect(order.slice(committed, committed + 3)).toEqual(["committed", "live", "proxy"]);
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
             desiredState: "STOPPED",
             liveReplicas: 0,

@@ -270,6 +270,8 @@ class RolloutService {
             });
             return serving.map(({ serverId }) => serverId);
         });
+        // The dashboard reads it stopping at once, not after the entrances applied it.
+        liveChanges.publish({ topic: "app", id: appId });
         if (drained.length > 0) await this.publish(computeId, drained, true);
         const halted = await placementService.withPlacement(computeId, async (tx) => {
             const running = await tx.replica.findMany({
