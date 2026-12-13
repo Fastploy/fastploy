@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import * as z from "zod";
+import { DeploymentRetryingError } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import previewDeploymentService from "../deployments/preview-deployment.service";
@@ -26,7 +27,17 @@ vi.mock("./github-app.service", () => ({
 }));
 vi.mock("./github-installation.service", () => ({ default: {} }));
 vi.mock("../utils/live-changes.utils", () => ({ liveChanges: { publish: vi.fn() } }));
-vi.mock("../apps/app.service", () => ({ default: { buildAndDeploy: vi.fn() } }));
+// A deploy a person waits on answers as started while it retries, as appService.requestDeploy does.
+vi.mock("../apps/app.service", async () => {
+    const { startedAnyway } = await import("@/shared/model/service.exception.model");
+    const buildAndDeploy = vi.fn();
+    return {
+        default: {
+            buildAndDeploy,
+            requestDeploy: async (...args: unknown[]) => Promise.resolve(buildAndDeploy(...args)).catch(startedAnyway),
+        },
+    };
+});
 vi.mock("../stacks/file/file-stack.service", () => ({
     default: { onPush: vi.fn(), onPullRequest: vi.fn(async () => undefined) },
 }));
@@ -114,6 +125,19 @@ describe("GitHub push and pull request webhooks", () => {
         expect(ids[3]).toBe(ids[1]);
         expect(new Set(ids).size).toBe(4);
         for (const id of ids) expect(z.uuid().parse(id)).toBe(id);
+    });
+
+    it("keeps the delivery done when a deploy is left for the worker to try again", async () => {
+        findApps.mockResolvedValueOnce([{ id: "web", watchPaths: [] }] as never);
+        vi.mocked(appService.buildAndDeploy).mockRejectedValueOnce(
+            new DeploymentRetryingError("d-web", new Error("Compute Agent is offline.")),
+        );
+
+        await service.handle({ deliveryId: "push-4", event: "push", payload: push("refs/heads/main") });
+
+        expect(dataAccess.client.gitHubWebhookDelivery.update).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }),
+        );
     });
 
     it("deploys every App when one fails, then fails the delivery so a redelivery deploys it", async () => {

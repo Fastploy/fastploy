@@ -1,4 +1,4 @@
-import { ServiceException } from "@/shared/model/service.exception.model";
+import { DeploymentRetryingError, ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import appDeletionService from "../apps/app-deletion.service";
@@ -23,7 +23,18 @@ vi.mock("../adapters/db.client", () => ({
         },
     },
 }));
-vi.mock("../apps/app.service", () => ({ default: { buildAndDeploy: vi.fn(), save: vi.fn() } }));
+// A deploy a person waits on answers as started while it retries, as appService.requestDeploy does.
+vi.mock("../apps/app.service", async () => {
+    const { startedAnyway } = await import("@/shared/model/service.exception.model");
+    const buildAndDeploy = vi.fn();
+    return {
+        default: {
+            buildAndDeploy,
+            save: vi.fn(),
+            requestDeploy: async (...args: unknown[]) => Promise.resolve(buildAndDeploy(...args)).catch(startedAnyway),
+        },
+    };
+});
 vi.mock("../apps/app-deletion.service", () => ({ default: { deleteById: vi.fn() } }));
 const domains = vi.hoisted(() => ({ save: vi.fn(), sync: vi.fn() }));
 vi.mock("../domains/app-domain.service", () => ({ default: domains }));
@@ -126,6 +137,13 @@ describe("Pull request previews", () => {
             { gitCommitHash: sha, gitCommitMessage: "Add checkout" },
             { trigger: "push", triggeredBy: null },
         );
+    });
+
+    it("counts a preview whose deploy the worker tries again as deployed", async () => {
+        vi.mocked(appService.buildAndDeploy).mockRejectedValueOnce(
+            new DeploymentRetryingError("deployment-preview-12", new Error("Compute Agent is offline.")),
+        );
+        expect(await handle(pullRequest("opened"))).toBe(1);
     });
 
     it("starts and stops the preview as its App does", async () => {

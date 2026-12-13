@@ -51,7 +51,16 @@ vi.mock("./app-deployment.service", () => ({
         withAppLock: (_appId: string, operation: () => Promise<unknown>) => operation(),
     },
 }));
-vi.mock("../apps/app.service", () => ({ default: { buildAndDeploy: mocks.buildAndDeploy } }));
+// A deploy a person waits on answers as started while it retries, as appService.requestDeploy does.
+vi.mock("../apps/app.service", async () => {
+    const { startedAnyway } = await import("@/shared/model/service.exception.model");
+    return {
+        default: {
+            requestDeploy: async (...args: unknown[]) =>
+                Promise.resolve(mocks.buildAndDeploy(...args)).catch(startedAnyway),
+        },
+    };
+});
 vi.mock("../runtime/rollout.service", () => ({ default: { stopAll: mocks.stopAll } }));
 vi.mock("../builds/build.service", () => ({
     default: { cancelBuild: mocks.cancelBuild },
@@ -64,6 +73,7 @@ vi.mock("../utils/shared-authorization.utils", () => ({
     ensureKeyScope: mocks.keyScope,
 }));
 
+import { DeploymentRetryingError } from "@/shared/model/service.exception.model";
 import { rolloutSignal } from "../signals/rollout.signal";
 import deploymentCancelService from "./deployment-cancel.service";
 
@@ -234,6 +244,17 @@ describe("cancelling a rollout", () => {
             "This Deployment already ended.",
         );
         expect(mocks.newestRollout).not.toHaveBeenCalled();
+    });
+
+    it("cancels a rollout whose rollback the worker tries again, without reopening it", async () => {
+        rolledOut("d-3");
+        mocks.buildAndDeploy.mockImplementationOnce(async (_appId: string, _force: boolean, rollbackId: string) => {
+            throw new DeploymentRetryingError(rollbackId, new Error("Agent offline"));
+        });
+        await deploymentCancelService.cancel("app-a", "d-3", "Alex");
+        expect(mocks.reopen).not.toHaveBeenCalled();
+        expect(rolloutSignal.publish).not.toHaveBeenCalled();
+        expect(mocks.dlog).toHaveBeenCalledWith("d-3", "Cancelled by Alex.");
     });
 
     it("lets a rollout go on, followed again, when the rollback or the stop fails", async () => {

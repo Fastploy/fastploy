@@ -1,5 +1,6 @@
 import { bind } from "@/api/bind";
 import appService from "@/server/apps/app.service";
+import appDeploymentService from "@/server/deployments/app-deployment.service";
 import deploymentService from "@/server/deployments/deployment.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import deploymentLogService from "@/server/deployments/deployment-logs.service";
@@ -71,9 +72,15 @@ export const deployRoutes = [
     }),
 ];
 
-/** The Deployment just started, with its status and why it waits, so a client follows it as any other. */
+/**
+ * The Deployment just started, with its status and why it waits, so a client follows it as any other. The history
+ * names a reason only once a Deployment failed; the request's record holds the one the worker retries on.
+ */
 async function startedDeployment(app: { id: string; environmentId: string }, deploymentId: string) {
-    const { status, errorMessage } = await requireDeployment(app, deploymentId);
+    const { status } = await requireDeployment(app, deploymentId);
+    const errorMessage = (await appDeploymentService.getRecords(app.id, [deploymentId])).get(
+        deploymentId,
+    )?.errorMessage;
     return { deploymentId, status, ...(errorMessage ? { errorMessage } : {}) };
 }
 

@@ -150,7 +150,7 @@ class PreviewDeploymentService {
             async (source) => {
                 const preview = await this.findOrCreatePreview(source, number, pullRequest.head.ref);
                 if (!preview) return false;
-                await appService.buildAndDeploy(
+                await appService.requestDeploy(
                     preview.id,
                     false,
                     deploymentId(preview.id),

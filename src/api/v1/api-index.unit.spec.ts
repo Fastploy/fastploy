@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     markBuild: vi.fn(),
     retryPreviews: vi.fn(),
     metricsReport: vi.fn(),
+    records: vi.fn(),
 }));
 vi.mock("@/server/metrics/app-metrics-report.service", () => ({ default: { report: mocks.metricsReport } }));
 vi.mock("@/server/stacks/file/environment-preview.service", () => ({
@@ -60,6 +61,7 @@ vi.mock("@/server/adapters/db.client", () => ({
         },
     },
 }));
+vi.mock("@/server/deployments/app-deployment.service", () => ({ default: { getRecords: mocks.records } }));
 vi.mock("@/server/apps/app-deletion.service", () => ({ default: {} }));
 vi.mock("@/server/apps/app-logs.service", () => ({ default: { getCurrentLogs: mocks.currentLogs } }));
 vi.mock("@/server/projects/project.service", () => ({ default: {} }));
@@ -116,6 +118,7 @@ describe("REST API v1", () => {
             createdAt: new Date(0),
         }));
         mocks.owner.mockResolvedValue(null);
+        mocks.records.mockResolvedValue(new Map());
     });
 
     it.each([
@@ -133,12 +136,11 @@ describe("REST API v1", () => {
     });
 
     it("answers a deploy left to retry as started, with the Deployment's status and why it waits", async () => {
-        mocks.history.mockResolvedValue({
-            deploymentId: "deployment-1",
-            status: "BUILDING",
-            errorMessage: "The build server is offline.",
-            createdAt: new Date(0),
-        });
+        // The history names a reason only for a failed Deployment; the request's record holds the one it waits on.
+        mocks.history.mockResolvedValue({ deploymentId: "deployment-1", status: "BUILDING", createdAt: new Date(0) });
+        mocks.records.mockResolvedValue(
+            new Map([["deployment-1", { status: "BUILDING", errorMessage: "The build server is offline." }]]),
+        );
         const response = await request("/apps/app-1/deploy", "POST");
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({
