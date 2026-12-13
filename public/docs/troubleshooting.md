@@ -62,7 +62,7 @@ Every failed deployment has one reason, which names the cause and then the fix.
 | A Replica fails its Health Check: … | The App runs, but its Health Check fails. | Fix the endpoint, or change the Health Check. |
 | A Replica cannot start: … | A variable or file the Replica needs is missing. | Deploy again, which writes them anew. |
 | No Server has enough free CPU (or memory) for another Replica. | The Compute's Servers are full. | Lower the App's reservation or Replicas, or add a Server. |
-| A Replica must run on the Server that holds its Local volume … | That Server cannot take the Replica. | Check that Server, or move the Volume to Replicated storage from the Storage section of the App's Settings. |
+| No Server can take a new Replica of this App: Server … doesn't hold the App's Volumes … | A Volume lives on one Server, and every App that mounts it runs there; that Server cannot take the Replica. | Check that Server or make room on it, or move the Volume to another Server with **Move** beside it in the App's **Storage** settings. |
 | Each Replica must run on its own Server … | The App spreads its Replicas and too few Servers can take one. | Add a Server, or lower the Replicas. |
 | No Server of this Compute is ready to run Apps. | Every Server is offline or not ready. | Check the Compute's Servers. |
 | Preparing the App's Volumes failed … | The step that prepares a new Volume did not finish. | Deploy again; if it keeps failing, check the Volume in the App's Storage settings. |

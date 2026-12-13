@@ -13,7 +13,7 @@ you connect, with Fastploy operating it for you.
 | Environment | Environment, running on one Compute |
 | Variables and shared variables (`${{shared.NAME}}`) | App Variables and shared variables (`${{environment.NAME}}`) |
 | Private networking (`service.railway.internal`) | Private networking: each App's private domain under **Settings → Networking** |
-| Volume | Volume: replicated across Servers by default, or local on a single-Server Compute |
+| Volume | Volume: lives on one Server, backed up daily, and moves to another Server from the App's Storage settings |
 | Database templates | PostgreSQL, MySQL, MariaDB, MongoDB and ClickHouse Apps with scheduled database backups, and Redis Apps |
 | Railpack or Nixpacks build | Automatic build: the root Dockerfile when the repository has one, otherwise Railpack; or the Railpack method, which ignores a Dockerfile |
 | `*.up.railway.app` | Generated domain, like `web.northwind.fastploy.app` |
@@ -25,7 +25,7 @@ you connect, with Fastploy operating it for you.
 ## Steps
 
 1. **Connect Compute.** Add a Server from **Compute → Add Compute**. Add more Servers for
-   replicated volumes and failover.
+   failover: Replicas spread across them, and Volumes can move between them.
 2. **Recreate the Project.** Create a Project and its Environments. If you describe your
    services with Docker Compose, import the file to create every App at once.
 3. **Create each App.** Add Apps from GitHub or a container image. Copy each service's variables

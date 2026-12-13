@@ -18,7 +18,7 @@ Your team's account. It owns Projects, Compute, Domains and integrations. People
 
 Each Server has a role. Servers with the **Apps** role run Apps. **Web traffic** Servers receive the public traffic, when you choose some. **Build Servers** run only builds, so builds never slow your Apps, and each one adds a build that can run at the same time. See [Builds and Build Servers](builds.md).
 
-Removing a Server moves its Apps to the other Servers first. Fastploy refuses while that would leave no Server with the Apps role, while a high availability Compute would keep fewer than three Control Servers, or while an App keeps a Local volume on the Server: that data exists only there, so move the Volume to Replicated storage first. If the Apps cannot move, removal stops and the Server takes Apps again. Should it fail to take them again too, its card says Removal failed: **Keep this Server** opens it to Apps and web traffic again, or remove it again.
+Removing a Server moves its Apps to the other Servers first. Apps without a Volume start on another Server before they stop here. Apps with a Volume stop, their Volumes are copied to the Server with the most room, and they start there. Fastploy refuses while that would leave no Server with the Apps role or the Web traffic role, while no other Server can take a Volume, such as for lack of room, or while a database without a Volume keeps its data on the Server. If the Apps cannot move, removal stops and the Server takes Apps again; a Volume whose copy failed stays where it was, and its Apps start there again. Should it fail to take them again too, its card says Removal failed: **Keep this Server** opens it to Apps and web traffic again, or remove it again.
 
 ## Projects and Environments
 

@@ -79,7 +79,7 @@ A Build Server runs builds and nothing else:
 - It keeps no Volume copies. Turning a Server into a Build Server moves its copies to the other Servers first, and turning it back lets it hold them again.
 - Its address is never published for web traffic.
 - At least one Server of the Compute keeps the Apps role, because only those Servers run Apps.
-- Giving a Server with the Apps role another role first moves its Apps to the other Servers with that role. If they cannot move, it keeps the Apps role. An App with a Local volume on that Server cannot move, because its data is there, so the Server keeps its role until that Volume moves to Replicated storage, from the Storage section of the App's Settings, or is gone.
+- Giving a Server with the Apps role another role first moves its Apps to the other Servers with that role. If they cannot move, it keeps the Apps role. A database or an App with a Volume on that Server does not move by itself, because its data is there, so Fastploy refuses the change and the Server keeps its role until that Volume moves to another Server, with **Move** beside it in the App's **Storage** settings, or is gone.
 
 Every image a Build Server builds travels over the Compute's private network to the registry. A Build Server far from the other Servers, or behind a slow upload, makes every deployment wait for that upload.
 
