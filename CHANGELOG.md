@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.70.2](https://github.com/Fastploy/fastploy/compare/v0.70.1...v0.70.2) (2026-12-13)
+
+### Bug Fixes
+
+* **runtime:** fail a failing Health Check promptly and keep the Deployment's status with its rollout ([#133](https://github.com/Fastploy/fastploy/issues/133)) ([ae8e0ee](https://github.com/Fastploy/fastploy/commit/ae8e0ee481bacfadf4ea1a6bd1b9d04b63438a75))
+
 ## [0.70.1](https://github.com/Fastploy/fastploy/compare/v0.70.0...v0.70.1) (2026-12-13)
 
 ### Bug Fixes

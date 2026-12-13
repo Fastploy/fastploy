@@ -136,6 +136,9 @@ export const CHECK_RESULTS = {
 export const checkPathWords = (path: string, code: string | number) =>
     `Health Check on ${path} returns ${code}. Point it at a path that returns OK.`;
 
+export const serverErrorWords = (path: string, code: string | number) =>
+    `Health Check on ${path} returns ${code}, a server error. Check the App's logs, or give the Health Check a longer Start period if the App needs longer to start.`;
+
 export const refusedPortWords = (port: number | string) =>
     `No Replica accepts connections on port ${port}. Check that the App listens on 0.0.0.0:${port}, or change its port.`;
 
