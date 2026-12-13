@@ -1,4 +1,9 @@
-import { databaseEngines, engineTemplate, sizeText } from "@/shared/model/fastploy-file.model";
+import {
+    credentialNameSuffixesText,
+    databaseEngines,
+    engineTemplate,
+    sizeText,
+} from "@/shared/model/fastploy-file.model";
 import { OFFERED_POSTGRES_EXTENSIONS } from "@/shared/model/postgres-database.model";
 import { databaseVersionsOf } from "@/shared/templates/database-versions";
 import { fastployFileJsonSchema } from "@/shared/utils/fastploy-file.utils";
@@ -62,7 +67,7 @@ const RULES = `## Rules
 - \`port\` or \`ports\`, not both; \`replicas\` or \`autoscale\`, not both. \`autoscale\` needs \`resources.cpu\`, the reservation its target is a share of, also as an Environment's override leaves it.
 - Databases do not take \`build\`, \`command\`, \`args\`, \`domains\`, \`replicas\`, \`autoscale\`, \`predeploy\` or \`cronJobs\`; only databases take \`volume\` and \`backup\`.
 - Only PostgreSQL takes \`pooler\` and \`extensions\`. Extensions are the ones Fastploy's PostgreSQL ships: ${OFFERED_POSTGRES_EXTENSIONS.map((name) => `\`${name}\``).join(", ")}.
-- A name is either in \`env\` or in \`secrets\`. Literals that look like credentials, and literals under names ending in PASSWORD, SECRET, SECRET_KEY, PRIVATE_KEY, TOKEN or API_KEY, are refused.
+- A name is either in \`env\` or in \`secrets\`. Literals that look like credentials, and literals under names ending in ${credentialNameSuffixesText}, are refused.
 - Schedules are five-field cron expressions in UTC.
 - Unknown keys, duplicate keys, merge keys and custom tags are errors, reported with their line.
 - The file never names a Project or an Environment: \`fastploy link\` decides where it deploys, and \`environments.<slug>\` changes a service for one Environment.

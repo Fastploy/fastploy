@@ -11,7 +11,7 @@
 | 01 | 1 | pass / fail / skipped | link or file | |
 
 ## Measured
-- **Downtime of a Local → Replicated move:** … s for … GB
+- **Downtime of a Volume move to another Server:** … s for … GB
 - **Downtime during a Server loss:** … s
 - **Control-plane recovery time (flow 07):** … min
 

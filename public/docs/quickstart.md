@@ -104,7 +104,7 @@ fastploy env set STRIPE_SECRET_KEY --service web
 
 ## What happens next
 
-- **Every push plans.** A push to the linked branch plans `fastploy.yaml` at that commit. Production waits for you to apply the plan, with `fastploy deploy` or in the dashboard. Other Environments deploy on push by themselves.
+- **Every push plans.** A push to the linked branch plans `fastploy.yaml` at that commit and deploys it by itself, in Production too, when the plan is safe: the file is valid, nothing is blocked and no secret is missing. Any other plan waits for you to apply it, with `fastploy deploy` or in the dashboard. `fastploy link --no-auto-deploy` makes an Environment only plan on push.
 - **Pull requests get a check** that shows what merging would change.
 - **Check any commit** with `fastploy status --commit HEAD --wait`, which exits 0 only when that commit runs everywhere.
 - **Read logs** with `fastploy logs web --follow`.

@@ -64,7 +64,7 @@ Every Compute runs its own builds, in the order they were queued:
 - **Without Build Servers**, one build runs at a time, on the Server with the most free memory.
 - **With Build Servers**, builds run only on them, one build per Build Server at a time, spread across them, and each build may use all of its Build Server's CPU and memory. Two Build Servers build two services at once.
 
-A build waiting its turn says so at the top of its log: `Waiting for older builds: 1 unfinished, 2 run at a time.`
+A build waiting its turn stays queued until a Server takes it; that is not a failure.
 
 ## Build Servers
 
@@ -76,10 +76,10 @@ A Build Server is a Server that runs only builds for its Compute. Add one when b
 A Build Server runs builds and nothing else:
 
 - No Apps, databases, cron jobs, commands, backups or registry run on it.
-- It keeps no Volume copies. Turning a Server into a Build Server moves its copies to the other Servers first, and turning it back lets it hold them again.
+- It holds no Volumes. Fastploy refuses to turn a Server into a Build Server while a database or an App with a Volume keeps data on it; move that Volume to another Server first, with **Move** in the App's **Storage** settings. Volumes move by themselves only when a Server is removed.
 - Its address is never published for web traffic.
 - At least one Server of the Compute keeps the Apps role, because only those Servers run Apps.
-- Giving a Server with the Apps role another role first moves its Apps to the other Servers with that role. If they cannot move, it keeps the Apps role. An App with a Local volume on that Server cannot move, because its data is there, so the Server keeps its role until that Volume moves to Replicated storage, from the Storage section of the App's Settings, or is gone.
+- Giving a Server with the Apps role another role first moves its Apps to the other Servers with that role. If they cannot move, it keeps the Apps role. A database or an App with a Volume on that Server does not move by itself, because its data is there, so Fastploy refuses the change and the Server keeps its role until that Volume moves to another Server, with **Move** beside it in the App's **Storage** settings, or is gone.
 
 Every image a Build Server builds travels over the Compute's private network to the registry. A Build Server far from the other Servers, or behind a slow upload, makes every deployment wait for that upload.
 

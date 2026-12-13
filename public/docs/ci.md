@@ -85,7 +85,7 @@ A pipeline that cannot run the CLI, such as GitLab CI, Bitbucket Pipelines or Je
 
 ## Verify a push that deploys itself
 
-Environments other than Production deploy on push. The pipeline then only needs to wait for the result:
+Every Environment deploys on push unless it was linked with `--no-auto-deploy`. The pipeline then only needs to wait for the result:
 
 ```yaml
       - run: fastploy status --commit "$GITHUB_SHA" --wait --environment staging --json

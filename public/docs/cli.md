@@ -82,7 +82,7 @@ fastploy db connect db --project "My project" --environment Production
 fastploy run web --project "My project" --environment Production -- yarn db:seed
 ```
 
-A push to the branch deploys by itself when its plan is safe, except in Production, which deploys only on request. `--no-auto-deploy` makes an Environment deploy only on request, so a pipeline that runs `fastploy deploy` does not deploy each push twice; `--auto-deploy` turns deploying on push back on. Both also change an Environment that is already linked.
+A push to the branch deploys by itself when its plan is safe, in every Environment, Production included; a plan that needs review waits for `fastploy deploy`. `--no-auto-deploy` makes an Environment deploy only on request, so a pipeline that runs `fastploy deploy` does not deploy each push twice; `--auto-deploy` turns deploying on push back on. Both also change an Environment that is already linked.
 
 `--previews` gives each pull request into the branch an Environment Preview, named after the pull request (`PR #12`): the whole file at the pull request's head commit, with empty databases and each service's Preview variables, deleted when the pull request closes. Pull requests from forks never get one. `--no-previews` turns them off and deletes the open ones. See [Pull request previews](fastploy-yaml.md#pull-request-previews).
 
@@ -98,7 +98,7 @@ When the Project or Environment does not exist, `link` says so and suggests `--c
 fastploy plan
 fastploy plan --local
 fastploy deploy
-fastploy deploy web
+fastploy deploy SERVICE
 ```
 
 `plan` shows what deploying would change, for the file on GitHub. `plan --local` previews the file in your checkout before you push it; that plan cannot be applied.
@@ -172,9 +172,9 @@ Which one to use:
 ## Changes waiting to deploy
 
 ```sh
-fastploy changes web
-fastploy changes discard web --key setting:cpuLimit
-fastploy changes discard web --all
+fastploy changes SERVICE
+fastploy changes discard SERVICE --key setting:cpuLimit
+fastploy changes discard SERVICE --all
 ```
 
 `changes` lists what was saved for a service, in the dashboard or with `fastploy env`, that its running Deployment does not have yet, as old → new values, such as `CPU cap: 0.5 cores → 1 cores (setting:cpuLimit)`. Variables appear by name only. `changes discard` puts back what the running Deployment has, for the changes named with `--key` (repeat it for several) or for every one with `--all`. Discarding something added since the last deploy, such as a Volume, deletes it with its data, so that asks first: an agent or CI job exits 2 until it runs again with `--yes`. Discarding needs a key with full access. To keep a change to something `fastploy.yaml` sets, write it into the file and deploy.
@@ -206,7 +206,7 @@ fastploy db connect db -- npx prisma studio
 
 After `--`, it runs a command on this computer with `DATABASE_URL` pointing at the tunnel, and for PostgreSQL also `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, so `psql` needs no arguments. It exits with the command's exit code, and Ctrl+C goes to the command. The values reach only the command's environment: `db connect` never prints them, and they never appear in its output or in `--json`. With `--json`, the command's own output goes to standard error.
 
-The tunnel needs a key that may deploy the database, and its database running. A connection lasts until the client closes it or until the Compute's agent renews its connection to Fastploy, at most 15 minutes; clients such as `psql` reconnect on their own. A Compute connected before tunnels existed needs its setup command run again on one of its Control Servers, choosing Repair, before the first tunnel works.
+The tunnel needs a key that may deploy the database, and its database running. A connection lasts until the client closes it or until the Compute's agent renews its connection to Fastploy, at most 15 minutes; clients such as `psql` reconnect on their own. When the database is not running, `db connect` says so: start or deploy it, then connect again.
 
 ## Run a command
 
@@ -216,22 +216,22 @@ fastploy run web --timeout 10 -- node scripts/backfill.js --since 2026-09-01
 fastploy run web -- sh -c 'psql "$DATABASE_URL" -c "select 1"'
 ```
 
-`run` runs a command once in a new container of the service's current Deployment, with its image, variables, secrets and files, next to its running Replicas, which it leaves alone. It prints the command's output as it comes and exits with the command's exit code, so a CI step or an agent uses it like a command on its own computer. With one service in the Environment, `fastploy run -- yarn db:seed` picks it.
+`run` runs a command once in a new container of the service's current Deployment, with its image, variables, secrets and files, but no Volumes, next to its running Replicas, which it leaves alone. It prints the command's output as it comes and exits with the command's exit code, so a CI step or an agent uses it like a command on its own computer. With one service in the Environment, `fastploy run -- yarn db:seed` picks it.
 
-Options go before `--`, and everything after it is the command. Its words run as given, without a shell: `$NAME`, `*`, pipes and `&&` mean nothing until you wrap them in `sh -c '…'`, which needs a shell in the image. The container mounts only the Volumes every Replica can mount at once. Databases do not run commands.
+Options go before `--`, and everything after it is the command. Its words run as given, without a shell: `$NAME`, `*`, pipes and `&&` mean nothing until you wrap them in `sh -c '…'`, which needs a shell in the image. The container mounts none of the service's Volumes, which belong to its Replicas. Databases do not run commands.
 
 Ctrl+C cancels the run: its Server sends it the stop signal and kills what is left after the App's grace period. So does closing the terminal. The CLI waits up to a minute for that and exits 130; press Ctrl+C again to leave at once. When the CLI loses its connection, the run goes on for five minutes: the CLI picks it up again if the connection returns, and otherwise Fastploy cancels the run within about a minute after that. So a run never outlives the terminal, job or agent that started it. For work that should go on by itself, use a [cron job](fastploy-yaml.md) and `fastploy cron run`.
 
-A command stops after 60 minutes; `--timeout` sets up to 1440. A run that Fastploy stopped at that limit, or that could not start, exits 1 with the code `run_failed` and the reason. With `--json`, `run` prints nothing as it goes and one document at the end: `service`, `run` (its name), `status` (`SUCCEEDED`, `FAILED` or `CANCELLED`), `exitCode`, `output` (every line it printed), `startedAt`, `finishedAt`, and `failureReason` and `failure` when it failed. Fastploy keeps each run and its output 7 days: `fastploy cron runs web` lists them, and the Cron jobs section of the App's Settings shows them.
+A command stops after 60 minutes; `--timeout` sets up to 1440. A run that Fastploy stopped at that limit, or that could not start, exits 1 with the code `run_failed` and the reason. With `--json`, `run` prints nothing as it goes and one document at the end: `service`, `run` (its name), `status` (`SUCCEEDED`, `FAILED` or `CANCELLED`), `exitCode`, `output` (every line it printed), `startedAt`, `finishedAt`, and `failureReason` and `failure` when it failed. Fastploy keeps each run and its output 7 days: `fastploy cron runs SERVICE` lists them, and the Cron jobs section of the App's Settings shows them.
 
 ## Cron jobs
 
 ```sh
-fastploy cron web
-fastploy cron runs web nightly-report --since 7d
-fastploy logs web --run 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
-fastploy cron run web nightly-report
-fastploy cron cancel web 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
+fastploy cron SERVICE
+fastploy cron runs SERVICE nightly-report --since 7d
+fastploy logs SERVICE --run 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
+fastploy cron run SERVICE nightly-report
+fastploy cron cancel SERVICE 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
 ```
 
 `cron` lists a service's cron jobs: each schedule (UTC), whether it is on, its next run, and how its latest run went. `cron runs` lists the runs of the last 7 days, newest first, both scheduled and started by a person, or one cron job's with its name; `--since` takes `10m`, `2h`, `1d` or a date and time. Each run says whether its schedule or a person started it (`trigger`), when it was due, started and ended, its `status` and `exitCode`, and why it failed in `failureReason`:
