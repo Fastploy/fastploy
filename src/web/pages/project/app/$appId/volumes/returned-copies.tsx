@@ -37,7 +37,7 @@ export function ReturnedCopies({ appId }: { appId: string }) {
 }
 
 function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
-    const { formatDate } = useDateFormat();
+    const { formatDateTime } = useDateFormat();
     const download = useApiMutation(appContracts.downloadReturnedVolume, { problems: "caller" });
     const { prepare, preparing, received, href } = usePreparedDownload(
         () => download.mutateAsync({ params: { handle: copy.handle } }),
@@ -55,7 +55,7 @@ function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
                 <p className="text-copy-13 text-muted-foreground">
                     On {copy.serverName} · {SizeConverter.convertBytesToReadableSize(copy.sizeBytes)} · set apart{" "}
                     <RelativeTime at={copy.createdAt} />
-                    {copy.expiresAt && ` · deleted ${formatDate(copy.expiresAt)}`}
+                    {copy.expiresAt && ` · deleted ${formatDateTime(copy.expiresAt)}`}
                 </p>
                 {copy.sha256 && (
                     <p className="flex min-w-0 items-center gap-1 text-copy-13 text-muted-foreground">
