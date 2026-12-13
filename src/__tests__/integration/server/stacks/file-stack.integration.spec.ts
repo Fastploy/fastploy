@@ -344,15 +344,24 @@ describe("fastploy.yaml Stacks", () => {
     it("creates a database at the file's size, also below its template's, and then only grows it", async () => {
         const { organizationId, environment, stack } = await linked();
         const client = ctx.getDataAccess().client;
-        github.file = "version: 1\nservices:\n  search: { database: postgres, volume: 4GB }\n";
+        // Only PostgreSQL has a floor in the file; a Redis Volume below the dashboard's 1 GB is created as written.
+        github.file =
+            "version: 1\nservices:\n  search: { database: postgres, volume: 4GB }\n  cache: { database: redis, volume: 256MB }\n";
         await fileStackService.apply(
             organizationId,
             (await fileStackService.planFromGitHub(organizationId, stack.id)).id,
         );
-        const search = await client.app.findFirstOrThrow({ where: { environmentId: environment.id, name: "search" } });
-        expect((await client.appVolume.findFirstOrThrow({ where: { appId: search.id } })).size).toBe(4_096);
+        const sizeOf = async (name: string) => {
+            const app = await client.app.findFirstOrThrow({ where: { environmentId: environment.id, name } });
+            return (await client.appVolume.findFirstOrThrow({ where: { appId: app.id } })).size;
+        };
+        expect(await sizeOf("search")).toBe(4_096);
+        expect(await sizeOf("cache")).toBe(256);
         const again = await fileStackService.planFromGitHub(organizationId, stack.id);
-        expect(again.services).toEqual([{ service: "search", action: "unchanged", changes: [] }]);
+        expect(again.services).toEqual([
+            { service: "search", action: "unchanged", changes: [] },
+            { service: "cache", action: "unchanged", changes: [] },
+        ]);
     });
 
     it("creates ClickHouse from its template and backs it up to Fastploy Backups", async () => {

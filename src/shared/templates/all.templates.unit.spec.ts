@@ -1,5 +1,5 @@
 import type { AppTemplateContentModel, AppTemplateModel } from "@/shared/model/app-template.model";
-import { POSTGRES_VERSIONS } from "@/shared/postgres/postgres-catalog";
+import { defaultPostgresMajor, POSTGRES_MAJORS } from "@/shared/postgres/postgres-catalog";
 import { allTemplates, databaseTemplates, templateOptions } from "@/shared/templates/all.templates";
 
 /**
@@ -152,22 +152,61 @@ describe("the template catalog", () => {
         );
     });
 
-    it("lists every template for the New menu, without its settings", () => {
+    it("lists every template for the New menu, without its settings or images", () => {
         expect(templateOptions.map(({ name }) => name)).toEqual(allTemplates.map(({ name }) => name));
         expect(templateOptions.find(({ name }) => name === "ClickHouse")).toEqual({
             name: "ClickHouse",
             description: "Column-oriented database for analytics",
             iconName: "clickhouse.svg",
-            versions: ["26.8.34.13"],
+            versions: [{ value: "26.8", label: "ClickHouse 26.8", release: "26.8.34.13", recommended: true }],
+            size: { cpuReservation: 500, memoryReservation: 1_024, volumeSize: 2_048 },
+            minimumVolumeSize: 1_024,
         });
+        expect(JSON.stringify(templateOptions)).not.toContain("sha256");
     });
 
-    it("names the versions each database runs: PostgreSQL's majors to choose from, one release for the rest", () => {
-        const versions = Object.fromEntries(templateOptions.map(({ name, versions }) => [name, versions]));
-        expect(versions.PostgreSQL).toEqual(POSTGRES_VERSIONS.map(({ major }) => String(major)));
-        expect(versions.Redis).toEqual(["8.10.2"]);
-        for (const option of templateOptions.filter(({ name }) => name !== "PostgreSQL"))
-            expect(option.versions, option.name).toHaveLength(1);
+    it("offers PostgreSQL's majors and two long-term support series of MySQL and MariaDB, the recommended first", () => {
+        const versions = Object.fromEntries(
+            templateOptions.map(({ name, versions }) => [name, versions.map(({ label }) => label)]),
+        );
+        const recommended = defaultPostgresMajor();
+        expect(versions).toEqual({
+            PostgreSQL: [
+                `PostgreSQL ${recommended}`,
+                ...POSTGRES_MAJORS.filter((major) => major !== recommended).map((major) => `PostgreSQL ${major}`),
+            ],
+            MongoDB: ["MongoDB 9.0"],
+            MariaDB: ["MariaDB 12.3", "MariaDB 11.8"],
+            MySQL: ["MySQL 9.7", "MySQL 8.4"],
+            ClickHouse: ["ClickHouse 26.8"],
+            Redis: ["Redis 8.10"],
+        });
+        for (const option of templateOptions)
+            expect(option.versions.map(({ recommended }) => recommended)).toEqual(
+                option.versions.map((_version, index) => index === 0),
+            );
+    });
+
+    it.each(databaseTemplates.filter(({ versions }) => versions).map((template) => [template.name, template] as const))(
+        "%s runs its recommended version's image, and pins every version's by tag and digest",
+        (_name, template) => {
+            const versions = template.versions ?? [];
+            const image = template.templates[0].inputSettings.find(({ key }) => key === "containerImageSource");
+            expect(image?.value).toBe(versions[0]?.image);
+            for (const { release, image: pinned } of versions) {
+                expect(pinned).toMatch(PINNED_IMAGE);
+                expect(pinned).toContain(`:${release}`);
+            }
+        },
+    );
+
+    it("sizes every database for its first run: a reservation, its usual Volume and its engine's smallest", () => {
+        for (const option of templateOptions) {
+            expect(option.size.cpuReservation, option.name).toBeGreaterThan(0);
+            expect(option.size.memoryReservation, option.name).toBeGreaterThan(0);
+            expect(option.size.volumeSize, option.name).toBeGreaterThanOrEqual(option.minimumVolumeSize);
+        }
+        expect(templateOptions.find(({ name }) => name === "PostgreSQL")?.minimumVolumeSize).toBe(4 * 1_024);
     });
 });
 

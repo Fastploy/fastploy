@@ -1,7 +1,9 @@
 import type { App } from "@prisma/client";
+import { engineTemplate } from "@/shared/model/fastploy-file.model";
 import type { ServicePlan } from "@/shared/model/fastploy-plan.model";
 import { publicPortConflict } from "@/shared/model/public-port-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { fileVersionText, findDatabaseVersion } from "@/shared/templates/database-versions";
 import { sameImageRepository, shortDigest, withImageOverride } from "@/shared/utils/image-reference.utils";
 import { listChangeText } from "@/shared/utils/list-change.utils";
 import type { ImageCheck } from "../../deployments/image-pull.service";
@@ -34,7 +36,8 @@ export type CurrentService = {
     backup?: BackupSpec & { enabled: boolean };
     continuousBackup?: BackupSpec & { enabled: boolean };
     extensions: string[];
-    postgresMajor?: number | null;
+    /** The offered version a database runs, such as 8.4; undefined for an App or a series Fastploy does not offer. */
+    version?: string;
     publicAccess: boolean;
     variables: Record<string, string>;
     fileImage: string | null;
@@ -343,17 +346,24 @@ function addressSummary(desired: DesiredService) {
 }
 
 function kindBlock(desired: DesiredService, current: CurrentService) {
-    if (current.appType === desired.appType) return majorBlock(desired, current);
+    if (current.appType === desired.appType) return versionBlock(desired, current);
     if (current.appType !== "APP" && desired.appType !== "APP")
         return `${desired.name} runs another database engine. Migrate the data to a new service instead.`;
     return `${desired.name} is ${current.appType === "APP" ? "an App" : "a database"} today. Use a new service name instead of changing its kind.`;
 }
 
-/** Moving it to another major is an upgrade of its data, not a setting. */
-function majorBlock(desired: DesiredService, current: CurrentService) {
-    if (!desired.postgresMajor || !current.postgresMajor || desired.postgresMajor === current.postgresMajor)
+/** Moving it to another version is an upgrade of its data, not a setting. */
+function versionBlock(desired: DesiredService, current: CurrentService) {
+    if (!desired.engine || !desired.version || !current.version || desired.version === current.version)
         return undefined;
-    return `${desired.name} runs PostgreSQL ${current.postgresMajor}. Write postgres@${current.postgresMajor}: changing the major version upgrades the data, which its Version settings in the dashboard do, not fastploy.yaml.`;
+    const template = engineTemplate(desired.engine);
+    const runs = (template && findDatabaseVersion(template, current.version)?.label) ?? current.version;
+    const upgrade =
+        desired.engine === "postgres"
+            ? "its Version settings in the dashboard do, not fastploy.yaml"
+            : "fastploy.yaml does not do";
+    const written = template ? fileVersionText(template, current.version) : current.version;
+    return `${desired.name} runs ${runs}. Write ${desired.engine}@${written}: changing the version upgrades the data, which ${upgrade}.`;
 }
 
 function volumeBlock(desired: DesiredService, current: CurrentService) {

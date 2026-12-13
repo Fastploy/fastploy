@@ -4,10 +4,16 @@ import { settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.uti
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { renderManaged } from "@/__tests__/managed-file-test.utils";
 import { appContracts } from "@/shared/contracts/app";
+import {
+    CPU_MARKS,
+    MEMORY_MARKS,
+    shortCores,
+    shortMegabytes,
+    sliderMarks,
+} from "@/web/components/custom/resource-slider.utils";
 import { SettingsFormGroup } from "@/web/components/custom/settings-form-group";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import GeneralAppResourceLimits from "./app-resource-limits";
-import { CPU_MARKS, MEMORY_MARKS, shortCores, shortMegabytes, sliderMarks } from "./resource-slider.utils";
 
 const saveGeneralAppResourceLimits = vi.fn();
 let api = createTestApi();

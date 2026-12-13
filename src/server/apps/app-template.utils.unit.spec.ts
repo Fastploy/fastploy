@@ -1,7 +1,11 @@
 import { AppTemplateUtils, databaseAccounts, throwawayDatabaseVariables } from "@/server/apps/app-template.utils";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
-import type { AppTemplateContentModel, AppTemplateInputSettingsModel } from "@/shared/model/app-template.model";
+import type {
+    AppTemplateContentModel,
+    AppTemplateInputSettingsModel,
+    AppTemplateModel,
+} from "@/shared/model/app-template.model";
 import type { DatabaseTemplateInfoModel } from "@/shared/model/database-template-info.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
@@ -428,12 +432,39 @@ describe("a PostgreSQL database from its template", () => {
         );
     });
 
-    it("refuses a major for a template without PostgreSQL", async () => {
+    it("puts a database on the version chosen: PostgreSQL's major, another engine's pinned image", async () => {
+        const { mysqlAppTemplate } = await import("@/shared/templates/databases/mysql.template");
+        const { postgreAppTemplate } = await import("@/shared/templates/databases/postgres.template");
+        const { withVersion } = await import("./app-template.utils");
+        const setting = (template: AppTemplateModel, key: string) =>
+            template.templates[0].inputSettings.find((input) => input.key === key)?.value;
+
+        const mysql = withVersion(structuredClone(mysqlAppTemplate), "8.4");
+        expect(setting(mysql, "containerImageSource")).toMatch(/^mysql:8\.4\.\d+@sha256:/);
+        expect(setting(mysqlAppTemplate, "containerImageSource")).toMatch(/^mysql:9\.7\./);
+        expect(setting(withVersion(structuredClone(postgreAppTemplate), "19"), "postgresMajor")).toBe(19);
+        expect(withVersion(mysqlAppTemplate, undefined)).toBe(mysqlAppTemplate);
+    });
+
+    it("refuses a version the template does not offer, naming the ones it does", async () => {
+        const { mysqlAppTemplate } = await import("@/shared/templates/databases/mysql.template");
         const { redisAppTemplate } = await import("@/shared/templates/databases/redis.template");
-        const { withPostgresMajor } = await import("./app-template.utils");
-        expect(() => withPostgresMajor(structuredClone(redisAppTemplate), 19)).toThrow(
-            "Redis has no PostgreSQL version to choose.",
+        const { withVersion } = await import("./app-template.utils");
+        expect(() => withVersion(structuredClone(mysqlAppTemplate), "5.7")).toThrow(
+            "Fastploy runs MySQL 9.7 or MySQL 8.4.",
         );
+        expect(() => withVersion(structuredClone(redisAppTemplate), "mysql:8.4")).toThrow("Fastploy runs Redis 8.10.");
+        const versionless = { ...structuredClone(redisAppTemplate), versions: undefined };
+        expect(() => withVersion(versionless, "8.10")).toThrow("Redis has no version to choose.");
+    });
+
+    it("refuses a Volume smaller than the database's engine needs", async () => {
+        const { postgreAppTemplate } = await import("@/shared/templates/databases/postgres.template");
+        const { redisAppTemplate } = await import("@/shared/templates/databases/redis.template");
+        const { checkDatabaseSize } = await import("./app-template.utils");
+        const size = { cpuReservation: null, memoryReservation: null, volumeSize: 2_048 };
+        expect(() => checkDatabaseSize(postgreAppTemplate, size)).toThrow("A PostgreSQL Volume needs at least 4 GB.");
+        expect(checkDatabaseSize(redisAppTemplate, size)).toBe(size);
     });
 });
 

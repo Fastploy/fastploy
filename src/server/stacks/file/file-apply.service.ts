@@ -122,8 +122,8 @@ class FileApplyService {
         const appId = await appTemplateService.createDatabase(stack.projectId, stack.environmentId, {
             appType: service.appType,
             name: service.name,
-            postgresMajor: service.postgresMajor,
-            dataVolumeSize: service.dataVolumeSize,
+            version: service.version,
+            size: { volumeSize: service.dataVolumeSize },
         });
         // So creating them restarts nothing.
         if (service.extensions?.length) await postgresExtensionService.enableAtNextDeploy(appId, service.extensions);

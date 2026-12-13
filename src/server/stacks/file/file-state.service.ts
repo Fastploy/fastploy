@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { managedExtensionName } from "@/shared/model/postgres-database.model";
+import { databaseTemplates } from "@/shared/templates/all.templates";
+import { databaseVersionOfApp } from "@/shared/templates/database-versions";
 import dataAccess from "../../adapters/db.client";
 import zeeliVaultLinkService from "../../connections/zeeli-vault-link.service";
 import { CryptoUtils } from "../../utils/crypto.utils";
@@ -114,6 +116,11 @@ function backupOf(backup: StoredApp["backupPolicies"][number] | undefined): Curr
     );
 }
 
+function versionOf(app: StoredApp): string | undefined {
+    const template = databaseTemplates.find(({ templates }) => templates[0]?.appModel.appType === app.appType);
+    return template && databaseVersionOfApp(template, app)?.value;
+}
+
 function toCurrent(app: StoredApp): CurrentService {
     const daily = app.backupPolicies.find(({ kind }) => kind !== "POSTGRES_PHYSICAL");
     const continuous = app.backupPolicies.find(({ kind }) => kind === "POSTGRES_PHYSICAL");
@@ -143,7 +150,7 @@ function toCurrent(app: StoredApp): CurrentService {
         backup: backupOf(daily ?? continuous),
         continuousBackup: backupOf(continuous),
         extensions: recordedExtensions(membership?.managedFields),
-        postgresMajor: app.postgresMajor,
+        version: versionOf(app),
         publicAccess: app.publicDomain !== null,
         variables: EnvVarUtils.decrypt(app.encryptedVariables),
         fileImage: membership?.fileImage ?? null,

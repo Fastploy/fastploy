@@ -190,6 +190,11 @@ describe("desiredServices", () => {
         expect(db.extensions).toBeUndefined();
         expect(db.publicAccess).toBeUndefined();
         expect(desiredServices({ c: { database: "redis", public: true } }, github)[0].publicAccess).toBe(true);
+        const versionOf = (database: string) => desiredServices({ c: { database } }, github)[0].version;
+        expect(versionOf("mysql@8.4.13")).toBe("8.4");
+        expect(versionOf("mysql@9")).toBe("9.7");
+        expect(versionOf("postgres@19")).toBe("19");
+        expect(versionOf("mariadb")).toBeUndefined();
         expect(desiredServices({ c: { database: "mysql", public: false } }, github)[0]).toMatchObject({
             publicAccess: false,
             generatedDomain: undefined,

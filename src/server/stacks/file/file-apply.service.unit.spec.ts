@@ -140,8 +140,8 @@ describe("fileApplyService", () => {
         expect(mocks.template).toHaveBeenCalledWith("project", "env", {
             appType: "POSTGRES",
             name: "db",
-            postgresMajor: undefined,
-            dataVolumeSize: 4_096,
+            version: undefined,
+            size: { volumeSize: 4_096 },
         });
         expect(mocks.template.mock.invocationCallOrder[0]).toBeLessThan(mocks.saveApp.mock.invocationCallOrder[0]);
         expect(mocks.saveApp).toHaveBeenCalledWith({ id: "app-db", cpuLimit: 500 }, false, undefined, {

@@ -1,6 +1,18 @@
 import { Constants } from "@/shared/utils/constants";
 import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-template.model";
 
+/** 9.7 and 8.4, both long-term support series whose clients the backup runner carries. */
+const mysqlVersions = [
+    {
+        release: "9.7.4",
+        image: "mysql:9.7.4@sha256:8fb11c38b3551e22d50adbb688f027f8ff4ea2d2445aa277c1cc97b4af85ec54",
+    },
+    {
+        release: "8.4.13",
+        image: "mysql:8.4.13@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378",
+    },
+];
+
 function getMysqlAppTemplate(config?: {
     appName?: string;
     dbName?: string;
@@ -13,7 +25,7 @@ function getMysqlAppTemplate(config?: {
             {
                 key: "containerImageSource",
                 label: "Container Image",
-                value: "mysql:9.7.4@sha256:8fb11c38b3551e22d50adbb688f027f8ff4ea2d2445aa277c1cc97b4af85ec54",
+                value: mysqlVersions[0].image,
                 isEnvVar: false,
                 randomGeneratedIfEmpty: false,
             },
@@ -79,5 +91,7 @@ export const mysqlAppTemplate: AppTemplateModel = {
     name: "MySQL",
     description: "Relational SQL database",
     iconName: "mysql.svg",
+    versions: mysqlVersions,
+    reservation: { cpu: 500, memory: 512 },
     templates: [getMysqlAppTemplate()],
 };

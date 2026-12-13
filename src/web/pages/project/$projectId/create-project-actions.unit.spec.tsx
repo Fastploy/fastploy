@@ -1,15 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { GitHubInstallationViewModel } from "@/shared/model/github-app.model";
-import { defaultPostgresMajor, POSTGRES_VERSIONS } from "@/shared/postgres/postgres-catalog";
+import { defaultPostgresMajor, POSTGRES_MAJORS } from "@/shared/postgres/postgres-catalog";
 import { templateOptions } from "@/shared/templates/all.templates";
+import { MEMORY_MARKS } from "@/web/components/custom/resource-slider.utils";
 import CreateProjectActions from "./create-project-actions";
+
+const listFormat = new Intl.ListFormat("en", { type: "disjunction" });
 
 const mocks = vi.hoisted(() => ({
     invalidate: vi.fn(),
     quick: vi.fn(),
     template: vi.fn(),
-    postgresMajor: vi.fn(),
+    setup: vi.fn(),
     repositories: vi.fn(),
     linkFile: vi.fn(),
     installUrl: vi.fn(),
@@ -42,7 +45,7 @@ vi.mock("@/web/lib/api/use-api", () => ({
                     message: "added",
                 }));
             if (path.endsWith("/from-template")) {
-                if (body.postgresMajor !== undefined) mocks.postgresMajor(body.postgresMajor);
+                mocks.setup(body.templateName, { version: body.version, size: body.size });
                 return answer(
                     mocks.template(params.projectId, body.environmentId, body.templateName, body.deploy),
                     (appIds) => ({
@@ -164,45 +167,84 @@ describe("CreateProjectActions", () => {
         await act(async () => fireEvent.click(row(/^Database/)));
         expect(screen.getByRole("button", { name: "Database" })).toBeTruthy();
         expect(rowNames()).toEqual(
-            templateOptions.map((t) => `${t.name}Version ${t.versions.join(" or ")} · ${t.description}`),
+            templateOptions.map(
+                (t) => `${t.name}Version ${listFormat.format(t.versions.map(({ value }) => value))} · ${t.description}`,
+            ),
         );
         // The page title names them: they need no heading.
         expect(screen.queryByText("Databases")).toBeNull();
         await act(async () => fireEvent.click(row(/^Redis/)));
-        expect(mocks.template).toHaveBeenCalledWith("project", "env", "Redis", true);
+        // A pick opens its setup step; nothing is added until it is confirmed.
+        expect(screen.getByRole("button", { name: "Add Redis" })).toBeTruthy();
+        expect(mocks.template).not.toHaveBeenCalled();
     });
 
-    it("asks a PostgreSQL database for its major version, the recommended one first", async () => {
+    it("adds a database at its recommended version and usual size with one press of its button", async () => {
         openMenu();
         await act(async () => fireEvent.click(row(/^Database/)));
-        // Its row says a version is chosen next; every other database names the one it runs.
-        const majors = POSTGRES_VERSIONS.map(({ major }) => major).join(" or ");
-        expect(row(/^PostgreSQL/).textContent).toContain(`Version ${majors} · `);
-        expect(row(/^MySQL/).textContent).toMatch(/^MySQLVersion \d+\.\d+\.\d+ · /);
-        await act(async () => fireEvent.click(row(/^PostgreSQL/)));
-        expect(screen.getByRole("button", { name: "PostgreSQL" })).toBeTruthy();
-        expect(mocks.template).not.toHaveBeenCalled();
-        const recommended = defaultPostgresMajor();
-        const names = rowNames();
-        expect(names[0]).toMatch(new RegExp(`^PostgreSQL ${recommended}.*recommended$`));
-        expect(names).toHaveLength(POSTGRES_VERSIONS.length);
+        await act(async () => fireEvent.click(row(/^MySQL/)));
+        expect(screen.getByRole("radio", { name: "MySQL 9.7" })).toHaveProperty("checked", true);
+        expect(screen.getByRole("radio", { name: "MySQL 8.4" })).toHaveProperty("checked", false);
+        expect(screen.getByText(/^Runs 9\.7\.\d+, recommended$/)).toBeTruthy();
+        expect(screen.queryByText(/mysql:/)).toBeNull();
+        expect(screen.getByRole("slider", { name: "CPU" }).getAttribute("aria-valuetext")).toBe("0.5 CPU");
+        expect(screen.getByRole("slider", { name: "Memory" }).getAttribute("aria-valuetext")).toBe("512 MB");
+        expect(screen.getByRole("spinbutton", { name: "Volume size" })).toHaveProperty("value", "2");
 
-        const other = POSTGRES_VERSIONS.find(({ major }) => major !== recommended);
-        if (!other) return;
-        await act(async () => fireEvent.click(row(new RegExp(`^PostgreSQL ${other.major}`))));
-        expect(mocks.template).toHaveBeenCalledWith("project", "env", "PostgreSQL", true);
-        expect(mocks.postgresMajor).toHaveBeenCalledWith(other.major);
-    });
-
-    it("finds ClickHouse by typing, and adds it with Enter", async () => {
-        openMenu();
-        search("clickh");
-        expect(rowNames()).toEqual(["ClickHouseVersion 26.8.34.13 · Column-oriented database for analytics"]);
-        await act(async () => key("Enter"));
-        expect(mocks.template).toHaveBeenCalledWith("project", "env", "ClickHouse", true);
+        // The step opens on its button, so Enter adds the database as it is set.
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add MySQL" }));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add MySQL" })));
+        await waitFor(() => expect(mocks.template).toHaveBeenCalledWith("project", "env", "MySQL", true));
+        expect(mocks.setup).toHaveBeenCalledWith("MySQL", {
+            version: "9.7",
+            size: { cpuReservation: 500, memoryReservation: 512, volumeSize: 2_048 },
+        });
         expect(routing.navigate).toHaveBeenCalledWith(
             expect.objectContaining({ href: "/project/env/template-app/deployments", resetScroll: false }),
         );
+    });
+
+    it("adds a database on the version and size chosen, and refuses a Volume its engine can't work in", async () => {
+        openMenu();
+        await act(async () => fireEvent.click(row(/^Database/)));
+        await act(async () => fireEvent.click(row(/^PostgreSQL/)));
+        const recommended = defaultPostgresMajor();
+        const other = POSTGRES_MAJORS.find((major) => major !== recommended) ?? recommended;
+        // The recommended major comes first and is chosen.
+        expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("value"))[0]).toBe(String(recommended));
+        fireEvent.click(screen.getByRole("radio", { name: `PostgreSQL ${other}` }));
+        fireEvent.change(screen.getByRole("slider", { name: "CPU" }), { target: { value: "0" } });
+        fireEvent.change(screen.getByRole("slider", { name: "Memory" }), {
+            target: { value: String(MEMORY_MARKS.indexOf(2_048) + 1) },
+        });
+        const volume = screen.getByRole("spinbutton", { name: "Volume size" });
+        fireEvent.change(volume, { target: { value: "2" } });
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add PostgreSQL" })));
+        expect(await screen.findByText("A PostgreSQL Volume needs at least 4 GB.")).toBeTruthy();
+        expect(mocks.template).not.toHaveBeenCalled();
+
+        fireEvent.change(volume, { target: { value: "20" } });
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add PostgreSQL" })));
+        await waitFor(() =>
+            expect(mocks.setup).toHaveBeenCalledWith("PostgreSQL", {
+                version: String(other),
+                size: { cpuReservation: null, memoryReservation: 2_048, volumeSize: 20 * 1_024 },
+            }),
+        );
+    });
+
+    it("names the one version of a database that runs one, and goes back to its search with Escape", async () => {
+        openMenu();
+        search("clickh");
+        expect(rowNames()).toEqual(["ClickHouseVersion 26.8 · Column-oriented database for analytics"]);
+        await act(async () => key("Enter"));
+        expect(screen.queryByRole("radio")).toBeNull();
+        expect(screen.getByText("ClickHouse 26.8")).toBeTruthy();
+        expect(screen.getByText(/^Runs 26\.8\.[\d.]+, recommended$/)).toBeTruthy();
+        fireEvent.keyDown(screen.getByRole("button", { name: "Add ClickHouse" }), { key: "Escape" });
+        expect(input()).toHaveProperty("value", "clickh");
+        expect(rowNames()[0]).toContain("ClickHouse");
+        expect(mocks.template).not.toHaveBeenCalled();
     });
 
     it("finds a database by what it is for, and every database by the word", () => {
@@ -568,13 +610,8 @@ describe("CreateProjectActions", () => {
                 projectId="project"
                 environmentId="env"
                 templates={[
-                    {
-                        name: "PostgreSQL",
-                        description: "SQL",
-                        versions: ["18", "19"],
-                        stats: { deploys: 1234, successRate: 0.984 },
-                    },
-                    { name: "Redis", description: "Cache", versions: ["8.10.2"] },
+                    { ...templateOptions[0], name: "PostgreSQL", stats: { deploys: 1234, successRate: 0.984 } },
+                    { ...templateOptions[0], name: "Redis" },
                 ]}
             />,
             { wrapper: routing.wrapper },

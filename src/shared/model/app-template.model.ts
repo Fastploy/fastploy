@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { appSourceTypeZodModel, appTypeZodModel } from "./app-source-info.model";
+import type { DatabaseSize } from "./database-size.model";
 import { AppFileMountModel, AppModel, AppPortModel, AppVolumeModel } from "./prisma.model";
 
 const appModelWithRelations = z.lazy(() =>
@@ -91,18 +92,41 @@ export const appTemplateZodModel = z.object({
     /** One line for the New menu, which also searches it. */
     description: z.string(),
     iconName: z.string().nullish(),
+    /**
+     * The releases a new database chooses from, the recommended one first, each a pinned image its content's
+     * `containerImageSource` may take. PostgreSQL's come from its catalog instead (postgres-catalog.ts).
+     */
+    versions: z.array(z.object({ release: z.string(), image: z.string() })).optional(),
+    /** CPU in millicores and memory in MB that the New menu reserves for a new database unless the person changes them. */
+    reservation: z.object({ cpu: z.number().int().positive(), memory: z.number().int().positive() }).optional(),
+    /** The smallest data Volume in MB the database works in, when it needs more than any Volume's floor. */
+    minimumVolumeSize: z.number().int().positive().optional(),
     templates: appTemplateContentZodModel.array(),
 });
 
 export type AppTemplateModel = z.infer<typeof appTemplateZodModel>;
+
+/** One version the New menu offers, by its name, such as "MySQL 8.4", never by its image. */
+export type DatabaseVersionOption = {
+    /** What the API takes: PostgreSQL's major, such as "18", or another engine's series, such as "8.4". */
+    value: string;
+    label: string;
+    /** The exact release it runs, such as 8.4.13. */
+    release: string;
+    recommended: boolean;
+};
 
 /** What the New menu shows of a template: the module with its settings never reaches the browser. */
 export type TemplateOption = {
     name: string;
     description: string;
     iconName?: string | null;
-    /** The versions it runs: more than one when the person chooses, as PostgreSQL's majors. */
-    versions: string[];
+    /** The versions a new database chooses from, the recommended one first. */
+    versions: DatabaseVersionOption[];
+    /** The CPU, memory and Volume a new database gets unless the person changes them. */
+    size: DatabaseSize;
+    /** The smallest Volume, in MB, the database works in. */
+    minimumVolumeSize: number;
     /** How its Apps' first deploys went across the platform, once there are enough to mean something. */
     stats?: TemplateStats;
 };

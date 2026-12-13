@@ -1,6 +1,5 @@
 import type { AppTemplateModel, TemplateOption } from "../model/app-template.model";
-import { POSTGRES_MAJORS } from "../postgres/postgres-catalog";
-import { parseImageReference } from "../utils/image-reference.utils";
+import { databaseVersionsOf, defaultDatabaseSize, minimumVolumeSizeOf } from "./database-versions";
 import { clickhouseAppTemplate } from "./databases/clickhouse.template";
 import { mariadbAppTemplate } from "./databases/mariadb.template";
 import { mongodbAppTemplate } from "./databases/mongodb.template";
@@ -20,21 +19,17 @@ export const databaseTemplates: AppTemplateModel[] = [
 /** Every template the New menu offers and a Project can add Apps from. */
 export const allTemplates: AppTemplateModel[] = [...databaseTemplates];
 
-/**
- * The versions a template's database runs: PostgreSQL's majors to choose from, else the release its pinned image
- * names, such as 8.10.2 of `redis:8.10.2-alpine@sha256:…`.
- */
-function versionsOf({ templates: [content] }: AppTemplateModel): string[] {
-    if (content?.appModel.appType === "POSTGRES") return POSTGRES_MAJORS.map(String);
-    const image = content?.inputSettings.find(({ key }) => key === "containerImageSource")?.value;
-    const release = parseImageReference(String(image ?? ""))?.tag?.match(/^\d+(?:\.\d+)*/)?.[0];
-    return release ? [release] : [];
-}
-
-/** Without each template's settings. */
+/** Without each template's settings, and its versions without their images. */
 export const templateOptions: TemplateOption[] = allTemplates.map((template) => ({
     name: template.name,
     description: template.description,
     iconName: template.iconName,
-    versions: versionsOf(template),
+    versions: databaseVersionsOf(template).map(({ value, label, release, recommended }) => ({
+        value,
+        label,
+        release,
+        recommended,
+    })),
+    size: defaultDatabaseSize(template),
+    minimumVolumeSize: minimumVolumeSizeOf(template),
 }));

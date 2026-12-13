@@ -77,6 +77,7 @@ const createAppFromTemplate = async (
     );
     return { ...result, data: result.data?.appIds, message: result.data?.message ?? result.message };
 };
+type TemplateBody = Parameters<typeof api.client.call<typeof appContracts.createAppsFromTemplate>>[1]["body"];
 const createAppFromQuickSource = async (projectId: string, environmentId: string, source: object) => {
     const result = await api.call(
         api.client.call(appContracts.createAppFromQuickSource, {
@@ -156,6 +157,15 @@ describe("adding services to an Environment", () => {
             orderBy: { createdAt: "asc" },
         });
 
+    /** A database as the New menu's setup step adds it, with the version and size chosen there. */
+    const createDatabase = (body: Omit<TemplateBody, "environmentId">) =>
+        api.call(
+            api.client.call(appContracts.createAppsFromTemplate, {
+                params: { projectId },
+                body: { environmentId, ...body },
+            }),
+        );
+
     /** What an App referencing `reference` receives when it deploys. */
     async function resolve(reference: string) {
         const web = await appService.save({
@@ -223,6 +233,62 @@ describe("adding services to an Environment", () => {
             select: { trigger: true, status: true },
         });
         expect(deployments).toEqual([{ trigger: "deploy", status: "DEPLOYING" }]);
+    });
+
+    it("adds a database on the version and size chosen", async () => {
+        const size = { cpuReservation: 1_000, memoryReservation: 2_048, volumeSize: 8_192 };
+        const mysql = await createDatabase({ templateName: "MySQL", version: "8.4", size });
+        const postgres = await createDatabase({ templateName: "PostgreSQL", version: "19" });
+        expect(mysql.status, mysql.message).toBe("success");
+        expect(postgres.status, postgres.message).toBe("success");
+        const created = await ctx.getDataAccess().client.app.findMany({
+            where: { environmentId },
+            select: {
+                appType: true,
+                containerImageSource: true,
+                postgresMajor: true,
+                cpuReservation: true,
+                memoryReservation: true,
+                appVolumes: { select: { size: true } },
+            },
+            orderBy: { createdAt: "asc" },
+        });
+        expect(created).toMatchObject([
+            {
+                appType: "MYSQL",
+                containerImageSource: expect.stringMatching(/^mysql:8\.4\.\d+@sha256:/),
+                cpuReservation: 1_000,
+                memoryReservation: 2_048,
+                appVolumes: [{ size: 8_192 }],
+            },
+            // Without a size it reserves the template's, as the dialog's defaults do.
+            {
+                appType: "POSTGRES",
+                postgresMajor: 19,
+                cpuReservation: 500,
+                memoryReservation: 512,
+                appVolumes: [{ size: 10 * 1_024 }],
+            },
+        ]);
+    });
+
+    it("refuses a version the template doesn't offer, a size out of bounds and a Volume below its engine's floor", async () => {
+        const size = { cpuReservation: null, memoryReservation: null, volumeSize: 2_048 };
+        await expect(createDatabase({ templateName: "MySQL", version: "5.7" })).resolves.toMatchObject({
+            status: "error",
+            message: "Fastploy runs MySQL 9.7 or MySQL 8.4.",
+        });
+        await expect(
+            createDatabase({ templateName: "Redis", size: { ...size, cpuReservation: 10 } }),
+        ).resolves.toMatchObject({ status: "error" });
+        await expect(
+            createDatabase({ templateName: "Redis", size: { ...size, volumeSize: 64 * 1_024 * 1_024 } }),
+        ).resolves.toMatchObject({ status: "error" });
+        await expect(createDatabase({ templateName: "PostgreSQL", size })).resolves.toMatchObject({
+            status: "error",
+            message: "A PostgreSQL Volume needs at least 4 GB.",
+        });
+        expect(await apps()).toEqual([]);
     });
 
     it("refuses an unknown template and an Environment of another Project", async () => {

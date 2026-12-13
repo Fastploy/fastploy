@@ -1,6 +1,13 @@
 import { Constants } from "@/shared/utils/constants";
 import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-template.model";
 
+const redisVersions = [
+    {
+        release: "8.10.2",
+        image: "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0",
+    },
+];
+
 /**
  * Every Redis, alone or inside another template, gets a generated password. It is an App variable, delivered
  * in the Deployment's sealed bundle; the arguments only name it, so it never sits in the App's settings or the
@@ -12,7 +19,7 @@ function getRedisAppTemplate(config?: { appName?: string }): AppTemplateContentM
             {
                 key: "containerImageSource",
                 label: "Container Image",
-                value: "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0",
+                value: redisVersions[0].image,
                 isEnvVar: false,
                 randomGeneratedIfEmpty: false,
             },
@@ -59,5 +66,7 @@ export const redisAppTemplate: AppTemplateModel = {
     name: "Redis",
     description: "In-memory cache, queue and key-value store",
     iconName: "https://cdn.simpleicons.org/redis",
+    versions: redisVersions,
+    reservation: { cpu: 250, memory: 256 },
     templates: [getRedisAppTemplate()],
 };

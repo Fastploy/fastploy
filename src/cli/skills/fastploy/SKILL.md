@@ -22,6 +22,7 @@ Pass `--json` to every command and read the exit code first. "Asks" means it exi
 | Check the file | `fastploy validate --json` | `valid: true` |
 | Link the repository, once | `fastploy link --project P --environment E [--create] --json`, then commit `.fastploy/link.json` | exit `0` |
 | Work on a Project that has no repository, such as databases or images | `fastploy link --project P --environment E --no-file --json` in any folder, or `--project P --environment E` on each command | exit `0`; `fastploy status --json` lists the services |
+| Add a database to an Environment that follows no file | `fastploy db create mysql --version 8.4 --cpu 0.5 --memory 1GB --volume 20GB --json`; each flag is optional, and `--cpu none` or `--memory none` reserves nothing. In `fastploy.yaml`, write `database: mysql@8` instead | exit `0`, `version.label` |
 | See what a deploy would change | `fastploy plan --json` (the file on GitHub); `--local` for this checkout's file, which cannot be applied | exit `0`, no `blocked` service |
 | Deploy | commit, push, `fastploy deploy --json` (asks when a service changes) | exit `0`, every service `DEPLOYED`, `urls` |
 | Deploy one service with its saved changes, also one the file does not name | `fastploy deploy SERVICE --json` | exit `0`, `status: "DEPLOYED"` |

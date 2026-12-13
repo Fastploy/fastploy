@@ -487,9 +487,15 @@ describe("planService", () => {
         ["a database changing engine", { appType: "POSTGRES" }, { appType: "MYSQL" }, "runs another database engine"],
         [
             "a database changing its PostgreSQL major",
-            { appType: "POSTGRES", postgresMajor: 18 },
-            { appType: "POSTGRES", postgresMajor: 19 },
-            "web runs PostgreSQL 19. Write postgres@19: changing the major version upgrades the data, which its Version settings in the dashboard do",
+            { appType: "POSTGRES", engine: "postgres", version: "18" },
+            { appType: "POSTGRES", version: "19" },
+            "web runs PostgreSQL 19. Write postgres@19: changing the version upgrades the data, which its Version settings in the dashboard do",
+        ],
+        [
+            "a database changing its MySQL series",
+            { appType: "MYSQL", engine: "mysql", version: "9.7" },
+            { appType: "MYSQL", version: "8.4" },
+            "web runs MySQL 8.4. Write mysql@8: changing the version upgrades the data, which fastploy.yaml does not do.",
         ],
         [
             "a shrinking Volume",

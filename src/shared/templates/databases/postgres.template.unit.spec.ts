@@ -1,6 +1,5 @@
-import { databaseEngines, megabytes } from "@/shared/model/fastploy-file.model";
 import { defaultPostgresMajor } from "@/shared/postgres/postgres-catalog";
-import { getPostgresAppTemplate, postgresTemplateImage } from "./postgres.template";
+import { getPostgresAppTemplate, postgreAppTemplate, postgresTemplateImage } from "./postgres.template";
 
 describe("PostgreSQL template storage", () => {
     it("leaves room for retained WAL and database growth", () => {
@@ -12,7 +11,7 @@ describe("PostgreSQL template storage", () => {
         const dataVolume = template.appVolumes.find((volume) => volume.containerMountPath === "/var/lib/fp-postgres");
         expect(retainedWal).toBeGreaterThan(0);
         expect(dataVolume?.size).toBeGreaterThan(retainedWal + 1_024);
-        expect(megabytes(databaseEngines.postgres.minimumVolume)).toBeGreaterThan(retainedWal + 1_024);
+        expect(postgreAppTemplate.minimumVolumeSize).toBeGreaterThan(retainedWal + 1_024);
     });
 });
 

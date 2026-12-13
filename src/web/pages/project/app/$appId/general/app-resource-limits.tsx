@@ -7,6 +7,14 @@ import { type AppResourceLimitsModel, appResourceLimitsZodModel } from "@/shared
 import type { FieldId } from "@/shared/settings/field-behaviour";
 import { CoresInput, MegabytesInput } from "@/web/components/custom/resource-inputs";
 import { formatCores, formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
+import { ResourceSlider } from "@/web/components/custom/resource-slider";
+import {
+    CPU_MARKS,
+    MEMORY_MARKS,
+    shortCores,
+    shortMegabytes,
+    sliderMarks,
+} from "@/web/components/custom/resource-slider.utils";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
@@ -19,8 +27,6 @@ import { deployNowAction } from "../deploy-now";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
 import { changedFields } from "../managed-by-file.utils";
 import { useAppSettingSave } from "../use-app-setting-save";
-import { ResourceSlider } from "./resource-slider";
-import { CPU_MARKS, MEMORY_MARKS, shortCores, shortMegabytes, sliderMarks } from "./resource-slider.utils";
 import { Disclosure, FieldLabel } from "./setting-fields";
 import { useResourceSuggestions } from "./use-resource-suggestions";
 

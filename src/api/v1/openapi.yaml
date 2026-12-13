@@ -2462,7 +2462,7 @@ paths:
                 additionalProperties: false
   /api/v1/environments/{environmentId}/databases:
     post:
-      summary: Add a database to an Environment from its template, with generated credentials and default backups; PostgreSQL on the major version chosen (18 or 19), else the default
+      summary: Add a database to an Environment from its template, with generated credentials and default backups, on the version and size chosen (such as 8.4 for MySQL 8.4; null reserves no CPU or memory), else the recommended version and the template's size
       security:
         - bearerAuth: []
       parameters:
@@ -2492,10 +2492,29 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 63
-                postgresMajor:
-                  type: integer
-                  minimum: -9007199254740991
-                  maximum: 9007199254740991
+                version:
+                  type: string
+                  minLength: 1
+                  maxLength: 32
+                size:
+                  type: object
+                  properties:
+                    cpuReservation:
+                      anyOf:
+                        - type: integer
+                          minimum: 100
+                          maximum: 64000
+                        - type: "null"
+                    memoryReservation:
+                      anyOf:
+                        - type: integer
+                          minimum: 128
+                          maximum: 262144
+                        - type: "null"
+                    volumeSize:
+                      type: integer
+                      minimum: 1024
+                      maximum: 16777216
               required:
                 - engine
       responses:
@@ -2511,14 +2530,23 @@ paths:
                     type: string
                   name:
                     type: string
-                  postgresMajor:
-                    type:
-                      - number
-                      - "null"
+                  version:
+                    anyOf:
+                      - type: object
+                        properties:
+                          value:
+                            type: string
+                          label:
+                            type: string
+                        required:
+                          - value
+                          - label
+                        additionalProperties: false
+                      - type: "null"
                 required:
                   - appId
                   - name
-                  - postgresMajor
+                  - version
                 additionalProperties: false
         "400":
           description: Bad Request

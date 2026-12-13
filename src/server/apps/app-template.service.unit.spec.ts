@@ -127,7 +127,7 @@ it("preserves the setup form's App name field without trusting other App fields"
     }
 });
 
-it("sizes a database's data Volume only for server-side callers, never from the submitted template", async () => {
+it("sizes a database only for server-side callers, never from the submitted template", async () => {
     const volume = { containerMountPath: "/data", size: 10_240, shareWithOtherApps: false };
     mocks.canonical.templates[0].appVolumes = [volume] as never;
     try {
@@ -136,11 +136,15 @@ it("sizes a database's data Volume only for server-side callers, never from the 
         await service.createAppFromTemplate("project", "env", input as unknown as AppTemplateModel);
         expect(mocks.saveVolume.mock.calls[0][0]).toMatchObject({ size: 10_240, appId: "new-app" });
 
+        expect(mocks.save.mock.calls[0][0]).not.toHaveProperty("cpuReservation");
+
         await service.createAppFromTemplate("project", "env", input as unknown as AppTemplateModel, {
-            dataVolumeSize: 4_096,
+            size: { volumeSize: 4_096, cpuReservation: 500, memoryReservation: null },
         });
         expect(mocks.saveVolume.mock.calls[1][0]).toMatchObject({ size: 4_096, appId: "new-app" });
+        expect(mocks.save.mock.calls[1][0]).toMatchObject({ cpuReservation: 500, memoryReservation: null });
         expect(mocks.canonical.templates[0].appVolumes[0]).toMatchObject({ size: 10_240 });
+        expect(mocks.canonical.templates[0].appModel).not.toHaveProperty("cpuReservation");
     } finally {
         mocks.canonical.templates[0].appVolumes = [];
     }
@@ -156,7 +160,7 @@ it("creates a database from its engine's template under the name given, on the V
             await service.createDatabase("project", "env", {
                 appType: "MYSQL",
                 name: "shop-restored",
-                dataVolumeSize: 20_480,
+                size: { volumeSize: 20_480 },
             }),
         ).toBe("new-app");
         expect(mocks.save.mock.calls[0][0]).toMatchObject({ name: "shop-restored", projectId: "project" });

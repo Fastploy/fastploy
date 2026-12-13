@@ -5,17 +5,29 @@ import type {
     AppTemplateInputSettingsModel,
     AppTemplateModel,
 } from "@/shared/model/app-template.model";
+import type { DatabaseSize } from "@/shared/model/database-size.model";
 import type { DatabaseTemplateInfoModel } from "@/shared/model/database-template-info.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import type { PostgresMajor } from "@/shared/postgres/postgres-catalog";
 import { allTemplates, databaseTemplates } from "@/shared/templates/all.templates";
+import { defaultDatabaseSize } from "@/shared/templates/database-versions";
 import dataAccess from "../adapters/db.client";
 import { postCreateTemplateFunctions } from "../templates/template-builders";
 import appService from "./app.service";
-import { AppTemplateUtils, withPostgresMajor } from "./app-template.utils";
+import { AppTemplateUtils, withVersion } from "./app-template.utils";
 
 /** A template writes up to three Apps with their Volumes, ports and files, which a busy database needs more than five seconds for. */
 const TEMPLATE_TRANSACTION = { timeout: 30_000 };
+
+/** What a server-side caller sizes a new database with; what it leaves out keeps the template's. */
+type DatabaseSizeChoice = Partial<DatabaseSize>;
+
+/** Sizes a template of one database: its data Volume, and the CPU and memory it reserves. */
+function applySize(content: AppTemplateContentModel, size: DatabaseSizeChoice) {
+    const [dataVolume] = content.appVolumes;
+    if (dataVolume && size.volumeSize !== undefined) dataVolume.size = size.volumeSize;
+    if (size.cpuReservation !== undefined) content.appModel.cpuReservation = size.cpuReservation;
+    if (size.memoryReservation !== undefined) content.appModel.memoryReservation = size.memoryReservation;
+}
 
 /** Accepting only declared inputs. */
 function applySubmittedTemplate(trusted: AppTemplateContentModel, submitted: AppTemplateContentModel) {
@@ -41,30 +53,29 @@ function applySubmittedTemplate(trusted: AppTemplateContentModel, submitted: App
 }
 
 class AppTemplateService {
-    /** One database from its engine's template, under its own name and, for PostgreSQL, on the major it names. */
+    /** One database from its engine's template, under its own name, on the version and size it names. */
     async createDatabase(
         projectId: string,
         environmentId: string,
-        database: { appType: string; name?: string; postgresMajor?: PostgresMajor; dataVolumeSize?: number },
+        database: { appType: string; name?: string; version?: string; size?: DatabaseSizeChoice },
     ): Promise<string> {
         const template = databaseTemplates.find(({ templates }) => templates[0]?.appModel.appType === database.appType);
         if (!template) throw new ServiceException(`Fastploy has no template for ${database.appType}.`);
-        const submitted = withPostgresMajor(structuredClone(template), database.postgresMajor);
+        const submitted = withVersion(structuredClone(template), database.version);
         const [first] = submitted.templates;
         if (database.name && first) first.appModel.name = database.name;
-        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, {
-            dataVolumeSize: database.dataVolumeSize,
-        });
+        // The caller holds the size to its own bounds: fastploy.yaml to its schema, the REST API to the dashboard's.
+        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, { size: database.size });
         if (!appId) throw new ServiceException(`Fastploy could not create the ${template.name} database.`);
         return appId;
     }
 
-    /** Only a submitted template's name and inputs are trusted. */
+    /** Only a submitted template's name and inputs are trusted; its size comes from the caller. */
     async createAppFromTemplate(
         projectId: string,
         environmentId: string,
         template: AppTemplateModel,
-        options: { dataVolumeSize?: number } = {},
+        options: { size?: DatabaseSizeChoice } = {},
     ) {
         const canonicalTemplate = allTemplates.find((x) => x.name === template.name);
         if (!canonicalTemplate) {
@@ -75,9 +86,10 @@ class AppTemplateService {
         if (template.templates.length !== trustedTemplate.templates.length) {
             throw new ServiceException("Template contents do not match the selected template.");
         }
-        const dataVolume =
-            trustedTemplate.templates.length === 1 ? trustedTemplate.templates[0].appVolumes[0] : undefined;
-        if (dataVolume && options.dataVolumeSize !== undefined) dataVolume.size = options.dataVolumeSize;
+        const [only] = trustedTemplate.templates;
+        // A database reserves its template's size unless the caller chose its own, whichever surface created it.
+        const size = { ...(canonicalTemplate.reservation && defaultDatabaseSize(canonicalTemplate)), ...options.size };
+        if (only && trustedTemplate.templates.length === 1) applySize(only, size);
         for (const [index, tmpl] of trustedTemplate.templates.entries())
             applySubmittedTemplate(tmpl, template.templates[index]);
 

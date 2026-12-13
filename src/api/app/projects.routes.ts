@@ -3,7 +3,7 @@ import { bind } from "@/api/bind";
 import appService from "@/server/apps/app.service";
 import appDeletionService from "@/server/apps/app-deletion.service";
 import appTemplateService from "@/server/apps/app-template.service";
-import { withPostgresMajor } from "@/server/apps/app-template.utils";
+import { checkDatabaseSize, withVersion } from "@/server/apps/app-template.utils";
 import appVariablesService from "@/server/apps/app-variables.service";
 import { appForViewer } from "@/server/apps/app-view.utils";
 import stagedChangesService from "@/server/apps/staged-changes.service";
@@ -246,7 +246,8 @@ export const projectsRoutes = [
         const appIds = await appTemplateService.createAppFromTemplate(
             params.projectId,
             body.environmentId,
-            withPostgresMajor(structuredClone(template), body.postgresMajor),
+            withVersion(structuredClone(template), body.version),
+            { size: body.size && checkDatabaseSize(template, body.size) },
         );
         await backupPolicyService.backUpNewApps(session.organizationId, appIds);
         // Only the last App, the one people open, gets a public address: the ones before it are what it needs.

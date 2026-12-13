@@ -1,6 +1,18 @@
 import { Constants } from "@/shared/utils/constants";
 import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-template.model";
 
+/** 12.3 and 11.8, both long-term support series. */
+const mariadbVersions = [
+    {
+        release: "12.3.3",
+        image: "mariadb:12.3.3@sha256:2bdff1534a7e569fecaf4b10b66ad0d410806e382d9db29ba305448addda97c4",
+    },
+    {
+        release: "11.8.10",
+        image: "mariadb:11.8.10@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24",
+    },
+];
+
 function getMariadbAppTemplate(config?: {
     appName?: string;
     dbName?: string;
@@ -13,7 +25,7 @@ function getMariadbAppTemplate(config?: {
             {
                 key: "containerImageSource",
                 label: "Container Image",
-                value: "mariadb:12.3.3@sha256:2bdff1534a7e569fecaf4b10b66ad0d410806e382d9db29ba305448addda97c4",
+                value: mariadbVersions[0].image,
                 isEnvVar: false,
                 randomGeneratedIfEmpty: false,
             },
@@ -79,5 +91,7 @@ export const mariadbAppTemplate: AppTemplateModel = {
     name: "MariaDB",
     description: "MySQL-compatible SQL database",
     iconName: "mariadb.svg",
+    versions: mariadbVersions,
+    reservation: { cpu: 250, memory: 512 },
     templates: [getMariadbAppTemplate()],
 };

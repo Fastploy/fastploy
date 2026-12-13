@@ -12,6 +12,7 @@ import type {
     AppTemplateInputSettingsModel,
     AppTemplateModel,
 } from "@/shared/model/app-template.model";
+import type { DatabaseSize } from "@/shared/model/database-size.model";
 import {
     type DatabaseTemplateInfoModel,
     databaseTemplateInfoZodModel,
@@ -24,10 +25,12 @@ import {
     AppPublicPortModel,
 } from "@/shared/model/prisma.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { isPostgresMajor, type PostgresMajor } from "@/shared/postgres/postgres-catalog";
+import { isPostgresMajor } from "@/shared/postgres/postgres-catalog";
+import { findDatabaseVersion, minimumVolumeSizeOf, versionRefusal } from "@/shared/templates/database-versions";
 import { postgresTemplateImage } from "@/shared/templates/databases/postgres.template";
 import { referenceName, referenceVariable, SELF_SERVICE } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
+import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { postgresBaseImage } from "./postgres-images";
 
 const SELF_REFERENCE = new RegExp(String.raw`\$\{\{\s*${SELF_SERVICE}\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`, "g");
@@ -50,13 +53,30 @@ type DatabaseApp = Pick<AppExecutionModel, "id" | "appType" | "variables" | "con
     appPorts: { port: number; protocol?: string | null }[];
 };
 
-export function withPostgresMajor(template: AppTemplateModel, major: PostgresMajor | undefined): AppTemplateModel {
-    if (major === undefined) return template;
+/**
+ * The template on the version named: its pinned image, or for PostgreSQL its major, whose image the App gets when
+ * it is created. Without one it keeps the recommended version.
+ */
+export function withVersion(template: AppTemplateModel, version: string | undefined): AppTemplateModel {
+    if (version === undefined) return template;
+    const chosen = findDatabaseVersion(template, version);
+    if (!chosen) throw new ServiceException(versionRefusal(template));
     const inputs = template.templates.flatMap(({ inputSettings }) => inputSettings);
-    const input = inputs.find(({ key }) => key === "postgresMajor");
-    if (!input) throw new ServiceException(`${template.name} has no PostgreSQL version to choose.`);
-    input.value = major;
+    const key = chosen.image ? "containerImageSource" : "postgresMajor";
+    const input = inputs.find((setting) => setting.key === key);
+    if (!input) throw new ServiceException(`${template.name} has no version to choose.`);
+    input.value = chosen.image ?? Number(chosen.value);
     return template;
+}
+
+/** A new database's size, refused below the smallest Volume its engine works in. */
+export function checkDatabaseSize<Size extends Partial<DatabaseSize>>(template: AppTemplateModel, size: Size) {
+    const minimum = minimumVolumeSizeOf(template);
+    if (size.volumeSize !== undefined && size.volumeSize < minimum)
+        throw new ServiceException(
+            `A ${template.name} Volume needs at least ${SizeConverter.convertBytesToReadableSize(SizeConverter.fromMegabytesToBytes(minimum))}.`,
+        );
+    return size;
 }
 
 export const AppTemplateUtils = {

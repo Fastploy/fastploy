@@ -165,6 +165,8 @@ const nameList = new Intl.ListFormat("en", { type: "conjunction" });
 export type ServerReasonKey =
     | "MEMORY"
     | "CPU"
+    | "MEMORY_SIZE"
+    | "CPU_SIZE"
     | "TOO_MANY"
     | "BUILD_SERVER"
     | "CLOSED"
@@ -196,6 +198,16 @@ const SERVER_REASONS: Record<
         says: ["lacks free CPU", "lack free CPU"],
         asks: "cpu",
         fix: "Lower the App's CPU or Replicas, or add a Server.",
+    },
+    MEMORY_SIZE: {
+        says: ["has less memory than the App asks for", "have less memory than the App asks for"],
+        asks: "memory",
+        fix: "Lower the App's memory in its Scale settings, or add a larger Server.",
+    },
+    CPU_SIZE: {
+        says: ["has fewer CPUs than the App asks for", "have fewer CPUs than the App asks for"],
+        asks: "cpu",
+        fix: "Lower the App's CPU in its Scale settings, or add a larger Server.",
     },
     TOO_MANY: {
         says: ["runs as many Replicas as it can", "run as many Replicas as they can"],

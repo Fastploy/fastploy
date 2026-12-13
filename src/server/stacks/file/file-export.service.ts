@@ -3,10 +3,13 @@ import {
     type DatabaseEngine,
     DEFAULT_POOL_SIZE,
     databaseEngines,
+    engineTemplate,
     type FastployService,
     serviceNamePattern,
+    sizeText,
 } from "@/shared/model/fastploy-file.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { fileVersionText } from "@/shared/templates/database-versions";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { isCredentialLiteral } from "@/shared/utils/fastploy-file.utils";
 import dataAccess from "../../adapters/db.client";
@@ -137,8 +140,14 @@ function databaseService(app: CurrentService, engine: DatabaseEngine): FastployS
     };
 }
 
-const databaseKey = (app: CurrentService, engine: DatabaseEngine) =>
-    engine === "postgres" && app.postgresMajor ? `postgres@${app.postgresMajor}` : engine;
+/**
+ * With the version it runs, by its major where that names one series, so applying the file elsewhere creates that
+ * version and the file stays valid once the template moves to the major's next series.
+ */
+function databaseKey(app: CurrentService, engine: DatabaseEngine) {
+    const template = engineTemplate(engine);
+    return app.version && template ? `${engine}@${fileVersionText(template, app.version)}` : engine;
+}
 
 function backupOf(backup: CurrentService["backup"]): Partial<FastployService> {
     if (!backup) return {};
@@ -152,8 +161,6 @@ function backupOf(backup: CurrentService["backup"]): Partial<FastployService> {
         },
     };
 }
-
-const sizeText = (megabytes: number) => (megabytes % 1_024 === 0 ? `${megabytes / 1_024}GB` : `${megabytes}MB`);
 
 /** Not the tag CI deployed since. */
 function sourceOf(settings: Required<ManagedSettings>, fileImage: string | null): Partial<FastployService> | undefined {
@@ -241,6 +248,10 @@ function dashboardNotes(app: CurrentService) {
     if (app.settings.sourceType === "GITHUB" && Object.keys(JSON.parse(app.settings.dockerBuildArgs || "{}")).length)
         notes.push(
             `# ${app.name} keeps the Docker build args set in the dashboard, whose values may be secret. To declare them here, write them under build.args.`,
+        );
+    if (app.appType !== "APP" && !app.version)
+        notes.push(
+            `# ${app.name} runs a version fastploy.yaml does not offer. Applying the file elsewhere creates the recommended version.`,
         );
     const unmanaged = unmanagedSettings(app);
     if (unmanaged.length)

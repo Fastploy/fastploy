@@ -117,9 +117,23 @@ describe("parseFastployFile", () => {
         expect(parseFastployFile("version: 1\nservices:\n  web:\n    prot: 1\n    hots: 2").issues[0].message).toBe(
             "Unknown keys: prot, hots.",
         );
-        expect(parseFastployFile("version: 1\nservices:\n  db: { database: mysql@8 }").issues[0].message).toBe(
-            "Fastploy runs mysql 9. Write mysql@9.",
+        expect(parseFastployFile("version: 1\nservices:\n  db: { database: mysql@5.7 }").issues[0].message).toBe(
+            "Fastploy runs MySQL 9.7 or MySQL 8.4. Write mysql@9.",
         );
+        const accepted = (database: string) =>
+            parseFastployFile(`version: 1\nservices:\n  db: { database: ${database} }`).issues;
+        // A series, one of its releases, or any version of a major with one series Fastploy runs, so a file written
+        // for an earlier series of that major still reads.
+        const versions = [
+            "mysql@8.4",
+            "mysql@8.4.13",
+            "mysql@9",
+            "mysql@9.4",
+            "mariadb@11.8",
+            "postgres@19",
+            "redis@8.2",
+        ];
+        for (const database of versions) expect(accepted(database), database).toEqual([]);
     });
 
     it("refuses a volume type, since every Volume lives on one Server", () => {
