@@ -119,14 +119,33 @@ describe("Alert opening and resolving", () => {
         });
     });
 
-    it("notifies nobody when the subject already has that Alert open, and updates its detail", async () => {
+    it("notifies nobody when the subject already has that Alert open, and updates its detail and name", async () => {
         client.alert.createMany.mockResolvedValue({ count: 0 });
-        await alertService.open(problem("node-1", { detail: "Now worse." }));
+        await alertService.open(
+            problem("node-1", { detail: "Now worse.", subjectName: "Server edge-2 on Compute edge-1" }),
+        );
         expect(client.organization.findUniqueOrThrow).not.toHaveBeenCalled();
         expect(client.alertDelivery.createMany).not.toHaveBeenCalled();
         expect(client.alert.updateMany).toHaveBeenCalledWith({
             where: { openKey: "SERVER_OFFLINE:node-1" },
-            data: { detail: "Now worse." },
+            data: { detail: "Now worse.", subjectName: "Server edge-2 on Compute edge-1" },
+        });
+    });
+
+    it("renames an open Alert whose subject was renamed, though its problem is the same", async () => {
+        client.alert.findMany.mockResolvedValue([
+            {
+                subjectId: "node-1",
+                computeId: "compute-1",
+                detail: problem("node-1").detail,
+                subjectName: "node-1 (Production)",
+            },
+        ] as never);
+        client.alert.createMany.mockResolvedValue({ count: 0 });
+        await alertService.reconcile("SERVER_OFFLINE", [problem("node-1")]);
+        expect(client.alert.updateMany).toHaveBeenCalledWith({
+            where: { openKey: "SERVER_OFFLINE:node-1" },
+            data: { detail: problem("node-1").detail, subjectName: "Server node-1" },
         });
     });
 
@@ -206,15 +225,25 @@ describe("Alert reconciliation", () => {
 
     it("opens new problems once, keeps open ones, and resolves what the check no longer sees", async () => {
         client.alert.findMany.mockResolvedValue([
-            { subjectId: "node-1", computeId: "compute-1", detail: problem("node-1").detail },
-            { subjectId: "node-2", computeId: "compute-1", detail: problem("node-2").detail },
+            {
+                subjectId: "node-1",
+                computeId: "compute-1",
+                detail: problem("node-1").detail,
+                subjectName: "Server node-1",
+            },
+            {
+                subjectId: "node-2",
+                computeId: "compute-1",
+                detail: problem("node-2").detail,
+                subjectName: "Server node-2",
+            },
         ] as never);
 
         await alertService.reconcile("SERVER_OFFLINE", [problem("node-1"), problem("node-3"), problem("node-3")]);
 
         expect(client.alert.findMany).toHaveBeenCalledWith({
             where: { kind: "SERVER_OFFLINE", resolvedAt: null },
-            select: { subjectId: true, computeId: true, detail: true },
+            select: { subjectId: true, computeId: true, detail: true, subjectName: true },
         });
         const opened = client.alert.createMany.mock.calls.map(
             ([args]) => (args?.data as { subjectId: string }[] | undefined)?.[0]?.subjectId,
@@ -236,7 +265,7 @@ describe("Alert reconciliation", () => {
         ]);
         expect(client.alert.updateMany).toHaveBeenCalledWith({
             where: { openKey: "VOLUME_FULL:volume-1" },
-            data: { detail: "97% of its 10 GB is used." },
+            data: { detail: "97% of its 10 GB is used.", subjectName: "Server volume-1" },
         });
         expect(client.alertDelivery.createMany).not.toHaveBeenCalled();
     });

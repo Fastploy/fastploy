@@ -107,6 +107,8 @@ it("names the role like the create dialog, and puts the last client in a tooltip
     // When it was last used shows on hover, in full.
     expect(lines[1].querySelector("time")?.getAttribute("title")).toBe("1 Jan 1970, 00:00 UTC");
     expect(screen.queryByText(/fastploy-cli/)).toBeNull();
+    // Only the words open the client's tooltip, so the time's own title never shows beside it.
+    expect(screen.getByText("Last used").contains(lines[1].querySelector("time"))).toBe(false);
 });
 
 it("shows an empty state without keys", () => {

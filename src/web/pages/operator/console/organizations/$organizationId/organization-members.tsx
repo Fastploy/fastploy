@@ -98,8 +98,11 @@ export function OrganizationMembers({ data, canManage }: { data: OrganizationMem
                         <StatusBadge tone={member.role === "owner" ? "info" : "neutral"} className="shrink-0">
                             {enumLabel(member.role)}
                         </StatusBadge>
-                        <span className="w-24 shrink-0 text-right text-copy-13 tabular-nums text-muted-foreground max-md:hidden">
-                            Joined <RelativeTime at={member.createdAt} />
+                        <span
+                            className="w-24 shrink-0 whitespace-nowrap text-right text-copy-13 tabular-nums text-muted-foreground max-md:hidden"
+                            title="Joined"
+                        >
+                            <RelativeTime at={member.createdAt} />
                         </span>
                         {canManage && (
                             <DropdownMenu>

@@ -530,7 +530,9 @@ Times show in the zone the person picked under Settings › Account and security
 browser's own zone by default, or UTC. Take the formatters from `useDateFormat()`; never format a date without a zone.
 `formatDate` and `formatDateTime` write "12 Sep 2026" and "12 Sep 2026, 09:12 GMT+2": every time
 names its zone. Text the server stores or emails once for everyone, such as Alert details, uses
-`dateFormat("UTC")`, and so does the CLI's text; neither stores a relative time, which goes stale.
+`dateFormat("UTC")`, and so does the CLI's text, except a time a person pastes into an option, such as
+`backups list`'s for `backups restore --to`, which is RFC 3339 to the second. Neither stores a relative time,
+which goes stale.
 Logs and charts use 24-hour time in the same zone; a log line's tooltip gives its full time and zone.
 
 Which form a time takes depends on where it shows:

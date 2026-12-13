@@ -23,19 +23,21 @@ import { keySummary } from "./rest-api-keys.utils";
 /** When the key was last used; the User-Agent, such as fastploy-cli/0.18.0 (claude-code), sits in its tooltip. */
 function LastUsed({ apiKey }: { apiKey: RestApiKeyMetadata }) {
     if (!apiKey.lastUsedAt) return <>Never used</>;
-    const used = (
-        <>
-            Last used <RelativeTime at={apiKey.lastUsedAt} />
-        </>
-    );
-    if (!apiKey.lastUserAgent) return used;
-    return (
+    // Only the words open the User-Agent's tooltip; the time keeps its own full-time title.
+    const words = apiKey.lastUserAgent ? (
         <Tooltip>
             <TooltipTrigger asChild>
-                <span className="cursor-default underline decoration-dotted underline-offset-4">{used}</span>
+                <span className="cursor-default underline decoration-dotted underline-offset-4">Last used</span>
             </TooltipTrigger>
             <TooltipContent>{apiKey.lastUserAgent}</TooltipContent>
         </Tooltip>
+    ) : (
+        "Last used"
+    );
+    return (
+        <>
+            {words} <RelativeTime at={apiKey.lastUsedAt} />
+        </>
     );
 }
 
