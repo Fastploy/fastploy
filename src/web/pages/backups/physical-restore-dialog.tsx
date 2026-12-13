@@ -5,7 +5,8 @@ import { Label } from "@/web/components/ui/label";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { RestoreDialogFrame } from "./restore-dialog-frame";
+import { replacesDescription } from "./backup-view.utils";
+import { ReplaceConfirmation, RestoreDialogFrame } from "./restore-dialog-frame";
 import type { PhysicalRestoreMode, PhysicalRestoreTarget } from "./use-backup-actions";
 
 /** What the input holds, and which of its two moments is meant when the clocks repeat that hour. */
@@ -13,7 +14,10 @@ type PickedTime = { wall: string; moment?: string };
 
 const NO_TIME: PickedTime = { wall: "" };
 
-/** PostgreSQL can come back to a Backup, to the latest data it backed up, or to a moment in between. */
+/**
+ * PostgreSQL can come back to a Backup, to the latest data it backed up, or to a moment in between. Each of them
+ * replaces the database's own data, so the person confirms that for this Backup first.
+ */
 export function PhysicalRestoreDialog({
     target,
     busy,
@@ -30,17 +34,22 @@ export function PhysicalRestoreDialog({
     const [time, setTime] = useState(NO_TIME);
     const moments = wallClockInstants(time.wall, timeZone).map((at) => at.toISOString());
     const moment = moments.length > 1 ? time.moment : moments[0];
+    const [confirmedFor, setConfirmedFor] = useState<string>();
+    const confirmed = target !== undefined && confirmedFor === target.artifactId;
+    const name = target?.policy.appName ?? "";
     const close = () => {
         setMode("RECOVERY_POINT");
         setTime(NO_TIME);
+        setConfirmedFor(undefined);
         onClose();
     };
     return (
         <RestoreDialogFrame
             open={Boolean(target)}
             title="Restore database"
-            description="This replaces the database's data. Fastploy saves a copy first, so you can undo it."
-            canRestore={!busy && !(mode === "POINT_IN_TIME" && !moment)}
+            description={replacesDescription(name)}
+            canRestore={!busy && confirmed && !(mode === "POINT_IN_TIME" && !moment)}
+            replaces
             onClose={close}
             onRestore={() => target && onRestore(target, mode, mode === "POINT_IN_TIME" ? moment : undefined)}
         >
@@ -84,6 +93,11 @@ export function PhysicalRestoreDialog({
                     <TimeNote skipped={Boolean(time.wall) && moments.length === 0} moment={moment} />
                 </div>
             )}
+            <ReplaceConfirmation
+                name={name}
+                confirmed={confirmed}
+                onConfirmedChange={(yes) => setConfirmedFor(yes ? target?.artifactId : undefined)}
+            />
         </RestoreDialogFrame>
     );
 }

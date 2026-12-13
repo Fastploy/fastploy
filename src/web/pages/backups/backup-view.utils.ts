@@ -204,3 +204,7 @@ export function restorableBackups(policy: BackupPolicyRow, formatDateTime: (date
             : [],
     );
 }
+
+/** What a restore that replaces `name`'s data says before it starts. */
+export const replacesDescription = (name: string) =>
+    `This deletes the data in ${name} and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.`;

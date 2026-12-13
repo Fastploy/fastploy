@@ -569,7 +569,8 @@ describe("Backup recovery actions", () => {
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
         expect(mocks.confirm).not.toHaveBeenCalled();
-        fireEvent.click(within(dialog).getByRole("button", { name: "Restore database" }));
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Replace all data in/ }));
+        fireEvent.click(within(dialog).getByRole("button", { name: "Replace data" }));
         await waitFor(() =>
             expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-1", mode: "RECOVERY_POINT" }),
         );

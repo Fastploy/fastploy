@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { AppVolume } from "@prisma/client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
@@ -41,14 +41,16 @@ export default function StorageEditDialog({
         setIsOpen(false);
     });
 
-    useEffect(() => {
-        form.reset(getStorageDefaults(volume, app.replicas, app.appVolumes));
-    }, [volume, form, app.replicas, app.appVolumes]);
+    // Defaults are read as the dialog opens: a refetch of the App while it is open must not undo what was typed.
+    const openDialog = (open: boolean) => {
+        if (open) form.reset(getStorageDefaults(volume, app.replicas, app.appVolumes));
+        setIsOpen(open);
+    };
 
     return (
         <ActionFormDialog
             open={isOpen}
-            onOpenChange={setIsOpen}
+            onOpenChange={openDialog}
             size="sm"
             form={form}
             action={formAction}

@@ -125,3 +125,26 @@ it("adds a Volume with the mount path and size it shows, without typing either",
         ),
     );
 });
+
+it("keeps what the person typed when the App is fetched again while the form is open", () => {
+    const volumes = () => [{ containerMountPath: "/data" }] as never;
+    const app = { ...createTestApp(), appVolumes: volumes() };
+    const { rerender } = render(
+        <StorageEditDialog app={app}>
+            <button type="button">Add volume</button>
+        </StorageEditDialog>,
+        { wrapper: settingsWrapper(api) },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add volume" }));
+    fireEvent.change(screen.getByLabelText("Mount path"), { target: { value: "/uploads" } });
+    fireEvent.change(screen.getByLabelText("Storage size"), { target: { value: "25" } });
+
+    // A refetch brings the same Volumes as new objects.
+    rerender(
+        <StorageEditDialog app={{ ...app, appVolumes: volumes() }}>
+            <button type="button">Add volume</button>
+        </StorageEditDialog>,
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Mount path").value).toBe("/uploads");
+    expect(screen.getByLabelText<HTMLInputElement>("Storage size").value).toBe("25");
+});

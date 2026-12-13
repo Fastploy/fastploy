@@ -1,12 +1,11 @@
 import { useState } from "react";
 import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
-import { Checkbox } from "@/web/components/ui/checkbox";
 import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Skeleton } from "@/web/components/ui/skeleton";
-import { newDatabaseDefaults } from "./backup-view.utils";
-import { RestoreDialogFrame } from "./restore-dialog-frame";
+import { newDatabaseDefaults, replacesDescription } from "./backup-view.utils";
+import { ReplaceConfirmation, RestoreDialogFrame } from "./restore-dialog-frame";
 import type { DatabaseRestoreTarget, NewDatabase } from "./use-backup-actions";
 
 /** A database a Backup can restore into: the same database type, in any Project, Environment or Compute. */
@@ -19,9 +18,6 @@ const NEW = "new";
 
 const NEW_DESCRIPTION =
     "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.";
-
-const replacesDescription = (name: string) =>
-    `This deletes the data in ${name} and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.`;
 
 /**
  * A logical Backup restores into a new database, which leaves every other one as it is, or replaces the data of its
@@ -86,7 +82,10 @@ function RestoreChoices({
     const sameType = databases.filter(({ engine }) => engine === policy.databaseEngine);
     const defaults = newDatabaseDefaults(policy, environments);
     const [into, setInto] = useState(NEW);
-    const [confirmed, setConfirmed] = useState(false);
+    // A yes covers one Backup into one database; picking another Backup or database asks again.
+    const choice = `${into}:${target.artifactId}`;
+    const [confirmedFor, setConfirmedFor] = useState<string>();
+    const confirmed = confirmedFor === choice;
     const [name, setName] = useState(defaults.name);
     const [environmentId, setEnvironmentId] = useState(defaults.environmentId);
     const replaced = sameType.find(({ id }) => id === into);
@@ -108,13 +107,7 @@ function RestoreChoices({
             {children}
             <div className="space-y-2">
                 <Label htmlFor="restore-into">Restore into</Label>
-                <Select
-                    value={into}
-                    onValueChange={(next) => {
-                        setInto(next);
-                        setConfirmed(false);
-                    }}
-                >
+                <Select value={into} onValueChange={setInto}>
                     <SelectTrigger id="restore-into">
                         <SelectValue placeholder="Choose a database" />
                     </SelectTrigger>
@@ -130,7 +123,11 @@ function RestoreChoices({
                 </Select>
             </div>
             {replaced ? (
-                <ReplaceConfirmation name={replaced.name} confirmed={confirmed} onConfirmedChange={setConfirmed} />
+                <ReplaceConfirmation
+                    name={replaced.name}
+                    confirmed={confirmed}
+                    onConfirmedChange={(yes) => setConfirmedFor(yes ? choice : undefined)}
+                />
             ) : (
                 <NewDatabaseFields
                     name={name}
@@ -141,30 +138,6 @@ function RestoreChoices({
                 />
             )}
         </RestoreDialogFrame>
-    );
-}
-
-/** Replacing a database's data is never the default, and takes a second, explicit yes. */
-function ReplaceConfirmation({
-    name,
-    confirmed,
-    onConfirmedChange,
-}: {
-    name: string;
-    confirmed: boolean;
-    onConfirmedChange: (confirmed: boolean) => void;
-}) {
-    return (
-        <div className="flex items-start gap-3 rounded-lg border border-destructive/50 p-4">
-            <Checkbox
-                id="restore-replace-confirm"
-                checked={confirmed}
-                onCheckedChange={(state) => onConfirmedChange(state === true)}
-            />
-            <Label htmlFor="restore-replace-confirm" className="text-danger">
-                Replace all data in {name} with this Backup
-            </Label>
-        </div>
     );
 }
 
