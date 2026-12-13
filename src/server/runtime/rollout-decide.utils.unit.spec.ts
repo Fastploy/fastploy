@@ -290,6 +290,20 @@ describe("decide", () => {
         });
     });
 
+    it("never fails on a startup check's answer left as the message after the check passed", () => {
+        const check = { http: { path: "/health", port: 3000 }, tcp: null, command: null };
+        const passed = (answer: string) =>
+            replica({
+                phase: "RUNNING",
+                ready: false,
+                readySince: null,
+                startedAt: ago(5 * 60_000),
+                message: `The startup check fails: GET /health on port 3000 answered ${answer}`,
+            });
+        for (const answer of ["500: Internal Server Error", "404: Not Found"])
+            expect(decide(facts([passed(answer)], { startup: check, readiness: check }))).toBeUndefined();
+    });
+
     it("fails a Replica its startup check stopped at its first stop, naming the check and what it got back", () => {
         const startup = { http: null, tcp: { port: 3000 }, command: null };
         const killed = replica({

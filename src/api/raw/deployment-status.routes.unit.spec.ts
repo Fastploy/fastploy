@@ -125,6 +125,34 @@ describe("the live status stream", () => {
         await cancel();
     });
 
+    it("reads the Apps that changed during a read together in one read after it", async () => {
+        mocks.lookup.mockResolvedValue(
+            new Map([
+                ["a", info()],
+                ["b", info()],
+            ]),
+        );
+        mocks.statusOf.mockResolvedValueOnce([status("a", "DEPLOYING", 0), status("b", "DEPLOYING", 0)]);
+        const { cancel, sent, handle } = await open();
+        await vi.waitFor(() => expect(sent).toHaveLength(1));
+
+        const slow = Promise.withResolvers<AppLiveStatusModel[]>();
+        mocks.statusOf
+            .mockReturnValueOnce(slow.promise)
+            .mockResolvedValueOnce([status("a", "ERROR", 0), status("b", "DEPLOYED")]);
+        const reads = [handle({ appId: "a" }), handle({ appId: "a" }), handle({ appId: "b" }), handle({ appId: "a" })];
+        await vi.advanceTimersByTimeAsync(0);
+        slow.resolve([status("a", "DEPLOYING", 1)]);
+        await Promise.all(reads);
+
+        expect(mocks.statusOf).toHaveBeenCalledTimes(3);
+        expect(mocks.statusOf).toHaveBeenNthCalledWith(2, ["a"]);
+        expect(mocks.statusOf).toHaveBeenLastCalledWith(["a", "b"]);
+        await vi.waitFor(() => expect(sent).toHaveLength(4));
+        expect(sent.slice(1)).toEqual([status("a", "DEPLOYING", 1), status("a", "ERROR", 0), status("b", "DEPLOYED")]);
+        await cancel();
+    });
+
     it("reads every App on a Compute again when the Compute's status changes", async () => {
         mocks.lookup.mockResolvedValue(
             new Map([

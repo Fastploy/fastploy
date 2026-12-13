@@ -269,11 +269,17 @@ function portProblem(failure: string, facts: RolloutFacts, ran: Ran): Problem {
     return { kind: "NOT_READY", detail, terminal: false, untilDeadline: true };
 }
 
+/**
+ * The Agent leaves the startup check's last failure as the message after the check passed, until the readiness check
+ * first passes or fails, so a startup failure on a RUNNING Replica is stale: its answer never fails the rollout.
+ */
 function checkProblem(replica: RolloutReplica, facts: RolloutFacts, server?: RolloutServer): Problem | undefined {
     const [, check, failure] = CHECK_FAILS.exec(replica.message ?? "") ?? [];
     if (failure === undefined || replica.ready || !["STARTING", "RUNNING"].includes(replica.phase)) return undefined;
     const ran = { ms: facts.now.getTime() - time(replica.startedAt), fresh: reportIsFresh(server, facts.now) };
-    return answerProblem(failure, check === "startup", facts, ran) ?? portProblem(failure, facts, ran);
+    const starting = check === "startup" && replica.phase === "STARTING";
+    const answered = check === "startup" && !starting ? undefined : answerProblem(failure, starting, facts, ran);
+    return answered ?? portProblem(failure, facts, ran);
 }
 
 function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<string, RolloutServer>) {
