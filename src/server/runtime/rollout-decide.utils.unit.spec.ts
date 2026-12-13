@@ -302,6 +302,16 @@ describe("decide", () => {
             });
         for (const answer of ["500: Internal Server Error", "404: Not Found"])
             expect(decide(facts([passed(answer)], { startup: check, readiness: check }))).toBeUndefined();
+        // Nor on the other ports it listened on before it opened the checked one.
+        const elsewhere = replica({
+            phase: "RUNNING",
+            ready: false,
+            readySince: null,
+            startedAt: ago(5 * 60_000),
+            message:
+                "The startup check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on 9229",
+        });
+        expect(decide(facts([elsewhere], { startup: check, readiness: check }))).toBeUndefined();
     });
 
     it("fails a Replica its startup check stopped at its first stop, naming the check and what it got back", () => {

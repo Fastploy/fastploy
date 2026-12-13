@@ -96,11 +96,16 @@ function liveStatusStream(request: Request, initialSession: UserSession, initial
                 };
                 const pending = new Set<string>();
                 let reading: Promise<void> | undefined;
+                // Done in the step that finds nothing pending, so a change arriving as the last read settles starts one.
                 const readPending = async () => {
-                    while (pending.size > 0 && !shouldStopStreaming) {
-                        const appIds = [...pending];
-                        pending.clear();
-                        sendStatuses(await deploymentLiveStatusService.statusOf(appIds));
+                    try {
+                        while (pending.size > 0 && !shouldStopStreaming) {
+                            const appIds = [...pending];
+                            pending.clear();
+                            sendStatuses(await deploymentLiveStatusService.statusOf(appIds));
+                        }
+                    } finally {
+                        reading = undefined;
                     }
                 };
                 /**
@@ -116,9 +121,7 @@ function liveStatusStream(request: Request, initialSession: UserSession, initial
                     }
                     for (const appId of await appsOf(event)) pending.add(appId);
                     if (pending.size === 0 || shouldStopStreaming) return;
-                    reading ??= readPending().finally(() => {
-                        reading = undefined;
-                    });
+                    reading ??= readPending();
                     return reading;
                 };
                 // Changes sent while this process could not listen are lost: the browser reconnects for a fresh snapshot.

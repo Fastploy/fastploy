@@ -153,6 +153,31 @@ describe("the live status stream", () => {
         await cancel();
     });
 
+    it("reads an App that changed in the same moment the read before it settled", async () => {
+        mocks.lookup.mockResolvedValue(
+            new Map([
+                ["a", info()],
+                ["b", info()],
+            ]),
+        );
+        mocks.statusOf.mockResolvedValueOnce([status("a", "DEPLOYING", 0), status("b", "DEPLOYING", 0)]);
+        const { cancel, sent, handle } = await open();
+        await vi.waitFor(() => expect(sent).toHaveLength(1));
+
+        const slow = Promise.withResolvers<AppLiveStatusModel[]>();
+        mocks.statusOf.mockReturnValueOnce(slow.promise).mockResolvedValueOnce([status("b", "ERROR", 0)]);
+        const first = handle({ appId: "a" });
+        await vi.advanceTimersByTimeAsync(0);
+        slow.resolve([status("a", "DEPLOYED")]);
+        const second = handle({ appId: "b" });
+        await Promise.all([first, second]);
+
+        await vi.waitFor(() => expect(mocks.statusOf).toHaveBeenLastCalledWith(["b"]));
+        await vi.waitFor(() => expect(sent).toHaveLength(3));
+        expect(sent.slice(1)).toEqual([status("a", "DEPLOYED"), status("b", "ERROR", 0)]);
+        await cancel();
+    });
+
     it("reads every App on a Compute again when the Compute's status changes", async () => {
         mocks.lookup.mockResolvedValue(
             new Map([
