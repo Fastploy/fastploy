@@ -4,6 +4,7 @@ import { DeploymentFailedException, ServiceException } from "@/shared/model/serv
 import dataAccess from "../adapters/db.client";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
+import appDomainService from "../domains/app-domain.service";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart, runSteps } from "../utils/pass.utils";
 import endpointsPort from "./endpoints.port";
@@ -448,8 +449,12 @@ class RolloutService {
             await dlog(deploymentId, drainWords(next.drain, late, rollout.drainSeconds));
         }
         if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
-        if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
         liveChanges.publish({ topic: "app", id: appId });
+        if (next.accept) {
+            await dlog(deploymentId, "Every Replica of this Deployment is available.");
+            // Its domains waiting for a first deploy or a Start go live with it, not at the next minute's reconcile.
+            await appDomainService.syncWaitingForApp(appId);
+        }
         if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
         return rolledBack;

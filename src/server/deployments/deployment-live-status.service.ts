@@ -27,6 +27,7 @@ const LIVE_APP = {
     replicaRows: {
         where: { role: "APP" },
         select: {
+            id: true,
             desiredState: true,
             phase: true,
             ready: true,
@@ -34,7 +35,7 @@ const LIVE_APP = {
             startedAt: true,
             server: { select: { name: true, lossConfirmedAt: true, ...SERVER_REACH } },
         },
-        orderBy: { id: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     },
     rollouts: {
         orderBy: { startedAt: "desc" },

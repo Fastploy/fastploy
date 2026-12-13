@@ -9,7 +9,7 @@ vi.mock("@/server/runtime/rollout.service", () => ({
 }));
 vi.mock("@/server/runtime/workload-desired.service", () => ({ default: { specOf: vi.fn() } }));
 vi.mock("@/server/domains/app-domain.service", () => ({
-    default: { appStopped: vi.fn(), syncWaitingForApp: vi.fn() },
+    default: { appStopped: vi.fn() },
 }));
 vi.mock("@/server/runtime/cron-job-placement.service", () => ({ default: { reconcileForApp: vi.fn() } }));
 vi.mock("./app-deployment.service", () => ({
@@ -222,7 +222,6 @@ describe("deployment.service", () => {
 
         await deploymentService.startApp(app);
         expect(replicasOpened()).toBe(2);
-        expect(appDomainService.syncWaitingForApp).toHaveBeenCalledWith("app-1");
         await deploymentService.restartApp(app, false);
         expect(replicasOpened()).toBe(4);
         vi.mocked(dataAccess.client.app.findUnique).mockResolvedValue({ liveReplicas: 9 } as never);

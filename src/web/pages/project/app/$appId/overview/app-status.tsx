@@ -5,7 +5,7 @@ import type { AppPageView } from "@/shared/contracts/app/apps";
 import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
-import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";
+import { type ReplicaPlacement, replicaLabel } from "@/shared/model/replica-info.model";
 import { latestDeploymentObject } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -20,7 +20,6 @@ import { Link } from "@/web/components/ui/link";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
-import { useLiveReplicas } from "@/web/lib/hooks/use-live-replicas";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { notReadyNote, partlyReady, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
@@ -55,7 +54,7 @@ export default function AppStatusSummary({
         <dl className="divide-y">
             <StatusRow label="Replicas">
                 <ReplicaCount live={live} everDeployed={everDeployed} />
-                {!!live?.replicas && <ReplicaPlacement appId={app.id} />}
+                {!!live?.replicas && <ReplicaPlacementList replicas={live.placement} />}
             </StatusRow>
             {app.appType === "APP" && (
                 <StatusRow label="Domains">
@@ -149,16 +148,15 @@ function ReplicaCount({ live, everDeployed }: { live?: AppLiveStatusModel; everD
  * What one Replica does for the App now: "Ready" while it serves, "Starting" or "Backoff" on its way there, "Stopping"
  * once taken out of rotation, or what its Server's state says instead.
  */
-function replicaState(replica: ReplicaInfoModel) {
+function replicaState(replica: ReplicaPlacement) {
     if (replica.serverReach !== "CONNECTED") return replicaLabel(replica);
     if (replica.draining) return "Stopping";
     if (replica.ready) return "Ready";
     return replica.phase === "RUNNING" ? "Not ready" : replicaLabel(replica);
 }
 
-/** Each Replica with the Server it runs on and its state, kept current as the live status changes. */
-function ReplicaPlacement({ appId }: { appId: string }) {
-    const { data: replicas } = useLiveReplicas(appId);
+/** Each Replica with the Server it runs on and its state, from the same live status as the count above it. */
+function ReplicaPlacementList({ replicas }: { replicas?: ReplicaPlacement[] }) {
     if (!replicas?.length) return null;
     return (
         <ul aria-label="Replica placement" className="mt-2 space-y-1">

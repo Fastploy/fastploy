@@ -268,6 +268,29 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         ]);
     });
 
+    it("puts a new App's domain live as its first Deployment becomes available, not at the next reconcile", async () => {
+        const { appId } = await seed(1);
+        const { id: domainId } = await db().appDomain.create({
+            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "WAITING_FOR_DEPLOYMENT" },
+        });
+        // Its DNS and certificate are another spec's; here they are in place.
+        const lookUp = vi
+            .spyOn(appDomainService as unknown as { evaluate: () => Promise<unknown> }, "evaluate")
+            .mockImplementation(async () => {
+                const ready = await serving(appId);
+                return [ready > 0 ? "ACTIVE" : "WAITING_FOR_DEPLOYMENT", null];
+            });
+        const published = vi.spyOn(liveChanges, "publish");
+
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+
+        expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({ status: "ACTIVE" });
+        expect(published).toHaveBeenCalledWith({ topic: "app", id: appId, projectId: expect.any(String) });
+        lookUp.mockRestore();
+        published.mockRestore();
+    });
+
     /**
      * The Servers hold back their network documents while `held` says so, and otherwise take every pending item as
      * the worker's delivery does: what the rollout's wait for the entrances sees.

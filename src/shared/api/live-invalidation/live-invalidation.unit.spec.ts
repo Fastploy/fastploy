@@ -46,7 +46,7 @@ describe("live invalidation", () => {
                 { topic: "backup", id: "run-1", appId, organizationId: "org-1" },
                 [
                     ["app", "backups"],
-                    ["app", "apps", appId, "backup-policies"],
+                    ["app", "apps", appId],
                 ],
             ],
             domain: [{ topic: "domain", id: "d-1", organizationId: "org-1" }, [["app", "domains"]]],
@@ -96,6 +96,8 @@ describe("live invalidation", () => {
         expect(room({ topic: "stack", id })).toBe(`stack:${id}`);
         expect(room({ topic: "compute", id })).toBe(`compute:${id}`);
         expect(room({ topic: "backup", id: "r", organizationId: "org-1" })).toBe("backups:org-1");
+        // A Backup of an App's schedule reaches its page, which shows the schedule's latest Backup.
+        expect(room({ topic: "backup", id: "r", organizationId: "org-1", appId })).toBe(`backups:org-1 app:${appId}`);
         expect(room({ topic: "domain", id: "d", organizationId: "org-1" })).toBe("domains:org-1");
         expect(room({ topic: "alert", id: "a", appId, organizationId: "org-1" })).toBe(`app:${appId} admins:org-1`);
         expect(room({ topic: "alert", id: "a", appId, organizationId: "org-1", kind: "backup" })).toBe(
