@@ -1,19 +1,16 @@
 import {
     IconArrowLeft as Back,
-    IconChevronRight as ChevronRight,
     IconPlugConnected as Connect,
     IconPackage as Image,
-    IconLoader2 as Loader,
     IconTag as Tag,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
-import { type ComponentType, type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { RegistryConnectionChoice } from "@/shared/model/container-registry-connection-edit.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
-import { CommandGroup, CommandItem } from "@/web/components/ui/command";
+import { CommandGroup } from "@/web/components/ui/command";
 import { Input } from "@/web/components/ui/input";
-import { cn } from "@/web/lib/utils/utils";
 import { ImagePullNote } from "@/web/pages/settings/integrations/registries/image-pull-note";
 import {
     type Lookup,
@@ -22,6 +19,7 @@ import {
     useRegistryConnectionChoices,
     useRegistryRepositories,
 } from "@/web/pages/settings/integrations/registries/use-image-picker";
+import { LoadingRow, Row } from "./menu-rows";
 import { QuickActions } from "./quick-actions";
 import type { QuickNext } from "./quick-actions.utils";
 
@@ -291,55 +289,4 @@ function Listing({
             </p>
         );
     return items.map(render);
-}
-
-function LoadingRow({ label }: { label: string }) {
-    return (
-        <p className="flex items-center gap-2 px-3 py-4 text-copy-13 text-muted-foreground" role="status">
-            <Loader className="size-4 animate-spin" aria-hidden /> {label}…
-        </p>
-    );
-}
-
-function Row({
-    icon: Icon,
-    label,
-    detail,
-    hint,
-    value,
-    next,
-    mono,
-    busy,
-    disabled,
-    actions,
-    onSelect,
-}: {
-    icon: ComponentType<{ className?: string }>;
-    label: string;
-    detail?: string;
-    hint?: string;
-    value?: string;
-    next?: boolean;
-    mono?: boolean;
-    busy?: boolean;
-    disabled?: boolean;
-    actions?: ReactNode;
-    onSelect: () => void;
-}) {
-    return (
-        <CommandItem
-            value={value ?? label}
-            disabled={disabled}
-            onSelect={onSelect}
-            className="group h-11 gap-3 rounded-lg px-3 text-label-14 data-[selected=true]:bg-surface-active"
-        >
-            <Icon className="text-muted-foreground" />
-            <span className={cn("min-w-0 truncate text-foreground", mono && "font-mono text-label-13")}>{label}</span>
-            {detail && <span className="min-w-0 truncate text-copy-13 text-muted-foreground">{detail}</span>}
-            <span className="ml-auto flex shrink-0 items-center gap-2 text-label-12 text-muted-foreground">
-                {busy ? <Loader className="animate-spin" /> : (actions ?? hint)}
-                {next && !busy && <ChevronRight />}
-            </span>
-        </CommandItem>
-    );
 }

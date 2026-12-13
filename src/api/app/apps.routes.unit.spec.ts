@@ -313,7 +313,7 @@ describe("deploying", () => {
     });
 
     it("records a roll back as one, naming what it goes back to", async () => {
-        mocks.entry.mockResolvedValueOnce({ deploymentId: DEPLOYMENT, image: "nginx:1" });
+        mocks.entry.mockResolvedValueOnce({ deploymentId: DEPLOYMENT, status: "SHUTDOWN", image: "nginx:1" });
         mocks.redeploy.mockResolvedValue("new");
         const path = `/apps/${APP}/deployments/${DEPLOYMENT}/rollback`;
         expect(await call("POST", path, {})).toEqual({
@@ -326,6 +326,15 @@ describe("deploying", () => {
         const gone = await call("POST", path, {});
         expect(gone.status).toBe(400);
         expect(JSON.stringify(gone.body)).toContain("no longer available");
+    });
+
+    it.each(["ERROR", "BUILDING", "CANCELLED"])("refuses to roll back to a Deployment that is %s", async (status) => {
+        mocks.redeploy.mockClear();
+        mocks.entry.mockResolvedValueOnce({ deploymentId: DEPLOYMENT, status, gitCommit: "abcdef1234" });
+        const refused = await call("POST", `/apps/${APP}/deployments/${DEPLOYMENT}/rollback`, {});
+        expect(refused.status).toBe(400);
+        expect(JSON.stringify(refused.body)).toContain("never ran, so it has no image to go back to");
+        expect(mocks.redeploy).not.toHaveBeenCalled();
     });
 
     it("cancels an App's Deployment and a Stack's, naming who did", async () => {

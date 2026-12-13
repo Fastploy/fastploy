@@ -229,6 +229,44 @@ describe("DatabaseRestoreRunService", () => {
             });
         });
 
+        it("ends a restore into a new database, which has nothing to put back, and says what it may hold", async () => {
+            mocks.findRestore.mockResolvedValue({
+                ...running,
+                intoNewDatabase: true,
+                preRestoreArtifactId: null,
+                preRestoreArtifact: null,
+            });
+
+            await databaseRestoreRunService.recordEnd("restore-1", lost);
+
+            expect(change()).toMatchObject({
+                status: "FAILED",
+                errorCode: "RUNNER_INTERRUPTED",
+                errorMessage:
+                    "The Server restarted or lost the restore while it ran. The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.",
+            });
+            expect(change()).not.toHaveProperty("puttingBack");
+        });
+
+        it("leaves the Backup of a restore into a new database to retention when its result can't be confirmed", async () => {
+            mocks.findRestore.mockResolvedValue({
+                ...running,
+                intoNewDatabase: true,
+                preRestoreArtifactId: null,
+                preRestoreArtifact: null,
+            });
+
+            await databaseRestoreRunService.recordEnd("restore-1", completed("0b8f6d2e-3c1a-4f5e-9d7b-2a6c8e4f1b3d"));
+
+            expect(change()).toMatchObject({
+                status: "FAILED",
+                errorCode: "RUNNER_RESULT_MISMATCH",
+                errorMessage:
+                    "Fastploy couldn't confirm the restore finished. The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.",
+            });
+            expect(change()).not.toHaveProperty("databaseEmptied");
+        });
+
         it("loads the saved copy again, up to the last attempt", async () => {
             mocks.findRestore.mockResolvedValue(puttingBack);
             await databaseRestoreRunService.recordEnd("restore-1", lost);

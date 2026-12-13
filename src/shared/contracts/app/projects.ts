@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
+import { rootDirectoryZodModel } from "@/shared/model/app-build-config.model";
 import { AppExtendedZodModel } from "@/shared/model/app-extended.model";
 import { EnvironmentModel, ProjectModel } from "@/shared/model/prisma.model";
 import { stagedChangeZodModel } from "@/shared/model/staged-change.model";
@@ -91,6 +92,7 @@ const templateOption = z.object({
     name: z.string(),
     description: z.string(),
     iconName: z.string().nullish(),
+    versions: z.array(z.string()),
     stats: z.object({ deploys: z.number(), successRate: z.number() }).optional(),
 });
 
@@ -184,6 +186,9 @@ export const projectsContracts = {
                     kind: z.literal("github"),
                     githubAppInstallationId: z.string().uuid(),
                     githubRepositoryId: z.string().regex(/^\d+$/),
+                    /** Without it, the repository's default branch. */
+                    gitBranch: z.string().trim().min(1).max(255).optional(),
+                    rootDirectory: rootDirectoryZodModel,
                     deploy: z.boolean().default(false),
                 }),
                 z.object({

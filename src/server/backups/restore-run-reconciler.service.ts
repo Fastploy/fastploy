@@ -5,13 +5,14 @@ import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { restoreRunChanged } from "./backup-live.utils";
 import { RUNNER_DEADLINE_GRACE_MS, RUNNER_TIMEOUT_SECONDS } from "./backup-task.utils";
 import databaseRestoreRunService from "./database-restore-run.service";
-import { failRestoreRun, withRestoreLock } from "./restore-execution.utils";
+import newDatabaseRestoreService from "./new-database-restore.service";
+import { failLoadingRestoreRun, withRestoreLock } from "./restore-execution.utils";
 
 const RECOVERY_CONCURRENCY = 4;
 /** Its safety Backup or its task may have ended unseen. */
 const QUIET_MS = 5 * 60_000;
-const RESTORE_INCOMPLETE =
-    "The restore stopped before it finished, so the data may be incomplete. Undo the restore to bring back the saved copy.";
+const RESTORE_INCOMPLETE = "The restore stopped before it finished, so the data may be incomplete.";
+const UNDO = "Undo the restore to bring back the saved copy.";
 
 /** A Volume's restore, and a Continuous PostgreSQL Backup's, are volume-restore.service.ts's. */
 class RestoreRunReconcilerService {
@@ -40,7 +41,14 @@ class RestoreRunReconcilerService {
     private async reconcileNow(restoreId: string): Promise<void> {
         const restore = await dataAccess.client.restoreRun.findUnique({
             where: { id: restoreId },
-            select: { id: true, status: true, organizationId: true, updatedAt: true, taskId: true },
+            select: {
+                id: true,
+                status: true,
+                organizationId: true,
+                updatedAt: true,
+                taskId: true,
+                intoNewDatabase: true,
+            },
         });
         if (!restore) return;
         if (restore.status === "CANCELLING") {
@@ -49,6 +57,7 @@ class RestoreRunReconcilerService {
             return;
         }
         if (restore.status === "PREPARING") {
+            if (restore.intoNewDatabase) return newDatabaseRestoreService.proceed(restore.id);
             if (restore.updatedAt.getTime() < Date.now() - QUIET_MS) await this.recoverPreparing(restore.id);
             return;
         }
@@ -57,16 +66,12 @@ class RestoreRunReconcilerService {
         const task = await dataAccess.client.task.findUnique({ where: { id: restore.taskId } });
         if (!task) {
             if (restore.updatedAt.getTime() < Date.now() - QUIET_MS)
-                await failRestoreRun(restore.id, "RESTORE_RUNNER_MISSING", RESTORE_INCOMPLETE, {
-                    databaseEmptied: true,
-                });
+                await failLoadingRestoreRun(restore, "RESTORE_RUNNER_MISSING", RESTORE_INCOMPLETE, UNDO);
             return;
         }
         if (!task.finishedAt) {
             if (task.createdAt.getTime() < Date.now() - RUNNER_TIMEOUT_SECONDS * 1_000 - RUNNER_DEADLINE_GRACE_MS) {
-                await failRestoreRun(restore.id, "RUNNER_DEADLINE_EXCEEDED", RESTORE_INCOMPLETE, {
-                    databaseEmptied: true,
-                });
+                await failLoadingRestoreRun(restore, "RUNNER_DEADLINE_EXCEEDED", RESTORE_INCOMPLETE, UNDO);
                 await taskService.cancel(task.id);
             }
             return;

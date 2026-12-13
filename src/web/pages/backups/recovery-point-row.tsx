@@ -100,8 +100,12 @@ function restoreSummary(
     formatDateTime: ReturnType<typeof useDateFormat>["formatDateTime"],
 ) {
     if (!restore) return undefined;
-    if (isActiveStatus(restore.status)) return "Restoring…";
-    const summary = `${describeStatus("restoreRun", restore.status).label} ${formatRelativeTime(restore.createdAt)}`;
+    const into = restore.newDatabaseName;
+    if (isActiveStatus(restore.status)) {
+        if (!into) return "Restoring…";
+        return restore.status === "PREPARING" ? `Deploying ${into} to restore into…` : `Restoring into ${into}…`;
+    }
+    const summary = `${describeStatus("restoreRun", restore.status).label}${into ? ` into ${into}` : ""} ${formatRelativeTime(restore.createdAt)}`;
     const { until, lastWrite } = restoredData(restore);
     const point = [
         until && `data as of ${formatDateTime(until, true)}`,

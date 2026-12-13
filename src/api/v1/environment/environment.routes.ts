@@ -2,7 +2,6 @@ import { authorize } from "@/api/authorize";
 import { bind } from "@/api/bind";
 import dataAccess from "@/server/adapters/db.client";
 import appTemplateService from "@/server/apps/app-template.service";
-import { withPostgresMajor } from "@/server/apps/app-template.utils";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import zeeliVaultInstallationService from "@/server/connections/zeeli-vault-installation.service";
 import environmentService from "@/server/projects/environment.service";
@@ -18,7 +17,6 @@ import { environmentContracts } from "@/shared/contracts/v1/environment";
 import { type DatabaseEngine, databaseEngines } from "@/shared/model/fastploy-file.model";
 import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
 import type { PostgresMajor } from "@/shared/postgres/postgres-catalog";
-import { databaseTemplates } from "@/shared/templates/all.templates";
 
 async function requireEnvironment(identity: RequesterIdentity, environmentId: string) {
     const environment = await environmentService.getByIdForOrganization(identity.session.organizationId, environmentId);
@@ -42,14 +40,11 @@ async function createDatabase(
     ensureKeyScope(identity, "FULL", { projectId: environment.projectId, environmentId: environment.id });
     if (body.postgresMajor !== undefined && body.engine !== "postgres")
         throw new ServiceException("Only PostgreSQL takes postgresMajor.");
-    const appType = databaseEngines[body.engine].appType;
-    const template = databaseTemplates.find(({ templates }) => templates[0]?.appModel.appType === appType);
-    if (!template) throw new ServiceException(`Fastploy has no template for ${body.engine}.`);
-    const submitted = withPostgresMajor(structuredClone(template), body.postgresMajor);
-    const [first] = submitted.templates;
-    if (body.name && first) first.appModel.name = body.name;
-    const [appId] = await appTemplateService.createAppFromTemplate(environment.projectId, environment.id, submitted);
-    if (!appId) throw new ServiceException(`Fastploy could not create the ${body.engine} database.`);
+    const appId = await appTemplateService.createDatabase(environment.projectId, environment.id, {
+        appType: databaseEngines[body.engine].appType,
+        name: body.name,
+        postgresMajor: body.postgresMajor,
+    });
     await backupPolicyService.backUpNewApps(identity.session.organizationId, [appId]);
     const app = await dataAccess.client.app.findUniqueOrThrow({
         where: { id: appId },

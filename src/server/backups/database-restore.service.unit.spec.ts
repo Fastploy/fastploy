@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     measured: vi.fn(),
     dataVolume: vi.fn(),
     shortage: vi.fn(),
+    restoreKind: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -37,6 +38,7 @@ vi.mock("../adapters/db.client", () => ({
             restoreRun: {
                 create: mocks.createRestore,
                 findFirst: mocks.findRestore,
+                findUnique: mocks.restoreKind,
                 update: mocks.updateRestore,
                 updateMany: mocks.updateRestore,
             },
@@ -358,6 +360,24 @@ describe("DatabaseRestoreService", () => {
                 status: "FAILED",
                 errorCode: "SCHEDULE_FAILED",
                 errorMessage: "Couldn't start the restore on your Compute. Nothing was changed. Try again.",
+            }),
+        });
+    });
+
+    it("says no other database changed when a restore into a new database could not start", async () => {
+        mocks.findRestore.mockResolvedValueOnce(null);
+        mocks.restoreKind.mockResolvedValueOnce({ intoNewDatabase: true });
+
+        await expect(databaseRestoreService.startPrepared("organization-1", "restore-1")).rejects.toThrow(
+            "Restore is not ready.",
+        );
+
+        expect(mocks.updateRestore).toHaveBeenCalledWith({
+            where: { id: "restore-1", status: { in: ["PREPARING", "RUNNING"] } },
+            data: expect.objectContaining({
+                errorCode: "SCHEDULE_FAILED",
+                errorMessage:
+                    "Couldn't start the restore: Restore is not ready. The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.",
             }),
         });
     });

@@ -13,13 +13,16 @@ import {
 } from "@tabler/icons-react";
 import React from "react";
 import { appContracts } from "@/shared/contracts/app";
+import { splitDetail } from "@/shared/model/alert.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { required } from "@/shared/utils/required.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { CollectionCard } from "@/web/components/custom/collection-card";
 import { formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
+import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Button } from "@/web/components/ui/button";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { Popover, PopoverContent, PopoverTrigger } from "@/web/components/ui/popover";
 import { Progress } from "@/web/components/ui/progress";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
@@ -235,17 +238,29 @@ function VolumeState({ volume }: { volume: AppVolumeWithCapacity }) {
         );
     const problem = volume.state === "FAILED" ? "Not created" : volume.stateError ? "Not grown" : undefined;
     if (!problem) return null;
+    return <VolumeProblem problem={problem} detail={volume.stateError ?? ""} />;
+}
+
+/** Why its Server could not make or grow the Volume: the plain sentence, and the Server's own words folded below. */
+function VolumeProblem({ problem, detail }: { problem: string; detail: string }) {
+    const { summary, technical } = splitDetail(detail);
     return (
-        <Tooltip delayDuration={200}>
-            <TooltipTrigger asChild>
+        <Popover>
+            <PopoverTrigger
+                aria-label={`${problem}: why`}
+                className="rounded-chip outline-none focus-visible:focus-ring"
+            >
                 <StatusBadge tone="destructive" size="sm">
                     {problem}
                 </StatusBadge>
-            </TooltipTrigger>
-            <TooltipContent>
-                <p className="max-w-[350px]">{volume.stateError} Deploy the App to try again.</p>
-            </TooltipContent>
-        </Tooltip>
+            </PopoverTrigger>
+            <PopoverContent className="w-80 space-y-2">
+                <p className="text-copy-14">
+                    {summary || "Its Server couldn't finish this Volume. Deploy the App to try again."}
+                </p>
+                {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
+            </PopoverContent>
+        </Popover>
     );
 }
 

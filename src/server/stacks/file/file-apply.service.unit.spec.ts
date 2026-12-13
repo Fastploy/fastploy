@@ -61,7 +61,7 @@ vi.mock("../../apps/connection-pooler.service", () => ({
 vi.mock("../../apps/public-database.service", () => ({
     default: { apply: mocks.applyPublic, setPublicState: mocks.setPublicState },
 }));
-vi.mock("../../apps/app-template.service", () => ({ default: { createAppFromTemplate: mocks.template } }));
+vi.mock("../../apps/app-template.service", () => ({ default: { createDatabase: mocks.template } }));
 vi.mock("../../apps/app-variables.service", () => ({ default: { setValues: mocks.setValues } }));
 vi.mock("../../apps/app-deletion.service", () => ({ default: { deleteById: mocks.deleteApp } }));
 vi.mock("../../backups/backup-policy.service", () => ({
@@ -120,7 +120,7 @@ beforeEach(() => {
 
 describe("fileApplyService", () => {
     it("creates a database from its template first, then an App with its settings and variables", async () => {
-        mocks.template.mockResolvedValue(["app-db"]);
+        mocks.template.mockResolvedValue("app-db");
         const applied = await fileApplyService.apply(
             stack,
             [
@@ -137,8 +137,12 @@ describe("fileApplyService", () => {
             new Map(),
             new Set(["web", "db"]),
         );
-        expect(mocks.template.mock.calls[0][2].templates[0].appModel.name).toBe("db");
-        expect(mocks.template.mock.calls[0][3]).toEqual({ dataVolumeSize: 4_096 });
+        expect(mocks.template).toHaveBeenCalledWith("project", "env", {
+            appType: "POSTGRES",
+            name: "db",
+            postgresMajor: undefined,
+            dataVolumeSize: 4_096,
+        });
         expect(mocks.template.mock.invocationCallOrder[0]).toBeLessThan(mocks.saveApp.mock.invocationCallOrder[0]);
         expect(mocks.saveApp).toHaveBeenCalledWith({ id: "app-db", cpuLimit: 500 }, false, undefined, {
             source: "stack",
@@ -177,17 +181,6 @@ describe("fileApplyService", () => {
                 update: expect.objectContaining({ overriddenFields: "[]" }),
             }),
         );
-    });
-
-    it("refuses an engine without a template", async () => {
-        await expect(
-            fileApplyService.apply(
-                stack,
-                [service({ appType: "ORACLE", engine: "oracle" as never })],
-                new Map(),
-                new Set(),
-            ),
-        ).rejects.toThrow("Fastploy has no template for oracle.");
     });
 
     it("only records unchanged services, and changes the others through the dashboard's services", async () => {

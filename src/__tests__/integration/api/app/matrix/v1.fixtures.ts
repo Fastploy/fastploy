@@ -90,6 +90,7 @@ export function v1Fixtures(ids: OrganizationIds) {
         startBackup: { params: app },
         getBackup: { params: { ...app, backupId: ids.backupId } },
         restoreBackup: { params: { ...app, backupId: ids.backupId } },
+        restoreBackupIntoNewDatabase: { params: { ...app, backupId: ids.backupId }, body: {} },
         getServerLoss: { params: app },
         restoreOnAnotherServer: { params: app, body: { serverId: "server-of-no-one" } },
         getRestore: { params: { ...app, restoreId: ids.restoreId } },

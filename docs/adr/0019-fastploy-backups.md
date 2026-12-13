@@ -102,6 +102,27 @@ An audit of what Fastploy backs up found backups that were lost or went unnotice
 Agents get `fastploy backups list` and `fastploy backups run --wait`, to take a backup before a risky
 migration. Restores stay in the dashboard: they replace data, which a person decides.
 
+## Amendment, 2026-12-12: restore into a new database
+
+Restoring a Backup to look at old data, to copy a database or to bring back a deleted one needed a database to
+restore into, made by hand first, and the restore then replaced its data after saving it.
+
+- **A database Backup restores into a new database.** Fastploy adds a database of the Backup's engine from its template
+  (the Backup's PostgreSQL major, or the next one Fastploy runs; the template's version of the other engines, which
+  must not be older than the Backup) to an Environment the person picks, the database's own by default, named after
+  the database with `-restored` unless they name it. It deploys it, and the restore (`RestoreRun.intoNewDatabase`)
+  waits until that Deployment runs, for at most an hour, then loads the Backup as any restore does. Nothing is saved
+  first, since the database is empty, and no other database changes; a restore that fails leaves the new database for
+  the person to restore into again or delete.
+- **Who may.** Adding the database takes what adding an App to that Environment takes; reading the Backup takes what
+  restoring it into any database takes: write access to the database backed up, and for a deleted database's
+  Backups an Organization admin.
+- **Where.** The Backups page offers "A new database" first among the databases to restore into, and it is the
+  default for a deleted database's Backups; a database's backup schedules in its Storage settings restore one of
+  their Backups the same way; agents get `fastploy backups restore-new`, which asks nothing, since it replaces no
+  data. Continuous PostgreSQL Backups still restore only into their own database; their schedule's database
+  Backups restore into a new one.
+
 ## Consequences
 
 - A database deployed from fastploy.yaml has backups without a single extra step.

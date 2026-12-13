@@ -7,11 +7,12 @@ import type {
 } from "@/shared/model/app-template.model";
 import type { DatabaseTemplateInfoModel } from "@/shared/model/database-template-info.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { allTemplates } from "@/shared/templates/all.templates";
+import type { PostgresMajor } from "@/shared/postgres/postgres-catalog";
+import { allTemplates, databaseTemplates } from "@/shared/templates/all.templates";
 import dataAccess from "../adapters/db.client";
 import { postCreateTemplateFunctions } from "../templates/template-builders";
 import appService from "./app.service";
-import { AppTemplateUtils } from "./app-template.utils";
+import { AppTemplateUtils, withPostgresMajor } from "./app-template.utils";
 
 /** A template writes up to three Apps with their Volumes, ports and files, which a busy database needs more than five seconds for. */
 const TEMPLATE_TRANSACTION = { timeout: 30_000 };
@@ -40,6 +41,24 @@ function applySubmittedTemplate(trusted: AppTemplateContentModel, submitted: App
 }
 
 class AppTemplateService {
+    /** One database from its engine's template, under its own name and, for PostgreSQL, on the major it names. */
+    async createDatabase(
+        projectId: string,
+        environmentId: string,
+        database: { appType: string; name?: string; postgresMajor?: PostgresMajor; dataVolumeSize?: number },
+    ): Promise<string> {
+        const template = databaseTemplates.find(({ templates }) => templates[0]?.appModel.appType === database.appType);
+        if (!template) throw new ServiceException(`Fastploy has no template for ${database.appType}.`);
+        const submitted = withPostgresMajor(structuredClone(template), database.postgresMajor);
+        const [first] = submitted.templates;
+        if (database.name && first) first.appModel.name = database.name;
+        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, {
+            dataVolumeSize: database.dataVolumeSize,
+        });
+        if (!appId) throw new ServiceException(`Fastploy could not create the ${template.name} database.`);
+        return appId;
+    }
+
     /** Only a submitted template's name and inputs are trusted. */
     async createAppFromTemplate(
         projectId: string,

@@ -1,71 +1,209 @@
 import { useState } from "react";
+import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
+import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
+import { Skeleton } from "@/web/components/ui/skeleton";
+import { newDatabaseDefaults } from "./backup-view.utils";
 import { RestoreDialogFrame } from "./restore-dialog-frame";
-import type { DatabaseRestoreTarget } from "./use-backup-actions";
+import type { DatabaseRestoreTarget, NewDatabase } from "./use-backup-actions";
 
 /** A database a Backup can restore into: the same database type, in any Project, Environment or Compute. */
 export type RestoreDatabase = { id: string; name: string; place: string; engine: string };
 
+/** A Backup the dialog offers when it opens on a schedule rather than on one Backup. */
+type BackupChoice = { artifactId: string; label: string };
+
+const NEW = "new";
+
+const DESCRIPTIONS = {
+    existing: "This replaces the database's data. Fastploy saves a copy first, so you can undo it.",
+    new: "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.",
+};
+
 /**
- * A logical Backup restores into its own database or any other of the same type, such as a new one after its
- * database was deleted or its Compute lost.
+ * A logical Backup restores into a new database, which leaves every other one as it is, or replaces the data of its
+ * own database or any other of the same type. A deleted database's Backups restore into a new one by default.
  */
 export function DatabaseRestoreDialog({
+    open,
     target,
-    databases,
-    busy,
-    onClose,
-    onRestore,
+    backups,
+    onBackupChange,
+    ...choices
 }: {
+    open: boolean;
+    /** Unset while the dialog loads what it offers. */
     target?: DatabaseRestoreTarget;
+    backups?: BackupChoice[];
+    onBackupChange?: (artifactId: string) => void;
     databases: RestoreDatabase[];
+    environments: EnvironmentChoice[];
     busy: boolean;
     onClose: () => void;
     onRestore: (target: DatabaseRestoreTarget, appId: string) => void;
+    onRestoreNew: (target: DatabaseRestoreTarget, database: NewDatabase) => void;
 }) {
-    const [picked, setPicked] = useState<string>();
-    const choices = databases.filter(({ engine }) => engine === target?.policy.databaseEngine);
-    const appId = picked ?? choices.find(({ id }) => id === target?.policy.appId)?.id;
-    const close = () => {
-        setPicked(undefined);
-        onClose();
-    };
+    if (!target)
+        return (
+            <RestoreDialogFrame
+                open={open}
+                title="Restore database"
+                description={DESCRIPTIONS.new}
+                canRestore={false}
+                onClose={choices.onClose}
+                onRestore={() => undefined}
+            >
+                <Skeleton className="h-24 w-full" />
+            </RestoreDialogFrame>
+        );
+    return (
+        <RestoreChoices key={target.policy.id} open={open} target={target} {...choices}>
+            {backups && onBackupChange && (
+                <BackupSelect backups={backups} value={target.artifactId} onChange={onBackupChange} />
+            )}
+        </RestoreChoices>
+    );
+}
+
+function RestoreChoices({
+    open,
+    target,
+    databases,
+    environments,
+    busy,
+    onClose,
+    onRestore,
+    onRestoreNew,
+    children,
+}: Omit<Parameters<typeof DatabaseRestoreDialog>[0], "backups" | "onBackupChange" | "target"> & {
+    target: DatabaseRestoreTarget;
+    children: React.ReactNode;
+}) {
+    const { policy } = target;
+    const sameType = databases.filter(({ engine }) => engine === policy.databaseEngine);
+    const defaults = newDatabaseDefaults(policy, environments);
+    const [into, setInto] = useState(sameType.some(({ id }) => id === policy.appId) ? (policy.appId ?? NEW) : NEW);
+    const [name, setName] = useState(defaults.name);
+    const [environmentId, setEnvironmentId] = useState(defaults.environmentId);
+    const isNew = into === NEW;
+    const canRestore = !busy && (isNew ? Boolean(name.trim() && environmentId) : Boolean(into));
     return (
         <RestoreDialogFrame
-            open={Boolean(target)}
+            open={open}
             title="Restore database"
-            description="This replaces the database's data. Fastploy saves a copy first, so you can undo it."
-            canRestore={!busy && Boolean(appId)}
-            onClose={close}
-            onRestore={() => {
-                if (!target || !appId) return;
-                setPicked(undefined);
-                onRestore(target, appId);
-            }}
+            description={isNew ? DESCRIPTIONS.new : DESCRIPTIONS.existing}
+            canRestore={canRestore}
+            onClose={onClose}
+            onRestore={() =>
+                isNew ? onRestoreNew(target, { environmentId: environmentId ?? "", name }) : onRestore(target, into)
+            }
         >
+            {children}
             <div className="space-y-2">
                 <Label htmlFor="restore-into">Restore into</Label>
-                {choices.length === 0 ? (
+                <Select value={into} onValueChange={setInto}>
+                    <SelectTrigger id="restore-into">
+                        <SelectValue placeholder="Choose a database" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value={NEW}>A new database</SelectItem>
+                        {sameType.map((database) => (
+                            <SelectItem key={database.id} value={database.id}>
+                                {database.name}
+                                <span className="text-muted-foreground"> · {database.place}</span>
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            </div>
+            {isNew && (
+                <NewDatabaseFields
+                    name={name}
+                    onNameChange={setName}
+                    environmentId={environmentId}
+                    onEnvironmentChange={setEnvironmentId}
+                    environments={defaults.environments}
+                />
+            )}
+        </RestoreDialogFrame>
+    );
+}
+
+function NewDatabaseFields({
+    name,
+    onNameChange,
+    environmentId,
+    onEnvironmentChange,
+    environments,
+}: {
+    name: string;
+    onNameChange: (name: string) => void;
+    environmentId?: string;
+    onEnvironmentChange: (environmentId: string) => void;
+    environments: EnvironmentChoice[];
+}) {
+    return (
+        <>
+            <div className="space-y-2">
+                <Label htmlFor="restore-new-name">Name</Label>
+                <Input
+                    id="restore-new-name"
+                    value={name}
+                    maxLength={63}
+                    onChange={(event) => onNameChange(event.target.value)}
+                />
+            </div>
+            <div className="space-y-2">
+                <Label htmlFor="restore-new-environment">Environment</Label>
+                {environments.length === 0 ? (
                     <p className="text-copy-13 text-muted-foreground">
-                        No database of this type to restore into. Create one first.
+                        You can't add Apps to any Environment of this Project.
                     </p>
                 ) : (
-                    <Select value={appId} onValueChange={setPicked}>
-                        <SelectTrigger id="restore-into">
-                            <SelectValue placeholder="Choose a database" />
+                    <Select value={environmentId} onValueChange={onEnvironmentChange}>
+                        <SelectTrigger id="restore-new-environment">
+                            <SelectValue placeholder="Choose an Environment" />
                         </SelectTrigger>
                         <SelectContent>
-                            {choices.map((database) => (
-                                <SelectItem key={database.id} value={database.id}>
-                                    {database.name}
-                                    <span className="text-muted-foreground"> · {database.place}</span>
+                            {environments.map((environment) => (
+                                <SelectItem key={environment.id} value={environment.id}>
+                                    {environment.name}
+                                    <span className="text-muted-foreground"> · {environment.projectName}</span>
                                 </SelectItem>
                             ))}
                         </SelectContent>
                     </Select>
                 )}
             </div>
-        </RestoreDialogFrame>
+        </>
+    );
+}
+
+function BackupSelect({
+    backups,
+    value,
+    onChange,
+}: {
+    backups: BackupChoice[];
+    value: string;
+    onChange: (artifactId: string) => void;
+}) {
+    return (
+        <div className="space-y-2">
+            <Label htmlFor="restore-backup">Backup</Label>
+            <Select value={value} onValueChange={onChange}>
+                <SelectTrigger id="restore-backup">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    {backups.map((backup) => (
+                        <SelectItem key={backup.artifactId} value={backup.artifactId}>
+                            {backup.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
     );
 }

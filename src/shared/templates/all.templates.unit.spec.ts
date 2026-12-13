@@ -1,4 +1,5 @@
 import type { AppTemplateContentModel, AppTemplateModel } from "@/shared/model/app-template.model";
+import { POSTGRES_VERSIONS } from "@/shared/postgres/postgres-catalog";
 import { allTemplates, databaseTemplates, templateOptions } from "@/shared/templates/all.templates";
 
 /**
@@ -157,7 +158,16 @@ describe("the template catalog", () => {
             name: "ClickHouse",
             description: "Column-oriented database for analytics",
             iconName: "clickhouse.svg",
+            versions: ["26.8.34.13"],
         });
+    });
+
+    it("names the versions each database runs: PostgreSQL's majors to choose from, one release for the rest", () => {
+        const versions = Object.fromEntries(templateOptions.map(({ name, versions }) => [name, versions]));
+        expect(versions.PostgreSQL).toEqual(POSTGRES_VERSIONS.map(({ major }) => String(major)));
+        expect(versions.Redis).toEqual(["8.10.2"]);
+        for (const option of templateOptions.filter(({ name }) => name !== "PostgreSQL"))
+            expect(option.versions, option.name).toHaveLength(1);
     });
 });
 

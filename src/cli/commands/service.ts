@@ -1,4 +1,5 @@
 import { v1Contracts } from "@/shared/contracts/v1";
+import { rollbackBlocker } from "@/shared/model/deployment-info.model";
 import type { StackDeploymentStatus } from "@/shared/model/stack-api.model";
 import { api } from "../api";
 import { type Command, confirm, flag, type Input, text } from "../command";
@@ -7,8 +8,6 @@ import { CliError } from "../errors";
 import { type Deployment, failed, follow, WAIT_OPTIONS, waitMinutes } from "../service-deployment";
 import { ENVIRONMENT_OPTION, environmentFlag, linkedService, linkedStack, wantedEnvironment } from "../workspace";
 import { deployed, planAndApply } from "./deploy";
-
-const RAN = new Set(["DEPLOYED", "SHUTDOWN"]);
 
 function describe(item: Deployment) {
     return `${item.image ?? item.gitCommit?.slice(0, 7) ?? item.deploymentId} from ${item.createdAt.toISOString()}`;
@@ -28,14 +27,11 @@ export function named(item: Deployment, wanted: string) {
  */
 function rollbackTarget(name: string, history: Deployment[], wanted?: string) {
     // A restart lists the running Deployment again, under the same ID: that one is never a step back.
-    const earlier = history
-        .slice(1)
-        .filter(({ status }) => RAN.has(status))
-        .filter(
-            ({ deploymentId }, index, all) =>
-                deploymentId !== history[0].deploymentId &&
-                all.findIndex((item) => item.deploymentId === deploymentId) === index,
-        );
+    const earlier = history.filter(
+        (item, index, all) =>
+            !rollbackBlocker(item, history) &&
+            all.findIndex(({ deploymentId }) => deploymentId === item.deploymentId) === index,
+    );
     const target = wanted ? earlier.find((item) => named(item, wanted)) : earlier[0];
     if (target) return target;
     if (!wanted || !earlier.length)

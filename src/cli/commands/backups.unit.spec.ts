@@ -1,5 +1,5 @@
 import { fakeApi, LINK, run, stackService, stackSummary, tempRepository, testContext } from "../cli-test.fixture";
-import { backupsList, backupsRestore, backupsRun, backupsStorage } from "./backups";
+import { backupsList, backupsRestore, backupsRestoreNew, backupsRun, backupsStorage } from "./backups";
 
 const stack = stackSummary({
     services: [
@@ -342,5 +342,75 @@ describe("backups restore", () => {
         await expect(
             run(backupsRestore, outcome({ status: "RUNNING" }), "db", "--backup", "run-1", "--yes", "--timeout", "1"),
         ).rejects.toThrow("The restore of db did not finish within 1 minutes.");
+    });
+});
+
+describe("backups restore-new", () => {
+    const restore = (patch: Record<string, unknown> = {}) => ({
+        id: "restore-1",
+        backupId: "run-1",
+        status: "COMPLETED",
+        safetyBackupId: null,
+        createdAt: "2026-12-12T10:00:00.000Z",
+        finishedAt: "2026-12-12T10:05:00.000Z",
+        recoveredAt: null,
+        completeUntil: null,
+        recoveredLsn: null,
+        recoveredTo: null,
+        error: null,
+        ...patch,
+    });
+    const added = { restoreId: "restore-1", appId: "app-copy", name: "db-restored" };
+
+    it("adds a database, follows its restore until it ends, and asks nothing, since no data is replaced", async () => {
+        const answers = [restore({ status: "PREPARING" }), restore({ status: "RUNNING" }), restore()];
+        const { context, server } = setup({
+            "POST /api/v1/apps/app-db/backups/run-1/restore-new": added,
+            "GET /api/v1/apps/app-copy/restores/restore-1": () => answers.shift(),
+        });
+        const restored = await run(backupsRestoreNew, context, "db", "--backup", "run-1");
+        expect(restored).toEqual({
+            data: {
+                service: "db",
+                backupId: "run-1",
+                database: "db-restored",
+                appId: "app-copy",
+                restoreId: "restore-1",
+                status: "COMPLETED",
+                error: null,
+                finishedAt: new Date("2026-12-12T10:05:00.000Z"),
+            },
+            text: "Restored Backup run-1 of db into the new database db-restored. db did not change.",
+            exitCode: 0,
+        });
+        expect(server.calls.find(({ method }) => method === "POST")?.body).toEqual({});
+    });
+
+    it("names the database when asked, returns once it is added with --no-wait, and exits 1 when the restore fails", async () => {
+        const { context, server } = setup({
+            "POST /api/v1/apps/app-db/backups/run-1/restore-new": added,
+            "GET /api/v1/apps/app-copy/restores/restore-1": restore({
+                status: "FAILED",
+                error: "The new database didn't deploy.",
+            }),
+        });
+        expect(
+            await run(backupsRestoreNew, context, "db", "--backup", "run-1", "--name", "orders-copy", "--no-wait"),
+        ).toEqual({
+            data: {
+                service: "db",
+                backupId: "run-1",
+                database: "db-restored",
+                appId: "app-copy",
+                restoreId: "restore-1",
+            },
+            text: "Added db-restored; it restores Backup run-1 once it runs: restore-1",
+        });
+        expect(server.calls.find(({ method }) => method === "POST")?.body).toEqual({ name: "orders-copy" });
+        expect(await run(backupsRestoreNew, context, "db", "--backup", "run-1")).toMatchObject({
+            exitCode: 1,
+            text: "The restore into db-restored failed: The new database didn't deploy.",
+        });
+        await expect(run(backupsRestoreNew, context, "db")).rejects.toThrow("Name the Backup with --backup.");
     });
 });

@@ -7,9 +7,9 @@ import {
     deploymentTitle,
     findQuietBuild,
     getDeploySteps,
-    isRollbackTarget,
     isStoppableBuild,
     rollbackPrompt,
+    rollbackUnavailable,
     withLinkedDeployment,
     withLiveStatus,
 } from "./deployments.utils";
@@ -131,18 +131,28 @@ describe("deployment line", () => {
         expect(deploymentSourceId(deployment({ gitCommit: "e4bb774aaaa" }))).toBe("e4bb774");
     });
 
-    it("says what a roll back brings back: an image, a commit, or the Deployment", () => {
-        expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", gitCommit: "abcdef1234" })).title).toBe(
+    it("says which Deployment a roll back returns to, and its image or commit", () => {
+        const when = "Dec 12, 21:04";
+        expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", gitCommit: "abcdef1234" }), when).title).toBe(
             "Roll back to ghcr.io/acme/web:v1?",
         );
-        expect(rollbackPrompt(deployment({ gitCommit: "abcdef1234" })).title).toBe("Roll back to abcdef1?");
-        expect(rollbackPrompt(deployment({})).title).toBe("Roll back to this Deployment?");
-        expect(rollbackPrompt(deployment({ gitCommit: "abcdef1234" })).description).toBe(
-            "It deploys this commit again with the settings and variables it ran with, rebuilding only if its image is gone.",
+        expect(rollbackPrompt(deployment({ gitCommit: "abcdef1234" }), when).title).toBe("Roll back to abcdef1?");
+        expect(rollbackPrompt(deployment({}), when)).toEqual({
+            title: "Roll back to the Deployment of Dec 12, 21:04?",
+            description: "It deploys it again with the settings and variables it ran with.",
+        });
+        expect(
+            rollbackPrompt(deployment({ gitCommit: "abcdef1234", gitCommitMessage: "Add search\n\nLong body" }), when)
+                .description,
+        ).toBe(
+            "It deploys the Deployment of Dec 12, 21:04 again: commit abcdef1 (Add search) with the settings and variables it ran with, rebuilding only if its image is gone.",
         );
         const vault = { version: 7, projectName: "shop", environmentName: "production" };
-        expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", vault })).description).toBe(
-            "It deploys this image again with the settings and variables it ran with and Zeeli Vault version 7.",
+        expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", vault }), when).description).toBe(
+            "It deploys the Deployment of Dec 12, 21:04 again: this image with the settings and variables it ran with and Zeeli Vault version 7.",
+        );
+        expect(rollbackPrompt(deployment({ gitCommit: "abcdef1234" }), when, true).description).toMatch(
+            /rebuilding only if its image is gone\. It replaces the Deployment in progress, which stops\.$/,
         );
     });
 
@@ -161,14 +171,31 @@ describe("deployment line", () => {
         expect(findQuietBuild([quiet], now - 2 * 60_000)).toBeUndefined();
     });
 
-    it("stops only Builds with a job and rolls back only to earlier, shut down Deployments", () => {
+    it("stops only Builds with a job", () => {
         expect(isStoppableBuild(deployment({ status: "BUILDING", buildJobName: "build-1" }))).toBe(true);
         expect(isStoppableBuild(deployment({ status: "BUILDING" }))).toBe(false);
         expect(isStoppableBuild(deployment({ status: "DEPLOYING", buildJobName: "build-1" }))).toBe(false);
-        expect(isRollbackTarget(deployment({ status: "SHUTDOWN", gitCommit: "abc" }))).toBe(true);
+    });
+
+    it("rolls back only to an earlier Deployment that ran, and says why not otherwise", () => {
+        const latest = deployment({ deploymentId: "d4", status: "ERROR" });
+        const serving = deployment({ deploymentId: "d3", status: "DEPLOYED" });
         // An image App has no commit, and still rolls back to its earlier image and configuration.
-        expect(isRollbackTarget(deployment({ status: "SHUTDOWN" }))).toBe(true);
-        expect(isRollbackTarget(deployment({ status: "DEPLOYED", gitCommit: "abc" }))).toBe(false);
+        const replaced = deployment({ deploymentId: "d2", status: "SHUTDOWN" });
+        const failed = deployment({ deploymentId: "d1", status: "ERROR" });
+        const history = [latest, serving, replaced, failed];
+        // A failed latest is not what the App runs: the one serving before it is.
+        expect(rollbackUnavailable(latest, history)).toBe("It never ran, so it has no image to go back to.");
+        expect(rollbackUnavailable(serving, history)).toBeUndefined();
+        expect(rollbackUnavailable(replaced, history)).toBeUndefined();
+        expect(rollbackUnavailable(failed, history)).toBe("It never ran, so it has no image to go back to.");
+        expect(rollbackUnavailable(serving, [serving, replaced])).toBe("This is the App's current Deployment.");
+        for (const status of ["PENDING", "BUILDING", "DEPLOYING"] as const) {
+            const building = deployment({ deploymentId: "d5", status });
+            expect(rollbackUnavailable(building, [building, serving])).toBe(
+                "It is still deploying, so it has no image to go back to yet.",
+            );
+        }
     });
 
     it("shows a linked deploy as pending until the history lists it", () => {

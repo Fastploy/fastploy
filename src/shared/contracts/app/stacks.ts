@@ -33,7 +33,7 @@ export const stacksContracts = {
         surface: "app",
         method: "GET",
         path: sourcePath("branches"),
-        summary: "A repository's branches, for a Stack's source",
+        summary: "A repository's branches, its default first, for the source of a new App or Stack",
         params: projectParams,
         query: repositorySelection,
         response: z.array(z.string()),

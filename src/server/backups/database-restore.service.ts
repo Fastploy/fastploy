@@ -11,7 +11,7 @@ import backupExecutionService from "./backup-execution.service";
 import { restoreRunChanged } from "./backup-live.utils";
 import backupPolicyUtils, { restorableSchedules } from "./backup-policy.utils";
 import databaseRestoreRunService from "./database-restore-run.service";
-import { failRestoreRun, withFreeRestoreLock, withRestoreLock } from "./restore-execution.utils";
+import { failRestoreRun, unchangedWords, withFreeRestoreLock, withRestoreLock } from "./restore-execution.utils";
 import { tooLargeForVolumeWords } from "./restore-room.utils";
 import volumeRestoreService from "./volume-restore.service";
 
@@ -239,27 +239,33 @@ class DatabaseRestoreService {
     }
 
     private async schedule(organizationId: string, restoreId: string): Promise<void> {
-        return withRestoreLock(restoreId, () => this.scheduleLocked(organizationId, restoreId));
+        return withRestoreLock(restoreId, () => this.startPrepared(organizationId, restoreId));
     }
 
-    private async scheduleLocked(organizationId: string, restoreId: string): Promise<void> {
+    /** Starts the task of a PREPARING restore, under its restore lock. */
+    async startPrepared(organizationId: string, restoreId: string): Promise<void> {
         try {
             const restore = await databaseRestoreRunService.find(organizationId, restoreId, "PREPARING");
             if (!restore) throw new ServiceException("Restore is not ready.");
             await databaseRestoreRunService.start(restore);
         } catch (error) {
+            const run = await dataAccess.client.restoreRun.findUnique({
+                where: { id: restoreId },
+                select: { intoNewDatabase: true },
+            });
+            const unchanged = unchangedWords(run?.intoNewDatabase ?? false);
             await failRestoreRun(
                 restoreId,
                 "SCHEDULE_FAILED",
                 error instanceof ServiceException
-                    ? `Couldn't start the restore: ${error.message} Nothing was changed.`
-                    : "Couldn't start the restore on your Compute. Nothing was changed. Try again.",
+                    ? `Couldn't start the restore: ${error.message} ${unchanged}`
+                    : `Couldn't start the restore on your Compute. ${unchanged}${run?.intoNewDatabase ? "" : " Try again."}`,
             );
             throw error;
         }
     }
 
-    private async getSourceArtifact(organizationId: string, artifactId: string) {
+    async getSourceArtifact(organizationId: string, artifactId: string) {
         const artifact = await dataAccess.client.backupArtifact.findFirst({
             where: {
                 id: artifactId,

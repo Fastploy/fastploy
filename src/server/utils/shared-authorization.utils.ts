@@ -106,6 +106,18 @@ export async function ensureCreateAppInProject(identity: RequesterIdentity, proj
     allow(UserGroupUtils.sessionCanCreateNewAppsForProject(identity.session, projectId));
 }
 
+/** The Environment an App is added to, with what a new App there needs to know of it. */
+export async function ensureCreateAppInEnvironment(identity: RequesterIdentity, environmentId: string) {
+    const environment = await dataAccess.client.environment.findFirst({
+        where: { id: environmentId, organizationId: identity.session.organizationId, deletionRequestedAt: null },
+        select: { id: true, projectId: true, computeId: true, type: true },
+    });
+    if (!environment) throw new ServiceException("Environment not found.");
+    await ensureCreateAppInProject(identity, environment.projectId);
+    ensureKeyScope(identity, "FULL", { projectId: environment.projectId, environmentId: environment.id });
+    return environment;
+}
+
 export async function ensureDeleteAppInProject(identity: RequesterIdentity, projectId: string) {
     await ensureInOrganization(identity, "project", projectId);
     allow(UserGroupUtils.sessionCanDeleteAppsForProject(identity.session, projectId));

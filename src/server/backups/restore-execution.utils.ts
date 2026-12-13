@@ -24,6 +24,29 @@ export async function withFreeRestoreLock<T>(
     return result.value;
 }
 
+/** A restore into a new database changes no other database, whatever became of the new one. */
+const NEW_DATABASE_LEFT =
+    "The database the Backup came from was not changed. The new database may hold part of the Backup: restore into it again, or delete it.";
+
+/** What a restore that ends before it changed a database it replaces leaves. */
+export function unchangedWords(intoNewDatabase: boolean): string {
+    return intoNewDatabase ? NEW_DATABASE_LEFT : "Nothing was changed.";
+}
+
+/**
+ * A restore stopped while it loaded the Backup. A database it replaced may be empty, and its Undo restore brings the
+ * saved copy back; a new database holds part of the Backup at most, and no Backup is kept for its undo.
+ */
+export async function failLoadingRestoreRun(
+    restore: { id: string; intoNewDatabase: boolean },
+    errorCode: string,
+    reason: string,
+    undo?: string,
+): Promise<void> {
+    if (restore.intoNewDatabase) return failRestoreRun(restore.id, errorCode, `${reason} ${NEW_DATABASE_LEFT}`);
+    return failRestoreRun(restore.id, errorCode, undo ? `${reason} ${undo}` : reason, { databaseEmptied: true });
+}
+
 export async function failRestoreRun(
     restoreId: string,
     errorCode: string,

@@ -1,6 +1,6 @@
 const mocks = vi.hoisted(() => {
     const content = {
-        appModel: { name: "default", variables: {}, securityContextPrivileged: false },
+        appModel: { name: "default", appType: "MYSQL", variables: {}, securityContextPrivileged: false },
         inputSettings: [
             { key: "name", label: "Name", value: "default", isEnvVar: false, randomGeneratedIfEmpty: false },
         ],
@@ -19,7 +19,10 @@ const mocks = vi.hoisted(() => {
         events: [] as string[],
     };
 });
-vi.mock("@/shared/templates/all.templates", () => ({ allTemplates: [mocks.canonical] }));
+vi.mock("@/shared/templates/all.templates", () => ({
+    allTemplates: [mocks.canonical],
+    databaseTemplates: [mocks.canonical],
+}));
 vi.mock("../templates/template-builders", () => ({ postCreateTemplateFunctions: mocks.postCreate }));
 vi.mock("../adapters/db.client", () => ({
     default: {
@@ -141,6 +144,34 @@ it("sizes a database's data Volume only for server-side callers, never from the 
     } finally {
         mocks.canonical.templates[0].appVolumes = [];
     }
+});
+
+it("creates a database from its engine's template under the name given, on the Volume size given", async () => {
+    const volume = { containerMountPath: "/data", size: 10_240, shareWithOtherApps: false };
+    const declared = mocks.canonical.templates[0].inputSettings;
+    mocks.canonical.templates[0].inputSettings = [];
+    mocks.canonical.templates[0].appVolumes = [volume] as never;
+    try {
+        expect(
+            await service.createDatabase("project", "env", {
+                appType: "MYSQL",
+                name: "shop-restored",
+                dataVolumeSize: 20_480,
+            }),
+        ).toBe("new-app");
+        expect(mocks.save.mock.calls[0][0]).toMatchObject({ name: "shop-restored", projectId: "project" });
+        expect(mocks.saveVolume.mock.calls[0][0]).toMatchObject({ size: 20_480 });
+    } finally {
+        mocks.canonical.templates[0].inputSettings = declared;
+        mocks.canonical.templates[0].appVolumes = [];
+    }
+});
+
+it("refuses a database of an engine no template has", async () => {
+    await expect(service.createDatabase("project", "env", { appType: "ORACLE" })).rejects.toThrow(
+        "Fastploy has no template for ORACLE.",
+    );
+    expect(mocks.save).not.toHaveBeenCalled();
 });
 
 it("turns a template's reference to itself into one by the name its App got", async () => {

@@ -356,20 +356,35 @@ describe("Deployments timeline", () => {
         expect(screen.queryByRole("button", { name: /Cancel deployment/ })).toBeNull();
         openMenu(screen.getAllByRole("listitem")[screen.getAllByRole("listitem").length - 1]);
         expect(screen.queryByRole("menuitem", { name: /Roll back/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /Roll back/ })).toBeNull();
     });
 
-    it("rolls back to an earlier commit and opens the new deploy", async () => {
+    it("rolls back to an earlier commit, named with its Deployment, and opens the new deploy", async () => {
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         mocks.rollBack.mockResolvedValue({ deploymentId: "d9", message: "Rolling back." });
         mocks.history.mockResolvedValue([
-            { deploymentId: "d3", status: "SHUTDOWN", createdAt: minutesAgo(60), gitCommit: "abcdef1234" },
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+            {
+                deploymentId: "d3",
+                status: "SHUTDOWN",
+                createdAt: minutesAgo(60),
+                gitCommit: "abcdef1234",
+                gitCommitMessage: "Add search",
+            },
         ]);
         renderTab();
         const row = (await screen.findByRole("button", { name: /abcdef1/ })).closest("li") as HTMLElement;
         openMenu(row);
         fireEvent.click(screen.getByRole("menuitem", { name: /Roll back to this Deployment/ }));
         await waitFor(() =>
-            expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Roll back to abcdef1?" })),
+            expect(mocks.confirm).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    title: "Roll back to abcdef1?",
+                    description: expect.stringMatching(
+                        /^It deploys the Deployment of .+ again: commit abcdef1 \(Add search\)/,
+                    ),
+                }),
+            ),
         );
         expect(mocks.rollBack).not.toHaveBeenCalled();
 
@@ -384,6 +399,36 @@ describe("Deployments timeline", () => {
             ),
         );
         expect(mocks.rollBack).toHaveBeenCalledWith("demo-app", "d3");
+    });
+
+    it("offers Roll back in an open Deployment, and says why the current one and one that never ran can't", async () => {
+        mocks.confirm.mockResolvedValue(false);
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+            { deploymentId: "d3", status: "SHUTDOWN", createdAt: minutesAgo(60), gitCommit: "abcdef1234" },
+            { deploymentId: "d2", status: "ERROR", createdAt: minutesAgo(90), gitCommit: "7654321bbb" },
+        ]);
+        renderTab();
+
+        const current = (await screen.findByRole("button", { name: /9999999/ })).closest("li") as HTMLElement;
+        fireEvent.click(within(current).getByRole("button", { name: /9999999/ }));
+        const blocked = within(current).getByRole("button", { name: "Roll back to this Deployment" });
+        expect(blocked.hasAttribute("disabled")).toBe(true);
+        expect(within(current).getByText("This is the App's current Deployment.")).toBeTruthy();
+
+        const failed = screen.getByRole("button", { name: /7654321/ }).closest("li") as HTMLElement;
+        openMenu(failed);
+        const item = screen.getByRole("menuitem", { name: /Roll back to this Deployment/ });
+        expect(item.getAttribute("aria-disabled")).toBe("true");
+        expect(item.textContent).toContain("It never ran, so it has no image to go back to.");
+        fireEvent.keyDown(item, { key: "Escape" });
+
+        const earlier = screen.getByRole("button", { name: /abcdef1/ }).closest("li") as HTMLElement;
+        fireEvent.click(within(earlier).getByRole("button", { name: /abcdef1/ }));
+        fireEvent.click(within(earlier).getByRole("button", { name: "Roll back to this Deployment" }));
+        await waitFor(() =>
+            expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Roll back to abcdef1?" })),
+        );
     });
 
     it("names each deploy of an image App by the image it ran, and rolls back to an earlier tag", async () => {
@@ -418,15 +463,55 @@ describe("Deployments timeline", () => {
         expect(mocks.confirm).toHaveBeenCalledWith(
             expect.objectContaining({
                 title: "Roll back to ghcr.io/acme/web:v1?",
-                description: "It deploys this image again with the settings and variables it ran with.",
+                description: expect.stringMatching(
+                    /^It deploys the Deployment of .+ again: this image with the settings and variables it ran with\.$/,
+                ),
             }),
         );
+    });
+
+    it("says a rollback replaces the Deployment in progress, which can't itself be rolled back to", async () => {
+        mocks.confirm.mockResolvedValue(false);
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d5", status: "BUILDING", createdAt: minutesAgo(1), gitCommit: "5555555ccc" },
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+        ]);
+        renderTab();
+        openMenu((await screen.findByRole("button", { name: /5555555/ })).closest("li") as HTMLElement);
+        const building = screen.getByRole("menuitem", { name: /Roll back to this Deployment/ });
+        expect(building.getAttribute("aria-disabled")).toBe("true");
+        expect(building.textContent).toContain("It is still deploying, so it has no image to go back to yet.");
+        fireEvent.keyDown(building, { key: "Escape" });
+
+        openMenu(screen.getByRole("button", { name: /9999999/ }).closest("li") as HTMLElement);
+        fireEvent.click(screen.getByRole("menuitem", { name: /Roll back to this Deployment/ }));
+        await waitFor(() =>
+            expect(mocks.confirm).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    description: expect.stringContaining("It replaces the Deployment in progress, which stops."),
+                }),
+            ),
+        );
+    });
+
+    it("keeps the App's current Deployment current while a linked deploy is not listed yet", async () => {
+        mocks.search.value = "logs=d9";
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+            { deploymentId: "d3", status: "SHUTDOWN", createdAt: minutesAgo(60), gitCommit: "abcdef1234" },
+        ]);
+        renderTab();
+        openMenu((await screen.findByRole("button", { name: /9999999/ })).closest("li") as HTMLElement);
+        const current = screen.getByRole("menuitem", { name: /Roll back to this Deployment/ });
+        expect(current.getAttribute("aria-disabled")).toBe("true");
+        expect(current.textContent).toContain("This is the App's current Deployment.");
     });
 
     it("names the Zeeli Vault version a deploy delivered, and rolls back to it", async () => {
         mocks.confirm.mockResolvedValue(false);
         const vault = { version: 7, projectName: "shop", environmentName: "production" };
         mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
             { deploymentId: "d3", status: "SHUTDOWN", createdAt: minutesAgo(60), gitCommit: "abcdef1234", vault },
         ]);
         mocks.search.value = "logs=d3";
@@ -447,6 +532,7 @@ describe("Deployments timeline", () => {
         mocks.confirm.mockResolvedValue(true);
         mocks.rollBack.mockResolvedValue(new ApiProblem(409, { detail: "That Deployment is no longer available." }));
         mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
             { deploymentId: "d3", status: "SHUTDOWN", createdAt: minutesAgo(60), gitCommit: "abcdef1234" },
         ]);
         renderTab();

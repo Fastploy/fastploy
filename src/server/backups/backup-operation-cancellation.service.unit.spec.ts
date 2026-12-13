@@ -148,6 +148,30 @@ describe("BackupOperationCancellationService", () => {
         expect(mocks.updateRestoreRun).not.toHaveBeenCalled();
     });
 
+    it("stops a restore into a new database that had loaded part of the Backup, with nothing to put back", async () => {
+        mocks.findRestoreRun.mockResolvedValue({
+            id: "restore-1",
+            taskId: "task-restore",
+            status: "RUNNING",
+            intoNewDatabase: true,
+        });
+        mocks.findTask.mockResolvedValue({
+            id: "task-restore",
+            startedAt: new Date(),
+            finishedAt: new Date(),
+            exitCode: 137,
+            lost: false,
+        });
+
+        await backupOperationCancellationService.cancelRestore("organization-1", "restore-1");
+
+        expect(mocks.putBack).not.toHaveBeenCalled();
+        expect(mocks.updateRestoreRun).toHaveBeenCalledWith({
+            where: { id: "restore-1", status: "CANCELLING" },
+            data: expect.objectContaining({ activeTargetKey: null, status: "CANCELLED" }),
+        });
+    });
+
     it("does not stop a Restore that puts the saved copy back", async () => {
         mocks.findRestoreRun.mockResolvedValue({
             id: "restore-1",

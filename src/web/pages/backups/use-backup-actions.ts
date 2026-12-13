@@ -9,6 +9,8 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 export type PhysicalRestoreMode = "RECOVERY_POINT" | "LATEST" | "POINT_IN_TIME";
 export type PhysicalRestoreTarget = { policy: BackupPolicyRow; artifactId: string; latestBlockedReason?: string };
 export type DatabaseRestoreTarget = { policy: BackupPolicyRow; artifactId: string };
+/** Where a restore into a new database adds it, and the name it gets. */
+export type NewDatabase = { environmentId: string; name: string };
 
 type RestorableBackup = { id: string; latestBlockedReason?: string };
 
@@ -27,6 +29,7 @@ function useBackupMutations() {
     const caller = { problems: "caller" } as const;
     return {
         restoreDatabase: useApiMutation(contracts.restoreDatabaseBackup, caller),
+        restoreIntoNew: useApiMutation(contracts.restoreBackupIntoNewDatabase, caller),
         restoreVolume: useApiMutation(contracts.restoreVolumeBackup, caller),
         rollback: useApiMutation(contracts.rollbackRestore, caller),
         verify: useApiMutation(contracts.verifyBackup, caller),
@@ -51,10 +54,10 @@ export function useBackupActions() {
     const [physicalRestore, setPhysicalRestore] = useState<PhysicalRestoreTarget>();
     const [databaseRestore, setDatabaseRestore] = useState<DatabaseRestoreTarget>();
 
-    const guarded = async (run: () => Promise<unknown>) => {
+    const guarded = async <T>(run: () => Promise<T>) => {
         setBusy(true);
         try {
-            await run();
+            return await run();
         } finally {
             setBusy(false);
         }
@@ -90,6 +93,22 @@ export function useBackupActions() {
                 "Starting restore…",
             );
             if (done) setDatabaseRestore(undefined);
+            return Boolean(done);
+        });
+
+    const restoreIntoNew = (target: DatabaseRestoreTarget, database: NewDatabase) =>
+        guarded(async () => {
+            const done = await Toast.fromMutation(
+                () =>
+                    mutations.restoreIntoNew.mutateAsync({
+                        params: { recoveryPointId: target.artifactId },
+                        body: { environmentId: database.environmentId, name: database.name },
+                    }),
+                ({ name }) => `Added ${name}: the Backup restores into it once it runs`,
+                "Adding the database…",
+            );
+            if (done) setDatabaseRestore(undefined);
+            return Boolean(done);
         });
 
     const restoreVolume = async (policy: BackupPolicyRow, artifactId: string, volumeId: string) => {
@@ -227,6 +246,7 @@ export function useBackupActions() {
         databaseRestore,
         closeDatabaseRestore: () => setDatabaseRestore(undefined),
         restoreInto,
+        restoreIntoNew,
         restore,
         verify,
         cancel,

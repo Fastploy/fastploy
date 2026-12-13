@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import type { GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
 
 /** What a repository or image pick does after adding its App: deploy it, or open its Variables first. */
 export type QuickNext = "deploy" | "variables";
@@ -14,3 +15,7 @@ export function pressVariablesFirst(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault();
     button.click();
 }
+
+/** What the New menu's `busy` holds while one branch's App is being added. */
+export const branchBusyKey = (repository: Pick<GitHubRepositoryViewModel, "id">, branch: string) =>
+    `github:${repository.id}:${branch}`;

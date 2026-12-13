@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     restore: vi.fn(),
     confirm: vi.fn(),
     restoreVolume: vi.fn(),
+    restoreNew: vi.fn(),
     rollback: vi.fn(),
     cancelRun: vi.fn(),
     cancelVerification: vi.fn(),
@@ -42,6 +43,10 @@ function render(ui: React.ReactElement) {
         });
     answer(contracts.verifyBackup, ({ params }) => mocks.verify(params.recoveryPointId));
     answer(contracts.restoreDatabaseBackup, ({ params, body }) => mocks.restore(params.recoveryPointId, body));
+    api.answer(contracts.restoreBackupIntoNewDatabase, async ({ params, body }) => {
+        await mocks.restoreNew(params.recoveryPointId, body);
+        return { appId: "app-new", name: "orders-copy", restoreRunId: "restore-new" };
+    });
     answer(contracts.restoreVolumeBackup, ({ params, body }) =>
         mocks.restoreVolume(params.recoveryPointId, body?.volumeId),
     );
@@ -83,6 +88,8 @@ const policy: BackupPolicyRow = {
     maxAttempts: 3,
     appId: "app-1",
     appName: "Database",
+    projectId: "project-1",
+    environmentId: "env-1",
     projectName: "Project",
     databaseEngine: "POSTGRESQL",
     storageName: "Storage",
@@ -121,6 +128,12 @@ const databases = [
     { id: "app-3", name: "Orders", place: "Shop / Production", engine: "MYSQL" },
 ];
 
+const environments = [
+    { id: "env-1", name: "Production", projectId: "project-1", projectName: "Project" },
+    { id: "env-2", name: "Staging", projectId: "project-1", projectName: "Project" },
+    { id: "env-3", name: "Production", projectId: "project-2", projectName: "Shop" },
+];
+
 /** Opens a row's ⋯ menu the way a keyboard user does; Radix menus ignore synthetic clicks. */
 function openMenu(name: string | RegExp, index = 0) {
     fireEvent.keyDown(screen.getAllByRole("button", { name })[index] as HTMLElement, { key: "ArrowDown" });
@@ -133,13 +146,16 @@ const isDisabled = (element: HTMLElement) =>
 describe("Continuous PostgreSQL Backups", () => {
     afterEach(cleanup);
     it("say up to when the schedule is restorable once a Test restore replayed its WAL", () => {
-        render(<BackupsTable canChange={() => true} databases={databases} data={[policy]} />);
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
+        );
         expect(screen.queryByText(/Restorable up to/)).toBeNull();
         cleanup();
         render(
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[{ ...policy, restorableUpTo: "2026-09-11T10:01:30Z" }]}
             />,
         );
@@ -147,7 +163,9 @@ describe("Continuous PostgreSQL Backups", () => {
         expect(screen.getByText(/Restorable up to/).textContent).toContain(upTo);
     });
     it("restore, undo and test like any Backup, with nothing on the page saying restore is off", () => {
-        render(<BackupsTable canChange={() => true} databases={databases} data={[policy]} />);
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
+        );
         expect(screen.queryByText(/isn't available/)).toBeNull();
         expect(isDisabled(screen.getByRole("button", { name: "Restore database" }))).toBe(false);
         openMenu("More Backup actions");
@@ -175,11 +193,18 @@ describe("a list read again", () => {
     afterEach(cleanup);
     it("shows the run that finished since, as live changes read the list again", () => {
         const view = render(
-            <BackupsTable canChange={() => true} databases={databases} data={[withRun({}, { status: "RUNNING" })]} />,
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({}, { status: "RUNNING" })]}
+            />,
         );
         expect(screen.getAllByText("Backing up…").length).toBeGreaterThan(0);
         const finished = withRun({}, { status: "COMPLETED", createdAt: new Date().toISOString() });
-        view.rerender(<BackupsTable canChange={() => true} databases={databases} data={[finished]} />);
+        view.rerender(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[finished]} />,
+        );
         expect(screen.queryAllByText("Backing up…")).toHaveLength(0);
         expect(screen.getAllByText("Backed up just now").length).toBeGreaterThan(0);
     });
@@ -193,6 +218,7 @@ describe("a restore that failed", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({ restores: [restore] }) })]}
             />,
         );
@@ -211,6 +237,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[
                     withRun(
                         { kind: "VOLUME", volumeId: "volume-1" },
@@ -242,6 +269,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[
                     withRun(
                         {},
@@ -271,6 +299,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[
                     withRun(
                         {},
@@ -291,7 +320,12 @@ describe("Backup recovery actions", () => {
     it("cancels a running backup and keeps it when the confirmation is declined", async () => {
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         render(
-            <BackupsTable canChange={() => true} databases={databases} data={[withRun({}, { status: "RUNNING" })]} />,
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({}, { status: "RUNNING" })]}
+            />,
         );
         const cancel = screen.getByRole("button", { name: "Cancel backup" });
         fireEvent.click(cancel);
@@ -313,6 +347,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({}, { status: "FAILED" }), { ...withRun({ appId: undefined }, {}), id: "p2" }]}
             />,
         );
@@ -325,6 +360,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) })]}
             />,
         );
@@ -353,19 +389,104 @@ describe("Backup recovery actions", () => {
             },
             { artifact: artifact({}) },
         );
-        render(<BackupsTable canChange={() => true} databases={databases} data={[deleted]} />);
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[deleted]} />,
+        );
         expect(screen.getByText("Deleted")).toBeTruthy();
         expect(screen.getByText(/restorable until/)).toBeTruthy();
         expect(screen.queryByRole("button", { name: /Back up now/ })).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
-        const confirm = within(dialog).getByRole("button", { name: "Restore database" });
-        expect(isDisabled(confirm)).toBe(true);
-        fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "ArrowDown" });
+        expect(within(dialog).getByRole("combobox", { name: "Restore into" }).textContent).toBe("A new database");
+        fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Restore into" }), { key: "ArrowDown" });
         expect(screen.queryByRole("option", { name: /Orders/ })).toBeNull();
         fireEvent.keyDown(await screen.findByRole("option", { name: /Replacement/ }), { key: "Enter" });
         fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore database" }));
         await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-2" }));
+    });
+
+    it("restores a deleted database's Backup into a new database in its Environment by default", async () => {
+        mocks.restoreNew.mockResolvedValue(undefined);
+        const deleted = withRun(
+            { kind: "DATABASE_LOGICAL", appId: undefined, projectId: undefined, keptUntil: "2026-10-04T10:00:00Z" },
+            { artifact: artifact({}) },
+        );
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[deleted]} />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
+        const dialog = await screen.findByRole("dialog");
+        expect(
+            within(dialog).getByText(
+                "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.",
+            ),
+        ).toBeTruthy();
+        expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("database-restored");
+        expect(within(dialog).getByRole("combobox", { name: "Environment" }).textContent).toContain("Production");
+        fireEvent.click(within(dialog).getByRole("button", { name: "Restore database" }));
+        await waitFor(() =>
+            expect(mocks.restoreNew).toHaveBeenCalledWith("artifact-1", {
+                environmentId: "env-1",
+                name: "database-restored",
+            }),
+        );
+        expect(mocks.restore).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("restores a live database's Backup into a new one named by the person, in another Environment of its Project", async () => {
+        Element.prototype.scrollIntoView = vi.fn();
+        mocks.restoreNew.mockResolvedValue(undefined);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) })]}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Restore into" }), { key: "ArrowDown" });
+        fireEvent.keyDown(await screen.findByRole("option", { name: "A new database" }), { key: "Enter" });
+        const name = within(screen.getByRole("dialog")).getByLabelText("Name") as HTMLInputElement;
+        expect(name.value).toBe("Database-restored");
+        fireEvent.change(name, { target: { value: "orders-copy" } });
+        fireEvent.keyDown(within(screen.getByRole("dialog")).getByRole("combobox", { name: "Environment" }), {
+            key: "ArrowDown",
+        });
+        expect(screen.queryByRole("option", { name: /Shop/ })).toBeNull();
+        fireEvent.keyDown(await screen.findByRole("option", { name: /Staging/ }), { key: "Enter" });
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore database" }));
+        await waitFor(() =>
+            expect(mocks.restoreNew).toHaveBeenCalledWith("artifact-1", {
+                environmentId: "env-2",
+                name: "orders-copy",
+            }),
+        );
+    });
+
+    it.each([
+        ["PREPARING", "Deploying orders-copy to restore into…"],
+        ["RUNNING", "Restoring into orders-copy…"],
+        ["COMPLETED", "Restored into orders-copy"],
+    ])("says how a restore into a new database goes (%s)", (status, words) => {
+        const restore = {
+            id: "r",
+            status,
+            createdAt: "2026-09-11T10:02:00Z",
+            undoable: false,
+            newDatabaseName: "orders-copy",
+        };
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({ restores: [restore] }) })]}
+            />,
+        );
+        expect(screen.getByText(new RegExp(words))).toBeTruthy();
     });
 
     it("restores a Volume backup into its Volume", async () => {
@@ -374,6 +495,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({ kind: "VOLUME", volumeId: "volume-1" }, { artifact: artifact({}) })]}
             />,
         );
@@ -385,7 +507,14 @@ describe("Backup recovery actions", () => {
 
     it("restores a physical database backup to the selected recovery point", async () => {
         mocks.restore.mockResolvedValue({ status: "success" });
-        render(<BackupsTable canChange={() => true} databases={databases} data={[withRun({}, {})]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({}, {})]}
+            />,
+        );
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
         expect(mocks.confirm).not.toHaveBeenCalled();
@@ -397,7 +526,14 @@ describe("Backup recovery actions", () => {
     });
 
     it("says the time a Continuous PostgreSQL restore brought the data back to", () => {
-        render(<BackupsTable canChange={() => true} databases={databases} data={[withRun({}, {})]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({}, {})]}
+            />,
+        );
         expect(screen.getByText(/data as of/)).toBeTruthy();
     });
 
@@ -411,6 +547,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({}, { artifact: artifact({ restores: [latest] }) })]}
             />,
         );
@@ -424,6 +561,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({}, { artifact: artifact({ restores: [idle] }) })]}
             />,
         );
@@ -432,7 +570,14 @@ describe("Backup recovery actions", () => {
 
     it("rolls back a completed restore after confirmation", async () => {
         mocks.confirm.mockResolvedValue(true);
-        render(<BackupsTable canChange={() => true} databases={databases} data={[withRun({}, {})]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({}, {})]}
+            />,
+        );
         openMenu("More Backup actions");
         fireEvent.click(menuItem("Undo restore"));
         await waitFor(() => expect(mocks.rollback).toHaveBeenCalledWith("restore-1"));
@@ -450,6 +595,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[
                     withRun(
                         { kind: "VOLUME", volumeId: "volume-1", databaseEngine: undefined },
@@ -481,6 +627,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({ kind: "VOLUME", volumeId: undefined, appId: undefined }, { artifact: artifact({}) })]}
             />,
         );
@@ -492,6 +639,7 @@ describe("Backup recovery actions", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) })]}
             />,
         );
@@ -508,7 +656,14 @@ describe("Backup schedules", () => {
     it("tells a database's two default schedules apart by their kind and what each backs up", () => {
         const daily = { ...policy, id: "policy-daily", name: "Daily", kind: "DATABASE_LOGICAL", runs: [] };
         const continuous = { ...policy, name: "Streamed" };
-        render(<BackupsTable canChange={() => true} databases={databases} data={[daily, continuous]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[daily, continuous]}
+            />,
+        );
         const card = (name: string) => screen.getByRole("button", { name: `${name}, Database` });
         const badge = (name: string) => within(card(name)).getByText(/^(Database|Continuous PostgreSQL)$/).textContent;
         expect(badge("Daily")).toBe("Database");
@@ -527,7 +682,14 @@ describe("Backup schedules", () => {
             errorMessage: "The Server could not download the backup tool (x).",
             artifact: undefined,
         };
-        render(<BackupsTable canChange={() => true} databases={databases} data={[{ ...policy, runs: [failedRun] }]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, runs: [failedRun] }]}
+            />,
+        );
         expect(screen.getByText("The Server could not download the backup tool (x).")).toBeTruthy();
         expect(screen.getByText(/^Failed .*ago$/)).toBeTruthy();
         // The schedule's title, and again under "Needs attention".
@@ -544,6 +706,7 @@ describe("Backup schedules", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[{ ...policy, runs: [completedRun, safetyRun] }]}
             />,
         );
@@ -555,7 +718,9 @@ describe("Backup schedules", () => {
         mocks.runPolicy.mockResolvedValue({ status: "success" });
         mocks.confirm.mockResolvedValue(true);
         mocks.exportPackage.mockResolvedValue({ status: "success" });
-        render(<BackupsTable canChange={() => true} databases={databases} data={[policy]} />);
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
+        );
         fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
         await waitFor(() => expect(mocks.runPolicy).toHaveBeenCalledWith("policy-1"));
         openMenu("More actions for Production");
@@ -568,6 +733,7 @@ describe("Backup schedules", () => {
             <BackupsTable
                 canChange={({ id }) => id !== policy.id}
                 databases={databases}
+                environments={environments}
                 data={[{ ...policy, serverLost: true }]}
             />,
         );
@@ -579,17 +745,28 @@ describe("Backup schedules", () => {
     });
 
     it("offers Restore on another Server on a schedule whose App's Server was lost", () => {
-        render(<BackupsTable canChange={() => true} databases={databases} data={[{ ...policy, serverLost: true }]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, serverLost: true }]}
+            />,
+        );
         expect(screen.getByRole("button", { name: "Restore on another Server" })).toBeTruthy();
         cleanup();
-        render(<BackupsTable canChange={() => true} databases={databases} data={[policy]} />);
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
+        );
         expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
     });
 
     it("deletes a schedule from its menu after confirmation", async () => {
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         mocks.deletePolicy.mockResolvedValue({ status: "success" });
-        render(<BackupsTable canChange={() => true} databases={databases} data={[policy]} />);
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
+        );
         openMenu("More actions for Production");
         fireEvent.click(menuItem("Delete schedule"));
         await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
@@ -616,6 +793,7 @@ describe("Backup schedules", () => {
             <BackupsTable
                 canChange={() => true}
                 databases={databases}
+                environments={environments}
                 data={[{ ...policy, fileStack: "fastploy-e2e-lab" }]}
             />,
         );
@@ -640,7 +818,9 @@ describe("Backup schedules", () => {
     });
 
     it("folds a schedule's recovery points away and opens them again", () => {
-        render(<BackupsTable canChange={() => true} databases={databases} data={[policy]} />);
+        render(
+            <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
+        );
         const toggle = screen.getByRole("button", { name: "Production, Database" });
         expect(screen.getByLabelText("Backups of Production")).toBeTruthy();
         fireEvent.click(toggle);
@@ -660,7 +840,14 @@ describe("Backup schedules", () => {
                 { ...run, id: "run-old", createdAt: "2026-09-10T10:00:00.000Z" },
             ],
         };
-        render(<BackupsTable canChange={() => true} databases={databases} data={[policy, nightly]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[policy, nightly]}
+            />,
+        );
         const activity = screen.getByLabelText("Backup activity");
         expect(
             within(activity)
@@ -678,14 +865,21 @@ describe("Backup schedules", () => {
 
     it("pages schedules and Activity past ten", () => {
         const many = Array.from({ length: 11 }, (_, index) => ({ ...policy, id: `policy-${index}`, runs: [] }));
-        render(<BackupsTable canChange={() => true} databases={databases} data={many} />);
+        render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={many} />);
         expect(within(screen.getByLabelText("Backup schedules")).getAllByRole("listitem")).toHaveLength(10);
         expect(screen.getByText("Page 1 of 2")).toBeTruthy();
         cleanup();
 
         mocks.tab = "activity";
         const runs = Array.from({ length: 11 }, (_, index) => ({ ...policy.runs[0], id: `run-${index}` }));
-        render(<BackupsTable canChange={() => true} databases={databases} data={[{ ...policy, runs }]} />);
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, runs }]}
+            />,
+        );
         expect(screen.getByLabelText("Backup activity").querySelectorAll("p.text-heading-14")).toHaveLength(10);
         expect(screen.getByText("Page 1 of 2")).toBeTruthy();
         mocks.tab = "schedules";
