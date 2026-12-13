@@ -1,8 +1,6 @@
 import { IconMaximize as Expand, IconTerminal2 as Terminal } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
-import { appContracts } from "@/shared/contracts/app";
+import { useState } from "react";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import { type ReplicaInfoModel, replicaLabel } from "@/shared/model/replica-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -14,40 +12,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/web/components/ui/ca
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
-import { useApiQuery } from "@/web/lib/api/use-api";
-import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { useLiveReplicas } from "@/web/lib/hooks/use-live-replicas";
 import { TerminalDialog } from "./terminal-overlay";
-
-/** What a status says about the App's Replicas; other fields change without adding or removing one. */
-const replicaKey = (status: AppLiveStatusModel | undefined) =>
-    status && `${status.deploymentId}:${status.deploymentStatus}:${status.replicas}:${status.readyReplicas}`;
 
 export default function Logs({ app, role }: { app: AppExtendedModel; role: RolePermissionEnum }) {
     const [selectedReplicaId, setSelectedReplicaId] = useState<string>();
     // The fullscreen dialog streams the same Replica; one stream at a time.
     const [fullscreen, setFullscreen] = useState(false);
-    // Live status reports Replicas coming and going; reading every 30 s catches one that starts after its last report.
-    // A failed read keeps the Replicas shown until the next one.
-    const {
-        data: replicas,
-        error,
-        refetch,
-    } = useApiQuery(appContracts.listAppReplicas, { params: { appId: app.id } }, { refetchInterval: 30_000 });
-
-    // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- the returned cleanup unsubscribes and clears the one pending timer
-    useEffect(() => {
-        // One refresh half a second after the last change; a burst of status reports asks once.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const unsubscribe = useAppStatus.subscribe((state, previous) => {
-            if (replicaKey(state.appStatus.get(app.id)) === replicaKey(previous.appStatus.get(app.id))) return;
-            clearTimeout(timer);
-            timer = setTimeout(() => void refetch(), 500);
-        });
-        return () => {
-            unsubscribe();
-            clearTimeout(timer);
-        };
-    }, [app.id, refetch]);
+    const { data: replicas, error, refetch } = useLiveReplicas(app.id);
 
     const selectedReplica = replicas?.find((replica) => replica.replicaId === selectedReplicaId) ?? replicas?.[0];
 

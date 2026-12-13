@@ -1,14 +1,21 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
+import type { ReplicaInfoModel } from "@/shared/model/replica-info.model";
 import { notReadyNote, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 import AppStatusSummary from "./app-status";
 
-const mocks = vi.hoisted(() => ({ appStatus: new Map<string, unknown>(), openTab: vi.fn(), deploy: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    appStatus: new Map<string, unknown>(),
+    openTab: vi.fn(),
+    deploy: vi.fn(),
+    replicas: undefined as ReplicaInfoModel[] | undefined,
+}));
 vi.mock("@/web/lib/hooks/use-deploy-app", () => ({ useDeployApp: () => mocks.deploy }));
+vi.mock("@/web/lib/hooks/use-live-replicas", () => ({ useLiveReplicas: () => ({ data: mocks.replicas }) }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useAppStatus: (selector: (state: { appStatus: Map<string, unknown> }) => unknown) =>
         selector({ appStatus: mocks.appStatus }),
@@ -45,6 +52,7 @@ const route = (hostname: string, status: string) => ({
 
 afterEach(() => {
     mocks.appStatus.clear();
+    mocks.replicas = undefined;
     cleanup();
     vi.clearAllMocks();
 });
@@ -163,6 +171,42 @@ describe("AppStatusSummary", () => {
         render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
         expect(screen.getAllByText("Stopped")).toHaveLength(2);
         expect(screen.queryByText("Domains")).toBeNull();
+    });
+
+    it("lists each Replica with the Server it runs on and its state", () => {
+        const replica = (patch: Partial<ReplicaInfoModel>): ReplicaInfoModel => ({
+            replicaId: "r-1",
+            serverName: "server-a",
+            phase: "RUNNING",
+            ready: true,
+            draining: false,
+            restarts: 0,
+            serverReach: "CONNECTED",
+            ...patch,
+        });
+        mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 1 }));
+        mocks.replicas = [
+            replica({}),
+            replica({ replicaId: "r-2", serverName: "server-b", ready: false }),
+            replica({ replicaId: "r-3", serverName: "server-c", phase: "STARTING", ready: false }),
+            replica({ replicaId: "r-4", serverName: "server-a", draining: true }),
+            replica({ replicaId: "r-5", serverName: "server-d", serverReach: "LOST" }),
+        ];
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        const rows = within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem");
+        expect(rows.map((row) => row.textContent)).toEqual([
+            "Replica 1on server-aReady",
+            "Replica 2on server-bNot ready",
+            "Replica 3on server-cStarting",
+            "Replica 4on server-aStopping",
+            "Replica 5on server-dServer lost",
+        ]);
+        cleanup();
+
+        // A stopped App runs no Replica to place.
+        mocks.appStatus.set("demo-app", live({ replicas: 0, deploymentStatus: "SHUTDOWN" }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.queryByRole("list", { name: "Replica placement" })).toBeNull();
     });
 
     it("says an App that never deployed has no Deployment yet", () => {

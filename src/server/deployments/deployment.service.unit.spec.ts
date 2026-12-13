@@ -159,11 +159,8 @@ describe("deployment.service", () => {
     it("stops an App by stopping every Replica", async () => {
         const app = createTestApp({ id: "app-1" });
         await deploymentService.stopApp(app);
-        expect(rolloutService.stopAll).toHaveBeenCalledWith("app-1");
-        expect(dataAccess.client.app.update).toHaveBeenCalledWith({
-            where: { id: "app-1" },
-            data: { desiredState: "STOPPED" },
-        });
+        // Marked stopped with its Replicas, in one transaction.
+        expect(rolloutService.stopAll).toHaveBeenCalledWith("app-1", { appStopped: true });
         // Its domains no longer read Live.
         expect(appDomainService.appStopped).toHaveBeenCalledWith(app);
     });

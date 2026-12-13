@@ -69,13 +69,16 @@ func TestTheHelloIsProtocolOnesWithTheCapabilitiesOfTheWorkThisAgentRuns(t *test
 	if !slices.Contains(hub, v1.CapabilityMeshHub) || !slices.IsSorted(hub) || len(hub) != len(want)+1 {
 		t.Fatalf("a hub's capabilities %v", hub)
 	}
-	// The proxy document and its upgrade only once install step 10 put fastploy-proxy's unit in place.
-	if slices.Contains(want, v1.CapabilityProxy) || slices.Contains(want, v1.CapabilityProxyUpgrade) {
+	// The proxy document, its stopped routes and its upgrade only once install step 10 put fastploy-proxy's unit in
+	// place.
+	if slices.Contains(want, v1.CapabilityProxy) || slices.Contains(want, v1.CapabilityProxyStopped) ||
+		slices.Contains(want, v1.CapabilityProxyUpgrade) {
 		t.Fatal("names proxy without fastploy-proxy's unit")
 	}
 	entrance := Capabilities(true, false, true, false)
-	if !slices.Contains(entrance, v1.CapabilityProxy) || !slices.Contains(entrance, v1.CapabilityProxyUpgrade) ||
-		!slices.IsSorted(entrance) || len(entrance) != len(want)+2 {
+	if !slices.Contains(entrance, v1.CapabilityProxy) || !slices.Contains(entrance, v1.CapabilityProxyStopped) ||
+		!slices.Contains(entrance, v1.CapabilityProxyUpgrade) || !slices.IsSorted(entrance) ||
+		len(entrance) != len(want)+3 {
 		t.Fatalf("an entrance's capabilities %v", entrance)
 	}
 	// The runtime's documents only once install step 8 put Fastploy's containerd in place.

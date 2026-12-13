@@ -17,6 +17,7 @@ const (
 	CapabilityMeshProbe             Capability = "mesh.probe"
 	CapabilityNet                   Capability = "net"
 	CapabilityProxy                 Capability = "proxy"
+	CapabilityProxyStopped          Capability = "proxy.stopped"
 	CapabilityProxyUpgrade          Capability = "proxy.upgrade"
 	CapabilityReboot                Capability = "reboot"
 	CapabilityRegistry              Capability = "registry"
@@ -52,6 +53,7 @@ var Capabilities = []Capability{
 	CapabilityMeshProbe,
 	CapabilityNet,
 	CapabilityProxy,
+	CapabilityProxyStopped,
 	CapabilityProxyUpgrade,
 	CapabilityReboot,
 	CapabilityRegistry,

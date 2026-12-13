@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"sync"
 	"time"
@@ -52,27 +53,18 @@ func (tl TargetList) StopHealthChecks() {
 	}
 }
 
-// LoadBalancer sends each request to the next healthy target in turn: plain round-robin over every healthy
-// target of the route, whether it runs on this Server or on another one over wg0. Health is read at each claim,
-// so a target that a new document carries over keeps its state in whichever balancer serves it.
+// LoadBalancer sends each request to a healthy target picked at random, whether it runs on this Server or on
+// another one over wg0. A turn in order would pin a visitor whose page loads one more request, such as its favicon,
+// to the same Replica on every load: with two Replicas, each page would land where the previous one did. Health is
+// read at each claim, so a target that a new document carries over keeps its state in whichever balancer serves it.
 type LoadBalancer struct {
-	all   TargetList
-	index int
-	lock  sync.Mutex
+	all TargetList
 }
 
 func NewLoadBalancer(targets TargetList) *LoadBalancer {
 	lb := &LoadBalancer{all: targets}
 	lb.all.BeginHealthChecks()
 	return lb
-}
-
-// continueFrom takes the turn of the balancer a route had under the previous document: every change on a Compute
-// sends a new document, and a balancer that started over at each one would send the next request to the same target.
-func (lb *LoadBalancer) continueFrom(previous *LoadBalancer) {
-	previous.lock.Lock()
-	defer previous.lock.Unlock()
-	lb.index = previous.index
 }
 
 func (lb *LoadBalancer) Targets() TargetList {
@@ -171,9 +163,6 @@ func isRetryable(r *http.Request) bool {
 }
 
 func (lb *LoadBalancer) claimTarget(req *http.Request, exclude *Target) (*Target, *http.Request, error) {
-	lb.lock.Lock()
-	defer lb.lock.Unlock()
-
 	target := lb.nextTarget(exclude)
 	if target == nil && len(lb.targetsIn(TargetStateDraining)) > 0 {
 		// Every target left is leaving: a new document took them out.
@@ -195,13 +184,16 @@ func (lb *LoadBalancer) nextTarget(exclude *Target) *Target {
 		candidates = lb.targetsIn(TargetStateUnhealthy)
 	}
 
-	for range candidates {
-		lb.index = (lb.index + 1) % len(candidates)
-		if target := candidates[lb.index]; target != exclude {
-			return target
+	others := TargetList{}
+	for _, target := range candidates {
+		if target != exclude {
+			others = append(others, target)
 		}
 	}
-	return nil
+	if len(others) == 0 {
+		return nil
+	}
+	return others[rand.IntN(len(others))]
 }
 
 func (lb *LoadBalancer) targetsIn(state TargetState) TargetList {

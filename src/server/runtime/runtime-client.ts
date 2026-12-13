@@ -125,15 +125,17 @@ class RuntimeClient {
                 appId: true,
                 environmentId: true,
                 serverId: true,
+                desiredState: true,
                 phase: true,
                 ready: true,
                 restarts: true,
-                server: { select: SERVER_REACH },
+                server: { select: { name: true, ...SERVER_REACH } },
             },
         });
         return replicas.map(({ server, ...replica }) => ({
             ...replica,
             replicaId: replica.id,
+            serverName: server.name,
             serverReach: serverReach(server, now),
         }));
     }

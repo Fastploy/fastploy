@@ -8,11 +8,17 @@ const serverReachZodModel = z.enum(["CONNECTED", "UNREACHABLE", "LOST"]);
 
 export type ServerReach = z.infer<typeof serverReachZodModel>;
 
-/** One of an App's live Replicas as the logs and terminal pick it: its ID and what its Server last reported. */
+/**
+ * One of an App's live Replicas as the Overview, the logs and the terminal show it: its ID, the Server it runs on and
+ * what that Server last reported.
+ */
 export const replicaInfoZodModel = z.object({
     replicaId: z.string(),
+    serverName: z.string(),
     phase: z.string(),
     ready: z.boolean(),
+    /** Taken out of rotation on its way out, as an older version's Replica is once a newer one is ready. */
+    draining: z.boolean(),
     restarts: z.number().int(),
     /** A Server that doesn't answer leaves its Replica's last report standing, so its phase says nothing. */
     serverReach: serverReachZodModel,

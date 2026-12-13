@@ -18,6 +18,8 @@ export type PlanRoute = {
     pathPrefix: string;
     port: number;
     cloudflareProxied: boolean;
+    /** Its App was stopped by its owner, so no Replica will come. */
+    stopped: boolean;
     traffic: TrafficSettings;
     protection: PlanProtection | null;
     /** Null for a connection check. */
@@ -47,6 +49,8 @@ export type ProxyPlanInput = {
     tcpRoutes: PlanTcpRoute[];
     certificates: PlanCertificate[];
     defaultCertificateId: string | null;
+    /** The Server's Agent names `proxy.stopped`: an older one refuses a document with a key it does not know. */
+    tellsStopped: boolean;
     seal(certificate: PlanCertificate): string;
 };
 
@@ -83,7 +87,11 @@ function tcpRoute(entry: PlanTcpRoute): ProxyConfig["tcpRoutes"][number] {
     };
 }
 
-function route(entry: PlanRoute): ProxyConfig["routes"][number] {
+/**
+ * `stopped` only when true, and only to an Agent that knows it: a running App's route, and every route for an older
+ * Agent, stays the document it decodes, with the same revision.
+ */
+function route(entry: PlanRoute, tellsStopped: boolean): ProxyConfig["routes"][number] {
     const limit = visitorLimit(entry.traffic);
     return {
         id: entry.id,
@@ -91,6 +99,7 @@ function route(entry: PlanRoute): ProxyConfig["routes"][number] {
         host: entry.hostname,
         pathPrefix: entry.pathPrefix,
         throughCloudflare: entry.cloudflareProxied,
+        ...(entry.stopped && tellsStopped ? { stopped: true as const } : {}),
         targets: targetsOf(entry.replicas, entry.port),
         healthCheck: {
             path: entry.healthPath,
@@ -151,7 +160,7 @@ export function proxyPlan(input: ProxyPlanInput): ProxyPlan {
             addresses: sortedUnique(input.blocking.addresses),
         },
         drainSeconds: DRAIN_SECONDS,
-        routes: servable.map(route),
+        routes: servable.map((entry) => route(entry, input.tellsStopped)),
         tcpRoutes: tcpServable.map(tcpRoute),
     });
     const hash = createHash("sha256")

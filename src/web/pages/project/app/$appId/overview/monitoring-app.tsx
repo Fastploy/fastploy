@@ -9,11 +9,13 @@ import {
     formatResponseTime,
 } from "@/shared/format/number";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
+import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { AppMetricPoint, MetricMarker, MetricRange } from "@/shared/model/metrics.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { MetricChartCard, MetricRangePicker } from "@/web/components/custom/metric-chart-card";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { useMetricSeries } from "@/web/lib/hooks/use-metric-series";
+import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { RefreshNote } from "@/web/pages/monitoring/use-monitoring-refresh";
 
 const PRIMARY = "hsl(var(--chart-2))";
@@ -86,7 +88,7 @@ function AppUsageCharts({ app, range }: { app: AppExtendedModel; range: MetricRa
                 <ResourceCharts {...charts} app={app} />
                 {app.appType === "APP" && <TrafficCharts {...charts} />}
                 {app.appType === "APP" && <RefusedChart {...charts} app={app} />}
-                <ReplicaCharts {...charts} />
+                <ReplicaCharts {...charts} appId={app.id} />
             </div>
         </div>
     );
@@ -228,8 +230,21 @@ function restartsText(restarts: number) {
     return `${restarts} ${restarts === 1 ? "restart" : "restarts"} in this range`;
 }
 
+/**
+ * The Replicas ready now, from the live status the Overview's count reads, so the two always agree: the chart's own
+ * points come a minute apart.
+ */
+function readyNow(live: AppLiveStatusModel | undefined) {
+    if (live?.replicas === undefined) return undefined;
+    // In the order `replicaSummary` reads them, so a stopped App on a Compute that can't be reached reads Stopped in both.
+    if (live.replicas === 0) return "Stopped";
+    if (live.deploymentStatus === "UNKNOWN") return "Unknown";
+    return `${live.readyReplicas ?? 0} of ${live.replicas} ready`;
+}
+
 /** Ready Replicas with the range's restarts, and the space the App's Volumes use when it has any. */
-function ReplicaCharts({ shared, latest }: ChartsProps) {
+function ReplicaCharts({ shared, latest, appId }: ChartsProps & { appId: string }) {
+    const live = useAppStatus((state) => state.appStatus.get(appId));
     const { points } = shared;
     const hasVolume = points?.some((point) => point.volumeUsedBytes !== null) ?? false;
     // An even top above the most Replicas keeps every axis tick a whole number.
@@ -240,7 +255,7 @@ function ReplicaCharts({ shared, latest }: ChartsProps) {
             <MetricChartCard
                 {...shared}
                 title="Replicas"
-                headline={latest && `${latest.replicas} ready`}
+                headline={readyNow(live)}
                 detail={restartsText(points ? sumOf(points, (point) => point.restarts) : 0)}
                 series={[{ key: "replicas", label: "Ready Replicas", color: PRIMARY }]}
                 format={(value) => `${Number(value.toFixed(1))}`}

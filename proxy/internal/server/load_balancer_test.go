@@ -45,7 +45,7 @@ func TestLoadBalancer_WaitUntilHealthy(t *testing.T) {
 	require.NoError(t, lb.WaitUntilHealthy(lb.Targets(), time.Second))
 }
 
-func TestLoadBalancer_RoundRobinOverHealthyTargets(t *testing.T) {
+func TestLoadBalancer_SpreadsOverHealthyTargets(t *testing.T) {
 	lb := testLoadBalancerWithHandlers(t,
 		func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte("one"))
@@ -56,16 +56,21 @@ func TestLoadBalancer_RoundRobinOverHealthyTargets(t *testing.T) {
 	)
 	require.NoError(t, lb.WaitUntilHealthy(lb.Targets(), time.Second))
 
-	bodies := map[string]int{}
-	for range 4 {
-		w := httptest.NewRecorder()
-		lb.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
-
-		assert.Equal(t, http.StatusOK, w.Code)
-		bodies[w.Body.String()]++
+	// Every other request is a page's asset: the pages alone still reach both targets.
+	pages := map[string]int{}
+	for range 60 {
+		for _, path := range []string{"/", "/favicon.ico"} {
+			w := httptest.NewRecorder()
+			lb.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+			assert.Equal(t, http.StatusOK, w.Code)
+			if path == "/" {
+				pages[w.Body.String()]++
+			}
+		}
 	}
 
-	assert.Equal(t, map[string]int{"one": 2, "two": 2}, bodies)
+	assert.Greater(t, pages["one"], 0)
+	assert.Greater(t, pages["two"], 0)
 }
 
 func TestLoadBalancer_SkipsTargetsThatAreNotHealthy(t *testing.T) {
@@ -134,8 +139,7 @@ func TestLoadBalancer_RetriesAGetThatAStoppedTargetRefused(t *testing.T) {
 
 	// A POST is never sent twice.
 	tl[0].updateState(TargetStateHealthy)
-	tl[1].updateState(TargetStateHealthy)
-	lb.index = 1
+	tl[1].updateState(TargetStateUnhealthy)
 	w := httptest.NewRecorder()
 	lb.ServeHTTP(w, httptest.NewRequest("POST", "/", strings.NewReader("body")))
 	assert.Equal(t, http.StatusBadGateway, w.Code)

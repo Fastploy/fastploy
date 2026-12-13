@@ -27,6 +27,7 @@ const replica = (id: string, options: Partial<SampledReplica> = {}): SampledRepl
     id,
     appId: APP,
     role: "APP",
+    desiredState: "RUN",
     ready: true,
     restarts: 0,
     createdAt: new Date(T0 - 3_600_000),
@@ -143,6 +144,17 @@ describe("the Agent's statistics", () => {
         expect(sample.counters.get(`app:${APP}\tle:0.025\tproxy:srv-1`)?.value).toBe(39100);
         expect(sample.counters.get(`app:${APP}\tle:+Inf\tproxy:srv-1`)?.value).toBe(51234);
         expect(sample.trafficRead).toBe(true);
+    });
+
+    it("count a ready Replica only while it should run, as the App's live status does", () => {
+        const sample = emptySample(T0);
+        readReplicas(sample, [
+            replica("r-new1"),
+            replica("r-new2"),
+            replica("r-old1", { desiredState: "DRAIN" }),
+            replica("r-old2", { desiredState: "STOP" }),
+        ]);
+        expect(sample.apps.get(APP)?.replicas).toBe(2);
     });
 });
 

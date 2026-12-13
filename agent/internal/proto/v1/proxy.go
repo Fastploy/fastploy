@@ -37,14 +37,18 @@ type ProxyBlocking struct {
 // ProxyRoute sends a hostname and path prefix to an App's Replicas over HTTP. ThroughCloudflare marks a hostname
 // Cloudflare proxies, so a request that skips Cloudflare has no visitor address.
 type ProxyRoute struct {
-	ID                string           `json:"id"`
-	App               string           `json:"app"`
-	Host              string           `json:"host"`
-	PathPrefix        string           `json:"pathPrefix"`
-	ThroughCloudflare bool             `json:"throughCloudflare"`
-	Targets           []ProxyTarget    `json:"targets"`
-	HealthCheck       ProxyHealthCheck `json:"healthCheck"`
-	Traffic           ProxyTraffic     `json:"traffic"`
+	ID                string `json:"id"`
+	App               string `json:"app"`
+	Host              string `json:"host"`
+	PathPrefix        string `json:"pathPrefix"`
+	ThroughCloudflare bool   `json:"throughCloudflare"`
+	// Stopped marks a route whose App its owner stopped: the proxy answers with a page that says so, never with one
+	// that asks the visitor to try again. Sent only to an Agent that names proxy.stopped, and only when true, so a
+	// document for an Agent without it stays one it decodes.
+	Stopped     bool             `json:"stopped,omitempty"`
+	Targets     []ProxyTarget    `json:"targets"`
+	HealthCheck ProxyHealthCheck `json:"healthCheck"`
+	Traffic     ProxyTraffic     `json:"traffic"`
 	// Protection lets through only visitors who sign in; nil leaves the App open.
 	Protection *ProxyProtection `json:"protection"`
 }

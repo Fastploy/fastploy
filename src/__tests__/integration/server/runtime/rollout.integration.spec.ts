@@ -32,8 +32,10 @@ import deploymentLiveStatusService from "@/server/deployments/deployment-live-st
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import appDomainService from "@/server/domains/app-domain.service";
 import endpointsPort from "@/server/runtime/endpoints.port";
+import placementService from "@/server/runtime/placement.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import { closeListenConnection } from "@/server/signals/notify";
+import { liveChanges } from "@/server/utils/live-changes.utils";
 import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
 import { netConfigZodModel } from "@/shared/agent-protocol/v1/net";
 import type { AgentContainerStatus, AgentRuntimeStats } from "@/shared/agent-protocol/v1/runtime";
@@ -428,22 +430,25 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect((await liveReplicas(appId)).every(({ deploymentId }) => deploymentId === rollback.id)).toBe(true);
     });
 
-    it("says at once why a Replica is not ready, once per problem, and fails one that listens elsewhere for a minute", async () => {
+    it("says why a Replica is not ready once its start passed, once per problem, and fails one that listens elsewhere for a minute", async () => {
         const { appId } = await seed(1);
         // Its domain gives it the default readiness check on port 3000, with no startup check.
         await db().appDomain.create({ data: { appId, hostname: "web.fastploy.test", port: 3000 } });
         const failing =
-            (failure: string, startedAt: string): Behaviour =>
+            (failure: string, startedAt: () => string): Behaviour =>
             () => ({
                 phase: "RUNNING",
                 ready: false,
-                startedAt,
+                startedAt: startedAt(),
                 message: `The readiness check fails: ${failure}`,
             });
         const refused = (ports: string) =>
             `nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${ports}`;
         const deploymentId = await appService.buildAndDeploy(appId);
-        const now = new Date().toISOString();
+        // Read as each report is made, so a slow run never ages them.
+        const now = () => new Date().toISOString();
+        // Past the start grace, within the minute a Replica may listen elsewhere.
+        const started = () => new Date(Date.now() - 40_000).toISOString();
         const rounds = async (behaviours: Behaviour[]) => {
             for (const behaviour of behaviours) {
                 await rolloutService.follow(appId);
@@ -451,19 +456,27 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             }
             await rolloutService.follow(appId);
         };
-        await rounds([failing(refused("no TCP port"), now), failing(refused("no TCP port"), now)]);
-        // A check whose output changes each time is still one problem.
+        const warned = () =>
+            vi
+                .mocked(dlog)
+                .mock.calls.filter(([, line]) => line.startsWith("[WARN] Replica"))
+                .map(([, line]) => line);
+        // Every App answers on no port, and fails its Health Check, for a moment as it starts.
         await rounds([
-            failing("sh exited with code 1: ts=1", now),
-            failing("sh exited with code 1: ts=2", now),
+            failing(refused("no TCP port"), now),
+            failing("sh exited with code 1", now),
             failing(refused("9229"), now),
         ]);
+        expect(warned()).toEqual([]);
+        await rounds([failing(refused("no TCP port"), started), failing(refused("no TCP port"), started)]);
+        // A check whose output changes each time is still one problem.
+        await rounds([
+            failing("sh exited with code 1: ts=1", started),
+            failing("sh exited with code 1: ts=2", started),
+            failing(refused("9229"), started),
+        ]);
         expect(await deployment(deploymentId)).toMatchObject({ status: "DEPLOYING" });
-        const warnings = vi
-            .mocked(dlog)
-            .mock.calls.filter(([, line]) => line.startsWith("[WARN] Replica"))
-            .map(([, line]) => line);
-        expect(warnings).toEqual([
+        expect(warned()).toEqual([
             expect.stringMatching(
                 /is not ready yet: No Replica accepts connections on port 3000\. .* The rollout fails if it is not ready within 5 minutes of its last progress\.$/,
             ),
@@ -473,7 +486,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             // It fails sooner than the deadline by itself, so the line names none.
             expect.stringMatching(/is not ready yet: A Replica listens on port 9229, not 3000\. .*0\.0\.0\.0:3000\.$/),
         ]);
-        await settle(appId, () => failing(refused("8080"), MINUTE_AGO()));
+        await settle(appId, () => failing(refused("8080"), MINUTE_AGO));
         expect(await deployment(deploymentId)).toMatchObject({
             status: "ERROR",
             failedStage: "ROLLOUT",
@@ -530,6 +543,66 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await expect(deploymentCancelService.cancel(appId, deploymentId, "Ada")).rejects.toThrow(
             "This Deployment already failed.",
         );
+    });
+
+    it("fails a Roll back whose Health Check keeps getting a server error as a deploy fails, never leaving it waiting", async () => {
+        const { appId } = await seed(1);
+        await db().app.update({
+            where: { id: appId },
+            data: { healthChechHttpGetPath: "/health", healthCheckHttpPort: 3000 },
+        });
+        const first = await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        setFakeRegistry(registry(v2));
+        const second = await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        expect(await deployment(second)).toMatchObject({ status: "APPLIED" });
+
+        // The first version answers 500 on its Health Check since, as when the database it needs is gone.
+        const firstImage = (await deployment(first)).imageDigest ?? "";
+        const answering500: Behaviour = () => ({
+            phase: "STARTING",
+            ready: false,
+            startedAt: MINUTE_AGO(),
+            message: "The startup check fails: GET /health on port 3000 answered 500: Internal Server Error",
+        });
+        const rollback = await appService.redeployPrevious(appId, first, { trigger: "rollback", triggeredBy: "Ada" });
+        let least = Number.POSITIVE_INFINITY;
+        await settle(
+            appId,
+            (replica) => (replica.spec.image.endsWith(firstImage) ? answering500 : healthy),
+            async () => {
+                least = Math.min(least, await serving(appId));
+            },
+        );
+
+        const words =
+            "Health Check on /health returns 500, a server error. Check the App's logs, or give the Health Check a longer Start period if the App needs longer to start.";
+        expect(await deployment(rollback)).toMatchObject({
+            status: "ERROR",
+            failedStage: "ROLLOUT",
+            errorMessage: words,
+        });
+        expect(dlog).toHaveBeenCalledWith(rollback, `[ERROR] Rollout failed: ${words}`);
+        expect(await deploymentService.getDeploymentHistoryEntryById(appId, rollback)).toMatchObject({
+            status: "ERROR",
+            errorMessage: words,
+        });
+        // The version it replaced serves throughout, and no Deployment of the App is left waiting.
+        expect(least).toBe(1);
+        expect(
+            await db().appDeployment.count({
+                where: { appId, status: { in: ["PENDING", "BUILDING", "DEPLOYING"] } },
+            }),
+        ).toBe(0);
+        const [live] = await deploymentLiveStatusService.statusOf([appId]);
+        // As after a failed deploy: the failed request with its reason, over the version still serving.
+        expect(live).toMatchObject({
+            deploymentId: rollback,
+            deploymentStatus: "ERROR",
+            errorMessage: words,
+            readyReplicas: 1,
+        });
     });
 
     it("tells the Servers to stop a failed rollout's Replicas even when recording its failure fails", async () => {
@@ -635,24 +708,76 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await appService.buildAndDeploy(appId);
         await settle(appId, () => healthy);
         const states: string[][] = [];
+        const order: string[] = [];
         const changed = vi.spyOn(endpointsPort, "changed").mockImplementation(async () => {
+            order.push("proxy");
             const rows = await db().replica.findMany({ where: { appId }, select: { desiredState: true } });
-            states.push(rows.map(({ desiredState }) => desiredState));
+            // Each proxy document already marks the App's routes stopped.
+            const { desiredState } = await db().app.findUniqueOrThrow({ where: { id: appId } });
+            states.push([desiredState, ...rows.map((row) => row.desiredState)]);
             return [];
+        });
+        const withPlacement = placementService.withPlacement.bind(placementService);
+        const placed = vi.spyOn(placementService, "withPlacement").mockImplementation(async (computeId, work) => {
+            const result = await withPlacement(computeId, work);
+            order.push("committed");
+            return result;
+        });
+        const published = vi.spyOn(liveChanges, "publish").mockImplementation((change) => {
+            if (change.topic === "app" && change.id === appId) order.push("live");
         });
         try {
             await deploymentService.stopApp(await appService.getExtendedById(appId));
         } finally {
             changed.mockRestore();
+            placed.mockRestore();
+            published.mockRestore();
         }
         expect(states).toEqual([
-            ["DRAIN", "DRAIN"],
-            ["STOP", "STOP"],
+            ["STOPPED", "DRAIN", "DRAIN"],
+            ["STOPPED", "STOP", "STOP"],
         ]);
+        // The dashboard hears it stopping as soon as it is, not once the entrances applied it.
+        const committed = order.indexOf("committed");
+        expect(order.slice(committed, committed + 3)).toEqual(["committed", "live", "proxy"]);
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
             desiredState: "STOPPED",
             liveReplicas: 0,
         });
+    });
+
+    it("never leaves an App marked stopped while its Replicas serve, nor running once they left, when a Stop fails", async () => {
+        const { appId } = await seed(2);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        const state = async () => ({
+            app: (await db().app.findUniqueOrThrow({ where: { id: appId } })).desiredState,
+            replicas: (await db().replica.findMany({ where: { appId }, select: { desiredState: true } })).map(
+                ({ desiredState }) => desiredState,
+            ),
+        });
+
+        // It fails before its Replicas leave rotation: still running, all of them serving.
+        const placement = vi.spyOn(placementService, "withPlacement").mockRejectedValueOnce(new Error("no lock"));
+        try {
+            await expect(deploymentService.stopApp(await appService.getExtendedById(appId))).rejects.toThrow("no lock");
+        } finally {
+            placement.mockRestore();
+        }
+        expect(await state()).toEqual({ app: "RUNNING", replicas: ["RUN", "RUN"] });
+
+        // It fails once they left: stopped, none serving, and a Stop again finishes it.
+        const changed = vi.spyOn(endpointsPort, "changed").mockRejectedValueOnce(new Error("unreachable"));
+        try {
+            await expect(deploymentService.stopApp(await appService.getExtendedById(appId))).rejects.toThrow(
+                "unreachable",
+            );
+        } finally {
+            changed.mockRestore();
+        }
+        expect(await state()).toEqual({ app: "STOPPED", replicas: ["DRAIN", "DRAIN"] });
+        await deploymentService.stopApp(await appService.getExtendedById(appId));
+        expect(await state()).toEqual({ app: "STOPPED", replicas: ["STOP", "STOP"] });
     });
 
     it("keeps a stopped App stopped through a deploy, and Start runs that Deployment with the App's count", async () => {

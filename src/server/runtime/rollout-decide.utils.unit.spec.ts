@@ -1,6 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { decide, HEARTBEAT_MS, type RolloutFacts, type RolloutReplica, reportIsFresh } from "./rollout-decide.utils";
+import {
+    decide,
+    HEARTBEAT_MS,
+    type RolloutFacts,
+    type RolloutReplica,
+    replicaProblems,
+    reportIsFresh,
+} from "./rollout-decide.utils";
 
 const SCENARIOS = path.join(process.cwd(), "src/__tests__/fixtures/runtime-rollouts");
 
@@ -427,5 +434,55 @@ describe("decide", () => {
             image: false,
             stopped: false,
         });
+    });
+});
+
+describe("replicaProblems", () => {
+    const tcp = { http: null, tcp: { port: 3000 }, command: null };
+    const notAnswering = (listens: string, startedAt: Date) =>
+        replica({
+            phase: "RUNNING",
+            ready: false,
+            readySince: null,
+            startedAt,
+            message: `The readiness check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${listens}`,
+        });
+    const told = (replicas: RolloutReplica[], rollout: Partial<RolloutFacts["rollout"]> = {}) =>
+        replicaProblems(facts(replicas, { readiness: tcp, ...rollout })).map(({ detail }) => detail);
+
+    it("tells no port problem while the App starts, as every App answers nowhere for a moment", () => {
+        expect(told([notAnswering("no TCP port", ago(5_000))])).toEqual([]);
+        expect(told([notAnswering("9229", ago(29_000))])).toEqual([]);
+    });
+
+    it("tells a port problem that outlasted the start grace", () => {
+        expect(told([notAnswering("no TCP port", ago(31_000))])).toEqual([
+            "No Replica accepts connections on port 3000. Check that the App listens on 0.0.0.0:3000, or change its port.",
+        ]);
+        expect(told([notAnswering("9229", ago(31_000))])).toEqual([
+            "A Replica listens on port 9229, not 3000. Change the App's port to 9229, or make the App listen on 0.0.0.0:3000.",
+        ]);
+    });
+
+    it("waits out the Health Check's Start period too", () => {
+        expect(told([notAnswering("no TCP port", ago(60_000))], { startPeriodSeconds: 60 })).toEqual([]);
+        expect(told([notAnswering("no TCP port", ago(91_000))], { startPeriodSeconds: 60 })).toHaveLength(1);
+    });
+
+    it("tells nothing once the Replica is ready, whatever its last failure said", () => {
+        const failed = notAnswering("9229", ago(120_000));
+        expect(told([{ ...failed, ready: true, readySince: ago(1_000) }])).toEqual([]);
+    });
+
+    it("tells a problem that is not about ports at once", () => {
+        const http = { http: { path: "/health", port: 3000 }, tcp: null, command: null };
+        const missing = replica({
+            phase: "RUNNING",
+            ready: false,
+            readySince: null,
+            startedAt: ago(5_000),
+            message: "The readiness check fails: GET /health on port 3000 answered 404: Not Found",
+        });
+        expect(replicaProblems(facts([missing], { readiness: http })).map(({ detail }) => detail)).toHaveLength(1);
     });
 });

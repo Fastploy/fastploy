@@ -196,6 +196,9 @@ func routes(entries []v1.ProxyRoute) []map[string]any {
 		if route.Protection != nil {
 			rendered["protection"] = protection(*route.Protection)
 		}
+		if route.Stopped {
+			rendered["stopped"] = true
+		}
 		result = append(result, rendered)
 	}
 	return result

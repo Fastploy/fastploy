@@ -43,7 +43,15 @@ import Logs from "./logs";
 
 const app = createTestApp({ id: "app-proof", environmentId: "environment-proof" });
 const live = [
-    { replicaId: "postgres-running", phase: "RUNNING", ready: true, restarts: 0, serverReach: "CONNECTED" as const },
+    {
+        replicaId: "postgres-running",
+        serverName: "server-1",
+        draining: false,
+        phase: "RUNNING",
+        ready: true,
+        restarts: 0,
+        serverReach: "CONNECTED" as const,
+    },
 ];
 const empty: typeof live = [];
 let api = createTestApi();
@@ -145,8 +153,24 @@ describe("App Logs replica refresh", () => {
 
     it("lists several Replicas, one on a lost Server as such, and keeps the terminal from readers", async () => {
         mocks.replicas.mockResolvedValue([
-            { replicaId: "api-1", phase: "RUNNING", ready: true, restarts: 0, serverReach: "LOST" },
-            { replicaId: "api-2", phase: "PULLING", ready: false, restarts: 0, serverReach: "CONNECTED" },
+            {
+                replicaId: "api-1",
+                serverName: "server-1",
+                draining: false,
+                phase: "RUNNING",
+                ready: true,
+                restarts: 0,
+                serverReach: "LOST",
+            },
+            {
+                replicaId: "api-2",
+                serverName: "server-1",
+                draining: false,
+                phase: "PULLING",
+                ready: false,
+                restarts: 0,
+                serverReach: "CONNECTED",
+            },
         ]);
         render(<Logs app={app} role={RolePermissionEnum.READ} />);
         await tick(0);
