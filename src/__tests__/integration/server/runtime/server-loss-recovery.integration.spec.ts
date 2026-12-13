@@ -1018,19 +1018,26 @@ describe("A Server loss", () => {
             };
             // The lease rule's wait passes on the worker's own clock.
             const monotonic = vi.spyOn(performance, "now").mockReturnValue(0);
-            await volumeRelocationService.relocateLost([lost]);
+            const leaseWaits = await volumeRelocationService.relocateLost([lost]);
             monotonic.mockReturnValue(MOVE_WAIT_MS.postgres);
-            return { source, b, c, computeId, databases, lost };
+            return { source, b, c, computeId, databases, lost, leaseWaits };
         }
 
         const stuckAlert = (appId: string) =>
             db().alert.findFirstOrThrow({ where: { kind: "STUCK_ON_LOST_SERVER", appId, resolvedAt: null } });
 
         it("places each database in the room left by those relocating already, and says when none has room", async () => {
-            const { b, c, computeId, databases, lost } = await lostDatabases([TEN_GB, TEN_GB], {
+            const { b, c, computeId, databases, lost, leaseWaits } = await lostDatabases([TEN_GB, TEN_GB], {
                 b: 2 * GIB,
                 c: 12 * GIB,
             });
+            // While the lease rule's wait runs, each database says it moves by itself once the wait is over.
+            expect([...leaseWaits.keys()].toSorted()).toEqual(databases.map(({ app }) => app.id).toSorted());
+            for (const words of leaseWaits.values()) {
+                expect(words).toMatch(
+                    /^If fake-server-1 is still gone at .+, Fastploy then restores it on another Server/,
+                );
+            }
 
             const waits = await volumeRelocationService.relocateLost([lost]);
 

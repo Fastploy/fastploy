@@ -23,6 +23,7 @@ import { liveChanges } from "../utils/live-changes.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import netConfigService from "./net-config.service";
 import serverLeaseService from "./server-lease.service";
+import { moveTime } from "./server-loss.utils";
 import volumeService from "./volume.service";
 import { imageBytes, restoredMegabytes } from "./volume.utils";
 import volumeMoveService from "./volume-move.service";
@@ -47,6 +48,7 @@ import {
     type RecoverySourceKind,
     relocationTurn,
     relocationTurnWords,
+    relocationWaitWords,
     restoredDataWords,
     SWAPPED_PHASES,
 } from "./volume-relocation.utils";
@@ -236,9 +238,13 @@ class VolumeRelocationService {
             disturbed,
             observingSince,
         });
+        const appIds = owned.map(({ workload }) => workload.slice(postgresWorkload("").length));
+        if (verdict.decision === "wait" && verdict.reason !== "NOT_LOST" && verdict.reason !== "RESTORED") {
+            const moveAt = moveTime({ kind: "postgres", t0: lost.lease?.renewedAt ?? observingSince, observingSince });
+            for (const appId of appIds) waits.set(appId, relocationWaitWords(server.name, moveAt));
+        }
         if (verdict.decision !== "move") return;
         const t0 = lost.lease?.renewedAt ?? server.lostAt;
-        const appIds = owned.map(({ workload }) => workload.slice(postgresWorkload("").length));
         for (const appId of await this.largestFirst(appIds)) {
             const why = await this.relocateTurn(appId, server, t0, lost.netTakeover);
             if (why) waits.set(appId, why);
