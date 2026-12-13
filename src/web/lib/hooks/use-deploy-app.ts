@@ -1,6 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
 import { appContracts } from "@/shared/contracts/app";
-import { isGitSource } from "@/shared/utils/git-source.utils";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useAppStatus, useDeploymentActivity } from "@/web/lib/states/zustand.states";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
@@ -12,11 +11,10 @@ export type DeployableApp = {
     projectId: string;
     projectName: string;
     environmentId: string;
-    sourceType: string;
 };
 
 /**
- * Starts a Deployment with optimistic status: the App shows Building or Deploying at once, and
+ * Starts a Deployment with optimistic status: the App shows Queued at once, and
  * rolls back to what it was if the Compute refuses the request. Then it opens the new Deployment's
  * log. Bulk actions pass `bulk`: no navigation and no toast per App. Resolves to whether it started.
  * Shared by the App header, ⌘K and the App list.
@@ -29,7 +27,8 @@ export function useDeployApp() {
 
     return async (app: DeployableApp, forceBuild = false, { bulk = false }: { bulk?: boolean } = {}) => {
         const deploymentId = crypto.randomUUID();
-        const initialStatus = isGitSource(app.sourceType) ? "BUILDING" : "DEPLOYING";
+        // Queued until the Compute reports: a Git App's deploy may build or reuse an earlier build's image.
+        const initialStatus = "PENDING";
         const previousStatus = useAppStatus.getState().appStatus.get(app.id);
         const identity = {
             appId: app.id,

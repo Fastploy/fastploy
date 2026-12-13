@@ -244,7 +244,6 @@ function ConnectDatabase({ app, databases }: { app: AppExtendedModel; databases:
             projectId: app.projectId,
             projectName: app.project.name,
             environmentId: app.environmentId,
-            sourceType: app.sourceType,
         });
     const choose = (database: ProjectApp) =>
         void Toast.fromMutation(
