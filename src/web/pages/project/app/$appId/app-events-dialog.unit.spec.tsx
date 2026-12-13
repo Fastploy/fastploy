@@ -74,7 +74,7 @@ describe("AppEventsDialog", () => {
         expect(normal.textContent).not.toContain("1 times");
         const note = screen.getByText(`Pulling the image "web".`);
         expect(note.getAttribute("title")).toBeNull();
-        expect(normal.querySelector("time")?.getAttribute("title")).toBe("13 Oct 2026, 10:00:00 UTC");
+        expect(normal.querySelector("time")?.getAttribute("title")).toBe("13 Oct 2026, 10:00 UTC");
     });
 
     it("leaves out a message that only repeats the title", async () => {

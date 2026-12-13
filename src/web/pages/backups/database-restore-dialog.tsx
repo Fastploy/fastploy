@@ -4,8 +4,8 @@ import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Skeleton } from "@/web/components/ui/skeleton";
-import { newDatabaseDefaults } from "./backup-view.utils";
-import { RestoreDialogFrame } from "./restore-dialog-frame";
+import { newDatabaseDefaults, replacesDescription } from "./backup-view.utils";
+import { ReplaceConfirmation, RestoreDialogFrame } from "./restore-dialog-frame";
 import type { DatabaseRestoreTarget, NewDatabase } from "./use-backup-actions";
 
 /** A database a Backup can restore into: the same database type, in any Project, Environment or Compute. */
@@ -16,14 +16,12 @@ type BackupChoice = { artifactId: string; label: string };
 
 const NEW = "new";
 
-const DESCRIPTIONS = {
-    existing: "This replaces the database's data. Fastploy saves a copy first, so you can undo it.",
-    new: "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.",
-};
+const NEW_DESCRIPTION =
+    "Fastploy adds a database of this type, deploys it and restores the Backup into it. No other database changes.";
 
 /**
  * A logical Backup restores into a new database, which leaves every other one as it is, or replaces the data of its
- * own database or any other of the same type. A deleted database's Backups restore into a new one by default.
+ * own database or any other of the same type. A new database is the default, as the one choice that changes nothing.
  */
 export function DatabaseRestoreDialog({
     open,
@@ -49,7 +47,7 @@ export function DatabaseRestoreDialog({
             <RestoreDialogFrame
                 open={open}
                 title="Restore database"
-                description={DESCRIPTIONS.new}
+                description={NEW_DESCRIPTION}
                 canRestore={false}
                 onClose={choices.onClose}
                 onRestore={() => undefined}
@@ -83,20 +81,27 @@ function RestoreChoices({
     const { policy } = target;
     const sameType = databases.filter(({ engine }) => engine === policy.databaseEngine);
     const defaults = newDatabaseDefaults(policy, environments);
-    const [into, setInto] = useState(sameType.some(({ id }) => id === policy.appId) ? (policy.appId ?? NEW) : NEW);
+    const [into, setInto] = useState(NEW);
+    // A yes covers one Backup into one database; picking another Backup or database asks again.
+    const choice = `${into}:${target.artifactId}`;
+    const [confirmedFor, setConfirmedFor] = useState<string>();
+    const confirmed = confirmedFor === choice;
     const [name, setName] = useState(defaults.name);
     const [environmentId, setEnvironmentId] = useState(defaults.environmentId);
-    const isNew = into === NEW;
-    const canRestore = !busy && (isNew ? Boolean(name.trim() && environmentId) : Boolean(into));
+    const replaced = sameType.find(({ id }) => id === into);
+    const canRestore = !busy && (replaced ? confirmed : Boolean(name.trim() && environmentId));
     return (
         <RestoreDialogFrame
             open={open}
             title="Restore database"
-            description={isNew ? DESCRIPTIONS.new : DESCRIPTIONS.existing}
+            description={replaced ? replacesDescription(replaced.name) : NEW_DESCRIPTION}
             canRestore={canRestore}
+            replaces={Boolean(replaced)}
             onClose={onClose}
             onRestore={() =>
-                isNew ? onRestoreNew(target, { environmentId: environmentId ?? "", name }) : onRestore(target, into)
+                replaced
+                    ? onRestore(target, replaced.id)
+                    : onRestoreNew(target, { environmentId: environmentId ?? "", name })
             }
         >
             {children}
@@ -117,7 +122,13 @@ function RestoreChoices({
                     </SelectContent>
                 </Select>
             </div>
-            {isNew && (
+            {replaced ? (
+                <ReplaceConfirmation
+                    name={replaced.name}
+                    confirmed={confirmed}
+                    onConfirmedChange={(yes) => setConfirmedFor(yes ? choice : undefined)}
+                />
+            ) : (
                 <NewDatabaseFields
                     name={name}
                     onNameChange={setName}

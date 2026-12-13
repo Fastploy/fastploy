@@ -24,7 +24,7 @@ type UnsealedDeployment = { id: string; appId: string; sealError: string | null;
  * A Deployment's variables, files and registry credential are sealed to the Servers its Compute has when it is made;
  * this seals what still runs to a Server that joined since, from the settings saved with the Deployment, so a later
  * change never goes along. What is sealed already stays, so no Replica restarts, and a pass that stopped half way goes
- * on with the next. A roll back, a restore or a move to another Server makes a Deployment of its own.
+ * on with the next. A rollback, a restore or a move to another Server makes a Deployment of its own.
  */
 export class DeploymentSealingService {
     private readonly sealing = new Set<string>();

@@ -53,6 +53,15 @@ export function appSubjectName(
     return `${name} (${app.project.name} · ${environmentLabel(app.environment.name)})`;
 }
 
+/** Says which name is the Server's and which the Compute's, since a customer may give both the same one. */
+export function serverSubjectName(server: string | null, compute: string): string {
+    return server ? `Server ${server} on Compute ${compute}` : `A Server on Compute ${compute}`;
+}
+
+export function computeSubjectName(compute: string): string {
+    return `Compute ${compute}`;
+}
+
 /**
  * A subject has at most one open Alert per kind, so seeing a problem again never notifies again. There are no
  * reminders: an Alert notifies once when it opens and once when it resolves; in between its detail follows the problem
@@ -76,7 +85,11 @@ class AlertService {
             // ON CONFLICT DO NOTHING: an Alert already open for this subject and kind stays the only one.
             const { count } = await tx.alert.createMany({ data: [alert], skipDuplicates: true });
             if (count === 1) await queueDeliveries(tx, id, input.organizationId, "OPENED");
-            else await tx.alert.updateMany({ where: { openKey: alert.openKey }, data: { detail: alert.detail } });
+            else
+                await tx.alert.updateMany({
+                    where: { openKey: alert.openKey },
+                    data: { detail: alert.detail, subjectName: alert.subjectName },
+                });
         });
         publishAlert({ id, organizationId: input.organizationId, appId: input.appId, kind: input.kind });
     }
@@ -112,13 +125,15 @@ class AlertService {
     ): Promise<void> {
         const open = await dataAccess.client.alert.findMany({
             where: { kind, resolvedAt: null },
-            select: { subjectId: true, computeId: true, detail: true },
+            select: { subjectId: true, computeId: true, detail: true, subjectName: true },
         });
-        const opened = new Map(open.map(({ subjectId, detail }) => [subjectId, detail]));
-        const fresh = Map.groupBy(
-            problems.filter(({ subjectId, detail }) => opened.get(subjectId) !== detail.slice(0, MAX_DETAIL_LENGTH)),
-            ({ subjectId }) => subjectId,
-        );
+        const opened = new Map(open.map((alert) => [alert.subjectId, alert]));
+        // A renamed Server or App changes only the name, which the open Alert takes too.
+        const changed = ({ subjectId, detail, subjectName }: AlertInput) => {
+            const alert = opened.get(subjectId);
+            return alert?.detail !== detail.slice(0, MAX_DETAIL_LENGTH) || alert.subjectName !== subjectName;
+        };
+        const fresh = Map.groupBy(problems.filter(changed), ({ subjectId }) => subjectId);
         const current = new Set(problems.map(({ subjectId }) => subjectId));
         const gone = open.filter((alert) => !current.has(alert.subjectId) && covers(alert));
         // Each subject is its own transaction; a few at a time keep them inside the connection pool.

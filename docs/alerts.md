@@ -143,7 +143,8 @@ clears the key; if the problem returns later, a new Alert opens and notifies.
 
 An Alert about an App, a Volume or a backup schedule names the App's Project and Environment, as in
 `/data of web (Shop · Production)`, so two Projects' `web` never read alike and email clients never
-thread their Alerts together.
+thread their Alerts together. An Alert about a Server or a Compute says which it names, as in
+`Server edge-2 on Compute edge-1` or `Compute edge-1`, since a Server and its Compute may share a name.
 
 An Alert notifies twice: when it opens and when it resolves. There are no reminders. An Alert that
 stays open stays on the Alerts page, and repeating it every few hours would teach people to ignore it.
@@ -186,8 +187,8 @@ webhook's once it no longer sends Alerts.
 A webhook sends the events it was given: `deployment.succeeded`, `deployment.failed` and
 `deployment.rolled_back` for Deployments of the Environments it covers (all of them when none are
 chosen), and `alert.opened` and `alert.resolved` when it sends Alerts. `deployment.rolled_back` is a
-roll back (`POST /api/v1/apps/:appId/deploy/:deploymentId/rollback`, or Roll back in the dashboard) that
-finished; the App Deployment it made has `rollback` set. A roll back that fails is a
+rollback (`POST /api/v1/apps/:appId/deploy/:deploymentId/rollback`, or Roll back in the dashboard) that
+finished; the App Deployment it made has `rollback` set. A rollback that fails is a
 `deployment.failed`. Each Deployment result goes to every webhook that matches, each with its own
 delivery id, and is not retried: a failed post is logged.
 

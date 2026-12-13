@@ -5,7 +5,6 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { keys } from "@/shared/api/keys";
 import { securityContracts } from "@/shared/contracts/app/security";
-import { formatRelativeTime } from "@/shared/format/date";
 import {
     type OpenServerTerminalModel,
     openServerTerminalZodModel,
@@ -16,6 +15,7 @@ import { CatchUtils } from "@/shared/utils/catch.utils";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import EmptyState from "@/web/components/custom/empty-state";
 import { InputFormField } from "@/web/components/custom/input-form-field";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent } from "@/web/components/ui/card";
 import {
@@ -156,7 +156,6 @@ export function OpenTerminalButton({ computeId, server }: { computeId: string; s
 
 function SessionList({ computeId, sessions }: { computeId: string; sessions: ServerTerminalSessionView[] }) {
     const paged = usePagedItems(sessions);
-    const { formatDateTime } = useDateFormat();
     if (sessions.length === 0) {
         return <EmptyState size="sm" title="No terminal sessions yet" />;
     }
@@ -177,9 +176,7 @@ function SessionList({ computeId, sessions }: { computeId: string; sessions: Ser
                             </div>
                             <p className="text-copy-13 text-foreground">{session.reason}</p>
                             <p className="text-copy-13 text-muted-foreground">
-                                <span title={formatDateTime(session.createdAt)}>
-                                    {formatRelativeTime(session.createdAt)}
-                                </span>
+                                <RelativeTime at={session.createdAt} />
                                 {session.startedAt &&
                                     session.endedAt &&
                                     ` · ${duration(session.startedAt, session.endedAt)}`}

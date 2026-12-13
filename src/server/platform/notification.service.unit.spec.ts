@@ -293,7 +293,7 @@ describe("Deployment notifications", () => {
         expect(sentHeaders(0)["fastploy-delivery"]).not.toBe(sentHeaders(1)["fastploy-delivery"]);
     });
 
-    it("tells a finished roll back apart from a deployment, and a failed one from neither", async () => {
+    it("tells a finished rollback apart from a deployment, and a failed one from neither", async () => {
         client.notificationWebhook.findMany.mockResolvedValue([webhook("https://hooks.slack.com/x")] as never);
         const app = {
             name: "web",
@@ -312,7 +312,7 @@ describe("Deployment notifications", () => {
             event: "deployment.rolled_back",
             text: "Rolled back web (Shop · Production) · abcdef1 Fix cart",
         });
-        // A cancel that put the previous version back is a roll back too.
+        // A cancel that put the previous version back is a rollback too.
         client.app.findUnique.mockResolvedValue({
             ...app,
             deployments: [{ ...app.deployments[0], trigger: "cancel" }],

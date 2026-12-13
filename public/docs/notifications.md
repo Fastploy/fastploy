@@ -38,8 +38,8 @@ Owners and admins add webhooks in **Settings**, then **Notifications**, then **W
 | Event | Sent when |
 | --- | --- |
 | `deployment.succeeded` | A Deployment runs on every Replica |
-| `deployment.failed` | A Build or rollout fails, with the reason. A roll back that fails is one too |
-| `deployment.rolled_back` | A roll back to an earlier Deployment finished, also the one a cancel starts to put the previous version back |
+| `deployment.failed` | A Build or rollout fails, with the reason. A rollback that fails is one too |
+| `deployment.rolled_back` | A rollback to an earlier Deployment finished, also the one a cancel starts to put the previous version back |
 | `alert.opened`, `alert.resolved` | An Alert opens or resolves, under **Alerts**. Alerts go to the webhook whatever Environments it has |
 
 To send production failures to one Slack channel and everything from staging to another, add two webhooks: one that sends Failed Deployments for the Production Environment, and one that sends every event for Staging.

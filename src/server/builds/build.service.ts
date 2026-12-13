@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { formatRelativeTime } from "@/shared/format/date";
+import { dateFormat } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import type { AppExecutionModel, AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type AppBuildMethod, toBuildMethod } from "@/shared/model/app-source-info.model";
@@ -42,7 +42,7 @@ const buildStarts = new KeyedQueue("fastploy:build-start");
 /**
  * The build's name, the commit and its message, the image's digest once there is one, and the fingerprint. The name is
  * null while the Deployment waits for another App's build of the same image, and there is no fingerprint when the
- * Deployment already recorded it, or runs a roll back's image.
+ * Deployment already recorded it, or runs a rollback's image.
  */
 type BuildOutcome = [string | null, string, string, string | null, string?];
 
@@ -142,7 +142,7 @@ class BuildService {
         assertReferencesResolved(resolved);
         const variables = buildVariablesOf(app, resolved.variables);
         // Any earlier build of this commit with the same build settings and build variables can be reused, which
-        // makes a change to a variable only the running App reads, a roll back to an older commit, or a promotion
+        // makes a change to a variable only the running App reads, a rollback to an older commit, or a promotion
         // from Staging take seconds.
         const fingerprint = appBuildConfigFingerprint(app, variables);
         // Only an App's latest request ever runs: a build still queued or running for an older one would only
@@ -266,7 +266,7 @@ class BuildService {
         }
         await dlog(
             deploymentId,
-            `Reused the image ${builtBy} built for ${commit.slice(0, 7)} ${formatRelativeTime(source.createdAt)}; no build.`,
+            `Reused the image ${builtBy} built for ${commit.slice(0, 7)} at ${dateFormat("UTC").formatDateTime(source.createdAt)}; no build.`,
         );
         return copy;
     }

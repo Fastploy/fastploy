@@ -4,6 +4,7 @@ import type { RestApiKeyMetadata } from "@/shared/model/rest-api-key.model";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/web/components/ui/dialog";
@@ -21,17 +22,22 @@ import { keySummary } from "./rest-api-keys.utils";
 
 /** When the key was last used; the User-Agent, such as fastploy-cli/0.18.0 (claude-code), sits in its tooltip. */
 function LastUsed({ apiKey }: { apiKey: RestApiKeyMetadata }) {
-    const { formatDateTime } = useDateFormat();
     if (!apiKey.lastUsedAt) return <>Never used</>;
-    const used = `Last used ${formatDateTime(apiKey.lastUsedAt)}`;
-    if (!apiKey.lastUserAgent) return <>{used}</>;
-    return (
+    // Only the words open the User-Agent's tooltip; the time keeps its own full-time title.
+    const words = apiKey.lastUserAgent ? (
         <Tooltip>
             <TooltipTrigger asChild>
-                <span className="cursor-default underline decoration-dotted underline-offset-4">{used}</span>
+                <span className="cursor-default underline decoration-dotted underline-offset-4">Last used</span>
             </TooltipTrigger>
             <TooltipContent>{apiKey.lastUserAgent}</TooltipContent>
         </Tooltip>
+    ) : (
+        "Last used"
+    );
+    return (
+        <>
+            {words} <RelativeTime at={apiKey.lastUsedAt} />
+        </>
     );
 }
 
@@ -125,7 +131,7 @@ export default function RestApiKeysCard({
                                     <p className="truncate text-label-14">{key.name}</p>
                                     <p className="truncate text-copy-13 text-muted-foreground">{keySummary(key)}</p>
                                     <p className="text-copy-13 text-muted-foreground">
-                                        <LastUsed apiKey={key} /> · Created {formatDate(key.createdAt)}
+                                        <LastUsed apiKey={key} /> · Created <RelativeTime at={key.createdAt} />
                                         {key.expiresAt ? ` · Expires ${formatDate(key.expiresAt)}` : ""}
                                     </p>
                                 </div>

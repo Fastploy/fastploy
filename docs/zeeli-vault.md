@@ -112,7 +112,7 @@ and recovery of an interrupted Deployment. Before it changes anything, that step
 `zeeliVaultLinkService.valuesForDeployment`:
 
 1. An App that receives Vault values (see above) in an Environment with a link reads them: all values,
-   or only the selected names. A Deployment that already names a Vault version (a roll back, or a
+   or only the selected names. A Deployment that already names a Vault version (a rollback, or a
    retry of the same Deployment) reads that version; any other reads the current one.
 2. The values are merged under the App's variables by `resolveDeploymentVariables`: an App variable
    with the same name wins. They go into the Deployment's immutable Secret with everything else,

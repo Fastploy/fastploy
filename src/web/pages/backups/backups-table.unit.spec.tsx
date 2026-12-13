@@ -206,7 +206,47 @@ describe("a list read again", () => {
             <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[finished]} />,
         );
         expect(screen.queryAllByText("Backing up…")).toHaveLength(0);
-        expect(screen.getAllByText("Backed up just now").length).toBeGreaterThan(0);
+        expect(screen.getByText(/^Last run:/).textContent).toBe("Last run: Backed up just now");
+    });
+});
+
+describe("a schedule's runs at a glance", () => {
+    afterEach(cleanup);
+    const now = new Date();
+    const hoursFromNow = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
+
+    it("says how the latest Backup went, when it ended, and when the next one runs", () => {
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[
+                    withRun(
+                        { nextRunAt: hoursFromNow(5.5) },
+                        { status: "FAILED", createdAt: hoursFromNow(-4), finishedAt: hoursFromNow(-3) },
+                    ),
+                ]}
+            />,
+        );
+        expect(screen.getByText(/^Last run:/).textContent).toBe("Last run: Failed 3 hours ago");
+        expect(within(screen.getByText(/^Last run:/)).getByText("Failed").className).toContain("text-danger");
+        expect(screen.getByText(/^Next run:/).textContent).toBe("Next run: in 5 hours");
+        // The full date is on hover, in the person's time zone.
+        expect(screen.getByText("in 5 hours").getAttribute("title")).toBeTruthy();
+    });
+
+    it("says a schedule has not run yet, and gives no next run while it is paused", () => {
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, enabled: false, runs: [] }]}
+            />,
+        );
+        expect(screen.getByText(/^Last run:/).textContent).toBe("Last run: Not run yet");
+        expect(screen.queryByText(/^Next run:/)).toBeNull();
     });
 });
 
@@ -354,7 +394,8 @@ describe("Backup recovery actions", () => {
         expect(screen.queryByRole("button", { name: "Restore database" })).toBeNull();
     });
 
-    it("restores a logical Backup into its own database by default", async () => {
+    it("restores a live database's Backup into a new database unless the person chooses to replace its data", async () => {
+        Element.prototype.scrollIntoView = vi.fn();
         mocks.restore.mockResolvedValue({ status: "success" });
         render(
             <BackupsTable
@@ -366,13 +407,24 @@ describe("Backup recovery actions", () => {
         );
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByRole("combobox", { name: "Restore into" }).textContent).toBe("A new database");
+        expect(within(dialog).queryByRole("button", { name: "Replace data" })).toBeNull();
+
+        fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Restore into" }), { key: "ArrowDown" });
+        fireEvent.keyDown(await screen.findByRole("option", { name: /^Database/ }), { key: "Enter" });
+        const replacing = screen.getByRole("dialog");
         expect(
-            within(dialog).getByText(
-                "This replaces the database's data. Fastploy saves a copy first, so you can undo it.",
+            within(replacing).getByText(
+                "This deletes the data in Database and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.",
             ),
         ).toBeTruthy();
+        const replace = within(replacing).getByRole<HTMLButtonElement>("button", { name: "Replace data" });
+        expect(replace.disabled).toBe(true);
+        fireEvent.click(
+            within(replacing).getByRole("checkbox", { name: "Replace all data in Database with this Backup" }),
+        );
         expect(mocks.restore).not.toHaveBeenCalled();
-        fireEvent.click(within(dialog).getByRole("button", { name: "Restore database" }));
+        fireEvent.click(replace);
         await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-1" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
@@ -401,7 +453,8 @@ describe("Backup recovery actions", () => {
         fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Restore into" }), { key: "ArrowDown" });
         expect(screen.queryByRole("option", { name: /Orders/ })).toBeNull();
         fireEvent.keyDown(await screen.findByRole("option", { name: /Replacement/ }), { key: "Enter" });
-        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore database" }));
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("checkbox", { name: /Replace all data in/ }));
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Replace data" }));
         await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-2" }));
     });
 
@@ -446,9 +499,7 @@ describe("Backup recovery actions", () => {
             />,
         );
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
-        const dialog = await screen.findByRole("dialog");
-        fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Restore into" }), { key: "ArrowDown" });
-        fireEvent.keyDown(await screen.findByRole("option", { name: "A new database" }), { key: "Enter" });
+        await screen.findByRole("dialog");
         const name = within(screen.getByRole("dialog")).getByLabelText("Name") as HTMLInputElement;
         expect(name.value).toBe("Database-restored");
         fireEvent.change(name, { target: { value: "orders-copy" } });
@@ -518,11 +569,22 @@ describe("Backup recovery actions", () => {
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
         expect(mocks.confirm).not.toHaveBeenCalled();
-        fireEvent.click(within(dialog).getByRole("button", { name: "Restore database" }));
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Replace all data in/ }));
+        fireEvent.click(within(dialog).getByRole("button", { name: "Replace data" }));
         await waitFor(() =>
             expect(mocks.restore).toHaveBeenCalledWith("artifact-1", { targetAppId: "app-1", mode: "RECOVERY_POINT" }),
         );
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+        // Opened again for the same Backup, it asks again.
+        fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
+        const again = await screen.findByRole("dialog");
+        expect(
+            within(again)
+                .getByRole("checkbox", { name: /^Replace all data in/ })
+                .getAttribute("data-state"),
+        ).toBe("unchecked");
+        expect(within(again).getByRole<HTMLButtonElement>("button", { name: "Replace data" }).disabled).toBe(true);
     });
 
     it("says the time a Continuous PostgreSQL restore brought the data back to", () => {
@@ -691,7 +753,7 @@ describe("Backup schedules", () => {
             />,
         );
         expect(screen.getByText("The Server could not download the backup tool (x).")).toBeTruthy();
-        expect(screen.getByText(/^Failed .*ago$/)).toBeTruthy();
+        expect(screen.getByText(/^Last run:/).textContent).toMatch(/^Last run: Failed .*ago$/);
         // The schedule's title, and again under "Needs attention".
         expect(screen.getAllByText("Production")).toHaveLength(2);
     });

@@ -31,8 +31,25 @@ describe("ratchet counts", () => {
             testFixedWaits: 4,
             testElapsedLimits: 3,
             goTestSleeps: 1,
+            handMadeRelativeTimes: 0,
             intlOutsideFormat: 0,
         });
+    });
+
+    it("counts dashboard files that pair a relative time with a hand-made title, not RelativeTime or a sentence", () => {
+        const counts = countMetrics([
+            source(
+                "src/web/pages/runs.tsx",
+                "<span title={formatDateTime(run.at)}>\n    {formatRelativeTime(run.at)}\n</span>\n",
+            ),
+            source("src/web/pages/keys.tsx", "<RelativeTime at={key.usedAt} />\n"),
+            source("src/web/pages/overview.tsx", 'const line = "Last deployed " + formatRelativeTime(latest.at);\n'),
+            source(
+                "src/web/pages/runs.unit.spec.tsx",
+                "<span title={formatDateTime(at)}>{formatRelativeTime(at)}</span>\n",
+            ),
+        ]);
+        expect(counts.handMadeRelativeTimes).toBe(1);
     });
 
     it("counts files that format dates or numbers outside src/shared/format", () => {

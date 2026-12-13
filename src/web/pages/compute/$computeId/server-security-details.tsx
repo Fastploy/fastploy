@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { formatRelativeTime } from "@/shared/format/date";
 import type { ServerSecuritySummary, ServerSecurityView } from "@/shared/model/server-security.model";
 import type { SecurityFinding } from "@/shared/utils/server-security-findings.utils";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Card, CardContent } from "@/web/components/ui/card";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
@@ -38,8 +38,8 @@ function ServerSecurityHeading({ server }: { server: ServerSecurityView }) {
             {state && <span className="text-copy-13 text-muted-foreground tabular-nums">{server.score} of 100</span>}
             {server.status === "REPORTED" && (
                 <span className="ml-auto text-copy-13 text-muted-foreground">
-                    Reported {server.receivedAt ? formatRelativeTime(server.receivedAt) : "never"} · Scanned{" "}
-                    {server.scannedAt ? formatRelativeTime(server.scannedAt) : "not yet"}
+                    Reported {server.receivedAt ? <RelativeTime at={server.receivedAt} /> : "never"} · Scanned{" "}
+                    {server.scannedAt ? <RelativeTime at={server.scannedAt} /> : "not yet"}
                 </span>
             )}
         </div>

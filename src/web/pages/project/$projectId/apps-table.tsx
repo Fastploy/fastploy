@@ -15,6 +15,7 @@ import { isDeleting } from "@/shared/status/registry";
 import { appPath, environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { AppNodeLogo } from "@/web/components/custom/app-node-logo";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { formatCores, formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { Button } from "@/web/components/ui/button";
@@ -27,7 +28,6 @@ import {
 } from "@/web/components/ui/dropdown-menu";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import type { Permissions } from "@/web/lib/permissions/use-permissions";
 import { useConfirmDialog, useDeploymentActivity, useInputDialog } from "@/web/lib/states/zustand.states";
@@ -50,7 +50,6 @@ export default function AppTable({
     projectId: string;
     permissions: Permissions | undefined;
 }) {
-    const { formatDateTime } = useDateFormat();
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const openInputDialog = useInputDialog((state) => state.openInputDialog);
     const removeActivitiesForApp = useDeploymentActivity((state) => state.removeActivitiesForApp);
@@ -286,7 +285,7 @@ export default function AppTable({
                             );
                         },
                     ],
-                    ["createdAt", "Created", false, (item) => formatDateTime(item.createdAt)],
+                    ["createdAt", "Created", false, (item) => <RelativeTime at={item.createdAt} />],
                 ]}
                 data={visible}
                 onItemClickLink={(item) => {

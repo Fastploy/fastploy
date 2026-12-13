@@ -3,6 +3,7 @@ import type { AppBackupsApiModel, BackupApiModel, RestoreApiModel } from "@/shar
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import dataAccess from "../adapters/db.client";
 import { parseManaged } from "../apps/app-source-ownership.service";
+import { nextCronRun } from "../utils/cron.utils";
 import { keptUntil, OLDER_GENERATION, PAUSED_BACKUPS, restorableSchedules } from "./backup-policy.utils";
 
 class BackupCatalogService {
@@ -52,8 +53,8 @@ class BackupCatalogService {
         });
     }
 
-    async getRows(organizationId: string): Promise<BackupPolicyRow[]> {
-        const policies = await this.getAll(organizationId);
+    async getRows(organizationId: string, now = new Date()): Promise<BackupPolicyRow[]> {
+        const policies = await this.getAll(organizationId, now);
         const replayed = await restorableUpTo(policies);
         return policies.map((policy) => ({
             id: policy.id,
@@ -82,6 +83,8 @@ class BackupCatalogService {
             keptUntil: policy.deletedAt ? keptUntil(policy.deletedAt).toISOString() : undefined,
             restorableUpTo: replayed.get(policy.id)?.toISOString(),
             storageName: policy.storageConnection.name,
+            nextRunAt:
+                policy.enabled && !policy.deletedAt ? nextCronRun(policy.schedule, now).toISOString() : undefined,
             runs: policy.runs.map((run) => ({
                 id: run.id,
                 status: run.status,

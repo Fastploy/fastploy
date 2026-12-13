@@ -630,7 +630,7 @@ describe("status", () => {
         expect(result.exitCode).toBe(0);
         expect(asJson(result.data)).toMatchObject({ status: "DEPLOYED", replacedBy });
         expect(result.text.split("\n")[0]).toBe(
-            "Deployed aaaaaaa to Production, since replaced by bbbbbbb on 2026-09-29T10:00:00.000Z, which runs now.",
+            "Deployed aaaaaaa to Production, since replaced by bbbbbbb on 29 Sep 2026, 10:00 UTC, which runs now.",
         );
 
         const waited = setup({

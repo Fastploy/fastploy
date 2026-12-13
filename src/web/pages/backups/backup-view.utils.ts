@@ -108,6 +108,21 @@ function testedCount({ tableCount, fileCount }: { tableCount?: number; fileCount
     return undefined;
 }
 
+export type LastRunTone = "danger" | "info" | "default";
+type RunTimes = { status: string; createdAt: string | Date; finishedAt?: string | Date | null };
+
+/** A schedule's latest Backup in a word or two, and when it ended, or started if it never did; none before the first. */
+export function describeLastRun(
+    latest: RunTimes | null | undefined,
+): { label: string; tone: LastRunTone; at?: string | Date } | undefined {
+    if (!latest) return undefined;
+    if (isActiveStatus(latest.status)) return { label: "Backing up…", tone: "info" };
+    const at = latest.finishedAt ?? latest.createdAt;
+    if (latest.status === "FAILED") return { label: "Failed", tone: "danger", at };
+    if (latest.status === "CANCELLED") return { label: "Cancelled", tone: "default", at };
+    return { label: "Backed up", tone: "default", at };
+}
+
 export const isDatabasePolicy = (policy: Pick<BackupPolicyRow, "kind">) =>
     ["DATABASE_LOGICAL", "POSTGRES_PHYSICAL"].includes(policy.kind);
 
@@ -189,3 +204,7 @@ export function restorableBackups(policy: BackupPolicyRow, formatDateTime: (date
             : [],
     );
 }
+
+/** What a restore that replaces `name`'s data says before it starts. */
+export const replacesDescription = (name: string) =>
+    `This deletes the data in ${name} and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.`;

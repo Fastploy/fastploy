@@ -1,4 +1,5 @@
 import { v1Contracts } from "@/shared/contracts/v1";
+import { dateFormat } from "@/shared/format/date";
 import {
     formatMetricBytes,
     formatMetricCores,
@@ -16,9 +17,9 @@ import { CliError } from "../errors";
 import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
 import { named } from "./service";
 
-/** A time in UTC, to the minute: 2026-10-23 14:02 UTC. */
+/** A time in UTC, to the minute: 23 Oct 2026, 14:02 UTC. */
 function utc(at: Date) {
-    return `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    return dateFormat("UTC").formatDateTime(at);
 }
 
 function orDash<T>(value: T | null, format: (value: T) => string) {

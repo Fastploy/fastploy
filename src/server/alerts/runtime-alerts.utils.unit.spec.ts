@@ -23,11 +23,21 @@ describe("serverAlert", () => {
             organizationId: "o1",
             kind: "SERVER_OFFLINE",
             subjectId: "s1",
-            subjectName: "web-1 (Prod)",
+            subjectName: "Server web-1 on Compute Prod",
             path: "/compute/c1",
             detail: "Gone.",
             computeId: "c1",
         });
+    });
+
+    it("tells a Server and its Compute apart when they share a name", () => {
+        const server = {
+            id: "s2",
+            name: "edge-1",
+            computeId: "c1",
+            compute: { name: "edge-1", organizationId: "o1" },
+        };
+        expect(serverAlert(server, "SERVER_OFFLINE", "Gone.").subjectName).toBe("Server edge-1 on Compute edge-1");
     });
 });
 

@@ -41,12 +41,16 @@ function render(
     );
 }
 
-const schedule = (kind: string, name: string) =>
+const schedule = (kind: string, name: string, patch: Partial<VolumeBackupExtendedModel> = {}) =>
     ({
         id: kind,
         name,
         kind,
         schedule: "0 3 * * *",
+        enabled: true,
+        lastRun: null,
+        nextRunAt: null,
+        ...patch,
         retentionMode: "COUNT",
         retentionCount: 7,
         retentionDays: null,
@@ -72,6 +76,27 @@ it("says what each of a database's schedules is, as the Backups page does", () =
     expect(row("PostgreSQL continuous backups")).toContain(
         "Restores to any second · Full Backup every day at 03:00 UTC · Keeps 7 Backups · Fastploy Backups",
     );
+});
+
+it("says how each schedule's latest Backup went and when the next one runs, and none while it is paused", () => {
+    const hour = 3_600_000;
+    render([
+        schedule("DATABASE_LOGICAL", "Nightly database", {
+            lastRun: {
+                status: "COMPLETED",
+                createdAt: new Date(Date.now() - 3 * hour),
+                finishedAt: new Date(Date.now() - 2 * hour),
+            },
+            nextRunAt: new Date(Date.now() + 5.5 * hour),
+        }),
+        schedule("VOLUME", "Nightly volume", { enabled: false }),
+    ]);
+    const row = (name: string) => screen.getByText(name).closest<HTMLElement>("[role=listitem]") as HTMLElement;
+    expect(within(row("Nightly database")).getByText(/^Last run:/).textContent).toBe("Last run: Backed up 2 hours ago");
+    expect(within(row("Nightly database")).getByText(/^Next run:/).textContent).toBe("Next run: in 5 hours");
+    expect(within(row("Nightly volume")).getByText("Paused")).toBeTruthy();
+    expect(within(row("Nightly volume")).getByText(/^Last run:/).textContent).toBe("Last run: Not run yet");
+    expect(within(row("Nightly volume")).queryByText(/^Next run:/)).toBeNull();
 });
 
 /** The Backups page's row of the schedule, with two Backups, newest first. */

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { v1Contracts } from "@/shared/contracts/v1";
+import { dateFormat } from "@/shared/format/date";
 import type { VariableRequestStatusModel } from "@/shared/model/variable-request.model";
 import { automaticBuildReason, isBuildVariable } from "@/shared/utils/build-variables.utils";
 import { type Api, api } from "../api";
@@ -16,6 +17,8 @@ import {
     targetEnvironment,
     wantedEnvironment,
 } from "../workspace";
+
+const { formatDateTime } = dateFormat("UTC");
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const targetOptions = {
@@ -327,7 +330,7 @@ export const envRequest: Command = {
         const created = await client.call(v1Contracts.createVariableRequest, {
             body: { ...where.body, names: requested, note: text(input, "note") },
         });
-        const intro = `Send this link to a person who has the values for ${where.label}:\n${created.url}\nIt expires ${new Date(created.expiresAt).toISOString()}. You will only see which names are set.`;
+        const intro = `Send this link to a person who has the values for ${where.label}:\n${created.url}\nIt expires ${formatDateTime(created.expiresAt)}. You will only see which names are set.`;
         if (!flag(input, "wait")) return { data: created, text: intro };
         context.log(intro);
         const done = await waitForValues(context, client, created, Number(text(input, "timeout") ?? 60));

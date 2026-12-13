@@ -3,6 +3,7 @@ import {
     IconBell as Bell,
     IconBuilding as Building,
     IconPlug as Plug,
+    IconTerminal2 as Terminal,
     IconUserShield as UserShield,
     IconUsers as Users,
 } from "@tabler/icons-react";
@@ -18,6 +19,7 @@ export default function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
             items: [
                 { label: "Account and security", href: "/settings/account", icon: UserShield, visible: true },
                 { label: "API keys", href: "/settings/api-keys", icon: Api, visible: true },
+                { label: "CLI", href: "/settings/cli", icon: Terminal, visible: true },
             ],
         },
         {

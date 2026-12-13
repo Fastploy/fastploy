@@ -116,7 +116,7 @@ class DeploymentCancelService {
 
     /**
      * Only while the App still runs the failed Deployment, and only if it is still the newest request once the roll
-     * back's transaction holds the App: a newer request is never replaced. A roll back never rolls back in turn, so a
+     * back's transaction holds the App: a newer request is never replaced. A rollback never rolls back in turn, so a
      * version that cannot run in the Environment ends there instead of rolling back again and again.
      */
     async rollBackStopped(appId: string, deploymentId: string) {

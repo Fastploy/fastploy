@@ -185,8 +185,8 @@ export function cancelPrompt(status: string) {
 const TRIGGER_WORDS: Record<DeploymentTrigger, string> = {
     deploy: "Deploy",
     redeploy: "Redeploy",
-    rollback: "Roll back",
-    cancel: "Roll back after cancel",
+    rollback: "Rollback",
+    cancel: "Rollback after cancel",
     push: "Push",
     file: "fastploy.yaml apply",
     cli: "CLI deploy",

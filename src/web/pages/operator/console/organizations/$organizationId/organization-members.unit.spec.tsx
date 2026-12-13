@@ -114,6 +114,13 @@ describe("OrganizationMembers", () => {
         expect(screen.queryByRole("button", { name: "Manage owner@example.com" })).toBeNull();
     });
 
+    it("fits when each member joined on one line, naming it on hover", () => {
+        render(<OrganizationMembers data={[member("owner", 1)]} canManage={false} />);
+        const joined = screen.getByTitle("Joined");
+        expect(joined.textContent).toMatch(/^\d+ years ago$/);
+        expect(joined.className).toContain("whitespace-nowrap");
+    });
+
     it("shows an empty state", () => {
         render(<OrganizationMembers data={[]} canManage />);
         expect(screen.getByText("No members").closest(".border-dashed")).toBeTruthy();

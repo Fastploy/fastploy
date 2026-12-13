@@ -13,7 +13,7 @@ import acmeDelegationService from "../domains/acme-delegation.service";
 import { coveredByDomainCertificate } from "../domains/certificate-name.utils";
 import volumeService from "../runtime/volume.service";
 import { quarantineWords, type StorageReport, VOLUME_SPACE_LOW_BELOW, volumeSpaceWords } from "../runtime/volume.utils";
-import alertService, { type AlertInput, appSubjectName } from "./alert.service";
+import alertService, { type AlertInput, appSubjectName, computeSubjectName, serverSubjectName } from "./alert.service";
 import { missedBackupSlot } from "./backup-overdue.utils";
 import {
     type CertificateAlertSubject,
@@ -247,7 +247,7 @@ class AlertDetectionService {
                     organizationId: server.organizationId,
                     kind,
                     subjectId: server.id,
-                    subjectName: `${server.name} (${server.computeName})`,
+                    subjectName: serverSubjectName(server.name, server.computeName),
                     path: `/compute/${server.computeId}`,
                     detail: findingsDetail(findings),
                     computeId: server.computeId,
@@ -284,7 +284,7 @@ class AlertDetectionService {
                 organizationId: latest.compute.organizationId,
                 kind: "SERVER_SIGN_IN" as const,
                 subjectId: nodeId,
-                subjectName: `${latest.serverName} (${latest.compute.name})`,
+                subjectName: serverSubjectName(latest.serverName, latest.compute.name),
                 path: `/compute/${latest.computeId}?tabName=security`,
                 detail: signInsDetail([latest, ...older]),
                 computeId: latest.computeId,
@@ -466,7 +466,7 @@ class AlertDetectionService {
                 organizationId: compute.organizationId,
                 kind: "SYSTEM_UPDATE_FAILED",
                 subjectId: computeId,
-                subjectName: compute.name,
+                subjectName: computeSubjectName(compute.name),
                 path: `/compute/${computeId}`,
                 detail: `A system update step failed. Fix the cause, then start the update again.${lastError ? `\n${lastError}` : ""}`,
                 computeId,

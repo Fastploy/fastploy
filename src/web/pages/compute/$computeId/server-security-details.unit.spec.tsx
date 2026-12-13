@@ -167,6 +167,11 @@ it("groups findings by Server under its state, score and last report", () => {
     expect(first.textContent).toContain("Needs attention");
     expect(first.textContent).toContain("88 of 100");
     expect(first.textContent).toContain("Reported 5 minutes ago · Scanned 1 hour ago");
+    // Each relative time holds the full time on hover, as every list's does.
+    expect([...first.querySelectorAll("time")].map((time) => time.getAttribute("title"))).toEqual([
+        expect.stringMatching(/^\d+ \w{3} \d{4}, \d{2}:\d{2} UTC$/),
+        expect.stringMatching(/^\d+ \w{3} \d{4}, \d{2}:\d{2} UTC$/),
+    ]);
     expect(screen.getByRole("region", { name: "test-bed-2" }).textContent).toBe(
         "test-bed-2Waiting for the first report",
     );

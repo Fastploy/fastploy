@@ -269,6 +269,68 @@ describe("the App page", () => {
         expect(JSON.stringify(body)).not.toContain("v1:");
     });
 
+    it("names each Backup schedule's Storage Connection, and Fastploy Backups once this installation no longer offers it", async () => {
+        const storage = await import("@/server/connections/object-storage-connection.service");
+        const backups = await import("@/server/backups/backup-policy.service");
+        vi.spyOn(storage.default, "getAll").mockResolvedValueOnce([
+            {
+                id: "s-1",
+                organizationId: "org-1",
+                name: "Bucket",
+                bucketName: "b",
+                endpoint: "https://s3.example.test",
+                region: "eu",
+                usePathStyle: true,
+                storageClass: null,
+                managed: false,
+                encryptedAccessKeyId: "",
+                encryptedSecretKey: "",
+                roleArn: null,
+                createdAt: new Date(0),
+                updatedAt: new Date(0),
+            },
+        ]);
+        const schedule = (id: string, storageConnectionId: string) => ({
+            id,
+            organizationId: "org-1",
+            computeId: "compute-1",
+            environmentId: "demo-environment",
+            appId: APP,
+            volumeId: null,
+            storageConnectionId,
+            name: id,
+            kind: "DATABASE_LOGICAL",
+            databaseEngine: "POSTGRESQL",
+            databaseVersion: null,
+            schedule: "0 2 * * *",
+            enabled: true,
+            maxAttempts: 3,
+            verificationMode: "AFTER_BACKUP",
+            verificationSchedule: null,
+            retentionMode: "COUNT",
+            retentionCount: 7,
+            retentionDays: null,
+            keepHourly: null,
+            keepDaily: null,
+            keepWeekly: null,
+            keepMonthly: null,
+            keepYearly: null,
+            deletedAt: null,
+            createdAt: new Date(0),
+            updatedAt: new Date(0),
+            lastRun: null,
+            nextRunAt: new Date("2026-12-14T02:00:00Z"),
+        });
+        vi.spyOn(backups.default, "getForApp").mockResolvedValueOnce([schedule("own", "s-1"), schedule("ours", "s-2")]);
+
+        const { body } = await call("GET", `/apps/${APP}/settings`);
+        const { volumeBackups } = body as { volumeBackups: { name: string; storageConnection: unknown }[] };
+        expect(volumeBackups.map(({ name, storageConnection }) => [name, storageConnection])).toEqual([
+            ["own", { name: "Bucket", managed: false }],
+            ["ours", { name: "Fastploy Backups", managed: true }],
+        ]);
+    });
+
     it("says no deploy is waiting for an App that never deployed", async () => {
         mocks.hasAny.mockResolvedValue(false);
         const { body } = await call("GET", `/apps/${APP}/settings`);
@@ -312,7 +374,7 @@ describe("deploying", () => {
         expect(mocks.kept).not.toHaveBeenCalled();
     });
 
-    it("records a roll back as one, naming what it goes back to", async () => {
+    it("records a rollback as one, naming what it goes back to", async () => {
         mocks.entry.mockResolvedValueOnce({ deploymentId: DEPLOYMENT, status: "SHUTDOWN", image: "nginx:1" });
         mocks.redeploy.mockResolvedValue("new");
         const path = `/apps/${APP}/deployments/${DEPLOYMENT}/rollback`;

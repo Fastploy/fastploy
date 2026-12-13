@@ -2,7 +2,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { computeContracts } from "@/shared/contracts/app/compute";
-import { formatRelativeTime } from "@/shared/format/date";
 import {
     type SystemUpdateAction,
     type SystemUpdateRunView,
@@ -15,6 +14,7 @@ import { formatWindowStart, weekdayNames } from "@/shared/utils/restart-window.u
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { SearchableSelect } from "@/web/components/custom/searchable-select";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { SwitchFormField } from "@/web/components/custom/switch-form-field";
@@ -24,7 +24,6 @@ import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { useApiForm } from "@/web/lib/api/use-api-form";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -295,7 +294,6 @@ function UpdateHistory({ runs }: { runs: SystemUpdateRunView[] }) {
 }
 
 function RunRow({ run }: { run: SystemUpdateRunView }) {
-    const { formatDateTime } = useDateFormat();
     const badge = stateBadges[run.state];
     return (
         <ListRow density="comfortable" className="flex-col items-stretch gap-2">
@@ -306,9 +304,7 @@ function RunRow({ run }: { run: SystemUpdateRunView }) {
                 <StatusBadge tone={badge.tone} busy={run.state === "RUNNING"}>
                     {badge.label}
                 </StatusBadge>
-                <span className="ml-auto text-copy-13 text-muted-foreground" title={formatDateTime(run.createdAt)}>
-                    {formatRelativeTime(run.createdAt)}
-                </span>
+                <RelativeTime at={run.createdAt} className="ml-auto text-copy-13 text-muted-foreground" />
             </div>
             {run.lastError && !run.steps.some((step) => step.error) && (
                 <p className="text-copy-13 text-danger">{run.lastError}</p>

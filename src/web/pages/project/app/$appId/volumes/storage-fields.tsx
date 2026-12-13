@@ -29,7 +29,7 @@ export function StorageSizeFields({ form, volume }: StorageFieldProps) {
                 control={form.control}
                 name="containerMountPath"
                 label={<>Mount path</>}
-                inputProps={{ placeholder: "/data", disabled: Boolean(volume?.stackVolumeName) }}
+                inputProps={{ disabled: Boolean(volume?.stackVolumeName) }}
                 description={volume?.stackVolumeName ? "Set by the imported Compose file." : undefined}
             />
 
@@ -39,12 +39,7 @@ export function StorageSizeFields({ form, volume }: StorageFieldProps) {
                 label={<>Storage size</>}
                 render={({ field }) => (
                     <FormControl>
-                        <MegabytesInput
-                            value={field.value}
-                            onChange={field.onChange}
-                            defaultUnit="GB"
-                            placeholder="30"
-                        />
+                        <MegabytesInput value={field.value} onChange={field.onChange} defaultUnit="GB" />
                     </FormControl>
                 )}
             />

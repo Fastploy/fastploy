@@ -194,6 +194,6 @@ Every App can have a [Deploy hook](deploy-hooks.md), a URL that deploys it witho
           DEPLOY_HOOK_URL: ${{ secrets.FASTPLOY_DEPLOY_HOOK_WEB }}
 ```
 
-`tag` takes the same forms as `--image`: a tag, a digest, or a reference of the App's own repository. The App keeps the tag for later deploys, each Deployment in its history names its image, and a roll back returns to the earlier image. The Deploy hook works the same for an App in `fastploy.yaml`, whose repository stays the file's, but `fastploy deploy --image` deploys several services in one plan and waits for them.
+`tag` takes the same forms as `--image`: a tag, a digest, or a reference of the App's own repository. The App keeps the tag for later deploys, each Deployment in its history names its image, and a rollback returns to the earlier image. The Deploy hook works the same for an App in `fastploy.yaml`, whose repository stays the file's, but `fastploy deploy --image` deploys several services in one plan and waits for them.
 
 With an API key instead of the Deploy hook, `POST /api/v1/apps/{appId}/deploy?tag=4f2c9e1` does the same; a deploy key is enough. See [REST API](api.md).
