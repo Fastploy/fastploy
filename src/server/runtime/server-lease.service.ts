@@ -5,6 +5,7 @@ import dataAccess from "../adapters/db.client";
 import { serverConnected } from "../compute/server-connection.utils";
 import controlPlaneRestoreService from "./control-plane-restore.service";
 import {
+    earliestMove,
     HEARTBEAT_FRESH_MS,
     type LossEvidence,
     type LossMember,
@@ -120,6 +121,16 @@ class ServerLeaseService {
     }
 
     async verdict(lostServerId: string, context: LossContext): Promise<LossVerdict> {
+        return serverLossVerdict(await this.evidence(lostServerId, context));
+    }
+
+    /** With the earliest time the wait lets it move. */
+    async verdictAndMoveAt(lostServerId: string, context: LossContext) {
+        const evidence = await this.evidence(lostServerId, context);
+        return { verdict: serverLossVerdict(evidence), moveAt: earliestMove(evidence) };
+    }
+
+    private async evidence(lostServerId: string, context: LossContext): Promise<LossEvidence> {
         const [clock] = await dataAccess.client.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS "now"`;
         if (!clock) throw new Error("The database's clock did not answer.");
         const { now } = clock;
@@ -141,14 +152,14 @@ class ServerLeaseService {
         const members = [...memberIds].map((id) => lossMember(id, rows.get(id), lostServerId, now));
         const since = context.observingSince;
         const allRenewedSince = servers.every((server) => !!server.lease && server.lease.renewedAt >= since);
-        return serverLossVerdict({
+        return {
             ...context,
             t0,
             now,
             allRenewedSince,
             monotonic: { observedMs: this.firstObserved(lostServerId, t0), nowMs: performance.now() },
             members,
-        });
+        };
     }
 
     /** A later T0 starts again. */

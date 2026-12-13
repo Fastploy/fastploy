@@ -1,4 +1,5 @@
 import {
+    earliestMove,
     isMassSuspicion,
     LEASE_MS,
     type LossEvidence,
@@ -217,5 +218,25 @@ describe("isMassSuspicion", () => {
         [[], 2, false],
     ])("suspicions at %o of %i Servers: %s", (offsets, servers, expected) => {
         expect(isMassSuspicion(offsets.map(at), servers)).toBe(expected);
+    });
+});
+
+describe("earliestMove", () => {
+    const base = { kind: "postgres" as const, t0: T0, observingSince: at(-3_600_000) };
+    const wait = MOVE_WAIT_MS.postgres;
+
+    it("ends the wait on both clocks, never before now", () => {
+        // The database's clock ends it.
+        expect(earliestMove({ ...base, now: at(60_000), monotonic: { observedMs: 0, nowMs: 120_000 } })).toEqual(
+            at(wait),
+        );
+        // The worker saw the loss late, so its own clock ends it later.
+        expect(earliestMove({ ...base, now: at(300_000), monotonic: { observedMs: 0, nowMs: 0 } })).toEqual(
+            at(300_000 + wait),
+        );
+        // Both have passed: now.
+        expect(
+            earliestMove({ ...base, now: at(wait + 20_000), monotonic: { observedMs: 0, nowMs: wait + 20_000 } }),
+        ).toEqual(at(wait + 20_000));
     });
 });

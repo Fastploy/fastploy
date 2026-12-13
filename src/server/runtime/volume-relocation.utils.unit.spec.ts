@@ -9,6 +9,7 @@ import {
     oldestDataTime,
     relocationTurn,
     relocationTurnWords,
+    relocationWaitWords,
     restoredDataWords,
 } from "@/server/runtime/volume-relocation.utils";
 
@@ -199,6 +200,14 @@ describe("noTargetWords", () => {
     it("says a Server with room cannot take it now", () => {
         expect(noTargetWords("web-2", 10 * GIB, [{ name: "web-3", roomBytes: 12 * GIB }])).toMatch(
             /^No Server that confirmed web-2 is gone can take it now: those with room are not connected/,
+        );
+    });
+});
+
+describe("relocationWaitWords", () => {
+    it("says when the database moves by itself", () => {
+        expect(relocationWaitWords("server-1", at("15:12:00"))).toBe(
+            "If server-1 is still gone at 7 Dec 2026, 15:12 UTC, Fastploy then restores the database on another Server by itself from its latest Backups.",
         );
     });
 });
