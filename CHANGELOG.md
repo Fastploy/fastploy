@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.70.0](https://github.com/Fastploy/fastploy/compare/v0.69.3...v0.70.0) (2026-12-13)
+
+### Features
+
+* **backups:** restore a Backup into a new database ([#131](https://github.com/Fastploy/fastploy/issues/131)) ([f872c40](https://github.com/Fastploy/fastploy/commit/f872c40bac1fa05a6dc7fea045d8bc791d897597))
+
+### Bug Fixes
+
+* **backups:** tell a database's two default schedules apart, and deploy a database as it is added ([#125](https://github.com/Fastploy/fastploy/issues/125)) ([3bf3331](https://github.com/Fastploy/fastploy/commit/3bf3331e686132a519c42821da1318142be407df))
+* forget a lost or offline Server, and polish the main dashboard path ([#126](https://github.com/Fastploy/fastploy/issues/126)) ([a1a8f61](https://github.com/Fastploy/fastploy/commit/a1a8f61b3f2999c8f0824a63bebffdf2b2a8d6ea))
+* **onboarding:** name at sign-up, clear email verification, API keys page, one set of Server requirements ([#127](https://github.com/Fastploy/fastploy/issues/127)) ([3373e30](https://github.com/Fastploy/fastploy/commit/3373e300c22b40f9306b3ed69b28b64074856067))
+* **dashboard:** keep Overview, Domains and Alerts fresh; one word per Deployment status; one timestamp format ([#128](https://github.com/Fastploy/fastploy/issues/128)) ([e3e4aa2](https://github.com/Fastploy/fastploy/commit/e3e4aa26e9c8d9ebc4f1c4afb47d455448eba73b))
+* **apps:** roll back from the dashboard, word Volume errors, pick a branch and a database version ([#130](https://github.com/Fastploy/fastploy/issues/130)) ([efc5ad4](https://github.com/Fastploy/fastploy/commit/efc5ad4b79bc675fa17f7b787aa82b59cba97f55))
+* **runtime:** say why a Replica is not ready at once, keep round-robin across proxy documents, never show a stopped App Live ([#129](https://github.com/Fastploy/fastploy/issues/129)) ([c545e84](https://github.com/Fastploy/fastploy/commit/c545e846a7371cbd45bdcf0c999154642d0c9453))
+
 ## [0.69.3](https://github.com/Fastploy/fastploy/compare/v0.69.2...v0.69.3) (2026-12-12)
 
 ### Bug Fixes
