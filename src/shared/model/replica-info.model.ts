@@ -26,6 +26,9 @@ export const replicaInfoZodModel = z.object({
 
 export type ReplicaInfoModel = z.infer<typeof replicaInfoZodModel>;
 
+/** Where a Replica runs and its state, without its restarts, which change too often to send with every live status. */
+export type ReplicaPlacement = Omit<ReplicaInfoModel, "restarts">;
+
 /** A Replica's phase in words: "RUNNING" reads "Running". */
 const replicaPhaseLabel = (phase: string) => phase.charAt(0) + phase.slice(1).toLowerCase();
 

@@ -1,9 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Prisma } from "@prisma/client";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import dataAccess from "../adapters/db.client";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
+import appDomainService from "../domains/app-domain.service";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart, runSteps } from "../utils/pass.utils";
 import endpointsPort from "./endpoints.port";
@@ -452,6 +454,13 @@ class RolloutService {
         liveChanges.publish({ topic: "app", id: appId });
         if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
+        // Its domains go live with it rather than at the next minute's reconcile. Their DNS and certificate checks
+        // must not hold up the rollout; the reconcile retries what fails here.
+        if (next.accept)
+            CatchUtils.detach(
+                appDomainService.syncWaitingForApp(appId),
+                "[App domains] Not checked as the App went live",
+            );
         return rolledBack;
     }
 

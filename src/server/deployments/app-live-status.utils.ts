@@ -1,5 +1,5 @@
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
-import type { ServerReach } from "@/shared/model/replica-info.model";
+import type { ReplicaPlacement, ServerReach } from "@/shared/model/replica-info.model";
 import { clearsAsItStarts, START_GRACE_MS } from "../runtime/rollout-decide.utils";
 
 type AppIdentity = Pick<AppLiveStatusModel, "appId" | "appName" | "projectId" | "projectName" | "environmentId">;
@@ -24,6 +24,7 @@ export type ReplicaServer = { name: string; reach: ServerReach; lossConfirmed: b
 
 /** As its Server last reported it; a Server that doesn't answer leaves that report standing. */
 export type LiveReplica = {
+    id: string;
     desiredState: string;
     phase: string;
     ready: boolean;
@@ -88,12 +89,24 @@ function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveSt
         deploymentStatus: runningWord(rollout, wanted, ready, live.length, !!away),
         replicas: wanted,
         readyReplicas: ready,
+        placement: live.map(placementOf),
         notReadyReason: notReady?.message ?? null,
         serverReason: away && ready < wanted ? awayWords(away.server, keepsData) : null,
         errorMessage: null,
         hasDeployment: true,
         deploymentId: rollout.deploymentId,
         deploymentStartedAt: rollout.deployment.createdAt.toISOString(),
+    };
+}
+
+function placementOf({ id, server, desiredState, phase, ready }: LiveReplica): ReplicaPlacement {
+    return {
+        replicaId: id,
+        serverName: server.name,
+        phase,
+        ready,
+        draining: desiredState === "DRAIN",
+        serverReach: server.reach,
     };
 }
 

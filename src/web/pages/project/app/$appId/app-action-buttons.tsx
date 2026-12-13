@@ -177,16 +177,15 @@ function useLifecycleChange(appId: string) {
 
 /**
  * What deploying the App now would change and which commits it runs and could run, read again whenever the App
- * changes, as when a Deployment ends or a save. Undefined while it loads, and kept while a Deployment runs.
+ * changes, as when a Deployment starts or ends, a Start or a save. It stays live while a Deployment runs, so the
+ * button is right the moment one ends. Undefined while it loads.
  */
 function useDeployState(app: AppExtendedModel) {
-    const status = useAppStatus((state) => state.appStatus.get(app.id)?.deploymentStatus);
     const { permissions } = usePermissions();
-    const running = status === "PENDING" || status === "BUILDING" || status === "DEPLOYING";
     const { data } = useApiQuery(
         appContracts.getDeployState,
         { params: { appId: app.id } },
-        { enabled: !running && permissions?.canWriteApp(app.id, app.projectId) === true },
+        { enabled: permissions?.canWriteApp(app.id, app.projectId) === true },
     );
     return data;
 }

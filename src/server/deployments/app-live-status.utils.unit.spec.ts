@@ -21,12 +21,21 @@ const rollout = {
 const connected: ReplicaServer = { name: "node-1", reach: "CONNECTED", lossConfirmed: false };
 const NOW = new Date("2026-12-01T12:00:00Z");
 const ready: LiveReplica = {
+    id: "r-1",
     desiredState: "RUN",
     phase: "RUNNING",
     ready: true,
     message: null,
     startedAt: new Date("2026-12-01T10:00:00Z"),
     server: connected,
+};
+const placed = {
+    replicaId: "r-1",
+    serverName: "node-1",
+    phase: "RUNNING",
+    ready: true,
+    draining: false,
+    serverReach: "CONNECTED",
 };
 const on = (server: Partial<ReplicaServer>): LiveReplica => ({ ...ready, server: { ...connected, ...server } });
 const crashing: LiveReplica = {
@@ -63,6 +72,7 @@ describe("appLiveStatus", () => {
             deploymentStatus: "DEPLOYED",
             replicas: 2,
             readyReplicas: 2,
+            placement: [placed, placed],
             notReadyReason: null,
             serverReason: null,
             errorMessage: null,
@@ -129,7 +139,10 @@ describe("appLiveStatus", () => {
             { ...ready, phase: "LOST" },
             { ...ready, desiredState: "STOP" },
         ];
-        expect(appLiveStatus(facts({ replicas }))).toMatchObject({ readyReplicas: 2, replicas: 2 });
+        const status = appLiveStatus(facts({ replicas }));
+        expect(status).toMatchObject({ readyReplicas: 2, replicas: 2 });
+        // The list it sends with the count holds what the count counts from: a draining one stays, on its way out.
+        expect(status.placement).toEqual([placed, placed, placed, { ...placed, draining: true }]);
     });
 
     it("deploys while its rollout is under way", () => {

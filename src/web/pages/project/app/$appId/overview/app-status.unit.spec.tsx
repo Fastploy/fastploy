@@ -4,7 +4,7 @@ import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
-import type { ReplicaInfoModel } from "@/shared/model/replica-info.model";
+import type { ReplicaPlacement } from "@/shared/model/replica-info.model";
 import { notReadyNote, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 import AppStatusSummary from "./app-status";
 
@@ -12,10 +12,8 @@ const mocks = vi.hoisted(() => ({
     appStatus: new Map<string, unknown>(),
     openTab: vi.fn(),
     deploy: vi.fn(),
-    replicas: undefined as ReplicaInfoModel[] | undefined,
 }));
 vi.mock("@/web/lib/hooks/use-deploy-app", () => ({ useDeployApp: () => mocks.deploy }));
-vi.mock("@/web/lib/hooks/use-live-replicas", () => ({ useLiveReplicas: () => ({ data: mocks.replicas }) }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useAppStatus: (selector: (state: { appStatus: Map<string, unknown> }) => unknown) =>
         selector({ appStatus: mocks.appStatus }),
@@ -52,7 +50,6 @@ const route = (hostname: string, status: string) => ({
 
 afterEach(() => {
     mocks.appStatus.clear();
-    mocks.replicas = undefined;
     cleanup();
     vi.clearAllMocks();
 });
@@ -173,25 +170,24 @@ describe("AppStatusSummary", () => {
         expect(screen.queryByText("Domains")).toBeNull();
     });
 
-    it("lists each Replica with the Server it runs on and its state", () => {
-        const replica = (patch: Partial<ReplicaInfoModel>): ReplicaInfoModel => ({
+    it("lists each Replica with the Server it runs on and its state, from the live status that counts them", () => {
+        const replica = (patch: Partial<ReplicaPlacement>): ReplicaPlacement => ({
             replicaId: "r-1",
             serverName: "server-a",
             phase: "RUNNING",
             ready: true,
             draining: false,
-            restarts: 0,
             serverReach: "CONNECTED",
             ...patch,
         });
-        mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 1 }));
-        mocks.replicas = [
+        const placement = [
             replica({}),
             replica({ replicaId: "r-2", serverName: "server-b", ready: false }),
             replica({ replicaId: "r-3", serverName: "server-c", phase: "STARTING", ready: false }),
             replica({ replicaId: "r-4", serverName: "server-a", draining: true }),
             replica({ replicaId: "r-5", serverName: "server-d", serverReach: "LOST" }),
         ];
+        mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 1, placement }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         const rows = within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem");
         expect(rows.map((row) => row.textContent)).toEqual([
@@ -203,8 +199,18 @@ describe("AppStatusSummary", () => {
         ]);
         cleanup();
 
+        // Scaled to two: the list shows both Replicas the moment the count reads 2/2.
+        const scaled = [replica({}), replica({ replicaId: "r-2", serverName: "server-b" })];
+        mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 2, placement: scaled }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.getByText("2/2 replicas running")).toBeTruthy();
+        expect(within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem")).toHaveLength(
+            2,
+        );
+        cleanup();
+
         // A stopped App runs no Replica to place.
-        mocks.appStatus.set("demo-app", live({ replicas: 0, deploymentStatus: "SHUTDOWN" }));
+        mocks.appStatus.set("demo-app", live({ replicas: 0, deploymentStatus: "SHUTDOWN", placement: [] }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         expect(screen.queryByRole("list", { name: "Replica placement" })).toBeNull();
     });
