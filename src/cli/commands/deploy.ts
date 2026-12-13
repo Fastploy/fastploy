@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
+import { dateFormat } from "@/shared/format/date";
 import { type FilePlan, planNeedsReview, type ServicePlan } from "@/shared/model/fastploy-plan.model";
 import type { FileStackSummary, StackDeploymentStatus } from "@/shared/model/stack-api.model";
 import { describeStatus } from "@/shared/status/registry";
@@ -23,6 +24,8 @@ import {
     withStack,
 } from "../workspace";
 import { issueText } from "./file";
+
+const { formatDateTime } = dateFormat("UTC");
 
 /** A preview of this checkout's file has no ID or commit. */
 type Plan = OutputOf<typeof v1Contracts.planStack> & Partial<Pick<FilePlan, "id" | "commitSha">>;
@@ -254,7 +257,7 @@ function resultHeading(deployment: StackDeploymentStatus, environment: string, r
     if (deployment.status !== "DEPLOYED")
         return `The deployment to ${environment} failed${reason ? `: ${reason}` : "."}`;
     if (!replacedBy) return `Deployed ${short(deployment.commitSha)} to ${environment}.`;
-    const when = replacedBy.finishedAt ? ` on ${new Date(replacedBy.finishedAt).toISOString()}` : "";
+    const when = replacedBy.finishedAt ? ` on ${formatDateTime(replacedBy.finishedAt)}` : "";
     return `Deployed ${short(deployment.commitSha)} to ${environment}, since replaced by ${short(replacedBy.commitSha)}${when}, which runs now.`;
 }
 
@@ -552,7 +555,7 @@ function summaryText(stack: FileStackSummary, environment: string, outside: Outs
     return [
         `${stack.environment.name} follows ${stack.repository.owner}/${stack.repository.name}@${stack.repository.branch}:${stack.repository.path}${stack.autoDeploy ? ", deploying on push" : ""}${stack.previews ? ", with an Environment Preview for each pull request" : ""}.`,
         latest
-            ? `Latest deployment: ${environmentStatus(latest.status)} at ${short(latest.commitSha)}, ${new Date(latest.createdAt).toISOString()}`
+            ? `Latest deployment: ${environmentStatus(latest.status)} at ${short(latest.commitSha)}, ${formatDateTime(latest.createdAt)}`
             : `Not deployed yet. fastploy plan${environment} shows what deploying would create, and any missing secrets.`,
         ...(stack.queuedCommitSha
             ? [`Queued: ${short(stack.queuedCommitSha)}, pushed while it deployed; it deploys once that one ends.`]

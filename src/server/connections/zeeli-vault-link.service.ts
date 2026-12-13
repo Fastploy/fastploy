@@ -87,7 +87,7 @@ class ZeeliVaultLinkService {
     }
 
     /**
-     * A Deployment that already names a version (a roll back, or a retry) reads that version. Any Vault failure fails
+     * A Deployment that already names a version (a rollback, or a retry) reads that version. Any Vault failure fails
      * the Deployment: it never runs without its values.
      */
     async valuesForDeployment(

@@ -69,12 +69,16 @@ export default function BackupsTable({
                 onRestore={Actions.handler(actions.restoreInto)}
                 onRestoreNew={Actions.handler(actions.restoreIntoNew)}
             />
-            <PhysicalRestoreDialog
-                target={actions.physicalRestore}
-                busy={actions.busy}
-                onClose={actions.closePhysicalRestore}
-                onRestore={Actions.handler(actions.restorePhysical)}
-            />
+            {/* Mounted per Backup, so a restore that went through asks again next time. */}
+            {actions.physicalRestore && (
+                <PhysicalRestoreDialog
+                    key={actions.physicalRestore.artifactId}
+                    target={actions.physicalRestore}
+                    busy={actions.busy}
+                    onClose={actions.closePhysicalRestore}
+                    onRestore={Actions.handler(actions.restorePhysical)}
+                />
+            )}
         </div>
     );
 }

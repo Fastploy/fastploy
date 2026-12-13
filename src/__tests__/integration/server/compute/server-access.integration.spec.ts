@@ -142,7 +142,7 @@ describe("Server access with PostgreSQL", () => {
 
         await alertDetectionService.checkServerSignIns(new Date("2026-09-25T20:00:00Z"));
         const [alert] = await dataAccess.client.alert.findMany({ where: { kind: "SERVER_SIGN_IN" } });
-        expect(alert).toMatchObject({ subjectName: `test-bed-1 (${compute.name})`, resolvedAt: null });
+        expect(alert).toMatchObject({ subjectName: `Server test-bed-1 on Compute ${compute.name}`, resolvedAt: null });
         expect(alert.detail).toContain("root from fd7a:115c:a1e0::1 by Tailscale SSH as alice@example.com at");
         // A day after the latest sign-in it closes quietly.
         await alertDetectionService.checkServerSignIns(new Date("2026-09-26T16:00:00Z"));

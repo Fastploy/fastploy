@@ -340,7 +340,7 @@ describe("state-aware Compute removal", () => {
         mocks.keptBackups.mockResolvedValueOnce({ deletedAt: new Date("2026-09-27T10:00:00Z") });
         await expect(
             computeDecommissionService.requestCompute("org", "draft", "Draft", "CANCEL_SETUP", false),
-        ).rejects.toThrow("stay restorable until 2026-10-04");
+        ).rejects.toThrow("stay restorable until 4 Oct 2026.");
         expect(mocks.keptBackups).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: expect.objectContaining({ organizationId: "org", computeId: "draft", kind: { not: "VOLUME" } }),

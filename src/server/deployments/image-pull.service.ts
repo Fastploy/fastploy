@@ -145,7 +145,7 @@ class ImagePullService {
     }
 
     /**
-     * Pinned so every Replica, restart and roll back runs the same image; a retried or rolled back Deployment keeps the
+     * Pinned so every Replica, restart and rollback runs the same image; a retried or rolled back Deployment keeps the
      * digest it recorded. An image that cannot be pulled, or whose digest nobody could read, fails the Deployment
      * before anything changes.
      */

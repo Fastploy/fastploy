@@ -95,7 +95,7 @@ A reference to a service, or to a variable that service does not offer, fails th
 
 A plan names every secret without a value (`missingSecrets`, per service). Applying such a plan creates and changes the services but does not deploy them, so someone can set the values: on the plan itself, with `fastploy env request NAME --service web`, which sends a person a link to enter them, or with `zeeli-vault set`. Values never pass through the file, the plan, the CLI output or the agent that asked.
 
-Setting a value on the plan (`setStackSecret` in `src/shared/contracts/app/stack-files.ts`, `POST /api/v1/stacks/:id/secrets`, `fileStackService.setMissingSecret`) takes only a name the latest plan misses for that service and stores it as the App's variable; an Environment linked to Zeeli Vault is told to set it there. A service the plan creates does not exist yet: where pushes deploy, the plan applies first, since it waits for its secrets anyway; otherwise the person applies the plan. Each value then plans the same file again (the stored draft's text and commit), and once nothing is missing a safe plan applies by itself where pushes deploy. Planning again takes the images that run, so a promotion or roll back that waited for secrets is planned again from the file.
+Setting a value on the plan (`setStackSecret` in `src/shared/contracts/app/stack-files.ts`, `POST /api/v1/stacks/:id/secrets`, `fileStackService.setMissingSecret`) takes only a name the latest plan misses for that service and stores it as the App's variable; an Environment linked to Zeeli Vault is told to set it there. A service the plan creates does not exist yet: where pushes deploy, the plan applies first, since it waits for its secrets anyway; otherwise the person applies the plan. Each value then plans the same file again (the stored draft's text and commit), and once nothing is missing a safe plan applies by itself where pushes deploy. Planning again takes the images that run, so a promotion or rollback that waited for secrets is planned again from the file.
 
 ## Environments
 
@@ -127,7 +127,7 @@ A service's `image` fixes its repository. CI deploys the tag it pushed without a
 - The App's `containerImageSource` holds the reference it deploys, so the deploy path and digest resolution read one value. `StackMember.fileImage` records the file's `image` when it was last applied.
 - A plan keeps the App's reference while the file's `image` equals `fileImage` and names the same repository; a changed `image` replaces it (`withDeployedImages` in `file-plan.utils.ts`). Each image service's plan carries `image: { file, deploys }`, and a change of only the tag or digest is `tagOnly`, which `fastploy deploy` applies without confirmation.
 - `AppSourceOwnershipService.assertEditable` refuses changes to managed fields, except a `containerImageSource` of the file's repository.
-- Every App Deployment records the `image` it ran; the history, Stack Deployment status and roll backs show it. Rolling an image App back writes that image back to the App, so a later deploy does not return to the newer one.
+- Every App Deployment records the `image` it ran; the history, Stack Deployment status and rollbacks show it. Rolling an image App back writes that image back to the App, so a later deploy does not return to the newer one.
 
 **Deploy on push** (Settings on the Environment's fastploy.yaml page) applies a push's plan by itself when nothing is blocked, nothing would be deleted and no secret is missing (`planIsSafe`). It is on for every new link, Production included (`FileStackService.link`): merging a pull request is the review, as on Render and Railway. Plans that are not safe wait on the page under "Changes need review" until someone applies them. Turning it off makes pushes only plan. See [ADR 0023](adr/0023-fastploy-yaml-without-locks.md).
 
@@ -175,7 +175,7 @@ An Environment's Apps export as a fastploy.yaml (`GET /api/v1/environments/:id/e
 | `DELETE /api/v1/stacks/:id` | Stop the Environment from following the file; its Apps keep running |
 | `POST /api/v1/stacks/:id/settings` | `{ autoDeploy }`: whether a push to the branch deploys by itself |
 | `POST /api/v1/stacks/:id/previews` | `{ enabled }`: turn Environment Previews on or off; off deletes the open ones |
-| `POST /api/v1/stacks/:id/plan` | Plan the file on the branch, with `images` and `imageTag` for images CI built, or `release` for an earlier Stack Deployment's commit and images (promote, roll back); with `{ file }`, preview that text without storing it |
+| `POST /api/v1/stacks/:id/plan` | Plan the file on the branch, with `images` and `imageTag` for images CI built, or `release` for an earlier Stack Deployment's commit and images (promote, rollback); with `{ file }`, preview that text without storing it |
 | `GET /api/v1/plans/:id`, `POST /api/v1/plans/:id/apply` | Read or apply a stored plan; `deleteOrphans` names services to delete |
 | `GET /api/v1/stack-deployments/:id` | A deployment's status, the commit it deployed, and each service's status and URLs |
 | `GET /api/v1/stacks/:id/deployments` | The latest deployments (`limit`, 10 by default, up to 50), those of one `commit`, or the one an apply with `idempotencyKey` started |

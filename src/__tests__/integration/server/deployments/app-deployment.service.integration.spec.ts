@@ -240,7 +240,7 @@ describe("durable App deployment ordering", () => {
         });
     });
 
-    it("forgets the settings of Deployments a roll back no longer reaches, keeping open and running ones", async () => {
+    it("forgets the settings of Deployments a rollback no longer reaches, keeping open and running ones", async () => {
         const db = ctx.getDataAccess().client;
         const ids = Array.from({ length: 23 }, () => randomUUID());
         for (const id of ids) await reserve(id);
@@ -304,7 +304,7 @@ describe("durable App deployment ordering", () => {
         expect(order).toEqual(["old applied", "new reserved"]);
     });
 
-    it("records the image and fingerprint of the build a Deployment runs, which a roll back keeps and a retry builds again", async () => {
+    it("records the image and fingerprint of the build a Deployment runs, which a rollback keeps and a retry builds again", async () => {
         const record = (id: string) => ctx.getDataAccess().client.appDeployment.findUniqueOrThrow({ where: { id } });
         const built = randomUUID();
         await reserve(built);

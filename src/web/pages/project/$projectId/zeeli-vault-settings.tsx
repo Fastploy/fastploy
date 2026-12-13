@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
-import { formatRelativeTime } from "@/shared/format/date";
 import {
     type ZeeliVaultChoice,
     type ZeeliVaultConnectOutcome,
@@ -9,6 +8,7 @@ import {
     zeeliVaultConnectMessages,
     zeeliVaultConnectOutcome,
 } from "@/shared/model/zeeli-vault.model";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
@@ -19,7 +19,6 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Switch } from "@/web/components/ui/switch";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -181,7 +180,6 @@ function ConnectButton({ environmentId }: { environmentId: string }) {
 }
 
 function LinkDetails({ environmentId, link }: { environmentId: string; link: ZeeliVaultLinkViewModel }) {
-    const { formatDateTime } = useDateFormat();
     const [confirming, setConfirming] = useState(false);
     const unlink = useApiMutation(appContracts.disconnectZeeliVault, { problems: "caller" });
     const autoDeploy = useApiMutation(appContracts.setZeeliVaultAutoDeploy, { problems: "caller" });
@@ -207,11 +205,8 @@ function LinkDetails({ environmentId, link }: { environmentId: string; link: Zee
         <>
             <dl className="space-y-1 text-copy-13">
                 <LinkFact label="Version">{link.latestVersion ?? "Not read yet"}</LinkFact>
-                <LinkFact
-                    label="Last checked"
-                    title={link.lastCheckedAt ? formatDateTime(link.lastCheckedAt) : undefined}
-                >
-                    {link.lastCheckedAt ? formatRelativeTime(link.lastCheckedAt) : "Never"}
+                <LinkFact label="Last checked">
+                    {link.lastCheckedAt ? <RelativeTime at={link.lastCheckedAt} /> : "Never"}
                 </LinkFact>
                 {link.lastError && (
                     <LinkFact label="Last error" className="text-danger">
@@ -272,23 +267,11 @@ function LinkDetails({ environmentId, link }: { environmentId: string; link: Zee
     );
 }
 
-function LinkFact({
-    label,
-    title,
-    className,
-    children,
-}: {
-    label: string;
-    title?: string;
-    className?: string;
-    children: ReactNode;
-}) {
+function LinkFact({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
     return (
         <div className="flex gap-4">
             <dt className="w-24 shrink-0 text-muted-foreground">{label}</dt>
-            <dd title={title} className={className}>
-                {children}
-            </dd>
+            <dd className={className}>{children}</dd>
         </div>
     );
 }

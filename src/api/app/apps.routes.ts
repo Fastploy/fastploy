@@ -8,6 +8,7 @@ import monitoringService from "@/server/apps/monitoring.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import computeEntityService from "@/server/compute/compute.service";
 import containerRegistryConnectionService from "@/server/connections/container-registry-connection.service";
+import { FASTPLOY_BACKUPS_NAME } from "@/server/connections/fastploy-backups.service";
 import gitConnectionService from "@/server/connections/git-connection.service";
 import githubAppService from "@/server/connections/github-app.service";
 import objectStorageConnectionService from "@/server/connections/object-storage-connection.service";
@@ -30,6 +31,17 @@ import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
+
+/**
+ * A Backup schedule's Storage Connection, from the ones the page reads anyway. Only Fastploy Backups, when this
+ * installation no longer offers it, is missing from them.
+ */
+function storageOf(id: string, connections: { id: string; name: string; managed: boolean }[]) {
+    const connection = connections.find((each) => each.id === id);
+    return connection
+        ? { name: connection.name, managed: connection.managed }
+        : { name: FASTPLOY_BACKUPS_NAME, managed: true };
+}
 
 async function runningCommitOf(app: { id: string; appType: string; sourceType: string }) {
     if (app.appType !== "APP" || app.sourceType === "CONTAINER") return undefined;
@@ -86,7 +98,10 @@ async function settingsOf(session: UserSession, app: StoredApp) {
         registryConnections,
         gitConnections,
         githubInstallations,
-        volumeBackups,
+        volumeBackups: volumeBackups.map((policy) => ({
+            ...policy,
+            storageConnection: storageOf(policy.storageConnectionId, storageConnections),
+        })),
         gitSshPublicKey,
         pushDeploySiblings,
         variables: variableViews.app,

@@ -129,6 +129,30 @@ it("lists cron jobs with their schedule in words, next run and last run, and the
     expect(screen.queryByText("Available after the first deploy.")).toBeNull();
 });
 
+it("lists a deleted job's runs under the name they had, marked deleted, not under the job that took its name", async () => {
+    const deleted = run({
+        id: "a0000000-0000-4000-8000-000000000008",
+        job: "Old cleanup",
+        trigger: "SCHEDULE",
+        command: "node old-cleanup.js",
+    });
+    const renamed = run({
+        id: "a0000000-0000-4000-8000-000000000007",
+        cronJobId: "cleanup",
+        job: "Hourly cleanup",
+        trigger: "SCHEDULE",
+    });
+    getAppCronJobs.mockResolvedValue({ status: "success", data: view({ runs: [deleted, renamed] }) });
+    renderTab();
+
+    const deletedRow = await row("Old cleanup");
+    expect(within(deletedRow).getByText("Deleted")).toBeTruthy();
+    expect(within(deletedRow).getByText("node old-cleanup.js")).toBeTruthy();
+    const renamedRow = await row("Hourly cleanup");
+    expect(within(renamedRow).queryByText("Deleted")).toBeNull();
+    expect(screen.queryByText("Command")).toBeNull();
+});
+
 it("shows a run its Server skipped, without a duration, and why", async () => {
     const skipped = run({
         id: "a0000000-0000-4000-8000-000000000009",

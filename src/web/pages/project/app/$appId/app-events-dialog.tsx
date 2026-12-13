@@ -1,10 +1,10 @@
 import { IconHistory as HistoryIcon, IconAlertTriangleFilled as WarningIcon } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
-import { formatRelativeTime } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { EventInfoModel } from "@/shared/model/event-info.model";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import {
     Dialog,
     DialogBody,
@@ -16,7 +16,6 @@ import {
 import { SkeletonRows } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { cn } from "@/web/lib/utils/utils";
 import { eventNote, eventReasonCode, eventTitle } from "./app-events.utils";
 
@@ -71,7 +70,6 @@ function AppEventsList({ appId }: { appId: string }) {
 
 /** One event: what happened in product words, the time, then what the Compute said and which Replica. */
 function AppEventItem({ event }: { event: EventInfoModel }) {
-    const { formatDateTime } = useDateFormat();
     const warning = event.type !== "Normal";
     const title = eventTitle(event.reason, event.note);
     // A message that only repeats the title, such as "Container started", is left out.
@@ -89,13 +87,7 @@ function AppEventItem({ event }: { event: EventInfoModel }) {
                         {warning && <span className="sr-only">Warning: </span>}
                         {title}
                     </p>
-                    <time
-                        dateTime={new Date(event.eventTime).toISOString()}
-                        title={formatDateTime(event.eventTime, true)}
-                        className="shrink-0 text-copy-13 text-tertiary tabular-nums"
-                    >
-                        {formatRelativeTime(event.eventTime)}
-                    </time>
+                    <RelativeTime at={event.eventTime} className="shrink-0 text-copy-13 text-tertiary tabular-nums" />
                 </div>
                 {note && <p className="wrap-anywhere text-copy-13 text-muted-foreground">{note}</p>}
                 <p className="flex flex-wrap items-center gap-x-3 font-mono text-label-12 text-tertiary">

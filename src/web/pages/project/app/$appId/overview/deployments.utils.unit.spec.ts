@@ -131,7 +131,7 @@ describe("deployment line", () => {
         expect(deploymentSourceId(deployment({ gitCommit: "e4bb774aaaa" }))).toBe("e4bb774");
     });
 
-    it("says which Deployment a roll back returns to, and its image or commit", () => {
+    it("says which Deployment a rollback returns to, and its image or commit", () => {
         const when = "Dec 12, 21:04";
         expect(rollbackPrompt(deployment({ image: "ghcr.io/acme/web:v1", gitCommit: "abcdef1234" }), when).title).toBe(
             "Roll back to ghcr.io/acme/web:v1?",
@@ -259,8 +259,8 @@ describe("deploymentOrigin", () => {
         expect(deploymentOrigin({ trigger: "push", triggeredBy: "alex" }, "main")).toBe("Push to main by alex");
         expect(deploymentOrigin({ trigger: "push" })).toBe("Push");
         expect(deploymentOrigin({ trigger: "file" }, "main")).toBe("fastploy.yaml apply");
-        expect(deploymentOrigin({ trigger: "rollback", triggeredBy: "Ana" })).toBe("Roll back by Ana");
-        expect(deploymentOrigin({ trigger: "cancel", triggeredBy: "Ana" })).toBe("Roll back after cancel by Ana");
+        expect(deploymentOrigin({ trigger: "rollback", triggeredBy: "Ana" })).toBe("Rollback by Ana");
+        expect(deploymentOrigin({ trigger: "cancel", triggeredBy: "Ana" })).toBe("Rollback after cancel by Ana");
         expect(deploymentOrigin({ trigger: "cli", triggeredBy: "Ana" })).toBe("CLI deploy by Ana");
         expect(deploymentOrigin({ trigger: "api" })).toBe("API deploy");
         expect(deploymentOrigin({})).toBeUndefined();

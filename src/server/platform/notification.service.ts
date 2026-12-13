@@ -32,7 +32,7 @@ function commitLabel(deployment: DeployedApp["deployments"][number] | undefined)
     return ` · ${deployment.gitCommitHash.slice(0, 7)} ${deployment.gitCommitMessage?.split("\n")[0] ?? ""}`.trimEnd();
 }
 
-/** A finished roll back, a cancel's included, is its own event; one that failed is a failed Deployment like any other. */
+/** A finished rollback, a cancel's included, is its own event; one that failed is a failed Deployment like any other. */
 function deploymentEvent(outcome: DeploymentOutcome, deployment: DeployedApp["deployments"][number] | undefined) {
     if (!outcome.succeeded) return "deployment.failed";
     return runsEarlierDeployment(deployment?.trigger) ? "deployment.rolled_back" : "deployment.succeeded";

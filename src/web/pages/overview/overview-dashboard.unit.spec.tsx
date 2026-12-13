@@ -280,14 +280,14 @@ it("takes a read Alert off Needs attention while the line under the answer keeps
     const signIn = alertRow({
         id: "a1",
         kind: "SERVER_SIGN_IN",
-        subjectName: "test-bed-1 (internal-compute)",
+        subjectName: "Server test-bed-1 on Compute internal-compute",
         detail: "Someone signed in to this Server without the Fastploy Server terminal.",
         path: "/compute/c1?tabName=security",
         appId: null,
     });
     renderDashboard(data(), [
         signIn,
-        { ...signIn, id: "a0", subjectName: "test-bed-2 (internal-compute)", read: true },
+        { ...signIn, id: "a0", subjectName: "Server test-bed-2 on Compute internal-compute", read: true },
     ]);
     setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
     expect(await screen.findByText(/1 read Alert still open/)).toBeTruthy();

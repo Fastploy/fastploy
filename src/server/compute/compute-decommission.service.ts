@@ -1,4 +1,5 @@
 import type { ComputeNodeCleanupTask, Prisma } from "@prisma/client";
+import { dateFormat } from "@/shared/format/date";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
@@ -80,7 +81,7 @@ class ComputeDecommissionService {
         });
         if (kept?.deletedAt) {
             throw new ServiceException(
-                `Backups of databases deleted from this Compute stay restorable until ${keptUntil(kept.deletedAt).toISOString().slice(0, 10)}. Remove the Compute after that.`,
+                `Backups of databases deleted from this Compute stay restorable until ${dateFormat("UTC").formatDate(keptUntil(kept.deletedAt))}. Remove the Compute after that.`,
             );
         }
     }

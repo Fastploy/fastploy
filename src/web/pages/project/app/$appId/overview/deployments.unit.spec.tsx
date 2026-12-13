@@ -131,9 +131,9 @@ describe("Deployments timeline", () => {
         renderTab({ app: { ...image, gitBranch: null } });
 
         expect(await screen.findByText(/Redeploy by Alex ·/)).toBeTruthy();
-        expect(screen.getByText(/Roll back by Alex ·/)).toBeTruthy();
+        expect(screen.getByText(/Rollback by Alex ·/)).toBeTruthy();
         expect(screen.getByText(/Deploy hook ·/)).toBeTruthy();
-        expect(screen.getByText(/Roll back after cancel by Ana ·/)).toBeTruthy();
+        expect(screen.getByText(/Rollback after cancel by Ana ·/)).toBeTruthy();
         expect(screen.getByText("Cancelled by Alex")).toBeTruthy();
         expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
         // An ended Deployment has nothing to cancel.

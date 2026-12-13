@@ -1,5 +1,6 @@
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
+import { dateFormat } from "@/shared/format/date";
 import { type Command, type Input, text } from "../command";
 import { CliError } from "../errors";
 import { orNoRun, type Run } from "../runs";
@@ -9,8 +10,8 @@ import { follow, runResult } from "./run";
 
 type CronJob = OutputOf<typeof v1Contracts.listCronJobs>[number];
 
-/** "2026-10-28 03:00 UTC". */
-const time = (value?: Date | null) => (value ? `${value.toISOString().slice(0, 16).replace("T", " ")} UTC` : "-");
+/** "28 Oct 2026, 03:00 UTC". */
+const time = (value?: Date | null) => (value ? dateFormat("UTC").formatDateTime(value) : "-");
 
 const OUTCOME = { SUCCEEDED: "Succeeded", CANCELLED: "Cancelled", SKIPPED: "Skipped" };
 

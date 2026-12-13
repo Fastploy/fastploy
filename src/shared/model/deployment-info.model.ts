@@ -14,7 +14,7 @@ const deploymentStatusEnumZod = z.union([
 ]);
 
 /**
- * What started a Deployment: a deploy or redeploy from the dashboard, a roll back, a cancel that put the previous
+ * What started a Deployment: a deploy or redeploy from the dashboard, a rollback, a cancel that put the previous
  * version back, a push, an apply of fastploy.yaml, the CLI or REST API, the Deploy hook, a Zeeli Vault change, or
  * a saved setting that deploys at once.
  */
@@ -32,7 +32,7 @@ export const deploymentTriggerZodModel = z.enum([
     "settings",
 ]);
 export type DeploymentTrigger = z.infer<typeof deploymentTriggerZodModel>;
-/** A roll back, or a cancel that put the previous version back: both run an earlier Deployment's image again. */
+/** A rollback, or a cancel that put the previous version back: both run an earlier Deployment's image again. */
 export const runsEarlierDeployment = (trigger?: string | null) => trigger === "rollback" || trigger === "cancel";
 /** The pending change that says an App's last deploy failed: deploying runs it again, nothing else changed. */
 export const FAILED_DEPLOY_CHANGE = "Last deploy failed";

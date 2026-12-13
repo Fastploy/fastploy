@@ -18,6 +18,7 @@ import { DialogBody, DialogFooter } from "@/web/components/ui/dialog";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useFormActionResult } from "@/web/lib/hooks/use-form-action-result";
 import { deployNowAction } from "../deploy-now";
+import { unusedMountPath } from "./storage-defaults.utils";
 import { useVolumeSaveAction } from "./use-volume-save-action";
 
 /** The Volumes the App may attach, read when the dialog opens; one this App already attached is not offered again. */
@@ -56,13 +57,16 @@ export default function SharedStorageEditDialog({
 
     const { isLoadingVolumes, shareableVolumes } = useShareableVolumes(app, isOpen);
 
-    // The mounted volume keeps the size of the volume it shares, and its Server.
+    // The mounted volume keeps the size of the volume it shares, and its Server. It mounts where the other App mounts
+    // it, unless the person typed another path.
     const watchedSharedVolumeId = form.watch("sharedVolumeId");
     useEffect(() => {
         const selectedVolume = shareableVolumes.find((v) => v.id === watchedSharedVolumeId);
         if (!selectedVolume) return;
         form.setValue("size", selectedVolume.size);
-    }, [watchedSharedVolumeId, shareableVolumes, form.setValue]);
+        if (!form.getFieldState("containerMountPath").isDirty)
+            form.setValue("containerMountPath", unusedMountPath(selectedVolume.containerMountPath, app.appVolumes));
+    }, [watchedSharedVolumeId, shareableVolumes, form, app.appVolumes]);
 
     useFormActionResult<typeof appVolumeEditZodModel>(state, form, () => {
         form.reset();

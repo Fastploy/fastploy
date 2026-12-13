@@ -124,7 +124,7 @@ describe("rollback", () => {
 
         const result = await run(rollback, context, "web");
 
-        expect(result.text).toBe("web runs bbbbbbb from 2026-09-28T10:00:00.000Z again.");
+        expect(result.text).toBe("web runs bbbbbbb from 28 Sep 2026, 10:00 UTC again.");
         expect(result.data).toEqual({
             service: "web",
             deploymentId: "new",
@@ -165,7 +165,7 @@ describe("rollback", () => {
 
         const result = await run(rollback, context, "web", "--to", "aaaaaaa", "--no-wait");
 
-        expect(result.text).toBe("Rolling web back to aaaaaaa from 2026-09-28T10:00:00.000Z: new.");
+        expect(result.text).toBe("Rolling web back to aaaaaaa from 28 Sep 2026, 10:00 UTC: new.");
         expect(server.calls.map(({ method, path }) => `${method} ${path}`)).toContain(
             "POST /api/v1/apps/app-web/deploy/older/rollback",
         );
@@ -177,7 +177,7 @@ describe("rollback", () => {
         const result = await run(rollback, context, "web", "--dry-run");
 
         expect(result.data).toEqual({ service: "web", rollBackTo: "serving", commit: "bbbbbbb222" });
-        expect(result.text).toBe("fastploy rollback web would deploy bbbbbbb from 2026-09-28T10:00:00.000Z again.");
+        expect(result.text).toBe("fastploy rollback web would deploy bbbbbbb from 28 Sep 2026, 10:00 UTC again.");
         expect(server.calls.some(({ method }) => method === "POST")).toBe(false);
     });
 
@@ -223,11 +223,11 @@ describe("rollback", () => {
 
         const dry = await run(rollback, context, "web", "--dry-run");
         expect(dry.text).toBe(
-            "fastploy rollback web would deploy ghcr.io/acme/web:v2 from 2026-09-28T10:00:00.000Z again.",
+            "fastploy rollback web would deploy ghcr.io/acme/web:v2 from 28 Sep 2026, 10:00 UTC again.",
         );
         const result = await run(rollback, context, "web", "--to", "v1", "--no-wait");
 
-        expect(result.text).toBe("Rolling web back to ghcr.io/acme/web:v1 from 2026-09-28T10:00:00.000Z: new.");
+        expect(result.text).toBe("Rolling web back to ghcr.io/acme/web:v1 from 28 Sep 2026, 10:00 UTC: new.");
         expect(result.data).toMatchObject({ rolledBackTo: "first", image: "ghcr.io/acme/web:v1" });
         expect(server.calls.map(({ method, path }) => `${method} ${path}`)).toContain(
             "POST /api/v1/apps/app-web/deploy/first/rollback",

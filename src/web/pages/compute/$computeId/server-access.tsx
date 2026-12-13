@@ -4,7 +4,6 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import * as z from "zod";
 import { securityContracts } from "@/shared/contracts/app/security";
-import { formatRelativeTime } from "@/shared/format/date";
 import type {
     ServerAccessServer,
     ServerAccessView,
@@ -15,6 +14,7 @@ import { describeSignIn, shortFingerprint } from "@/shared/utils/server-access.u
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import EmptyState from "@/web/components/custom/empty-state";
 import { InputFormField } from "@/web/components/custom/input-form-field";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent } from "@/web/components/ui/card";
 import {
@@ -30,7 +30,6 @@ import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { Actions } from "@/web/lib/utils/actions.utils";
 
 const UPDATE_AGENT = "Sign-ins and SSH keys arrive with the next Fastploy OS update, which updates the Server Agent.";
@@ -53,15 +52,13 @@ export function ServerSignIns({ view }: { view: ServerAccessView }) {
 }
 
 function SignInList({ server }: { server: ServerAccessServer }) {
-    const { formatDateTime } = useDateFormat();
     if (server.status !== "REPORTED") return <ServerWaiting server={server} />;
     const [latest, ...older] = server.signIns;
     return (
         <div className="space-y-2">
             {latest ? (
                 <p className="text-copy-13 text-foreground">
-                    Last sign-in: {describeSignIn(latest)},{" "}
-                    <span title={formatDateTime(latest.at)}>{formatRelativeTime(latest.at)}</span>
+                    Last sign-in: {describeSignIn(latest)}, <RelativeTime at={latest.at} />
                 </p>
             ) : (
                 <p className="text-copy-13 text-muted-foreground">No sign-ins in the last 30 days</p>
@@ -78,9 +75,10 @@ function SignInList({ server }: { server: ServerAccessServer }) {
                                 <span className="min-w-0 flex-1 text-copy-13 text-foreground">
                                     {describeSignIn(signIn)}
                                 </span>
-                                <span className="text-copy-13 text-muted-foreground tabular-nums">
-                                    {formatDateTime(signIn.at)}
-                                </span>
+                                <RelativeTime
+                                    at={signIn.at}
+                                    className="text-copy-13 text-muted-foreground tabular-nums"
+                                />
                             </ListRow>
                         ))}
                     </ListRowGroup>
@@ -295,7 +293,7 @@ function Removals({ removals }: { removals: SshKeyRemovalView[] }) {
                                 {shortFingerprint(removal.fingerprint)}
                             </p>
                             <p className="text-muted-foreground">
-                                {removal.requestedByEmail}, {formatRelativeTime(removal.createdAt)}
+                                {removal.requestedByEmail}, <RelativeTime at={removal.createdAt} />
                                 {removal.error && ` · ${removal.error}`}
                             </p>
                         </div>

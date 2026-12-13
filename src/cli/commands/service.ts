@@ -1,4 +1,5 @@
 import { v1Contracts } from "@/shared/contracts/v1";
+import { dateFormat } from "@/shared/format/date";
 import { rollbackBlocker } from "@/shared/model/deployment-info.model";
 import type { StackDeploymentStatus } from "@/shared/model/stack-api.model";
 import { api } from "../api";
@@ -9,8 +10,10 @@ import { type Deployment, failed, follow, WAIT_OPTIONS, waiting, waitMinutes } f
 import { ENVIRONMENT_OPTION, environmentFlag, linkedService, linkedStack, wantedEnvironment } from "../workspace";
 import { deployed, planAndApply } from "./deploy";
 
+const { formatDateTime } = dateFormat("UTC");
+
 function describe(item: Deployment) {
-    return `${item.image ?? item.gitCommit?.slice(0, 7) ?? item.deploymentId} from ${item.createdAt.toISOString()}`;
+    return `${item.image ?? item.gitCommit?.slice(0, 7) ?? item.deploymentId} from ${formatDateTime(item.createdAt)}`;
 }
 
 export function named(item: Deployment, wanted: string) {

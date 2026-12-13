@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
     lock: vi.fn(),
     tx: {} as Record<string, unknown>,
 }));
-// The transaction that reserves a roll back: the App's lock, then what the App's newest request is.
+// The transaction that reserves a rollback: the App's lock, then what the App's newest request is.
 mocks.tx = { $executeRaw: mocks.lock, appDeployment: { findFirst: (query: unknown) => mocks.request(query) } };
 vi.mock("../adapters/db.client", () => ({
     default: {
@@ -288,7 +288,7 @@ describe("rolling back a rollout whose new Replica stopped", () => {
 
     beforeEach(() => newest("d-3"));
 
-    it("runs the newest other Deployment that finished again as a roll back, and tells open pages", async () => {
+    it("runs the newest other Deployment that finished again as a rollback, and tells open pages", async () => {
         rolledOut("d-3");
 
         await deploymentCancelService.rollBackStopped("app-a", "d-3");
@@ -316,7 +316,7 @@ describe("rolling back a rollout whose new Replica stopped", () => {
         expect(mocks.report).not.toHaveBeenCalled();
     });
 
-    it("reads the App's newest request inside the transaction that reserves the roll back, once it holds the App", async () => {
+    it("reads the App's newest request inside the transaction that reserves the rollback, once it holds the App", async () => {
         rolledOut("d-3");
 
         await deploymentCancelService.rollBackStopped("app-a", "d-3");
@@ -342,7 +342,7 @@ describe("rolling back a rollout whose new Replica stopped", () => {
         );
     });
 
-    it("never rolls back a roll back, or a cancel's, so a version that cannot run in the Environment ends there", async () => {
+    it("never rolls back a rollback, or a cancel's, so a version that cannot run in the Environment ends there", async () => {
         for (const trigger of ["rollback", "cancel"]) {
             rolledOut("d-3");
             newest("d-3", trigger);
@@ -371,13 +371,13 @@ describe("rolling back a rollout whose new Replica stopped", () => {
         const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
         onTestFinished(() => error.mockRestore());
         rolledOut("d-3");
-        mocks.reserveRollback.mockRejectedValueOnce(new Error("The database refused the roll back."));
+        mocks.reserveRollback.mockRejectedValueOnce(new Error("The database refused the rollback."));
 
         await deploymentCancelService.rollBackStopped("app-a", "d-3");
 
         expect(mocks.dlog).toHaveBeenCalledWith(
             "d-3",
-            "[WARN] Rolling back failed: The database refused the roll back.",
+            "[WARN] Rolling back failed: The database refused the rollback.",
         );
         expect(error).toHaveBeenCalledWith("[Rollout] Deployment d-3 could not be rolled back.", expect.any(Error));
         expect(mocks.buildAndDeploy).not.toHaveBeenCalled();

@@ -68,7 +68,9 @@ it("shows the score, the state, each severity found, and when the newest report 
     expect(screen.getByText("3 high")).toBeTruthy();
     expect(screen.getByText("2 low")).toBeTruthy();
     expect(screen.queryByText("0 medium")).toBeNull();
-    expect(screen.getByText("Checked 10 minutes ago")).toBeTruthy();
+    const checked = screen.getByText("10 minutes ago");
+    expect(checked.parentElement?.textContent).toBe("Checked 10 minutes ago");
+    expect(checked.getAttribute("title")).toMatch(/ UTC$/);
 });
 
 it("waits for the first reports without a score", () => {

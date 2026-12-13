@@ -2,7 +2,7 @@ import type { AlertKind } from "@prisma/client";
 import { dateFormat } from "@/shared/format/date";
 import type { Problem } from "../runtime/rollout-decide.utils";
 import type { LossBlock } from "../runtime/server-loss.utils";
-import type { AlertInput } from "./alert.service";
+import { type AlertInput, serverSubjectName } from "./alert.service";
 
 const { formatDateTime } = dateFormat("UTC");
 
@@ -18,7 +18,7 @@ export function serverAlert(server: ServerRow, kind: AlertKind, detail: string):
         organizationId: server.compute.organizationId,
         kind,
         subjectId: server.id,
-        subjectName: `${server.name} (${server.compute.name})`,
+        subjectName: serverSubjectName(server.name, server.compute.name),
         path: `/compute/${server.computeId}`,
         detail,
         computeId: server.computeId,

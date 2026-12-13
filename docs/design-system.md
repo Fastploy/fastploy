@@ -530,8 +530,22 @@ Times show in the zone the person picked under Settings › Account and security
 browser's own zone by default, or UTC. Take the formatters from `useDateFormat()`; never format a date without a zone.
 `formatDate` and `formatDateTime` write "12 Sep 2026" and "12 Sep 2026, 09:12 GMT+2": every time
 names its zone. Text the server stores or emails once for everyone, such as Alert details, uses
-`dateFormat("UTC")`. Relative times ("2 hours ago") carry the absolute date as their tooltip. Logs
-and charts use 24-hour time in the same zone; a log line's tooltip gives its full time and zone.
+`dateFormat("UTC")`, and so does the CLI's text, except a time a person pastes into an option, such as
+`backups list`'s for `backups restore --to`, which is RFC 3339 to the second. Neither stores a relative time,
+which goes stale.
+Logs and charts use 24-hour time in the same zone; a log line's tooltip gives its full time and zone.
+
+Which form a time takes depends on where it shows:
+
+- **Lists and rows** say when something happened as a relative time, "3 minutes ago", with the full
+  date and time on hover: `<RelativeTime at={…} />` (`src/web/components/custom/relative-time.tsx`),
+  never `formatRelativeTime` beside a hand-made `title` or `formatDateTime` in a table column.
+- **Deadlines** in a list, such as when a key or an invitation expires, show their date
+  (`formatDate`), since "in 3 months" hides the day it stops working.
+- **Details, dialogs and logs** show the absolute time (`formatDateTime`), with seconds where the
+  order of events matters, such as a restore point or a lost Server.
+- A sentence that summarises, such as the Overview's "Last deployed 3 minutes ago", may use
+  `formatRelativeTime` inside its text.
 
 Every formatter lives in `src/shared/format`, for the dashboard, the server and the CLI alike:
 `date.ts` (the formatters above, relative times, durations, clocks, chart times, a zone's wall

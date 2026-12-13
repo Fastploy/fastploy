@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import type { TeamGroup, TeamMember } from "@/shared/contracts/app/team";
 import { memberRemovalRefusal } from "@/shared/utils/organization-member.utils";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { Button } from "@/web/components/ui/button";
 import {
@@ -22,7 +23,6 @@ import {
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -40,7 +40,6 @@ export default function UsersTable({
     /** The signed-in person, who is never offered changes to their own access. */
     session: { email: string };
 }) {
-    const { formatDate, formatDateTime } = useDateFormat();
     const openDialog = useConfirmDialog((state) => state.openConfirmDialog);
     const [selectedUsers, setSelectedUsers] = React.useState<TeamMember[]>([]);
     const [isRoleDialogOpen, setIsRoleDialogOpen] = React.useState(false);
@@ -135,13 +134,13 @@ export default function UsersTable({
                         "createdAt",
                         "Joined",
                         true,
-                        (item) => <span className="text-muted-foreground">{formatDate(item.createdAt)}</span>,
+                        (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
                     ],
                     [
                         "updatedAt",
                         "Updated",
                         false,
-                        (item) => <span className="text-muted-foreground">{formatDateTime(item.updatedAt)}</span>,
+                        (item) => <RelativeTime at={item.updatedAt} className="text-muted-foreground" />,
                     ],
                 ]}
                 data={users}

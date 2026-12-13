@@ -101,6 +101,9 @@ const volumeBackupView = z.object({
     createdAt: z.date(),
     updatedAt: z.date(),
     storageConnection: z.object({ name: z.string(), managed: z.boolean() }),
+    lastRun: z.object({ status: z.string(), createdAt: z.date(), finishedAt: z.date().nullable() }).nullable(),
+    /** None while the schedule is paused. */
+    nextRunAt: z.date().nullable(),
 });
 
 const variablesView = z.object({ names: z.array(z.string()), form: appVariablesFormZodModel.optional() });

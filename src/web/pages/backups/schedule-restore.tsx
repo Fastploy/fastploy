@@ -19,7 +19,7 @@ export function ScheduleRestoreButton({ policyId, name }: { policyId: string; na
     return (
         <>
             <Button aria-label={`Restore a Backup of ${name}`} size="sm" variant="ghost" onClick={() => setOpen(true)}>
-                <Restore /> Restore
+                <Restore /> <span className="hidden @lg:inline">Restore</span>
             </Button>
             {open && <ScheduleRestoreDialog policyId={policyId} onClose={() => setOpen(false)} />}
         </>

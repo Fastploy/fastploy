@@ -229,7 +229,7 @@ class RegistryService {
     }
 
     /**
-     * So registry cleanup, deleting either App and roll backs treat it as this App's own image. Call it in the
+     * So registry cleanup, deleting either App and rollbacks treat it as this App's own image. Call it in the
      * Compute's turn: a collection would delete layers mounted before the manifest that names them.
      */
     async copyImage(

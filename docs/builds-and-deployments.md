@@ -108,7 +108,7 @@ repository (`POST /v2/<app>/blobs/uploads/?mount=<digest>&from=<other app>`, whi
 puts the manifest's bytes unchanged, so the copy has the same digest. The Deployment records the new build
 name, the digest and the fingerprint before the turn ends, and its log says `Reused the image web in Staging built for
 abc1234 12 minutes ago; no build.` If anything fails, the log says so and the commit builds; reuse never
-fails a Deployment. The copy is an ordinary tag of the App's repository, so cleanup, roll backs and
+fails a Deployment. The copy is an ordinary tag of the App's repository, so cleanup, rollbacks and
 deleting either App treat each image as their own: the blobs are shared, and garbage collection keeps a
 blob while any tagged manifest references it. A changed build
 variable builds again. A changed variable only the running App reads does not: "Deploy changes" keeps the
@@ -127,17 +127,17 @@ Deployment again, so it copies the image or builds. The Compute's minute mainten
 build ended unseen, by a cancel, a newer deploy or a control-plane restart. Only a Deployment with a build
 of its own is waited for, so two never wait for each other; a forced build never waits.
 
-A roll back restores the earlier variables and Zeeli Vault version and runs the image its Deployment
+A rollback restores the earlier variables and Zeeli Vault version and runs the image its Deployment
 ran: `reserveRetryInTransaction` copies that Deployment's `buildJobName`, the image's tag in the
 registry, and its `buildDigest`, and `BuildService.buildApp` deploys that digest while the registry has it, however long
-ago its build ended. The open request names the tag, so the registry cleanup below keeps it until the roll back
-ran. A roll back never builds because the Deployment it goes back to was forced to, as every push to a
+ago its build ended. The open request names the tag, so the registry cleanup below keeps it until the rollback
+ran. A rollback never builds because the Deployment it goes back to was forced to, as every push to a
 branch is. When the image is gone, it builds the commit again, and its log says
 `The image of build ... is no longer in the registry, so commit ... builds again.` A retry is the same
 request again and builds as it did.
 
 Each Deployment keeps the settings and variables it ran with, encrypted, in `AppDeployment.encryptedApp`;
-roll backs and retries run from that snapshot. The daily maintenance clears it for each App's Deployments
+rollbacks and retries run from that snapshot. The daily maintenance clears it for each App's Deployments
 beyond its 20 newest (`AppDeploymentService.forgetOldSnapshots`), so secret values an App no longer uses
 are not kept forever. Roll back offers the Deployments that rolled out among the 20 newest the App's history
 lists, so each still has its snapshot. A Deployment that is open or
@@ -407,7 +407,7 @@ The previous version's pre-deploy command runs again, as in any rollback. With n
 first deploy, its Replicas stop and the App is not running; like a stop, the App domains stay.
 
 A deploy never deletes a Volume: a Volume goes only when someone deletes it, and its data leaves its Server once
-no Replica mounts it. A version before that mounted a deleted Volume cannot run again, so the cancel's roll back
+no Replica mounts it. A version before that mounted a deleted Volume cannot run again, so the cancel's rollback
 fails with "The Volume at /data was deleted." Whenever the rollback fails, the request reopens as
 `DEPLOYING`, its rollout is followed again, and the cancel fails with "The Deployment could not be cancelled
 and rolls out on: …". For a request cancelled before its rollout, that message goes to its log instead.
@@ -442,8 +442,8 @@ back:
   Deployment that finished, as a cancel does: a new Deployment with the trigger `rollback`, so that version keeps
   serving, or serves again where the rollout already stopped it (`deploymentCancelService.rollBackStopped`). Only a
   rollout whose failure ended its own request rolls back, only while the App still runs it and it is the App's newest
-  request, read inside the transaction that reserves the roll back once it holds the App, so a newer deploy, even one
-  still building or one a Stack reserves meanwhile, is never replaced. A roll back, or a cancel's, never rolls back
+  request, read inside the transaction that reserves the rollback once it holds the App, so a newer deploy, even one
+  still building or one a Stack reserves meanwhile, is never replaced. A rollback, or a cancel's, never rolls back
   in turn: a version that cannot run in the Environment, such as one whose database is down, ends there. A first
   Deployment has nothing to roll back to and stays as it is.
 - Another problem that waiting cannot fix: `ERROR` at once. `replicaProblems` in
