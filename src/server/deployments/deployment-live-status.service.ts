@@ -47,6 +47,7 @@ const LIVE_APP = {
             id: true,
             deploymentId: true,
             replicas: true,
+            minReadySeconds: true,
             acceptedAt: true,
             endedAt: true,
             startedAt: true,
@@ -92,6 +93,9 @@ class DeploymentLiveStatusService {
     async statusOf(appIds: string[], now = new Date()): Promise<AppLiveStatusModel[]> {
         if (appIds.length === 0) return [];
         const apps = await dataAccess.client.app.findMany({ where: { id: { in: appIds } }, select: LIVE_APP });
+        const serving = await servingRollouts(
+            apps.flatMap(({ id, rollouts: [rollout] }) => (failed(rollout) ? [id] : [])),
+        );
         return apps.map((app) =>
             appLiveStatus({
                 app: {
@@ -108,6 +112,7 @@ class DeploymentLiveStatusService {
                 computeStatus: app.environment.compute.status,
                 latest: app.deployments[0],
                 rollout: app.rollouts[0],
+                serving: serving.get(app.id),
                 replicas: app.replicaRows.map(({ server, ...replica }) => ({
                     ...replica,
                     server: {
@@ -120,6 +125,21 @@ class DeploymentLiveStatusService {
             }),
         );
     }
+}
+
+const failed = (rollout?: { acceptedAt: Date | null; endedAt: Date | null }) =>
+    !!rollout?.endedAt && !rollout.acceptedAt;
+
+/** The last accepted rollout of each App whose newest one failed: its Replicas are the ones that serve. */
+async function servingRollouts(appIds: string[]) {
+    if (appIds.length === 0) return new Map<string, { id: string; replicas: number }>();
+    const rollouts = await dataAccess.client.rollout.findMany({
+        where: { appId: { in: appIds }, acceptedAt: { not: null } },
+        orderBy: { startedAt: "desc" },
+        distinct: ["appId"],
+        select: { id: true, appId: true, replicas: true },
+    });
+    return new Map(rollouts.map(({ appId, ...rollout }) => [appId, rollout]));
 }
 
 const deploymentLiveStatusService = new DeploymentLiveStatusService();

@@ -177,6 +177,35 @@ describe("AppStatusSummary", () => {
         expect(screen.getAllByText("Stopped")).toHaveLength(2);
         expect(screen.getByRole("button", { name: /Stopped/ }).textContent).toContain("2 minutes ago");
         expect(screen.queryByText("Domains")).toBeNull();
+        cleanup();
+
+        // A deploy that keeps it stopped reads Building from its own time; a stale Stop time never shows beside it.
+        mocks.appStatus.set(
+            "demo-app",
+            live({
+                replicas: 0,
+                deploymentStatus: "BUILDING",
+                deploymentStartedAt: new Date(Date.now() - 60_000).toISOString(),
+                stoppedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+            }),
+        );
+        render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
+        expect(screen.getByRole("button", { name: /Building/ }).textContent).toContain("1 minute ago");
+    });
+
+    it("says a rollout whose Replicas are all ready checks they stay up, so 2/2 beside Deploying never looks stuck", () => {
+        mocks.appStatus.set(
+            "demo-app",
+            live({ deploymentStatus: "DEPLOYING", replicas: 2, readyReplicas: 2, confirming: true }),
+        );
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.getByText("2/2 replicas running").nextElementSibling?.textContent).toBe(
+            "Every Replica is ready. Fastploy checks they stay up before the deploy is done.",
+        );
+        cleanup();
+        mocks.appStatus.set("demo-app", live({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 2 }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.queryByText(/checks they stay up/)).toBeNull();
     });
 
     it("lists each Replica with the Server it runs on and its state, from the live status that counts them", () => {

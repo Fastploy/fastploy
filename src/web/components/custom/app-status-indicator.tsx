@@ -2,7 +2,7 @@ import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import { describeStatus } from "@/shared/status/registry";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { partlyReady } from "@/web/lib/utils/app-replicas.utils";
+import { confirmingNote, partlyReady } from "@/web/lib/utils/app-replicas.utils";
 import { statusDotClass } from "@/web/lib/utils/status-dot.utils";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -68,12 +68,10 @@ function readStatus(
 }
 
 /** How many Replicas run, or for an Unknown App which Server doesn't answer. */
-function settledTooltip(
-    { deploymentStatus, readyReplicas = 0, replicas = 0, serverReason }: AppLiveStatusModel,
-    label: string,
-) {
+function settledTooltip(status: AppLiveStatusModel, label: string) {
+    const { deploymentStatus, readyReplicas = 0, replicas = 0, serverReason } = status;
     if (deploymentStatus === "DEPLOYED" || deploymentStatus === "DEPLOYING")
-        return `${readyReplicas} of ${replicas} Replicas running`;
+        return [`${readyReplicas} of ${replicas} Replicas running`, confirmingNote(status)].filter(Boolean).join("\n");
     return (deploymentStatus === "UNKNOWN" && serverReason) || label;
 }
 

@@ -217,7 +217,7 @@ describe("deployment.service", () => {
         await expect(deploymentService.startApp(app)).rejects.toThrow("The container exited.");
         expect(dataAccess.client.app.update).toHaveBeenCalledWith({
             where: { id: "app-1" },
-            data: { desiredState: "RUNNING" },
+            data: { desiredState: "RUNNING", stoppedAt: null },
         });
         expect(rolloutService.open).toHaveBeenCalledWith("d1", "app-1", expect.objectContaining({ replicas: 2 }));
         expect(rolloutService.waitForEnd).toHaveBeenCalledWith("r2", expect.any(Number));

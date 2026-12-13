@@ -28,6 +28,7 @@ import { claimOnSave, claimVerified, heldMessage, holderElsewhere } from "./host
 const ACTIVE_RECHECK_INTERVAL_MS = 15 * 60_000;
 const NOT_SERVING = "HTTPS is ready. The App serves traffic once one of its Replicas runs.";
 const APP_STOPPED = "HTTPS is ready, but the App is stopped. Start the App to serve this domain.";
+const APP_STARTING = "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.";
 const appPortNumberZodModel = z.number().int().min(1).max(65_535);
 
 type AppDomainInput = { appId: string; id?: string; hostname: string; pathPrefix: string; port: number };
@@ -377,8 +378,11 @@ class AppDomainService {
         const insecureProxy = await this.insecureProxy(appDomain);
         if (insecureProxy) return ["ERROR", insecureProxy];
         if (app.desiredState === "STOPPED") return ["APP_STOPPED", APP_STOPPED];
-        if (!(await this.isDeployed(app.id))) return ["WAITING_FOR_DEPLOYMENT", NOT_SERVING];
-        return ["ACTIVE", null];
+        if (await this.isDeployed(app.id)) return ["ACTIVE", null];
+        // A Start rolls out what was deployed: nothing waits for a deploy, and its acceptance puts the domain live.
+        if (appDomain.status === "APP_STOPPED" && (await this.isRollingOut(app.id)))
+            return ["APP_STOPPED", APP_STARTING];
+        return ["WAITING_FOR_DEPLOYMENT", NOT_SERVING];
     }
 
     /**
@@ -516,6 +520,10 @@ class AppDomainService {
     }
 
     /** So the proxy has somewhere to send traffic. */
+    private async isRollingOut(appId: string) {
+        return (await dataAccess.client.rollout.count({ where: { appId, endedAt: null } })) > 0;
+    }
+
     private async isDeployed(appId: string) {
         const ready = await dataAccess.client.replica.count({
             where: { appId, role: "APP", desiredState: "RUN", ready: true },

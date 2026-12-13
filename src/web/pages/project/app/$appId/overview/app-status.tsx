@@ -22,7 +22,13 @@ import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { notReadyNote, partlyReady, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
+import {
+    confirmingNote,
+    notReadyNote,
+    partlyReady,
+    replicaSummary,
+    statusSince,
+} from "@/web/lib/utils/app-replicas.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -126,10 +132,12 @@ function ReplicaCount({ live, everDeployed }: { live?: AppLiveStatusModel; everD
     const summary = replicaSummary(live, everDeployed);
     if (!summary) return CHECKING;
     const note = notReadyNote(live);
+    const confirming = confirmingNote(live);
     return (
         <>
             <span className={cn("tabular-nums", note && "text-warning")}>{summary}</span>
             {note && <p className="mt-1 text-muted-foreground">{note}</p>}
+            {confirming && <p className="mt-1 text-muted-foreground">{confirming}</p>}
             {partlyReady(live) && live?.notReadyReason && (
                 <details className="mt-1">
                     <summary className="w-fit cursor-pointer text-tertiary hover:text-foreground">
@@ -214,7 +222,7 @@ function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; eve
     const [, openTab] = useTabNavigation();
     if (!live) return everDeployed ? CHECKING : <span className="text-muted-foreground">None yet</span>;
     if (!live.hasDeployment) return <span className="text-muted-foreground">None yet</span>;
-    const since = live.stoppedAt ?? live.deploymentStartedAt;
+    const since = statusSince(live);
     return (
         <button
             type="button"

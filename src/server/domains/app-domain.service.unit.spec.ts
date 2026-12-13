@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
         }),
     ),
     readyReplicas: vi.fn(async () => 1),
+    openRollouts: vi.fn(async () => 0),
     findCovering: vi.fn(),
     setDomainCompute: vi.fn(),
     findCompute: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock("../adapters/db.client", () => {
         appPort: { create: mocks.createPort },
         compute: { findUnique: mocks.findCompute },
         replica: { count: mocks.readyReplicas },
+        rollout: { count: mocks.openRollouts },
         stackMember: { findFirst: mocks.findMembership },
         appDomain: {
             count: mocks.countAppDomains,
@@ -378,6 +380,28 @@ describe("App domain status", () => {
             statusMessage: "HTTPS is ready, but the App is stopped. Start the App to serve this domain.",
         });
         expect(mocks.readyReplicas).not.toHaveBeenCalled();
+    });
+
+    it("keeps a starting App's domain App stopped until its Replicas are ready, never asking for a deploy", async () => {
+        certificateReady();
+        mocks.addresses.mockResolvedValue({ ipv4: [COMPUTE_IP], ipv6: [] });
+        mocks.readyReplicas.mockResolvedValue(0);
+        mocks.openRollouts.mockResolvedValue(1);
+        onTestFinished(() => {
+            mocks.readyReplicas.mockResolvedValue(1);
+            mocks.openRollouts.mockResolvedValue(0);
+        });
+        const starting = stored({ status: "APP_STOPPED" });
+        expect(await syncStatus(starting)).toMatchObject({
+            status: "APP_STOPPED",
+            statusMessage: "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.",
+        });
+        expect(mocks.openRollouts).toHaveBeenCalledWith({ where: { appId: "app-1", endedAt: null } });
+        // Once its Start ended without a ready Replica, it waits for a deploy as any App does.
+        mocks.openRollouts.mockResolvedValue(0);
+        expect(await syncStatus(starting)).toMatchObject({ status: "WAITING_FOR_DEPLOYMENT" });
+        mocks.readyReplicas.mockResolvedValue(1);
+        expect(await syncStatus(starting)).toMatchObject({ status: "ACTIVE" });
     });
 
     it("records the certificate's expiry and last failure for Alerts, and says a failing one keeps retrying", async () => {

@@ -28,9 +28,11 @@ export interface AppLiveStatusModel {
     hasDeployment: boolean;
     deploymentId?: string;
     deploymentStartedAt?: string;
+    /** Every Replica of the rollout under way is ready, and it checks they stay up before the deploy is done. */
+    confirming?: boolean;
     /**
-     * When someone stopped the App, while it is stopped: it reads "Stopped" since then, not since its deploy. Null
-     * clears an earlier one once it runs again.
+     * When someone stopped the App, while it reads stopped: it reads "Stopped" since then, not since its deploy. Null
+     * clears an earlier one otherwise.
      */
     stoppedAt?: string | null;
     buildJobName?: string;

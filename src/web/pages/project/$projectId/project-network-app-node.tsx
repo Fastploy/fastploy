@@ -18,6 +18,7 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { statusSince } from "@/web/lib/utils/app-replicas.utils";
 import { appKindLabel } from "@/web/lib/utils/app-source.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deletingLabel } from "./app-deletion.utils";
@@ -231,9 +232,10 @@ function AppNodeState({
 
 /** When the App last deployed, or was stopped, from its live status; the full time is the tooltip. */
 function LastDeploy({ appId }: { appId: string }) {
-    const startedAt = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStartedAt);
+    const deploymentStartedAt = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStartedAt);
     const stoppedAt = useAppStatus((state) => state.appStatus.get(appId)?.stoppedAt);
-    const at = stoppedAt ?? startedAt;
+    const deploymentStatus = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStatus);
+    const at = deploymentStatus && statusSince({ deploymentStatus, deploymentStartedAt, stoppedAt });
     if (!at) return null;
     return <RelativeTime at={at} className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" />;
 }

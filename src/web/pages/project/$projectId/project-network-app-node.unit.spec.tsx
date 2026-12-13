@@ -74,6 +74,18 @@ describe("AppNode", () => {
         expect(screen.getByText("Stopped")).toBeTruthy();
         expect(screen.getByText("2 minutes ago")).toBeTruthy();
         expect(screen.queryByText("3 hours ago")).toBeNull();
+        cleanup();
+
+        // Started again and scaled to none, the time it was once stopped no longer stands.
+        setStatus({
+            deploymentStatus: "DEPLOYED",
+            replicas: 0,
+            deploymentStartedAt: "2026-12-07T07:00:00Z",
+            stoppedAt: "2026-12-07T09:58:00Z",
+        });
+        renderNode();
+        expect(screen.getByText("3 hours ago")).toBeTruthy();
+        expect(screen.queryByText("2 minutes ago")).toBeNull();
     });
 
     it("names the App kind when there is no hostname", () => {

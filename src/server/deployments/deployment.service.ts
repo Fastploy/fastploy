@@ -240,9 +240,13 @@ class DeploymentService {
         await cronJobPlacementService.reconcileForApp(app.id);
     }
 
-    private async saveDesiredState(appId: string, desiredState: "RUNNING" | "STOPPED") {
+    /** The time it was stopped goes with the Stop it dated. */
+    private async saveRunning(appId: string) {
         try {
-            await dataAccess.client.app.update({ where: { id: appId }, data: { desiredState } });
+            await dataAccess.client.app.update({
+                where: { id: appId },
+                data: { desiredState: "RUNNING", stoppedAt: null },
+            });
         } finally {
             liveChanges.publish({ topic: "app", id: appId });
         }
@@ -251,7 +255,7 @@ class DeploymentService {
     /** Returns once they are available, or throws why they are not. */
     async startApp(app: AppExtendedModel) {
         await appDeploymentService.withMutableApp(app.id, async () => {
-            await this.saveDesiredState(app.id, "RUNNING");
+            await this.saveRunning(app.id);
             await cronJobPlacementService.reconcileForApp(app.id);
             const { rolloutId } = await this.rollOutAgain({ ...app, desiredState: "RUNNING" }, "START");
             await this.waitForRollout(rolloutId);
@@ -277,10 +281,6 @@ class DeploymentService {
         await appDeploymentService.reopenRollout(app.id, deploymentId);
         const rolloutId = await rolloutService.open(deploymentId, app.id, {
             ...rolloutTiming(app, spec),
-            // A Start runs a Deployment that served before, with nothing else running: no old Replica waits on its
-            // Replicas staying ready, so it is accepted as they are ready, and the App reads Running and its domains go
-            // live the moment its count reads ready.
-            ...(reason === "START" ? { minReadySeconds: 0 } : {}),
             ...autoscaleOf(app),
             replicas: await replicasOf(app, reason),
         });

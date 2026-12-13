@@ -1,4 +1,4 @@
-import { isWait, type MachineFacts, type MachineReplica, step } from "./rollout.machine";
+import { isWait, type MachineFacts, type MachineReplica, nextAvailableAt, step } from "./rollout.machine";
 
 const NOW = new Date("2026-12-07T12:00:00Z");
 const ago = (seconds: number) => new Date(NOW.getTime() - seconds * 1000);
@@ -222,5 +222,21 @@ describe("step: RECREATE, for an App with an unshared volume", () => {
         expect(step(facts([stopped], recreate))).toMatchObject({ place: 1, stop: [] });
         const done = step(facts([stopped, replica("n1", "new")], recreate));
         expect(done).toMatchObject({ accept: true, finish: true });
+    });
+});
+
+describe("nextAvailableAt", () => {
+    it("names when the first ready Replica outlasts its minimum ready time, and nothing once none waits", () => {
+        const window = { minReadySeconds: 10 };
+        const justReady = (id: string, seconds: number) => replica(id, "new", { readySince: ago(seconds) });
+        expect(nextAvailableAt(facts([justReady("a", 2), justReady("b", 6)], window))).toEqual(
+            new Date(NOW.getTime() + 4_000),
+        );
+        // One already available, one still starting: the starting one's report wakes the next pass.
+        expect(nextAvailableAt(facts([justReady("a", 20), starting("b")], window))).toBeUndefined();
+        // An old version's Replica, a check that proves readiness, and an accepted rollout wait for nothing.
+        expect(nextAvailableAt(facts([replica("o", "old", { readySince: ago(2) })], window))).toBeUndefined();
+        expect(nextAvailableAt(facts([justReady("a", 2)]))).toBeUndefined();
+        expect(nextAvailableAt(facts([justReady("a", 2)], { ...window, acceptedAt: ago(1) }))).toBeUndefined();
     });
 });

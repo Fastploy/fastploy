@@ -33,3 +33,20 @@ export function notReadyNote(live: AppLiveStatusModel | undefined) {
     if (!partlyReady(live)) return undefined;
     return `The App runs on the ready ones. ${live?.serverReason ?? "Logs below say why."}`;
 }
+
+/**
+ * What a rollout whose Replicas are all ready still does: it checks they stay up for its minimum ready time before the
+ * deploy is done, so "2/2" beside Deploying never looks stuck. Undefined otherwise.
+ */
+export function confirmingNote(live: AppLiveStatusModel | undefined) {
+    if (live?.deploymentStatus !== "DEPLOYING" || !live.confirming) return undefined;
+    return "Every Replica is ready. Fastploy checks they stay up before the deploy is done.";
+}
+
+/** When the App's status dates from: the Stop while it reads stopped, else its Deployment. */
+export function statusSince(
+    live: Pick<AppLiveStatusModel, "deploymentStatus" | "deploymentStartedAt" | "stoppedAt"> | undefined,
+) {
+    const stopped = live?.deploymentStatus === "SHUTDOWN" || live?.deploymentStatus === "SHUTTING_DOWN";
+    return (stopped && live?.stoppedAt) || live?.deploymentStartedAt;
+}
