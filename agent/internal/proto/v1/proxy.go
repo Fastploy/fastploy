@@ -43,8 +43,9 @@ type ProxyRoute struct {
 	PathPrefix        string `json:"pathPrefix"`
 	ThroughCloudflare bool   `json:"throughCloudflare"`
 	// Stopped marks a route whose App its owner stopped: the proxy answers with a page that says so, never with one
-	// that asks the visitor to try again.
-	Stopped     bool             `json:"stopped"`
+	// that asks the visitor to try again. Sent only to an Agent that names proxy.stopped, and only when true, so a
+	// document for an Agent without it stays one it decodes.
+	Stopped     bool             `json:"stopped,omitempty"`
 	Targets     []ProxyTarget    `json:"targets"`
 	HealthCheck ProxyHealthCheck `json:"healthCheck"`
 	Traffic     ProxyTraffic     `json:"traffic"`

@@ -6,6 +6,7 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppMetricPoint } from "@/shared/model/metrics.model";
 import { DEFAULT_TRAFFIC_SETTINGS } from "@/shared/model/traffic-protection.model";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 
 const mocks = vi.hoisted(() => ({
     useMetricSeries: vi.fn(),
@@ -183,4 +184,9 @@ it("counts the Replicas ready now from the live status, never from the last poin
     expect(screen.getByLabelText("Replicas").textContent).toBe("Stopped · No restarts in this range · 1");
     act(() => liveStatus(0, 2, "UNKNOWN"));
     expect(screen.getByLabelText("Replicas").textContent).toBe("Unknown · No restarts in this range · 1");
+    // A stopped App on a Compute that can't be reached, as the Overview's count reads it.
+    act(() => liveStatus(0, 0, "UNKNOWN"));
+    const stopped = useAppStatus.getState().appStatus.get("app-1");
+    expect(replicaSummary(stopped, true)).toBe("Stopped");
+    expect(screen.getByLabelText("Replicas").textContent).toBe("Stopped · No restarts in this range · 1");
 });

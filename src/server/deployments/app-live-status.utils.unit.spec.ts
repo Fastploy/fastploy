@@ -95,6 +95,20 @@ describe("appLiveStatus", () => {
         );
     });
 
+    it("says at once why a crashing Replica is not ready, however long its Start period and however recent its start", () => {
+        const slow = { ...app, startPeriodSeconds: 300 };
+        const looping = { ...crashing, startedAt: new Date(NOW.getTime() - 2_000) };
+        expect(appLiveStatus(facts({ app: slow, replicas: [ready, looping] })).notReadyReason).toBe(crashing.message);
+        // An HTTP answer is the App's own, not a moment of its start.
+        const missing: LiveReplica = {
+            ...ready,
+            ready: false,
+            startedAt: new Date(NOW.getTime() - 2_000),
+            message: "The readiness check fails: GET /health on port 3000 answered 404: Not Found",
+        };
+        expect(appLiveStatus(facts({ app: slow, replicas: [ready, missing] })).notReadyReason).toBe(missing.message);
+    });
+
     it("reads an App on a Compute that can't be reached as Unknown, never Failed", () => {
         const status = appLiveStatus(facts({ computeStatus: "UNREACHABLE", replicas: [], latest: request("ERROR") }));
         expect(status.deploymentStatus).toBe("UNKNOWN");

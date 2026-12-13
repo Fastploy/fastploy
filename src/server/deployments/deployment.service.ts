@@ -229,9 +229,11 @@ class DeploymentService {
     /** Deploys leave it at zero Replicas and its Scheduled jobs pause until someone starts it. */
     async stopApp(app: AppExtendedModel) {
         await appDeploymentService.cancelPending(app.id, async () => {
-            // Stopped first, so the proxy documents that take its Replicas out of rotation already say it is stopped.
-            await this.saveDesiredState(app.id, "STOPPED");
-            await rolloutService.stopAll(app.id);
+            try {
+                await rolloutService.stopAll(app.id, { appStopped: true });
+            } finally {
+                liveChanges.publish({ topic: "app", id: app.id });
+            }
         });
         await appDomainService.appStopped(app);
         // Its Cron jobs' Servers stop firing them.

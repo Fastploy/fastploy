@@ -1,6 +1,6 @@
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ServerReach } from "@/shared/model/replica-info.model";
-import { START_GRACE_MS } from "../runtime/rollout-decide.utils";
+import { clearsAsItStarts, START_GRACE_MS } from "../runtime/rollout-decide.utils";
 
 type AppIdentity = Pick<AppLiveStatusModel, "appId" | "appName" | "projectId" | "projectName" | "environmentId">;
 
@@ -61,13 +61,15 @@ export function appLiveStatus(facts: AppLiveFacts): AppLiveStatusModel {
 }
 
 /**
- * Every App answers on no port and fails its Health Check for a moment as it starts, so a Replica's reason counts only
- * once it outlasted the start grace and the Start period, as the rollout's warnings and the Alerts do
- * (`rollout-decide.utils.ts`).
+ * Every App answers on no port and fails its Health Check for a moment as it starts, so such a reason counts only once
+ * it outlasted the start grace and the Start period, as the rollout's warnings and the Alerts do
+ * (`rollout-decide.utils.ts`). Any other reason, such as a crash, is told at once: its container's start time resets
+ * at every restart, so a grace would hide a crash loop's reason for good.
  */
-function tellsWhy({ ready, message, startedAt }: LiveReplica, startPeriodSeconds: number, now: Date) {
+function tellsWhy({ ready, phase, message, startedAt }: LiveReplica, startPeriodSeconds: number, now: Date) {
     if (ready || !message) return false;
-    return !startedAt || now.getTime() - startedAt.getTime() >= START_GRACE_MS + startPeriodSeconds * 1000;
+    if (!startedAt || !clearsAsItStarts(phase, message)) return true;
+    return now.getTime() - startedAt.getTime() >= START_GRACE_MS + startPeriodSeconds * 1000;
 }
 
 function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveStatusModel {

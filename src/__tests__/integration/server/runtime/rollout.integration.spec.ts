@@ -32,6 +32,7 @@ import deploymentLiveStatusService from "@/server/deployments/deployment-live-st
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import appDomainService from "@/server/domains/app-domain.service";
 import endpointsPort from "@/server/runtime/endpoints.port";
+import placementService from "@/server/runtime/placement.service";
 import rolloutService from "@/server/runtime/rollout.service";
 import { closeListenConnection } from "@/server/signals/notify";
 import type { AgentCapability } from "@/shared/agent-protocol/v1/capabilities";
@@ -726,6 +727,40 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             desiredState: "STOPPED",
             liveReplicas: 0,
         });
+    });
+
+    it("never leaves an App marked stopped while its Replicas serve, nor running once they left, when a Stop fails", async () => {
+        const { appId } = await seed(2);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        const state = async () => ({
+            app: (await db().app.findUniqueOrThrow({ where: { id: appId } })).desiredState,
+            replicas: (await db().replica.findMany({ where: { appId }, select: { desiredState: true } })).map(
+                ({ desiredState }) => desiredState,
+            ),
+        });
+
+        // It fails before its Replicas leave rotation: still running, all of them serving.
+        const placement = vi.spyOn(placementService, "withPlacement").mockRejectedValueOnce(new Error("no lock"));
+        try {
+            await expect(deploymentService.stopApp(await appService.getExtendedById(appId))).rejects.toThrow("no lock");
+        } finally {
+            placement.mockRestore();
+        }
+        expect(await state()).toEqual({ app: "RUNNING", replicas: ["RUN", "RUN"] });
+
+        // It fails once they left: stopped, none serving, and a Stop again finishes it.
+        const changed = vi.spyOn(endpointsPort, "changed").mockRejectedValueOnce(new Error("unreachable"));
+        try {
+            await expect(deploymentService.stopApp(await appService.getExtendedById(appId))).rejects.toThrow(
+                "unreachable",
+            );
+        } finally {
+            changed.mockRestore();
+        }
+        expect(await state()).toEqual({ app: "STOPPED", replicas: ["DRAIN", "DRAIN"] });
+        await deploymentService.stopApp(await appService.getExtendedById(appId));
+        expect(await state()).toEqual({ app: "STOPPED", replicas: ["STOP", "STOP"] });
     });
 
     it("keeps a stopped App stopped through a deploy, and Start runs that Deployment with the App's count", async () => {

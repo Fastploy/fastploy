@@ -21,7 +21,6 @@
                 "host": "web.c1.fastploy.app",
                 "pathPrefix": "/",
                 "throughCloudflare": false,
-                "stopped": false,
                 "targets": [
                     { "address": "10.42.6.12:3000", "server": "test-bed-1" },
                     { "address": "10.42.8.5:3000", "server": "test-bed-2" }
@@ -50,7 +49,7 @@
                 "host": "docs.c1.fastploy.app",
                 "pathPrefix": "/",
                 "throughCloudflare": true,
-                "stopped": false,
+                "stopped": true,
                 "targets": [{ "address": "10.42.6.13:3000", "server": "test-bed-1" }],
                 "healthCheck": { "path": null, "port": null, "intervalSeconds": 1, "timeoutSeconds": 5 },
                 "traffic": { "allowedAddresses": [], "limit": null, "securityHeaders": false },

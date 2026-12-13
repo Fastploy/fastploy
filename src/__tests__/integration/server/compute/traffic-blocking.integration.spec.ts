@@ -114,6 +114,7 @@ describe("Traffic blocking with PostgreSQL", () => {
                 roles: ["ingress"],
                 entranceAddress: null,
                 entranceLeftAt: null,
+                capabilities: ["proxy"],
             }),
         );
         expect(proxyDocument.payload.blocking).toEqual({

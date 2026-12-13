@@ -236,8 +236,9 @@ function restartsText(restarts: number) {
  */
 function readyNow(live: AppLiveStatusModel | undefined) {
     if (live?.replicas === undefined) return undefined;
-    if (live.deploymentStatus === "UNKNOWN") return "Unknown";
+    // In the order `replicaSummary` reads them, so a stopped App on a Compute that can't be reached reads Stopped in both.
     if (live.replicas === 0) return "Stopped";
+    if (live.deploymentStatus === "UNKNOWN") return "Unknown";
     return `${live.readyReplicas ?? 0} of ${live.replicas} ready`;
 }
 

@@ -44,6 +44,7 @@ const server = {
     roles: ["general", "ingress"],
     entranceAddress: "203.0.113.10",
     entranceLeftAt: null,
+    capabilities: ["proxy", "proxy.stopped"],
 };
 const chain = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
 const app = {
@@ -124,7 +125,6 @@ describe("each Server's proxy document", () => {
             routes: [
                 {
                     host: "web.acme.fastploy.app",
-                    stopped: false,
                     targets: [{ address: "10.42.8.5:3000", server: "test-bed-2" }],
                     healthCheck: { path: "/up" },
                     traffic: { securityHeaders: true },
@@ -142,6 +142,9 @@ describe("each Server's proxy document", () => {
         expect(plan?.payload.routes).toEqual([
             expect.objectContaining({ host: "web.acme.fastploy.app", stopped: true, targets: [] }),
         ]);
+        // An Agent that does not name proxy.stopped would refuse the key.
+        const older = await proxyConfigService.desiredFor({ ...server, capabilities: ["proxy"] }, NOW);
+        expect(older?.payload.routes[0]).not.toHaveProperty("stopped");
     });
 
     it("carries each App's traffic protection, its allowed addresses open to the Compute's own Apps and Servers", async () => {

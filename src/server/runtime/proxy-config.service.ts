@@ -24,6 +24,8 @@ type ProxyServer = DnsListing & {
     computeId: string;
     sealingPublicKey: string | null;
     roles: readonly string[];
+    /** Its Agent's, from its last hello. */
+    capabilities: readonly string[];
 };
 
 const inRotation = {
@@ -128,6 +130,7 @@ class ProxyConfigService {
             tcpRoutes: databases.flatMap((database) => planTcpRoutes(database, own)),
             certificates,
             defaultCertificateId: issued.find(({ computeWide }) => computeWide)?.id ?? null,
+            tellsStopped: server.capabilities.includes("proxy.stopped"),
             seal: (certificate) =>
                 AgeSealUtils.seal(
                     recipient,

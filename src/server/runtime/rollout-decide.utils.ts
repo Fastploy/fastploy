@@ -118,6 +118,16 @@ const EXITED = /; it starts again in \S+\.$/;
 const STARTUP_KILL =
     /^The container was stopped because the startup check failed \d+ times in a row: ([\s\S]*?); it starts again in \S+\.$/;
 const CHECK_FAILS = /^The (startup|readiness) check fails: ([\s\S]*)$/;
+
+/**
+ * A Health Check that gets no answer, on a Replica that runs: what every App says for a moment as it starts, and what
+ * `portProblem` holds back until the start grace and the Start period passed. A crash, a pull or an HTTP answer is
+ * none of it, and is told at once.
+ */
+export function clearsAsItStarts(phase: string, message: string | null) {
+    const failure = CHECK_FAILS.exec(message ?? "")?.[2];
+    return ["STARTING", "RUNNING"].includes(phase) && failure !== undefined && !/answered [45]\d\d/.test(failure);
+}
 /** The ports the Agent found the container listening on, when the check's port is not among them. */
 const LISTENS_ON = /^nothing answers on port \d+ \([\s\S]*\); the container listens on (\d+(?:, \d+)*)$/;
 /** An executable the start command names that cannot run: the start command's fault, not the Server's. */
