@@ -49,6 +49,7 @@ import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { useCanvasPanel } from "@/web/lib/states/canvas-panel.context";
 import { useAppStatus, useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { confirmingNote } from "@/web/lib/utils/app-replicas.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -529,9 +530,13 @@ function DeploymentDetails({
 }) {
     // An image deploy has nothing to build; its log is the deploy alone.
     const builds = isGitSource(app.sourceType);
+    const note = useAppStatus((state) => {
+        const live = state.appStatus.get(app.id);
+        return live?.deploymentId === item.deploymentId ? confirmingNote(live) : undefined;
+    });
     return (
         <div className="space-y-4 border-t px-3 py-4 animate-in fade-in-0 duration-base">
-            <DeploySteps steps={getDeploySteps(item, builds, elapsed)} />
+            <DeploySteps steps={getDeploySteps(item, builds, elapsed, note)} />
             <FailureReason item={item} full />
             {rollBack && <RollBackButton rollBack={rollBack} />}
             {item.vault && (
@@ -601,41 +606,45 @@ function FileSource({ appId, deploymentId }: { appId: string; deploymentId: stri
 }
 
 function DeploySteps({ steps }: { steps: DeployStep[] }) {
+    const note = steps.find((step) => step.note)?.note;
     return (
-        <ol className="flex items-center" aria-label="Deploy steps">
-            {steps.map((step, index) => (
-                <li key={step.id} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none">
-                    <StepMarker state={step.state} number={index + 1} />
-                    <span className="min-w-0">
-                        <span
-                            className={cn(
-                                "block truncate text-label-13",
-                                step.state === "todo" ? "text-muted-foreground" : "text-foreground",
-                            )}
-                        >
-                            {step.label}
-                            <span className="sr-only">, {step.state === "todo" ? "not started" : step.state}</span>
-                        </span>
-                        {step.detail && (
+        <div className="space-y-2">
+            <ol className="flex items-center" aria-label="Deploy steps">
+                {steps.map((step, index) => (
+                    <li key={step.id} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none">
+                        <StepMarker state={step.state} number={index + 1} />
+                        <span className="min-w-0">
                             <span
                                 className={cn(
-                                    "block text-label-12 tabular-nums",
-                                    step.state === "failed" ? "text-danger" : "text-muted-foreground",
+                                    "block truncate text-label-13",
+                                    step.state === "todo" ? "text-muted-foreground" : "text-foreground",
                                 )}
                             >
-                                {step.detail}
+                                {step.label}
+                                <span className="sr-only">, {step.state === "todo" ? "not started" : step.state}</span>
                             </span>
+                            {step.detail && (
+                                <span
+                                    className={cn(
+                                        "block text-label-12 tabular-nums",
+                                        step.state === "failed" ? "text-danger" : "text-muted-foreground",
+                                    )}
+                                >
+                                    {step.detail}
+                                </span>
+                            )}
+                        </span>
+                        {index < steps.length - 1 && (
+                            <span
+                                aria-hidden="true"
+                                className={cn("mx-2 h-px min-w-4 flex-1", step.passed ? "bg-success/40" : "bg-border")}
+                            />
                         )}
-                    </span>
-                    {index < steps.length - 1 && (
-                        <span
-                            aria-hidden="true"
-                            className={cn("mx-2 h-px min-w-4 flex-1", step.passed ? "bg-success/40" : "bg-border")}
-                        />
-                    )}
-                </li>
-            ))}
-        </ol>
+                    </li>
+                ))}
+            </ol>
+            {note && <p className="text-copy-13 text-muted-foreground">{note}</p>}
+        </div>
     );
 }
 

@@ -148,6 +148,17 @@ describe("DomainsList", () => {
         expect(screen.queryByText(/Fastploy keeps its records/)).toBeNull();
     });
 
+    it("lists a started App's domain as Starting, not yet live", () => {
+        render(
+            <DomainsList
+                domains={[domain({ appDomains: [appDomainRow({}), appDomainRow({ id: "r2", status: "STARTING" })] })]}
+                computes={computes}
+            />,
+        );
+        expect(screen.getByText("1 of 2 live")).toBeTruthy();
+        expect(openSheet().getByText("Starting")).toBeTruthy();
+    });
+
     it("opens a connected domain with its Compute, App domains and folded records", () => {
         render(
             <DomainsList

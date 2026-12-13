@@ -382,23 +382,34 @@ describe("App domain status", () => {
         expect(mocks.readyReplicas).not.toHaveBeenCalled();
     });
 
-    it("keeps a starting App's domain App stopped until its Replicas are ready, never asking for a deploy", async () => {
+    it("says a starting App's domain is Starting until its Start is accepted, never asking for a deploy", async () => {
         certificateReady();
         mocks.addresses.mockResolvedValue({ ipv4: [COMPUTE_IP], ipv6: [] });
-        mocks.readyReplicas.mockResolvedValue(0);
+        // Its first Replica is ready, but the Start is not accepted yet.
+        mocks.readyReplicas.mockResolvedValue(1);
         mocks.openRollouts.mockResolvedValue(1);
         onTestFinished(() => {
             mocks.readyReplicas.mockResolvedValue(1);
             mocks.openRollouts.mockResolvedValue(0);
         });
-        const starting = stored({ status: "APP_STOPPED" });
-        expect(await syncStatus(starting)).toMatchObject({
-            status: "APP_STOPPED",
-            statusMessage: "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.",
-        });
+        // The minute's reconcile can reach it before Start wrote Starting, and after.
+        for (const status of ["APP_STOPPED", "STARTING"] as const) {
+            expect(await syncStatus(stored({ status }))).toMatchObject({
+                status: "STARTING",
+                statusMessage:
+                    "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.",
+            });
+        }
         expect(mocks.openRollouts).toHaveBeenCalledWith({ where: { appId: "app-1", endedAt: null } });
+        // A rollout of an App that was never stopped is a deploy, not a Start.
+        mocks.readyReplicas.mockResolvedValue(0);
+        expect(await syncStatus(stored({ status: "WAITING_FOR_DEPLOYMENT" }))).toMatchObject({
+            status: "WAITING_FOR_DEPLOYMENT",
+        });
+        const starting = stored({ status: "STARTING" });
         // Once its Start ended without a ready Replica, it waits for a deploy as any App does.
         mocks.openRollouts.mockResolvedValue(0);
+        mocks.readyReplicas.mockResolvedValue(0);
         expect(await syncStatus(starting)).toMatchObject({ status: "WAITING_FOR_DEPLOYMENT" });
         mocks.readyReplicas.mockResolvedValue(1);
         expect(await syncStatus(starting)).toMatchObject({ status: "ACTIVE" });
@@ -621,10 +632,25 @@ describe("App domain deployment and removal", () => {
         await appDomainService.appStopped({ id: "app-1", projectId: "project-1" });
 
         expect(mocks.updateManyAppDomains).toHaveBeenCalledWith({
-            where: { appId: "app-1", status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT"] } },
+            where: { appId: "app-1", status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT", "STARTING"] } },
             data: {
                 status: "APP_STOPPED",
                 statusMessage: "HTTPS is ready, but the App is stopped. Start the App to serve this domain.",
+            },
+        });
+    });
+
+    it("says at once that a started App's stopped domains are starting", async () => {
+        mocks.updateManyAppDomains.mockResolvedValue({ count: 1 });
+
+        await appDomainService.appStarting({ id: "app-1", projectId: "project-1" });
+
+        expect(mocks.updateManyAppDomains).toHaveBeenCalledWith({
+            where: { appId: "app-1", status: "APP_STOPPED" },
+            data: {
+                status: "STARTING",
+                statusMessage:
+                    "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.",
             },
         });
     });

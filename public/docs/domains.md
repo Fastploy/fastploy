@@ -43,6 +43,7 @@ An App domain shows one status in the App's **Networking** settings and on the D
 | Waiting for DNS | Public DNS does not send the domain to your Servers yet | Add the record the message names, or change the one it says DNS shows now. When your DNS provider already has it, the message says public DNS shows it within minutes |
 | Deploy to go live | HTTPS and DNS are ready, but the App has not deployed, or not since the domain got a port it did not serve | Deploy the App |
 | App stopped | HTTPS and DNS are ready, but the App is stopped | Start the App |
+| Starting | HTTPS and DNS are ready, and the App was started; its Replicas are not ready yet | Nothing; it goes live once they are. If the Start fails, it reads Deploy to go live |
 | Live | The App answers on the domain over HTTPS | Nothing |
 | Needs attention | Something broke, such as a port the App no longer lists, or a domain through Cloudflare whose zone's SSL/TLS mode is Flexible or Off, which loops | Follow the message beside the status |
 

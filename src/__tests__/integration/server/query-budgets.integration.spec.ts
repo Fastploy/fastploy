@@ -22,7 +22,7 @@ vi.mock("@/server/deployments/deployment.service", async (importOriginal) => {
     const original = (await importOriginal()) as { default: object };
     return { default: Object.assign(Object.create(original.default), { createDeployment: vi.fn() }) };
 });
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),

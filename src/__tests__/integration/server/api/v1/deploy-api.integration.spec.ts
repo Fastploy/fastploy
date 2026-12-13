@@ -1,5 +1,5 @@
 // Nothing runs on a Server here.
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import { handleApiV1Request } from "@/api/v1/api-index";

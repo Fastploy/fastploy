@@ -186,6 +186,15 @@ describe("AppNode", () => {
         expect(screen.queryByText("Running")?.className ?? "").not.toContain("animate-in");
     });
 
+    it("says why a deploy whose Replicas are all ready still reads Deploying, as the Overview does", () => {
+        const note = "Every Replica is ready. Fastploy checks they stay up before the deploy is done.";
+        setStatus({ deploymentStatus: "DEPLOYING", deploymentId: "release", confirming: false });
+        renderNode();
+        expect(screen.getByRole("button", { name: /Deploying/ }).textContent).not.toContain(note);
+        setStatus({ deploymentStatus: "DEPLOYING", deploymentId: "release", confirming: true });
+        expect(screen.getByRole("button", { name: /Deploying/ }).textContent).toContain(note);
+    });
+
     it("links a failed deploy to its logs", () => {
         setStatus({ deploymentStatus: "ERROR", deploymentId: "broken", readyReplicas: 0 });
         const { card, data } = renderNode();

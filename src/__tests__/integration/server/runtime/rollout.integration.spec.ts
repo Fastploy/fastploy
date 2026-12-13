@@ -2,7 +2,7 @@ vi.mock("undici", async (original) =>
     (await import("@/__tests__/fake-registry.utils")).withFakeRegistry(await original()),
 );
 // The spec drives the worker's passes itself, one at a time.
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),
@@ -906,16 +906,25 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         const { id: domainId } = await db().appDomain.create({
             data: { appId, hostname: "web.fastploy.test", port: 3000, status: "APP_STOPPED" },
         });
+        // DNS reaches the Compute and HTTPS is ready: what the domain reads is the App's own doing.
+        type Serving = { servingStatus: (appDomain: unknown, addresses: string[], dns: unknown) => Promise<unknown> };
         const lookUp = vi
-            .spyOn(appDomainService as unknown as { evaluate: () => Promise<unknown> }, "evaluate")
-            .mockImplementation(async () => [(await serving(appId)) > 0 ? "ACTIVE" : "APP_STOPPED", null]);
+            .spyOn(appDomainService as unknown as { evaluate: (appDomain: unknown) => Promise<unknown> }, "evaluate")
+            .mockImplementation((appDomain) =>
+                (appDomainService as unknown as Serving).servingStatus(appDomain, [], { state: "DIRECT", found: [] }),
+            );
         onTestFinished(() => lookUp.mockRestore());
+        const domainStatus = async () => (await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).status;
 
         const opened = await db().rollout.count({ where: { appId } });
         const started = deploymentService.startApp(await appService.getExtendedById(appId));
         await vi.waitFor(async () => expect(await db().rollout.count({ where: { appId } })).toBeGreaterThan(opened), {
             timeout: 20_000,
         });
+        // Its domains say it is starting at once, and the minute's check keeps them so.
+        await vi.waitFor(async () => expect(await domainStatus()).toBe("STARTING"));
+        await appDomainService.sync(domainId);
+        expect(await domainStatus()).toBe("STARTING");
         // The Start runs it again: the time it was stopped goes.
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({ stoppedAt: null });
         // Its Deploying clock counts from the Start, not from the deploy.
@@ -936,16 +945,15 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         }
         vi.mocked(rolloutSignal.publish).mockClear();
         await rolloutService.follow(appId);
-        // Not accepted yet, and it says what it waits for; the domain still reads stopped, never "Deploy to go live".
+        // Not accepted yet, and it says what it waits for; the domain reads Starting, never "Deploy to go live".
         expect((await deploymentLiveStatusService.statusOf([appId]))[0]).toMatchObject({
             readyReplicas: 2,
             replicas: 2,
             deploymentStatus: "DEPLOYING",
             confirming: true,
         });
-        expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({
-            status: "APP_STOPPED",
-        });
+        await appDomainService.sync(domainId);
+        expect(await domainStatus()).toBe("STARTING");
 
         // The pass is asked for as the window ends, not at the next tick.
         await vi.waitFor(
@@ -964,6 +972,40 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             }),
         );
         await started;
+    });
+
+    it("puts a failed Start's domains back to what fits at once, not Starting", async () => {
+        const { appId } = await seed(1);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        await deploymentService.stopApp(await appService.getExtendedById(appId));
+        await agentsApply(fake?.servers ?? [], () => healthy);
+        const { id: domainId } = await db().appDomain.create({
+            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "APP_STOPPED" },
+        });
+        type Serving = { servingStatus: (appDomain: unknown, addresses: string[], dns: unknown) => Promise<unknown> };
+        const lookUp = vi
+            .spyOn(appDomainService as unknown as { evaluate: (appDomain: unknown) => Promise<unknown> }, "evaluate")
+            .mockImplementation((appDomain) =>
+                (appDomainService as unknown as Serving).servingStatus(appDomain, [], { state: "DIRECT", found: [] }),
+            );
+        onTestFinished(() => lookUp.mockRestore());
+        const domainStatus = async () => (await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).status;
+
+        const opened = await db().rollout.count({ where: { appId } });
+        const failed = deploymentService.startApp(await appService.getExtendedById(appId)).then(
+            () => undefined,
+            (error: unknown) => error,
+        );
+        await vi.waitFor(async () => expect(await db().rollout.count({ where: { appId } })).toBeGreaterThan(opened), {
+            timeout: 20_000,
+        });
+        await vi.waitFor(async () => expect(await domainStatus()).toBe("STARTING"));
+        await settle(appId, () => crashing);
+        expect(String(await failed)).toContain("keeps restarting");
+
+        // The App runs nothing yet stays started: it waits for a deploy, as any such App does.
+        expect(await domainStatus()).toBe("WAITING_FOR_DEPLOYMENT");
     });
 
     it("starts an autoscaled App at its minimum, and a restart keeps the count it runs", async () => {

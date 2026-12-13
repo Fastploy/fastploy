@@ -86,6 +86,7 @@ it.each([
     ["ISSUING_CERTIFICATE", true],
     ["WAITING_FOR_DEPLOYMENT", false],
     ["APP_STOPPED", true],
+    ["STARTING", true],
 ] as const)(
     "explains a %s appDomain, with its message when it says what is left or why HTTPS waits",
     (status, message) => {
@@ -111,6 +112,19 @@ it("says a stopped App's domain waits for the App to start, not for a deploy", (
     expect(screen.getByText("App stopped")).toBeTruthy();
     expect(screen.getByText(/Start the App to serve this domain\./)).toBeTruthy();
     expect(screen.queryByText("Deploy to go live")).toBeNull();
+});
+
+it("says a started App's domain goes live once its Replicas are ready, neither stopped nor waiting for a deploy", () => {
+    const starting = appDomain(
+        "STARTING",
+        "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.",
+    );
+    render(<AppDomainsList app={createTestApp({ domains: [starting] })} readonly />);
+    expect(screen.getByText("Starting")).toBeTruthy();
+    expect(screen.getByText(/goes live once its Replicas are ready\./)).toBeTruthy();
+    expect(screen.queryByText("App stopped")).toBeNull();
+    expect(screen.queryByText("Deploy to go live")).toBeNull();
+    expect(screen.queryByLabelText("Progress")).toBeNull();
 });
 
 it("keeps quiet about DNS on a generated domain, which Fastploy publishes itself", () => {

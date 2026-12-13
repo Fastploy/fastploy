@@ -210,8 +210,20 @@ class AppDomainService {
      */
     async appStopped(app: { id: string; projectId: string }) {
         const { count } = await dataAccess.client.appDomain.updateMany({
-            where: { appId: app.id, status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT"] } },
+            where: { appId: app.id, status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT", "STARTING"] } },
             data: { status: "APP_STOPPED", statusMessage: APP_STOPPED },
+        });
+        if (count > 0) this.invalidate(app);
+    }
+
+    /**
+     * A Start rolls out what was deployed, so a stopped App's domains read Starting until its acceptance puts them
+     * live; a Start that fails leaves them to `syncWaitingForApp`.
+     */
+    async appStarting(app: { id: string; projectId: string }) {
+        const { count } = await dataAccess.client.appDomain.updateMany({
+            where: { appId: app.id, status: "APP_STOPPED" },
+            data: { status: "STARTING", statusMessage: APP_STARTING },
         });
         if (count > 0) this.invalidate(app);
     }
@@ -224,7 +236,10 @@ class AppDomainService {
         const domains = await dataAccess.client.appDomain.findMany({
             where: {
                 appId,
-                OR: [{ status: { in: ["WAITING_FOR_DEPLOYMENT", "APP_STOPPED"] } }, { lastCheckedAt: null }],
+                OR: [
+                    { status: { in: ["WAITING_FOR_DEPLOYMENT", "APP_STOPPED", "STARTING"] } },
+                    { lastCheckedAt: null },
+                ],
             },
             select: { id: true },
         });
@@ -378,10 +393,11 @@ class AppDomainService {
         const insecureProxy = await this.insecureProxy(appDomain);
         if (insecureProxy) return ["ERROR", insecureProxy];
         if (app.desiredState === "STOPPED") return ["APP_STOPPED", APP_STOPPED];
+        // A Start rolls out what was deployed: nothing waits for a deploy, and its acceptance, not its first ready
+        // Replica, puts the domain live.
+        if (["APP_STOPPED", "STARTING"].includes(appDomain.status) && (await this.isRollingOut(app.id)))
+            return ["STARTING", APP_STARTING];
         if (await this.isDeployed(app.id)) return ["ACTIVE", null];
-        // A Start rolls out what was deployed: nothing waits for a deploy, and its acceptance puts the domain live.
-        if (appDomain.status === "APP_STOPPED" && (await this.isRollingOut(app.id)))
-            return ["APP_STOPPED", APP_STARTING];
         return ["WAITING_FOR_DEPLOYMENT", NOT_SERVING];
     }
 

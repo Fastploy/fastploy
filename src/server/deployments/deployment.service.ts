@@ -258,7 +258,14 @@ class DeploymentService {
             await this.saveRunning(app.id);
             await cronJobPlacementService.reconcileForApp(app.id);
             const { rolloutId } = await this.rollOutAgain({ ...app, desiredState: "RUNNING" }, "START");
-            await this.waitForRollout(rolloutId);
+            await appDomainService.appStarting(app);
+            try {
+                await this.waitForRollout(rolloutId);
+            } catch (error) {
+                // A failed Start's domains read what fits now, not Starting until the minute's reconcile.
+                await appDomainService.syncWaitingForApp(app.id);
+                throw error;
+            }
         });
     }
 

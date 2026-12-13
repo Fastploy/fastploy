@@ -172,6 +172,22 @@ describe("Deployments timeline", () => {
         expect(screen.getAllByText(/^\d+:\d{2}$/)).toHaveLength(1);
     });
 
+    it("says on the Deploy step why a deploy whose Replicas are all ready still deploys, as the Overview does", async () => {
+        const note = "Every Replica is ready. Fastploy checks they stay up before the deploy is done.";
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d5", status: "DEPLOYING", createdAt: minutesAgo(1), gitCommit: "abcdef1234" },
+            { deploymentId: "d4", status: "SHUTDOWN", createdAt: minutesAgo(9), gitCommit: "1234567aaa" },
+        ]);
+        mocks.appStatus.set(gitApp.id, { deploymentId: "d5", deploymentStatus: "DEPLOYING", confirming: true });
+        renderTab();
+        expect(await screen.findByText("build log d5")).toBeTruthy();
+        expect(screen.getByText(note)).toBeTruthy();
+        // Another Deployment's steps never borrow the live rollout's note.
+        fireEvent.click(screen.getByRole("button", { name: /1234567/ }));
+        expect(screen.getByText("build log d4")).toBeTruthy();
+        expect(screen.queryByText(note)).toBeNull();
+    });
+
     it("lists a first deploy as soon as its row exists, before the App's live room says so", async () => {
         vi.useFakeTimers();
         onTestFinished(() => {

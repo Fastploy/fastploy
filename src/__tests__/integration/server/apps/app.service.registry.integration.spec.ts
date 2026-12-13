@@ -6,7 +6,7 @@ vi.mock("@/server/deployments/deployment.service", () => ({
     default: { createDeployment: vi.fn(), validateDeployment: vi.fn() },
 }));
 // A deploy here ends once its rollout is asked for.
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),

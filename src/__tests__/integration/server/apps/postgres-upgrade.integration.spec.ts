@@ -2,7 +2,7 @@ vi.mock("undici", async (original) =>
     (await import("@/__tests__/fake-registry.utils")).withFakeRegistry(await original()),
 );
 // The spec drives the worker's passes itself, one at a time.
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 // The worker copies a deploy's images into the Compute's registry as soon as it hears of it.
 vi.mock("@/server/signals/image-copy.signal", () => ({
     imageCopySignal: {

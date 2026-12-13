@@ -38,7 +38,7 @@ export function notReadyNote(live: AppLiveStatusModel | undefined) {
  * What a rollout whose Replicas are all ready still does: it checks they stay up for its minimum ready time before the
  * deploy is done, so "2/2" beside Deploying never looks stuck. Undefined otherwise.
  */
-export function confirmingNote(live: AppLiveStatusModel | undefined) {
+export function confirmingNote(live: Pick<AppLiveStatusModel, "deploymentStatus" | "confirming"> | undefined) {
     if (live?.deploymentStatus !== "DEPLOYING" || !live.confirming) return undefined;
     return "Every Replica is ready. Fastploy checks they stay up before the deploy is done.";
 }

@@ -14,7 +14,7 @@ vi.mock("@/server/connections/zeeli-vault-link.service", () => ({
 vi.mock("@/server/deployments/deployment.service", () => ({
     default: { createDeployment: vi.fn() },
 }));
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),
