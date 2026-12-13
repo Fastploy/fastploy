@@ -4,6 +4,7 @@ import type { ReturnedVolumeModel } from "@/shared/model/server-loss.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
 import { CollectionCard } from "@/web/components/custom/collection-card";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
@@ -53,7 +54,7 @@ function ReturnedCopy({ copy }: { copy: ReturnedVolumeModel }) {
                 </div>
                 <p className="text-copy-13 text-muted-foreground">
                     On {copy.serverName} · {SizeConverter.convertBytesToReadableSize(copy.sizeBytes)} · set apart{" "}
-                    {formatDateTime(copy.createdAt)}
+                    <RelativeTime at={copy.createdAt} />
                     {copy.expiresAt && ` · deleted ${formatDateTime(copy.expiresAt)}`}
                 </p>
                 {copy.sha256 && (

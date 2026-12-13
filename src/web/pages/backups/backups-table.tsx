@@ -1,13 +1,12 @@
 import { type ReactNode, useMemo } from "react";
 import type { EnvironmentChoice } from "@/shared/contracts/app/backups";
-import { formatRelativeTime } from "@/shared/format/date";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { Kpi, KpiUnit } from "@/web/components/custom/kpi";
 import QueryTabs from "@/web/components/custom/query-tabs";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { BackupScheduleCard } from "./backup-schedule-card";
@@ -110,7 +109,11 @@ function BackupKpis({ rows: all, runs }: { rows: BackupPolicyRow[]; runs: Policy
                 {backups}
             </Kpi>
             <Kpi label="Last Backup" footer={latest ? latest.policy.name : "None yet"}>
-                <span className="text-heading-16">{latest ? formatRelativeTime(latest.run.createdAt) : "—"}</span>
+                {latest ? (
+                    <RelativeTime at={latest.run.createdAt} className="text-heading-16" />
+                ) : (
+                    <span className="text-heading-16">—</span>
+                )}
             </Kpi>
             <Kpi
                 label="Needs attention"
@@ -156,14 +159,14 @@ const activityColumns: [string, string, boolean, (row: ActivityRow) => ReactNode
             </div>
         ),
     ],
-    ["createdAt", "Started", true, (row) => <StartedAt date={row.createdAt} />],
+    [
+        "createdAt",
+        "Started",
+        true,
+        (row) => <RelativeTime at={row.createdAt} className="whitespace-nowrap tabular-nums" />,
+    ],
     ["status", "Status", true, (row) => <StatusBadge object="backupRun" status={row.status} />],
 ];
-
-function StartedAt({ date }: { date: string }) {
-    const { formatDateTime } = useDateFormat();
-    return <span className="whitespace-nowrap tabular-nums">{formatDateTime(date)}</span>;
-}
 
 /** Every Backup across schedules, newest first. */
 function BackupActivity({ runs }: { runs: PolicyRun[] }) {

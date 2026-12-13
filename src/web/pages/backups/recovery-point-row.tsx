@@ -5,10 +5,10 @@ import {
     IconPlayerStop as Stop,
     IconCircleCheck as Verify,
 } from "@tabler/icons-react";
-import { formatRelativeTime } from "@/shared/format/date";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";
 import { restoredData } from "@/shared/utils/restored-data.utils";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -53,6 +53,7 @@ export function RecoveryPointRow({
 }) {
     const { formatDateTime } = useDateFormat();
     const { tone } = describeStatus("backupRun", run.status);
+    const facts = recoveryPointFacts(run).join(" · ");
     const latestRestore = run.artifact?.restores[0];
     const test = latestTest(run);
     return (
@@ -71,9 +72,13 @@ export function RecoveryPointRow({
                     )}
                 </div>
                 <p className="text-copy-13 text-muted-foreground">
-                    {[...recoveryPointFacts(run), restoreSummary(latestRestore, formatDateTime)]
-                        .filter(Boolean)
-                        .join(" · ")}
+                    {facts}
+                    {latestRestore && (
+                        <>
+                            {facts && " · "}
+                            <RestoreSummary restore={latestRestore} />
+                        </>
+                    )}
                 </p>
                 <Waiting>{recoveryPointWait(run)}</Waiting>
                 <Problem>{run.status === "FAILED" ? run.errorMessage : undefined}</Problem>
@@ -95,24 +100,26 @@ const RECOVERED_TO = {
 } as const;
 
 /** The latest restore of the Backup, and for a Continuous PostgreSQL one the point its data reaches. */
-function restoreSummary(
-    restore: NonNullable<BackupRunRow["artifact"]>["restores"][number] | undefined,
-    formatDateTime: ReturnType<typeof useDateFormat>["formatDateTime"],
-) {
-    if (!restore) return undefined;
+function RestoreSummary({ restore }: { restore: NonNullable<BackupRunRow["artifact"]>["restores"][number] }) {
+    const { formatDateTime } = useDateFormat();
     const into = restore.newDatabaseName;
     if (isActiveStatus(restore.status)) {
         if (!into) return "Restoring…";
         return restore.status === "PREPARING" ? `Deploying ${into} to restore into…` : `Restoring into ${into}…`;
     }
-    const summary = `${describeStatus("restoreRun", restore.status).label}${into ? ` into ${into}` : ""} ${formatRelativeTime(restore.createdAt)}`;
     const { until, lastWrite } = restoredData(restore);
     const point = [
         until && `data as of ${formatDateTime(until, true)}`,
         restore.recoveredTo && RECOVERED_TO[restore.recoveredTo],
         lastWrite && `last written ${formatDateTime(lastWrite, true)}`,
     ].filter(Boolean);
-    return [summary, ...point].join(", ");
+    return (
+        <>
+            {describeStatus("restoreRun", restore.status).label}
+            {into && ` into ${into}`} <RelativeTime at={restore.createdAt} />
+            {point.map((part) => `, ${part}`).join("")}
+        </>
+    );
 }
 
 function Waiting({ children }: { children?: string }) {
