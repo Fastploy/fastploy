@@ -101,11 +101,11 @@ describe("BuildVariables", () => {
         fireEvent.submit(container.querySelector("form") as HTMLFormElement);
         await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
         expect(mocks.save.mock.calls[0].slice(1)).toEqual([{ buildVariableNames: ["NPM_TOKEN"] }, "app-1"]);
-        // The one field changed is one change, so the notice says so in the singular.
+        // NPM_TOKEN marked and SENTRY_AUTH_TOKEN unmarked: two changes, though one field holds them.
         await waitFor(() =>
             expect(mocks.saved).toHaveBeenCalledWith(
                 "Build variables saved",
-                expect.objectContaining({ description: "Deploy the App to apply the change." }),
+                expect.objectContaining({ description: "Deploy the App to apply the changes." }),
             ),
         );
     });

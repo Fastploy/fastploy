@@ -155,6 +155,9 @@ export function VariablesCard({
             form={form}
             save={(state, values) => save(state, values, form.formState.defaultValues?.variables ?? "")}
             afterSave={(values, stored) => stored ?? values}
+            changeCount={(values) =>
+                changedVariableFields(form.formState.defaultValues?.variables ?? "", values.variables).length
+            }
             saved={saved}
             savedDescription={savedDescription}
             savedAction={savedAction}

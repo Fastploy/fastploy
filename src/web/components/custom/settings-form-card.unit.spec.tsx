@@ -16,7 +16,13 @@ type Values = z.infer<typeof schema>;
 type Result = ServerActionResult<unknown, Values>;
 
 /** A card whose save the test answers by hand; the server stores what `stored` returns for what it was sent. */
-function ProfileCard({ save }: { save: (state: unknown, values: Values) => Promise<Result> }) {
+function ProfileCard({
+    save,
+    changeCount,
+}: {
+    save: (state: unknown, values: Values) => Promise<Result>;
+    changeCount?: (values: Values) => number;
+}) {
     const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: "api", tags: ["a", "b"] } });
     return (
         <SettingsFormCard<Values, Values, Values>
@@ -24,6 +30,7 @@ function ProfileCard({ save }: { save: (state: unknown, values: Values) => Promi
             form={form}
             save={save}
             afterSave={(values, stored) => stored ?? values}
+            changeCount={changeCount}
             saved="Profile saved"
             savedDescription={deployToApply}
         >
@@ -139,6 +146,30 @@ describe.each(layouts)("SettingsFormCard $name", ({ wrap, saveButton }) => {
         await waitFor(() =>
             expect(toast.success).toHaveBeenCalledWith("Profile saved", expect.objectContaining({ description })),
         );
+    });
+
+    it("words the saved toast by the card's own count of changes, taken before the save resets the form", async () => {
+        const changeCount = vi.fn(
+            (values: Values) => values.tags.filter((tag, index) => tag !== ["a", "b"][index]).length,
+        );
+        render(
+            wrap(
+                <ProfileCard
+                    save={vi.fn().mockResolvedValue(stored({ name: "api", tags: ["x", "y"] }))}
+                    changeCount={changeCount}
+                />,
+            ),
+        );
+        type("First tag", "x");
+        type("Second tag", "y");
+        fireEvent.click(screen.getByRole("button", { name: saveButton }));
+        await waitFor(() =>
+            expect(toast.success).toHaveBeenCalledWith(
+                "Profile saved",
+                expect.objectContaining({ description: "Deploy the App to apply the changes." }),
+            ),
+        );
+        expect(changeCount).toHaveBeenCalledWith({ name: "api", tags: ["x", "y"] });
     });
 
     it("keeps every edit, sent or not, when the save fails", async () => {

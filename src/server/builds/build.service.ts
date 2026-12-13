@@ -311,6 +311,7 @@ class BuildService {
             );
             return [image.tag, gitCommitHash, revision?.gitCommitMessage ?? "", image.digest, undefined, true];
         }
+        await appDeploymentService.forgetImageReuse(deploymentId);
         await dlog(
             deploymentId,
             `The image of build ${buildJobName} is no longer in the registry, so commit ${gitCommitHash.slice(0, 7)} builds again.`,

@@ -400,8 +400,10 @@ export class AppDeploymentService {
         });
     }
 
-    /** `buildFingerprint` is undefined when the Deployment already has it, such as a rollback's. */
-    /** `reused` when the image is an earlier build's, so its history never shows a build it did not run. */
+    /**
+     * `buildFingerprint` is undefined when the Deployment already has it, such as a rollback's; `reused` when the image
+     * is an earlier build's, so its history never shows a build it did not run.
+     */
     async recordBuild(id: string, { tag, digest }: BuiltImage, buildFingerprint?: string, reused = false) {
         await dataAccess.client.appDeployment.updateMany({
             where: { id },
@@ -415,11 +417,16 @@ export class AppDeploymentService {
         });
     }
 
+    /** A run that found the image it named gone no longer reuses it, whatever an earlier run decided. */
+    async forgetImageReuse(id: string) {
+        await dataAccess.client.appDeployment.updateMany({ where: { id }, data: { imageReusedAt: null } });
+    }
+
     /** It has no build Job meanwhile, so no other request ever waits for it. */
     async waitForBuild(id: string, sourceId: string) {
         await dataAccess.client.appDeployment.update({
             where: { id },
-            data: { buildWaitsForId: sourceId, buildJobName: null, buildDigest: null },
+            data: { buildWaitsForId: sourceId, buildJobName: null, buildDigest: null, imageReusedAt: null },
         });
     }
 

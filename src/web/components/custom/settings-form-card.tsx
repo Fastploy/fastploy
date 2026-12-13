@@ -37,6 +37,8 @@ type CardProps<TValues extends FieldValues, TOutput, TSaved> = {
      * made while the save ran stay on top as unsaved changes.
      */
     afterSave?: (values: TValues, saved: TSaved | undefined) => TValues;
+    /** How many changes the values hold against the saved ones, where one field holds many, such as a variables list. */
+    changeCount?: (values: TValues) => number;
     editable?: boolean;
     contentClassName?: string;
     children: ReactNode;
@@ -88,6 +90,7 @@ function StandaloneCard<TValues extends FieldValues, TOutput, TSaved>({
     savedDescription,
     savedAction,
     afterSave = (values) => values,
+    changeCount,
     editable = true,
     contentClassName = "space-y-4",
     children,
@@ -118,7 +121,7 @@ function StandaloneCard<TValues extends FieldValues, TOutput, TSaved>({
                     formAction({
                         values,
                         sent: snapshotValues(form.getValues()),
-                        changes: countChangedFields(form.formState.isDirty, form.formState.dirtyFields),
+                        changes: changesToSave(form, changeCount),
                     })
                 }
             >
@@ -140,6 +143,14 @@ function countChangedFields(isDirty: boolean, dirtyFields: object) {
     return isDirty ? Math.max(1, Object.keys(dirtyFields).length) : 0;
 }
 
+/** What a save sends, counted before it resets the form: the card's own count, else its changed fields. */
+function changesToSave<TValues extends FieldValues>(
+    form: UseFormReturn<TValues, unknown, unknown>,
+    changeCount?: (values: TValues) => number,
+) {
+    return changeCount?.(form.getValues()) ?? countChangedFields(form.formState.isDirty, form.formState.dirtyFields);
+}
+
 function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     title,
     description,
@@ -149,6 +160,7 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     savedDescription,
     savedAction,
     afterSave = (values) => values,
+    changeCount,
     editable = true,
     contentClassName = "space-y-4",
     children,
@@ -174,7 +186,9 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
         let outcome: Required<SaveOutcome<TValues, TSaved>> | undefined;
         await form.handleSubmit(async (values) => {
             const sent = snapshotValues(form.getValues());
-            outcome = { result: await save(initialFormState, values), sent, changes: dirty };
+            // Counted before the save, which resets what the values are compared with.
+            const changes = changeCount?.(form.getValues()) ?? dirty;
+            outcome = { result: await save(initialFormState, values), sent, changes };
         })();
         // Reset only once handleSubmit is done: it writes its own form state after the callback.
         return outcome && apply(outcome);

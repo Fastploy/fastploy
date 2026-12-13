@@ -15,7 +15,7 @@ import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import { deployNowAction } from "../deploy-now";
 import { useFileGuardedSave } from "../managed-by-file";
 import { useAppSettingSave } from "../use-app-setting-save";
-import { buildVariableNameProblem } from "./build-variables.utils";
+import { buildVariableNameProblem, changedBuildVariableNames } from "./build-variables.utils";
 import { useVaultKeys } from "./zeeli-vault-selection";
 
 /**
@@ -50,6 +50,12 @@ export default function BuildVariables({
             form={form}
             save={(_state, values) => guarded(["buildVariableNames"], () => saveBuildVariableNames(values))}
             afterSave={(values, saved) => saved ?? values}
+            changeCount={(values) =>
+                changedBuildVariableNames(
+                    form.formState.defaultValues?.buildVariableNames ?? [],
+                    values.buildVariableNames,
+                )
+            }
             saved="Build variables saved"
             savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}

@@ -20,7 +20,7 @@ vi.mock("@/server/builds/build-queue.service", () => ({
     default: { enqueue: vi.fn(), cancel: vi.fn(), cancelAllForApp: vi.fn() },
 }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
-    default: { recordBuild: vi.fn(), waitForBuild: vi.fn() },
+    default: { recordBuild: vi.fn(), waitForBuild: vi.fn(), forgetImageReuse: vi.fn() },
 }));
 vi.mock("@/server/compute/compute-setting.service", () => ({
     default: {
@@ -132,6 +132,8 @@ describe("BuildService.buildApp", () => {
             "rollback-2",
             "The image of build build-old is no longer in the registry, so commit 1234567 builds again.",
         );
+        // A run before may have reused it; this one does not.
+        expect(appDeploymentService.forgetImageReuse).toHaveBeenCalledWith("rollback-2");
         expect([buildName === "build-old", commit, image, reused]).toEqual([
             false,
             "1234567890abcdef",
