@@ -974,6 +974,46 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await started;
     });
 
+    it("puts a started App's domain live once its Start is accepted, though that rollout has not finished", async () => {
+        const { appId } = await seed(2);
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        await deploymentService.stopApp(await appService.getExtendedById(appId));
+        await agentsApply(fake?.servers ?? [], () => healthy);
+        const { id: domainId } = await db().appDomain.create({
+            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "APP_STOPPED" },
+        });
+        type Serving = { servingStatus: (appDomain: unknown, addresses: string[], dns: unknown) => Promise<unknown> };
+        const lookUp = vi
+            .spyOn(appDomainService as unknown as { evaluate: (appDomain: unknown) => Promise<unknown> }, "evaluate")
+            .mockImplementation((appDomain) =>
+                (appDomainService as unknown as Serving).servingStatus(appDomain, [], { state: "DIRECT", found: [] }),
+            );
+        onTestFinished(() => lookUp.mockRestore());
+        const domainStatus = async () => (await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).status;
+
+        const opened = await db().rollout.count({ where: { appId } });
+        const started = deploymentService.startApp(await appService.getExtendedById(appId));
+        await vi.waitFor(async () => expect(await db().rollout.count({ where: { appId } })).toBeGreaterThan(opened), {
+            timeout: 20_000,
+        });
+        const readySince = new Date(Date.now() - 2_000).toISOString();
+        const justReady: Behaviour = () => ({ phase: "RUNNING", ready: true, startedAt: MINUTE_AGO(), readySince });
+        for (let round = 0; round < 10 && (await serving(appId)) < 2; round++) {
+            await rolloutService.follow(appId);
+            await agentsApply(fake?.servers ?? [], () => justReady);
+        }
+        await appDomainService.sync(domainId);
+        expect(await domainStatus()).toBe("STARTING");
+
+        // Accepted in one pass and finished in a later one, as when a deploy lands during the Start.
+        await db().rollout.updateMany({ where: { appId, endedAt: null }, data: { acceptedAt: new Date() } });
+        await appDomainService.sync(domainId);
+        expect(await domainStatus()).toBe("ACTIVE");
+        await settle(appId, () => healthy);
+        await started;
+    });
+
     it("puts a failed Start's domains back to what fits at once, not Starting", async () => {
         const { appId } = await seed(1);
         await appService.buildAndDeploy(appId);

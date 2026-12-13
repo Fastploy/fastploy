@@ -400,7 +400,7 @@ describe("App domain status", () => {
                     "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.",
             });
         }
-        expect(mocks.openRollouts).toHaveBeenCalledWith({ where: { appId: "app-1", endedAt: null } });
+        expect(mocks.openRollouts).toHaveBeenCalledWith({ where: { appId: "app-1", endedAt: null, acceptedAt: null } });
         // A rollout of an App that was never stopped is a deploy, not a Start.
         mocks.readyReplicas.mockResolvedValue(0);
         expect(await syncStatus(stored({ status: "WAITING_FOR_DEPLOYMENT" }))).toMatchObject({

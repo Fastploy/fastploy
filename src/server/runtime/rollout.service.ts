@@ -12,7 +12,15 @@ import { eachApart, runSteps } from "../utils/pass.utils";
 import endpointsPort from "./endpoints.port";
 import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
-import { isWait, type MachineFacts, type MachineReplica, nextAvailableAt, type Step, step } from "./rollout.machine";
+import {
+    isWait,
+    type MachineFacts,
+    type MachineReplica,
+    nextAvailableAt,
+    passDelay,
+    type Step,
+    step,
+} from "./rollout.machine";
 import { type RolloutServer, replicaProblems, reportIsFresh, type Waiting } from "./rollout-decide.utils";
 import { type RuntimeSpec, startPeriodSeconds, startupSeconds } from "./runtime-spec.utils";
 import volumeService from "./volume.service";
@@ -791,17 +799,15 @@ function machineRollout(rollout: OpenRollout, spec: RuntimeSpec | undefined): Ma
 function followAt(rollout: { appId: string; deploymentId: string }, at: Date | undefined) {
     clearTimeout(passesDue.get(rollout.appId));
     passesDue.delete(rollout.appId);
-    if (!at) return;
-    const timer = setTimeout(
-        () => {
-            passesDue.delete(rollout.appId);
-            CatchUtils.detach(
-                rolloutSignal.publish({ appId: rollout.appId, deploymentId: rollout.deploymentId }),
-                "[Rollout] The pass as its Replicas became available was not asked for",
-            );
-        },
-        Math.max(0, at.getTime() - Date.now()),
-    );
+    const delay = passDelay(at, new Date());
+    if (delay === undefined) return;
+    const timer = setTimeout(() => {
+        passesDue.delete(rollout.appId);
+        CatchUtils.detach(
+            rolloutSignal.publish({ appId: rollout.appId, deploymentId: rollout.deploymentId }),
+            "[Rollout] The pass as its Replicas became available was not asked for",
+        );
+    }, delay);
     timer.unref();
     passesDue.set(rollout.appId, timer);
 }

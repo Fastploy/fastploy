@@ -1,4 +1,4 @@
-import { isWait, type MachineFacts, type MachineReplica, nextAvailableAt, step } from "./rollout.machine";
+import { isWait, type MachineFacts, type MachineReplica, nextAvailableAt, passDelay, step } from "./rollout.machine";
 
 const NOW = new Date("2026-12-07T12:00:00Z");
 const ago = (seconds: number) => new Date(NOW.getTime() - seconds * 1000);
@@ -238,5 +238,20 @@ describe("nextAvailableAt", () => {
         expect(nextAvailableAt(facts([replica("o", "old", { readySince: ago(2) })], window))).toBeUndefined();
         expect(nextAvailableAt(facts([justReady("a", 2)]))).toBeUndefined();
         expect(nextAvailableAt(facts([justReady("a", 2)], { ...window, acceptedAt: ago(1) }))).toBeUndefined();
+    });
+});
+
+describe("passDelay", () => {
+    const now = new Date("2026-12-13T12:00:00Z");
+    const later = (ms: number) => new Date(now.getTime() + ms);
+
+    it("waits until the pass is due, at most a tick, and not for a time past or unknown", () => {
+        expect(passDelay(later(1_200), now)).toBe(1_200);
+        // An Agent clock weeks ahead: past what a timer holds, so it would fire at once, again and again.
+        expect(passDelay(later(30 * 24 * 3_600_000), now)).toBe(5_000);
+        expect(passDelay(later(0), now)).toBeUndefined();
+        expect(passDelay(later(-1), now)).toBeUndefined();
+        expect(passDelay(new Date(Number.NaN), now)).toBeUndefined();
+        expect(passDelay(undefined, now)).toBeUndefined();
     });
 });

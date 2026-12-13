@@ -166,3 +166,16 @@ export function nextAvailableAt(facts: MachineFacts): Date | undefined {
         .filter((at) => at > facts.now.getTime());
     return due.length > 0 ? new Date(Math.min(...due)) : undefined;
 }
+
+/** The worker's tick follows every open rollout this often anyway. */
+const TICK_MS = 5_000;
+
+/**
+ * How long until the pass `nextAvailableAt` asks for, at most a tick: an Agent clock far ahead would otherwise put it
+ * past what a timer holds, which then fires at once, again and again. Undefined when there is nothing to wait for.
+ */
+export function passDelay(at: Date | undefined, now: Date): number | undefined {
+    const delay = (at?.getTime() ?? Number.NaN) - now.getTime();
+    if (!(delay > 0)) return undefined;
+    return Math.min(delay, TICK_MS);
+}

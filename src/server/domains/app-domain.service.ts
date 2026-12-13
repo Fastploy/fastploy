@@ -537,7 +537,8 @@ class AppDomainService {
 
     /** So the proxy has somewhere to send traffic. */
     private async isRollingOut(appId: string) {
-        return (await dataAccess.client.rollout.count({ where: { appId, endedAt: null } })) > 0;
+        // An accepted rollout that has not finished serves already: its sync on acceptance puts the domain live.
+        return (await dataAccess.client.rollout.count({ where: { appId, endedAt: null, acceptedAt: null } })) > 0;
     }
 
     private async isDeployed(appId: string) {
