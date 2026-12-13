@@ -92,11 +92,18 @@ export const RUNTIME_INPUTS = [
         modules: ["src/server/utils/registry-credentials.utils.unit.spec.ts"],
     },
     {
-        // The public docs, which the docs pages serve and the CLI reference test compares with the CLI.
+        // The public docs, which the docs pages serve and the CLI reference and skill accuracy tests compare with the CLI.
         paths: /^public\/docs\//,
-        modules: ["src/web/pages/docs/docs-pages.unit.spec.tsx", "src/cli/reference.unit.spec.ts"],
+        modules: [
+            "src/web/pages/docs/docs-pages.unit.spec.tsx",
+            "src/cli/reference.unit.spec.ts",
+            "src/cli/skill-accuracy.unit.spec.ts",
+        ],
     },
-    { paths: /^src\/cli\/skills\//, modules: ["src/cli/skill.ts", "src/cli/reference.unit.spec.ts"] },
+    {
+        paths: /^src\/cli\/skills\//,
+        modules: ["src/cli/skill.ts", "src/cli/reference.unit.spec.ts", "src/cli/skill-accuracy.unit.spec.ts"],
+    },
     {
         // Specs that list the route folders, which a new or removed route changes without changing any import.
         paths: /^src\/web\/pages\//,
