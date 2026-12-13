@@ -105,7 +105,8 @@ host replication all ::/0 scram-sha-256
 
 export const postgreAppTemplate: AppTemplateModel = {
     name: "PostgreSQL",
-    description: "Relational SQL database, PostgreSQL 18 or 19, with pgvector, PostGIS and more",
+    description: "Relational SQL database with pgvector, PostGIS and more",
     iconName: "postgres.svg",
+    reservation: { cpu: 500, memory: 512 },
     templates: [getPostgresAppTemplate()],
 };

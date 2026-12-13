@@ -48,7 +48,7 @@ class NewDatabaseRestoreService {
         const appId = await appTemplateService.createDatabase(target.environment.projectId, target.environment.id, {
             appType: plan.appType,
             name: restoredName(sourceApp?.name, target.name),
-            postgresMajor: plan.postgresMajor,
+            version: plan.postgresMajor?.toString(),
         });
         const restore = await this.record(organizationId, artifact.id, appId, target.environment).catch(
             async (error: unknown) => {

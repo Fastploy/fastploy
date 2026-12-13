@@ -1,6 +1,19 @@
 import { Constants } from "@/shared/utils/constants";
 import type { AppTemplateContentModel, AppTemplateModel } from "../../model/app-template.model";
 
+/**
+ * 9.0.4 is the first 9.0 that starts on Fastploy OS: it reads Ubuntu's upstream kernel version (SERVER-131779) and
+ * accepts kernel 7.0.14 and newer, which no 8.0 release does. arm64 builds skip that check, so prove a newer image on
+ * an x86_64 Fastploy Server before offering it. A 7.0 database's data needs 8.0 and its feature compatibility version
+ * set before 9.0.
+ */
+const mongodbVersions = [
+    {
+        release: "9.0.4",
+        image: "mongo:9.0.4@sha256:dc28ed5a9d0fc616903c3f463bb1e53b92b49f441721b91926e87d90bf957ce8",
+    },
+];
+
 function getMongodbAppTemplate(config?: {
     appName?: string;
     dbName?: string;
@@ -12,11 +25,7 @@ function getMongodbAppTemplate(config?: {
             {
                 key: "containerImageSource",
                 label: "Container Image",
-                // 9.0.4 is the first 9.0 that starts on Fastploy OS: it reads Ubuntu's upstream kernel version
-                // (SERVER-131779) and accepts kernel 7.0.14 and newer. arm64 builds skip that check, so prove a
-                // newer image on an x86_64 Fastploy Server before moving to it. Only new databases get this image;
-                // a 7.0 database's data needs 8.0 and its feature compatibility version set before 9.0.
-                value: "mongo:9.0.4@sha256:dc28ed5a9d0fc616903c3f463bb1e53b92b49f441721b91926e87d90bf957ce8",
+                value: mongodbVersions[0].image,
                 isEnvVar: false,
                 randomGeneratedIfEmpty: false,
             },
@@ -75,5 +84,7 @@ export const mongodbAppTemplate: AppTemplateModel = {
     name: "MongoDB",
     description: "Document database",
     iconName: "mongodb.svg",
+    versions: mongodbVersions,
+    reservation: { cpu: 500, memory: 512 },
     templates: [getMongodbAppTemplate()],
 };

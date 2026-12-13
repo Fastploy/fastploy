@@ -2,10 +2,10 @@
 
 Everything an Environment runs is added from one place: **New** in a Project's canvas, or the button on an empty canvas. It opens a search that lists every way to add an App and every database, and while you type it also finds your GitHub repositories. Type what you want, such as `clickhouse` or the name of a repository, and press Enter. Type an image with its tag or registry, such as `nginx:alpine` or `ghcr.io/acme/web:1`, and the first row is **Add image**, which opens the Container Image page with it filled in.
 
-A pick adds the App at once, with working defaults, and opens it on the canvas. A repository first shows its branches, the default one selected, and a **Root directory** for a repository that holds several Apps. A branch or an image deploys straight away when you press Enter or click it. To set its variables first, press ⌘Enter (Ctrl+Enter), or click the variables icon on the row (**Add variables first**):
- the App opens on its Variables tab and waits in the deploy bar until you deploy it. Databases and empty Apps also wait there.
+A pick adds the App with working defaults and opens it on the canvas. A repository first shows its branches, the default one selected, and a **Root directory** for a repository that holds several Apps. A branch or an image deploys straight away when you press Enter or click it. To set its variables first, press ⌘Enter (Ctrl+Enter), or click the variables icon on the row (**Add variables first**):
+ the App opens on its Variables tab and waits in the deploy bar until you deploy it. Empty Apps also wait there.
 
-Database rows name the version each one runs; PostgreSQL lets you choose its major version on the next page, with the recommended one first. They also show how often each one deploys across Fastploy and how many first deploys succeed, such as `1.2K deploys · 98% succeed`, once at least ten have deployed.
+A database first shows its setup: its **Version** by name, such as MySQL 9.7 or MySQL 8.4, with the recommended one chosen, and its **CPU**, **Memory** and **Volume size**, set to what the database usually needs. Press Enter or **Add** and it deploys straight away; every size changes later in its **Scale** and **Storage** settings. CPU and memory are reserved on its Server, and the database uses more when the Server has room. Fastploy offers PostgreSQL 18 and 19, MySQL 9.7 and 8.4, and MariaDB 12.3 and 11.8; MongoDB, ClickHouse and Redis run the one version Fastploy has tested. Database rows also show how often each one deploys across Fastploy and how many first deploys succeed, such as `1.2K deploys · 98% succeed`, once at least ten have deployed.
 
 ## Review and discard changes
 

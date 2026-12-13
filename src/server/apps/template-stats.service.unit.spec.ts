@@ -8,7 +8,13 @@ const app = (templateName: string | null, status?: string) => ({
     templateName,
     deployments: status ? [{ status }] : [],
 });
-const option = (name: string): TemplateOption => ({ name, description: "", versions: [] });
+const option = (name: string): TemplateOption => ({
+    name,
+    description: "",
+    versions: [],
+    size: { cpuReservation: null, memoryReservation: null, volumeSize: 2_048 },
+    minimumVolumeSize: 1_024,
+});
 
 beforeEach(() => findApps.mockReset());
 

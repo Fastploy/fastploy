@@ -19,7 +19,7 @@ import { memoryRegistry } from "@/__tests__/memory-registry.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import appService from "@/server/apps/app.service";
 import appTemplateService from "@/server/apps/app-template.service";
-import { withPostgresMajor } from "@/server/apps/app-template.utils";
+import { withVersion } from "@/server/apps/app-template.utils";
 import postgresExtensionService from "@/server/apps/postgres-extension.service";
 import stagedChangesService from "@/server/apps/staged-changes.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
@@ -154,7 +154,7 @@ describe("PostgreSQL databases on the runtime", () => {
         const [appId] = await appTemplateService.createAppFromTemplate(
             project.id,
             environment.id,
-            withPostgresMajor(structuredClone(postgreAppTemplate), 19),
+            withVersion(structuredClone(postgreAppTemplate), "19"),
         );
         const [server] = fake.servers;
         // The Server runs the Compute's registry, which the release's images are copied into.

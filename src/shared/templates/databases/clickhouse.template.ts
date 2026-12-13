@@ -51,6 +51,14 @@ const clickhouseProfileConfiguration = `<clickhouse>
 </clickhouse>
 `;
 
+/** The configuration above names system tables of this series; an older one would need its own. */
+const clickhouseVersions = [
+    {
+        release: "26.8.34.13",
+        image: "clickhouse/clickhouse-server:26.8.34.13@sha256:8b28eb09479c36c4533eec7a6268917d04ba3a6fd90e3f4205f70e761b6d7779",
+    },
+];
+
 /**
  * The App uses the `default` database, which every ClickHouse server creates itself. Naming another in
  * CLICKHOUSE_DB makes the image run a temporary server on first start to create it, and when that start failed,
@@ -62,7 +70,7 @@ function getClickhouseAppTemplate(): AppTemplateContentModel {
             {
                 key: "containerImageSource",
                 label: "Container Image",
-                value: "clickhouse/clickhouse-server:26.8.34.13@sha256:8b28eb09479c36c4533eec7a6268917d04ba3a6fd90e3f4205f70e761b6d7779",
+                value: clickhouseVersions[0].image,
                 isEnvVar: false,
                 randomGeneratedIfEmpty: false,
             },
@@ -121,5 +129,8 @@ export const clickhouseAppTemplate: AppTemplateModel = {
     name: "ClickHouse",
     description: "Column-oriented database for analytics",
     iconName: "clickhouse.svg",
+    versions: clickhouseVersions,
+    // A query's working memory comes on top of the server's own 120 MB.
+    reservation: { cpu: 500, memory: 1_024 },
     templates: [getClickhouseAppTemplate()],
 };

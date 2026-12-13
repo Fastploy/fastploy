@@ -43,7 +43,7 @@ async function createDatabase(
     const appId = await appTemplateService.createDatabase(environment.projectId, environment.id, {
         appType: databaseEngines[body.engine].appType,
         name: body.name,
-        postgresMajor: body.postgresMajor,
+        version: body.postgresMajor?.toString(),
     });
     await backupPolicyService.backUpNewApps(identity.session.organizationId, [appId]);
     const app = await dataAccess.client.app.findUniqueOrThrow({

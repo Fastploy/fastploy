@@ -27,7 +27,7 @@ import { memoryRegistry } from "@/__tests__/memory-registry.utils";
 import { createPrismaTestContext, createTestProjectAndEnvironment } from "@/__tests__/prisma-test.utils";
 import appService from "@/server/apps/app.service";
 import appTemplateService from "@/server/apps/app-template.service";
-import { withPostgresMajor } from "@/server/apps/app-template.utils";
+import { withVersion } from "@/server/apps/app-template.utils";
 import postgresUpgradeService from "@/server/apps/postgres-upgrade.service";
 import agentWorkService from "@/server/compute/agent-work.service";
 import serverStorageService from "@/server/compute/server-storage.service";
@@ -160,7 +160,7 @@ describe("PostgreSQL major upgrades", () => {
         const [appId] = await appTemplateService.createAppFromTemplate(
             project.id,
             environment.id,
-            withPostgresMajor(structuredClone(postgreAppTemplate), 18),
+            withVersion(structuredClone(postgreAppTemplate), "18"),
         );
         await db().app.update({ where: { id: appId }, data: { postgresExtensions: EXTENSIONS } });
         const [server] = fake.servers;

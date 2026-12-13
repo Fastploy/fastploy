@@ -3,10 +3,10 @@ import { defineContract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
 import { rootDirectoryZodModel } from "@/shared/model/app-build-config.model";
 import { AppExtendedZodModel } from "@/shared/model/app-extended.model";
+import { databaseSizeZodModel } from "@/shared/model/database-size.model";
 import { EnvironmentModel, ProjectModel } from "@/shared/model/prisma.model";
 import { stagedChangeZodModel } from "@/shared/model/staged-change.model";
 import { zeeliVaultLinkViewZodModel } from "@/shared/model/zeeli-vault.model";
-import { postgresMajorZodModel } from "@/shared/postgres/postgres-catalog";
 
 const computeOption = z.object({ id: z.string(), name: z.string() });
 
@@ -92,7 +92,11 @@ const templateOption = z.object({
     name: z.string(),
     description: z.string(),
     iconName: z.string().nullish(),
-    versions: z.array(z.string()),
+    versions: z.array(
+        z.object({ value: z.string(), label: z.string(), release: z.string(), recommended: z.boolean() }),
+    ),
+    size: databaseSizeZodModel,
+    minimumVolumeSize: z.number().int(),
     stats: z.object({ deploys: z.number(), successRate: z.number() }).optional(),
 });
 
@@ -161,12 +165,15 @@ export const projectsContracts = {
         method: "POST",
         path: "/projects/:projectId/apps/from-template",
         summary:
-            "Add a template's Apps with its defaults and generated credentials, deploying them when asked; the last gets a public address. PostgreSQL takes its major version",
+            "Add a template's Apps with generated credentials, on the version and size chosen or its defaults, deploying them when asked; the last gets a public address",
         params: projectParams,
         body: z.object({
             environmentId: z.string().min(1),
             templateName: z.string().min(1),
-            postgresMajor: postgresMajorZodModel.optional(),
+            /** One of the template's versions by its value, such as "18" or "8.4"; without it, the recommended one. */
+            version: z.string().trim().min(1).max(32).optional(),
+            /** Without it, the template's own size. */
+            size: databaseSizeZodModel.optional(),
             deploy: z.boolean().default(false),
         }),
         response: z.object({ appIds: z.array(z.string()), message: z.string() }),

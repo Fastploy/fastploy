@@ -24,7 +24,6 @@ import { appContracts } from "@/shared/contracts/app";
 import { projectsKey } from "@/shared/contracts/app/projects";
 import type { TemplateOption } from "@/shared/model/app-template.model";
 import type { GitHubInstallationViewModel, GitHubRepositoryViewModel } from "@/shared/model/github-app.model";
-import { defaultPostgresMajor, POSTGRES_VERSIONS, type PostgresMajor } from "@/shared/postgres/postgres-catalog";
 import { appPath, environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { looksLikeImageReference } from "@/shared/utils/image-reference.utils";
 import { Button } from "@/web/components/ui/button";
@@ -46,28 +45,28 @@ import { installationSettingsUrl } from "@/web/lib/utils/github-installation.uti
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ContainerImagePage } from "./container-image-page";
+import { type DatabaseSetup, templateDetail } from "./database-setup.utils";
+import { DatabaseSetupPage } from "./database-setup-page";
 import { branchBusyKey, pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
 import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
 
-type Page = "root" | "github" | "database" | "file" | "image" | "postgres" | "repository";
+type Page = "root" | "github" | "database" | "file" | "image" | "repository" | "setup";
 
-const PAGE_TITLES: Record<Exclude<Page, "root">, { title: string; placeholder: string }> = {
+const PAGE_TITLES: Record<Exclude<Page, "root" | "setup">, { title: string; placeholder: string }> = {
     github: { title: "GitHub Repository", placeholder: "Search repositories…" },
     database: { title: "Database", placeholder: "Search databases…" },
     file: { title: "fastploy.yaml", placeholder: "Search repositories…" },
     image: { title: "Container Image", placeholder: "Image name, like nginx:alpine or ghcr.io/acme/web:1.2" },
-    postgres: { title: "PostgreSQL", placeholder: "Search versions…" },
     repository: { title: "Branch", placeholder: "Search branches…" },
 };
-
-/** The template whose database chooses its PostgreSQL major on its own page. */
-const POSTGRES_TEMPLATE = "PostgreSQL";
 
 type RepositoryGroup = { installation: GitHubInstallationViewModel; repositories: GitHubRepositoryViewModel[] };
 type Repositories = { loading: boolean; groups: RepositoryGroup[]; failed: boolean };
 type QuickSource = InputOf<typeof appContracts.createAppFromQuickSource>["body"]["source"];
 type QuickCreate = (key: string, input: object, label: string, next?: QuickNext) => Promise<void>;
 type PickRepository = (installation: GitHubInstallationViewModel, repository: GitHubRepositoryViewModel) => void;
+/** Where a pick that opens its own step came from, so going back returns there with that search. */
+type Origin = { from: Page; search: string };
 
 /** The App's tab a pick opens: its Deployments when it deploys now, its Variables when they come first. */
 const NEXT_TAB: Record<QuickNext, string> = { deploy: "deployments", variables: "variables" };
@@ -148,30 +147,40 @@ function useGitHubRepositories(open: boolean, installations: GitHubInstallationV
     return loaded ?? NO_REPOSITORIES;
 }
 
-/** Whether the menu is open, the page it shows, that page's search, and the repository whose branches it lists. */
+/**
+ * Whether the menu is open, the page it shows, that page's search, the repository whose branches it lists and the
+ * database it sets up.
+ */
 function useMenuPages() {
     const [open, setOpen] = useState(false);
     const [page, setPage] = useState<Page>("root");
     const [search, setSearch] = useState("");
-    const [picked, setPicked] = useState<PickedRepository & { from: Page; search: string }>();
+    const [picked, setPicked] = useState<PickedRepository & Origin>();
+    const [chosen, setChosen] = useState<{ template: TemplateOption } & Origin>();
     const go = (next: Page, keepSearch = "") => {
         setPage(next);
         setSearch(keepSearch);
     };
+    const origin = { repository: picked, setup: chosen }[page as "repository" | "setup"];
     return {
         open,
         page,
         search,
         setSearch,
         go,
-        // A repository's branches go back to where it was picked, with that search.
-        back: () => (page === "repository" && picked ? go(picked.from, picked.search) : go("root")),
+        // A repository's branches and a database's setup go back to where it was picked, with that search.
+        back: () => (origin ? go(origin.from, origin.search) : go("root")),
         close: () => setOpen(false),
         picked,
         pickRepository: ((installation, repository) => {
             setPicked({ installation, repository, from: page, search });
             go("repository");
         }) satisfies PickRepository,
+        chosen: chosen?.template,
+        pickTemplate: (template: TemplateOption) => {
+            setChosen({ template, from: page, search });
+            go("setup");
+        },
         // Reset on open rather than on close, so the closing animation finishes on the page it started from.
         show: () => {
             go("root");
@@ -182,8 +191,8 @@ function useMenuPages() {
 
 /**
  * The one entry point for adding anything to an Environment: a command menu whose first page lists every source,
- * and whose search also finds every database and the repositories the GitHub App reaches. A pick creates the App at
- * once and opens it.
+ * and whose search also finds every database and the repositories the GitHub App reaches. A repository asks for its
+ * branch and a database for its version and size, each set to the usual choice; then the App is created and opens.
  */
 export default function CreateProjectActions({
     projectId,
@@ -206,7 +215,8 @@ export default function CreateProjectActions({
     const quickSource = useApiMutation(appContracts.createAppFromQuickSource, { problems: "caller" });
     const fromTemplate = useApiMutation(appContracts.createAppsFromTemplate, { problems: "caller" });
     const linkFileStack = useApiMutation(appContracts.linkFileStack, { problems: "caller" });
-    const { open, page, search, setSearch, go, back, close, show, picked, pickRepository } = useMenuPages();
+    const { open, page, search, setSearch, go, back, close, show, picked, pickRepository, chosen, pickTemplate } =
+        useMenuPages();
     const [busy, setBusy] = useState<string>();
     const installations = useMemo(
         () => githubInstallations.filter(({ suspendedAt, removedAt }) => !suspendedAt && !removedAt),
@@ -248,16 +258,16 @@ export default function CreateProjectActions({
             next && NEXT_TAB[next],
         );
 
-    // A database has nothing to set before it first runs, so it deploys as it is added.
-    const createFromTemplate = (template: TemplateOption, postgresMajor?: PostgresMajor) =>
-        void run(
-            `template:${template.name}${postgresMajor ?? ""}`,
+    // A database needs nothing more before it first runs, so it deploys as it is added.
+    const addDatabase = (template: TemplateOption, { version, ...size }: DatabaseSetup) =>
+        run(
+            `template:${template.name}`,
             async () => {
                 const created = await Toast.fromMutation(
                     () =>
                         fromTemplate.mutateAsync({
                             params: { projectId },
-                            body: { environmentId, templateName: template.name, postgresMajor, deploy: true },
+                            body: { environmentId, templateName: template.name, version, size, deploy: true },
                         }),
                     ({ message }) => message,
                     `Adding ${template.name}…`,
@@ -266,11 +276,6 @@ export default function CreateProjectActions({
             },
             NEXT_TAB.deploy,
         );
-    // PostgreSQL asks for its major version first.
-    const pickTemplate = (template: TemplateOption) =>
-        template.name === POSTGRES_TEMPLATE ? go("postgres") : createFromTemplate(template);
-    const postgresTemplate = templates.find(({ name }) => name === POSTGRES_TEMPLATE);
-    const pickPostgres = (major: PostgresMajor) => postgresTemplate && createFromTemplate(postgresTemplate, major);
 
     const addFromBranch: AddFromBranch = (branch, rootDirectory, next) => {
         if (!picked) return;
@@ -326,7 +331,6 @@ export default function CreateProjectActions({
     };
 
     const onRoot = page === "root";
-    const pageInfo = onRoot ? undefined : PAGE_TITLES[page];
 
     return (
         <>
@@ -347,38 +351,25 @@ export default function CreateProjectActions({
                     <DialogDescription className="sr-only">
                         Search sources, databases and repositories. Apps open on the canvas as soon as they are added.
                     </DialogDescription>
-                    <Command
-                        key={page}
-                        shouldFilter={page !== "image"}
-                        onKeyDown={pressVariablesFirst}
-                        className="rounded-none bg-transparent [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-3"
-                    >
-                        {pageInfo && (
-                            <div className="flex items-center gap-2 px-2 pt-2">
-                                <Button variant="ghost" size="sm" className="h-7 gap-2 px-2" onClick={back}>
-                                    <ArrowLeft className="size-4" />
-                                    {pageInfo.title}
-                                </Button>
-                            </div>
-                        )}
-                        {/* Each page mounts its own input; a click on a row would leave the focus on the dialog. */}
-                        <CommandInput
-                            autoFocus
-                            value={search}
-                            onValueChange={setSearch}
-                            placeholder={pageInfo?.placeholder ?? "Search databases, repositories…"}
-                            className="h-12 text-copy-16"
-                            onKeyDown={(event) => {
-                                if (isBackKey(event.key, search, page)) {
-                                    event.preventDefault();
-                                    back();
-                                }
-                            }}
-                        />
-                        <CommandList className="max-h-[min(440px,60vh)] p-2">
-                            {showsEmptyMessage(page, repositories) && (
-                                <CommandEmpty>Nothing matches “{search}”.</CommandEmpty>
-                            )}
+                    {page === "setup" ? (
+                        chosen && (
+                            <DatabaseSetupPage
+                                key={chosen.name}
+                                template={chosen}
+                                busy={busy === `template:${chosen.name}`}
+                                back={back}
+                                add={(setup) => addDatabase(chosen, setup)}
+                            />
+                        )
+                    ) : (
+                        <MenuCommand
+                            key={page}
+                            page={page}
+                            search={search}
+                            setSearch={setSearch}
+                            back={back}
+                            emptyMessage={showsEmptyMessage(page, repositories)}
+                        >
                             <PageRows
                                 projectId={projectId}
                                 picked={picked}
@@ -394,17 +385,69 @@ export default function CreateProjectActions({
                                 importCompose={importCompose}
                                 quickCreate={quickCreate}
                                 pickTemplate={pickTemplate}
-                                pickPostgres={pickPostgres}
                                 pickRepository={pickRepository}
                                 linkFile={linkFile}
                                 setSearch={setSearch}
                             />
-                        </CommandList>
-                        <MenuKeys page={page} />
-                    </Command>
+                        </MenuCommand>
+                    )}
                 </DialogContent>
             </Dialog>
         </>
+    );
+}
+
+/** A page of the menu: its way back, its search, its rows and its keys. */
+function MenuCommand({
+    page,
+    search,
+    setSearch,
+    back,
+    emptyMessage,
+    children,
+}: {
+    page: Exclude<Page, "setup">;
+    search: string;
+    setSearch: (search: string) => void;
+    back: () => void;
+    emptyMessage: boolean;
+    children: ReactNode;
+}) {
+    const pageInfo = page === "root" ? undefined : PAGE_TITLES[page];
+    return (
+        <Command
+            shouldFilter={page !== "image"}
+            onKeyDown={pressVariablesFirst}
+            className="rounded-none bg-transparent [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-3"
+        >
+            {pageInfo && (
+                <div className="flex items-center gap-2 px-2 pt-2">
+                    <Button variant="ghost" size="sm" className="h-7 gap-2 px-2" onClick={back}>
+                        <ArrowLeft className="size-4" />
+                        {pageInfo.title}
+                    </Button>
+                </div>
+            )}
+            {/* Each page mounts its own input; a click on a row would leave the focus on the dialog. */}
+            <CommandInput
+                autoFocus
+                value={search}
+                onValueChange={setSearch}
+                placeholder={pageInfo?.placeholder ?? "Search databases, repositories…"}
+                className="h-12 text-copy-16"
+                onKeyDown={(event) => {
+                    if (isBackKey(event.key, search, page)) {
+                        event.preventDefault();
+                        back();
+                    }
+                }}
+            />
+            <CommandList className="max-h-[min(440px,60vh)] p-2">
+                {emptyMessage && <CommandEmpty>Nothing matches “{search}”.</CommandEmpty>}
+                {children}
+            </CommandList>
+            <MenuKeys page={page} />
+        </Command>
     );
 }
 
@@ -421,7 +464,7 @@ type PageRowsProps = {
     projectId: string;
     picked?: PickedRepository;
     addFromBranch: AddFromBranch;
-    page: Page;
+    page: Exclude<Page, "setup">;
     search: string;
     busy?: string;
     templates: TemplateOption[];
@@ -432,7 +475,6 @@ type PageRowsProps = {
     importCompose: () => void;
     quickCreate: QuickCreate;
     pickTemplate: (template: TemplateOption) => void;
-    pickPostgres: (major: PostgresMajor) => void;
     pickRepository: PickRepository;
     linkFile: PickRepository;
     setSearch: (search: string) => void;
@@ -460,8 +502,6 @@ function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: Page
             return (
                 <ContainerImagePage image={search.trim()} busy={busy} quickCreate={quickCreate} setSearch={setSearch} />
             );
-        case "postgres":
-            return <PostgresVersions busy={busy} pickPostgres={props.pickPostgres} />;
         case "repository":
             return (
                 props.picked && (
@@ -611,37 +651,6 @@ function TemplateRows({
                     template={template}
                     busy={busy === `template:${template.name}`}
                     onSelect={() => pickTemplate(template)}
-                />
-            ))}
-        </CommandGroup>
-    );
-}
-
-function versionDetail(major: PostgresMajor, version: string, recommended: PostgresMajor) {
-    if (major === recommended) return `${version}, recommended`;
-    return major > recommended ? `${version}, newest; its first fixes are still to come` : version;
-}
-
-/**
- * PostgreSQL's major versions, the default first. A database keeps its major and runs its newest release at every
- * deploy; moving to the next major is an upgrade of its data.
- */
-function PostgresVersions({ busy, pickPostgres }: Pick<PageRowsProps, "busy" | "pickPostgres">) {
-    const recommended = defaultPostgresMajor();
-    const versions = [...POSTGRES_VERSIONS].sort(
-        (a, b) => Number(b.major === recommended) - Number(a.major === recommended),
-    );
-    return (
-        <CommandGroup heading="Version">
-            {versions.map(({ major, version }) => (
-                <MenuRow
-                    key={major}
-                    icon={Database}
-                    label={`PostgreSQL ${major}`}
-                    detail={versionDetail(major, version, recommended)}
-                    keywords={[String(major), version, "postgres"]}
-                    busy={busy === `template:${POSTGRES_TEMPLATE}${major}`}
-                    onSelect={() => pickPostgres(major)}
                 />
             ))}
         </CommandGroup>
@@ -874,13 +883,7 @@ const wholePercent = new Intl.NumberFormat("en", { style: "percent", maximumFrac
 const statsHint = (stats: TemplateOption["stats"]) =>
     stats && `${compactCount.format(stats.deploys)} deploys · ${wholePercent.format(stats.successRate)} succeed`;
 
-const eitherVersion = new Intl.ListFormat("en", { type: "disjunction" });
-
-/** "Version 9.7.4 · Relational database", or "Version 18 or 19 · …" for one whose version is chosen next. */
-const templateDetail = ({ versions, description }: TemplateOption) =>
-    versions.length ? `Version ${eitherVersion.format(versions)} · ${description}` : description;
-
-/** A database, found by its name and what it is for, with the version it runs or the choice of one. */
+/** A database, found by its name, what it is for and its versions; it opens its setup step. */
 function TemplateRow({ template, busy, onSelect }: { template: TemplateOption; busy: boolean; onSelect: () => void }) {
     return (
         <MenuRow
@@ -889,9 +892,9 @@ function TemplateRow({ template, busy, onSelect }: { template: TemplateOption; b
             label={template.name}
             detail={templateDetail(template)}
             hint={statsHint(template.stats)}
-            keywords={[template.description, "database", ...template.versions]}
+            keywords={[template.description, "database", ...template.versions.map(({ value }) => value)]}
             busy={busy}
-            next={template.versions.length > 1}
+            next
             onSelect={onSelect}
         />
     );
