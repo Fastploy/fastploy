@@ -117,7 +117,9 @@ it("lists cron jobs with their schedule in words, next run and last run, and the
 
     const cleanupRow = await row("Nightly cleanup");
     expect(within(cleanupRow).getByText("Every day at 03:00 UTC")).toBeTruthy();
-    expect(within(cleanupRow).getByText(/next in 5 hours/)).toBeTruthy();
+    const nextRun = within(cleanupRow).getByText("in 5 hours");
+    expect(nextRun.parentElement?.textContent).toBe("· next in 5 hours");
+    expect(nextRun.getAttribute("title")).toMatch(/^\d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC$/);
     expect(within(cleanupRow).getByText("Running")).toBeTruthy();
     const reportRow = await row("Weekly report");
     expect(within(reportRow).getByText("Suspended")).toBeTruthy();

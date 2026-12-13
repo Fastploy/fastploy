@@ -541,7 +541,8 @@ Which form a time takes depends on where it shows:
   date and time on hover: `<RelativeTime at={…} />` (`src/web/components/custom/relative-time.tsx`),
   never `formatRelativeTime` beside a hand-made `title` or `formatDateTime` in a table column.
 - **Deadlines** in a list, such as when a key or an invitation expires, show their date
-  (`formatDate`), since "in 3 months" hides the day it stops working.
+  (`formatDate`), since "in 3 months" hides the day it stops working. A deadline only days away,
+  such as when a returned Volume copy is deleted, shows its time too (`formatDateTime`).
 - **Details, dialogs and logs** show the absolute time (`formatDateTime`), with seconds where the
   order of events matters, such as a restore point or a lost Server.
 - A sentence that summarises, such as the Overview's "Last deployed 3 minutes ago", may use

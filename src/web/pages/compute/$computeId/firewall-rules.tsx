@@ -4,7 +4,6 @@ import { useState } from "react";
 import { type UseFormReturn, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { securityContracts } from "@/shared/contracts/app/security";
-import { formatRelativeTime } from "@/shared/format/date";
 import {
     type ComputeLockdownView,
     type FirewallRuleFormModel,
@@ -19,6 +18,7 @@ import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent } from "@/web/components/ui/card";
 import { DialogBody } from "@/web/components/ui/dialog";
@@ -28,7 +28,6 @@ import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiForm } from "@/web/lib/api/use-api-form";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -95,7 +94,6 @@ function FirewallRuleRow({
     /** What actually answers behind the rule, when the reports say. */
     note: string | undefined;
 }) {
-    const { formatDateTime } = useDateFormat();
     const confirm = useConfirmDialog((state) => state.openConfirmDialog);
     const removeRule = useSecurityChange(securityContracts.removeFirewallRule);
     const remove = async () => {
@@ -119,8 +117,8 @@ function FirewallRuleRow({
                         <span className="truncate">{rule.label}</span>
                     </span>
                     {rule.expiresAt && (
-                        <span className="block text-copy-13 text-warning" title={formatDateTime(rule.expiresAt)}>
-                            {closesLabel(rule.expiresAt)}
+                        <span className="block text-copy-13 text-warning">
+                            <ClosesAt at={rule.expiresAt} />
                         </span>
                     )}
                     {note && <span className="block text-copy-13 text-muted-foreground">{note}</span>}
@@ -154,8 +152,13 @@ function FirewallRuleRow({
 }
 
 /** "Closes in 42 minutes"; a rule past its time is already closed on the Servers and about to go. */
-function closesLabel(expiresAt: string) {
-    return new Date(expiresAt).getTime() <= Date.now() ? "Closing…" : `Closes ${formatRelativeTime(expiresAt)}`;
+function ClosesAt({ at }: { at: string }) {
+    if (new Date(at).getTime() <= Date.now()) return "Closing…";
+    return (
+        <>
+            Closes <RelativeTime at={at} />
+        </>
+    );
 }
 
 const emptyRule: FirewallRuleFormModel = {

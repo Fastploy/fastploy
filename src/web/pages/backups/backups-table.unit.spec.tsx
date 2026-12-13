@@ -540,6 +540,21 @@ describe("Backup recovery actions", () => {
         expect(screen.getByText(new RegExp(words))).toBeTruthy();
     });
 
+    it("says when a Backup was last restored, with the full time on hover", () => {
+        const restore = { id: "r", status: "COMPLETED", createdAt: "2026-09-11T10:02:00Z", undoable: false };
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({ restores: [restore] }) })]}
+            />,
+        );
+        const restored = screen.getByTitle("11 Sep 2026, 10:02 UTC");
+        expect(restored.tagName).toBe("TIME");
+        expect(restored.parentElement?.textContent).toMatch(/Restored .*ago$/);
+    });
+
     it("restores a Volume backup into its Volume", async () => {
         mocks.confirm.mockResolvedValue(true);
         render(
@@ -922,6 +937,12 @@ describe("Backup schedules", () => {
             "Nightly",
         ]);
         expect(within(activity).getAllByText("Done")).toHaveLength(3);
+        // When each started, as a relative time with the full time on hover.
+        expect([...activity.querySelectorAll("time")].map((time) => time.getAttribute("title"))).toEqual([
+            "12 Sep 2026, 10:00 UTC",
+            "11 Sep 2026, 10:00 UTC",
+            "10 Sep 2026, 10:00 UTC",
+        ]);
         mocks.tab = "schedules";
     });
 

@@ -8,10 +8,10 @@ import {
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { formatCron } from "@/shared/format/cron";
-import { formatRelativeTime } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppJobRun, AppJobsView, CronJobView } from "@/shared/model/app-job.model";
 import { CollectionCard } from "@/web/components/custom/collection-card";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -108,7 +108,7 @@ function CronJobsCard({
     runs: AppJobRun[];
     openRun: (runId: string) => void;
 }) {
-    const { formatDateTime, timeZone } = useDateFormat();
+    const { timeZone } = useDateFormat();
     const last = lastRuns(runs);
     const actions = useCronJobActions(appId, openRun);
     return (
@@ -145,8 +145,8 @@ function CronJobsCard({
                             <p className="flex min-w-0 flex-wrap gap-x-1 text-copy-13 text-muted-foreground">
                                 <span title={`${job.schedule} (UTC)`}>{formatCron(job.schedule, timeZone)}</span>
                                 {job.nextRunAt && (
-                                    <span title={formatDateTime(job.nextRunAt)}>
-                                        · next {formatRelativeTime(job.nextRunAt)}
+                                    <span>
+                                        · next <RelativeTime at={job.nextRunAt} />
                                     </span>
                                 )}
                                 <span className="min-w-0 max-w-full truncate font-mono">· {job.command}</span>
@@ -162,7 +162,6 @@ function CronJobsCard({
 }
 
 function LastRun({ run, openRun }: { run?: AppJobRun; openRun: (runId: string) => void }) {
-    const { formatDateTime } = useDateFormat();
     if (!run) return <span className="hidden shrink-0 text-copy-13 text-muted-foreground md:inline">Not run yet</span>;
     const status = runStatus(run);
     return (
@@ -175,9 +174,7 @@ function LastRun({ run, openRun }: { run?: AppJobRun; openRun: (runId: string) =
             <StatusBadge tone={status.tone} busy={status.busy}>
                 {status.label}
             </StatusBadge>
-            <span className="text-muted-foreground" title={formatDateTime(run.startedAt)}>
-                {formatRelativeTime(run.startedAt)}
-            </span>
+            <RelativeTime at={run.startedAt} className="text-muted-foreground" />
         </button>
     );
 }
@@ -331,7 +328,6 @@ function RunRow({
     readonly: boolean;
     openRun: (runId: string) => void;
 }) {
-    const { formatDateTime } = useDateFormat();
     const status = runStatus(run);
     return (
         <ListRow role="listitem" className="gap-4">
@@ -350,7 +346,7 @@ function RunRow({
                 <p className="truncate font-mono text-copy-13 text-muted-foreground">{run.command}</p>
             </div>
             <p className="hidden shrink-0 text-copy-13 text-muted-foreground tabular-nums md:block">
-                <span title={formatDateTime(run.startedAt)}>{formatRelativeTime(run.startedAt)}</span>
+                <RelativeTime at={run.startedAt} />
                 {run.status !== "SKIPPED" && (
                     <>
                         {" · "}
