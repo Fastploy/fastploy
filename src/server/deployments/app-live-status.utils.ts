@@ -16,9 +16,11 @@ type LatestRollout = {
     id: string;
     deploymentId: string;
     replicas: number;
+    startedAt: Date;
     acceptedAt: Date | null;
     endedAt: Date | null;
-    deployment: { createdAt: Date };
+    /** `_count.rollouts`: its rollouts, more than one once a Start or a restart rolled it out again. */
+    deployment: { createdAt: Date; _count: { rollouts: number } };
 };
 
 export type ReplicaServer = { name: string; reach: ServerReach; lossConfirmed: boolean };
@@ -125,9 +127,18 @@ function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveSt
         errorMessage: null,
         hasDeployment: true,
         deploymentId: rollout.deploymentId,
-        deploymentStartedAt: rollout.deployment.createdAt.toISOString(),
+        deploymentStartedAt: startedAtOf(rollout).toISOString(),
         stoppedAt: wanted === 0 && stoppedAt ? stoppedAt.toISOString() : null,
     };
+}
+
+/**
+ * A Start or a restart rolls out a Deployment that ran before: while that runs, its clock counts from when someone
+ * pressed it, not from the deploy; otherwise the App reads as deployed when its Deployment was.
+ */
+function startedAtOf(rollout: LatestRollout) {
+    const rerun = !rollout.acceptedAt && !rollout.endedAt && rollout.deployment._count.rollouts > 1;
+    return rerun ? rollout.startedAt : rollout.deployment.createdAt;
 }
 
 function placementOf({ id, server, desiredState, phase, ready }: LiveReplica): ReplicaPlacement {

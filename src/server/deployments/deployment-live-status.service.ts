@@ -49,7 +49,8 @@ const LIVE_APP = {
             replicas: true,
             acceptedAt: true,
             endedAt: true,
-            deployment: { select: { createdAt: true } },
+            startedAt: true,
+            deployment: { select: { createdAt: true, _count: { select: { rollouts: true } } } },
         },
     },
     deployments: {

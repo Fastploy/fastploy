@@ -18,7 +18,8 @@ const rollout = {
     replicas: 2,
     acceptedAt: new Date("2026-12-01T10:01:00Z"),
     endedAt: new Date("2026-12-01T10:02:00Z"),
-    deployment: { createdAt: deployedAt },
+    startedAt: deployedAt,
+    deployment: { createdAt: deployedAt, _count: { rollouts: 1 } },
 };
 const connected: ReplicaServer = { name: "node-1", reach: "CONNECTED", lossConfirmed: false };
 const NOW = new Date("2026-12-01T12:00:00Z");
@@ -201,6 +202,21 @@ describe("appLiveStatus", () => {
         expect(agree([replica("a", "ro-1", { desiredState: "DRAIN" }), moving, replica("b", "ro-1")], rollout)).toEqual(
             { ready: 2, listed: ["m", "b"] },
         );
+    });
+
+    it("counts a Start's Deploying clock from when it was pressed, and dates the App from its deploy once it runs", () => {
+        const pressed = new Date("2026-12-01T11:59:00Z");
+        const rerun = {
+            ...rollout,
+            startedAt: pressed,
+            deployment: { createdAt: deployedAt, _count: { rollouts: 2 } },
+        };
+        const starting = appLiveStatus(facts({ rollout: { ...rerun, acceptedAt: null, endedAt: null }, replicas: [] }));
+        expect(starting).toMatchObject({ deploymentStatus: "DEPLOYING", deploymentStartedAt: pressed.toISOString() });
+        expect(appLiveStatus(facts({ rollout: rerun })).deploymentStartedAt).toBe(deployedAt.toISOString());
+        // A deploy's first rollout counts from the deploy, its build included.
+        const first = { ...rollout, startedAt: pressed, acceptedAt: null, endedAt: null };
+        expect(appLiveStatus(facts({ rollout: first })).deploymentStartedAt).toBe(deployedAt.toISOString());
     });
 
     it("deploys while its rollout is under way", () => {

@@ -892,6 +892,14 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await vi.waitFor(async () => expect(await db().rollout.count({ where: { appId } })).toBeGreaterThan(opened), {
             timeout: 20_000,
         });
+        // Its Deploying clock counts from the Start, not from the deploy.
+        const startRollout = await db().rollout.findFirstOrThrow({ where: { appId }, orderBy: { startedAt: "desc" } });
+        const { createdAt: deployedAt } = await db().appDeployment.findFirstOrThrow({ where: { appId } });
+        expect((await deploymentLiveStatusService.statusOf([appId]))[0]).toMatchObject({
+            deploymentStatus: "DEPLOYING",
+            deploymentStartedAt: startRollout.startedAt.toISOString(),
+        });
+        expect(startRollout.startedAt.getTime()).toBeGreaterThan(deployedAt.getTime());
         // Its Replicas report ready just now, with no Health Check: the pass their report wakes decides.
         const justReady: Behaviour = () => ({
             phase: "RUNNING",
