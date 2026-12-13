@@ -256,7 +256,6 @@ class DeploymentService {
             const { rolloutId } = await this.rollOutAgain({ ...app, desiredState: "RUNNING" }, "START");
             await this.waitForRollout(rolloutId);
         });
-        await appDomainService.syncWaitingForApp(app.id);
     }
 
     /** Each new Replica is available before an old one stops. Returns the Deployment ID the Replicas run. */

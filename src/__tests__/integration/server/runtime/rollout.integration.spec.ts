@@ -268,6 +268,41 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         ]);
     });
 
+    it("puts a new App's domains live as its first Deployment becomes available, not at the next reconcile", async () => {
+        const { appId } = await seed(1);
+        // One that waited for a deploy, and a generated domain created with the App, never checked yet.
+        const { id: waiting } = await db().appDomain.create({
+            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "WAITING_FOR_DEPLOYMENT" },
+        });
+        const { id: generated } = await db().appDomain.create({
+            data: { appId, hostname: "web-2.fastploy.test", port: 3000 },
+        });
+        // Its DNS and certificate are another spec's; here they are in place.
+        const lookUp = vi
+            .spyOn(appDomainService as unknown as { evaluate: () => Promise<unknown> }, "evaluate")
+            .mockImplementation(async () => {
+                const ready = await serving(appId);
+                return [ready > 0 ? "ACTIVE" : "WAITING_FOR_DEPLOYMENT", null];
+            });
+        const published = vi.spyOn(liveChanges, "publish");
+        onTestFinished(() => {
+            lookUp.mockRestore();
+            published.mockRestore();
+        });
+
+        await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+
+        const statuses = () => db().appDomain.findMany({ where: { appId }, orderBy: { hostname: "asc" } });
+        await vi.waitFor(async () =>
+            expect((await statuses()).map(({ id, status }) => [id, status])).toEqual([
+                [generated, "ACTIVE"],
+                [waiting, "ACTIVE"],
+            ]),
+        );
+        expect(published).toHaveBeenCalledWith({ topic: "app", id: appId, projectId: expect.any(String) });
+    });
+
     /**
      * The Servers hold back their network documents while `held` says so, and otherwise take every pending item as
      * the worker's delivery does: what the rollout's wait for the entrances sees.
@@ -783,7 +818,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
     it("keeps a stopped App stopped through a deploy, and Start runs that Deployment with the App's count", async () => {
         const { appId } = await seed(2);
         const { id: domainId } = await db().appDomain.create({
-            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "ACTIVE" },
+            data: { appId, hostname: "web.fastploy.test", port: 3000, status: "ACTIVE", lastCheckedAt: new Date() },
         });
         await appService.buildAndDeploy(appId);
         await settle(appId, () => healthy);
@@ -800,6 +835,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
                 const ready = await db().replica.count({ where: { appId, desiredState: "RUN", ready: true } });
                 return [ready > 0 ? "ACTIVE" : "WAITING_FOR_DEPLOYMENT", null];
             });
+        onTestFinished(() => lookUp.mockRestore());
 
         setFakeRegistry(registry(v2));
         const next = await appService.buildAndDeploy(appId);
@@ -813,8 +849,11 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(running.every(({ deploymentId }) => deploymentId === next)).toBe(true);
         expect(await serving(appId)).toBe(2);
         // And Live again once it runs.
-        expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({ status: "ACTIVE" });
-        lookUp.mockRestore();
+        await vi.waitFor(async () =>
+            expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({
+                status: "ACTIVE",
+            }),
+        );
     });
 
     it("starts an autoscaled App at its minimum, and a restart keeps the count it runs", async () => {

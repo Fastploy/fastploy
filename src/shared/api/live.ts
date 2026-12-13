@@ -78,7 +78,10 @@ export function liveRoomsOf(change: LiveChange): string[] {
         case "run":
             return [`app:${change.appId}`];
         case "backup":
-            return [`backups:${change.organizationId}`];
+            // An App's page shows its schedules' latest Backup to whoever reads the App.
+            return change.appId
+                ? [`backups:${change.organizationId}`, `app:${change.appId}`]
+                : [`backups:${change.organizationId}`];
         case "domain":
             return [`domains:${change.organizationId}`];
         case "alert":

@@ -1,4 +1,5 @@
 import type { DeploymentStatus } from "./deployment-info.model";
+import type { ReplicaPlacement } from "./replica-info.model";
 
 export interface AppLiveStatusModel {
     appId: string;
@@ -9,6 +10,8 @@ export interface AppLiveStatusModel {
     environmentId: string;
     replicas?: number;
     readyReplicas?: number;
+    /** The live Replicas `readyReplicas` counts from, oldest first, sent with the count so the two always agree. */
+    placement?: ReplicaPlacement[];
     /**
      * The runtime's words on why fewer Replicas are ready than the App asks for; null clears an earlier one.
      * Raw text: the UI shows it only as technical detail.

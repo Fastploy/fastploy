@@ -204,6 +204,23 @@ describe("App lifecycle controls", () => {
         renderButtons(<AppActionButtons app={git} />);
         expect(await screen.findByRole("button", { name: "Redeploy" })).toBeTruthy();
     });
+    it("names the deploy button for what is true the moment a Deployment ends, from what it heard while it ran", async () => {
+        const deployed = { ...status, deploymentStatus: "DEPLOYED" as const, hasDeployment: true };
+        useAppStatus.getState().setAppStatus([deployed]);
+        api.answer(appContracts.getDeployState, { changes: ["Variables"] });
+        renderButtons(<AppActionButtons app={app} />);
+        expect(await screen.findByRole("button", { name: "Deploy changes" })).toBeTruthy();
+
+        // The Deployment starts: the server no longer counts the changes it deploys, and a live change says so.
+        api.answer(appContracts.getDeployState, { changes: [] });
+        act(() => useAppStatus.getState().setAppStatus([{ ...deployed, deploymentStatus: "DEPLOYING" }]));
+        await act(() => api.queryClient.invalidateQueries({ queryKey: ["app", "apps", app.id] }));
+        await vi.waitFor(() => expect(callsTo(appContracts.getDeployState)).toHaveLength(2));
+
+        act(() => useAppStatus.getState().setAppStatus([deployed]));
+        expect(screen.getByRole("button", { name: "Redeploy" })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Deploy changes" })).toBeNull();
+    });
     it("offers Cancel deployment instead of a deploy while one runs, and cancels only once confirmed", async () => {
         const running = { ...status, hasDeployment: true, deploymentStatus: "DEPLOYING" as const, deploymentId: "d-1" };
         useAppStatus.getState().setAppStatus([running]);
