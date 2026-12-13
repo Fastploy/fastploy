@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.70.1](https://github.com/Fastploy/fastploy/compare/v0.70.0...v0.70.1) (2026-12-13)
+
+### Bug Fixes
+
+* **runtime:** say a lost Server's database moves by itself after the lease wait ([#132](https://github.com/Fastploy/fastploy/issues/132)) ([2833251](https://github.com/Fastploy/fastploy/commit/28332511aa88fb2f54df6ece331fe0e31d9f0b74))
+
 ## [0.70.0](https://github.com/Fastploy/fastploy/compare/v0.69.3...v0.70.0) (2026-12-13)
 
 ### Features
