@@ -11,7 +11,7 @@ import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
 import { isWait, type MachineFacts, type MachineReplica, type Step, step } from "./rollout.machine";
 import { type RolloutServer, replicaProblems, reportIsFresh, type Waiting } from "./rollout-decide.utils";
-import { type RuntimeSpec, startupSeconds } from "./runtime-spec.utils";
+import { type RuntimeSpec, startPeriodSeconds, startupSeconds } from "./runtime-spec.utils";
 import volumeService from "./volume.service";
 import workloadDesiredService from "./workload-desired.service";
 import { newReplicaId } from "./workload-plan.utils";
@@ -423,8 +423,18 @@ class RolloutService {
         const touched = await placementService.withPlacement(computeId, (tx, state) =>
             this.write(tx, rollout, next, state),
         );
+        if (next.fail || next.finish || next.end) toldProblems.delete(rollout.id);
         const endpointsMoved = next.drain.length > 0 || next.stop.length > 0 || next.accept;
-        const late = await this.publish(computeId, touched, endpointsMoved);
+        const publish = () => this.publish(computeId, touched, endpointsMoved);
+        // The Deployment fails with its rollout, not once every entrance applied the stop of its Replicas: until then
+        // its request would read DEPLOYING while its rollout has ended. The Servers hear of the stop either way.
+        const rolledBack = next.fail
+            ? await this.failed(rollout, next.fail).catch(async (error: unknown) => {
+                  await publish();
+                  throw error;
+              })
+            : false;
+        const late = await publish();
         if (next.drain.length > 0) {
             await startDrainClock(next.drain);
             await dlog(deploymentId, drainWords(next.drain, late, rollout.drainSeconds));
@@ -432,11 +442,9 @@ class RolloutService {
         if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
         if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
         liveChanges.publish({ topic: "app", id: appId });
-        if (next.fail || next.finish || next.end) toldProblems.delete(rollout.id);
-        if (next.fail) return this.failed(rollout, next.fail);
         if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
-        return false;
+        return rolledBack;
     }
 
     private async write(tx: Transaction, rollout: OpenRollout, next: Step, state: PlacementStateLike) {
@@ -742,6 +750,7 @@ function machineRollout(rollout: OpenRollout, spec: RuntimeSpec | undefined): Ma
         memoryLimitBytes: spec?.resources.memoryLimitBytes ?? null,
         startup: spec?.startup ?? null,
         startupSeconds: startupSeconds(spec?.startup ?? null),
+        startPeriodSeconds: startPeriodSeconds(spec?.startup ?? null),
         readiness: spec?.readiness ?? null,
     };
 }

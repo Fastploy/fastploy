@@ -105,6 +105,26 @@ describe("the live status stream", () => {
         await cancel();
     });
 
+    it("reads one event at a time, so a slow earlier read never sends its status after a later one", async () => {
+        mocks.lookup.mockResolvedValue(new Map([["a", info()]]));
+        mocks.statusOf.mockResolvedValueOnce([status("a", "DEPLOYING", 0)]);
+        const { cancel, sent, handle } = await open();
+        await vi.waitFor(() => expect(sent).toHaveLength(1));
+
+        const slow = Promise.withResolvers<AppLiveStatusModel[]>();
+        mocks.statusOf.mockReturnValueOnce(slow.promise).mockResolvedValueOnce([status("a", "ERROR", 0)]);
+        const earlier = handle({ appId: "a" });
+        const later = handle({ appId: "a" });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.statusOf).toHaveBeenCalledTimes(2);
+        slow.resolve([status("a", "DEPLOYING", 1)]);
+        await Promise.all([earlier, later]);
+
+        await vi.waitFor(() => expect(sent).toHaveLength(3));
+        expect(sent.slice(1)).toEqual([status("a", "DEPLOYING", 1), status("a", "ERROR", 0)]);
+        await cancel();
+    });
+
     it("reads every App on a Compute again when the Compute's status changes", async () => {
         mocks.lookup.mockResolvedValue(
             new Map([

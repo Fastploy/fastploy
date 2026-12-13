@@ -249,6 +249,66 @@ describe("decide", () => {
         }
     });
 
+    it("fails a server error the startup check keeps getting a minute after its Start period, on a fresh report", () => {
+        const startup = { http: { path: "/health", port: 3000 }, tcp: null, command: null };
+        const failing = (check: "startup" | "readiness", startedAt: Date) =>
+            replica({
+                phase: check === "startup" ? "STARTING" : "RUNNING",
+                ready: false,
+                readySince: null,
+                startedAt,
+                message: `The ${check} check fails: GET /health on port 3000 answered 500: Internal Server Error`,
+            });
+        const serverError = {
+            failed: true,
+            detail: "Health Check on /health returns 500, a server error. Check the App's logs, or give the Health Check a longer Start period if the App needs longer to start.",
+            image: false,
+            stopped: false,
+        };
+        expect(decide(facts([failing("startup", ago(59_000))], { startup, readiness: startup }))).toBeUndefined();
+        expect(decide(facts([failing("startup", ago(61_000))], { startup, readiness: startup }))).toEqual(serverError);
+        // A Start period lets an App that answers 503 while it warms up take that long first.
+        const warming = { startup, readiness: startup, startPeriodSeconds: 120 };
+        expect(decide(facts([failing("startup", ago(61_000))], warming))).toBeUndefined();
+        expect(decide(facts([failing("startup", ago(181_000))], warming))).toEqual(serverError);
+        // A report from a Server that went quiet may predate the check passing.
+        const stale = facts([failing("startup", ago(61_000))], { startup, readiness: startup });
+        stale.servers = [{ ...stale.servers[0], heartbeatAt: ago(2 * HEARTBEAT_MS + 1) }] as RolloutFacts["servers"];
+        expect(decide(stale)).toBeUndefined();
+        // The readiness check runs once the startup check passed, so the App served: it waits for the deadline.
+        expect(decide(facts([failing("readiness", ago(61_000))], { startup, readiness: startup }))).toBeUndefined();
+        expect(
+            decide(
+                facts([failing("readiness", ago(61_000))], {
+                    startup,
+                    readiness: startup,
+                    progressDeadlineSeconds: 60,
+                }),
+            ),
+        ).toMatchObject({
+            detail: "A Replica fails its Health Check. The new Replicas did not become ready within 1 minute.\nThe Health Check got HTTP 500.",
+        });
+    });
+
+    it("fails a Replica its startup check stopped at its first stop, naming the check and what it got back", () => {
+        const startup = { http: null, tcp: { port: 3000 }, command: null };
+        const killed = replica({
+            phase: "BACKOFF",
+            ready: false,
+            restarts: 1,
+            lastExitCode: 143,
+            lastExitAt: ago(1_000),
+            message:
+                "The container was stopped because the startup check failed 30 times in a row: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on no TCP port; it starts again in 10s.",
+        });
+        expect(decide(facts([killed], { startup }))).toEqual({
+            failed: true,
+            detail: "A Replica did not pass its Health Check (TCP port 3000) in time while starting, so it was restarted. Check the Health Check, and how long the App takes to start.\nNothing accepted the connection on port 3000.",
+            image: false,
+            stopped: true,
+        });
+    });
+
     it("fails a Replica that listens only on other ports after a minute on a fresh report, not at the deadline", () => {
         const tcp = { http: null, tcp: { port: 3000 }, command: null };
         const listening = (ports: string, startedAt: Date) =>

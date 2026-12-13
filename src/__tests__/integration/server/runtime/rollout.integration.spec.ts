@@ -28,6 +28,7 @@ import computeServerService from "@/server/compute/compute-server.service";
 import systemUpdateService from "@/server/compute/system-update.service";
 import deploymentService from "@/server/deployments/deployment.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
+import deploymentLiveStatusService from "@/server/deployments/deployment-live-status.service";
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import appDomainService from "@/server/domains/app-domain.service";
 import endpointsPort from "@/server/runtime/endpoints.port";
@@ -479,6 +480,77 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             errorMessage:
                 "A Replica listens on port 8080, not 3000. Change the App's port to 8080, or make the App listen on 0.0.0.0:3000.",
         });
+    });
+
+    it("fails a server error its startup check keeps getting after a minute, and every reading says so at once", async () => {
+        const { appId } = await seed(1);
+        await db().app.update({
+            where: { id: appId },
+            data: { healthChechHttpGetPath: "/health", healthCheckHttpPort: 3000 },
+        });
+        const answering500 =
+            (startedAt: string): Behaviour =>
+            () => ({
+                phase: "STARTING",
+                ready: false,
+                startedAt,
+                message: "The startup check fails: GET /health on port 3000 answered 500: Internal Server Error",
+            });
+        const deploymentId = await appService.buildAndDeploy(appId);
+        await rolloutService.follow(appId);
+        await agentsApply(fake?.servers ?? [], () => answering500(new Date().toISOString()));
+        await rolloutService.follow(appId);
+        expect(await deployment(deploymentId)).toMatchObject({ status: "DEPLOYING" });
+
+        // The Deployment has failed before the entrances are told to stop its Replica.
+        const atStop: string[] = [];
+        const changed = endpointsPort.changed.bind(endpointsPort);
+        const spy = vi.spyOn(endpointsPort, "changed").mockImplementation(async (computeId) => {
+            atStop.push((await deployment(deploymentId)).status);
+            return changed(computeId);
+        });
+        onTestFinished(() => spy.mockRestore());
+        await settle(appId, () => answering500(MINUTE_AGO()));
+
+        const words =
+            "Health Check on /health returns 500, a server error. Check the App's logs, or give the Health Check a longer Start period if the App needs longer to start.";
+        expect(atStop.at(-1)).toBe("ERROR");
+        expect(await deployment(deploymentId)).toMatchObject({
+            status: "ERROR",
+            failedStage: "ROLLOUT",
+            errorMessage: words,
+        });
+        expect(dlog).toHaveBeenCalledWith(deploymentId, `[ERROR] Rollout failed: ${words}`);
+        const [live] = await deploymentLiveStatusService.statusOf([appId]);
+        expect(live).toMatchObject({ deploymentId, deploymentStatus: "ERROR", errorMessage: words });
+        expect(await deploymentService.getDeploymentHistoryEntryById(appId, deploymentId)).toMatchObject({
+            status: "ERROR",
+            errorMessage: words,
+        });
+        await expect(deploymentCancelService.cancel(appId, deploymentId, "Ada")).rejects.toThrow(
+            "This Deployment already failed.",
+        );
+    });
+
+    it("tells the Servers to stop a failed rollout's Replicas even when recording its failure fails", async () => {
+        const { appId } = await seed(1);
+        const deploymentId = await appService.buildAndDeploy(appId);
+        await rolloutService.follow(appId);
+        await agentsApply(fake?.servers ?? [], () => crashing);
+        vi.mocked(dlog).mockImplementation(async (_id, line) => {
+            if (line.startsWith("[ERROR] Rollout failed")) throw new Error("the log is down");
+        });
+        const changed = vi.spyOn(endpointsPort, "changed");
+        onTestFinished(() => {
+            vi.mocked(dlog).mockReset();
+            changed.mockRestore();
+        });
+
+        await expect(rolloutService.follow(appId)).rejects.toThrow("the log is down");
+
+        expect(await deployment(deploymentId)).toMatchObject({ status: "ERROR" });
+        expect(changed).toHaveBeenCalled();
+        expect(await liveReplicas(appId)).toEqual([]);
     });
 
     it("stops a superseded version's Replicas at once, and a cancel puts the previous version back", async () => {

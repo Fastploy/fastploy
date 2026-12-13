@@ -245,6 +245,10 @@ type RolloutTiming = {
 export const startupSeconds = (startup: RuntimeSpec["startup"]) =>
     startup ? startup.initialDelaySeconds + startup.periodSeconds * startup.failureThreshold : 0;
 
+/** The Start period an HTTP or TCP startup check was given, which `startupTiming` puts before its five minutes. */
+export const startPeriodSeconds = (startup: RuntimeSpec["startup"]) =>
+    startup && !startup.command ? Math.max(0, startupSeconds(startup) - HTTP_START_SECONDS) : 0;
+
 export function rolloutTiming(app: RuntimeSpecApp & Pick<AppExtendedModel, "appVolumes">, spec: RuntimeSpec) {
     const rolling = rollsWithoutDowntime(app.appVolumes);
     const stopping = rolling ? 0 : spec.gracePeriodSeconds;

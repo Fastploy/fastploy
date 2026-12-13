@@ -94,7 +94,7 @@ function liveStatusStream(request: Request, initialSession: UserSession, initial
                         appLookup = await deploymentLiveStatusService.getAppLookupForSession(session);
                     return appLookup.has(event.appId) ? [event.appId] : [];
                 };
-                const handleLiveStatus = async (event: LiveStatusEvent) => {
+                const readAndSend = async (event: LiveStatusEvent) => {
                     if (shouldStopStreaming) return;
                     if (loading) {
                         buffered.push(event);
@@ -103,6 +103,16 @@ function liveStatusStream(request: Request, initialSession: UserSession, initial
                     const appIds = await appsOf(event);
                     if (appIds.length === 0 || shouldStopStreaming) return;
                     sendStatuses(await deploymentLiveStatusService.statusOf(appIds));
+                };
+                let reading = Promise.resolve();
+                /**
+                 * One read at a time: reads that finish out of order would send an earlier status after a later one,
+                 * such as Deploying after the rollout failed, and nothing corrects it until the App changes again.
+                 */
+                const handleLiveStatus = (event: LiveStatusEvent) => {
+                    const read = reading.then(() => readAndSend(event));
+                    reading = read.catch(() => undefined);
+                    return read;
                 };
                 // Changes sent while this process could not listen are lost: the browser reconnects for a fresh snapshot.
                 unsubscribeFromLiveStatus = liveStatusEvents.subscribe(handleLiveStatus, () => {
