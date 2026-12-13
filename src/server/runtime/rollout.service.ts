@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Prisma } from "@prisma/client";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
+import { CatchUtils } from "@/shared/utils/catch.utils";
 import dataAccess from "../adapters/db.client";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
@@ -449,14 +450,17 @@ class RolloutService {
             await dlog(deploymentId, drainWords(next.drain, late, rollout.drainSeconds));
         }
         if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
+        if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
         liveChanges.publish({ topic: "app", id: appId });
-        if (next.accept) {
-            await dlog(deploymentId, "Every Replica of this Deployment is available.");
-            // Its domains waiting for a first deploy or a Start go live with it, not at the next minute's reconcile.
-            await appDomainService.syncWaitingForApp(appId);
-        }
         if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
+        // Its domains go live with it rather than at the next minute's reconcile. Their DNS and certificate checks
+        // must not hold up the rollout; the reconcile retries what fails here.
+        if (next.accept)
+            CatchUtils.detach(
+                appDomainService.syncWaitingForApp(appId),
+                "[App domains] Not checked as the App went live",
+            );
         return rolledBack;
     }
 

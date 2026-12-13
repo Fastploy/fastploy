@@ -215,10 +215,16 @@ class AppDomainService {
         if (count > 0) this.invalidate(app);
     }
 
-    /** The minute's reconcile retries. */
+    /**
+     * The App's domains that wait for it to run, and those never checked, such as the generated domain of a new App
+     * whose first rollout comes before the minute's reconcile. The minute's reconcile retries.
+     */
     async syncWaitingForApp(appId: string) {
         const domains = await dataAccess.client.appDomain.findMany({
-            where: { appId, status: { in: ["WAITING_FOR_DEPLOYMENT", "APP_STOPPED"] } },
+            where: {
+                appId,
+                OR: [{ status: { in: ["WAITING_FOR_DEPLOYMENT", "APP_STOPPED"] } }, { lastCheckedAt: null }],
+            },
             select: { id: true },
         });
         for (const { id } of domains) {
