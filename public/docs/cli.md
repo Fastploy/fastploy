@@ -82,7 +82,7 @@ fastploy db connect db --project "My project" --environment Production
 fastploy run web --project "My project" --environment Production -- yarn db:seed
 ```
 
-A push to the branch deploys by itself when its plan is safe, except in Production, which deploys only on request. `--no-auto-deploy` makes an Environment deploy only on request, so a pipeline that runs `fastploy deploy` does not deploy each push twice; `--auto-deploy` turns deploying on push back on. Both also change an Environment that is already linked.
+A push to the branch deploys by itself when its plan is safe, in every Environment, Production included; a plan that needs review waits for `fastploy deploy`. `--no-auto-deploy` makes an Environment deploy only on request, so a pipeline that runs `fastploy deploy` does not deploy each push twice; `--auto-deploy` turns deploying on push back on. Both also change an Environment that is already linked.
 
 `--previews` gives each pull request into the branch an Environment Preview, named after the pull request (`PR #12`): the whole file at the pull request's head commit, with empty databases and each service's Preview variables, deleted when the pull request closes. Pull requests from forks never get one. `--no-previews` turns them off and deletes the open ones. See [Pull request previews](fastploy-yaml.md#pull-request-previews).
 
@@ -206,7 +206,7 @@ fastploy db connect db -- npx prisma studio
 
 After `--`, it runs a command on this computer with `DATABASE_URL` pointing at the tunnel, and for PostgreSQL also `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, so `psql` needs no arguments. It exits with the command's exit code, and Ctrl+C goes to the command. The values reach only the command's environment: `db connect` never prints them, and they never appear in its output or in `--json`. With `--json`, the command's own output goes to standard error.
 
-The tunnel needs a key that may deploy the database, and its database running. A connection lasts until the client closes it or until the Compute's agent renews its connection to Fastploy, at most 15 minutes; clients such as `psql` reconnect on their own. A Compute connected before tunnels existed needs its setup command run again on one of its Control Servers, choosing Repair, before the first tunnel works.
+The tunnel needs a key that may deploy the database, and its database running. A connection lasts until the client closes it or until the Compute's agent renews its connection to Fastploy, at most 15 minutes; clients such as `psql` reconnect on their own. When the database is not running, `db connect` says so: start or deploy it, then connect again.
 
 ## Run a command
 
@@ -216,9 +216,9 @@ fastploy run web --timeout 10 -- node scripts/backfill.js --since 2026-09-01
 fastploy run web -- sh -c 'psql "$DATABASE_URL" -c "select 1"'
 ```
 
-`run` runs a command once in a new container of the service's current Deployment, with its image, variables, secrets and files, next to its running Replicas, which it leaves alone. It prints the command's output as it comes and exits with the command's exit code, so a CI step or an agent uses it like a command on its own computer. With one service in the Environment, `fastploy run -- yarn db:seed` picks it.
+`run` runs a command once in a new container of the service's current Deployment, with its image, variables and secrets, next to its running Replicas, which it leaves alone. It prints the command's output as it comes and exits with the command's exit code, so a CI step or an agent uses it like a command on its own computer. With one service in the Environment, `fastploy run -- yarn db:seed` picks it.
 
-Options go before `--`, and everything after it is the command. Its words run as given, without a shell: `$NAME`, `*`, pipes and `&&` mean nothing until you wrap them in `sh -c '…'`, which needs a shell in the image. The container mounts only the Volumes every Replica can mount at once. Databases do not run commands.
+Options go before `--`, and everything after it is the command. Its words run as given, without a shell: `$NAME`, `*`, pipes and `&&` mean nothing until you wrap them in `sh -c '…'`, which needs a shell in the image. The container mounts none of the service's Volumes, which belong to its Replicas. Databases do not run commands.
 
 Ctrl+C cancels the run: its Server sends it the stop signal and kills what is left after the App's grace period. So does closing the terminal. The CLI waits up to a minute for that and exits 130; press Ctrl+C again to leave at once. When the CLI loses its connection, the run goes on for five minutes: the CLI picks it up again if the connection returns, and otherwise Fastploy cancels the run within about a minute after that. So a run never outlives the terminal, job or agent that started it. For work that should go on by itself, use a [cron job](fastploy-yaml.md) and `fastploy cron run`.
 

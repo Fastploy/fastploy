@@ -788,7 +788,11 @@ describe("deploy SERVICE", () => {
         expect(started.text).toBe(
             "Deploying web. It waits: The build Server is offline. Fastploy tries again. Follow it with fastploy logs web --deployment.",
         );
-        expect(started.data).toMatchObject({ deploymentId: "d-web", status: "BUILDING" });
+        expect(started.data).toMatchObject({
+            deploymentId: "d-web",
+            status: "BUILDING",
+            waiting: "The build Server is offline.",
+        });
     });
 });
 

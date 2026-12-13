@@ -1,6 +1,7 @@
 import { LineCounter, type Node, parseDocument } from "yaml";
 import * as z from "zod";
 import {
+    CREDENTIAL_NAME_SUFFIXES,
     type FastployFile,
     type FastployService,
     type FastployServiceOverride,
@@ -27,8 +28,7 @@ const credentialPatterns = [
     // A URL that carries a password, such as postgres://user:password@host/db.
     /^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i,
 ];
-/** Names whose value is a credential whatever it looks like, unless it references one Fastploy keeps. */
-const credentialNames = /(PASSWORD|PASSWD|SECRET|SECRET_KEY|SECRET_ACCESS_KEY|PRIVATE_KEY|TOKEN|API_KEY)$/i;
+const credentialNames = new RegExp(`(${CREDENTIAL_NAME_SUFFIXES.join("|")})$`, "i");
 
 /** Whether a literal value under this name is a credential, which belongs under secrets instead of env. */
 export const isCredentialLiteral = (key: string, value: string) =>

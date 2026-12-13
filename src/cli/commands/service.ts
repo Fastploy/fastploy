@@ -6,7 +6,15 @@ import { api } from "../api";
 import { type Command, confirm, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
-import { type Deployment, failed, follow, WAIT_OPTIONS, waiting, waitMinutes } from "../service-deployment";
+import {
+    type Deployment,
+    failed,
+    follow,
+    startedData,
+    WAIT_OPTIONS,
+    waiting,
+    waitMinutes,
+} from "../service-deployment";
 import { ENVIRONMENT_OPTION, environmentFlag, linkedService, linkedStack, wantedEnvironment } from "../workspace";
 import { deployed, planAndApply } from "./deploy";
 
@@ -147,7 +155,7 @@ export const rollback: Command = {
         };
         if (flag(input, "no-wait"))
             return {
-                data,
+                data: { ...data, ...startedData(started) },
                 text: `Rolling ${service.name} back to ${describe(target)}: ${deploymentId}.${waiting(started)}`,
             };
         const params = { appId: service.appId, deploymentId };

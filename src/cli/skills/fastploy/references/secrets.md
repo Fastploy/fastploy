@@ -1,6 +1,6 @@
 # Secrets in Fastploy
 
-A secret is any value that grants access: API keys, tokens, passwords, private keys, webhook secrets. Its value must never pass through an agent. `fastploy.yaml` lists the name under a service's `secrets:`; Fastploy refuses a literal in `env` that looks like a credential, and any literal under a name ending in `PASSWORD`, `PASSWD`, `SECRET`, `SECRET_KEY`, `SECRET_ACCESS_KEY` or `PRIVATE_KEY`, in any case, unless it is empty or holds a reference.
+A secret is any value that grants access: API keys, tokens, passwords, private keys, webhook secrets. Its value must never pass through an agent. `fastploy.yaml` lists the name under a service's `secrets:`; Fastploy refuses a literal in `env` that looks like a credential, and any literal under a name ending in `PASSWORD`, `PASSWD`, `SECRET`, `SECRET_KEY`, `SECRET_ACCESS_KEY`, `PRIVATE_KEY`, `TOKEN` or `API_KEY`, in any case, unless it is empty or holds a reference.
 
 ## Where values live
 

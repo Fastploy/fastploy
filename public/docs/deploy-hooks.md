@@ -56,7 +56,7 @@ When it may have leaked, or you lost it, replace it: **Regenerate** in the dashb
 
 | You want | Use |
 | --- | --- |
-| Every push to the branch deployed | A push. Environments other than Production deploy by themselves; `fastploy link --auto-deploy` turns it on for any Environment. |
+| Every push to the branch deployed | A push. Every Environment deploys by itself unless `fastploy link --no-auto-deploy` turned it off; `--auto-deploy` turns it back on. |
 | A pipeline that waits and fails when the deployment fails | `fastploy deploy --json` with a Deploy-role key in `FASTPLOY_TOKEN`, or the [Fastploy GitHub Action](ci.md). It applies changes to `fastploy.yaml` too. |
 | Several services of `fastploy.yaml` deployed together | `fastploy deploy`, which deploys them in one plan. |
 | A tool that can only call a URL | A Deploy hook. |

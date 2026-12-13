@@ -62,7 +62,7 @@ It writes the skill once to `~/.agents/skills/fastploy` and links it into each a
 | Deleting data takes a name | A service removed from the file is only released. Deleting it with its data needs `--confirm-delete SERVICE`. |
 | Proof, not hope | `deploy` and `status --commit SHA --wait` exit 0 only when every service runs that commit, and no later commit replaced it. A merge or a push proves nothing. A protected address answers a request without a login with a sign-in redirect or 401, so prove it with these commands, not curl. |
 | Databases stay private | `fastploy db connect db -- psql -c '…'` runs a command on this computer through a tunnel to the database, with `DATABASE_URL` in its environment only. `fastploy backups run db --json` backs up before a risky change, and `predeploy: { command, backup: true }` before every migration. `fastploy backups restore db --backup ID` replaces data, so it exits `2` until a person agrees and it runs with `--yes`. |
-| Builds on the Compute | A service built from the repository builds on its Compute when its commit deploys, whichever way the deployment started, so a pipeline is optional. Builds wait their turn in the order they were queued; the deployment log says `Waiting for older builds` meanwhile. See [Builds](builds.md). |
+| Builds on the Compute | A service built from the repository builds on its Compute when its commit deploys, whichever way the deployment started, so a pipeline is optional. Builds wait their turn in the order they were queued; a queued build is not a failure. See [Builds](builds.md). |
 | Secrets stay with people | No command prints a value or takes one as an argument. |
 
 ## Ways to deploy

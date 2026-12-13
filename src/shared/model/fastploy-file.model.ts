@@ -57,6 +57,22 @@ export function megabytes(size: string): number {
     return Math.round(Number(amount) * factor);
 }
 
+/** Names whose literal value is a credential whatever it looks like, unless it references one Fastploy keeps. */
+export const CREDENTIAL_NAME_SUFFIXES = [
+    "PASSWORD",
+    "PASSWD",
+    "SECRET",
+    "SECRET_KEY",
+    "SECRET_ACCESS_KEY",
+    "PRIVATE_KEY",
+    "TOKEN",
+    "API_KEY",
+] as const;
+/** "PASSWORD, PASSWD, … or API_KEY", as the reference lists them. */
+export const credentialNameSuffixesText = new Intl.ListFormat("en", { type: "disjunction" })
+    .format(CREDENTIAL_NAME_SUFFIXES)
+    .replace(", or ", " or ");
+
 /** Engines Fastploy runs from its database templates, by the name fastploy.yaml gives them. */
 export const databaseEngines = {
     postgres: { appType: "POSTGRES" },
@@ -326,7 +342,7 @@ const serviceShape = {
         .record(variableName, variableValue)
         .optional()
         .describe(
-            `Literal variables and references such as \${{db.DATABASE_URL}}. A literal that looks like a credential (such as a URL with a password), or any literal under a name ending in PASSWORD, SECRET, SECRET_KEY, PRIVATE_KEY, TOKEN or API_KEY, is refused; list it in secrets.`,
+            `Literal variables and references such as \${{db.DATABASE_URL}}. A literal that looks like a credential (such as a URL with a password), or any literal under a name ending in ${credentialNameSuffixesText}, is refused; list it in secrets.`,
         ),
     secrets: z
         .array(variableName)
@@ -351,7 +367,7 @@ const serviceShape = {
         .union([backup, z.literal(false)])
         .optional()
         .describe(
-            "A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule instead of its daily one: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Production databases other than Redis are backed up daily, and Production PostgreSQL continuously too, without it; false turns every schedule off.",
+            "A database's backups: a UTC cron schedule, how many to keep (14) or for how long ({ days: 30 }), and a Storage Connection by name, Fastploy Backups unless named. continuous: true sets PostgreSQL's continuous schedule and leaves the daily one as it is: it streams the database's changes as they happen, so it restores to any second, and the schedule takes its base backups. Without backup, Production databases other than Redis are backed up daily to Fastploy Backups; false turns every schedule off.",
         ),
     pooler: pooler
         .optional()

@@ -23,6 +23,11 @@ export function waiting({ errorMessage }: Started) {
     return errorMessage ? ` It waits: ${errorMessage} Fastploy tries again.` : "";
 }
 
+/** The same for `--json`: its status, and `waiting` with the reason while Fastploy tries it again. */
+export function startedData({ status, errorMessage }: Started) {
+    return { status, ...(errorMessage && { waiting: errorMessage }) };
+}
+
 export async function follow(
     context: CliContext,
     client: Api,
@@ -96,7 +101,10 @@ export async function deployService(context: CliContext, input: Input): Promise<
     const data = { service: service.name, deploymentId, status: started.status };
     const logs = `fastploy logs ${service.name} --deployment${environment}`;
     if (flag(input, "no-wait"))
-        return { data, text: `Deploying ${service.name}.${waiting(started)} Follow it with ${logs}.` };
+        return {
+            data: { ...data, ...startedData(started) },
+            text: `Deploying ${service.name}.${waiting(started)} Follow it with ${logs}.`,
+        };
     const params = { appId: service.appId, deploymentId };
     const what = `The deployment of ${service.name}`;
     const ended = await follow(context, client, what, params, minutes, logs);

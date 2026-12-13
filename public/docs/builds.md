@@ -64,7 +64,7 @@ Every Compute runs its own builds, in the order they were queued:
 - **Without Build Servers**, one build runs at a time, on the Server with the most free memory.
 - **With Build Servers**, builds run only on them, one build per Build Server at a time, spread across them, and each build may use all of its Build Server's CPU and memory. Two Build Servers build two services at once.
 
-A build waiting its turn says so at the top of its log: `Waiting for older builds: 1 unfinished, 2 run at a time.`
+A build waiting its turn stays queued until a Server takes it; that is not a failure.
 
 ## Build Servers
 
