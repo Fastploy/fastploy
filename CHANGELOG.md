@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.70.3](https://github.com/Fastploy/fastploy/compare/v0.70.2...v0.70.3) (2026-12-13)
+
+### Bug Fixes
+
+* **apps:** choose a database's version and size before adding it ([#134](https://github.com/Fastploy/fastploy/issues/134)) ([711b8bd](https://github.com/Fastploy/fastploy/commit/711b8bda4a9eefd44213b14bbab28b36f6a876f5))
+
 ## [0.70.2](https://github.com/Fastploy/fastploy/compare/v0.70.1...v0.70.2) (2026-12-13)
 
 ### Bug Fixes
