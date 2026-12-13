@@ -240,9 +240,13 @@ class DeploymentService {
         await cronJobPlacementService.reconcileForApp(app.id);
     }
 
-    private async saveDesiredState(appId: string, desiredState: "RUNNING" | "STOPPED") {
+    /** The time it was stopped goes with the Stop it dated. */
+    private async saveRunning(appId: string) {
         try {
-            await dataAccess.client.app.update({ where: { id: appId }, data: { desiredState } });
+            await dataAccess.client.app.update({
+                where: { id: appId },
+                data: { desiredState: "RUNNING", stoppedAt: null },
+            });
         } finally {
             liveChanges.publish({ topic: "app", id: appId });
         }
@@ -251,10 +255,17 @@ class DeploymentService {
     /** Returns once they are available, or throws why they are not. */
     async startApp(app: AppExtendedModel) {
         await appDeploymentService.withMutableApp(app.id, async () => {
-            await this.saveDesiredState(app.id, "RUNNING");
+            await this.saveRunning(app.id);
             await cronJobPlacementService.reconcileForApp(app.id);
             const { rolloutId } = await this.rollOutAgain({ ...app, desiredState: "RUNNING" }, "START");
-            await this.waitForRollout(rolloutId);
+            await appDomainService.appStarting(app);
+            try {
+                await this.waitForRollout(rolloutId);
+            } catch (error) {
+                // A failed Start's domains read what fits now, not Starting until the minute's reconcile.
+                await appDomainService.syncWaitingForApp(app.id);
+                throw error;
+            }
         });
     }
 

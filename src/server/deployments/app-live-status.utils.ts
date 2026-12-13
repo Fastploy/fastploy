@@ -13,11 +13,15 @@ type LatestDeployment = {
 };
 
 type LatestRollout = {
+    id: string;
     deploymentId: string;
     replicas: number;
+    minReadySeconds: number;
+    startedAt: Date;
     acceptedAt: Date | null;
     endedAt: Date | null;
-    deployment: { createdAt: Date };
+    /** `_count.rollouts`: its rollouts, more than one once a Start or a restart rolled it out again. */
+    deployment: { createdAt: Date; _count: { rollouts: number } };
 };
 
 export type ReplicaServer = { name: string; reach: ServerReach; lossConfirmed: boolean };
@@ -31,23 +35,54 @@ export type LiveReplica = {
     message: string | null;
     /** When its container last started; none before it ran. */
     startedAt: Date | null;
+    /** The rollout that started it. */
+    rolloutId: string | null;
+    /** The Replica it replaces on another Server, which serves until this one is available. */
+    replacesId: string | null;
     server: ReplicaServer;
 };
 
 /** All of it in PostgreSQL. */
 export type AppLiveFacts = {
-    /** `keepsData`: it has Volumes, which live on its Server and never move by themselves. */
-    app: AppIdentity & { desiredState: string; keepsData: boolean; startPeriodSeconds: number };
+    /**
+     * `keepsData`: it has Volumes, which live on its Server and never move by themselves. `stoppedAt`: when someone
+     * last stopped it.
+     */
+    app: AppIdentity & { desiredState: string; stoppedAt: Date | null; keepsData: boolean; startPeriodSeconds: number };
     /** Follows its Servers' sessions and heartbeats. */
     computeStatus: string;
     latest?: LatestDeployment;
     rollout?: LatestRollout;
+    /** The last accepted rollout, when the newest one failed: the Replicas that serve are its. */
+    serving?: { id: string; replicas: number };
     replicas: LiveReplica[];
     now: Date;
 };
 
 /** Replicas that are gone, or on their way out, never count. */
 const GONE = new Set(["STOPPED", "LOST"]);
+
+const isServing = ({ desiredState, ready, server }: LiveReplica) =>
+    desiredState === "RUN" && ready && server.reach === "CONNECTED";
+
+/**
+ * The Replicas the count counts from and the list shows, so the two agree throughout a rollout: none told to stop,
+ * yielded to a higher priority class or draining; a Replica that replaces another on another Server once that one no
+ * longer serves; and no more ready ones than the App runs. A rollout's new Replica is ready a moment before an old one
+ * drains (`rollout.machine.ts`), and the old one gives way first.
+ */
+function countedReplicas(replicas: LiveReplica[], wanted: number, rolloutId: string) {
+    const staying = replicas.filter(({ desiredState, phase }) => desiredState === "RUN" && !GONE.has(phase));
+    const replaced = new Set(staying.filter(isServing).map(({ id }) => id));
+    const counted = staying.filter(({ replacesId }) => !replacesId || !replaced.has(replacesId));
+    const serving = counted.flatMap((replica, index) => (isServing(replica) ? [index] : []));
+    const older = (index: number) => Number(counted[index]?.rolloutId !== rolloutId);
+    // Older rollouts' Replicas give way first, oldest first: the sort keeps the list's order within each.
+    const surplus = new Set(
+        serving.toSorted((a, b) => older(b) - older(a)).slice(0, Math.max(0, serving.length - wanted)),
+    );
+    return counted.filter((_, index) => !surplus.has(index));
+}
 
 /**
  * An App on a Compute that can't be reached reads Unknown, never Failed; one with fewer Replicas ready than it runs
@@ -57,8 +92,19 @@ const GONE = new Set(["STOPPED", "LOST"]);
  */
 export function appLiveStatus(facts: AppLiveFacts): AppLiveStatusModel {
     const running = runningStatus(facts);
-    if (facts.computeStatus === "UNREACHABLE") return { ...running, deploymentStatus: "UNKNOWN", errorMessage: null };
-    return withRequest(running, facts);
+    const status =
+        facts.computeStatus === "UNREACHABLE"
+            ? { ...running, deploymentStatus: "UNKNOWN" as const, errorMessage: null }
+            : withRequest(running, facts);
+    return { ...status, stoppedAt: stoppedTime(status, facts.app) };
+}
+
+const STOPPED_WORDS = new Set(["SHUTDOWN", "SHUTTING_DOWN"]);
+
+/** Only while it reads stopped: a deploy that keeps it stopped reads Building or Deploying, from its own time. */
+function stoppedTime({ deploymentStatus }: AppLiveStatusModel, { desiredState, stoppedAt }: AppLiveFacts["app"]) {
+    const stopped = desiredState === "STOPPED" && STOPPED_WORDS.has(deploymentStatus);
+    return stopped && stoppedAt ? stoppedAt.toISOString() : null;
 }
 
 /**
@@ -73,15 +119,17 @@ function tellsWhy({ ready, phase, message, startedAt }: LiveReplica, startPeriod
     return now.getTime() - startedAt.getTime() >= START_GRACE_MS + startPeriodSeconds * 1000;
 }
 
-function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveStatusModel {
-    const { desiredState, keepsData, startPeriodSeconds, ...identity } = app;
+function runningStatus({ app, rollout, serving, replicas, now }: AppLiveFacts): AppLiveStatusModel {
+    const { desiredState, stoppedAt: _stoppedAt, keepsData, startPeriodSeconds, ...identity } = app;
     if (!rollout) return { ...identity, deploymentStatus: "SHUTDOWN", hasDeployment: false, notReadyReason: null };
-    const wanted = desiredState === "STOPPED" ? 0 : rollout.replicas;
+    // A failed rollout's count never ran: the Replicas of the last accepted one serve on, at its count.
+    const basis = rollout.endedAt && !rollout.acceptedAt && serving ? serving : rollout;
+    const wanted = desiredState === "STOPPED" ? 0 : basis.replicas;
     const live = replicas.filter(({ desiredState: desired, phase }) => desired !== "STOP" && !GONE.has(phase));
-    const answering = live.filter(({ server }) => server.reach === "CONNECTED");
-    const away = live.find(({ server }) => server.reach !== "CONNECTED");
-    const serving = answering.filter((replica) => replica.ready && replica.desiredState === "RUN");
-    const ready = Math.min(wanted, serving.length);
+    const counted = countedReplicas(live, wanted, basis.id);
+    const answering = counted.filter(({ server }) => server.reach === "CONNECTED");
+    const away = counted.find(({ server }) => server.reach !== "CONNECTED");
+    const ready = counted.filter(isServing).length;
     const notReady =
         ready < wanted ? answering.find((replica) => tellsWhy(replica, startPeriodSeconds, now)) : undefined;
     return {
@@ -89,14 +137,33 @@ function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveSt
         deploymentStatus: runningWord(rollout, wanted, ready, live.length, !!away),
         replicas: wanted,
         readyReplicas: ready,
-        placement: live.map(placementOf),
+        placement: counted.map(placementOf),
         notReadyReason: notReady?.message ?? null,
         serverReason: away && ready < wanted ? awayWords(away.server, keepsData) : null,
         errorMessage: null,
         hasDeployment: true,
         deploymentId: rollout.deploymentId,
-        deploymentStartedAt: rollout.deployment.createdAt.toISOString(),
+        deploymentStartedAt: startedAtOf(rollout).toISOString(),
+        confirming: confirming(rollout, counted, wanted),
     };
+}
+
+/**
+ * Every Replica of an open rollout is ready, and it waits for them to stay ready for its minimum ready time before it
+ * is done (`rollout-decide.utils.ts` `isAvailable`).
+ */
+function confirming(rollout: LatestRollout, counted: LiveReplica[], wanted: number) {
+    if (rollout.acceptedAt || rollout.endedAt || rollout.minReadySeconds === 0 || wanted === 0) return false;
+    return counted.filter((replica) => replica.rolloutId === rollout.id && isServing(replica)).length >= wanted;
+}
+
+/**
+ * A Start or a restart rolls out a Deployment that ran before: while that runs, its clock counts from when someone
+ * pressed it, not from the deploy; otherwise the App reads as deployed when its Deployment was.
+ */
+function startedAtOf(rollout: LatestRollout) {
+    const rerun = !rollout.acceptedAt && !rollout.endedAt && rollout.deployment._count.rollouts > 1;
+    return rerun ? rollout.startedAt : rollout.deployment.createdAt;
 }
 
 function placementOf({ id, server, desiredState, phase, ready }: LiveReplica): ReplicaPlacement {

@@ -151,3 +151,31 @@ export const isWait = (step: Step) =>
     !step.fail &&
     !step.finish &&
     !step.end;
+
+/**
+ * When the first of the rollout's ready Replicas outlasts its minimum ready time, so the pass that accepts it runs then
+ * rather than at the next tick; undefined while none waits for that.
+ */
+export function nextAvailableAt(facts: MachineFacts): Date | undefined {
+    if (facts.rollout.acceptedAt || facts.rollout.minReadySeconds === 0) return undefined;
+    const due = facts.replicas
+        .filter(({ rolloutId, desiredState, ready, readySince }) => {
+            return rolloutId === facts.rollout.id && desiredState !== "STOP" && ready && readySince;
+        })
+        .map(({ readySince }) => (readySince?.getTime() ?? 0) + facts.rollout.minReadySeconds * 1000)
+        .filter((at) => at > facts.now.getTime());
+    return due.length > 0 ? new Date(Math.min(...due)) : undefined;
+}
+
+/** The worker's tick follows every open rollout this often anyway. */
+const TICK_MS = 5_000;
+
+/**
+ * How long until the pass `nextAvailableAt` asks for, at most a tick: an Agent clock far ahead would otherwise put it
+ * past what a timer holds, which then fires at once, again and again. Undefined when there is nothing to wait for.
+ */
+export function passDelay(at: Date | undefined, now: Date): number | undefined {
+    const delay = (at?.getTime() ?? Number.NaN) - now.getTime();
+    if (!(delay > 0)) return undefined;
+    return Math.min(delay, TICK_MS);
+}

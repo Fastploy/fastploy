@@ -2,7 +2,7 @@ vi.mock("undici", async (original) =>
     (await import("@/__tests__/fake-registry.utils")).withFakeRegistry(await original()),
 );
 // The spec drives the worker's passes itself, one at a time.
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),

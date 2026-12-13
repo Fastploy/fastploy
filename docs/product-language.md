@@ -141,7 +141,7 @@ storage.
   always names which it is (`serverSubjectName`, `computeSubjectName`), since a Server and its Compute may
   share a name.
 - App domains show one status: Waiting for DNS, Securing, Deploy to go live, App stopped (its App is
-  stopped; Start serves it), Live, or Needs attention (the `appDomain` statuses in `src/shared/status/registry.ts`). An App domain waiting
+  stopped; Start serves it), Starting (its App was started and its Replicas aren't ready yet), Live, or Needs attention (the `appDomain` statuses in `src/shared/status/registry.ts`). An App domain waiting
   on its Domain shows the Domain's own status. On the Domains page, a Domain lists its App domains.
 - Domains are Checking DNS (while the page reads it), Connected, Verifying, Waiting for DNS, Setting up, DNS not checked, or Needs
   attention. Their DNS records read Found, Propagating, Points elsewhere, Not found yet, or Through

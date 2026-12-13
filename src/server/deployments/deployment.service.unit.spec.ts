@@ -9,7 +9,7 @@ vi.mock("@/server/runtime/rollout.service", () => ({
 }));
 vi.mock("@/server/runtime/workload-desired.service", () => ({ default: { specOf: vi.fn() } }));
 vi.mock("@/server/domains/app-domain.service", () => ({
-    default: { appStopped: vi.fn() },
+    default: { appStopped: vi.fn(), appStarting: vi.fn(), syncWaitingForApp: vi.fn() },
 }));
 vi.mock("@/server/runtime/cron-job-placement.service", () => ({ default: { reconcileForApp: vi.fn() } }));
 vi.mock("./app-deployment.service", () => ({
@@ -203,7 +203,7 @@ describe("deployment.service", () => {
         expect(rolloutService.waitForEnd).not.toHaveBeenCalled();
     });
 
-    it("starts a stopped App, waiting for its Replicas, and says why they did not start", async () => {
+    it("starts a stopped App, its domains Starting, waiting for its Replicas, and says why they did not start", async () => {
         const app = createTestApp({ id: "app-1", replicas: 2 });
         vi.mocked(rolloutService.runningRollouts).mockResolvedValue(
             new Map([["app-1", { id: "r1", appId: "app-1", deploymentId: "d1" }]]),
@@ -217,10 +217,16 @@ describe("deployment.service", () => {
         await expect(deploymentService.startApp(app)).rejects.toThrow("The container exited.");
         expect(dataAccess.client.app.update).toHaveBeenCalledWith({
             where: { id: "app-1" },
-            data: { desiredState: "RUNNING" },
+            data: { desiredState: "RUNNING", stoppedAt: null },
         });
         expect(rolloutService.open).toHaveBeenCalledWith("d1", "app-1", expect.objectContaining({ replicas: 2 }));
         expect(rolloutService.waitForEnd).toHaveBeenCalledWith("r2", expect.any(Number));
+        expect(appDomainService.appStarting).toHaveBeenCalledWith(app);
+        expect(vi.mocked(appDomainService.appStarting).mock.invocationCallOrder[0]).toBeGreaterThan(
+            vi.mocked(rolloutService.open).mock.invocationCallOrder[0] ?? Infinity,
+        );
+        // The failed Start's domains read what fits at once, not Starting until the next check.
+        expect(appDomainService.syncWaitingForApp).toHaveBeenCalledWith("app-1");
     });
 
     it("starts an autoscaled App at its minimum, and restarts it at the count it runs, within its range", async () => {

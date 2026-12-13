@@ -6,12 +6,21 @@ import dataAccess from "../adapters/db.client";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
 import appDomainService from "../domains/app-domain.service";
+import { rolloutSignal } from "../signals/rollout.signal";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart, runSteps } from "../utils/pass.utils";
 import endpointsPort from "./endpoints.port";
 import placementService from "./placement.service";
 import { type PlacedReplica, type PlacementServer, pinnedTo, place, placeAll } from "./placement.utils";
-import { isWait, type MachineFacts, type MachineReplica, type Step, step } from "./rollout.machine";
+import {
+    isWait,
+    type MachineFacts,
+    type MachineReplica,
+    nextAvailableAt,
+    passDelay,
+    type Step,
+    step,
+} from "./rollout.machine";
 import { type RolloutServer, replicaProblems, reportIsFresh, type Waiting } from "./rollout-decide.utils";
 import { type RuntimeSpec, startPeriodSeconds, startupSeconds } from "./runtime-spec.utils";
 import volumeService from "./volume.service";
@@ -80,6 +89,8 @@ type OpenRollout = Prisma.RolloutGetPayload<{ select: typeof OPEN_ROLLOUT }>;
 const toldRefusals = new Map<string, string>();
 /** Per rollout, so a Replica that is not ready says why once, as soon as its Agent reports it, not at the deadline. */
 const toldProblems = new Map<string, Set<string>>();
+/** Per App, the pass due as its ready Replicas outlast their minimum ready time. */
+const passesDue = new Map<string, NodeJS.Timeout>();
 
 /**
  * It never acts on a Server's word before that Server applied its current document. Every write is conditional, so a
@@ -138,7 +149,10 @@ class RolloutService {
             const facts = await this.facts(rollout);
             await tellProblems(rollout.deploymentId, facts);
             const next = step(facts);
-            if (isWait(next)) break;
+            if (isWait(next)) {
+                followAt(rollout, nextAvailableAt(facts));
+                break;
+            }
             const rolledBack = await this.carryOut(rollout, next).catch((error: unknown) => {
                 toldProblems.delete(rollout.id);
                 throw error;
@@ -255,12 +269,18 @@ class RolloutService {
     /**
      * `appStopped` marks the App stopped in the same transaction that takes its Replicas out of rotation: never stopped
      * while they serve, never running once they left, and the proxy documents that take them out already say so. A
-     * failure after it leaves a stopped App whose Replicas are on their way out, which a Stop again finishes.
+     * failure after it leaves a stopped App whose Replicas are on their way out, which a Stop again finishes. It is
+     * stopped since the first of those Stops.
      */
     async stopAll(appId: string, { appStopped = false } = {}) {
         const computeId = await computeOf(appId);
-        const stopped = appStopped ? { desiredState: "STOPPED" } : {};
         const drained = await placementService.withPlacement(computeId, async (tx) => {
+            if (appStopped)
+                await tx.app.updateMany({
+                    where: { id: appId, desiredState: { not: "STOPPED" } },
+                    data: { stoppedAt: new Date() },
+                });
+            const stopped = appStopped ? { desiredState: "STOPPED" } : {};
             await tx.app.update({ where: { id: appId }, data: { liveReplicas: 0, ...stopped } });
             const serving = await tx.replica.findMany({
                 where: { appId, role: "APP", desiredState: "RUN" },
@@ -770,6 +790,26 @@ function machineRollout(rollout: OpenRollout, spec: RuntimeSpec | undefined): Ma
         startPeriodSeconds: startPeriodSeconds(spec?.startup ?? null),
         readiness: spec?.readiness ?? null,
     };
+}
+
+/**
+ * A Replica outlasting its minimum ready time sends no report, so its rollout would be accepted only at the next tick:
+ * a pass is asked for then instead. The worker follows each App once at a time, so an extra pass is harmless.
+ */
+function followAt(rollout: { appId: string; deploymentId: string }, at: Date | undefined) {
+    clearTimeout(passesDue.get(rollout.appId));
+    passesDue.delete(rollout.appId);
+    const delay = passDelay(at, new Date());
+    if (delay === undefined) return;
+    const timer = setTimeout(() => {
+        passesDue.delete(rollout.appId);
+        CatchUtils.detach(
+            rolloutSignal.publish({ appId: rollout.appId, deploymentId: rollout.deploymentId }),
+            "[Rollout] The pass as its Replicas became available was not asked for",
+        );
+    }, delay);
+    timer.unref();
+    passesDue.set(rollout.appId, timer);
 }
 
 export async function makeRoom(

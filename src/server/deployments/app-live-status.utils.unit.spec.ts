@@ -7,16 +7,20 @@ const app = {
     projectName: "Shop",
     environmentId: "env-1",
     desiredState: "RUNNING",
+    stoppedAt: null,
     keepsData: false,
     startPeriodSeconds: 0,
 };
 const deployedAt = new Date("2026-12-01T10:00:00Z");
 const rollout = {
+    id: "ro-1",
     deploymentId: "dep-1",
     replicas: 2,
+    minReadySeconds: 10,
     acceptedAt: new Date("2026-12-01T10:01:00Z"),
     endedAt: new Date("2026-12-01T10:02:00Z"),
-    deployment: { createdAt: deployedAt },
+    startedAt: deployedAt,
+    deployment: { createdAt: deployedAt, _count: { rollouts: 1 } },
 };
 const connected: ReplicaServer = { name: "node-1", reach: "CONNECTED", lossConfirmed: false };
 const NOW = new Date("2026-12-01T12:00:00Z");
@@ -27,6 +31,8 @@ const ready: LiveReplica = {
     ready: true,
     message: null,
     startedAt: new Date("2026-12-01T10:00:00Z"),
+    rolloutId: "ro-1",
+    replacesId: null,
     server: connected,
 };
 const placed = {
@@ -79,6 +85,8 @@ describe("appLiveStatus", () => {
             hasDeployment: true,
             deploymentId: "dep-1",
             deploymentStartedAt: deployedAt.toISOString(),
+            confirming: false,
+            stoppedAt: null,
         });
     });
 
@@ -141,8 +149,76 @@ describe("appLiveStatus", () => {
         ];
         const status = appLiveStatus(facts({ replicas }));
         expect(status).toMatchObject({ readyReplicas: 2, replicas: 2 });
-        // The list it sends with the count holds what the count counts from: a draining one stays, on its way out.
-        expect(status.placement).toEqual([placed, placed, placed, { ...placed, draining: true }]);
+        // The list it sends with the count holds what the count counts from.
+        expect(status.placement).toEqual([placed, placed]);
+    });
+
+    it("lists the Replicas it counts throughout a rollout, so the list and the count always agree", () => {
+        const replica = (id: string, rolloutId: string, patch: Partial<LiveReplica> = {}): LiveReplica => ({
+            ...ready,
+            id,
+            rolloutId,
+            ...patch,
+        });
+        const opened: AppLiveFacts["rollout"] = { ...rollout, id: "ro-2", acceptedAt: null, endedAt: null };
+        const agree = (replicas: LiveReplica[], open = opened) => {
+            const status = appLiveStatus(facts({ rollout: open, replicas }));
+            const listedReady = (status.placement ?? []).filter(({ ready }) => ready).length;
+            expect(listedReady).toBe(status.readyReplicas);
+            return { ready: status.readyReplicas, listed: status.placement?.map(({ replicaId }) => replicaId) };
+        };
+        const starting = { ready: false, phase: "STARTING" };
+
+        // Scaled to two: the old Replica serves while two new ones start.
+        expect(agree([replica("old", "ro-1"), replica("a", "ro-2", starting), replica("b", "ro-2", starting)])).toEqual(
+            { ready: 1, listed: ["old", "a", "b"] },
+        );
+        // Both new ones are ready before the old one drains: the old one gives way.
+        expect(agree([replica("old", "ro-1"), replica("a", "ro-2"), replica("b", "ro-2")])).toEqual({
+            ready: 2,
+            listed: ["a", "b"],
+        });
+        // Scaled back to one: one old Replica drains at once, the other serves while the new one starts, then gives way.
+        const one = { ...rollout, id: "ro-2", replicas: 1, acceptedAt: null, endedAt: null };
+        const draining = replica("old-2", "ro-1", { desiredState: "DRAIN" });
+        expect(agree([replica("old-1", "ro-1"), draining, replica("a", "ro-2", starting)], one)).toEqual({
+            ready: 1,
+            listed: ["old-1", "a"],
+        });
+        expect(agree([replica("old-1", "ro-1"), draining, replica("a", "ro-2")], one)).toEqual({
+            ready: 1,
+            listed: ["a"],
+        });
+        // A Replica that yielded to a higher priority class was told to stop.
+        const yielded = replica("y", "ro-1", { desiredState: "STOP", phase: "RUNNING" });
+        expect(agree([replica("a", "ro-1"), yielded], { ...rollout, replicas: 2 })).toEqual({
+            ready: 1,
+            listed: ["a"],
+        });
+        // A Replica moved to another Server counts once that one no longer serves.
+        const moving = replica("m", "ro-1", { replacesId: "a" });
+        expect(agree([replica("a", "ro-1"), moving, replica("b", "ro-1")], rollout)).toEqual({
+            ready: 2,
+            listed: ["a", "b"],
+        });
+        expect(agree([replica("a", "ro-1", { desiredState: "DRAIN" }), moving, replica("b", "ro-1")], rollout)).toEqual(
+            { ready: 2, listed: ["m", "b"] },
+        );
+    });
+
+    it("counts a Start's Deploying clock from when it was pressed, and dates the App from its deploy once it runs", () => {
+        const pressed = new Date("2026-12-01T11:59:00Z");
+        const rerun = {
+            ...rollout,
+            startedAt: pressed,
+            deployment: { createdAt: deployedAt, _count: { rollouts: 2 } },
+        };
+        const starting = appLiveStatus(facts({ rollout: { ...rerun, acceptedAt: null, endedAt: null }, replicas: [] }));
+        expect(starting).toMatchObject({ deploymentStatus: "DEPLOYING", deploymentStartedAt: pressed.toISOString() });
+        expect(appLiveStatus(facts({ rollout: rerun })).deploymentStartedAt).toBe(deployedAt.toISOString());
+        // A deploy's first rollout counts from the deploy, its build included.
+        const first = { ...rollout, startedAt: pressed, acceptedAt: null, endedAt: null };
+        expect(appLiveStatus(facts({ rollout: first })).deploymentStartedAt).toBe(deployedAt.toISOString());
     });
 
     it("deploys while its rollout is under way", () => {
@@ -150,17 +226,61 @@ describe("appLiveStatus", () => {
         expect(appLiveStatus(facts({ rollout: open, replicas: [] })).deploymentStatus).toBe("DEPLOYING");
     });
 
-    it("shuts a stopped App down while a Replica still runs, then reads it stopped", () => {
-        const stopped = { ...app, desiredState: "STOPPED" };
+    it("shuts a stopped App down while a Replica still runs, then reads it stopped since it was stopped", () => {
+        const stoppedAt = new Date("2026-12-01T11:58:00Z");
+        const stopped = { ...app, desiredState: "STOPPED", stoppedAt };
         expect(appLiveStatus(facts({ app: stopped }))).toMatchObject({
             deploymentStatus: "SHUTTING_DOWN",
             replicas: 0,
+            stoppedAt: stoppedAt.toISOString(),
         });
         expect(appLiveStatus(facts({ app: stopped, replicas: [] }))).toMatchObject({
             deploymentStatus: "SHUTDOWN",
             replicas: 0,
             hasDeployment: true,
+            deploymentStartedAt: deployedAt.toISOString(),
+            stoppedAt: stoppedAt.toISOString(),
         });
+        // Started again: the time it was stopped no longer stands.
+        expect(appLiveStatus(facts({ app: { ...stopped, desiredState: "RUNNING" } })).stoppedAt).toBeNull();
+        // A running App scaled to no Replica is not stopped, whatever time a column still holds.
+        const none = appLiveStatus(
+            facts({ app: { ...stopped, desiredState: "RUNNING" }, rollout: { ...rollout, replicas: 0 } }),
+        );
+        expect(none.stoppedAt).toBeNull();
+        // A deploy that keeps it stopped reads Building or Deploying from its own time, not from the Stop.
+        for (const status of ["BUILDING", "DEPLOYING", "ERROR"]) {
+            const deploying = appLiveStatus(facts({ app: stopped, replicas: [], latest: request(status) }));
+            expect(deploying).toMatchObject({ deploymentStatus: status, stoppedAt: null });
+        }
+    });
+
+    it("says a rollout whose Replicas are all ready checks they stay up, until it is accepted", () => {
+        const open = { ...rollout, id: "ro-2", acceptedAt: null, endedAt: null };
+        const mine = (patch: Partial<LiveReplica> = {}): LiveReplica => ({ ...ready, rolloutId: "ro-2", ...patch });
+        expect(appLiveStatus(facts({ rollout: open, replicas: [mine(), mine()] }))).toMatchObject({
+            deploymentStatus: "DEPLOYING",
+            readyReplicas: 2,
+            confirming: true,
+        });
+        // One still starting, or the old version's Replicas serving while the new ones start: not yet.
+        const starting = mine({ ready: false, phase: "STARTING" });
+        expect(appLiveStatus(facts({ rollout: open, replicas: [mine(), starting] })).confirming).toBe(false);
+        expect(appLiveStatus(facts({ rollout: open, replicas: [ready, ready, starting] })).confirming).toBe(false);
+        // A Health Check proves readiness at once, and an accepted rollout checks nothing.
+        const checked = { ...open, minReadySeconds: 0 };
+        expect(appLiveStatus(facts({ rollout: checked, replicas: [mine(), mine()] })).confirming).toBe(false);
+        expect(appLiveStatus(facts({ replicas: [mine(), mine()] })).confirming).toBe(false);
+    });
+
+    it("counts and lists a failed rollout's App at the count of the rollout whose Replicas serve", () => {
+        // Two served; a deploy to one failed at its deadline, and the two serve on.
+        const failed = { ...rollout, id: "ro-2", replicas: 1, acceptedAt: null };
+        const status = appLiveStatus(facts({ rollout: failed, serving: { id: "ro-1", replicas: 2 } }));
+        expect(status).toMatchObject({ replicas: 2, readyReplicas: 2 });
+        expect(status.placement).toHaveLength(2);
+        // Without one that served, the failed one's count stands.
+        expect(appLiveStatus(facts({ rollout: failed }))).toMatchObject({ replicas: 1, readyReplicas: 1 });
     });
 
     it("reads an App that never rolled out as not deployed, or queued while its first Deployment waits", () => {

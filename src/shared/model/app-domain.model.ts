@@ -38,6 +38,7 @@ export const appDomainStatusZodModel = z.enum([
     "ISSUING_CERTIFICATE",
     "WAITING_FOR_DEPLOYMENT",
     "APP_STOPPED",
+    "STARTING",
     "ACTIVE",
     "ERROR",
 ]);

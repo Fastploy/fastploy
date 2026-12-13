@@ -10,7 +10,7 @@ vi.mock("@/server/adapters/container-registry.adapter", async (original) => ({
     default: { digest: vi.fn(async () => "sha256:new") },
 }));
 // Nothing runs on a Server here.
-vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn() } }));
+vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi.fn(async () => undefined) } }));
 vi.mock("@/server/deployments/deployment-logs.service", () => ({
     default: {
         setOwnerAppId: vi.fn(),

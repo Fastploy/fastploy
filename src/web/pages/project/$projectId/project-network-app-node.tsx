@@ -18,6 +18,7 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { confirmingNote, statusSince } from "@/web/lib/utils/app-replicas.utils";
 import { appKindLabel } from "@/web/lib/utils/app-source.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deletingLabel } from "./app-deletion.utils";
@@ -52,6 +53,7 @@ function useCardDeployment(appId: string) {
     const deploymentId = useAppStatus((state) => state.appStatus.get(appId)?.deploymentId);
     const startedAt = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStartedAt);
     const errorMessage = useAppStatus((state) => state.appStatus.get(appId)?.errorMessage);
+    const confirming = useAppStatus((state) => state.appStatus.get(appId)?.confirming);
     // A failed deploy leaves the previous version running when Replicas still answer.
     const previousRuns = useAppStatus((state) => (state.appStatus.get(appId)?.readyReplicas ?? 0) > 0);
     const active = isActive(status);
@@ -71,7 +73,8 @@ function useCardDeployment(appId: string) {
     else if (status === "ERROR") phase = "failed";
     else if (justLive) phase = "live";
     const reason = phase === "failed" ? errorMessage : undefined;
-    return { phase, status, elapsed, deploymentId, previousRuns, reason } as const;
+    const note = status && confirmingNote({ deploymentStatus: status, confirming });
+    return { phase, status, elapsed, deploymentId, previousRuns, reason, note } as const;
 }
 
 type CardDeployment = ReturnType<typeof useCardDeployment>;
@@ -81,8 +84,9 @@ function CardDeployState({ deployment, onOpen }: { deployment: CardDeployment; o
         event.stopPropagation();
         onOpen();
     };
-    if (deployment.phase === "active")
-        return (
+    if (deployment.phase === "active") {
+        // Its Replicas all ready while it still reads Deploying: the Overview's explanation, on hover and to screen readers.
+        const button = (
             <button
                 type="button"
                 onClick={open}
@@ -93,8 +97,11 @@ function CardDeployState({ deployment, onOpen }: { deployment: CardDeployment; o
                 {deployment.elapsed !== undefined && (
                     <span className="tabular-nums text-info/80">· {formatClock(deployment.elapsed)}</span>
                 )}
+                {deployment.note && <span className="sr-only">. {deployment.note}</span>}
             </button>
         );
+        return deployment.note ? <NodeHint label={deployment.note}>{button}</NodeHint> : button;
+    }
     if (deployment.phase === "failed" && deployment.previousRuns)
         return (
             <span className="flex min-w-0 flex-col gap-2">
@@ -229,13 +236,14 @@ function AppNodeState({
     );
 }
 
-/** When the App last deployed, from its live status; the full time is the tooltip. */
+/** When the App last deployed, or was stopped, from its live status; the full time is the tooltip. */
 function LastDeploy({ appId }: { appId: string }) {
-    const startedAt = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStartedAt);
-    if (!startedAt) return null;
-    return (
-        <RelativeTime at={startedAt} className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" />
-    );
+    const deploymentStartedAt = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStartedAt);
+    const stoppedAt = useAppStatus((state) => state.appStatus.get(appId)?.stoppedAt);
+    const deploymentStatus = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStatus);
+    const at = deploymentStatus && statusSince({ deploymentStatus, deploymentStartedAt, stoppedAt });
+    if (!at) return null;
+    return <RelativeTime at={at} className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" />;
 }
 
 function cardClassName({

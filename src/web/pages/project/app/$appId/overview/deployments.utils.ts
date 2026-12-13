@@ -23,15 +23,23 @@ export type DeployStep = {
     label: string;
     state: StepState;
     detail?: string;
+    /** What the current step still does, in a sentence. */
+    note?: string;
     /** The line after this step shows progress past it. */
     passed: boolean;
 };
 
 /**
  * Queued (or where its image copy is), Build (Reuse image when an earlier build's image runs), Deploy, Live: where
- * this deploy is, with the times we know. The version of a stopped App ends at Stopped, never Live.
+ * this deploy is, with the times we know. The version of a stopped App ends at Stopped, never Live. `deployNote` is
+ * what its rollout still does, said on the Deploy step while it is current (`confirmingNote`).
  */
-export function getDeploySteps(item: DeploymentInfoModel, withBuild: boolean, elapsed?: number): DeployStep[] {
+export function getDeploySteps(
+    item: DeploymentInfoModel,
+    withBuild: boolean,
+    elapsed?: number,
+    deployNote?: string,
+): DeployStep[] {
     const stopped = item.status === "SHUTDOWN" || item.status === "SHUTTING_DOWN";
     const steps = [
         { id: "queued", label: queuedStep(item.imageCopy) },
@@ -56,7 +64,8 @@ export function getDeploySteps(item: DeploymentInfoModel, withBuild: boolean, el
     const finished = FINISHED.has(item.status);
     return steps.map(({ id, label }, index) => {
         const state = stepState(index, at, finished, item.status);
-        return { id, label, state, detail: stepDetail(id, state, item, elapsed), passed: index < at || finished };
+        const note = id === "deploy" && state === "current" ? deployNote : undefined;
+        return { id, label, state, detail: stepDetail(id, state, item, elapsed), note, passed: index < at || finished };
     });
 }
 

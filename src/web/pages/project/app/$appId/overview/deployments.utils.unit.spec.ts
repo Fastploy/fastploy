@@ -49,6 +49,14 @@ describe("getDeploySteps", () => {
         expect(waiting[0]?.label).toBe("Waiting for image storage");
     });
 
+    it("says what the current Deploy step still does, and nowhere else", () => {
+        const note = "Every Replica is ready.";
+        const notes = (item: DeploymentInfoModel) => getDeploySteps(item, true, 5, note).map((step) => step.note);
+        expect(notes(deployment({ status: "DEPLOYING" }))).toEqual([undefined, undefined, note, undefined]);
+        expect(notes(deployment({ status: "DEPLOYED" }))).toEqual([undefined, undefined, undefined, undefined]);
+        expect(notes(deployment({ status: "BUILDING" }))).toEqual([undefined, undefined, undefined, undefined]);
+    });
+
     it("marks earlier steps done and times the current one from when it started", () => {
         expect(states(deployment({ status: "DEPLOYING", buildSeconds: 80 }), true, 125)).toEqual([
             ["queued", "done", undefined, true],

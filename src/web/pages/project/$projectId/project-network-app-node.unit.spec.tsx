@@ -62,6 +62,32 @@ describe("AppNode", () => {
         expect(screen.queryByText("/var/lib/data")).toBeNull();
     });
 
+    it("dates a stopped App from when it was stopped, not from its deploy", () => {
+        vi.useFakeTimers({ now: new Date("2026-12-07T10:00:00Z") });
+        setStatus({
+            deploymentStatus: "SHUTDOWN",
+            replicas: 0,
+            deploymentStartedAt: "2026-12-07T07:00:00Z",
+            stoppedAt: "2026-12-07T09:58:00Z",
+        });
+        renderNode();
+        expect(screen.getByText("Stopped")).toBeTruthy();
+        expect(screen.getByText("2 minutes ago")).toBeTruthy();
+        expect(screen.queryByText("3 hours ago")).toBeNull();
+        cleanup();
+
+        // Started again and scaled to none, the time it was once stopped no longer stands.
+        setStatus({
+            deploymentStatus: "DEPLOYED",
+            replicas: 0,
+            deploymentStartedAt: "2026-12-07T07:00:00Z",
+            stoppedAt: "2026-12-07T09:58:00Z",
+        });
+        renderNode();
+        expect(screen.getByText("3 hours ago")).toBeTruthy();
+        expect(screen.queryByText("2 minutes ago")).toBeNull();
+    });
+
     it("names the App kind when there is no hostname", () => {
         setStatus();
         renderNode({ app: createTestApp({ name: "Container image" }) });
@@ -158,6 +184,15 @@ describe("AppNode", () => {
             vi.advanceTimersByTime(4000);
         });
         expect(screen.queryByText("Running")?.className ?? "").not.toContain("animate-in");
+    });
+
+    it("says why a deploy whose Replicas are all ready still reads Deploying, as the Overview does", () => {
+        const note = "Every Replica is ready. Fastploy checks they stay up before the deploy is done.";
+        setStatus({ deploymentStatus: "DEPLOYING", deploymentId: "release", confirming: false });
+        renderNode();
+        expect(screen.getByRole("button", { name: /Deploying/ }).textContent).not.toContain(note);
+        setStatus({ deploymentStatus: "DEPLOYING", deploymentId: "release", confirming: true });
+        expect(screen.getByRole("button", { name: /Deploying/ }).textContent).toContain(note);
     });
 
     it("links a failed deploy to its logs", () => {

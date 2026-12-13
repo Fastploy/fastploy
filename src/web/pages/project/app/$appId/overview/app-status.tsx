@@ -22,7 +22,13 @@ import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { notReadyNote, partlyReady, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
+import {
+    confirmingNote,
+    notReadyNote,
+    partlyReady,
+    replicaSummary,
+    statusSince,
+} from "@/web/lib/utils/app-replicas.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -126,10 +132,12 @@ function ReplicaCount({ live, everDeployed }: { live?: AppLiveStatusModel; everD
     const summary = replicaSummary(live, everDeployed);
     if (!summary) return CHECKING;
     const note = notReadyNote(live);
+    const confirming = confirmingNote(live);
     return (
         <>
             <span className={cn("tabular-nums", note && "text-warning")}>{summary}</span>
             {note && <p className="mt-1 text-muted-foreground">{note}</p>}
+            {confirming && <p className="mt-1 text-muted-foreground">{confirming}</p>}
             {partlyReady(live) && live?.notReadyReason && (
                 <details className="mt-1">
                     <summary className="w-fit cursor-pointer text-tertiary hover:text-foreground">
@@ -145,12 +153,11 @@ function ReplicaCount({ live, everDeployed }: { live?: AppLiveStatusModel; everD
 }
 
 /**
- * What one Replica does for the App now: "Ready" while it serves, "Starting" or "Backoff" on its way there, "Stopping"
- * once taken out of rotation, or what its Server's state says instead.
+ * What one Replica does for the App now: "Ready" while it serves, "Starting" or "Backoff" on its way there, or what its
+ * Server's state says instead. The list holds no Replica on its way out, which the count does not count either.
  */
 function replicaState(replica: ReplicaPlacement) {
     if (replica.serverReach !== "CONNECTED") return replicaLabel(replica);
-    if (replica.draining) return "Stopping";
     if (replica.ready) return "Ready";
     return replica.phase === "RUNNING" ? "Not ready" : replicaLabel(replica);
 }
@@ -207,11 +214,15 @@ function DomainLinks({ domains }: { domains: AppExtendedModel["domains"] }) {
     );
 }
 
-/** The latest Deployment's word and age; it opens the Deployments tab. A stopped App says Stopped, not Replaced. */
+/**
+ * The latest Deployment's word and age; it opens the Deployments tab. A stopped App says Stopped, not Replaced, since
+ * it was stopped.
+ */
 function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; everDeployed: boolean }) {
     const [, openTab] = useTabNavigation();
     if (!live) return everDeployed ? CHECKING : <span className="text-muted-foreground">None yet</span>;
     if (!live.hasDeployment) return <span className="text-muted-foreground">None yet</span>;
+    const since = statusSince(live);
     return (
         <button
             type="button"
@@ -223,9 +234,7 @@ function LastDeployment({ live, everDeployed }: { live?: AppLiveStatusModel; eve
                 status={live.deploymentStatus}
                 size="sm"
             />
-            {live.deploymentStartedAt && (
-                <RelativeTime at={live.deploymentStartedAt} className="text-muted-foreground" />
-            )}
+            {since && <RelativeTime at={since} className="text-muted-foreground" />}
         </button>
     );
 }

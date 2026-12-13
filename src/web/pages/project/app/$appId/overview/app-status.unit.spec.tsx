@@ -163,11 +163,49 @@ describe("AppStatusSummary", () => {
         expect(screen.queryByText(/replicas running/)).toBeNull();
     });
 
-    it("says a stopped App is stopped, and a database has no domains row", () => {
-        mocks.appStatus.set("demo-app", live({ replicas: 0, deploymentStatus: "SHUTDOWN" }));
+    it("says a stopped App is stopped since it was stopped, and a database has no domains row", () => {
+        mocks.appStatus.set(
+            "demo-app",
+            live({
+                replicas: 0,
+                deploymentStatus: "SHUTDOWN",
+                deploymentStartedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+                stoppedAt: new Date(Date.now() - 120_000).toISOString(),
+            }),
+        );
         render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
         expect(screen.getAllByText("Stopped")).toHaveLength(2);
+        expect(screen.getByRole("button", { name: /Stopped/ }).textContent).toContain("2 minutes ago");
         expect(screen.queryByText("Domains")).toBeNull();
+        cleanup();
+
+        // A deploy that keeps it stopped reads Building from its own time; a stale Stop time never shows beside it.
+        mocks.appStatus.set(
+            "demo-app",
+            live({
+                replicas: 0,
+                deploymentStatus: "BUILDING",
+                deploymentStartedAt: new Date(Date.now() - 60_000).toISOString(),
+                stoppedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+            }),
+        );
+        render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
+        expect(screen.getByRole("button", { name: /Building/ }).textContent).toContain("1 minute ago");
+    });
+
+    it("says a rollout whose Replicas are all ready checks they stay up, so 2/2 beside Deploying never looks stuck", () => {
+        mocks.appStatus.set(
+            "demo-app",
+            live({ deploymentStatus: "DEPLOYING", replicas: 2, readyReplicas: 2, confirming: true }),
+        );
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.getByText("2/2 replicas running").nextElementSibling?.textContent).toBe(
+            "Every Replica is ready. Fastploy checks they stay up before the deploy is done.",
+        );
+        cleanup();
+        mocks.appStatus.set("demo-app", live({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 2 }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.queryByText(/checks they stay up/)).toBeNull();
     });
 
     it("lists each Replica with the Server it runs on and its state, from the live status that counts them", () => {
@@ -184,8 +222,7 @@ describe("AppStatusSummary", () => {
             replica({}),
             replica({ replicaId: "r-2", serverName: "server-b", ready: false }),
             replica({ replicaId: "r-3", serverName: "server-c", phase: "STARTING", ready: false }),
-            replica({ replicaId: "r-4", serverName: "server-a", draining: true }),
-            replica({ replicaId: "r-5", serverName: "server-d", serverReach: "LOST" }),
+            replica({ replicaId: "r-4", serverName: "server-d", serverReach: "LOST" }),
         ];
         mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 1, placement }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
@@ -194,8 +231,7 @@ describe("AppStatusSummary", () => {
             "Replica 1on server-aReady",
             "Replica 2on server-bNot ready",
             "Replica 3on server-cStarting",
-            "Replica 4on server-aStopping",
-            "Replica 5on server-dServer lost",
+            "Replica 4on server-dServer lost",
         ]);
         cleanup();
 

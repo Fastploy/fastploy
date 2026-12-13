@@ -28,6 +28,7 @@ import { claimOnSave, claimVerified, heldMessage, holderElsewhere } from "./host
 const ACTIVE_RECHECK_INTERVAL_MS = 15 * 60_000;
 const NOT_SERVING = "HTTPS is ready. The App serves traffic once one of its Replicas runs.";
 const APP_STOPPED = "HTTPS is ready, but the App is stopped. Start the App to serve this domain.";
+const APP_STARTING = "HTTPS is ready. The App is starting; this domain goes live once its Replicas are ready.";
 const appPortNumberZodModel = z.number().int().min(1).max(65_535);
 
 type AppDomainInput = { appId: string; id?: string; hostname: string; pathPrefix: string; port: number };
@@ -209,8 +210,20 @@ class AppDomainService {
      */
     async appStopped(app: { id: string; projectId: string }) {
         const { count } = await dataAccess.client.appDomain.updateMany({
-            where: { appId: app.id, status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT"] } },
+            where: { appId: app.id, status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT", "STARTING"] } },
             data: { status: "APP_STOPPED", statusMessage: APP_STOPPED },
+        });
+        if (count > 0) this.invalidate(app);
+    }
+
+    /**
+     * A Start rolls out what was deployed, so a stopped App's domains read Starting until its acceptance puts them
+     * live; a Start that fails leaves them to `syncWaitingForApp`.
+     */
+    async appStarting(app: { id: string; projectId: string }) {
+        const { count } = await dataAccess.client.appDomain.updateMany({
+            where: { appId: app.id, status: "APP_STOPPED" },
+            data: { status: "STARTING", statusMessage: APP_STARTING },
         });
         if (count > 0) this.invalidate(app);
     }
@@ -223,7 +236,10 @@ class AppDomainService {
         const domains = await dataAccess.client.appDomain.findMany({
             where: {
                 appId,
-                OR: [{ status: { in: ["WAITING_FOR_DEPLOYMENT", "APP_STOPPED"] } }, { lastCheckedAt: null }],
+                OR: [
+                    { status: { in: ["WAITING_FOR_DEPLOYMENT", "APP_STOPPED", "STARTING"] } },
+                    { lastCheckedAt: null },
+                ],
             },
             select: { id: true },
         });
@@ -377,8 +393,12 @@ class AppDomainService {
         const insecureProxy = await this.insecureProxy(appDomain);
         if (insecureProxy) return ["ERROR", insecureProxy];
         if (app.desiredState === "STOPPED") return ["APP_STOPPED", APP_STOPPED];
-        if (!(await this.isDeployed(app.id))) return ["WAITING_FOR_DEPLOYMENT", NOT_SERVING];
-        return ["ACTIVE", null];
+        // A Start rolls out what was deployed: nothing waits for a deploy, and its acceptance, not its first ready
+        // Replica, puts the domain live.
+        if (["APP_STOPPED", "STARTING"].includes(appDomain.status) && (await this.isRollingOut(app.id)))
+            return ["STARTING", APP_STARTING];
+        if (await this.isDeployed(app.id)) return ["ACTIVE", null];
+        return ["WAITING_FOR_DEPLOYMENT", NOT_SERVING];
     }
 
     /**
@@ -516,6 +536,11 @@ class AppDomainService {
     }
 
     /** So the proxy has somewhere to send traffic. */
+    private async isRollingOut(appId: string) {
+        // An accepted rollout that has not finished serves already: its sync on acceptance puts the domain live.
+        return (await dataAccess.client.rollout.count({ where: { appId, endedAt: null, acceptedAt: null } })) > 0;
+    }
+
     private async isDeployed(appId: string) {
         const ready = await dataAccess.client.replica.count({
             where: { appId, role: "APP", desiredState: "RUN", ready: true },

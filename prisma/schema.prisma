@@ -1361,6 +1361,8 @@ model App {
   replicas           Int              @default(1)
   /// RUNNING, or STOPPED once someone stops it: deploys then keep it at zero Replicas and its cron jobs pause.
   desiredState       String           @default("RUNNING")
+  /// When someone last stopped it, written with desiredState STOPPED: a stopped App's status reads "Stopped" since then.
+  stoppedAt          DateTime?
   /// The Replicas the App runs now: its newest rollout's count, 0 once stopped; the autoscaler moves it between the
   /// minimum and the maximum, and a restart or a deploy of an autoscaled App keeps it. Null before a rollout.
   liveReplicas       Int?
@@ -1841,7 +1843,7 @@ model AppDomain {
   unverifiedIn         String    @default("")
   // Only on a Domain in a zone of the Organization's Cloudflare connection: the hostname goes through Cloudflare's proxy
   cloudflareProxied    Boolean   @default(false)
-  status               String    @default("PENDING_VERIFICATION") // PENDING_VERIFICATION | PENDING_DNS | ISSUING_CERTIFICATE | WAITING_FOR_DEPLOYMENT | APP_STOPPED | ACTIVE | ERROR
+  status               String    @default("PENDING_VERIFICATION") // PENDING_VERIFICATION | PENDING_DNS | ISSUING_CERTIFICATE | WAITING_FOR_DEPLOYMENT | APP_STOPPED | STARTING | ACTIVE | ERROR
   statusMessage        String?
   lastCheckedAt        DateTime?
   // Read from the certificate on every sync, for Alerts about certificates that fail or run out.
