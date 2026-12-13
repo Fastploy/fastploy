@@ -257,8 +257,10 @@ class VolumeRelocationService {
     ) {
         for (const appId of appIds) {
             const turn = await this.pastTurn(appId, loss.server.id, loss.t0);
+            // A try waiting for its retry waits for the lease rule too.
+            const later = turn.kind === "WAIT" && turn.at < loss.moveAt ? { ...turn, at: loss.moveAt } : turn;
             const why =
-                turn.kind === "TRY" ? relocationWaitWords(loss.server.name, loss.moveAt) : relocationTurnWords(turn);
+                later.kind === "TRY" ? relocationWaitWords(loss.server.name, loss.moveAt) : relocationTurnWords(later);
             if (why) waits.set(appId, why);
         }
     }

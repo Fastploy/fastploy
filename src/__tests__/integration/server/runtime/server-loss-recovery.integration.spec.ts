@@ -1177,8 +1177,12 @@ describe("A Server loss", () => {
             );
             // A restarted worker waits out the lease rule again, and the failure keeps its words meanwhile.
             vi.mocked(performance.now).mockReturnValue(0);
-            expect((await volumeRelocationService.relocateLost([lost])).get(ledger?.app.id ?? "")).toMatch(
-                /Restoring it on another Server by itself failed: .*Fastploy tries again at /,
+            const restarted = (await volumeRelocationService.relocateLost([lost])).get(ledger?.app.id ?? "") ?? "";
+            expect(restarted).toMatch(/Restoring it on another Server by itself failed: .*Fastploy tries again at /);
+            // Not before the lease rule's wait, which started again, is over.
+            const retryAt = /tries again at (\d+ \w+ \d{4}, \d\d:\d\d(?::\d\d)?) UTC/.exec(restarted)?.[1] ?? "";
+            expect(new Date(`${retryAt} UTC`).getTime()).toBeGreaterThanOrEqual(
+                Date.now() + MOVE_WAIT_MS.postgres - 120_000,
             );
             vi.mocked(performance.now).mockReturnValue(MOVE_WAIT_MS.postgres);
 
