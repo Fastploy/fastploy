@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.70.7](https://github.com/Fastploy/fastploy/compare/v0.70.6...v0.70.7) (2026-12-13)
+
+### Bug Fixes
+
+* **cli:** make the agent skill and its docs match the platform ([#143](https://github.com/Fastploy/fastploy/issues/143)) ([7e147d4](https://github.com/Fastploy/fastploy/commit/7e147d443de136f407ca0cbaf0014d0e649dac7a))
+
 ## [0.70.6](https://github.com/Fastploy/fastploy/compare/v0.70.5...v0.70.6) (2026-12-13)
 
 ### Bug Fixes
