@@ -90,11 +90,12 @@ class AppGitSshKeyService {
         return keyPath;
     }
 
-    /** Removes one call's key; the App's folder goes with its last key, as another call's key keeps it. */
+    /**
+     * Removes one call's key. The App's folder stays, as another call may be about to write in it; it goes with the
+     * App and with the daily maintenance.
+     */
     async removeTempKeyFile(keyPath: string) {
-        const keyRoot = path.dirname(keyPath);
-        await fs.promises.rm(keyRoot, { recursive: true, force: true });
-        await fs.promises.rmdir(path.dirname(keyRoot)).catch(() => undefined);
+        await fs.promises.rm(path.dirname(keyPath), { recursive: true, force: true });
     }
 
     /** Every key of the App's calls, as when the App is deleted. */

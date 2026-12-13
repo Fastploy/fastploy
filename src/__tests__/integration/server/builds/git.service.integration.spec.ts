@@ -236,6 +236,13 @@ describe("git.service integration", () => {
         await expect(fs.access(PathUtils.gitRootPathForApp(app.id))).rejects.toThrow("ENOENT");
     });
 
+    it("fails a clone of a branch the repository lacks for good, saying so", async () => {
+        const clone = gitService.openGitContext(appOn("deleted-branch", "./Dockerfile"), (ctx) => ctx.latestCommit());
+
+        await expect(clone).rejects.toThrow("Git: the repository has no such branch. Choose one of its branches.");
+        await expect(clone).rejects.toMatchObject({ name: "DeploymentFailedException", stage: "BUILD" });
+    });
+
     it("reads one App's repository in two calls at once, neither deleting the other's checkout", async () => {
         const app = appOn(GitTestRepositories.branch, "./Dockerfile");
         const { promise: inside, resolve: enter } = Promise.withResolvers<void>();

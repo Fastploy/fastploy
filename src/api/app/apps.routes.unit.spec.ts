@@ -114,6 +114,7 @@ vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi
 
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
+import { DeploymentFailedException, DeploymentRetryingError } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { appRoutesUnderTest, TEST_SESSION } from "./app-routes-test.utils";
 import { appsRoutes } from "./apps.routes";
@@ -310,6 +311,21 @@ describe("deploying", () => {
         });
 
         expect((await call("POST", `/apps/${APP}/deploy`, { deploymentId: "not-a-uuid" })).status).toBe(422);
+    });
+
+    it("answers a deploy whose attempt will be tried again as started, and one that failed for good as failed", async () => {
+        mocks.changes.mockResolvedValue(["Variables"]);
+        const offline = new Error("Compute Agent is offline.");
+        mocks.buildAndDeploy.mockRejectedValueOnce(new DeploymentRetryingError(DEPLOYMENT, offline));
+        expect(await call("POST", `/apps/${APP}/deploy`, {})).toEqual({
+            status: 200,
+            body: { deploymentId: DEPLOYMENT },
+        });
+
+        mocks.buildAndDeploy.mockRejectedValueOnce(new DeploymentFailedException("There is no Dockerfile on main."));
+        const failed = await call("POST", `/apps/${APP}/deploy`, {});
+        expect(failed.status).toBe(400);
+        expect(JSON.stringify(failed.body)).toContain("There is no Dockerfile on main.");
     });
 
     it("deploys changed settings with the commit the App runs, and a rebuild with the newest", async () => {

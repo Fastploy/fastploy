@@ -30,6 +30,7 @@ import appService from "@/server/apps/app.service";
 import { AppDeploymentService } from "@/server/deployments/app-deployment.service";
 import deploymentService from "@/server/deployments/deployment.service";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
+import { DeploymentRetryingError } from "@/shared/model/service.exception.model";
 
 const digest = `sha256:${"d".repeat(64)}`;
 
@@ -229,7 +230,7 @@ describe("durable App deployment ordering", () => {
             service.run(app.id, id, async () => {
                 throw new Error("connection interrupted");
             }),
-        ).resolves.toBeUndefined();
+        ).rejects.toBeInstanceOf(DeploymentRetryingError);
         service = new AppDeploymentService();
         await service.run(app.id, id, async (snapshot) => {
             expect(snapshot.variables).toEqual({ TOKEN: "original-secret", PEM: "line one\nline two" });
@@ -406,7 +407,7 @@ describe("durable App deployment ordering", () => {
                 await appService.resolveConnectionCredentials(snapshot);
                 return "BUILDING";
             }),
-        ).resolves.toBeUndefined();
+        ).rejects.toBeInstanceOf(DeploymentRetryingError);
         // The connection may come back, so the request stays open to be tried again with why it waits.
         expect(await client.appDeployment.findUniqueOrThrow({ where: { id } })).toMatchObject({
             status: "BUILDING",

@@ -68,7 +68,7 @@ vi.mock("@/server/stacks/stack.service", () => ({
 vi.mock("@/server/apps/app-variables.service", () => ({ default: { getForApps: mocks.variables } }));
 
 import { createTestApp } from "@/__tests__/app-test.utils";
-import { ForbiddenException, ServiceException } from "@/shared/model/service.exception.model";
+import { DeploymentRetryingError, ForbiddenException, ServiceException } from "@/shared/model/service.exception.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 import { appRoutesUnderTest } from "./app-routes-test.utils";
 import { projectsRoutes } from "./projects.routes";
@@ -230,6 +230,9 @@ describe("adding Apps", () => {
             trigger: "deploy",
             triggeredBy: "Ada",
         });
+        // One the worker tries again is deploying.
+        mocks.buildAndDeploy.mockRejectedValueOnce(new DeploymentRetryingError("d-1", new Error("Agent offline.")));
+        expect((await image({ port: 80, deploy: true })).body).toMatchObject({ message: "web added and deploying" });
         mocks.buildAndDeploy.mockRejectedValueOnce(new ServiceException("Compute is offline."));
         expect((await image({ port: 80, deploy: true })).body).toMatchObject({
             message: "web added, but its deploy didn't start: Compute is offline.",

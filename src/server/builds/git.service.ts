@@ -34,22 +34,40 @@ const GIT_OPTIONS = ["-c", "http.followRedirects=false", "-c", "http.lowSpeedLim
 const LIMITED_GIT = `trap "" XFSZ && ulimit -f ${GIT_CLONE_LIMIT_MIB * 2048} && exec git "$@"`;
 const REPOSITORY_TOO_LARGE = `Git: the repository is larger than ${GIT_CLONE_LIMIT_MIB} MiB at its latest commit. Keep large files out of it.`;
 
-/** What Git prints for a failure people can fix, and what to tell them; `ssh` for a Git-over-SSH source. */
-const GIT_ERRORS: { says: string; fix: string; ssh?: string }[] = [
+/**
+ * What Git prints for a failure people can fix, and what to tell them; `ssh` for a Git-over-SSH source. A `permanent`
+ * one fails a deployment at once: the same credentials, repository and branch answer the same when tried again.
+ */
+const GIT_ERRORS: { says: string; fix: string; ssh?: string; permanent?: true }[] = [
     {
         says: "Permission denied",
         fix: "Git: Permission denied. Please check your Git credentials or SSH key.",
         ssh: "Git: SSH permission denied. Please check your SSH key configuration and ensure the public key is added to your Git provider.",
+        permanent: true,
     },
     { says: "Host key verification failed", fix: "Git: SSH host key verification failed." },
-    { says: "Repository not found", fix: "Git repository not found. Please check the repository URL." },
-    { says: "Authentication failed", fix: "Git authentication failed. Please check your credentials." },
+    {
+        says: "Repository not found",
+        fix: "Git repository not found. Please check the repository URL.",
+        permanent: true,
+    },
+    {
+        says: "Authentication failed",
+        fix: "Git authentication failed. Please check your credentials.",
+        permanent: true,
+    },
     {
         says: "could not read Username",
         fix: "Git: this repository needs credentials. Choose a Git Connection, or enter a username and token.",
+        permanent: true,
+    },
+    {
+        says: "not found in upstream origin",
+        fix: "Git: the repository has no such branch. Choose one of its branches.",
+        permanent: true,
     },
     { says: "Could not resolve host", fix: "Git: the host was not found. Please check the repository URL." },
-    { says: "File too large", fix: REPOSITORY_TOO_LARGE },
+    { says: "File too large", fix: REPOSITORY_TOO_LARGE, permanent: true },
 ];
 
 /** What Git printed, without the "Command failed:" line, which holds the internal command and the pinned address. */
@@ -253,10 +271,12 @@ class GitService {
         }
         const message = error instanceof Error ? error.message : "";
         const known = GIT_ERRORS.find(({ says }) => message.includes(says));
-        if (known) return new ServiceException(sourceType === "GIT_SSH" ? (known.ssh ?? known.fix) : known.fix);
-        return new ServiceException(
-            `Error while connecting to the git repository: ${gitOutput(message) || String(error)}`,
-        );
+        if (!known)
+            return new ServiceException(
+                `Error while connecting to the git repository: ${gitOutput(message) || String(error)}`,
+            );
+        const words = sourceType === "GIT_SSH" ? (known.ssh ?? known.fix) : known.fix;
+        return known.permanent ? new DeploymentFailedException(words, "BUILD") : new ServiceException(words);
     }
 
     private redactGitError(error: unknown, token?: string | null) {

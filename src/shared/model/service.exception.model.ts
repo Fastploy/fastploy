@@ -58,6 +58,26 @@ export class DeploymentFailedException extends ServiceException {
     }
 }
 
+/**
+ * A deployment attempt that failed with an error that may pass: its request stays open and the worker runs it again.
+ * The worker's callers retry on it; a request a person made answers that the Deployment started.
+ */
+export class DeploymentRetryingError extends Error {
+    constructor(
+        readonly deploymentId: string,
+        cause: unknown,
+    ) {
+        super(cause instanceof Error ? cause.message : String(cause), { cause });
+        this.name = DeploymentRetryingError.name;
+    }
+}
+
+/** For a deploy a person asked for: the Deployment whose attempt may recover, or the error that ended it. */
+export function startedAnyway(error: unknown): string {
+    if (error instanceof DeploymentRetryingError) return error.deploymentId;
+    throw error;
+}
+
 export class ApiUnauthorizedException extends Error {
     public readonly statusCode = 401;
     public readonly title: string;

@@ -252,6 +252,25 @@ describe("GitService", () => {
         expect(appGitSshKeyService.removeTempKeyFile).toHaveBeenCalledWith("/tmp/key-1/id_ed25519");
     });
 
+    it("fails a deploy with wrong credentials at once with Git's own reason, and retries an unknown host", async () => {
+        const app = {
+            ...createGitApp({ id: "app-1", sourceType: "GIT", gitUrl: "https://github.com/acme/shop.git" }),
+            gitUsername: "deploy",
+            gitToken: "wrong-token",
+            gitBranch: "main",
+        };
+        gitMock.mockRejectedValue(new Error("fatal: Authentication failed for 'https://github.com/acme/shop.git/'"));
+
+        const denied = gitService.openGitContext(app, (ctx) => ctx.latestCommit());
+        await expect(denied).rejects.toThrow("Git authentication failed. Please check your credentials.");
+        await expect(denied).rejects.toMatchObject({ name: "DeploymentFailedException", stage: "BUILD" });
+
+        gitMock.mockRejectedValue(new Error("fatal: unable to access: Could not resolve host: github.com"));
+        const unresolved = gitService.openGitContext(app, (ctx) => ctx.latestCommit());
+        await expect(unresolved).rejects.toThrow("Git: the host was not found.");
+        await expect(unresolved).rejects.toMatchObject({ name: "ServiceException" });
+    });
+
     it("maps remote branch lookup git failures to service errors", async () => {
         gitMock.mockRejectedValue(new Error("Repository not found"));
 

@@ -9,7 +9,11 @@ import {
     runsEarlierDeployment,
 } from "@/shared/model/deployment-info.model";
 import { DEFAULT_FILE_PATH } from "@/shared/model/fastploy-file.model";
-import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
+import {
+    DeploymentFailedException,
+    DeploymentRetryingError,
+    ServiceException,
+} from "@/shared/model/service.exception.model";
 import { gitCommitUrl } from "@/shared/utils/git-source.utils";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
@@ -236,12 +240,9 @@ export class AppDeploymentService {
             } catch (error) {
                 const data = attemptFailure(error, request.failingSince);
                 const { count } = await client.appDeployment.updateMany({ where: unstarted, data });
-                // The request stays open and the worker runs it again, so whoever asked for it sees it start, not
-                // fail: the deploy that recovers would otherwise follow a failure nobody needed to see.
-                if (!("status" in data)) {
-                    console.warn(`[Deployments] Deployment ${id} of App ${appId} will be tried again:`, error);
-                    return;
-                }
+                // The request stays open and the worker runs it again: its callers retry on this error, and a
+                // request a person made answers that the Deployment started.
+                if (!("status" in data)) throw new DeploymentRetryingError(id, error);
                 if (count > 0) {
                     appChanged(appId);
                     const { errorMessage } = data;

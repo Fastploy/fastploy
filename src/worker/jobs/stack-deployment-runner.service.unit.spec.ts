@@ -47,6 +47,7 @@ vi.mock("@/server/connections/github-deployment.service", () => ({
 
 import { CryptoUtils } from "@/server/utils/crypto.utils";
 import { tryWithSessionLock } from "@/server/utils/pg-lock.utils";
+import { DeploymentRetryingError } from "@/shared/model/service.exception.model";
 import { StackDeploymentRunnerService } from "./stack-deployment-runner.service";
 
 describe("Stack deployment recovery", () => {
@@ -423,6 +424,17 @@ describe("Stack deployment recovery", () => {
                 where: { id: "child" },
                 data: expect.objectContaining({ status: "DEPLOYED" }),
             });
+        });
+
+        it("fails a service whose deploy is left to retry at once, instead of waiting on it for days", async () => {
+            mocks.buildAndDeploy.mockRejectedValue(
+                new DeploymentRetryingError("d-web", new Error("Compute Agent is offline.")),
+            );
+
+            await new StackDeploymentRunnerService().run("run");
+
+            expect(mocks.record).not.toHaveBeenCalled();
+            expect(memberFailure()).toBe("Compute Agent is offline. Run fastploy logs web --deployment for its log.");
         });
 
         it("fails with the rollout's reason and the command that shows its log", async () => {

@@ -83,7 +83,24 @@ describe("AppGitSshKeyService", () => {
         await expect(fs.promises.access(second)).rejects.toThrow("ENOENT");
 
         await appGitSshKeyService.removeTempKeyFile(first);
-        await expect(fs.promises.access(path.dirname(path.dirname(first)))).rejects.toThrow("ENOENT");
+        await expect(fs.promises.access(path.dirname(first))).rejects.toThrow("ENOENT");
+    });
+
+    it("writes a key while another call of the App removes the last one", async () => {
+        vi.spyOn(appGitSshKeyService, "getDecryptedPrivateKey").mockResolvedValue("private-key");
+        const first = await appGitSshKeyService.writePrivateKeyToTempFile("app-2");
+        if (!first) throw new Error("No key written.");
+        const mkdtemp = fs.promises.mkdtemp.bind(fs.promises);
+        // The other call removes its key between this call making the App's folder and its own folder in it.
+        vi.spyOn(fs.promises, "mkdtemp").mockImplementationOnce(async (prefix) => {
+            await appGitSshKeyService.removeTempKeyFile(first);
+            return mkdtemp(prefix);
+        });
+
+        const second = await appGitSshKeyService.writePrivateKeyToTempFile("app-2");
+
+        await expect(fs.promises.readFile(second ?? "", "utf8")).resolves.toBe("private-key");
+        await appGitSshKeyService.removeTempKeyFile(second ?? "");
     });
 });
 
