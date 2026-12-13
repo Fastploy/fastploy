@@ -12,6 +12,7 @@ import {
     memoryWords,
     pullWords,
     refusedPortWords,
+    serverErrorWords,
     startCommandWords,
     wrongPortWords,
 } from "./replica-words.utils";
@@ -62,6 +63,8 @@ export interface RolloutSpec {
     readiness: CheckShape | null;
     /** How long its startup check lets the App start; none without one. */
     startupSeconds?: number;
+    /** The Health Check's Start period, during which its failures do not count. */
+    startPeriodSeconds?: number;
 }
 
 /** Why Replicas wait before they run, as a Volume not made yet or no Server with room: what a deadline then says. */
@@ -101,6 +104,8 @@ const START_GRACE_MS = 30_000;
  * minute, or the startup check's whole allowance.
  */
 const OTHER_PORT_GRACE_MS = 60_000;
+/** A server error, such as a 503 while the App warms up, may clear: a minute after the Health Check's Start period. */
+const SERVER_ERROR_GRACE_MS = 60_000;
 const PULL_GRACE_MS = 2 * 60_000;
 /** The Agent gives a pull that no longer moves up by itself; this ends one that moves without ever arriving. */
 const LONGEST_PULL_MS = 24 * 60 * 60_000;
@@ -192,7 +197,10 @@ function startProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | u
     return { kind: "CANNOT_START", detail: CANNOT_START_WORDS, terminal };
 }
 
-/** A Replica that exits once, as when its database was not up yet, may run on. */
+/**
+ * A Replica that exits once, as when its database was not up yet, may run on. One its startup check stopped spent the
+ * App's whole allowance without passing it once, so it fails at once rather than after more allowances.
+ */
 function crashProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | undefined {
     const backingOff = replica.phase === "BACKOFF" && EXITED.test(replica.message ?? "");
     const recent = facts.now.getTime() - time(replica.lastExitAt) < RECENT_CRASH_MS;
@@ -205,12 +213,15 @@ function crashProblem(replica: RolloutReplica, facts: RolloutFacts): Problem | u
         return { kind: "OUT_OF_MEMORY", detail: memoryWords(limit ? bytesWords(limit) : undefined), terminal };
     }
     const killed = STARTUP_KILL.exec(replica.message ?? "")?.[1];
+    if (killed === undefined) return { kind: "CRASH", detail: exitWords(replica.lastExitCode), terminal, output };
     const check = facts.rollout.startup;
-    const detail =
-        killed === undefined
-            ? exitWords(replica.lastExitCode)
-            : checkKillWords(checkedByWords(check ?? undefined), true, checkResult(killed, checkPort(check)));
-    return { kind: "CRASH", detail, terminal, output };
+    const result = checkResult(killed, checkPort(check));
+    return {
+        kind: "CRASH",
+        detail: checkKillWords(checkedByWords(check ?? undefined), true, result),
+        terminal: true,
+        output,
+    };
 }
 
 /** The ports a Replica listens on instead of the checked one: an App that serves elsewhere never answers there. */
@@ -220,31 +231,55 @@ function otherPorts(failure: string, port: number | string | undefined) {
     return listening;
 }
 
+/** How long the Replica's container has run, and whether its Server's report is fresh. */
+type Ran = { ms: number; fresh: boolean };
+
 /**
- * A check that keeps answering a client error, such as 404, fails after half a minute, and a Replica that still
- * listens only on other ports on a fresh report fails after its grace: waiting will not make the App serve it. The
- * Agent reports each new reason, so a port the App opened since shows.
+ * A check that keeps answering a client error, such as 404, fails after half a minute. A server error the startup
+ * check keeps getting fails a minute after the Start period on a fresh report: the App answers, so it started, and the
+ * startup check never passed since, or the Agent would run the readiness check instead. A readiness check that fails
+ * after the startup check passed may clear by itself, so it waits for the progress deadline.
  */
-function checkProblem(replica: RolloutReplica, facts: RolloutFacts, server?: RolloutServer): Problem | undefined {
-    const failure = CHECK_FAILS.exec(replica.message ?? "")?.[2];
-    if (failure === undefined || replica.ready || !["STARTING", "RUNNING"].includes(replica.phase)) return undefined;
-    const answered = /answered (4\d\d)/.exec(failure)?.[1];
+function answerProblem(failure: string, starting: boolean, facts: RolloutFacts, ran: Ran): Problem | undefined {
+    const answered = /answered ([45]\d\d)/.exec(failure)?.[1];
     const http = (facts.rollout.startup ?? facts.rollout.readiness)?.http;
-    const running = facts.now.getTime() - time(replica.startedAt);
-    if (answered && http)
-        return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal: running >= START_GRACE_MS };
+    if (!answered || !http) return undefined;
+    if (answered.startsWith("4"))
+        return { kind: "NOT_READY", detail: checkPathWords(http.path, answered), terminal: ran.ms >= START_GRACE_MS };
+    if (!starting) return undefined;
+    const grace = SERVER_ERROR_GRACE_MS + (facts.rollout.startPeriodSeconds ?? 0) * 1000;
+    return { kind: "NOT_READY", detail: serverErrorWords(http.path, answered), terminal: ran.ms >= grace && ran.fresh };
+}
+
+/**
+ * A Replica that still listens only on other ports on a fresh report fails after its grace: waiting will not make the
+ * App serve the checked one. The Agent reports each new reason, so a port the App opened since shows.
+ */
+function portProblem(failure: string, facts: RolloutFacts, ran: Ran): Problem {
     const port = checkPort(facts.rollout.readiness);
     const elsewhere = otherPorts(failure, port);
     if (port !== undefined && elsewhere) {
         const grace = Math.max(OTHER_PORT_GRACE_MS, (facts.rollout.startupSeconds ?? 0) * 1000);
-        const terminal = running >= grace && reportIsFresh(server, facts.now);
-        return { kind: "NOT_READY", detail: wrongPortWords(port, elsewhere), terminal };
+        return { kind: "NOT_READY", detail: wrongPortWords(port, elsewhere), terminal: ran.ms >= grace && ran.fresh };
     }
     const detail =
         port !== undefined && /connection refused/i.test(failure)
             ? refusedPortWords(port)
             : failsCheckWords(checkResult(failure, port));
     return { kind: "NOT_READY", detail, terminal: false, untilDeadline: true };
+}
+
+/**
+ * The Agent leaves the startup check's last failure as the message after the check passed, until the readiness check
+ * first passes or fails, so a startup failure on a RUNNING Replica is stale and says nothing about it.
+ */
+function checkProblem(replica: RolloutReplica, facts: RolloutFacts, server?: RolloutServer): Problem | undefined {
+    const [, check, failure] = CHECK_FAILS.exec(replica.message ?? "") ?? [];
+    if (failure === undefined || replica.ready || !["STARTING", "RUNNING"].includes(replica.phase)) return undefined;
+    const starting = check === "startup";
+    if (starting && replica.phase !== "STARTING") return undefined;
+    const ran = { ms: facts.now.getTime() - time(replica.startedAt), fresh: reportIsFresh(server, facts.now) };
+    return answerProblem(failure, starting, facts, ran) ?? portProblem(failure, facts, ran);
 }
 
 function problemsOf(replica: RolloutReplica, facts: RolloutFacts, servers: Map<string, RolloutServer>) {

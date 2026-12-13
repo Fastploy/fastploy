@@ -459,12 +459,13 @@ back:
 | Container crashes | its third start, about 30 seconds | the exit code with a hint for 0, 126 and 127; its last output goes to the log; the App rolls back |
 | Start command cannot run (no such executable, permission denied, wrong platform) | 30 seconds | the start command; the App rolls back |
 | Out of memory | its third start | the memory limit; the App rolls back |
-| Startup check stops it | its third start | the Health Check's failure; the App rolls back |
+| Startup check stops it | at once: it spent the whole startup allowance without passing | the Health Check and what it got back; the App rolls back |
 | Other start errors | 30 seconds | that a Replica can't start, and that deploying again recreates its variables and files |
 | HTTP check answers a client error, such as 404 | 30 seconds | the path the App does not serve and its answer |
+| HTTP startup check answers a server error, such as 500 | a minute after the Health Check's Start period, on a fresh report | the path and its answer, and that the App's logs say why |
 | No Server has room | the progress deadline | what is missing, once in the log as `[WARN] Waiting for room: ...` |
 | Listens only on other ports than its check's | a minute, or the startup check's allowance, on a fresh report | the ports the container listens on, and the check's port; the Agent reports each new reason, so a port the App opens late counts |
-| Not ready (readiness check) | the progress deadline | the check's failure, or that nothing accepts connections on the port; in the log as `[WARN] Replica ... is not ready yet: ...` as soon as its Agent reports it |
+| Not ready (readiness check, or a startup check that gets no answer) | the progress deadline, or the startup check's stop | the check's failure, or that nothing accepts connections on the port; in the log as `[WARN] Replica ... is not ready yet: ...` as soon as its Agent reports it |
 
 The progress deadline is 300 seconds, Railway's health check window, or the startup check's full allowance plus a
 minute when a Health Check gives the App longer to start. An App that stops before its new version starts gets its
@@ -473,7 +474,10 @@ download does not count: while a Server reports that a Replica still pulls, the 
 the App then gets the whole of it to start. The Agent itself ends a pull whose registry sends nothing for minutes.
 
 A failure is recorded in the request's `errorMessage`, with its stage in `failedStage` (`IMAGE` or `ROLLOUT`), and in
-the deployment log: `[ERROR] Rollout failed: ...`, then the failed Replica's last output. The live status
+the deployment log: `[ERROR] Rollout failed: ...`, then the failed Replica's last output. The request fails in the
+same pass that ends its rollout, before the entrances are told to stop its Replicas, so no reading finds the rollout
+ended and its request still `DEPLOYING`; the live status stream reads one change at a time, so an earlier read never
+replaces a later one in an open page. The live status
 (`deployment-live-status.service.ts`) reads the Replica rows the Servers' reports write, the `Rollout` rows and the
 requests from PostgreSQL alone, so every open page shows the failure with its reason. Restarts from the dashboard and
 the REST API are followed the same way: a restart or a start opens a new rollout of the Deployment the App runs and

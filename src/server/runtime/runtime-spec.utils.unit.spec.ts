@@ -7,7 +7,14 @@ import { mongodbAppTemplate } from "@/shared/templates/databases/mongodb.templat
 import { mysqlAppTemplate } from "@/shared/templates/databases/mysql.template";
 import { postgreAppTemplate } from "@/shared/templates/databases/postgres.template";
 import { redisAppTemplate } from "@/shared/templates/databases/redis.template";
-import { appRuntimeSpec, isImageByDigest, rolloutTiming, runtimeChecks, runtimeSpecHash } from "./runtime-spec.utils";
+import {
+    appRuntimeSpec,
+    isImageByDigest,
+    rolloutTiming,
+    runtimeChecks,
+    runtimeSpecHash,
+    startPeriodSeconds,
+} from "./runtime-spec.utils";
 
 const IMAGE = `ghcr.io/acme/web:1@sha256:${"a".repeat(64)}`;
 
@@ -231,6 +238,20 @@ describe("a Health Check", () => {
             createTestApp({ healthChechHttpGetPath: "/health", healthCheckStartPeriodSeconds: 120 }),
         );
         expect(startup).toMatchObject({ periodSeconds: 5, failureThreshold: 84, timeoutSeconds: 3 });
+    });
+
+    it("tells the rollout the Start period of an HTTP or TCP check back, and none for a command or no check", () => {
+        const http = (start: number) =>
+            runtimeChecks(createTestApp({ healthChechHttpGetPath: "/health", healthCheckStartPeriodSeconds: start }));
+        expect(startPeriodSeconds(http(120).startup)).toBe(120);
+        expect(startPeriodSeconds(http(0).startup)).toBe(0);
+        const tcp = runtimeChecks(createTestApp({ healthCheckTcpPort: 3000, healthCheckStartPeriodSeconds: 30 }));
+        expect(startPeriodSeconds(tcp.startup)).toBe(30);
+        const command = runtimeChecks(
+            createTestApp({ healthCheckCommand: JSON.stringify(["true"]), healthCheckStartPeriodSeconds: 60 }),
+        );
+        expect(startPeriodSeconds(command.startup)).toBe(0);
+        expect(startPeriodSeconds(null)).toBe(0);
     });
 
     it("refuses more than one kind", () => {

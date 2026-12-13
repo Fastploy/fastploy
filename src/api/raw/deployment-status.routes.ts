@@ -94,15 +94,35 @@ function liveStatusStream(request: Request, initialSession: UserSession, initial
                         appLookup = await deploymentLiveStatusService.getAppLookupForSession(session);
                     return appLookup.has(event.appId) ? [event.appId] : [];
                 };
+                const pending = new Set<string>();
+                let reading: Promise<void> | undefined;
+                // Done in the step that finds nothing pending, so a change arriving as the last read settles starts one.
+                const readPending = async () => {
+                    try {
+                        while (pending.size > 0 && !shouldStopStreaming) {
+                            const appIds = [...pending];
+                            pending.clear();
+                            sendStatuses(await deploymentLiveStatusService.statusOf(appIds));
+                        }
+                    } finally {
+                        reading = undefined;
+                    }
+                };
+                /**
+                 * One read in flight, which reads again for the Apps that changed meanwhile: reads that finish out of
+                 * order would send an earlier status after a later one, such as Deploying after the rollout failed, and
+                 * a burst of changes costs one read rather than one each.
+                 */
                 const handleLiveStatus = async (event: LiveStatusEvent) => {
                     if (shouldStopStreaming) return;
                     if (loading) {
                         buffered.push(event);
                         return;
                     }
-                    const appIds = await appsOf(event);
-                    if (appIds.length === 0 || shouldStopStreaming) return;
-                    sendStatuses(await deploymentLiveStatusService.statusOf(appIds));
+                    for (const appId of await appsOf(event)) pending.add(appId);
+                    if (pending.size === 0 || shouldStopStreaming) return;
+                    reading ??= readPending();
+                    return reading;
                 };
                 // Changes sent while this process could not listen are lost: the browser reconnects for a fresh snapshot.
                 unsubscribeFromLiveStatus = liveStatusEvents.subscribe(handleLiveStatus, () => {
