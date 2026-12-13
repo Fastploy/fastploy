@@ -53,6 +53,27 @@ export function findDatabaseVersion(template: AppTemplateModel, written: string)
     return versions.find((version) => names(version, written.trim(), versions));
 }
 
+const majorOf = (version: string) => version.split(".")[0];
+
+/** The one offered version with this major, or undefined when none or several have it. */
+function byMajor(template: AppTemplateModel, written: string) {
+    const matching = databaseVersionsOf(template).filter(({ value }) => majorOf(value) === majorOf(written.trim()));
+    return matching.length === 1 ? matching[0] : undefined;
+}
+
+/**
+ * The version fastploy.yaml names: as any surface does, or by its major alone, so a file written for an earlier
+ * series of that major (mysql@9.4) still reads once the template moves on.
+ */
+export function findFileVersion(template: AppTemplateModel, written: string): DatabaseVersion | undefined {
+    return findDatabaseVersion(template, written) ?? byMajor(template, written);
+}
+
+/** How fastploy.yaml writes a version: its major (mysql@9), so a template moving to the next series keeps it valid. */
+export function fileVersionText(template: AppTemplateModel, value: string): string {
+    return byMajor(template, value) ? majorOf(value) : value;
+}
+
 /** What every surface says about a version the template does not offer: "Fastploy runs MySQL 9.7 or MySQL 8.4." */
 export function versionRefusal(template: AppTemplateModel): string {
     const labels = databaseVersionsOf(template).map(({ label }) => label);

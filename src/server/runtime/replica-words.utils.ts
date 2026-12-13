@@ -197,14 +197,14 @@ const SERVER_REASONS: Record<
         fix: "Lower the App's CPU or Replicas, or add a Server.",
     },
     MEMORY_SIZE: {
-        says: ["has less memory than the App reserves", "have less memory than the App reserves"],
+        says: ["has less memory than the App asks for", "have less memory than the App asks for"],
         asks: "memory",
-        fix: "Reserve less memory, or None, in the App's Scale settings, or add a larger Server.",
+        fix: "Lower the App's memory in its Scale settings, or add a larger Server.",
     },
     CPU_SIZE: {
-        says: ["has fewer CPUs than the App reserves", "have fewer CPUs than the App reserves"],
+        says: ["has fewer CPUs than the App asks for", "have fewer CPUs than the App asks for"],
         asks: "cpu",
-        fix: "Reserve less CPU, or None, in the App's Scale settings, or add a larger Server.",
+        fix: "Lower the App's CPU in its Scale settings, or add a larger Server.",
     },
     TOO_MANY: {
         says: ["runs as many Replicas as it can", "run as many Replicas as they can"],

@@ -116,7 +116,7 @@ describe("place", () => {
         });
     });
 
-    it("says a reservation larger than every Server fits none, and asks for a smaller one or None", () => {
+    it("says what the App asks is larger than every Server, and asks for less", () => {
         const small = [
             server("a", { memoryBytes: GB, cpuMillis: 2000 }),
             server("b", { memoryBytes: GB, cpuMillis: 500 }),
@@ -124,14 +124,14 @@ describe("place", () => {
         expect(place(request({ claim: { cpuMillis: 1000, memoryBytes: 2 * GB } }), small, [])).toMatchObject({
             refused: {
                 reasons: { MEMORY_SIZE: 2 },
-                detail: "No Server can take a new Replica of this App: Servers a and b have less memory than the App reserves (the App asks for 2000 MB). Reserve less memory, or None, in the App's Scale settings, or add a larger Server.",
+                detail: "No Server can take a new Replica of this App: Servers a and b have less memory than the App asks for (the App asks for 2000 MB). Lower the App's memory in its Scale settings, or add a larger Server.",
                 waits: false,
             },
         });
         expect(place(request({ claim: { cpuMillis: 4000, memoryBytes: GB / 2 } }), small, [])).toMatchObject({
             refused: {
                 reasons: { CPU_SIZE: 2 },
-                detail: "No Server can take a new Replica of this App: Servers a and b have fewer CPUs than the App reserves (the App asks for 4 CPU). Reserve less CPU, or None, in the App's Scale settings, or add a larger Server.",
+                detail: "No Server can take a new Replica of this App: Servers a and b have fewer CPUs than the App asks for (the App asks for 4 CPU). Lower the App's CPU in its Scale settings, or add a larger Server.",
             },
         });
     });
@@ -596,6 +596,6 @@ describe("relocations", () => {
             ["db", true],
             ["big", false],
         ]);
-        expect(stuck[1]?.detail).toContain("have less memory than the App reserves");
+        expect(stuck[1]?.detail).toContain("have less memory than the App asks for");
     });
 });

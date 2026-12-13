@@ -686,7 +686,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(await deployment(id)).toMatchObject({
             status: "ERROR",
             failedStage: "ROLLOUT",
-            errorMessage: `No Server can take a new Replica of this App: Servers ${names[0]} and ${names[1]} have less memory than the App reserves (the App asks for 64 MB). Reserve less memory, or None, in the App's Scale settings, or add a larger Server. The new Replicas did not become ready within 5 minutes.`,
+            errorMessage: `No Server can take a new Replica of this App: Servers ${names[0]} and ${names[1]} have less memory than the App asks for (the App asks for 64 MB). Lower the App's memory in its Scale settings, or add a larger Server. The new Replicas did not become ready within 5 minutes.`,
         });
     });
 

@@ -3,11 +3,13 @@ import {
     type DatabaseEngine,
     DEFAULT_POOL_SIZE,
     databaseEngines,
+    engineTemplate,
     type FastployService,
     serviceNamePattern,
     sizeText,
 } from "@/shared/model/fastploy-file.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { fileVersionText } from "@/shared/templates/database-versions";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { isCredentialLiteral } from "@/shared/utils/fastploy-file.utils";
 import dataAccess from "../../adapters/db.client";
@@ -138,9 +140,14 @@ function databaseService(app: CurrentService, engine: DatabaseEngine): FastployS
     };
 }
 
-/** With the version it runs, so applying the file elsewhere creates that version, not the recommended one. */
-const databaseKey = (app: CurrentService, engine: DatabaseEngine) =>
-    app.version ? `${engine}@${app.version}` : engine;
+/**
+ * With the version it runs, by its major where that names one series, so applying the file elsewhere creates that
+ * version and the file stays valid once the template moves to the major's next series.
+ */
+function databaseKey(app: CurrentService, engine: DatabaseEngine) {
+    const template = engineTemplate(engine);
+    return app.version && template ? `${engine}@${fileVersionText(template, app.version)}` : engine;
+}
 
 function backupOf(backup: CurrentService["backup"]): Partial<FastployService> {
     if (!backup) return {};

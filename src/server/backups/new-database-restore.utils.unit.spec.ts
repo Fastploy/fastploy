@@ -8,14 +8,19 @@ describe("newDatabasePlan", () => {
         ["17", 18],
         [null, 19],
     ] as const)("adds PostgreSQL for a Backup of %s on %s", (version, major) => {
-        expect(newDatabasePlan("POSTGRESQL", version)).toEqual({ appType: "POSTGRES", postgresMajor: major });
+        expect(newDatabasePlan("POSTGRESQL", version)).toEqual({ appType: "POSTGRES", version: String(major) });
     });
 
-    it("adds the template's version of the other engines, which reads older Backups", () => {
-        expect(newDatabasePlan("MYSQL", "8.4")).toEqual({ appType: "MYSQL", postgresMajor: undefined });
-        expect(newDatabasePlan("MARIADB", "11.4")).toEqual({ appType: "MARIADB", postgresMajor: undefined });
-        expect(newDatabasePlan("MONGODB", "8.0")).toEqual({ appType: "MONGODB", postgresMajor: undefined });
-        expect(newDatabasePlan("CLICKHOUSE", "25.8")).toEqual({ appType: "CLICKHOUSE", postgresMajor: undefined });
+    it("adds the Backup's own version where Fastploy offers it, so the restore never upgrades its data", () => {
+        expect(newDatabasePlan("MYSQL", "8.4")).toEqual({ appType: "MYSQL", version: "8.4" });
+        expect(newDatabasePlan("MARIADB", "11.8")).toEqual({ appType: "MARIADB", version: "11.8" });
+        expect(newDatabasePlan("MYSQL", "9.7")).toEqual({ appType: "MYSQL", version: "9.7" });
+    });
+
+    it("adds the recommended version of the other engines for a Backup of a version Fastploy doesn't offer", () => {
+        expect(newDatabasePlan("MARIADB", "11.4")).toEqual({ appType: "MARIADB", version: undefined });
+        expect(newDatabasePlan("MONGODB", "8.0")).toEqual({ appType: "MONGODB", version: undefined });
+        expect(newDatabasePlan("CLICKHOUSE", "25.8")).toEqual({ appType: "CLICKHOUSE", version: undefined });
     });
 
     it("refuses a Backup newer than the version it would add", () => {

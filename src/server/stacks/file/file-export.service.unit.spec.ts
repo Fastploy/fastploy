@@ -251,8 +251,9 @@ describe("fileExportService", () => {
             app("old", { appType: "MYSQL" }),
         ];
         const { file, yaml } = await exported(...apps);
-        expect(file.services.shop.database).toBe("mysql@8.4");
-        expect(file.services.blog.database).toBe("mariadb@11.8");
+        // By the major, which names one series, so the file still reads once the template moves to 8.5 or 11.9.
+        expect(file.services.shop.database).toBe("mysql@8");
+        expect(file.services.blog.database).toBe("mariadb@11");
         expect(file.services.db.database).toBe("postgres@19");
         expect(file.services.old.database).toBe("mysql");
         expect(yaml).toContain(

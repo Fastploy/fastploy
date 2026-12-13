@@ -9,7 +9,7 @@ import {
     megabytes,
     takesBackups,
 } from "@/shared/model/fastploy-file.model";
-import { findDatabaseVersion } from "@/shared/templates/database-versions";
+import { findFileVersion } from "@/shared/templates/database-versions";
 import { normalizeBuildVariableNames } from "@/shared/utils/build-variables.utils";
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
 import { DEFAULT_DATABASE_BACKUP } from "../../backups/backup-policy.utils";
@@ -148,7 +148,7 @@ export function desiredServices(
 function versionOf(database?: string): string | undefined {
     const written = database?.split("@")[1];
     const template = engineTemplate(database);
-    return written && template ? findDatabaseVersion(template, written)?.value : undefined;
+    return written && template ? findFileVersion(template, written)?.value : undefined;
 }
 
 function desiredService(

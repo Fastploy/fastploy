@@ -3,7 +3,7 @@ import { engineTemplate } from "@/shared/model/fastploy-file.model";
 import type { ServicePlan } from "@/shared/model/fastploy-plan.model";
 import { publicPortConflict } from "@/shared/model/public-port-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { findDatabaseVersion } from "@/shared/templates/database-versions";
+import { fileVersionText, findDatabaseVersion } from "@/shared/templates/database-versions";
 import { sameImageRepository, shortDigest, withImageOverride } from "@/shared/utils/image-reference.utils";
 import { listChangeText } from "@/shared/utils/list-change.utils";
 import type { ImageCheck } from "../../deployments/image-pull.service";
@@ -362,7 +362,8 @@ function versionBlock(desired: DesiredService, current: CurrentService) {
         desired.engine === "postgres"
             ? "its Version settings in the dashboard do, not fastploy.yaml"
             : "fastploy.yaml does not do";
-    return `${desired.name} runs ${runs}. Write ${desired.engine}@${current.version}: changing the version upgrades the data, which ${upgrade}.`;
+    const written = template ? fileVersionText(template, current.version) : current.version;
+    return `${desired.name} runs ${runs}. Write ${desired.engine}@${written}: changing the version upgrades the data, which ${upgrade}.`;
 }
 
 function volumeBlock(desired: DesiredService, current: CurrentService) {

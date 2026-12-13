@@ -1,11 +1,6 @@
 import * as z from "zod";
 import { databaseTemplates } from "../templates/all.templates";
-import {
-    databaseVersionsOf,
-    findDatabaseVersion,
-    minimumVolumeSizeOf,
-    versionRefusal,
-} from "../templates/database-versions";
+import { databaseVersionsOf, fileVersionText, findFileVersion, versionRefusal } from "../templates/database-versions";
 import { isCommandLine } from "../utils/command-words.utils";
 import { cronScheduleError } from "../utils/cron-schedule.utils";
 import { parseImageReference } from "../utils/image-reference.utils";
@@ -90,10 +85,10 @@ const database = z
                 code: "custom",
                 message: `Choose one of ${Object.keys(databaseEngines).join(", ")}.`,
             });
-        else if (version && !findDatabaseVersion(template, version))
+        else if (version && !findFileVersion(template, version))
             context.addIssue({
                 code: "custom",
-                message: `${versionRefusal(template)} Write ${engine}@${databaseVersionsOf(template)[0]?.value}.`,
+                message: `${versionRefusal(template)} Write ${engine}@${fileVersionText(template, databaseVersionsOf(template)[0]?.value ?? "")}.`,
             });
     });
 
@@ -246,7 +241,7 @@ const serviceShape = {
     database: database
         .optional()
         .describe(
-            "A database from Fastploy's template with generated credentials: postgres, mysql, mariadb, mongodb, clickhouse or redis, optionally with its version, such as postgres@18 or mysql@8.4. Without one, the recommended version.",
+            "A database from Fastploy's template with generated credentials: postgres, mysql, mariadb, mongodb, clickhouse or redis, optionally with its version, such as postgres@18 or mysql@8. Without one, the recommended version.",
         ),
     command: z
         .union([
@@ -397,11 +392,11 @@ const appOnlyKeys = [
 
 const serviceObject = z.strictObject(serviceShape);
 
-/** The floor the dashboard and the REST API hold a new database's Volume to, so a file never asks for less. */
-function minimumVolume(database?: string) {
-    const template = engineTemplate(database);
-    return template && minimumVolumeSizeOf(template);
-}
+/**
+ * Only an engine's own floor, such as PostgreSQL's for its write-ahead log: a database that runs keeps the Volume it
+ * has, and creating one from the file holds it to every engine's floor.
+ */
+const minimumVolume = (database?: string) => engineTemplate(database)?.minimumVolumeSize;
 
 /** What is wrong with a service's `backup`, by the database it belongs to; an Environment's too. */
 function backupIssues(database: string | undefined, wanted: FileBackup | false | undefined): string[] {

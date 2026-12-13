@@ -1,6 +1,6 @@
 import { databaseEngines, engineTemplate, sizeText } from "@/shared/model/fastploy-file.model";
 import { OFFERED_POSTGRES_EXTENSIONS } from "@/shared/model/postgres-database.model";
-import { databaseVersionsOf, minimumVolumeSizeOf } from "@/shared/templates/database-versions";
+import { databaseVersionsOf } from "@/shared/templates/database-versions";
 import { fastployFileJsonSchema } from "@/shared/utils/fastploy-file.utils";
 import type { Command } from "./command";
 import { CLI_VERSION } from "./context";
@@ -87,7 +87,7 @@ export function fileReference() {
     const engines = Object.keys(databaseEngines).map((engine) => {
         const template = engineTemplate(engine);
         const versions = template ? databaseVersionsOf(template).map(({ value }) => value) : [];
-        const minimum = template && minimumVolumeSizeOf(template);
+        const minimum = template?.minimumVolumeSize;
         return `\`${engine}\` (${versions.join(" or ")}${minimum ? `, a volume of at least ${sizeText(minimum)}` : ""})`;
     });
     return [
