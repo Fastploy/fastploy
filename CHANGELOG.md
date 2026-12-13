@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.70.6](https://github.com/Fastploy/fastploy/compare/v0.70.5...v0.70.6) (2026-12-13)
+
+### Bug Fixes
+
+* **apps:** agree the Replica list with its count, read a Start Running as soon as it is ready, date a Stop ([#142](https://github.com/Fastploy/fastploy/issues/142)) ([8ec896a](https://github.com/Fastploy/fastploy/commit/8ec896af526848cb7c32e34b7dbb704b672fd92a))
+
 ## [0.70.5](https://github.com/Fastploy/fastploy/compare/v0.70.4...v0.70.5) (2026-12-13)
 
 ### Bug Fixes
