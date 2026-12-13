@@ -1,11 +1,28 @@
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import {
+    describeLastRun,
     recoveryPointFacts,
     recoveryPointWait,
     retentionLabel,
     scheduleSummary,
     schedulesNeedingAttention,
 } from "./backup-view.utils";
+
+describe("describeLastRun", () => {
+    const run = (status: string, finishedAt?: string) => ({ status, createdAt: "2026-12-13T02:00:00Z", finishedAt });
+    it("says how the latest Backup went and when it ended, or started if it never ended", () => {
+        expect(describeLastRun(undefined)).toBeUndefined();
+        expect(describeLastRun(null)).toBeUndefined();
+        expect(describeLastRun(run("RUNNING"))).toEqual({ label: "Backing up…", tone: "info" });
+        expect(describeLastRun(run("COMPLETED", "2026-12-13T02:03:00Z"))).toEqual({
+            label: "Backed up",
+            tone: "default",
+            at: "2026-12-13T02:03:00Z",
+        });
+        expect(describeLastRun(run("FAILED"))).toEqual({ label: "Failed", tone: "danger", at: "2026-12-13T02:00:00Z" });
+        expect(describeLastRun(run("CANCELLED"))?.label).toBe("Cancelled");
+    });
+});
 
 describe("retentionLabel", () => {
     const base = { retentionCount: null, retentionDays: null } as unknown as BackupPolicyRow;

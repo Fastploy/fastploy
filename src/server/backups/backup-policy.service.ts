@@ -9,6 +9,7 @@ import { AppTemplateUtils } from "../apps/app-template.utils";
 import fastployBackupsService from "../connections/fastploy-backups.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { backupSchedulesSignal } from "../signals/backup-schedules.signal";
+import { nextCronRun } from "../utils/cron.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { EnvVarUtils } from "../utils/env-var.utils";
 import backupPolicyUtils, { DEFAULT_DATABASE_BACKUP, DEFAULT_VOLUME_BACKUP } from "./backup-policy.utils";
@@ -41,13 +42,25 @@ class BackupPolicyService {
         });
     }
 
-    async getForApp(organizationId: string, appId: string) {
-        return dataAccess.client.backupPolicy.findMany({
+    /** Each with its latest Backup and, while it is enabled, when its next one runs. */
+    async getForApp(organizationId: string, appId: string, now = new Date()) {
+        const policies = await dataAccess.client.backupPolicy.findMany({
             where: { organizationId, appId, deletedAt: null },
             omit: { encryptedRecoveryKey: true, walGeneration: true, walGenerationAt: true, byDefault: true },
-            include: { storageConnection: { select: { name: true, managed: true } } },
+            include: {
+                runs: {
+                    orderBy: { createdAt: "desc" },
+                    take: 1,
+                    select: { status: true, createdAt: true, finishedAt: true },
+                },
+            },
             orderBy: [{ enabled: "desc" }, { createdAt: "desc" }],
         });
+        return policies.map(({ runs, ...policy }) => ({
+            ...policy,
+            lastRun: runs.at(0) ?? null,
+            nextRunAt: policy.enabled ? nextCronRun(policy.schedule, now) : null,
+        }));
     }
 
     async getById(organizationId: string, id: string) {

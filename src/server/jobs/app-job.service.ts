@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { CronExpressionParser } from "cron-parser";
 import {
     type AppJobsView,
     type CronJobEditModel,
@@ -16,6 +15,7 @@ import cronJobPlacementService from "../runtime/cron-job-placement.service";
 import runtimeClient from "../runtime/runtime-client";
 import taskService from "../runtime/task.service";
 import workloadDesiredService from "../runtime/workload-desired.service";
+import { nextCronRun } from "../utils/cron.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import appJobRunService, { followedUntil } from "./app-job-run.service";
@@ -94,7 +94,7 @@ class AppJobService {
         return {
             cronJobs: cronJobs.map((job) => ({
                 ...job,
-                nextRunAt: job.enabled ? nextRun(job.schedule, now) : undefined,
+                nextRunAt: job.enabled ? nextCronRun(job.schedule, now) : undefined,
             })),
             runs,
         };
@@ -120,7 +120,7 @@ class AppJobService {
         ]);
         return cronJobs.map((job) => ({
             ...job,
-            nextRunAt: job.enabled ? nextRun(job.schedule, now) : undefined,
+            nextRunAt: job.enabled ? nextCronRun(job.schedule, now) : undefined,
             lastRun: runs.find(({ cronJobId }) => cronJobId === job.id),
         }));
     }
@@ -288,10 +288,6 @@ class AppJobService {
 
 function assertRunsJobs(app: { appType: string }) {
     if (app.appType !== "APP") throw new ServiceException("Databases do not run jobs. Run them from an App.");
-}
-
-function nextRun(schedule: string, now: Date) {
-    return CronExpressionParser.parse(schedule, { currentDate: now, tz: "Etc/UTC" }).next().toDate();
 }
 
 /** The one its latest accepted rollout runs. */

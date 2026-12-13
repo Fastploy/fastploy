@@ -553,6 +553,29 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         expect(events.status).not.toBe(200);
     });
 
+    it("keeps the name a run's job had through a rename, a deletion and a new job of that name", async () => {
+        const { appId, jobId, workload, servers } = await seed();
+        const server = byId(servers, (await owner(workload)).serverId);
+        await server.report(server.journal.snapshot());
+        const ended = cronRun({ job: jobId, app: appId, state: "SUCCEEDED", exitCode: 0 });
+        await server.report(server.journal.heartbeat(undefined, [ended]));
+        const job = { schedule: "*/5 * * * *", command: "node report.js", enabled: true, timeoutMinutes: 10 };
+
+        await appJobService.save(appId, { id: jobId, name: "hourly", ...job });
+        // Its Server reports the run again, as a heartbeat that was not answered does.
+        await server.report(server.journal.heartbeat(undefined, [ended]));
+        expect((await appJobService.getView(appId)).runs).toEqual([
+            expect.objectContaining({ id: ended.id, cronJobId: jobId, job: "nightly" }),
+        ]);
+
+        await appJobService.delete(appId, jobId);
+        const other = await appJobService.save(appId, { name: "nightly", ...job });
+        const { cronJobs, runs } = await appJobService.getView(appId);
+        expect(cronJobs.map(({ id }) => id)).toEqual([other.id]);
+        expect(runs).toEqual([expect.objectContaining({ id: ended.id, job: "nightly" })]);
+        expect(runs[0]?.cronJobId).toBeUndefined();
+    });
+
     /** A run the job's Server started on its own, recorded from its heartbeat. */
     async function scheduledRun() {
         const { appId, jobId, workload, servers } = await seed();

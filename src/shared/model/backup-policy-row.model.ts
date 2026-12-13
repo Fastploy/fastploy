@@ -96,6 +96,8 @@ export const backupPolicyRowZodModel = z.object({
     /** A Continuous PostgreSQL schedule: the time until which its latest passed Test restore held every write. */
     restorableUpTo: z.string().optional(),
     storageName: z.string(),
+    /** When its schedule takes the next Backup; none while it is paused or deleted. */
+    nextRunAt: z.string().optional(),
     runs: z.array(runRowZodModel),
 });
 export type BackupPolicyRow = z.infer<typeof backupPolicyRowZodModel>;
