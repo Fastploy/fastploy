@@ -70,7 +70,7 @@ describe("cron", () => {
         expect(asJson(result.data)).toEqual({ service: "web", cronJobs: [nightly, paused] });
         expect(result.text).toBe(
             [
-                "nightly-report  0 3 * * *  next 2026-10-29 03:00 UTC  last Failed (out of memory) 2026-10-28 03:01 UTC",
+                "nightly-report  0 3 * * *  next 29 Oct 2026, 03:00 UTC  last Failed (out of memory) 28 Oct 2026, 03:01 UTC",
                 "weekly  0 3 * * *  suspended  never ran",
             ].join("\n"),
         );
@@ -89,7 +89,7 @@ describe("cron", () => {
         );
         expect(asJson(result.data)).toEqual({ service: "web", job: "nightly-report", runs: [failedRun] });
         expect(result.text).toBe(
-            "0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70  nightly-report  schedule  Failed (out of memory)  due 2026-10-28 03:00 UTC, started 2026-10-28 03:00 UTC, ended 2026-10-28 03:01 UTC because it ran out of memory. Raise the App's memory limit.",
+            "0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70  nightly-report  schedule  Failed (out of memory)  due 28 Oct 2026, 03:00 UTC, started 28 Oct 2026, 03:00 UTC, ended 28 Oct 2026, 03:01 UTC because it ran out of memory. Raise the App's memory limit.",
         );
 
         const quiet = setup({ [`GET ${APP}/runs`]: [] });

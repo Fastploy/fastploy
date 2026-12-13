@@ -1,13 +1,12 @@
 import { securityContracts } from "@/shared/contracts/app/security";
-import { formatRelativeTime } from "@/shared/format/date";
 import type { ComputeSecurityView } from "@/shared/model/server-security.model";
 import type { SecuritySeverity } from "@/shared/utils/server-security-findings.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { Kpi, KpiUnit } from "@/web/components/custom/kpi";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent } from "@/web/components/ui/card";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { severityBadges, stateBadges } from "./security-labels";
 import { openFromInternet, securityGaps } from "./security-overview.utils";
@@ -70,7 +69,6 @@ function SecurityKpis({ view }: { view: ComputeSecurityView }) {
 }
 
 function CheckNow({ computeId, view, checking }: { computeId: string; view: ComputeSecurityView; checking: boolean }) {
-    const { formatDateTime } = useDateFormat();
     const check = useSecurityChange(securityContracts.requestSecurityCheck);
     const lastReport = view.servers
         .map((server) => server.receivedAt)
@@ -79,8 +77,14 @@ function CheckNow({ computeId, view, checking }: { computeId: string; view: Comp
         .at(-1);
     return (
         <div className="flex items-center gap-3">
-            <span className="text-copy-13 text-muted-foreground" title={formatDateTime(lastReport)}>
-                {checking ? "Checking…" : lastReport ? `Checked ${formatRelativeTime(lastReport)}` : ""}
+            <span className="text-copy-13 text-muted-foreground">
+                {checking ? (
+                    "Checking…"
+                ) : lastReport ? (
+                    <>
+                        Checked <RelativeTime at={lastReport} />
+                    </>
+                ) : null}
             </span>
             <Button
                 variant="outline"

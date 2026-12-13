@@ -49,7 +49,7 @@ const readCalls = (api: ReturnType<typeof createTestApi>) =>
 const alert = (id: string, overrides: Record<string, unknown> = {}) => ({
     id,
     kind: "SERVER_OFFLINE" as const,
-    subjectName: `node-${id} (Production)`,
+    subjectName: `Server node-${id} on Compute Production`,
     path: `/compute/compute-1`,
     detail: "Fastploy has not heard from this Server since 25 Sep 2026, 11:50 UTC.",
     appId: null,
@@ -82,7 +82,7 @@ describe("AlertsList", () => {
         );
         expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Open", "Resolved"]);
         // The row's title names the problem and its subject; the whole row opens the page to fix it on.
-        const link = screen.getByRole("link", { name: "Server offline · node-1 (Production)" });
+        const link = screen.getByRole("link", { name: "Server offline · Server node-1 on Compute Production" });
         expect(link.getAttribute("href")).toBe("/compute/compute-1");
         const openTime = screen.getAllByRole("time")[0];
         expect(openTime.getAttribute("title")).toBe("Opened 25 Sep 2026, 11:55 UTC");
@@ -194,9 +194,9 @@ describe("AlertsList", () => {
         const invalidate = vi.spyOn(api.queryClient, "invalidateQueries");
         const titles = screen.getAllByRole("link").map(({ textContent }) => textContent);
         expect(titles.slice(0, 3)).toEqual([
-            "Server offline · node-2 (Production)",
-            "Server offline · node-3 (Production)",
-            "Server offline · node-1 (Production)",
+            "Server offline · Server node-2 on Compute Production",
+            "Server offline · Server node-3 on Compute Production",
+            "Server offline · Server node-1 on Compute Production",
         ]);
         // Only open Alerts can be marked; the read one offers the way back.
         expect(screen.getAllByRole("button", { name: "Mark as read" })).toHaveLength(2);

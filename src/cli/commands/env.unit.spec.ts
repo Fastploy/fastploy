@@ -255,7 +255,7 @@ describe("env", () => {
         });
         const created = await run(envRequest, context, "A", "B", "--service", "web", "--note", "From Stripe");
         expect(created.text).toBe(
-            "Send this link to a person who has the values for web in Production:\nhttps://fastploy.test/variable-requests/request\nIt expires 2026-09-27T08:00:00.000Z. You will only see which names are set.",
+            "Send this link to a person who has the values for web in Production:\nhttps://fastploy.test/variable-requests/request\nIt expires 27 Sep 2026, 08:00 UTC. You will only see which names are set.",
         );
         expect(server.calls.at(-1)?.body).toEqual({
             appId: "app-web",

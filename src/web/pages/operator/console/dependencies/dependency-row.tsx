@@ -1,10 +1,9 @@
 import { IconArrowRight, IconChevronRight } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
-import type { DateFormat } from "@/shared/format/date";
 import { CopyButton } from "@/web/components/custom/copy-button";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { renderMarkdown } from "@/web/pages/docs/docs-markdown";
 
 type DependencyOverview = OutputOf<typeof appContracts.listOperatorDependencies>[number];
@@ -43,14 +42,15 @@ function ReleaseNotes({ notes }: { notes: string }) {
     return <div className="max-w-[72ch] border-t px-4 pb-2 text-copy-14 [&_p]:text-copy-14">{body}</div>;
 }
 
-function ReleaseItem({ release, formatDate }: { release: Release; formatDate: DateFormat["formatDate"] }) {
+function ReleaseItem({ release }: { release: Release }) {
     const heading = (
         <>
             <code className="font-mono text-copy-13">{release.tag}</code>
             {release.publishedAt && (
-                <span className="whitespace-nowrap text-copy-13 text-muted-foreground">
-                    {formatDate(release.publishedAt)}
-                </span>
+                <RelativeTime
+                    at={release.publishedAt}
+                    className="whitespace-nowrap text-copy-13 text-muted-foreground"
+                />
             )}
             {release.security && <StatusBadge tone="destructive">Security</StatusBadge>}
             <a
@@ -80,7 +80,7 @@ function ReleaseItem({ release, formatDate }: { release: Release; formatDate: Da
     );
 }
 
-function Details({ dependency, formatDate }: { dependency: DependencyOverview; formatDate: DateFormat["formatDate"] }) {
+function Details({ dependency }: { dependency: DependencyOverview }) {
     const pinned = (
         <p className="text-copy-13 text-muted-foreground">
             Pinned in <span className="font-mono text-foreground">{dependency.pinnedIn}</span>.{" "}
@@ -112,7 +112,7 @@ function Details({ dependency, formatDate }: { dependency: DependencyOverview; f
             </div>
             <ul className="divide-y rounded-lg border">
                 {dependency.newer.map((release) => (
-                    <ReleaseItem key={release.tag} release={release} formatDate={formatDate} />
+                    <ReleaseItem key={release.tag} release={release} />
                 ))}
             </ul>
         </div>
@@ -121,7 +121,6 @@ function Details({ dependency, formatDate }: { dependency: DependencyOverview; f
 
 /** One dependency: the pinned version against upstream's newest, opening to every newer release and its notes. */
 export function DependencyRow({ dependency }: { dependency: DependencyOverview }) {
-    const { formatDate } = useDateFormat();
     const newer = "error" in dependency ? [] : dependency.newer;
     return (
         <details className="group">
@@ -151,7 +150,7 @@ export function DependencyRow({ dependency }: { dependency: DependencyOverview }
                 </div>
             </summary>
             <div className="border-t bg-surface-input/40 py-3 pr-3 pl-12">
-                <Details dependency={dependency} formatDate={formatDate} />
+                <Details dependency={dependency} />
             </div>
         </details>
     );

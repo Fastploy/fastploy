@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { securityContracts } from "@/shared/contracts/app/security";
-import { formatRelativeTime } from "@/shared/format/date";
 import type { ComputeLockdownView, Lockdown, ServerLockdownStatus } from "@/shared/model/compute-lockdown.model";
 import type { ComputeSecurityView } from "@/shared/model/server-security.model";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { UnsavedChangesFooter } from "@/web/components/custom/unsaved-changes-footer";
 import { Button } from "@/web/components/ui/button";
 import { Card, CardContent } from "@/web/components/ui/card";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -148,7 +147,6 @@ export default function LockdownSettings({
 }
 
 function ServerStatusRow({ server }: { server: ServerLockdownStatus }) {
-    const { formatDateTime } = useDateFormat();
     const badge = statusBadges[server.status];
     return (
         <ListRow density="comfortable" className="items-start">
@@ -162,9 +160,7 @@ function ServerStatusRow({ server }: { server: ServerLockdownStatus }) {
                 )}
             </div>
             {server.at && server.status !== "APPLYING" && (
-                <span className="text-copy-13 text-muted-foreground" title={formatDateTime(server.at)}>
-                    {formatRelativeTime(server.at)}
-                </span>
+                <RelativeTime at={server.at} className="text-copy-13 text-muted-foreground" />
             )}
             <StatusBadge tone={badge.tone} busy={server.status === "APPLYING"}>
                 {badge.label}

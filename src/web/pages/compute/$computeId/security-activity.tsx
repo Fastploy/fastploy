@@ -1,11 +1,10 @@
 import type { OutputOf } from "@/shared/api/client";
 import { securityContracts } from "@/shared/contracts/app/security";
-import { formatRelativeTime } from "@/shared/format/date";
 import EmptyState from "@/web/components/custom/empty-state";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Card, CardContent } from "@/web/components/ui/card";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Loaded } from "./security-queries";
 
@@ -17,7 +16,6 @@ export default function SecurityActivity({ computeId }: { computeId: string }) {
 
 function ActivityList({ activity }: { activity: OutputOf<typeof securityContracts.listComputeSecurityActivity> }) {
     const paged = usePagedItems(activity);
-    const { formatDateTime } = useDateFormat();
     return (
         <Card>
             <CardContent>
@@ -40,12 +38,10 @@ function ActivityList({ activity }: { activity: OutputOf<typeof securityContract
                                             )}
                                         </p>
                                     </div>
-                                    <span
+                                    <RelativeTime
+                                        at={entry.createdAt}
                                         className="text-copy-13 text-muted-foreground tabular-nums"
-                                        title={formatDateTime(entry.createdAt)}
-                                    >
-                                        {formatRelativeTime(entry.createdAt)}
-                                    </span>
+                                    />
                                 </ListRow>
                             ))}
                         </ListRowGroup>

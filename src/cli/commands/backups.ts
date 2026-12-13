@@ -1,5 +1,6 @@
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
+import { dateFormat } from "@/shared/format/date";
 import type { BackupApiModel, RestoreApiModel } from "@/shared/model/backup-api.model";
 import { restoredData } from "@/shared/utils/restored-data.utils";
 import { api } from "../api";
@@ -7,6 +8,8 @@ import { type Command, confirm, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
 import { ENVIRONMENT_OPTION, linkedService } from "../workspace";
+
+const { formatDateTime } = dateFormat("UTC");
 
 type StorageConnection = OutputOf<typeof v1Contracts.listStorageConnections>[number];
 
@@ -87,14 +90,17 @@ async function waitUntilFinished<T extends { status: string }>(
 
 const KIND_WORDS: Record<string, string> = { POSTGRES_PHYSICAL: ", continuous", VOLUME: ", Volume" };
 
+/** RFC 3339 to the second, as `backups restore --to` takes it, so a listed time can be pasted there. */
+const exactTime = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
+
 /** The time until which the latest passed Test restore held every write. */
-const restorableUpTo = (at: Date | null) => (at ? `, restorable up to ${at.toISOString()}` : "");
+const restorableUpTo = (at: Date | null) => (at ? `, restorable up to ${exactTime(at)}` : "");
 
 function backupLine(backup: BackupApiModel) {
     const shown = backup.sizeBytes === null ? "" : `, ${size(backup.sizeBytes)}`;
     const tested = backup.verified === null ? "" : backup.verified ? ", restore test passed" : ", restore test FAILED";
     const error = backup.error ? `: ${backup.error}` : "";
-    return `  ${backup.id}  ${backup.createdAt.toISOString()}  ${backup.status.toLowerCase()}${shown}${tested}${error}`;
+    return `  ${backup.id}  ${exactTime(backup.createdAt)}  ${backup.status.toLowerCase()}${shown}${tested}${error}`;
 }
 
 export const backupsList: Command = {
@@ -181,7 +187,7 @@ export const backupsRestore: Command = {
         const backupId = text(input, "backup");
         if (!backupId)
             throw new CliError("Name the Backup with --backup. fastploy backups list shows their IDs.", "usage");
-        const to = text(input, "to");
+        const to = restoreTarget(text(input, "to"));
         const minutes = timeoutMinutes(input);
         const as = to === "latest" ? " at its latest data" : to ? ` as of ${to}` : "";
         await confirm(context, `Replace all data in ${picked.name} with Backup ${backupId}${as}?`, {
@@ -204,6 +210,15 @@ export const backupsRestore: Command = {
         );
     },
 };
+
+/** `latest`, or any time `Date` reads, as the RFC 3339 the API takes. */
+function restoreTarget(to: string | undefined) {
+    if (to === undefined || to === "latest") return to;
+    const at = new Date(to);
+    if (Number.isNaN(at.getTime()))
+        throw new CliError(`--to takes latest or a time such as 2026-12-08T09:30:00Z; ${to} is neither.`, "usage");
+    return at.toISOString();
+}
 
 export const backupsRestoreNew: Command = {
     name: "backups restore-new",
@@ -271,10 +286,10 @@ function recoveredPoint(restore: RestoreApiModel) {
     const { recoveredTo, recoveredLsn } = restore;
     const { until, lastWrite } = restoredData(restore);
     return [
-        until && `as of ${new Date(until).toISOString()}`,
+        until && `as of ${formatDateTime(until, true)}`,
         recoveredTo && RECOVERED_TO[recoveredTo],
         `WAL ${recoveredLsn}`,
-        lastWrite && `last written ${new Date(lastWrite).toISOString()}`,
+        lastWrite && `last written ${formatDateTime(lastWrite, true)}`,
     ]
         .filter(Boolean)
         .join(", ");

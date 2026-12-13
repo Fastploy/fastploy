@@ -439,7 +439,7 @@ describe("ZeeliVaultLinkService.valuesForDeployment", () => {
         expect(mocks.deploymentUpdateMany).not.toHaveBeenCalled();
     });
 
-    it("reads the version a roll back recorded, and says when Vault no longer keeps it", async () => {
+    it("reads the version a rollback recorded, and says when Vault no longer keeps it", async () => {
         mocks.deploymentFindUnique.mockResolvedValue({ vaultVersion: 4, vaultEnvironmentId: "venv" });
         mocks.values.mockResolvedValueOnce({ values, version: 4 });
         expect((await read())?.version).toBe(4);

@@ -19,6 +19,7 @@ const pages: { name: string; path: (seed: SeedData) => string; heading: string |
     { name: "Settings: Notifications", path: () => "/settings/notifications", heading: "Notifications" },
     { name: "Settings: Account", path: () => "/settings/account", heading: "Account and security" },
     { name: "Settings: API keys", path: () => "/settings/api-keys", heading: "API keys" },
+    { name: "Settings: CLI", path: () => "/settings/cli", heading: "CLI" },
 ];
 
 test.describe("axe, signed in as the owner", () => {

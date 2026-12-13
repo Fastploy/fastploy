@@ -5,7 +5,6 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import type * as z from "zod";
 import { appContracts } from "@/shared/contracts/app";
-import { formatRelativeTime } from "@/shared/format/date";
 import { type PlatformInvitationInput, platformInvitationSchema } from "@/shared/model/platform-invitation.model";
 import type { InvitationStatus } from "@/shared/status/registry";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
@@ -14,6 +13,7 @@ import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
 import CopyInputField from "@/web/components/custom/copy-input-field";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import SelectFormField from "@/web/components/custom/select-form-field";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
 import { Button } from "@/web/components/ui/button";
@@ -100,7 +100,6 @@ interface OperatorOrganizationRow {
 }
 
 export function OrganizationsTable({ data, canManage }: { data: OperatorOrganizationRow[]; canManage: boolean }) {
-    const { formatDate } = useDateFormat();
     const changeStatus = useOrganizationStatusChange();
     return (
         <SimpleDataTable
@@ -122,7 +121,12 @@ export function OrganizationsTable({ data, canManage }: { data: OperatorOrganiza
                 ["members", "Members", true],
                 ["computes", "Compute", true],
                 ["projects", "Projects", true],
-                ["createdAt", "Created", true, (item) => <Muted>{formatDate(item.createdAt)}</Muted>],
+                [
+                    "createdAt",
+                    "Created",
+                    true,
+                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
+                ],
             ]}
             onItemClickLink={(item) => `/operator/organizations/${item.id}`}
             actionCol={
@@ -177,7 +181,6 @@ export function UsersTable({
     /** The operator's own account, which they can't suspend. */
     currentUserId?: string;
 }) {
-    const { formatDate } = useDateFormat();
     const auditReason = useAuditReason();
     const setBan = useOperatorChange(appContracts.setUserBan);
     const toggleBan = async (item: OperatorUserRow) => {
@@ -224,7 +227,12 @@ export function UsersTable({
                     (item) =>
                         item.twoFactorEnabled ? <StatusBadge tone="success">On</StatusBadge> : <Muted>Off</Muted>,
                 ],
-                ["createdAt", "Joined", true, (item) => <Muted>{formatDate(item.createdAt)}</Muted>],
+                [
+                    "createdAt",
+                    "Joined",
+                    true,
+                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
+                ],
             ]}
             onItemClickLink={(item) => `/operator/users/${item.id}`}
             actionCol={
@@ -269,7 +277,6 @@ export function PlatformTeamTable({
     /** The owner's own row: another owner changes their role. */
     currentUserId?: string;
 }) {
-    const { formatDate } = useDateFormat();
     const auditReason = useAuditReason();
     const setRole = useOperatorChange(appContracts.setPlatformRole);
     const changeRole = async (item: PlatformTeamRow, role: PlatformRole | "user") => {
@@ -316,7 +323,12 @@ export function PlatformTeamTable({
                     ),
                 ],
                 ["sessions", "Active sessions", false],
-                ["createdAt", "Joined", true, (item) => <Muted>{formatDate(item.createdAt)}</Muted>],
+                [
+                    "createdAt",
+                    "Joined",
+                    true,
+                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
+                ],
             ]}
             actionCol={
                 isOwner
@@ -419,7 +431,12 @@ export function PlatformInvitationsTable({ data, canRevoke }: { data: PlatformIn
                         );
                     },
                 ],
-                ["createdAt", "Sent", true, (item) => <Muted>{formatDate(item.createdAt)}</Muted>],
+                [
+                    "createdAt",
+                    "Sent",
+                    true,
+                    (item) => <RelativeTime at={item.createdAt} className="text-muted-foreground" />,
+                ],
             ]}
             actionCol={
                 canRevoke
@@ -520,7 +537,6 @@ interface ComputeRow {
 }
 
 export function ComputesTable({ data }: { data: ComputeRow[] }) {
-    const { formatDateTime } = useDateFormat();
     return (
         <SimpleDataTable
             tableIdentifier="operator-computes"
@@ -554,11 +570,8 @@ export function ComputesTable({ data }: { data: ComputeRow[] }) {
                     "Last seen",
                     true,
                     (item) => (
-                        <span
-                            className="whitespace-nowrap text-muted-foreground"
-                            title={item.agentLastSeenAt ? formatDateTime(item.agentLastSeenAt, true) : undefined}
-                        >
-                            {item.agentLastSeenAt ? formatRelativeTime(item.agentLastSeenAt) : "Never"}
+                        <span className="whitespace-nowrap text-muted-foreground">
+                            {item.agentLastSeenAt ? <RelativeTime at={item.agentLastSeenAt} /> : "Never"}
                         </span>
                     ),
                 ],
@@ -675,7 +688,6 @@ interface OperationRow {
 const TRIGGER_WORDS: Record<string, string> = { VERIFICATION: "Test restore", GITHUB: "GitHub", CLI: "CLI" };
 
 export function OperationsTable({ data }: { data: OperationRow[] }) {
-    const { formatDateTime } = useDateFormat();
     return (
         <SimpleDataTable
             tableIdentifier="operator-operations"
@@ -715,14 +727,7 @@ export function OperationsTable({ data }: { data: OperationRow[] }) {
                     "createdAt",
                     "Started",
                     true,
-                    (item) => (
-                        <span
-                            className="whitespace-nowrap text-muted-foreground"
-                            title={formatDateTime(item.createdAt, true)}
-                        >
-                            {formatRelativeTime(item.createdAt)}
-                        </span>
-                    ),
+                    (item) => <RelativeTime at={item.createdAt} className="whitespace-nowrap text-muted-foreground" />,
                 ],
             ]}
             emptyTitle="No operations yet"
@@ -739,7 +744,6 @@ interface SessionRow {
 }
 
 export function UserSessionsTable({ data }: { data: SessionRow[] }) {
-    const { formatDateTime } = useDateFormat();
     return (
         <SimpleDataTable
             tableIdentifier="operator-user-sessions"
@@ -768,7 +772,12 @@ export function UserSessionsTable({ data }: { data: SessionRow[] }) {
                         </span>
                     ),
                 ],
-                ["updatedAt", "Last active", true, (item) => <Muted>{formatDateTime(item.updatedAt)}</Muted>],
+                [
+                    "updatedAt",
+                    "Last active",
+                    true,
+                    (item) => <RelativeTime at={item.updatedAt} className="text-muted-foreground" />,
+                ],
                 [
                     "expiresAt",
                     "Status",

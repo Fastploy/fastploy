@@ -71,7 +71,7 @@ In a plan, each of these blocks the service, and nothing applies until it is fix
 
 ## Pinned to a digest
 
-Each deploy of an image pins its tag to the digest the tag names at that moment, as `ghcr.io/acme/web:1.4@sha256:…`, whether Fastploy or one of your Servers read it. Every Replica and every restart then runs exactly that image, the dashboard still shows the tag, and a roll back runs the digest it ran before, even when the tag has moved since.
+Each deploy of an image pins its tag to the digest the tag names at that moment, as `ghcr.io/acme/web:1.4@sha256:…`, whether Fastploy or one of your Servers read it. Every Replica and every restart then runs exactly that image, the dashboard still shows the tag, and a rollback runs the digest it ran before, even when the tag has moved since.
 
 When a tag such as `latest` moves, the next `fastploy deploy` notices the new digest and deploys that service again; the plan says `image … has a new digest`. Deploy in the dashboard always resolves the tag again.
 

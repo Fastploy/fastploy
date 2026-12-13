@@ -7,10 +7,10 @@ import {
 import type { ReactNode } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
-import { formatRelativeTime } from "@/shared/format/date";
 import { computeFleetStatus } from "@/shared/status/compute";
 import EmptyState from "@/web/components/custom/empty-state";
 import PageHeader, { PageSection } from "@/web/components/custom/page-header";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
@@ -93,7 +93,6 @@ function CountRow({ label, count, href }: { label: string; count: number; href?:
 
 /** The console's Overview: whether the fleet is connected, then recent operator activity beside the counts. */
 export function OverviewBoard({ overview }: { overview: Overview }) {
-    const { formatDateTime } = useDateFormat();
     const { counts } = overview;
     const answer = fleetAnswer(overview.computeStatus);
     return (
@@ -115,15 +114,16 @@ export function OverviewBoard({ overview }: { overview: Overview }) {
                                             title={event.actorEmail ?? undefined}
                                         >
                                             {event.actorEmail ?? "System"}
-                                            <span className="md:hidden"> · {formatRelativeTime(event.createdAt)}</span>
+                                            <span className="md:hidden">
+                                                {" "}
+                                                · <RelativeTime at={event.createdAt} />
+                                            </span>
                                         </span>
                                     </span>
-                                    <span
+                                    <RelativeTime
+                                        at={event.createdAt}
                                         className="shrink-0 whitespace-nowrap text-right text-copy-13 text-muted-foreground max-md:hidden"
-                                        title={formatDateTime(event.createdAt)}
-                                    >
-                                        {formatRelativeTime(event.createdAt)}
-                                    </span>
+                                    />
                                     {event.outcome !== "SUCCESS" && <StateBadge status={event.outcome} />}
                                 </ListRow>
                             ))}

@@ -43,7 +43,7 @@ a Deployment reuses the newest finished build of the same commit and fingerprint
 Organization whose Environment runs on the same Compute, such as Staging's when promoting to Production. It
 copies that image into its own App's repository under a new build name: the same manifests with the same
 digests, their blobs mounted from the other repository rather than downloaded. The copy is an ordinary tag of
-the App, so cleanup, roll backs and deleting either App work per App as before, and garbage collection keeps
+the App, so cleanup, rollbacks and deleting either App work per App as before, and garbage collection keeps
 the shared blobs while either tag references them. A copy that fails builds instead. Images never cross
 Organizations, and never Computes, whose registries are separate.
 

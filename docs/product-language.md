@@ -61,7 +61,7 @@ Environment.
 | Environment Preview | An Environment, like PR #12, that runs a pull request's fastploy.yaml with new databases, deleted with everything in it when the pull request closes | PR environment, review app, ephemeral environment |
 | Temporary override | A dashboard change to a setting fastploy.yaml sets, kept until the file applies again; the setting shows "Differs from fastploy.yaml". Saving one can also open a pull request that writes it into the file | Drift, local change, unlocked field |
 | Watch paths | Files a push must change for an App to deploy | Path filter |
-| Roll back | Deploy an earlier Deployment again, with the commit, settings and variables it ran with | Revert, rollout undo |
+| Roll back, rollback | Deploy an earlier Deployment again, with the commit, settings and variables it ran with. "Roll back" is the verb (a button, an action, CLI help: "Roll back to this Deployment"); "rollback" is the noun ("Rollback by Alex", "the rollback starts") | Revert, rollout undo, "Rollback" as a button, "a roll back" |
 | Zeeli Vault | The secrets manager an Environment connects to; Deployments read its values live | Vault sync, secret store copy |
 | Zeeli Vault installation | Zeeli Vault connected once for the Organization under Integrations; Environments then link without a browser | Vault app, Vault token |
 | Cron job | A command an App runs on a UTC cron schedule in its current Deployment | Scheduled job, CronJob |
@@ -110,8 +110,9 @@ The sidebar has no group labels, only two clusters; Settings sits on the rail ab
 
 Builds are a view inside Deployments (`/deployments?view=builds`). Alerts, like Compute and Domains,
 is for owners and admins. Settings (`/settings`, which opens General for admins and Account for
-others) holds Account and security (`/settings/account`) and API keys (`/settings/api-keys`, also in
-the account menu), plus General (`/settings/general`, the
+others) holds Account and security (`/settings/account`), API keys (`/settings/api-keys`, also in
+the account menu) and CLI (`/settings/cli`: installing the `fastploy` CLI, logging in and its main
+commands), plus General (`/settings/general`, the
 Organization name), Team (`/settings/team`), Integrations (`/settings/integrations`, grouped as
 Services and Credentials), and Notifications (`/settings/notifications`) for admins.
 
@@ -136,7 +137,9 @@ storage.
 - Keep helper text to one direct sentence.
 - Use Ready, Building, Deploying, Running, Failed, Stopped, and Needs attention.
 - An Alert is Open or Resolved. Its title names what went wrong, then the subject:
-  "Server offline: node-1 (Production)" (`alertKindLabels`).
+  "Server offline: Server node-1 on Compute Production" (`alertKindLabels`). A Server or Compute subject
+  always names which it is (`serverSubjectName`, `computeSubjectName`), since a Server and its Compute may
+  share a name.
 - App domains show one status: Waiting for DNS, Securing, Deploy to go live, Live, or Needs
   attention (the `appDomain` statuses in `src/shared/status/registry.ts`). An App domain waiting
   on its Domain shows the Domain's own status. On the Domains page, a Domain lists its App domains.

@@ -418,7 +418,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             errorMessage: expect.stringContaining("exit"),
         });
         expect(dlog).toHaveBeenCalledWith(second, "Last output of the failed Replica:");
-        // The roll back is a Deployment of the first one's settings and image, rolled out in turn.
+        // The rollback is a Deployment of the first one's settings and image, rolled out in turn.
         const rollback = await db().appDeployment.findFirstOrThrow({ where: { appId, trigger: "rollback" } });
         await settle(appId, () => healthy);
         expect(await deployment(rollback.id)).toMatchObject({

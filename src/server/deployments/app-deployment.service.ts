@@ -120,7 +120,7 @@ export class AppDeploymentService {
     }
 
     /**
-     * A roll back, or a cancel that puts it back, as opposed to a retry, runs the image that deployment built while the
+     * A rollback, or a cancel that puts it back, as opposed to a retry, runs the image that deployment built while the
      * registry has it, so it never builds because the original was forced to.
      */
     async reserveRetryInTransaction(
@@ -139,14 +139,14 @@ export class AppDeploymentService {
         await this.reserveUnlocked(tx, appId, id, !rollback && previous.forceBuild, origin, async () =>
             decodeAppDeploymentSnapshot(previous.encryptedApp),
         );
-        // The same Zeeli Vault version and image digest too, so a roll back delivers what it delivered then.
+        // The same Zeeli Vault version and image digest too, so a rollback delivers what it delivered then.
         return tx.appDeployment.update({
             where: { id },
             data: {
                 gitCommitHash: previous.gitCommitHash,
                 gitCommitMessage: previous.gitCommitMessage,
                 imageDigest: previous.imageDigest,
-                // An open request's build keeps its image in the registry until the roll back ran it.
+                // An open request's build keeps its image in the registry until the rollback ran it.
                 buildJobName: rollback ? previous.buildJobName : undefined,
                 buildDigest: rollback ? previous.buildDigest : undefined,
                 buildFingerprint: rollback ? previous.buildFingerprint : undefined,
@@ -392,7 +392,7 @@ export class AppDeploymentService {
         });
     }
 
-    /** `buildFingerprint` is undefined when the Deployment already has it, such as a roll back's. */
+    /** `buildFingerprint` is undefined when the Deployment already has it, such as a rollback's. */
     async recordBuild(id: string, { tag, digest }: BuiltImage, buildFingerprint?: string) {
         await dataAccess.client.appDeployment.updateMany({
             where: { id },

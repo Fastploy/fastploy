@@ -433,7 +433,7 @@ describe("Zeeli Vault versions", () => {
             where: { id: "new" },
             data: { gitCommitHash: "abc", gitCommitMessage: "Fix", vaultVersion: 7, vaultEnvironmentId: "vault-env" },
         });
-        // A roll back says so in its trigger.
+        // A rollback says so in its trigger.
         await new AppDeploymentService().reserveRetryInTransaction(tx as never, "app-a", "old", "back", ROLLBACK);
         expect(tx.appDeployment.create.mock.lastCall?.[0].data).toMatchObject({ id: "back", trigger: "rollback" });
         expect(tx.appDeployment.update).toHaveBeenLastCalledWith({

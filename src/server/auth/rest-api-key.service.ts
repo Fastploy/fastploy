@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { Prisma, type RestApiKey } from "@prisma/client";
+import { dateFormat } from "@/shared/format/date";
 import type { RestApiKeyMetadata } from "@/shared/model/rest-api-key.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
@@ -80,9 +81,7 @@ class RestApiKeyService {
             where: { userId, organizationId, name: options.name },
             select: { id: true },
         });
-        const name = taken
-            ? `${options.name} (${new Date().toISOString().slice(0, 16).replace("T", " ")})`
-            : options.name;
+        const name = taken ? `${options.name} (${dateFormat("UTC").formatDateTime(new Date())})` : options.name;
         return this.create(userId, organizationId, { ...options, name, source: "CLI" });
     }
 

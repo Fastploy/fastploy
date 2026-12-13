@@ -15,6 +15,7 @@ import { enumLabel } from "@/shared/utils/enum-label.utils";
 import { ComposeEditor } from "@/web/components/custom/compose-editor";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
@@ -27,7 +28,6 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Switch } from "@/web/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -95,7 +95,6 @@ function StackDeploymentItem({
     /** Offered for a failed deployment when the viewer may retry it. */
     onRetry?: () => void;
 }) {
-    const { formatDateTime } = useDateFormat();
     return (
         <Collapsible open={open} onOpenChange={onOpenChange} className="rounded-lg border">
             <div className="flex items-center gap-3 p-4">
@@ -106,7 +105,7 @@ function StackDeploymentItem({
                         <div className="min-w-0">
                             <p className="text-copy-14 tabular-nums">Deployment #{deployment.releaseVersion}</p>
                             <p className="text-copy-13 tabular-nums text-muted-foreground">
-                                {formatDateTime(deployment.createdAt)} ·{" "}
+                                <RelativeTime at={deployment.createdAt} /> ·{" "}
                                 {TRIGGER_LABELS[deployment.trigger] ?? enumLabel(deployment.trigger)}
                             </p>
                         </div>

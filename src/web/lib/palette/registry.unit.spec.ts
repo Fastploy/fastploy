@@ -199,6 +199,7 @@ describe("the dashboard's commands", () => {
             "Go to: Documentation",
             "Settings: Account and security",
             "Settings: API keys",
+            "Settings: CLI",
             "Settings: General",
             "Settings: Team",
             "Settings: Integrations",
@@ -247,6 +248,7 @@ describe("the dashboard's commands", () => {
         expect(listed(owner, "a1b2c3d4e5")).toEqual(["Commits: Fix checkout"]);
         expect(listed(owner, "settings").slice(0, 2)).toEqual(["Go to: Settings", "Settings: Account and security"]);
         expect(listed(member, "token")).toEqual(["Settings: API keys"]);
+        expect(listed(member, "install")).toEqual(["Settings: CLI"]);
     });
 
     it("gives every command it lists an ID of its own, a domain reaching two Apps included", () => {
