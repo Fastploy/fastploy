@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { type ContractInput, defineContract } from "@/shared/api/contract";
-import { appBuildConfigZodModel } from "@/shared/model/app-build-config.model";
+import { appBranchZodModel, appBuildConfigZodModel } from "@/shared/model/app-build-config.model";
 import { appContainerConfigZodModel, preDeployStepZodModel } from "@/shared/model/app-container-config.model";
 import { appGitAutomationZodModel, appPreviewsZodModel } from "@/shared/model/app-git-automation.model";
 import { appResourceLimitsZodModel } from "@/shared/model/app-resource-limits.model";
@@ -78,6 +78,20 @@ export const appSettingsContracts = {
         response: z.array(z.string()),
         access: writeApp,
     }),
+    listAppBranches: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/branches",
+        summary: "The branches of the App's own repository, read with the credentials it deploys with",
+        params: appParams,
+        response: z.array(z.string()),
+        access: writeApp,
+    }),
+    saveAppBranch: appSetting(
+        "/apps/:appId/branch",
+        "The branch a Git App builds from, and the folder in it a build without a Dockerfile path starts in",
+        appBranchZodModel,
+    ),
     listAppGitHubRepositories: defineContract({
         surface: "app",
         method: "GET",

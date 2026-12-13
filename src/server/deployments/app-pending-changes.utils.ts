@@ -1,12 +1,25 @@
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
+import { NEW_APP_CHANGE } from "@/shared/model/deployment-info.model";
 import { ZEELI_VAULT_PENDING_CHANGE } from "@/shared/model/zeeli-vault.model";
 import { isBuildVariable } from "@/shared/utils/build-variables.utils";
 import { isGitSource } from "@/shared/utils/git-source.utils";
 import { buildVariablesOf, deliveredVariables } from "./deployment-variables.utils";
 
+/**
+ * A value as a deploy reads it: an object's keys in any order, as a variable deleted and added again moves to the
+ * end, and an empty text as not set, as a cleared field saves either.
+ */
+export function configurationText(value: unknown) {
+    return JSON.stringify(value ?? null, (_key, item: unknown) => {
+        if (item === "") return null;
+        if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+        return Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)));
+    });
+}
+
 /** Excludes identity, mutable status and live networking. */
 export function appPendingChanges(current: AppExecutionModel, previous?: AppExecutionModel): string[] {
-    if (!previous) return ["New App"];
+    if (!previous) return [NEW_APP_CHANGE];
     const groups = (app: AppExecutionModel) => ({
         Source: [
             app.sourceType,
@@ -90,7 +103,7 @@ export function appPendingChanges(current: AppExecutionModel, previous?: AppExec
     const before = groups(previous);
     return Object.entries(groups(current)).flatMap(([name, value]) => {
         const old = Object.entries(before).find(([key]) => key === name)?.[1];
-        return JSON.stringify(value) === JSON.stringify(old) ? [] : [name];
+        return configurationText(value) === configurationText(old) ? [] : [name];
     });
 }
 

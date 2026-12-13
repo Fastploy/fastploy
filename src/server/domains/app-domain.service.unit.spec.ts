@@ -369,6 +369,17 @@ describe("App domain status", () => {
         expect(await syncStatus()).toMatchObject({ status: "ACTIVE", statusMessage: null });
     });
 
+    it("says a stopped App's domain waits for the App to start, not for a deploy", async () => {
+        certificateReady();
+        mocks.addresses.mockResolvedValue({ ipv4: [COMPUTE_IP], ipv6: [] });
+        const app = { ...stored().app, desiredState: "STOPPED" };
+        expect(await syncStatus(stored({ app }))).toMatchObject({
+            status: "APP_STOPPED",
+            statusMessage: "HTTPS is ready, but the App is stopped. Start the App to serve this domain.",
+        });
+        expect(mocks.readyReplicas).not.toHaveBeenCalled();
+    });
+
     it("records the certificate's expiry and last failure for Alerts, and says a failing one keeps retrying", async () => {
         const expiresAt = new Date("2026-10-01T00:00:00Z");
         const failedAt = new Date("2026-09-20T08:00:00Z");
@@ -580,16 +591,16 @@ describe("App domain deployment and removal", () => {
         expect(appDomainService.sync).toHaveBeenCalledExactlyOnceWith("app-domain-3", "deployment-1");
     });
 
-    it("takes a stopped App's live domains out of Live at once, as their next check would", async () => {
+    it("says at once that a stopped App's serving domains wait for it to start, as their next check would", async () => {
         mocks.updateManyAppDomains.mockResolvedValue({ count: 1 });
 
         await appDomainService.appStopped({ id: "app-1", projectId: "project-1" });
 
         expect(mocks.updateManyAppDomains).toHaveBeenCalledWith({
-            where: { appId: "app-1", status: "ACTIVE" },
+            where: { appId: "app-1", status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT"] } },
             data: {
-                status: "WAITING_FOR_DEPLOYMENT",
-                statusMessage: "HTTPS is ready. The App serves traffic once one of its Replicas runs.",
+                status: "APP_STOPPED",
+                statusMessage: "HTTPS is ready, but the App is stopped. Start the App to serve this domain.",
             },
         });
     });

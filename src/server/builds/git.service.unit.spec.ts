@@ -42,10 +42,11 @@ const githubPin = ["-c", "http.curloptResolve=github.com:443:140.82.112.3"];
 vi.mock("@/server/apps/app-git-ssh-key.service", () => ({
     default: {
         writePrivateKeyToTempFile: vi.fn(),
-        cleanupTempKeyFile: vi.fn(),
+        removeTempKeyFile: vi.fn(),
     },
 }));
 
+import { createGitApp } from "@/__tests__/git-test-repositories.utils";
 import { mockPathUtilsForTests } from "@/__tests__/path-test.utils";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
@@ -232,7 +233,23 @@ describe("GitService", () => {
             "HEAD",
             "refs/heads/*",
         ]);
-        expect(appGitSshKeyService.cleanupTempKeyFile).toHaveBeenCalledWith("app-1");
+        expect(appGitSshKeyService.removeTempKeyFile).toHaveBeenCalledWith("/tmp/id_ed25519");
+    });
+
+    it("removes the SSH key a clone used when the clone fails", async () => {
+        vi.mocked(appGitSshKeyService.writePrivateKeyToTempFile).mockResolvedValue("/tmp/key-1/id_ed25519");
+        gitMock.mockRejectedValue(new Error("Permission denied (publickey)"));
+
+        await expect(
+            gitService.openGitContext(
+                {
+                    ...createGitApp({ id: "app-1", sourceType: "GIT_SSH", gitUrl: "git@github.com:acme/shop.git" }),
+                    gitBranch: "main",
+                },
+                (ctx) => ctx.latestCommit(),
+            ),
+        ).rejects.toThrow("SSH permission denied");
+        expect(appGitSshKeyService.removeTempKeyFile).toHaveBeenCalledWith("/tmp/key-1/id_ed25519");
     });
 
     it("maps remote branch lookup git failures to service errors", async () => {

@@ -71,6 +71,12 @@ const limits = {
     cpuReservation: null,
     cpuLimit: null,
 };
+const repository = {
+    githubAppInstallationId: INSTALLATION,
+    githubRepositoryId: "7",
+    githubRepositoryOwner: "acme",
+    githubRepositoryName: "shop",
+};
 const noRunAs = { securityContextRunAsUser: null, securityContextRunAsGroup: null, securityContextFsGroup: null };
 
 beforeEach(() => {
@@ -181,6 +187,49 @@ describe("the App's source", () => {
         const repositories = await call("GET", `/apps/${APP}/github-repositories?installationId=${INSTALLATION}`);
         expect(repositories).toEqual({ status: 200, body: [] });
         expect(mocks.githubRepositories).toHaveBeenCalledWith("org-1", INSTALLATION);
+    });
+
+    it("lists the branches of the App's own repository", async () => {
+        mocks.githubBranches.mockResolvedValue(["main", "feature/search"]);
+        mocks.stored.mockResolvedValue({ ...createTestApp({ sourceType: "GITHUB", ...repository }) });
+
+        expect(await call("GET", `/apps/${APP}/branches`)).toEqual({ status: 200, body: ["main", "feature/search"] });
+        expect(mocks.githubBranches).toHaveBeenCalledWith("org-1", repository);
+    });
+
+    it("saves a branch the repository has with its root directory, and nothing else", async () => {
+        mocks.githubBranches.mockResolvedValue(["main", "feature/search"]);
+        mocks.stored.mockResolvedValue({
+            ...createTestApp({ sourceType: "GITHUB", gitBranch: "main", ...repository }),
+            previewSourceAppId: null,
+        });
+
+        const changed = await call("POST", `/apps/${APP}/branch`, {
+            gitBranch: "feature/search",
+            rootDirectory: "./apps//web/",
+        });
+
+        expect(changed.status).toBe(200);
+        expect(saved()).toEqual({ id: APP, gitBranch: "feature/search", rootDirectory: "apps/web" });
+    });
+
+    it("refuses a branch the repository lacks, a preview's branch, and an image's", async () => {
+        mocks.githubBranches.mockResolvedValue(["main"]);
+        mocks.stored.mockResolvedValue({
+            ...createTestApp({ sourceType: "GITHUB", gitBranch: "main", ...repository }),
+            previewSourceAppId: null,
+        });
+        const branch = { gitBranch: "gone", rootDirectory: "" };
+
+        const missing = await call("POST", `/apps/${APP}/branch`, branch);
+        expect(missing.status).toBe(422);
+        expect(JSON.stringify(missing.body)).toContain("The repository has no branch gone.");
+
+        mocks.stored.mockResolvedValueOnce({ ...createTestApp({ sourceType: "GITHUB" }), previewSourceAppId: "app-0" });
+        expect((await call("POST", `/apps/${APP}/branch`, branch)).status).toBe(400);
+        mocks.stored.mockResolvedValueOnce({ ...createTestApp({ sourceType: "CONTAINER" }), previewSourceAppId: null });
+        expect((await call("POST", `/apps/${APP}/branch`, branch)).status).toBe(400);
+        expect(mocks.save).not.toHaveBeenCalled();
     });
 
     it("answers null when a branch has no Dockerfile", async () => {

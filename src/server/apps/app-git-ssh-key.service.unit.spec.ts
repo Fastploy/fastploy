@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 
 const dbMock = vi.hoisted(() => ({
     upsert: vi.fn(),
@@ -68,6 +69,22 @@ describe("AppGitSshKeyService", () => {
 
         expect(dbMock.upsert).not.toHaveBeenCalled();
     });
+
+    it("writes each call's key to a file of its own, so removing one leaves the other's in place", async () => {
+        vi.spyOn(appGitSshKeyService, "getDecryptedPrivateKey").mockResolvedValue("private-key");
+        const first = await appGitSshKeyService.writePrivateKeyToTempFile("app-1");
+        const second = await appGitSshKeyService.writePrivateKeyToTempFile("app-1");
+        if (!first || !second) throw new Error("No key written.");
+
+        expect(first).not.toBe(second);
+        expect((await fs.promises.stat(first)).mode & 0o777).toBe(0o600);
+        await appGitSshKeyService.removeTempKeyFile(second);
+        await expect(fs.promises.readFile(first, "utf8")).resolves.toBe("private-key");
+        await expect(fs.promises.access(second)).rejects.toThrow("ENOENT");
+
+        await appGitSshKeyService.removeTempKeyFile(first);
+        await expect(fs.promises.access(path.dirname(path.dirname(first)))).rejects.toThrow("ENOENT");
+    });
 });
 
 it("trusts the big Git hosts, and the operator's own, for local Git and builds", async () => {
@@ -77,6 +94,7 @@ it("trusts the big Git hosts, and the operator's own, for local Git and builds",
     const write = vi.spyOn(fs.promises, "writeFile").mockResolvedValue();
     vi.spyOn(fs.promises, "chmod").mockResolvedValue();
     vi.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
+    vi.spyOn(fs.promises, "mkdtemp").mockResolvedValue("/keys/app/key-1");
     vi.spyOn(fs.promises, "rm").mockResolvedValue();
     vi.spyOn(appGitSshKeyService, "getDecryptedPrivateKey").mockResolvedValue("private-key");
     try {

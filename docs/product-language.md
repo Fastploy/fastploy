@@ -137,8 +137,8 @@ storage.
 - Use Ready, Building, Deploying, Running, Failed, Stopped, and Needs attention.
 - An Alert is Open or Resolved. Its title names what went wrong, then the subject:
   "Server offline: node-1 (Production)" (`alertKindLabels`).
-- App domains show one status: Waiting for DNS, Securing, Deploy to go live, Live, or Needs
-  attention (the `appDomain` statuses in `src/shared/status/registry.ts`). An App domain waiting
+- App domains show one status: Waiting for DNS, Securing, Deploy to go live, App stopped (its App is
+  stopped; Start serves it), Live, or Needs attention (the `appDomain` statuses in `src/shared/status/registry.ts`). An App domain waiting
   on its Domain shows the Domain's own status. On the Domains page, a Domain lists its App domains.
 - Domains are Checking DNS (while the page reads it), Connected, Verifying, Waiting for DNS, Setting up, DNS not checked, or Needs
   attention. Their DNS records read Found, Propagating, Points elsewhere, Not found yet, or Through

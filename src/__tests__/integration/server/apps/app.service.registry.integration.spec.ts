@@ -287,7 +287,7 @@ describe("pulling private images", () => {
         expect(await deployment(failed)).toMatchObject({ status: "ERROR", errorMessage: reason });
 
         const retried = crypto.randomUUID();
-        await expect(appService.buildAndDeploy(app.id, false, retried)).rejects.toThrow("Compute Agent is offline.");
+        await expect(appService.buildAndDeploy(app.id, false, retried)).resolves.toBe(retried);
         // An offline Agent is retried, not failed: its request stays queued.
         await new Promise((resolve) => setTimeout(resolve, 500));
         unsubscribe();

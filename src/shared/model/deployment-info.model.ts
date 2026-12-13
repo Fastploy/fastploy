@@ -36,6 +36,8 @@ export type DeploymentTrigger = z.infer<typeof deploymentTriggerZodModel>;
 export const runsEarlierDeployment = (trigger?: string | null) => trigger === "rollback" || trigger === "cancel";
 /** The pending change that says an App's last deploy failed: deploying runs it again, nothing else changed. */
 export const FAILED_DEPLOY_CHANGE = "Last deploy failed";
+/** The pending change of an App no Deployment ran yet, even one whose deploys failed: all of it is new. */
+export const NEW_APP_CHANGE = "New App";
 
 /** Whether deploying with these pending changes changes what runs, rather than running the same again. */
 export const changesWhatRuns = (changes: string[]) => changes.some((change) => change !== FAILED_DEPLOY_CHANGE);

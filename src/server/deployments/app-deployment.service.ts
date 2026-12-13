@@ -10,6 +10,7 @@ import {
 } from "@/shared/model/deployment-info.model";
 import { DEFAULT_FILE_PATH } from "@/shared/model/fastploy-file.model";
 import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
+import { gitCommitUrl } from "@/shared/utils/git-source.utils";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
 import type { BuiltImage } from "../builds/registry.service";
@@ -235,7 +236,13 @@ export class AppDeploymentService {
             } catch (error) {
                 const data = attemptFailure(error, request.failingSince);
                 const { count } = await client.appDeployment.updateMany({ where: unstarted, data });
-                if (count > 0 && "status" in data) {
+                // The request stays open and the worker runs it again, so whoever asked for it sees it start, not
+                // fail: the deploy that recovers would otherwise follow a failure nobody needed to see.
+                if (!("status" in data)) {
+                    console.warn(`[Deployments] Deployment ${id} of App ${appId} will be tried again:`, error);
+                    return;
+                }
+                if (count > 0) {
                     appChanged(appId);
                     const { errorMessage } = data;
                     await alertService.openForApp(appId, "DEPLOYMENT_FAILED", errorMessage, "deployments");
@@ -436,6 +443,22 @@ export class AppDeploymentService {
         });
         if (!running?.gitCommitHash) return undefined;
         return { gitCommitHash: running.gitCommitHash, gitCommitMessage: running.gitCommitMessage ?? "" };
+    }
+
+    /**
+     * The commit the running Deployment was built from, with the branch and repository it was built from, which the
+     * App's settings may have moved on from since, and its page where its host has one.
+     */
+    async getRunningCommit(appId: string) {
+        const running = await dataAccess.client.appDeployment.findFirst({
+            where: { appId, status: "APPLIED", gitCommitHash: { not: null } },
+            orderBy: { sequence: "desc" },
+            select: { gitCommitHash: true, encryptedApp: true },
+        });
+        if (!running?.gitCommitHash) return undefined;
+        const hash = running.gitCommitHash;
+        const built = running.encryptedApp ? decodeAppDeploymentSnapshot(running.encryptedApp) : undefined;
+        return { hash, branch: built?.gitBranch ?? undefined, url: built && gitCommitUrl(built, hash) };
     }
 
     /** Decides the tab its panel opens on. */

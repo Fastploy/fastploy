@@ -24,7 +24,7 @@ import { BuildArgsField } from "./build-args-field";
 import { FieldLabel } from "./setting-fields";
 
 type BuildForm = ReturnType<typeof useForm<z.input<typeof appBuildConfigZodModel>, unknown, AppBuildConfigModel>>;
-type TextField = "rootDirectory" | "dockerfilePath" | "dockerBuildContext" | "dockerBuildTarget";
+type TextField = "dockerfilePath" | "dockerBuildContext" | "dockerBuildTarget";
 
 export default function GeneralAppBuildConfig({ app, readonly }: AppSettingsProps) {
     const guarded = useFileGuardedSave(app.id);
@@ -33,7 +33,6 @@ export default function GeneralAppBuildConfig({ app, readonly }: AppSettingsProp
         {
             buildMethod: toBuildMethod(app.buildMethod),
             dockerfilePath: app.dockerfilePath || "./Dockerfile",
-            rootDirectory: app.rootDirectory ?? "",
             dockerBuildContext: app.dockerBuildContext ?? "",
             dockerBuildTarget: app.dockerBuildTarget ?? "",
             dockerBuildArgs: "",
@@ -75,7 +74,7 @@ export default function GeneralAppBuildConfig({ app, readonly }: AppSettingsProp
                     </FormItem>
                 )}
             />
-            {dockerfile ? (
+            {dockerfile && (
                 <>
                     <BuildTextField
                         form={form}
@@ -122,8 +121,6 @@ export default function GeneralAppBuildConfig({ app, readonly }: AppSettingsProp
                         )}
                     />
                 </>
-            ) : (
-                <BuildTextField form={form} name="rootDirectory" label="Root directory" placeholder="." />
             )}
         </SettingsFormCard>
     );

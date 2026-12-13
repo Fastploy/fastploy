@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     kept: vi.fn(),
     hasAny: vi.fn(),
     running: vi.fn(),
+    runningCommit: vi.fn(),
     fileSource: vi.fn(),
     membership: vi.fn(),
     history: vi.fn(),
@@ -65,7 +66,12 @@ vi.mock("@/server/connections/github-app.service", () => ({
 vi.mock("@/server/connections/object-storage-connection.service", () => ({ default: { getAll: async () => [] } }));
 vi.mock("@/server/connections/zeeli-vault-link.service", () => ({ default: { getView: mocks.vaultLink } }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
-    default: { hasAny: mocks.hasAny, getRunningRevision: mocks.running, getFileSource: mocks.fileSource },
+    default: {
+        hasAny: mocks.hasAny,
+        getRunningRevision: mocks.running,
+        getRunningCommit: mocks.runningCommit,
+        getFileSource: mocks.fileSource,
+    },
 }));
 vi.mock("@/server/deployments/deployment.service", () => ({
     default: {
@@ -267,6 +273,14 @@ describe("the App page", () => {
         ]);
         const { body } = await call("GET", `/apps/${APP}/settings`);
         expect(JSON.stringify(body)).not.toContain("v1:");
+    });
+
+    it("answers the commit and branch the running Deployment was built from, with its page", async () => {
+        const running = { hash: "f".repeat(40), branch: "feature/search", url: "https://github.com/acme/web/commit/f" };
+        mocks.runningCommit.mockResolvedValueOnce(running);
+        const { body } = await call("GET", `/apps/${APP}/settings`);
+        expect((body as { runningCommit?: unknown }).runningCommit).toEqual(running);
+        expect(mocks.runningCommit).toHaveBeenCalledWith(APP);
     });
 
     it("says no deploy is waiting for an App that never deployed", async () => {

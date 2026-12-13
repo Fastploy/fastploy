@@ -51,9 +51,11 @@ import {
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
 import appService from "@/server/apps/app.service";
+import appVariablesService from "@/server/apps/app-variables.service";
 import deploymentService from "@/server/deployments/deployment.service";
 import { deliveredVariables } from "@/server/deployments/deployment-variables.utils";
 import imagePullService from "@/server/deployments/image-pull.service";
+import projectDeploymentService from "@/server/deployments/project-deployment.service";
 import { EnvVarUtils } from "@/server/utils/env-var.utils";
 import { appContracts } from "@/shared/contracts/app";
 import { allTemplates, databaseTemplates } from "@/shared/templates/all.templates";
@@ -235,6 +237,44 @@ describe("adding services to an Environment", () => {
         expect(deployments).toEqual([{ trigger: "deploy", status: "DEPLOYING" }]);
     });
 
+    it.each(allTemplates.map(({ name }) => name))(
+        "leaves nothing to deploy once %s is added and deploying",
+        async (name) => {
+            const pin = vi
+                .spyOn(imagePullService, "pin")
+                .mockImplementation(async (_id, app) => app.containerImageSource ?? "");
+            const rollout = vi.spyOn(deploymentService, "createDeployment").mockResolvedValue(undefined as never);
+            const result = await createAppFromTemplate(projectId, environmentId, name, true);
+            pin.mockRestore();
+            rollout.mockRestore();
+            expect(result.status, result.message).toBe("success");
+            const organizationId = auth.session?.organizationId ?? "";
+            const appIds = result.data as string[];
+            expect(await projectDeploymentService.getPending(organizationId, environmentId, appIds)).toEqual([]);
+        },
+    );
+
+    it("leaves nothing to deploy once a variable is deleted and added back with its value", async () => {
+        const pin = vi
+            .spyOn(imagePullService, "pin")
+            .mockImplementation(async (_id, app) => app.containerImageSource ?? "");
+        const rollout = vi.spyOn(deploymentService, "createDeployment").mockResolvedValue(undefined as never);
+        const result = await createAppFromTemplate(projectId, environmentId, "PostgreSQL", true);
+        pin.mockRestore();
+        rollout.mockRestore();
+        const [appId = ""] = result.data as string[];
+        const organizationId = auth.session?.organizationId ?? "";
+        const [variables] = (await appVariablesService.getForApps([appId])).values();
+        const [[name, value] = ["", ""], ...rest] = Object.entries(variables ?? {});
+        expect(rest.length).toBeGreaterThan(0);
+
+        await appVariablesService.setValues(appId, { [name]: null });
+        expect(await projectDeploymentService.changesOf(organizationId, appId)).toContain("Variables");
+        await appVariablesService.setValues(appId, { [name]: value });
+
+        expect(await projectDeploymentService.getPending(organizationId, environmentId, [appId])).toEqual([]);
+    });
+
     it("adds a database on the version and size chosen", async () => {
         const size = { cpuReservation: 1_000, memoryReservation: 2_048, volumeSize: 8_192 };
         const mysql = await createDatabase({ templateName: "MySQL", version: "8.4", size });
@@ -374,6 +414,27 @@ describe("adding services to an Environment", () => {
         expect(app.appPorts.map(({ port }) => port)).toEqual([4000]);
         const stored = await ctx.getDataAccess().client.app.findUniqueOrThrow({ where: { id: app.id } });
         expect(stored).toMatchObject({ gitBranch: "feature/search", rootDirectory: "apps/web" });
+    });
+
+    it("changes an added App's branch and root directory as one setting, only to a branch the repository has", async () => {
+        github.branches = ["main", "feature/search"];
+        await createAppFromQuickSource(projectId, environmentId, repository("api"));
+        const [app] = await apps();
+        const saveBranch = (gitBranch: string, rootDirectory: string) =>
+            api.call(
+                api.client.call(appContracts.saveAppBranch, {
+                    params: { appId: app.id },
+                    body: { gitBranch, rootDirectory },
+                }),
+            );
+
+        expect(await saveBranch("gone", "")).toMatchObject({ status: "error" });
+        expect(await saveBranch("feature/search", "./apps//web/")).toMatchObject({ status: "success" });
+
+        const stored = await ctx.getDataAccess().client.app.findUniqueOrThrow({ where: { id: app.id } });
+        expect(stored).toMatchObject({ gitBranch: "feature/search", rootDirectory: "apps/web" });
+        const listed = await api.call(api.client.call(appContracts.listAppBranches, { params: { appId: app.id } }));
+        expect(listed.data).toEqual(["main", "feature/search"]);
     });
 
     it("refuses a root directory outside the repository", async () => {

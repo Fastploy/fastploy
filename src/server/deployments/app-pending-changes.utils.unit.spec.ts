@@ -30,6 +30,22 @@ describe("pending App configuration", () => {
         const sharedChanged = { ...after, environment: { ...after.environment, sharedVariables: { A: "1" } } };
         expect(appPendingChanges(sharedChanged, before)).toEqual(["Variables"]);
     });
+    it("reports nothing once a variable or setting is saved back to what the running Deployment has", () => {
+        const before = createTestApp({
+            variables: { A: "1", B: "2" },
+            healthChechHttpGetPath: null,
+            environment: { ...createTestApp().environment, sharedVariables: { X: "1", Y: "2" } },
+        });
+        // B deleted and added again with its old value, a path typed and cleared, shared variables saved reordered.
+        const after = {
+            ...before,
+            variables: { B: "2", A: "1" },
+            healthChechHttpGetPath: "",
+            environment: { ...before.environment, sharedVariables: { Y: "2", X: "1" } },
+        };
+        expect(appPendingChanges(after, before)).toEqual([]);
+        expect(appPendingChanges({ ...after, variables: { B: "2", A: "" } }, before)).toEqual(["Variables"]);
+    });
     it("reports how a Replica stops and checks itself while starting, which a deploy applies", () => {
         const before = createTestApp();
         expect(appPendingChanges({ ...before, stopSignal: "SIGINT" }, before)).toEqual(["Container"]);

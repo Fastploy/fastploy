@@ -33,7 +33,7 @@ import { UserGroupUtils } from "@/shared/utils/role.utils";
 
 async function runningCommitOf(app: { id: string; appType: string; sourceType: string }) {
     if (app.appType !== "APP" || app.sourceType === "CONTAINER") return undefined;
-    return (await appDeploymentService.getRunningRevision(app.id))?.gitCommitHash ?? undefined;
+    return appDeploymentService.getRunningCommit(app.id);
 }
 
 /** File contents may be credentials, and only people who can change the App make or replace its Webhook. */

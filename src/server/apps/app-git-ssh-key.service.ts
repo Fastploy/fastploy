@@ -69,6 +69,10 @@ class AppGitSshKeyService {
         return CryptoUtils.decrypt(key.encryptedPrivateKey);
     }
 
+    /**
+     * Each call writes the key to a folder of its own under the App's, so two Git calls for one App at once never
+     * remove or overwrite the key the other still uses. Remove it with `removeTempKeyFile`.
+     */
     async writePrivateKeyToTempFile(appId: string): Promise<string | undefined> {
         const privateKey = await this.getDecryptedPrivateKey(appId);
         if (!privateKey) {
@@ -76,9 +80,9 @@ class AppGitSshKeyService {
         }
         const knownHosts = await this.knownHosts();
         await this.ensureTempGitSshPathExists();
-        const keyRoot = path.join(PathUtils.tempGitSshPath, ResourceNameUtils.toSnakeCase(appId));
-        await fs.promises.rm(keyRoot, { recursive: true, force: true });
-        await fs.promises.mkdir(keyRoot, { recursive: true });
+        const appRoot = path.join(PathUtils.tempGitSshPath, ResourceNameUtils.toSnakeCase(appId));
+        await fs.promises.mkdir(appRoot, { recursive: true, mode: 0o700 });
+        const keyRoot = await fs.promises.mkdtemp(path.join(appRoot, "key-"));
         const keyPath = path.join(keyRoot, "id_ed25519");
         await fs.promises.writeFile(keyPath, privateKey, { mode: 0o600 });
         await fs.promises.chmod(keyPath, 0o600);
@@ -86,6 +90,14 @@ class AppGitSshKeyService {
         return keyPath;
     }
 
+    /** Removes one call's key; the App's folder goes with its last key, as another call's key keeps it. */
+    async removeTempKeyFile(keyPath: string) {
+        const keyRoot = path.dirname(keyPath);
+        await fs.promises.rm(keyRoot, { recursive: true, force: true });
+        await fs.promises.rmdir(path.dirname(keyRoot)).catch(() => undefined);
+    }
+
+    /** Every key of the App's calls, as when the App is deleted. */
     async cleanupTempKeyFile(appId: string) {
         const keyRoot = path.join(PathUtils.tempGitSshPath, ResourceNameUtils.toSnakeCase(appId));
         await fs.promises.rm(keyRoot, { recursive: true, force: true });

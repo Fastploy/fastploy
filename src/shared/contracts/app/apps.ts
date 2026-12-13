@@ -167,7 +167,10 @@ const getAppSettings = defineContract({
         /** For people who can deploy. */
         undeployed: z.array(z.string()).optional(),
         undeployedNeedsBuild: z.boolean().optional(),
-        runningCommit: z.string().optional(),
+        /** What the running Deployment of a Git App was built from. */
+        runningCommit: z
+            .object({ hash: z.string(), branch: z.string().optional(), url: z.string().optional() })
+            .optional(),
         privilegedAllowed: z.boolean(),
     }),
     // File contents may be credentials.

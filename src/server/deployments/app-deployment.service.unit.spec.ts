@@ -187,11 +187,12 @@ describe("Deployment execution", () => {
             data: { errorMessage: "This deployment's build failed.", status: "ERROR", failedStage: "BUILD" },
         });
 
+        // Whoever asked sees it start: the worker runs it again.
         await expect(
             service.run("app-a", "deploy-1", async () => {
                 throw new ServiceException("Compute Agent is offline.");
             }),
-        ).rejects.toThrow("offline");
+        ).resolves.toBeUndefined();
         expect(requests.updateMany).toHaveBeenLastCalledWith({
             where: unstarted("deploy-1"),
             data: { errorMessage: "Compute Agent is offline.", failingSince: expect.any(Date) },
@@ -218,7 +219,7 @@ describe("Deployment execution", () => {
         const failingSince = new Date(Date.now() - 9 * 60_000);
         requests.findUnique.mockResolvedValue({ ...request, failingSince });
 
-        await expect(service.run("app-a", "deploy-1", offline)).rejects.toThrow("offline");
+        await expect(service.run("app-a", "deploy-1", offline)).resolves.toBeUndefined();
         expect(requests.updateMany).toHaveBeenLastCalledWith({
             where: unstarted("deploy-1"),
             data: { errorMessage: "Compute Agent is offline.", failingSince },

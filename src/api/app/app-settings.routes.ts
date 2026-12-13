@@ -33,6 +33,7 @@ import { FormValidationException } from "@/shared/model/form-validation-exceptio
 import type { HealthCheckModel } from "@/shared/model/health-check.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
+import { isGitSource } from "@/shared/utils/git-source.utils";
 
 async function resolveGitConnection<
     T extends { sourceType: string; gitConnectionId?: string | null; gitUrl?: string | null },
@@ -215,9 +216,41 @@ const sourceSavers: Record<
     CONTAINER: saveContainerSource,
 };
 
+/** The branches of the App's own repository, read with the credentials it deploys with. */
+async function branchesOf(organizationId: string, appId: string) {
+    const stored = await appService.getById(appId);
+    if (stored.sourceType === "GITHUB") return githubAppService.listBranches(organizationId, githubSelection(stored));
+    if (!isGitSource(stored.sourceType))
+        throw new ServiceException("Only an App built from a repository has branches.");
+    const app = await appService.getExtendedForExecution(appId);
+    return gitService.listRemoteBranches({ ...app, gitUrl: app.gitUrl ?? "" } as Parameters<
+        typeof gitService.listRemoteBranches
+    >[0]);
+}
+
+type GitHubFields = "githubAppInstallationId" | "githubRepositoryId" | "githubRepositoryOwner" | "githubRepositoryName";
+
+function githubSelection(app: Partial<Pick<App, GitHubFields>>) {
+    return {
+        githubAppInstallationId: app.githubAppInstallationId ?? "",
+        githubRepositoryId: app.githubRepositoryId ?? "",
+        githubRepositoryOwner: app.githubRepositoryOwner ?? "",
+        githubRepositoryName: app.githubRepositoryName ?? "",
+    };
+}
+
+/** A branch the repository no longer has fails the next build, so only one it has now is saved. */
+async function checkBranch(organizationId: string, app: App, branch: string) {
+    if (!isGitSource(app.sourceType)) throw new ServiceException("Only an App built from a repository has a branch.");
+    if (app.previewSourceAppId) throw new ServiceException("Previews follow their pull request.");
+    if (branch === app.gitBranch || (await branchesOf(organizationId, app.id)).includes(branch)) return;
+    throw new FormValidationException("Correct the highlighted fields.", {
+        gitBranch: [`The repository has no branch ${branch}. Choose one of its branches.`],
+    });
+}
+
 function buildConfigChange(appId: string, data: AppBuildConfigModel) {
-    if (data.buildMethod !== "DOCKERFILE")
-        return { id: appId, buildMethod: data.buildMethod, rootDirectory: data.rootDirectory || null };
+    if (data.buildMethod !== "DOCKERFILE") return { id: appId, buildMethod: data.buildMethod };
     return {
         id: appId,
         buildMethod: data.buildMethod,
@@ -309,6 +342,20 @@ export const appSettingsRoutes = [
         if (body.sourceType === "GITHUB") return githubAppService.listBranches(session.organizationId, body);
         const source = await resolveGitConnection(session.organizationId, body);
         return gitService.listRemoteBranches({ id: params.appId, ...source });
+    }),
+    bind(appSettingsContracts.listAppBranches, ({ identity: { session }, params }) =>
+        branchesOf(session.organizationId, params.appId),
+    ),
+    bind(appSettingsContracts.saveAppBranch, async ({ identity: { session }, params, body }) => {
+        const app = await appService.getById(params.appId);
+        await checkBranch(session.organizationId, app, body.gitBranch);
+        await appService.save({
+            id: app.id,
+            gitBranch: body.gitBranch,
+            rootDirectory: normalizeRootDirectory(body.rootDirectory),
+        });
+        await adoptExposedPort(session.organizationId, app.id);
+        return undefined;
     }),
     bind(appSettingsContracts.listAppGitHubRepositories, ({ identity: { session }, query }) =>
         githubAppService.listRepositories(session.organizationId, query.installationId),

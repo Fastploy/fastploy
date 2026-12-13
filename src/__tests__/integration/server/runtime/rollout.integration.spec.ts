@@ -664,9 +664,9 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await settle(appId, () => healthy);
         await deploymentService.stopApp(await appService.getExtendedById(appId));
         await agentsApply(fake?.servers ?? [], () => healthy);
-        // A stopped App's domain never reads Live.
+        // A stopped App's domain never reads Live, and says Start serves it.
         expect(await db().appDomain.findUniqueOrThrow({ where: { id: domainId } })).toMatchObject({
-            status: "WAITING_FOR_DEPLOYMENT",
+            status: "APP_STOPPED",
         });
         // Its DNS and certificate are another spec's; here they are in place.
         const lookUp = vi

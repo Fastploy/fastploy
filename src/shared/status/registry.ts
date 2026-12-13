@@ -167,6 +167,7 @@ const appDomain = {
     PENDING_DNS: entry("Waiting for DNS", "warning", "Its record doesn't point at the Servers yet.", undefined),
     ISSUING_CERTIFICATE: entry("Securing", "info", "Its TLS certificate is being issued.", undefined),
     WAITING_FOR_DEPLOYMENT: entry("Deploy to go live", "info", "It goes live with the App's next deploy.", undefined),
+    APP_STOPPED: entry("App stopped", "neutral", "Its App is stopped. Start the App to serve it.", undefined),
     ACTIVE: entry("Live", "success", "It answers over HTTPS.", undefined),
     ERROR: entry("Needs attention", "destructive", "It can't be served; its details say why.", undefined),
 } satisfies Entries<AppDomainStatus>;
