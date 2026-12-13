@@ -101,7 +101,13 @@ describe("BuildVariables", () => {
         fireEvent.submit(container.querySelector("form") as HTMLFormElement);
         await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
         expect(mocks.save.mock.calls[0].slice(1)).toEqual([{ buildVariableNames: ["NPM_TOKEN"] }, "app-1"]);
-        await waitFor(() => expect(mocks.saved).toHaveBeenCalledWith("Build variables saved", expect.anything()));
+        // NPM_TOKEN marked and SENTRY_AUTH_TOKEN unmarked: two changes, though one field holds them.
+        await waitFor(() =>
+            expect(mocks.saved).toHaveBeenCalledWith(
+                "Build variables saved",
+                expect.objectContaining({ description: "Deploy the App to apply the changes." }),
+            ),
+        );
     });
 
     it("shows people who cannot change the App the list without controls", () => {

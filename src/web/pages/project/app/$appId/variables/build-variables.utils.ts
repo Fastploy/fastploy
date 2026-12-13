@@ -9,3 +9,10 @@ export function buildVariableNameProblem(name: string, marked: string[]) {
     if (reason) return `Builds read ${name} automatically (${reason}).`;
     return marked.includes(name) ? `${name} is already used at build.` : undefined;
 }
+
+/** How many names were marked or unmarked since the saved list: each is one change. */
+export function changedBuildVariableNames(saved: readonly (string | undefined)[], names: readonly string[]) {
+    const before = new Set(saved);
+    const after = new Set<string | undefined>(names);
+    return names.filter((name) => !before.has(name)).length + [...before].filter((name) => !after.has(name)).length;
+}

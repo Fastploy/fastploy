@@ -837,11 +837,12 @@ function MenuRow({
     );
 }
 
+/** The detail takes only the room the name leaves, so a short name such as PostgreSQL always shows whole. */
 function RowText({ label, detail, mono }: { label: string; detail?: string; mono?: boolean }) {
     return (
         <>
             <span className={cn("min-w-0 truncate text-foreground", mono && "font-mono text-label-13")}>{label}</span>
-            {detail && <span className="min-w-0 truncate text-copy-13 text-muted-foreground">{detail}</span>}
+            {detail && <span className="min-w-0 flex-1 truncate text-copy-13 text-muted-foreground">{detail}</span>}
         </>
     );
 }

@@ -8,6 +8,7 @@ import {
     type ZeeliVaultSelectionFormModel,
     zeeliVaultSelectionFormZodModel,
 } from "@/shared/model/zeeli-vault.model";
+import { deployToApply } from "@/shared/settings/field-behaviour";
 import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import SelectFormField from "@/web/components/custom/select-form-field";
@@ -118,7 +119,7 @@ function SelectionForm({
             }
             afterSave={(values, saved) => saved ?? values}
             saved="Zeeli Vault keys saved"
-            savedDescription="Deploy the App to apply them."
+            savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}
             editable={!readonly}
         >

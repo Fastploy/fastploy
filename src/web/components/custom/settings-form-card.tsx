@@ -2,7 +2,7 @@ import { type ReactNode, useActionState, useEffect, useId, useState } from "reac
 import type { FieldValues, UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 import type { ServerActionResult } from "@/shared/model/server-action-error-return.model";
-import { type FieldId, savedNoticeOf } from "@/shared/settings/field-behaviour";
+import { describeSaved, type FieldId, type SavedDescription, savedNoticeOf } from "@/shared/settings/field-behaviour";
 import { ActionForm } from "@/web/components/custom/action-form";
 import { type SavedNotice, useSettingsFormGroup } from "@/web/components/custom/settings-form-group";
 import { UnsavedChangesFooter } from "@/web/components/custom/unsaved-changes-footer";
@@ -27,7 +27,7 @@ type CardProps<TValues extends FieldValues, TOutput, TSaved> = {
     save: Save<TOutput, TSaved>;
     saved: string;
     /** The success toast's second line; by default what `fields` say about when they take effect. */
-    savedDescription?: string;
+    savedDescription?: SavedDescription;
     /** The App settings fields the card saves. */
     fields?: readonly FieldId[];
     /** A next step offered on the success toast, such as deploying what was just saved. */
@@ -37,6 +37,8 @@ type CardProps<TValues extends FieldValues, TOutput, TSaved> = {
      * made while the save ran stay on top as unsaved changes.
      */
     afterSave?: (values: TValues, saved: TSaved | undefined) => TValues;
+    /** How many changes the values hold against the saved ones, where one field holds many, such as a variables list. */
+    changeCount?: (values: TValues) => number;
     editable?: boolean;
     contentClassName?: string;
     children: ReactNode;
@@ -49,7 +51,8 @@ type SettingsFormCardProps<TValues extends FieldValues, TOutput, TSaved> = Omit<
 > &
     ({ save: Save<TOutput, TSaved>; mutation?: never } | { mutation: FormMutation<TOutput, TSaved>; save?: never });
 
-type SaveOutcome<TValues, TSaved> = { result: ServerActionResult<unknown, TSaved>; sent?: TValues };
+/** A save's answer, the values it sent, and how many fields it changed. */
+type SaveOutcome<TValues, TSaved> = { result: ServerActionResult<unknown, TSaved>; sent?: TValues; changes?: number };
 
 /**
  * A settings card that saves its form through a `save` function or an API mutation. Inside a `SettingsFormGroup` it saves with
@@ -87,26 +90,41 @@ function StandaloneCard<TValues extends FieldValues, TOutput, TSaved>({
     savedDescription,
     savedAction,
     afterSave = (values) => values,
+    changeCount,
     editable = true,
     contentClassName = "space-y-4",
     children,
 }: CardProps<TValues, TOutput, TSaved>) {
     // Each save carries the form values it sent, so its answer applies to those and not to later edits.
-    const [outcome, formAction] = useActionState<SaveOutcome<TValues, TSaved>, { values: TOutput; sent: TValues }>(
-        async (previous, { values, sent }) => ({ result: await save(previous.result, values), sent }),
-        { result: initialFormState },
-    );
+    const [outcome, formAction] = useActionState<
+        SaveOutcome<TValues, TSaved>,
+        { values: TOutput; sent: TValues; changes: number }
+    >(async (previous, { values, sent, changes }) => ({ result: await save(previous.result, values), sent, changes }), {
+        result: initialFormState,
+    });
     const state = outcome.result;
     // The hook is typed per Zod schema; this card is generic over the form values instead.
     useFormActionResult(state, form as unknown as Parameters<typeof useFormActionResult>[1], () => {
         if (outcome.sent) resetAfterSave(form, outcome.sent, afterSave(outcome.sent, state.data));
-        toast.success(saved, { description: savedDescription, action: savedAction });
+        toast.success(saved, {
+            description: describeSaved(savedDescription, outcome.changes ?? 1),
+            action: savedAction,
+        });
     });
 
     return (
         <Card>
             <CardTop title={title} description={description} />
-            <ActionForm form={form} action={(values) => formAction({ values, sent: snapshotValues(form.getValues()) })}>
+            <ActionForm
+                form={form}
+                action={(values) =>
+                    formAction({
+                        values,
+                        sent: snapshotValues(form.getValues()),
+                        changes: changesToSave(form, changeCount),
+                    })
+                }
+            >
                 <CardContent className={contentClassName}>{children}</CardContent>
                 {editable && (
                     <UnsavedChangesFooter
@@ -125,6 +143,14 @@ function countChangedFields(isDirty: boolean, dirtyFields: object) {
     return isDirty ? Math.max(1, Object.keys(dirtyFields).length) : 0;
 }
 
+/** What a save sends, counted before it resets the form: the card's own count, else its changed fields. */
+function changesToSave<TValues extends FieldValues>(
+    form: UseFormReturn<TValues, unknown, unknown>,
+    changeCount?: (values: TValues) => number,
+) {
+    return changeCount?.(form.getValues()) ?? countChangedFields(form.formState.isDirty, form.formState.dirtyFields);
+}
+
 function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     title,
     description,
@@ -134,6 +160,7 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     savedDescription,
     savedAction,
     afterSave = (values) => values,
+    changeCount,
     editable = true,
     contentClassName = "space-y-4",
     children,
@@ -144,7 +171,7 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     const { isDirty, dirtyFields } = form.formState;
     const dirty = editable ? countChangedFields(isDirty, dirtyFields) : 0;
 
-    const apply = ({ result, sent }: Required<SaveOutcome<TValues, TSaved>>): SavedNotice | undefined => {
+    const apply = ({ result, sent, changes }: Required<SaveOutcome<TValues, TSaved>>): SavedNotice | undefined => {
         FormUtils.mapValidationErrorsToForm(result, form as unknown as Parameters<typeof useFormActionResult>[1]);
         if (result.status !== "success") {
             setError(result.message);
@@ -153,13 +180,15 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
         setError(undefined);
         // As a card on its own does through useFormActionResult: a save may change what any query shows.
         resetAfterSave(form, sent, afterSave(sent, result.data));
-        return { title: saved, description: savedDescription, action: savedAction };
+        return { title: saved, description: savedDescription, action: savedAction, changes };
     };
     const submit = async () => {
         let outcome: Required<SaveOutcome<TValues, TSaved>> | undefined;
         await form.handleSubmit(async (values) => {
             const sent = snapshotValues(form.getValues());
-            outcome = { result: await save(initialFormState, values), sent };
+            // Counted before the save, which resets what the values are compared with.
+            const changes = changeCount?.(form.getValues()) ?? dirty;
+            outcome = { result: await save(initialFormState, values), sent, changes };
         })();
         // Reset only once handleSubmit is done: it writes its own form state after the callback.
         return outcome && apply(outcome);

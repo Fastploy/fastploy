@@ -436,6 +436,7 @@ function historyEntry(
         deploymentId: request.id,
         buildMethod,
         imageCopy: imageCopyOf(request),
+        reusedImage: request.imageReusedAt !== null,
     };
 }
 

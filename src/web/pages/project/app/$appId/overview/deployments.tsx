@@ -541,7 +541,7 @@ function DeploymentDetails({
             )}
             <FileSource appId={app.id} deploymentId={item.deploymentId} />
             <span className="block text-label-13 text-muted-foreground">
-                {builds ? "Build and deploy log" : "Deploy log"}
+                {builds && !item.reusedImage ? "Build and deploy log" : "Deploy log"}
             </span>
             <div className={cn("flex min-h-0 flex-col", logHeight)}>
                 <BuildLogsStreamed deploymentId={item.deploymentId} fullHeight />

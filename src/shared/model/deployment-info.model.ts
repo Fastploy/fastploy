@@ -98,6 +98,8 @@ export const deploymentInfoZodModel = z.object({
     imageCopy: imageCopyZodModel.optional(),
     /** Seconds the Build took, when this Deployment ran one that has finished. */
     buildSeconds: z.number().optional(),
+    /** A Git App's Deployment that runs an image an earlier build made, so it built nothing itself. */
+    reusedImage: z.boolean().optional(),
     /** The Zeeli Vault version and environment this Deployment's Vault variables came from. */
     vault: z.object({ version: z.number(), projectName: z.string(), environmentName: z.string() }).optional(),
     trigger: deploymentTriggerZodModel.optional(),
@@ -109,6 +111,7 @@ export const deploymentDetailsResponseZodModel = deploymentInfoZodModel
     .omit({
         rolloutId: true,
         buildJobName: true,
+        reusedImage: true,
     })
     .extend({
         appId: z.string(),

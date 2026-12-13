@@ -91,6 +91,7 @@ class BuildQueueService {
                 buildJobName: build.name,
                 buildFingerprint: build.fingerprint,
                 buildWaitsForId: null,
+                imageReusedAt: null,
                 buildState: "QUEUED",
                 buildMethod: build.method,
                 buildQueuedAt: now,

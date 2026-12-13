@@ -108,7 +108,6 @@ function useAppActions(app: AppExtendedModel, onDeleted?: () => void, managedBy?
                 projectId: app.projectId,
                 projectName: app.project.name,
                 environmentId: app.environmentId,
-                sourceType: app.sourceType,
             },
             forceBuild,
         );

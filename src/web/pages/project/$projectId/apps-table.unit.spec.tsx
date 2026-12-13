@@ -243,7 +243,6 @@ describe("AppTable", () => {
                 projectId: "project-1",
                 environmentId: "demo-environment",
                 projectName: "Demo Project",
-                sourceType: "CONTAINER",
             },
             false,
             { bulk: true },

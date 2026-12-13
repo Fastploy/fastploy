@@ -109,7 +109,6 @@ export default function AppTable({
                     projectId,
                     projectName: item.project.name,
                     environmentId: item.environmentId,
-                    sourceType: item.sourceType,
                 },
                 false,
                 { bulk: true },

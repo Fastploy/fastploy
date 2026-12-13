@@ -326,6 +326,25 @@ describe("durable App deployment ordering", () => {
         );
         expect(await record(rollback)).toMatchObject(ran);
         expect(await record(retry)).toMatchObject({ buildJobName: null, buildDigest: null, buildFingerprint: null });
+        // Naming the earlier build is not reusing it: only the decision to run its image marks the rollback.
+        expect((await record(rollback)).imageReusedAt).toBeNull();
+        await service.recordBuild(rollback, { tag: "build-a", digest }, undefined, true);
+        expect((await record(rollback)).imageReusedAt).toBeInstanceOf(Date);
+        await service.recordBuild(rollback, { tag: "build-b", digest });
+        expect((await record(rollback)).imageReusedAt).toBeNull();
+        expect((await record(built)).imageReusedAt).toBeNull();
+
+        // A run again that waits for another build, or finds the image gone, leaves no earlier run's mark.
+        await service.recordBuild(rollback, { tag: "build-a", digest }, undefined, true);
+        await service.forgetImageReuse(rollback);
+        expect((await record(rollback)).imageReusedAt).toBeNull();
+        await service.recordBuild(rollback, { tag: "build-a", digest }, undefined, true);
+        await service.waitForBuild(rollback, built);
+        expect(await record(rollback)).toMatchObject({
+            imageReusedAt: null,
+            buildJobName: null,
+            buildWaitsForId: built,
+        });
     });
 
     it("applies build completions from immutable input and fences them after direct image deployment", async () => {

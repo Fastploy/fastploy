@@ -10,11 +10,18 @@ import {
     useState,
 } from "react";
 import { toast } from "sonner";
+import { describeSaved, type SavedDescription } from "@/shared/settings/field-behaviour";
 import { Button } from "@/web/components/ui/button";
 import { Spinner } from "@/web/components/ui/spinner";
 import { UNSAVED_ATTRIBUTE } from "./settings-form-group.utils";
 
-export type SavedNotice = { title: string; description?: string; action?: { label: string; onClick: () => void } };
+/** What a card saved: its toast, and how many changes it saved, which the toast's second line may count. */
+export type SavedNotice = {
+    title: string;
+    description?: SavedDescription;
+    action?: { label: string; onClick: () => void };
+    changes: number;
+};
 
 /** One settings card in a group: how many fields it changed, and how it saves or drops them. */
 type Member = {
@@ -36,13 +43,31 @@ function toastSaved(notices: SavedNotice[]) {
     const [first] = notices;
     if (!first) return;
     if (notices.length === 1) {
-        toast.success(first.title, { description: first.description, action: first.action });
+        toast.success(first.title, {
+            description: describeSaved(first.description, first.changes),
+            action: first.action,
+        });
         return;
     }
     toast.success("Changes saved", {
-        description: notices.find(({ description }) => description)?.description,
+        description: combinedDescription(notices),
         action: notices.find(({ action }) => action)?.action,
     });
+}
+
+/**
+ * A counted line, such as deploying to apply the changes, counts only the cards that count theirs: a card whose
+ * changes apply at once has none waiting.
+ */
+function combinedDescription(notices: SavedNotice[]) {
+    const counted = notices.filter(({ description }) => typeof description === "function");
+    const [first] = counted;
+    if (first)
+        return describeSaved(
+            first.description,
+            counted.reduce((sum, notice) => sum + notice.changes, 0),
+        );
+    return describeSaved(notices.find(({ description }) => description)?.description, 0);
 }
 
 function dirtyMembers(members: Map<string, Member>) {

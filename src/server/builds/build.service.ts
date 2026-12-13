@@ -42,9 +42,9 @@ const buildStarts = new KeyedQueue("fastploy:build-start");
 /**
  * The build's name, the commit and its message, the image's digest once there is one, and the fingerprint. The name is
  * null while the Deployment waits for another App's build of the same image, and there is no fingerprint when the
- * Deployment already recorded it, or runs a rollback's image.
+ * Deployment already recorded it, or runs a rollback's image. The last is true when the image is an earlier build's.
  */
-type BuildOutcome = [string | null, string, string, string | null, string?];
+type BuildOutcome = [string | null, string, string, string | null, string?, boolean?];
 
 /** The Compute's registry holds their images too. */
 function otherAppsOnCompute(app: AppExecutionModel) {
@@ -114,8 +114,6 @@ class BuildService {
         const own = await this.ownBuild(deploymentId, app, buildsForApp, revision);
         if (own) return own;
         const buildMethod = this.getBuildMethod(app);
-        await dlog(deploymentId, `Initialized app build...`);
-        await dlog(deploymentId, `Selected build method: ${buildMethod}`);
         await dlog(deploymentId, `Trying to clone repository...`);
         const { latestRemoteGitHash, latestRemoteGitCommitMessage } = revision?.gitCommitHash
             ? {
@@ -164,7 +162,14 @@ class BuildService {
                 ? undefined
                 : await this.existingBuild(deploymentId, app, latestRemoteGitHash, fingerprint);
             if (reused)
-                return [reused.tag, latestRemoteGitHash, latestRemoteGitCommitMessage, reused.digest, fingerprint];
+                return [
+                    reused.tag,
+                    latestRemoteGitHash,
+                    latestRemoteGitCommitMessage,
+                    reused.digest,
+                    fingerprint,
+                    reused.tag !== null,
+                ];
             return this.queueBuild(deploymentId, app, latestRemoteGitHash, latestRemoteGitCommitMessage, {
                 variables,
                 fingerprint,
@@ -257,7 +262,7 @@ class BuildService {
                     { appId: app.id, tag: copy.tag },
                 );
                 // Before the turn ends: registry cleanup keeps a tag only while a Deployment names it.
-                await appDeploymentService.recordBuild(deploymentId, copy, fingerprint);
+                await appDeploymentService.recordBuild(deploymentId, copy, fingerprint, true);
             });
         } catch (error) {
             console.warn(`[Build] Copying the image ${image.tag} of App ${source.appId} failed.`, error);
@@ -304,8 +309,9 @@ class BuildService {
                 deploymentId,
                 `Running the image of build ${buildJobName} (commit ${gitCommitHash.slice(0, 7)}).`,
             );
-            return [image.tag, gitCommitHash, revision?.gitCommitMessage ?? "", image.digest];
+            return [image.tag, gitCommitHash, revision?.gitCommitMessage ?? "", image.digest, undefined, true];
         }
+        await appDeploymentService.forgetImageReuse(deploymentId);
         await dlog(
             deploymentId,
             `The image of build ${buildJobName} is no longer in the registry, so commit ${gitCommitHash.slice(0, 7)} builds again.`,

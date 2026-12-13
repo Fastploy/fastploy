@@ -179,6 +179,17 @@ describe("CreateProjectActions", () => {
         expect(mocks.template).not.toHaveBeenCalled();
     });
 
+    it("cuts a database's description short before its name, so PostgreSQL shows whole", async () => {
+        openMenu();
+        await act(async () => fireEvent.click(row(/^Database/)));
+        const name = screen.getByText("PostgreSQL", { selector: "span" });
+        const detail = name.nextElementSibling;
+        expect(detail?.textContent).toMatch(/^Version /);
+        // The description starts from no width and takes only what the name leaves; the name keeps its own.
+        expect(detail?.className).toContain("flex-1");
+        expect(name.className).not.toContain("flex-1");
+    });
+
     it("adds a database at its recommended version and usual size with one press of its button", async () => {
         openMenu();
         await act(async () => fireEvent.click(row(/^Database/)));

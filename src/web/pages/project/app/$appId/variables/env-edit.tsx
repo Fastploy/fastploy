@@ -9,6 +9,7 @@ import {
     appVariablesFormZodModel,
 } from "@/shared/model/env-edit.model";
 import type { ServerActionResult } from "@/shared/model/server-action-error-return.model";
+import { deployToApply, type SavedDescription } from "@/shared/settings/field-behaviour";
 import { type AppRef, appPath } from "@/shared/utils/dashboard-paths.utils";
 import { EnvironmentReference } from "@/web/components/custom/environment-reference";
 import { EnvironmentVariableEditor, type VariableLock } from "@/web/components/custom/environment-variable-editor";
@@ -55,7 +56,7 @@ export default function EnvEdit({
                 guarded(changedVariableFields(before, values.variables), () => saveEnvVariables(values))
             }
             saved="Variables saved"
-            savedDescription="Deploy the App to apply them."
+            savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}
             locks={locks}
         />
@@ -130,7 +131,7 @@ export function VariablesCard({
         before: string,
     ) => Promise<ServerActionResult<unknown, AppVariablesFormModel>>;
     saved: string;
-    savedDescription: string;
+    savedDescription: SavedDescription;
     savedAction?: { label: string; onClick: () => void };
     emptyMessage?: string;
     /** Names marked with a lock and why, such as generated ones. */
@@ -154,6 +155,9 @@ export function VariablesCard({
             form={form}
             save={(state, values) => save(state, values, form.formState.defaultValues?.variables ?? "")}
             afterSave={(values, stored) => stored ?? values}
+            changeCount={(values) =>
+                changedVariableFields(form.formState.defaultValues?.variables ?? "", values.variables).length
+            }
             saved={saved}
             savedDescription={savedDescription}
             savedAction={savedAction}

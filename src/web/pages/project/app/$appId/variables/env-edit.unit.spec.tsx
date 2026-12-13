@@ -131,7 +131,12 @@ describe("EnvEdit", () => {
         expect(overrideFileFields).toHaveBeenCalledWith(app.id, ["env.MODE"]);
         // The form continues from the saved revision only once the save has finished; an edit made before that
         // races the form's reset to the saved text.
-        await waitFor(() => expect(mocks.saved).toHaveBeenCalledWith("Variables saved", expect.anything()));
+        await waitFor(() =>
+            expect(mocks.saved).toHaveBeenCalledWith(
+                "Variables saved",
+                expect.objectContaining({ description: "Deploy the App to apply the change." }),
+            ),
+        );
 
         await replaceText("MODE=b\nTOKEN=y");
         fireEvent.submit(form);
@@ -201,6 +206,30 @@ describe("EnvEdit", () => {
         fireEvent.submit(form);
         await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
         expect(mocks.save.mock.calls[1][1]).toEqual({ variables: "A=1", revision: "r2" });
+    });
+
+    it("counts every variable added, changed or removed when it says to deploy them", async () => {
+        mocks.save.mockResolvedValueOnce({
+            status: "success",
+            data: { variables: "A=2\nC=3\nD=4\nE=5", revision: "r2" },
+        });
+        const { container } = renderEdit(
+            <EnvEdit
+                app={app}
+                variables={{ names: ["A", "B"], form: { variables: "A=1\nB=1", revision: "r1" } }}
+                readonly={false}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Edit variables" }));
+        // A changed, B removed, C, D and E added: five changes in the one text field.
+        await replaceText("A=2\nC=3\nD=4\nE=5");
+        fireEvent.submit(container.querySelector("form") as HTMLFormElement);
+        await waitFor(() =>
+            expect(mocks.saved).toHaveBeenCalledWith(
+                "Variables saved",
+                expect.objectContaining({ description: "Deploy the App to apply the changes." }),
+            ),
+        );
     });
 
     describe("while a save runs", () => {

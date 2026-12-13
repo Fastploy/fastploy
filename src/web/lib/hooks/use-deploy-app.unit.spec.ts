@@ -42,7 +42,7 @@ it("starts the App's clock at this deploy, not the one before it", async () => {
     await act(() => result.current(app, false, { bulk: true }));
 
     const status = useAppStatus.getState().appStatus.get(app.id);
-    expect(status?.deploymentStatus).toBe("BUILDING");
+    expect(status?.deploymentStatus).toBe("PENDING");
     expect(status?.deploymentStartedAt).not.toBe(earlier);
     expect(Date.parse(status?.deploymentStartedAt ?? "")).toBeGreaterThan(Date.parse(earlier));
 });
@@ -58,4 +58,24 @@ it("puts the App back as it was when the Compute refuses the deploy", async () =
     await act(() => result.current(app, false, { bulk: true }));
 
     expect(useAppStatus.getState().appStatus.get(app.id)?.deploymentStatus).toBe("SHUTDOWN");
+});
+
+it("shows a Git App's deploy as queued, never building, while the Compute has not said whether it builds", async () => {
+    const api = createTestApi();
+    const routing = createTestRouter();
+    let seen: string | undefined;
+    let activity: string | undefined;
+    api.answer(appContracts.deployApp, () => {
+        seen = useAppStatus.getState().appStatus.get(app.id)?.deploymentStatus;
+        activity = useDeploymentActivity.getState().activities[0]?.status;
+        return { deploymentId: "d-1" };
+    });
+    const { result } = renderHook(() => useDeployApp(), {
+        wrapper: ({ children }) => routing.wrapper({ children: api.wrapper({ children }) }),
+    });
+
+    await act(() => result.current(app, false, { bulk: true }));
+
+    expect(seen).toBe("PENDING");
+    expect(activity).toBe("PENDING");
 });

@@ -573,6 +573,7 @@ describe("Deployment history sources", () => {
                 gitCommitHash: true,
                 gitCommitMessage: true,
                 buildJobName: true,
+                imageReusedAt: true,
                 imageCopyStartedAt: true,
                 imageStorageBusySince: true,
             },

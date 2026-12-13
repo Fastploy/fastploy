@@ -65,6 +65,18 @@ it("saves another branch and root directory as one setting, and offers to deploy
     expect(screen.getByRole("button", { name: "Deploy now" })).toBeTruthy();
 });
 
+it("searches the repository's branches however few it has", async () => {
+    render(<GeneralAppBranch app={app} readonly={false} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /main/ }));
+    await screen.findByRole("option", { name: "feature/search" });
+    fireEvent.change(screen.getByPlaceholderText("Search branches…"), { target: { value: "feat" } });
+
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["feature/search"]);
+    fireEvent.change(screen.getByPlaceholderText("Search branches…"), { target: { value: "release" } });
+    expect(screen.getByText("No branch matches.")).toBeTruthy();
+});
+
 it("leaves the root directory to the Dockerfile path of a Dockerfile build", () => {
     render(<GeneralAppBranch app={{ ...app, buildMethod: "DOCKERFILE" }} readonly={false} />);
     expect(screen.queryByLabelText(/^Root directory/)).toBeNull();

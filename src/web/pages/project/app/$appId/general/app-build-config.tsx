@@ -9,6 +9,7 @@ import {
     buildMethodLabels,
     toBuildMethod,
 } from "@/shared/model/app-source-info.model";
+import { deployToApply } from "@/shared/settings/field-behaviour";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { LearnMore } from "@/web/components/custom/learn-more";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
@@ -49,7 +50,7 @@ export default function GeneralAppBuildConfig({ app, readonly }: AppSettingsProp
                 guarded(changedFields(form.formState.dirtyFields), () => saveAppBuildConfig(values))
             }
             saved="Build settings saved"
-            savedDescription="Deploy the App to apply them."
+            savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}
             afterSave={(values) => ({ ...values, dockerBuildArgs: "" })}
             editable={!readonly}

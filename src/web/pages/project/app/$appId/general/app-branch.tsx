@@ -56,6 +56,7 @@ export default function GeneralAppBranch({ app, readonly }: AppSettingsProps) {
                             placeholder="Choose a branch"
                             searchPlaceholder="Search branches…"
                             emptyMessage="No branch matches."
+                            searchThreshold={0}
                             disabled={field.disabled}
                             onChange={field.onChange}
                         />

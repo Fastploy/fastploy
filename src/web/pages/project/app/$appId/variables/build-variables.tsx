@@ -4,6 +4,7 @@ import { type KeyboardEvent, useId, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type BuildVariableNamesFormModel, buildVariableNamesFormZodModel } from "@/shared/model/env-edit.model";
+import { deployToApply } from "@/shared/settings/field-behaviour";
 import { automaticBuildReason, isBuildVariable } from "@/shared/utils/build-variables.utils";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
@@ -14,7 +15,7 @@ import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import { deployNowAction } from "../deploy-now";
 import { useFileGuardedSave } from "../managed-by-file";
 import { useAppSettingSave } from "../use-app-setting-save";
-import { buildVariableNameProblem } from "./build-variables.utils";
+import { buildVariableNameProblem, changedBuildVariableNames } from "./build-variables.utils";
 import { useVaultKeys } from "./zeeli-vault-selection";
 
 /**
@@ -49,8 +50,14 @@ export default function BuildVariables({
             form={form}
             save={(_state, values) => guarded(["buildVariableNames"], () => saveBuildVariableNames(values))}
             afterSave={(values, saved) => saved ?? values}
+            changeCount={(values) =>
+                changedBuildVariableNames(
+                    form.formState.defaultValues?.buildVariableNames ?? [],
+                    values.buildVariableNames,
+                )
+            }
             saved="Build variables saved"
-            savedDescription="Deploy the App to apply them."
+            savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}
             editable={!readonly}
         >
