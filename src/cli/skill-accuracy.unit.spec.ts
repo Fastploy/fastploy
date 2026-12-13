@@ -61,7 +61,8 @@ function optionType(command: Command, name: string) {
 
 function problems(invocation: string) {
     // A quoted value, such as --project "My project", is one word.
-    const words = (invocation.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((word) => word.replace(/^\[|\]$/g, ""));
+    const written = invocation.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    const words = written.map((word) => word.replace(/^\[|\]$/g, ""));
     // Placeholders such as `fastploy COMMAND --help`, and `help` itself, which main handles.
     if (!/^[a-z]/.test(words[0]) || words[0] === "help") return [];
     const command =
@@ -72,6 +73,10 @@ function problems(invocation: string) {
         return GROUPS.has(words[0]) && words.length === 1
             ? []
             : [`fastploy ${words.slice(0, 2).join(" ")} is no command`];
+    // Under `cron`, `deploy` or `changes`, a lowercase word is a subcommand: the docs write a service as SERVICE,
+    // and a usage line as [service].
+    if (command.name === words[0] && GROUPS.has(words[0]) && /^[a-z]/.test(written[1] ?? ""))
+        return [`fastploy ${words[0]} ${words[1]} is no command`];
     const { unknown, positionals } = argumentsOf(command, words.slice(command.name.split(" ").length));
     const tooMany = positionals > positionalLimit(command);
     return [
@@ -112,6 +117,8 @@ describe("the agent skill and the docs it links to", () => {
         "`fastploy backups --bogus`",
         "`fastploy cron delete SERVICE JOB`",
         "`fastploy frobnicate`",
+        "`fastploy cron delete`",
+        "`fastploy deploy destroy`",
         "```sh\nfastploy deploy --no-such-flag\n```",
     ])("refuses %s", (text) => {
         const found = invocations(text);

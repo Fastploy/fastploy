@@ -98,7 +98,7 @@ When the Project or Environment does not exist, `link` says so and suggests `--c
 fastploy plan
 fastploy plan --local
 fastploy deploy
-fastploy deploy web
+fastploy deploy SERVICE
 ```
 
 `plan` shows what deploying would change, for the file on GitHub. `plan --local` previews the file in your checkout before you push it; that plan cannot be applied.
@@ -172,9 +172,9 @@ Which one to use:
 ## Changes waiting to deploy
 
 ```sh
-fastploy changes web
-fastploy changes discard web --key setting:cpuLimit
-fastploy changes discard web --all
+fastploy changes SERVICE
+fastploy changes discard SERVICE --key setting:cpuLimit
+fastploy changes discard SERVICE --all
 ```
 
 `changes` lists what was saved for a service, in the dashboard or with `fastploy env`, that its running Deployment does not have yet, as old → new values, such as `CPU cap: 0.5 cores → 1 cores (setting:cpuLimit)`. Variables appear by name only. `changes discard` puts back what the running Deployment has, for the changes named with `--key` (repeat it for several) or for every one with `--all`. Discarding something added since the last deploy, such as a Volume, deletes it with its data, so that asks first: an agent or CI job exits 2 until it runs again with `--yes`. Discarding needs a key with full access. To keep a change to something `fastploy.yaml` sets, write it into the file and deploy.
@@ -222,16 +222,16 @@ Options go before `--`, and everything after it is the command. Its words run as
 
 Ctrl+C cancels the run: its Server sends it the stop signal and kills what is left after the App's grace period. So does closing the terminal. The CLI waits up to a minute for that and exits 130; press Ctrl+C again to leave at once. When the CLI loses its connection, the run goes on for five minutes: the CLI picks it up again if the connection returns, and otherwise Fastploy cancels the run within about a minute after that. So a run never outlives the terminal, job or agent that started it. For work that should go on by itself, use a [cron job](fastploy-yaml.md) and `fastploy cron run`.
 
-A command stops after 60 minutes; `--timeout` sets up to 1440. A run that Fastploy stopped at that limit, or that could not start, exits 1 with the code `run_failed` and the reason. With `--json`, `run` prints nothing as it goes and one document at the end: `service`, `run` (its name), `status` (`SUCCEEDED`, `FAILED` or `CANCELLED`), `exitCode`, `output` (every line it printed), `startedAt`, `finishedAt`, and `failureReason` and `failure` when it failed. Fastploy keeps each run and its output 7 days: `fastploy cron runs web` lists them, and the Cron jobs section of the App's Settings shows them.
+A command stops after 60 minutes; `--timeout` sets up to 1440. A run that Fastploy stopped at that limit, or that could not start, exits 1 with the code `run_failed` and the reason. With `--json`, `run` prints nothing as it goes and one document at the end: `service`, `run` (its name), `status` (`SUCCEEDED`, `FAILED` or `CANCELLED`), `exitCode`, `output` (every line it printed), `startedAt`, `finishedAt`, and `failureReason` and `failure` when it failed. Fastploy keeps each run and its output 7 days: `fastploy cron runs SERVICE` lists them, and the Cron jobs section of the App's Settings shows them.
 
 ## Cron jobs
 
 ```sh
-fastploy cron web
-fastploy cron runs web nightly-report --since 7d
-fastploy logs web --run 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
-fastploy cron run web nightly-report
-fastploy cron cancel web 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
+fastploy cron SERVICE
+fastploy cron runs SERVICE nightly-report --since 7d
+fastploy logs SERVICE --run 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
+fastploy cron run SERVICE nightly-report
+fastploy cron cancel SERVICE 0b8e4a52-7c1d-4e3f-9a6b-2d5c8e1f4a70
 ```
 
 `cron` lists a service's cron jobs: each schedule (UTC), whether it is on, its next run, and how its latest run went. `cron runs` lists the runs of the last 7 days, newest first, both scheduled and started by a person, or one cron job's with its name; `--since` takes `10m`, `2h`, `1d` or a date and time. Each run says whether its schedule or a person started it (`trigger`), when it was due, started and ended, its `status` and `exitCode`, and why it failed in `failureReason`:
