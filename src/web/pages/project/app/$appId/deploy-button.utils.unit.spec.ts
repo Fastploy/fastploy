@@ -14,6 +14,13 @@ describe("deployButton", () => {
         expect(deployButton(git, false)).toEqual({ label: "Deploy", description: "Builds main and runs it." });
     });
 
+    it("deploys an App whose every deploy failed as a first Deploy, not as changes", () => {
+        expect(deployButton(image, true, { changes: ["New App", "Last deploy failed"] })).toEqual({
+            label: "Deploy",
+            description: "Runs n8nio/n8n:2.42.7.",
+        });
+    });
+
     it("deploys changes, naming them, when settings changed since the running Deployment", () => {
         expect(deployButton(image, true, { changes: ["Variables", "Scale", "Last deploy failed"] })).toEqual({
             label: "Deploy changes",

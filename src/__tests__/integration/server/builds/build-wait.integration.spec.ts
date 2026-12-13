@@ -39,6 +39,7 @@ import deploymentService from "@/server/deployments/deployment.service";
 import deploymentCancelService from "@/server/deployments/deployment-cancel.service";
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
+import { DeploymentRetryingError } from "@/shared/model/service.exception.model";
 
 const COMMIT = "a".repeat(40);
 const DIGEST = `sha256:${"d".repeat(64)}`;
@@ -130,6 +131,18 @@ describe("Deployments of the same commit and build inputs that start together bu
                 });
                 return [`build-${deploymentId}`, COMMIT, "fix", null, fingerprint];
             });
+    });
+
+    it("leaves a build that ended while its Server was offline for the build runner to hand over again", async () => {
+        const id = await stagingBuilding();
+        vi.mocked(deploymentService.createDeployment).mockRejectedValueOnce(new Error("Compute Agent is offline."));
+
+        // The build runner marks a build handled only once this answers, so it must fail while the Deployment waits.
+        await expect(buildEnded(staging, id)).rejects.toBeInstanceOf(DeploymentRetryingError);
+        expect(await record(id)).toMatchObject({ status: "BUILDING", failingSince: expect.any(Date) });
+
+        await buildEnded(staging, id);
+        expect(await record(id)).toMatchObject({ status: "DEPLOYING", failingSince: null });
     });
 
     it("waits for the other Environment's build without a Job of its own, then copies its image", async () => {

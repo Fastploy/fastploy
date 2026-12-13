@@ -15720,8 +15720,31 @@ paths:
                 properties:
                   deploymentId:
                     type: string
+                  status:
+                    anyOf:
+                      - type: string
+                        const: UNKNOWN
+                      - type: string
+                        const: BUILDING
+                      - type: string
+                        const: ERROR
+                      - type: string
+                        const: DEPLOYED
+                      - type: string
+                        const: DEPLOYING
+                      - type: string
+                        const: SHUTDOWN
+                      - type: string
+                        const: SHUTTING_DOWN
+                      - type: string
+                        const: PENDING
+                      - type: string
+                        const: CANCELLED
+                  errorMessage:
+                    type: string
                 required:
                   - deploymentId
+                  - status
                 additionalProperties: false
         "400":
           description: Bad Request
@@ -16452,8 +16475,31 @@ paths:
                 properties:
                   deploymentId:
                     type: string
+                  status:
+                    anyOf:
+                      - type: string
+                        const: UNKNOWN
+                      - type: string
+                        const: BUILDING
+                      - type: string
+                        const: ERROR
+                      - type: string
+                        const: DEPLOYED
+                      - type: string
+                        const: DEPLOYING
+                      - type: string
+                        const: SHUTDOWN
+                      - type: string
+                        const: SHUTTING_DOWN
+                      - type: string
+                        const: PENDING
+                      - type: string
+                        const: CANCELLED
+                  errorMessage:
+                    type: string
                 required:
                   - deploymentId
+                  - status
                 additionalProperties: false
         "400":
           description: Bad Request

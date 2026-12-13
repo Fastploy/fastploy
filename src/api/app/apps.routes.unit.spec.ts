@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
     stored: vi.fn(),
     siblings: vi.fn(),
     fileMounts: vi.fn(),
-    buildAndDeploy: vi.fn(),
+    requestDeploy: vi.fn(),
     redeploy: vi.fn(),
     issueDeployHook: vi.fn(),
     variables: vi.fn(),
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     kept: vi.fn(),
     hasAny: vi.fn(),
     running: vi.fn(),
+    runningCommit: vi.fn(),
     fileSource: vi.fn(),
     membership: vi.fn(),
     history: vi.fn(),
@@ -45,7 +46,7 @@ vi.mock("@/server/apps/app.service", () => ({
         getByIdOrUndefined: vi.fn(),
         countPushDeploySiblings: async () => 2,
         getFileMountsWithContent: mocks.fileMounts,
-        buildAndDeploy: mocks.buildAndDeploy,
+        requestDeploy: mocks.requestDeploy,
         redeployPrevious: mocks.redeploy,
         issueDeployHookId: mocks.issueDeployHook,
     },
@@ -65,7 +66,12 @@ vi.mock("@/server/connections/github-app.service", () => ({
 vi.mock("@/server/connections/object-storage-connection.service", () => ({ default: { getAll: async () => [] } }));
 vi.mock("@/server/connections/zeeli-vault-link.service", () => ({ default: { getView: mocks.vaultLink } }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
-    default: { hasAny: mocks.hasAny, getRunningRevision: mocks.running, getFileSource: mocks.fileSource },
+    default: {
+        hasAny: mocks.hasAny,
+        getRunningRevision: mocks.running,
+        getRunningCommit: mocks.runningCommit,
+        getFileSource: mocks.fileSource,
+    },
 }));
 vi.mock("@/server/deployments/deployment.service", () => ({
     default: {
@@ -108,6 +114,7 @@ vi.mock("@/server/signals/rollout.signal", () => ({ rolloutSignal: { publish: vi
 
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
+import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { appRoutesUnderTest, TEST_SESSION } from "./app-routes-test.utils";
 import { appsRoutes } from "./apps.routes";
@@ -269,6 +276,14 @@ describe("the App page", () => {
         expect(JSON.stringify(body)).not.toContain("v1:");
     });
 
+    it("answers the commit and branch the running Deployment was built from, with its page", async () => {
+        const running = { hash: "f".repeat(40), branch: "feature/search", url: "https://github.com/acme/web/commit/f" };
+        mocks.runningCommit.mockResolvedValueOnce(running);
+        const { body } = await call("GET", `/apps/${APP}/settings`);
+        expect((body as { runningCommit?: unknown }).runningCommit).toEqual(running);
+        expect(mocks.runningCommit).toHaveBeenCalledWith(APP);
+    });
+
     it("names each Backup schedule's Storage Connection, and Fastploy Backups once this installation no longer offers it", async () => {
         const storage = await import("@/server/connections/object-storage-connection.service");
         const backups = await import("@/server/backups/backup-policy.service");
@@ -340,19 +355,19 @@ describe("the App page", () => {
 
 describe("deploying", () => {
     it("records a deploy with changes as a deploy, and one without as a redeploy", async () => {
-        mocks.buildAndDeploy.mockResolvedValue(DEPLOYMENT);
+        mocks.requestDeploy.mockResolvedValue(DEPLOYMENT);
         mocks.changes.mockResolvedValueOnce(["Variables", "Last deploy failed"]);
         const deployed = await call("POST", `/apps/${APP}/deploy`, { deploymentId: DEPLOYMENT });
         expect(deployed).toEqual({ status: 200, body: { deploymentId: DEPLOYMENT } });
         expect(mocks.changes).toHaveBeenCalledWith("org-1", APP);
-        expect(mocks.buildAndDeploy).toHaveBeenLastCalledWith(APP, false, DEPLOYMENT, undefined, {
+        expect(mocks.requestDeploy).toHaveBeenLastCalledWith(APP, false, DEPLOYMENT, undefined, {
             trigger: "deploy",
             triggeredBy: "Alex",
         });
 
         mocks.changes.mockResolvedValueOnce(["Last deploy failed"]);
         await call("POST", `/apps/${APP}/deploy`, { forceBuild: true });
-        expect(mocks.buildAndDeploy).toHaveBeenLastCalledWith(APP, true, undefined, undefined, {
+        expect(mocks.requestDeploy).toHaveBeenLastCalledWith(APP, true, undefined, undefined, {
             trigger: "redeploy",
             triggeredBy: "Alex",
         });
@@ -360,14 +375,28 @@ describe("deploying", () => {
         expect((await call("POST", `/apps/${APP}/deploy`, { deploymentId: "not-a-uuid" })).status).toBe(422);
     });
 
+    it("answers a deploy whose attempt will be tried again as started, and one that failed for good as failed", async () => {
+        mocks.changes.mockResolvedValue(["Variables"]);
+        mocks.requestDeploy.mockResolvedValueOnce(DEPLOYMENT);
+        expect(await call("POST", `/apps/${APP}/deploy`, {})).toEqual({
+            status: 200,
+            body: { deploymentId: DEPLOYMENT },
+        });
+
+        mocks.requestDeploy.mockRejectedValueOnce(new DeploymentFailedException("There is no Dockerfile on main."));
+        const failed = await call("POST", `/apps/${APP}/deploy`, {});
+        expect(failed.status).toBe(400);
+        expect(JSON.stringify(failed.body)).toContain("There is no Dockerfile on main.");
+    });
+
     it("deploys changed settings with the commit the App runs, and a rebuild with the newest", async () => {
         const revision = { gitCommitHash: "c".repeat(40), gitCommitMessage: "fix" };
         mocks.changes.mockResolvedValue(["Variables"]);
         mocks.kept.mockResolvedValue(revision);
-        mocks.buildAndDeploy.mockResolvedValue(DEPLOYMENT);
+        mocks.requestDeploy.mockResolvedValue(DEPLOYMENT);
         await call("POST", `/apps/${APP}/deploy`, {});
         expect(mocks.kept).toHaveBeenCalledWith(APP, ["Variables"]);
-        expect(mocks.buildAndDeploy).toHaveBeenLastCalledWith(APP, false, undefined, revision, expect.anything());
+        expect(mocks.requestDeploy).toHaveBeenLastCalledWith(APP, false, undefined, revision, expect.anything());
 
         mocks.kept.mockClear();
         await call("POST", `/apps/${APP}/deploy`, { forceBuild: true });

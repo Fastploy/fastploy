@@ -37,7 +37,7 @@ import imagePullService from "@/server/deployments/image-pull.service";
 import { type LiveStatusEvent, liveStatusEvents } from "@/server/deployments/live-status-events.utils";
 import { closeListenConnection } from "@/server/signals/notify";
 import { CryptoUtils } from "@/server/utils/crypto.utils";
-import { DeploymentFailedException } from "@/shared/model/service.exception.model";
+import { DeploymentFailedException, DeploymentRetryingError } from "@/shared/model/service.exception.model";
 
 const latest: FakeImage = { ports: ["3000/tcp"], architectures: ["amd64", "arm64"], revision: 1 };
 const registries = (web: FakeImage = latest): FakeRegistryState => ({
@@ -287,7 +287,7 @@ describe("pulling private images", () => {
         expect(await deployment(failed)).toMatchObject({ status: "ERROR", errorMessage: reason });
 
         const retried = crypto.randomUUID();
-        await expect(appService.buildAndDeploy(app.id, false, retried)).rejects.toThrow("Compute Agent is offline.");
+        await expect(appService.buildAndDeploy(app.id, false, retried)).rejects.toBeInstanceOf(DeploymentRetryingError);
         // An offline Agent is retried, not failed: its request stays queued.
         await new Promise((resolve) => setTimeout(resolve, 500));
         unsubscribe();

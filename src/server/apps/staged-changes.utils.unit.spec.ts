@@ -54,6 +54,17 @@ describe("stagedChanges", () => {
         expect(stagedChanges({ ...app, name: "Renamed", updatedAt: new Date() }, app)).toEqual([]);
     });
 
+    it("lists nothing for a setting cleared back to not set or references saved in another order", () => {
+        const before = createTestApp({ healthChechHttpGetPath: null });
+        before.environment = { ...before.environment, serviceVariables: { db: { HOST: "db", PORT: "5432" } } };
+        const after = {
+            ...before,
+            healthChechHttpGetPath: "",
+            environment: { ...before.environment, serviceVariables: { db: { PORT: "5432", HOST: "db" } } },
+        };
+        expect(stagedChanges(after, before)).toEqual([]);
+    });
+
     it("shows settings old → new in product words and puts back the running value", () => {
         const before = createTestApp({
             cpuLimit: 500,

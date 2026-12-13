@@ -25,14 +25,18 @@ export function primaryDomain(app: Pick<SummaryApp, "domains">) {
         : undefined;
 }
 
+/** What the running Deployment of a Git App was built from: its commit, the branch it was on, and its page. */
+export type RunningCommit = { hash: string; branch?: string; url?: string };
+
 /**
- * `main@a1b2c3d` for an App built from Git, with the running Deployment's short commit when one runs;
- * `postgres:17` for an image, without its registry path or digest and with a commit hash in its tag shortened.
+ * `main@a1b2c3d` for an App built from Git: the branch and short commit of the running Deployment, whose branch the
+ * settings may have changed since, else the branch it will build; `postgres:17` for an image, without its registry
+ * path or digest and with a commit hash in its tag shortened.
  */
-export function sourceLabel(app: SummaryApp, runningCommit?: string) {
+export function sourceLabel(app: SummaryApp, runningCommit?: RunningCommit) {
     if (app.appType === "APP" && app.sourceType !== "CONTAINER") {
-        const commit = runningCommit?.slice(0, 7);
-        return [app.gitBranch, commit].filter(Boolean).join("@") || undefined;
+        const branch = runningCommit ? runningCommit.branch : app.gitBranch;
+        return [branch, runningCommit?.hash.slice(0, 7)].filter(Boolean).join("@") || undefined;
     }
     return app.containerImageSource ? shortImageLabel(app.containerImageSource) : undefined;
 }

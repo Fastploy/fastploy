@@ -14,6 +14,7 @@ import { cn } from "@/web/lib/utils/utils";
 import {
     alertForTab,
     primaryDomain,
+    type RunningCommit,
     resourceLabel,
     type SummaryAlert,
     sourceLabel,
@@ -45,7 +46,7 @@ export default function AppSummary({
     /** Whether deploying them builds the App. */
     needsBuild?: boolean;
     /** The commit the running Deployment was built from, for a Git App. */
-    runningCommit?: string;
+    runningCommit?: RunningCommit;
     tab: string;
     onOpenTab: (tab: string, section?: string) => void;
 }) {
@@ -99,7 +100,7 @@ function MetaRow({
     previewSource,
 }: {
     app: AppExtendedModel;
-    runningCommit?: string;
+    runningCommit?: RunningCommit;
     previewSource?: AppRef | null;
 }) {
     const domain = primaryDomain(app);
@@ -120,12 +121,7 @@ function MetaRow({
             </a>,
         ]);
     if (source)
-        items.push([
-            "source",
-            <span key="source" className="font-mono" title={imageReference(app)}>
-                {source}
-            </span>,
-        ]);
+        items.push(["source", <SourceText key="source" app={app} label={source} runningCommit={runningCommit} />]);
     if (resources)
         items.push([
             "resources",
@@ -146,6 +142,35 @@ function MetaRow({
                 <PreviewChip app={app} source={previewSource} />
             </span>
         </div>
+    );
+}
+
+/** What the App runs, linked to the running Deployment's commit where its repository's host has a page for it. */
+function SourceText({
+    app,
+    label,
+    runningCommit,
+}: {
+    app: AppExtendedModel;
+    label: string;
+    runningCommit?: RunningCommit;
+}) {
+    if (!runningCommit?.url)
+        return (
+            <span className="font-mono" title={imageReference(app) ?? runningCommit?.hash}>
+                {label}
+            </span>
+        );
+    return (
+        <a
+            href={runningCommit.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`The running Deployment's commit ${runningCommit.hash}`}
+            className="font-mono transition-colors duration-fast hover:text-foreground hover:underline"
+        >
+            {label} ↗
+        </a>
     );
 }
 

@@ -27,6 +27,7 @@ import { claimOnSave, claimVerified, heldMessage, holderElsewhere } from "./host
 
 const ACTIVE_RECHECK_INTERVAL_MS = 15 * 60_000;
 const NOT_SERVING = "HTTPS is ready. The App serves traffic once one of its Replicas runs.";
+const APP_STOPPED = "HTTPS is ready, but the App is stopped. Start the App to serve this domain.";
 const appPortNumberZodModel = z.number().int().min(1).max(65_535);
 
 type AppDomainInput = { appId: string; id?: string; hostname: string; pathPrefix: string; port: number };
@@ -202,13 +203,14 @@ class AppDomainService {
     }
 
     /**
-     * A stopped App serves nothing, so its domains stop reading Live at once rather than at their next 15-minute check;
-     * they go live again once it runs, at the latest with the minute's reconcile.
+     * A stopped App serves nothing, so its domains say so at once rather than at their next 15-minute check, and
+     * not as waiting for a deploy, which keeps it stopped; they go live again once it runs, at the latest with the
+     * minute's reconcile.
      */
     async appStopped(app: { id: string; projectId: string }) {
         const { count } = await dataAccess.client.appDomain.updateMany({
-            where: { appId: app.id, status: "ACTIVE" },
-            data: { status: "WAITING_FOR_DEPLOYMENT", statusMessage: NOT_SERVING },
+            where: { appId: app.id, status: { in: ["ACTIVE", "WAITING_FOR_DEPLOYMENT"] } },
+            data: { status: "APP_STOPPED", statusMessage: APP_STOPPED },
         });
         if (count > 0) this.invalidate(app);
     }
@@ -216,7 +218,7 @@ class AppDomainService {
     /** The minute's reconcile retries. */
     async syncWaitingForApp(appId: string) {
         const domains = await dataAccess.client.appDomain.findMany({
-            where: { appId, status: "WAITING_FOR_DEPLOYMENT" },
+            where: { appId, status: { in: ["WAITING_FOR_DEPLOYMENT", "APP_STOPPED"] } },
             select: { id: true },
         });
         for (const { id } of domains) {
@@ -368,6 +370,7 @@ class AppDomainService {
         if (!reachesCompute(dns.state)) return ["PENDING_DNS", this.dnsHint(appDomain, dns)];
         const insecureProxy = await this.insecureProxy(appDomain);
         if (insecureProxy) return ["ERROR", insecureProxy];
+        if (app.desiredState === "STOPPED") return ["APP_STOPPED", APP_STOPPED];
         if (!(await this.isDeployed(app.id))) return ["WAITING_FOR_DEPLOYMENT", NOT_SERVING];
         return ["ACTIVE", null];
     }

@@ -20,6 +20,8 @@ export function appSettingsFixtures(ids: OrganizationIds) {
         ensureAppGitSshKey: app,
         regenerateAppGitSshKey: app,
         listAppGitBranches: { ...app, body: { sourceType: "GITHUB", ...repository } },
+        listAppBranches: app,
+        saveAppBranch: { ...app, body: { gitBranch: "main", rootDirectory: "" } },
         listAppGitHubRepositories: { ...app, query: { installationId: INSTALLATION } },
         detectAppDockerfile: {
             ...app,

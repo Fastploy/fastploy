@@ -118,7 +118,7 @@ describe("rollback", () => {
     it("goes back to the Deployment before the latest and waits until it runs", async () => {
         let polls = 0;
         const { server, context } = setup({
-            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new" },
+            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new", status: "PENDING" },
             "GET /api/v1/apps/app-web/deploy/new": () => deployment("new", ++polls > 1 ? "DEPLOYED" : "DEPLOYING"),
         });
 
@@ -139,7 +139,7 @@ describe("rollback", () => {
     it("waits through a short 404 right after the rollback started, but not a lasting one", async () => {
         let polls = 0;
         const { context } = setup({
-            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new" },
+            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new", status: "PENDING" },
             "GET /api/v1/apps/app-web/deploy/new": () =>
                 ++polls < 3
                     ? Response.json(
@@ -152,18 +152,20 @@ describe("rollback", () => {
         expect((await run(rollback, context, "web")).data).toMatchObject({ status: "DEPLOYED" });
         expect(polls).toBe(3);
 
-        const gone = setup({ "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new" } });
+        const gone = setup({
+            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new", status: "PENDING" },
+        });
         await expect(run(rollback, gone.context, "web")).rejects.toMatchObject({ code: "not_found" });
     });
 
     it("picks an earlier Deployment by commit, and returns at once with --no-wait", async () => {
         const { server, context } = setup({
-            "POST /api/v1/apps/app-web/deploy/older/rollback": { deploymentId: "new" },
+            "POST /api/v1/apps/app-web/deploy/older/rollback": { deploymentId: "new", status: "PENDING" },
         });
 
         const result = await run(rollback, context, "web", "--to", "aaaaaaa", "--no-wait");
 
-        expect(result.text).toBe("Rolling web back to aaaaaaa from 28 Sep 2026, 10:00 UTC: new");
+        expect(result.text).toBe("Rolling web back to aaaaaaa from 28 Sep 2026, 10:00 UTC: new.");
         expect(server.calls.map(({ method, path }) => `${method} ${path}`)).toContain(
             "POST /api/v1/apps/app-web/deploy/older/rollback",
         );
@@ -182,7 +184,7 @@ describe("rollback", () => {
     it("fails with the reason and the end of the deployment log when the rollback does not run", async () => {
         const reason = "The image ghcr.io/acme/web:1 does not exist. Check its name and tag.";
         const { context } = setup({
-            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new" },
+            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new", status: "PENDING" },
             "GET /api/v1/apps/app-web/deploy/new": { ...deployment("new", "ERROR"), errorMessage: reason },
             "GET /api/v1/apps/app-web/deploy/new/logs": deploymentLogs("new", "pulling\nImagePullBackOff\n"),
         });
@@ -198,7 +200,7 @@ describe("rollback", () => {
         expect(result.text).toBe(`The rollback of web failed: ${reason}\npulling\nImagePullBackOff\n`);
 
         const unexplained = setup({
-            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new" },
+            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new", status: "PENDING" },
             "GET /api/v1/apps/app-web/deploy/new": deployment("new", "ERROR"),
             "GET /api/v1/apps/app-web/deploy/new/logs": deploymentLogs("new", ""),
         });
@@ -216,7 +218,7 @@ describe("rollback", () => {
                 image("second", "SHUTDOWN", "v2"),
                 image("first", "SHUTDOWN", "v1"),
             ],
-            "POST /api/v1/apps/app-web/deploy/first/rollback": { deploymentId: "new" },
+            "POST /api/v1/apps/app-web/deploy/first/rollback": { deploymentId: "new", status: "PENDING" },
         });
 
         const dry = await run(rollback, context, "web", "--dry-run");
@@ -225,7 +227,7 @@ describe("rollback", () => {
         );
         const result = await run(rollback, context, "web", "--to", "v1", "--no-wait");
 
-        expect(result.text).toBe("Rolling web back to ghcr.io/acme/web:v1 from 28 Sep 2026, 10:00 UTC: new");
+        expect(result.text).toBe("Rolling web back to ghcr.io/acme/web:v1 from 28 Sep 2026, 10:00 UTC: new.");
         expect(result.data).toMatchObject({ rolledBackTo: "first", image: "ghcr.io/acme/web:v1" });
         expect(server.calls.map(({ method, path }) => `${method} ${path}`)).toContain(
             "POST /api/v1/apps/app-web/deploy/first/rollback",
@@ -276,7 +278,7 @@ describe("rollback", () => {
 
     it("stops waiting after --timeout minutes", async () => {
         const { context } = setup({
-            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new" },
+            "POST /api/v1/apps/app-web/deploy/serving/rollback": { deploymentId: "new", status: "PENDING" },
             "GET /api/v1/apps/app-web/deploy/new": deployment("new", "DEPLOYING"),
         });
         await expect(run(rollback, context, "web", "--timeout", "1")).rejects.toMatchObject({ code: "timeout" });

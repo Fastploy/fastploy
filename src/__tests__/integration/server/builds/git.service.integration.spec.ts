@@ -10,7 +10,7 @@ import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 
 const appGitSshKeyServiceMock = vi.hoisted(() => ({
     writePrivateKeyToTempFile: vi.fn(),
-    cleanupTempKeyFile: vi.fn(),
+    removeTempKeyFile: vi.fn(),
 }));
 
 vi.mock("@/server/apps/app-git-ssh-key.service", () => ({
@@ -111,7 +111,7 @@ describe("git.service integration", () => {
         appGitSshKeyServiceMock.writePrivateKeyToTempFile.mockImplementation(async (appId: string) =>
             path.join(root, `${appId}.key`),
         );
-        appGitSshKeyServiceMock.cleanupTempKeyFile.mockResolvedValue(undefined);
+        appGitSshKeyServiceMock.removeTempKeyFile.mockResolvedValue(undefined);
     });
 
     afterAll(async () => {
@@ -159,7 +159,7 @@ describe("git.service integration", () => {
         );
 
         expect(appGitSshKeyServiceMock.writePrivateKeyToTempFile).toHaveBeenCalledWith("git-private-ssh");
-        expect(appGitSshKeyServiceMock.cleanupTempKeyFile).toHaveBeenCalledWith("git-private-ssh");
+        expect(appGitSshKeyServiceMock.removeTempKeyFile).toHaveBeenCalledWith(path.join(root, "git-private-ssh.key"));
     });
 
     it("lists a repository's branches over SSH with the App's key, and removes the key afterwards", async () => {
@@ -171,7 +171,9 @@ describe("git.service integration", () => {
 
         expect(branches).toEqual([GitTestRepositories.branch, "feature"]);
         expect(appGitSshKeyServiceMock.writePrivateKeyToTempFile).toHaveBeenCalledWith("git-private-ssh-branches");
-        expect(appGitSshKeyServiceMock.cleanupTempKeyFile).toHaveBeenCalledWith("git-private-ssh-branches");
+        expect(appGitSshKeyServiceMock.removeTempKeyFile).toHaveBeenCalledWith(
+            path.join(root, "git-private-ssh-branches.key"),
+        );
     });
 
     it.each([
@@ -231,6 +233,37 @@ describe("git.service integration", () => {
         await expect(gitService.openGitContext(app, (ctx) => ctx.latestCommit())).rejects.toThrow(
             "Git: the repository is larger than 2 MiB at its latest commit. Keep large files out of it.",
         );
+        await expect(fs.access(PathUtils.gitRootPathForApp(app.id))).rejects.toThrow("ENOENT");
+    });
+
+    it("fails a clone of a branch the repository lacks for good, saying so", async () => {
+        const clone = gitService.openGitContext(appOn("deleted-branch", "./Dockerfile"), (ctx) => ctx.latestCommit());
+
+        await expect(clone).rejects.toThrow("Git: the repository has no such branch. Choose one of its branches.");
+        await expect(clone).rejects.toMatchObject({ name: "DeploymentFailedException", stage: "BUILD" });
+    });
+
+    it("reads one App's repository in two calls at once, neither deleting the other's checkout", async () => {
+        const app = appOn(GitTestRepositories.branch, "./Dockerfile");
+        const { promise: inside, resolve: enter } = Promise.withResolvers<void>();
+        const { promise: held, resolve: release } = Promise.withResolvers<void>();
+        const deploy = gitService.openGitContext(app, async (ctx) => {
+            enter();
+            await held;
+            return ctx.latestCommit();
+        });
+        await inside;
+
+        const detected = gitService.detectDockerfilePath({
+            id: app.id,
+            sourceType: "GIT",
+            gitUrl: GitTestRepositories.publicHttpsUrl,
+            gitBranch: GitTestRepositories.branch,
+        });
+
+        await expect(detected).resolves.toBe("./Dockerfile");
+        release();
+        await expect(deploy).resolves.toMatchObject({ message: COMMIT_MESSAGE });
         await expect(fs.access(PathUtils.gitRootPathForApp(app.id))).rejects.toThrow("ENOENT");
     });
 });

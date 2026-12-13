@@ -9,7 +9,7 @@ import {
     IconRocket,
     IconTag,
 } from "@tabler/icons-react";
-import { isGitSource } from "@/shared/utils/git-source.utils";
+import { isConfiguredSource, isGitSource } from "@/shared/utils/git-source.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import type { SettingsSectionItem } from "@/web/components/custom/settings-sections";
 import { HelpHint } from "@/web/components/ui/help-hint";
@@ -18,6 +18,7 @@ import { AppDangerZone } from "./app-action-buttons";
 import type { AppTabProps } from "./app-settings.types";
 import ConnectionPooling from "./database/connection-pooling";
 import PostgresVersion from "./database/postgres-version";
+import GeneralAppBranch from "./general/app-branch";
 import GeneralAppBuildConfig from "./general/app-build-config";
 import GeneralAppContainerConfig from "./general/app-container-config";
 import GeneralAppResourceLimits from "./general/app-resource-limits";
@@ -101,17 +102,22 @@ function databaseSections(props: AppTabProps): Section[] {
     ];
 }
 
+/** A Git App's branch is its own setting beside the repository, except a preview's, which follows its pull request. */
 function Source({ app, readonly, ...props }: AppTabProps) {
+    const branch = isGitSource(app.sourceType) && isConfiguredSource(app) && !app.previewSourceAppId;
     return (
-        <GeneralAppSource
-            readonly={readonly}
-            app={app}
-            gitSshPublicKey={props.gitSshPublicKey}
-            registryConnections={props.registryConnections}
-            gitConnections={props.gitConnections}
-            githubInstallations={props.githubInstallations}
-            variables={props.variables.form}
-        />
+        <>
+            <GeneralAppSource
+                readonly={readonly}
+                app={app}
+                gitSshPublicKey={props.gitSshPublicKey}
+                registryConnections={props.registryConnections}
+                gitConnections={props.gitConnections}
+                githubInstallations={props.githubInstallations}
+                variables={props.variables.form}
+            />
+            {branch && <GeneralAppBranch app={app} readonly={readonly} />}
+        </>
     );
 }
 

@@ -30,6 +30,7 @@ import appService from "@/server/apps/app.service";
 import { AppDeploymentService } from "@/server/deployments/app-deployment.service";
 import deploymentService from "@/server/deployments/deployment.service";
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
+import { DeploymentRetryingError } from "@/shared/model/service.exception.model";
 
 const digest = `sha256:${"d".repeat(64)}`;
 
@@ -229,7 +230,7 @@ describe("durable App deployment ordering", () => {
             service.run(app.id, id, async () => {
                 throw new Error("connection interrupted");
             }),
-        ).rejects.toThrow("connection interrupted");
+        ).rejects.toBeInstanceOf(DeploymentRetryingError);
         service = new AppDeploymentService();
         await service.run(app.id, id, async (snapshot) => {
             expect(snapshot.variables).toEqual({ TOKEN: "original-secret", PEM: "line one\nline two" });
@@ -261,6 +262,26 @@ describe("durable App deployment ordering", () => {
                 }),
             ),
         ).rejects.toThrow("That Deployment is too old to run again: its settings are no longer kept.");
+    });
+
+    it("names the commit the running Deployment was built from with that Deployment's branch and its GitHub page", async () => {
+        const db = ctx.getDataAccess().client;
+        const built = { ...app, sourceType: "GITHUB", gitBranch: "feature/search" };
+        Object.assign(built, { githubRepositoryOwner: "acme", githubRepositoryName: "web" });
+        const sha = "a".repeat(40);
+        const [running, building] = [randomUUID(), randomUUID()];
+        await service.reserve(app.id, running, false, origin, async () => built);
+        await db.appDeployment.update({ where: { id: running }, data: { status: "APPLIED", gitCommitHash: sha } });
+        // A newer request on another branch builds main's head but runs nothing yet.
+        await service.reserve(app.id, building, false, origin, async () => ({ ...built, gitBranch: "main" }));
+        await db.appDeployment.update({ where: { id: building }, data: { gitCommitHash: "b".repeat(40) } });
+
+        expect(await service.getRunningCommit(app.id)).toEqual({
+            hash: sha,
+            branch: "feature/search",
+            url: `https://github.com/acme/web/commit/${sha}`,
+        });
+        expect(await service.getRunningCommit(randomUUID())).toBeUndefined();
     });
 
     it("serializes a new reservation behind an in-flight apply", async () => {
@@ -386,7 +407,13 @@ describe("durable App deployment ordering", () => {
                 await appService.resolveConnectionCredentials(snapshot);
                 return "BUILDING";
             }),
-        ).rejects.toThrow();
+        ).rejects.toBeInstanceOf(DeploymentRetryingError);
+        // The connection may come back, so the request stays open to be tried again with why it waits.
+        expect(await client.appDeployment.findUniqueOrThrow({ where: { id } })).toMatchObject({
+            status: "BUILDING",
+            failingSince: expect.any(Date),
+            errorMessage: expect.any(String),
+        });
     });
 
     it("refuses reusing another App's deployment identity", async () => {

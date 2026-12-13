@@ -50,6 +50,8 @@ A new App deploys the branch you picked from the root directory you entered, the
 
 To change them before the first build, add the repository with ⌘Enter (**Add variables first**): the App waits in the deploy bar while you change the build under **Build**, and deploys on push and watch paths under **Deploy**, in its **Settings**.
 
+To build another branch or root directory later, change them under **Source**, **Branch** in the App's **Settings**, save, and click **Deploy now** on the saved message, or deploy later from the deploy bar. **Change** beside the repository picks another repository or source.
+
 ## Databases
 
 A database is private to its Environment. Its credentials are generated when it is added, and in Production every database except Redis is backed up every day. Its **Connect** tab shows the credentials and the reference variable other Apps use.

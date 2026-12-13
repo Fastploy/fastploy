@@ -1,6 +1,7 @@
 import type { AppExecutionModel } from "@/shared/model/app-extended.model";
 import type { StagedChange } from "@/shared/model/staged-change.model";
 import { listChangeText } from "@/shared/utils/list-change.utils";
+import { configurationText } from "../deployments/app-pending-changes.utils";
 
 export type Revert =
     | { kind: "settings"; values: Record<string, unknown> }
@@ -109,7 +110,7 @@ const SOURCE_FIELDS = [
 ];
 
 const read = (app: App, field: string) => (app as unknown as Record<string, unknown>)[field] ?? null;
-const same = (left: unknown, right: unknown) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+const same = (left: unknown, right: unknown) => configurationText(left) === configurationText(right);
 
 function show(value: unknown, format: Format = String) {
     if (format === hidden) return undefined;

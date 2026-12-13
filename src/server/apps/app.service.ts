@@ -14,7 +14,7 @@ import {
     AppPublicPortModel,
 } from "@/shared/model/prisma.model";
 import { assignPublicPort, publicPortConflict } from "@/shared/model/public-port-edit.model";
-import { ApiNotFoundException, ServiceException } from "@/shared/model/service.exception.model";
+import { ApiNotFoundException, ServiceException, startedAnyway } from "@/shared/model/service.exception.model";
 import { trafficSettingsZodModel } from "@/shared/model/traffic-protection.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { withImageOverride } from "@/shared/utils/image-reference.utils";
@@ -86,7 +86,7 @@ class AppService {
             { timeout: 60_000 },
         );
         liveChanges.publish({ topic: "app", id: appId });
-        await this.buildAndDeploy(appId, false, deploymentId);
+        await this.requestDeploy(appId, false, deploymentId);
         return deploymentId;
     }
 
@@ -113,7 +113,16 @@ class AppService {
                 "Only Apps that deploy a container image accept a tag. Remove the tag to deploy this App as it is.",
             );
         await this.save({ id: app.id, containerImageSource: withImageOverride(app.containerImageSource, reference) });
-        return this.buildAndDeploy(app.id, true, undefined, undefined, origin);
+        return this.requestDeploy(app.id, true, undefined, undefined, origin);
+    }
+
+    /**
+     * A deploy a person or client waits on. An attempt that may recover leaves the Deployment open for the worker, so
+     * it answers that Deployment as started, as any other start; one that cannot succeed throws its reason. The
+     * worker's own callers use `buildAndDeploy`, which throws on both so they retry.
+     */
+    async requestDeploy(...args: Parameters<AppService["buildAndDeploy"]>): Promise<string> {
+        return this.buildAndDeploy(...args).catch(startedAnyway);
     }
 
     async buildAndDeploy(

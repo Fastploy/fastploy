@@ -95,7 +95,7 @@ class NewDatabaseRestoreService {
      */
     private async deploy(restoreId: string, appId: string, origin: DeploymentOrigin) {
         try {
-            await appService.buildAndDeploy(appId, false, undefined, undefined, origin);
+            await appService.requestDeploy(appId, false, undefined, undefined, origin);
         } catch (error) {
             const latest = await dataAccess.client.appDeployment.findFirst({
                 where: { appId },

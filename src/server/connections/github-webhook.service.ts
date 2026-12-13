@@ -60,7 +60,7 @@ async function deployApps(
     const origin: DeploymentOrigin = { trigger: "push", triggeredBy: push.pusher?.name ?? null };
     const results = await mapConcurrent(apps, DEPLOY_CONCURRENCY, async ({ id }) => {
         try {
-            await appService.buildAndDeploy(id, forceBuild, deploymentId(id), revision, origin);
+            await appService.requestDeploy(id, forceBuild, deploymentId(id), revision, origin);
             return [];
         } catch (error) {
             console.error(`[GitHubWebhook] App ${id} could not be deployed.`, error);

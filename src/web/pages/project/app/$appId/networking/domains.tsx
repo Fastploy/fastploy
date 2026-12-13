@@ -142,9 +142,11 @@ function AppDomainAddress({ appDomain, readonly }: { appDomain: AppDomain; reado
     const address = `${appDomain.hostname}${appDomain.pathPrefix === "/" ? "" : appDomain.pathPrefix}`;
     const status = appDomainStatusZodModel.parse(appDomain.status);
     const managed = !!appDomain.domain?.cloudflareZoneId;
-    // The steps and the badge show where it stands; the message says what is left, and why a certificate waits.
+    // The steps and the badge show where it stands; the message says what is left, why a certificate waits, and
+    // that a stopped App serves it once started.
     const showMessage =
         status === "ERROR" ||
+        status === "APP_STOPPED" ||
         status === "PENDING_VERIFICATION" ||
         status === "ISSUING_CERTIFICATE" ||
         (status === "PENDING_DNS" && !!appDomain.domainId);

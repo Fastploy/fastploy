@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     markBuild: vi.fn(),
     retryPreviews: vi.fn(),
     metricsReport: vi.fn(),
+    records: vi.fn(),
 }));
 vi.mock("@/server/metrics/app-metrics-report.service", () => ({ default: { report: mocks.metricsReport } }));
 vi.mock("@/server/stacks/file/environment-preview.service", () => ({
@@ -39,7 +40,7 @@ vi.mock("@/server/apps/app.service", () => ({
         }),
         getExtendedById: mocks.extended,
         getAllForOrganization: mocks.all,
-        buildAndDeploy: mocks.deploy,
+        requestDeploy: mocks.deploy,
         redeployPrevious: mocks.redeploy,
         issueDeployHookId: mocks.issueDeployHookId,
     },
@@ -60,6 +61,7 @@ vi.mock("@/server/adapters/db.client", () => ({
         },
     },
 }));
+vi.mock("@/server/deployments/app-deployment.service", () => ({ default: { getRecords: mocks.records } }));
 vi.mock("@/server/apps/app-deletion.service", () => ({ default: {} }));
 vi.mock("@/server/apps/app-logs.service", () => ({ default: { getCurrentLogs: mocks.currentLogs } }));
 vi.mock("@/server/projects/project.service", () => ({ default: {} }));
@@ -92,6 +94,7 @@ import { stringify } from "yaml";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { summarize } from "@/server/metrics/metrics-summary.utils";
 import { rolloutSignal } from "@/server/signals/rollout.signal";
+import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import packageJson from "../../../package.json";
 import { handleApiV1Request as handle, MINIMUM_CLI_VERSION } from "./api-index";
 import { withApiKey } from "./api-test.utils";
@@ -109,6 +112,13 @@ describe("REST API v1", () => {
             type: "apiKey",
             session: { organizationId: "org-1", organizationRole: "owner" },
         });
+        mocks.history.mockImplementation(async (_appId: string, deploymentId: string) => ({
+            deploymentId,
+            status: "PENDING",
+            createdAt: new Date(0),
+        }));
+        mocks.owner.mockResolvedValue(null);
+        mocks.records.mockResolvedValue(new Map());
     });
 
     it.each([
@@ -118,11 +128,33 @@ describe("REST API v1", () => {
     ])("parses deploy query %s as %s at the HTTP boundary", async (query, expected) => {
         const response = await request(`/apps/app-1/deploy${query}`, "POST");
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ deploymentId: "deployment-1" });
+        expect(await response.json()).toEqual({ deploymentId: "deployment-1", status: "PENDING" });
         expect(mocks.deploy).toHaveBeenCalledWith("app-1", expected, undefined, undefined, {
             trigger: "api",
             triggeredBy: "Alex",
         });
+    });
+
+    it("answers a deploy left to retry as started, with the Deployment's status and why it waits", async () => {
+        // The history names a reason only for a failed Deployment; the request's record holds the one it waits on.
+        mocks.history.mockResolvedValue({ deploymentId: "deployment-1", status: "BUILDING", createdAt: new Date(0) });
+        mocks.records.mockResolvedValue(
+            new Map([["deployment-1", { status: "BUILDING", errorMessage: "The build server is offline." }]]),
+        );
+        const response = await request("/apps/app-1/deploy", "POST");
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            deploymentId: "deployment-1",
+            status: "BUILDING",
+            errorMessage: "The build server is offline.",
+        });
+    });
+
+    it("answers a deploy that cannot succeed with its reason", async () => {
+        mocks.deploy.mockRejectedValueOnce(new DeploymentFailedException("Git: the repository has no such branch."));
+        const response = await request("/apps/app-1/deploy", "POST");
+        expect(response.status).toBe(400);
+        expect(JSON.stringify(await response.json())).toContain("Git: the repository has no such branch.");
     });
 
     it("records a deploy the fastploy CLI sent as one from the CLI", async () => {
@@ -229,13 +261,17 @@ describe("REST API v1", () => {
             session: { organizationId: "org-1", organizationRole: "owner" },
             scope: { role: "DEPLOY", projectIds: ["project-1"], environmentIds: ["env-1"] },
         });
-        mocks.history.mockResolvedValue({ deploymentId: previous, status: "SHUTDOWN", createdAt: new Date(0) });
+        mocks.history.mockImplementation(async (_appId: string, deploymentId: string) =>
+            deploymentId === previous
+                ? { deploymentId, status: "SHUTDOWN", createdAt: new Date(0) }
+                : { deploymentId, status: "PENDING", createdAt: new Date(0) },
+        );
         mocks.owner.mockResolvedValue("app-1");
 
         const response = await request(`/apps/app-1/deploy/${previous}/rollback`, "POST");
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ deploymentId: "deployment-2" });
+        expect(await response.json()).toEqual({ deploymentId: "deployment-2", status: "PENDING" });
         expect(mocks.history).toHaveBeenCalledWith("app-1", previous);
         expect(mocks.redeploy).toHaveBeenCalledWith("app-1", previous, { trigger: "rollback", triggeredBy: "Alex" });
     });

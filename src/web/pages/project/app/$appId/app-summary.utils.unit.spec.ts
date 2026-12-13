@@ -53,11 +53,18 @@ it("names the branch of a Git App and the image of an image App or database", ()
 
 it("adds the running Deployment's short commit to a Git App's branch, never to an image", () => {
     const sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
-    expect(sourceLabel(createTestApp({ sourceType: "GITHUB", gitBranch: "main" }), sha)).toBe("main@a1b2c3d");
-    expect(sourceLabel(createTestApp({ sourceType: "GIT", gitBranch: null }), sha)).toBe("a1b2c3d");
+    const running = { hash: sha, branch: "main" };
+    expect(sourceLabel(createTestApp({ sourceType: "GITHUB", gitBranch: "main" }), running)).toBe("main@a1b2c3d");
+    expect(sourceLabel(createTestApp({ sourceType: "GIT", gitBranch: null }), { hash: sha })).toBe("a1b2c3d");
     expect(
-        sourceLabel(createTestApp({ sourceType: "CONTAINER", containerImageSource: "ghcr.io/acme/web:1.2" }), sha),
+        sourceLabel(createTestApp({ sourceType: "CONTAINER", containerImageSource: "ghcr.io/acme/web:1.2" }), running),
     ).toBe("web:1.2");
+});
+
+it("names the branch the running Deployment was built from, not one the settings moved to since", () => {
+    const sha = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432";
+    const app = createTestApp({ sourceType: "GITHUB", gitBranch: "main" });
+    expect(sourceLabel(app, { hash: sha, branch: "feature/search" })).toBe("feature/search@9f8e7d6");
 });
 
 it("shows the reservation, else the cap, in cores and MB or GB", () => {

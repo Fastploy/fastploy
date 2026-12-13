@@ -78,7 +78,7 @@ async function added(session: UserSession, apps: { id: string; name: string }[],
     const failed: { name: string; reason: string }[] = [];
     for (const { id, name } of apps) {
         try {
-            await appService.buildAndDeploy(id, false, undefined, undefined, origin);
+            await appService.requestDeploy(id, false, undefined, undefined, origin);
         } catch (error) {
             failed.push({ name, reason: deployProblem(id, error) });
         }

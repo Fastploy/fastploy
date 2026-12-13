@@ -33,14 +33,21 @@ export function isBuildArgsJson(value: string) {
 
 const repositoryFolder = (message: string) => z.string().trim().default("").refine(isRepositoryPath, message);
 
-/** Shared by the source wizard's Build step and the Build settings card. */
+/** Shared by the source wizard's Build step and the App's Branch setting. */
 export const rootDirectoryZodModel = repositoryFolder("Root directory must be a folder inside the repository.");
+
+/** The branch a Git App builds from, and the folder in it a build without a Dockerfile path starts in. */
+export const appBranchZodModel = z.object({
+    gitBranch: z.string().trim().min(1, "Choose a branch."),
+    rootDirectory: rootDirectoryZodModel,
+});
+
+export type AppBranchModel = z.infer<typeof appBranchZodModel>;
 
 export const appBuildConfigZodModel = z
     .object({
         buildMethod: appBuildMethodZodModel,
         dockerfilePath: repositoryFolder("Dockerfile path must be a file inside the repository."),
-        rootDirectory: rootDirectoryZodModel,
         dockerBuildContext: repositoryFolder("Build context must be a relative path within the repository."),
         dockerBuildTarget: z.string().trim().default("").refine(isDockerStage, "Enter a Dockerfile stage name."),
         dockerBuildArgs: z

@@ -197,7 +197,7 @@ class ProjectDeploymentService {
     ): Promise<ProjectDeploymentResult> {
         try {
             const revision = await this.keptRevision(app.id, changes);
-            const deploymentId = await appService.buildAndDeploy(app.id, false, undefined, revision, origin);
+            const deploymentId = await appService.requestDeploy(app.id, false, undefined, revision, origin);
             return { appId: app.id, name: app.name, deploymentId };
         } catch (error) {
             return { appId: app.id, name: app.name, error: startError(error) };

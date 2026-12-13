@@ -6,7 +6,7 @@ import { api } from "../api";
 import { type Command, confirm, flag, type Input, text } from "../command";
 import type { CliContext } from "../context";
 import { CliError } from "../errors";
-import { type Deployment, failed, follow, WAIT_OPTIONS, waitMinutes } from "../service-deployment";
+import { type Deployment, failed, follow, WAIT_OPTIONS, waiting, waitMinutes } from "../service-deployment";
 import { ENVIRONMENT_OPTION, environmentFlag, linkedService, linkedStack, wantedEnvironment } from "../workspace";
 import { deployed, planAndApply } from "./deploy";
 
@@ -134,9 +134,10 @@ export const rollback: Command = {
                 },
                 text: `fastploy rollback ${service.name} would deploy ${describe(target)} again.`,
             };
-        const { deploymentId } = await client.call(v1Contracts.rollbackDeployment, {
+        const started = await client.call(v1Contracts.rollbackDeployment, {
             params: { appId: service.appId, deploymentId: target.deploymentId },
         });
+        const { deploymentId } = started;
         const data = {
             service: service.name,
             deploymentId,
@@ -145,7 +146,10 @@ export const rollback: Command = {
             image: target.image,
         };
         if (flag(input, "no-wait"))
-            return { data, text: `Rolling ${service.name} back to ${describe(target)}: ${deploymentId}` };
+            return {
+                data,
+                text: `Rolling ${service.name} back to ${describe(target)}: ${deploymentId}.${waiting(started)}`,
+            };
         const params = { appId: service.appId, deploymentId };
         const what = `The rollback of ${service.name}`;
         const logs = `fastploy logs ${service.name} --deployment${environment}`;

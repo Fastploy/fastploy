@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { createTestApp } from "@/__tests__/app-test.utils";
-import { ApiNotFoundException } from "@/shared/model/service.exception.model";
+import {
+    ApiNotFoundException,
+    DeploymentFailedException,
+    DeploymentRetryingError,
+} from "@/shared/model/service.exception.model";
 import { DEFAULT_TRAFFIC_SETTINGS } from "@/shared/model/traffic-protection.model";
 
 const dataAccessMocks = vi.hoisted(() => ({
@@ -138,6 +142,31 @@ describe("app.service", () => {
         expect(deploymentMocks.pending).toHaveBeenCalledWith("compute-1", false);
         expect(deploy).toHaveBeenCalledTimes(2);
         expect(deploy).toHaveBeenLastCalledWith("app-2", true, "request-2");
+    });
+
+    it("answers a deploy a person waits on as started while it retries, and with its reason when it cannot succeed", async () => {
+        const deploy = vi
+            .spyOn(appService, "buildAndDeploy")
+            .mockRejectedValueOnce(new DeploymentRetryingError("deployment-1", new Error("Compute Agent is offline.")))
+            .mockRejectedValueOnce(new DeploymentFailedException("There is no Dockerfile on main.", "BUILD"));
+        const origin = { trigger: "deploy", triggeredBy: "Alex" } as const;
+        await expect(appService.requestDeploy("app-1", false, undefined, undefined, origin)).resolves.toBe(
+            "deployment-1",
+        );
+        expect(deploy).toHaveBeenCalledWith("app-1", false, undefined, undefined, origin);
+        await expect(appService.requestDeploy("app-1", false)).rejects.toThrow("There is no Dockerfile on main.");
+    });
+
+    it("answers a rollback whose deploy retries with its new Deployment", async () => {
+        vi.spyOn(appService, "buildAndDeploy").mockImplementationOnce(async (_appId, _force, deploymentId) => {
+            throw new DeploymentRetryingError(deploymentId ?? "", new Error("Compute Agent is offline."));
+        });
+        deploymentMocks.reserveRetry.mockResolvedValue({ image: null });
+        const deploymentId = await appService.redeployPrevious("app-1", "earlier-deployment", {
+            trigger: "rollback",
+            triggeredBy: "Alex",
+        });
+        expect(deploymentId).not.toBe("earlier-deployment");
     });
 
     it("rolls back by deploying an earlier Deployment's snapshot under a new id", async () => {

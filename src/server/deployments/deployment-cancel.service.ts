@@ -179,7 +179,7 @@ class DeploymentCancelService {
             { timeout: 60_000 },
         );
         if (!reserved) return false;
-        await appService.buildAndDeploy(appId, false, rollbackId);
+        await appService.requestDeploy(appId, false, rollbackId);
         await dlog(deploymentId, `Rolling back to Deployment ${previous.id} as Deployment ${rollbackId}.`);
         return true;
     }

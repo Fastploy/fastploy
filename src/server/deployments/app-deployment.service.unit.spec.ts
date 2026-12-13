@@ -27,7 +27,11 @@ vi.mock("../connections/github-deployment.service", () => ({ default: github }))
 const alerts = vi.hoisted(() => ({ openForApp: vi.fn(), resolveForApp: vi.fn() }));
 vi.mock("../alerts/alert.service", () => ({ default: alerts }));
 
-import { DeploymentFailedException, ServiceException } from "@/shared/model/service.exception.model";
+import {
+    DeploymentFailedException,
+    DeploymentRetryingError,
+    ServiceException,
+} from "@/shared/model/service.exception.model";
 import { liveChangeSignal } from "../signals/live-change.signal";
 import { AppDeploymentService, decodeAppDeploymentSnapshot } from "./app-deployment.service";
 
@@ -187,11 +191,12 @@ describe("Deployment execution", () => {
             data: { errorMessage: "This deployment's build failed.", status: "ERROR", failedStage: "BUILD" },
         });
 
+        // The worker runs it again: its callers learn so from the error it throws.
         await expect(
             service.run("app-a", "deploy-1", async () => {
                 throw new ServiceException("Compute Agent is offline.");
             }),
-        ).rejects.toThrow("offline");
+        ).rejects.toBeInstanceOf(DeploymentRetryingError);
         expect(requests.updateMany).toHaveBeenLastCalledWith({
             where: unstarted("deploy-1"),
             data: { errorMessage: "Compute Agent is offline.", failingSince: expect.any(Date) },
@@ -218,7 +223,10 @@ describe("Deployment execution", () => {
         const failingSince = new Date(Date.now() - 9 * 60_000);
         requests.findUnique.mockResolvedValue({ ...request, failingSince });
 
-        await expect(service.run("app-a", "deploy-1", offline)).rejects.toThrow("offline");
+        await expect(service.run("app-a", "deploy-1", offline)).rejects.toMatchObject({
+            name: "DeploymentRetryingError",
+            deploymentId: "deploy-1",
+        });
         expect(requests.updateMany).toHaveBeenLastCalledWith({
             where: unstarted("deploy-1"),
             data: { errorMessage: "Compute Agent is offline.", failingSince },

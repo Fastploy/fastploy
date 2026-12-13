@@ -70,7 +70,6 @@ it("hides saved arguments, marks what the file sets and saves new rows as the st
             {
                 buildMethod: "DOCKERFILE",
                 dockerfilePath: "./Dockerfile",
-                rootDirectory: "",
                 dockerBuildContext: "apps/web",
                 dockerBuildTarget: "",
                 dockerBuildArgs: '{"NODE_ENV":"production"}',

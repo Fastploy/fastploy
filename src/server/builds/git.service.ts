@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
@@ -33,22 +34,40 @@ const GIT_OPTIONS = ["-c", "http.followRedirects=false", "-c", "http.lowSpeedLim
 const LIMITED_GIT = `trap "" XFSZ && ulimit -f ${GIT_CLONE_LIMIT_MIB * 2048} && exec git "$@"`;
 const REPOSITORY_TOO_LARGE = `Git: the repository is larger than ${GIT_CLONE_LIMIT_MIB} MiB at its latest commit. Keep large files out of it.`;
 
-/** What Git prints for a failure people can fix, and what to tell them; `ssh` for a Git-over-SSH source. */
-const GIT_ERRORS: { says: string; fix: string; ssh?: string }[] = [
+/**
+ * What Git prints for a failure people can fix, and what to tell them; `ssh` for a Git-over-SSH source. A `permanent`
+ * one fails a deployment at once: the same credentials, repository and branch answer the same when tried again.
+ */
+const GIT_ERRORS: { says: string; fix: string; ssh?: string; permanent?: true }[] = [
     {
         says: "Permission denied",
         fix: "Git: Permission denied. Please check your Git credentials or SSH key.",
         ssh: "Git: SSH permission denied. Please check your SSH key configuration and ensure the public key is added to your Git provider.",
+        permanent: true,
     },
     { says: "Host key verification failed", fix: "Git: SSH host key verification failed." },
-    { says: "Repository not found", fix: "Git repository not found. Please check the repository URL." },
-    { says: "Authentication failed", fix: "Git authentication failed. Please check your credentials." },
+    {
+        says: "Repository not found",
+        fix: "Git repository not found. Please check the repository URL.",
+        permanent: true,
+    },
+    {
+        says: "Authentication failed",
+        fix: "Git authentication failed. Please check your credentials.",
+        permanent: true,
+    },
     {
         says: "could not read Username",
         fix: "Git: this repository needs credentials. Choose a Git Connection, or enter a username and token.",
+        permanent: true,
+    },
+    {
+        says: "not found in upstream origin",
+        fix: "Git: the repository has no such branch. Choose one of its branches.",
+        permanent: true,
     },
     { says: "Could not resolve host", fix: "Git: the host was not found. Please check the repository URL." },
-    { says: "File too large", fix: REPOSITORY_TOO_LARGE },
+    { says: "File too large", fix: REPOSITORY_TOO_LARGE, permanent: true },
 ];
 
 /** What Git printed, without the "Command failed:" line, which holds the internal command and the pinned address. */
@@ -106,13 +125,18 @@ async function publicRemoteConfig(gitUrl: string): Promise<string[]> {
 }
 
 class GitService {
+    /**
+     * Each call clones into a checkout of its own under the App's folder: a deploy, a Dockerfile lookup and a source
+     * save can read one App's repository at once, and one must never delete the checkout another still reads.
+     */
     async openGitContext<T>(app: AppExecutionModel, action: (ctx: InternalGitService) => Promise<T>): Promise<T> {
         const remoteConfig = await publicRemoteConfig(this.getGitUrl(app));
+        const checkout = path.join(PathUtils.gitRootPathForApp(app.id), randomUUID());
         try {
             let internalGitService: InternalGitService | undefined;
             try {
-                await this.cloneWithFreshToken(app, remoteConfig);
-                internalGitService = new InternalGitService(app);
+                await this.cloneWithFreshToken(app, remoteConfig, checkout);
+                internalGitService = new InternalGitService(app, checkout);
             } catch (error) {
                 const safeError = this.redactGitError(error, app.gitToken);
                 console.error("Error while connecting to the git repository:", safeError);
@@ -120,7 +144,9 @@ class GitService {
             }
             return await action(internalGitService);
         } finally {
-            await this.cleanupLocalGitDataForApp(app);
+            await fs.promises.rm(checkout, { recursive: true, force: true });
+            // The App's folder goes with its last checkout; another call's checkout keeps it.
+            await fs.promises.rmdir(path.dirname(checkout)).catch(() => undefined);
         }
     }
 
@@ -128,23 +154,16 @@ class GitService {
         const gitUrl = this.getGitUrl(input);
         const remoteConfig = await publicRemoteConfig(gitUrl);
         try {
-            const sshKeyPath =
-                input.sourceType === "GIT_SSH"
-                    ? await appGitSshKeyService.writePrivateKeyToTempFile(input.id)
-                    : undefined;
-            const remoteBranches = await runGit(
-                [...remoteConfig, "ls-remote", "--symref", "--", gitUrl, "HEAD", "refs/heads/*"],
-                { sshCommand: this.getGitSshCommand(input.sourceType, sshKeyPath) },
+            const remoteBranches = await this.withSshCommand(input, (sshCommand) =>
+                runGit([...remoteConfig, "ls-remote", "--symref", "--", gitUrl, "HEAD", "refs/heads/*"], {
+                    sshCommand,
+                }),
             );
             return this.parseRemoteBranches(remoteBranches);
         } catch (error) {
             const safeError = this.redactGitError(error, "gitToken" in input ? input.gitToken : undefined);
             console.error("Error while listing git branches:", safeError);
             throw this.mapGitConnectionError(safeError, input.sourceType);
-        } finally {
-            if (input.sourceType === "GIT_SSH") {
-                await appGitSshKeyService.cleanupTempKeyFile(input.id);
-            }
         }
     }
 
@@ -160,10 +179,10 @@ class GitService {
      * GitHub's Git servers can answer "Repository not found" to a GitHub App token minted a moment ago, and
      * accept it seconds later, so a clone with one is tried again before it fails.
      */
-    private async cloneWithFreshToken(app: AppExecutionModel, remoteConfig: string[]) {
+    private async cloneWithFreshToken(app: AppExecutionModel, remoteConfig: string[], checkout: string) {
         for (let attempt = 1; ; attempt++) {
             try {
-                return await this.pullLatestChangesFromRepo(app, remoteConfig);
+                return await this.pullLatestChangesFromRepo(app, remoteConfig, checkout);
             } catch (error) {
                 const retry =
                     app.gitUsername === "x-access-token" &&
@@ -175,42 +194,49 @@ class GitService {
         }
     }
 
-    private async cleanupLocalGitDataForApp(app: AppExecutionModel) {
-        const gitPath = PathUtils.gitRootPathForApp(app.id);
-        await fs.promises.rm(gitPath, { recursive: true, force: true });
-        await appGitSshKeyService.cleanupTempKeyFile(app.id);
-    }
-
-    private async pullLatestChangesFromRepo(app: AppExecutionModel, remoteConfig: string[]) {
+    private async pullLatestChangesFromRepo(app: AppExecutionModel, remoteConfig: string[], gitPath: string) {
         console.log(`Pulling latest source for app ${app.id}...`);
-        const gitPath = PathUtils.gitRootPathForApp(app.id);
-
         await fs.promises.rm(gitPath, { recursive: true, force: true });
         await fs.promises.mkdir(gitPath, { recursive: true });
 
-        const sshKeyPath =
-            app.sourceType === "GIT_SSH" ? await appGitSshKeyService.writePrivateKeyToTempFile(app.id) : undefined;
-        const sshCommand = this.getGitSshCommand(app.sourceType, sshKeyPath);
-
         // Only the branch's latest commit and the paths in it are read: its history and its large files are never
         // downloaded, and no file is written, so no link in the repository is followed here.
-        await runGit(
-            [
-                ...remoteConfig,
-                "clone",
-                "--depth=1",
-                "--single-branch",
-                "--no-tags",
-                "--no-checkout",
-                "--filter=blob:limit=1m",
-                `--branch=${app.gitBranch ?? "main"}`,
-                "--",
-                this.getGitUrl(app),
-                gitPath,
-            ],
-            { sshCommand },
+        await this.withSshCommand(app, (sshCommand) =>
+            runGit(
+                [
+                    ...remoteConfig,
+                    "clone",
+                    "--depth=1",
+                    "--single-branch",
+                    "--no-tags",
+                    "--no-checkout",
+                    "--filter=blob:limit=1m",
+                    `--branch=${app.gitBranch ?? "main"}`,
+                    "--",
+                    this.getGitUrl(app),
+                    gitPath,
+                ],
+                { sshCommand },
+            ),
         );
         console.log(`Source for app ${app.id} has been cloned successfully.`);
+    }
+
+    /**
+     * Runs Git with the App's deploy key for a Git SSH source, in a key file of this call's own that is removed
+     * afterwards, also when Git fails.
+     */
+    private async withSshCommand<T>(
+        source: { id: string; sourceType: string },
+        run: (sshCommand: string | undefined) => Promise<T>,
+    ): Promise<T> {
+        if (source.sourceType !== "GIT_SSH") return run(undefined);
+        const sshKeyPath = await appGitSshKeyService.writePrivateKeyToTempFile(source.id);
+        try {
+            return await run(this.getGitSshCommand(source.sourceType, sshKeyPath));
+        } finally {
+            if (sshKeyPath) await appGitSshKeyService.removeTempKeyFile(sshKeyPath);
+        }
     }
 
     private getGitUrl(app: {
@@ -245,10 +271,12 @@ class GitService {
         }
         const message = error instanceof Error ? error.message : "";
         const known = GIT_ERRORS.find(({ says }) => message.includes(says));
-        if (known) return new ServiceException(sourceType === "GIT_SSH" ? (known.ssh ?? known.fix) : known.fix);
-        return new ServiceException(
-            `Error while connecting to the git repository: ${gitOutput(message) || String(error)}`,
-        );
+        if (!known)
+            return new ServiceException(
+                `Error while connecting to the git repository: ${gitOutput(message) || String(error)}`,
+            );
+        const words = sourceType === "GIT_SSH" ? (known.ssh ?? known.fix) : known.fix;
+        return known.permanent ? new DeploymentFailedException(words, "BUILD") : new ServiceException(words);
     }
 
     private redactGitError(error: unknown, token?: string | null) {
@@ -298,7 +326,10 @@ class GitService {
 }
 
 export class InternalGitService {
-    constructor(private readonly app: AppExecutionModel) {}
+    constructor(
+        private readonly app: AppExecutionModel,
+        private readonly checkout: string,
+    ) {}
 
     /** A missing Dockerfile fails the deployment for good: retrying the same commit finds the same files. */
     async checkIfDockerfileExists() {
@@ -360,7 +391,7 @@ export class InternalGitService {
     }
 
     private git(args: string[], options: { input?: string } = {}) {
-        return runGit(args, { cwd: PathUtils.gitRootPathForApp(this.app.id), ...options });
+        return runGit(args, { cwd: this.checkout, ...options });
     }
 
     async latestCommit() {

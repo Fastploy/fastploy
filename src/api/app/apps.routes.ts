@@ -45,7 +45,7 @@ function storageOf(id: string, connections: { id: string; name: string; managed:
 
 async function runningCommitOf(app: { id: string; appType: string; sourceType: string }) {
     if (app.appType !== "APP" || app.sourceType === "CONTAINER") return undefined;
-    return (await appDeploymentService.getRunningRevision(app.id))?.gitCommitHash ?? undefined;
+    return appDeploymentService.getRunningCommit(app.id);
 }
 
 /** File contents may be credentials, and only people who can change the App make or replace its Webhook. */
@@ -203,7 +203,7 @@ export const appsRoutes = [
         const origin = await originOf(identity, changesWhatRuns(changes) ? "deploy" : "redeploy");
         // Changed settings deploy with the running commit; a rebuild, like a deploy without changes, takes the newest.
         const revision = body.forceBuild ? undefined : await projectDeploymentService.keptRevision(appId, changes);
-        const deploymentId = await appService.buildAndDeploy(
+        const deploymentId = await appService.requestDeploy(
             appId,
             body.forceBuild,
             body.deploymentId,
