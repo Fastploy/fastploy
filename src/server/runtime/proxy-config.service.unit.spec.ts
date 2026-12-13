@@ -48,6 +48,7 @@ const server = {
 const chain = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
 const app = {
     id: "4a3b2c1d-0e9f-4a8b-8c7d-6e5f4a3b2c1d",
+    desiredState: "RUNNING",
     rateLimit: "OFF",
     rateLimitAverage: null,
     rateLimitPeriod: "SECOND",
@@ -61,7 +62,7 @@ const app = {
         { address: null, server: { name: "test-bed-1" } },
     ],
 };
-const route = (hostname: string, domain: { status: string } | null, unverifiedIn = "") => ({
+const route = (hostname: string, domain: { status: string } | null, unverifiedIn = "", routed = app) => ({
     id: "6f1c2a3b-4d5e-4f60-8a71-b2c3d4e5f607",
     hostname,
     pathPrefix: "/",
@@ -69,7 +70,7 @@ const route = (hostname: string, domain: { status: string } | null, unverifiedIn
     cloudflareProxied: false,
     domain,
     unverifiedIn,
-    app,
+    app: routed,
 });
 
 beforeEach(() => {
@@ -123,6 +124,7 @@ describe("each Server's proxy document", () => {
             routes: [
                 {
                     host: "web.acme.fastploy.app",
+                    stopped: false,
                     targets: [{ address: "10.42.8.5:3000", server: "test-bed-2" }],
                     healthCheck: { path: "/up" },
                     traffic: { securityHeaders: true },
@@ -130,6 +132,16 @@ describe("each Server's proxy document", () => {
             ],
         });
         expect(plan?.fingerprints).toEqual(["f".repeat(64)]);
+    });
+
+    it("keeps a stopped App's domains routed, marked stopped, so visitors learn it is stopped", async () => {
+        mocks.appDomains.mockResolvedValue([
+            route("web.acme.fastploy.app", null, "", { ...app, desiredState: "STOPPED", replicaRows: [] }),
+        ]);
+        const plan = await proxyConfigService.desiredFor(server, NOW);
+        expect(plan?.payload.routes).toEqual([
+            expect.objectContaining({ host: "web.acme.fastploy.app", stopped: true, targets: [] }),
+        ]);
     });
 
     it("carries each App's traffic protection, its allowed addresses open to the Compute's own Apps and Servers", async () => {

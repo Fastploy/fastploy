@@ -8,6 +8,7 @@ const app = {
     environmentId: "env-1",
     desiredState: "RUNNING",
     keepsData: false,
+    startPeriodSeconds: 0,
 };
 const deployedAt = new Date("2026-12-01T10:00:00Z");
 const rollout = {
@@ -18,7 +19,15 @@ const rollout = {
     deployment: { createdAt: deployedAt },
 };
 const connected: ReplicaServer = { name: "node-1", reach: "CONNECTED", lossConfirmed: false };
-const ready: LiveReplica = { desiredState: "RUN", phase: "RUNNING", ready: true, message: null, server: connected };
+const NOW = new Date("2026-12-01T12:00:00Z");
+const ready: LiveReplica = {
+    desiredState: "RUN",
+    phase: "RUNNING",
+    ready: true,
+    message: null,
+    startedAt: new Date("2026-12-01T10:00:00Z"),
+    server: connected,
+};
 const on = (server: Partial<ReplicaServer>): LiveReplica => ({ ...ready, server: { ...connected, ...server } });
 const crashing: LiveReplica = {
     ...ready,
@@ -32,6 +41,7 @@ const facts = (overrides: Partial<AppLiveFacts> = {}): AppLiveFacts => ({
     computeStatus: "READY",
     rollout,
     replicas: [ready, ready],
+    now: NOW,
     ...overrides,
 });
 const request = (status: string, createdAt = new Date("2026-12-01T11:00:00Z")) => ({
@@ -66,6 +76,23 @@ describe("appLiveStatus", () => {
         const status = appLiveStatus(facts({ replicas: [ready, crashing] }));
         expect(status).toMatchObject({ deploymentStatus: "DEPLOYED", replicas: 2, readyReplicas: 1 });
         expect(status.notReadyReason).toBe(crashing.message);
+    });
+
+    it("says why a starting Replica is not ready only once it outlasted the start grace and the Start period", () => {
+        const starting = (secondsAgo: number): LiveReplica => ({
+            ...ready,
+            ready: false,
+            startedAt: new Date(NOW.getTime() - secondsAgo * 1000),
+            message:
+                "The readiness check fails: nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on no TCP port",
+        });
+        expect(appLiveStatus(facts({ replicas: [ready, starting(10)] })).notReadyReason).toBeNull();
+        expect(appLiveStatus(facts({ replicas: [ready, starting(31)] })).notReadyReason).toBe(starting(31).message);
+        const slow = { ...app, startPeriodSeconds: 60 };
+        expect(appLiveStatus(facts({ app: slow, replicas: [ready, starting(31)] })).notReadyReason).toBeNull();
+        expect(appLiveStatus(facts({ app: slow, replicas: [ready, starting(91)] })).notReadyReason).toBe(
+            starting(91).message,
+        );
     });
 
     it("reads an App on a Compute that can't be reached as Unknown, never Failed", () => {

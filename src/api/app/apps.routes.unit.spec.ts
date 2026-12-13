@@ -409,6 +409,8 @@ describe("running the App", () => {
                 appId: APP,
                 environmentId: "demo-environment",
                 serverId: "server-1",
+                serverName: "server-1",
+                desiredState: "DRAIN",
                 phase: "RUNNING",
                 ready: true,
                 restarts: 1,
@@ -438,7 +440,15 @@ describe("running the App", () => {
         ]);
         expect(mocks.history).toHaveBeenCalledWith(APP);
         expect((await call("GET", `/apps/${APP}/replicas`)).body).toEqual([
-            { replicaId: "r-web1", phase: "RUNNING", ready: true, restarts: 1, serverReach: "LOST" },
+            {
+                replicaId: "r-web1",
+                serverName: "server-1",
+                phase: "RUNNING",
+                ready: true,
+                draining: true,
+                restarts: 1,
+                serverReach: "LOST",
+            },
         ]);
         expect(mocks.replicas).toHaveBeenCalledWith(APP);
         expect((await call("GET", `/apps/${APP}/events`)).body).toEqual([

@@ -428,22 +428,25 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect((await liveReplicas(appId)).every(({ deploymentId }) => deploymentId === rollback.id)).toBe(true);
     });
 
-    it("says at once why a Replica is not ready, once per problem, and fails one that listens elsewhere for a minute", async () => {
+    it("says why a Replica is not ready once its start passed, once per problem, and fails one that listens elsewhere for a minute", async () => {
         const { appId } = await seed(1);
         // Its domain gives it the default readiness check on port 3000, with no startup check.
         await db().appDomain.create({ data: { appId, hostname: "web.fastploy.test", port: 3000 } });
         const failing =
-            (failure: string, startedAt: string): Behaviour =>
+            (failure: string, startedAt: () => string): Behaviour =>
             () => ({
                 phase: "RUNNING",
                 ready: false,
-                startedAt,
+                startedAt: startedAt(),
                 message: `The readiness check fails: ${failure}`,
             });
         const refused = (ports: string) =>
             `nothing answers on port 3000 (dial tcp 127.0.0.1:3000: connect: connection refused); the container listens on ${ports}`;
         const deploymentId = await appService.buildAndDeploy(appId);
-        const now = new Date().toISOString();
+        // Read as each report is made, so a slow run never ages them.
+        const now = () => new Date().toISOString();
+        // Past the start grace, within the minute a Replica may listen elsewhere.
+        const started = () => new Date(Date.now() - 40_000).toISOString();
         const rounds = async (behaviours: Behaviour[]) => {
             for (const behaviour of behaviours) {
                 await rolloutService.follow(appId);
@@ -451,19 +454,27 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             }
             await rolloutService.follow(appId);
         };
-        await rounds([failing(refused("no TCP port"), now), failing(refused("no TCP port"), now)]);
-        // A check whose output changes each time is still one problem.
+        const warned = () =>
+            vi
+                .mocked(dlog)
+                .mock.calls.filter(([, line]) => line.startsWith("[WARN] Replica"))
+                .map(([, line]) => line);
+        // Every App answers on no port, and fails its Health Check, for a moment as it starts.
         await rounds([
-            failing("sh exited with code 1: ts=1", now),
-            failing("sh exited with code 1: ts=2", now),
+            failing(refused("no TCP port"), now),
+            failing("sh exited with code 1", now),
             failing(refused("9229"), now),
         ]);
+        expect(warned()).toEqual([]);
+        await rounds([failing(refused("no TCP port"), started), failing(refused("no TCP port"), started)]);
+        // A check whose output changes each time is still one problem.
+        await rounds([
+            failing("sh exited with code 1: ts=1", started),
+            failing("sh exited with code 1: ts=2", started),
+            failing(refused("9229"), started),
+        ]);
         expect(await deployment(deploymentId)).toMatchObject({ status: "DEPLOYING" });
-        const warnings = vi
-            .mocked(dlog)
-            .mock.calls.filter(([, line]) => line.startsWith("[WARN] Replica"))
-            .map(([, line]) => line);
-        expect(warnings).toEqual([
+        expect(warned()).toEqual([
             expect.stringMatching(
                 /is not ready yet: No Replica accepts connections on port 3000\. .* The rollout fails if it is not ready within 5 minutes of its last progress\.$/,
             ),
@@ -473,7 +484,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             // It fails sooner than the deadline by itself, so the line names none.
             expect.stringMatching(/is not ready yet: A Replica listens on port 9229, not 3000\. .*0\.0\.0\.0:3000\.$/),
         ]);
-        await settle(appId, () => failing(refused("8080"), MINUTE_AGO()));
+        await settle(appId, () => failing(refused("8080"), MINUTE_AGO));
         expect(await deployment(deploymentId)).toMatchObject({
             status: "ERROR",
             failedStage: "ROLLOUT",
@@ -530,6 +541,66 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         await expect(deploymentCancelService.cancel(appId, deploymentId, "Ada")).rejects.toThrow(
             "This Deployment already failed.",
         );
+    });
+
+    it("fails a Roll back whose Health Check keeps getting a server error as a deploy fails, never leaving it waiting", async () => {
+        const { appId } = await seed(1);
+        await db().app.update({
+            where: { id: appId },
+            data: { healthChechHttpGetPath: "/health", healthCheckHttpPort: 3000 },
+        });
+        const first = await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        setFakeRegistry(registry(v2));
+        const second = await appService.buildAndDeploy(appId);
+        await settle(appId, () => healthy);
+        expect(await deployment(second)).toMatchObject({ status: "APPLIED" });
+
+        // The first version answers 500 on its Health Check since, as when the database it needs is gone.
+        const firstImage = (await deployment(first)).imageDigest ?? "";
+        const answering500: Behaviour = () => ({
+            phase: "STARTING",
+            ready: false,
+            startedAt: MINUTE_AGO(),
+            message: "The startup check fails: GET /health on port 3000 answered 500: Internal Server Error",
+        });
+        const rollback = await appService.redeployPrevious(appId, first, { trigger: "rollback", triggeredBy: "Ada" });
+        let least = Number.POSITIVE_INFINITY;
+        await settle(
+            appId,
+            (replica) => (replica.spec.image.endsWith(firstImage) ? answering500 : healthy),
+            async () => {
+                least = Math.min(least, await serving(appId));
+            },
+        );
+
+        const words =
+            "Health Check on /health returns 500, a server error. Check the App's logs, or give the Health Check a longer Start period if the App needs longer to start.";
+        expect(await deployment(rollback)).toMatchObject({
+            status: "ERROR",
+            failedStage: "ROLLOUT",
+            errorMessage: words,
+        });
+        expect(dlog).toHaveBeenCalledWith(rollback, `[ERROR] Rollout failed: ${words}`);
+        expect(await deploymentService.getDeploymentHistoryEntryById(appId, rollback)).toMatchObject({
+            status: "ERROR",
+            errorMessage: words,
+        });
+        // The version it replaced serves throughout, and no Deployment of the App is left waiting.
+        expect(least).toBe(1);
+        expect(
+            await db().appDeployment.count({
+                where: { appId, status: { in: ["PENDING", "BUILDING", "DEPLOYING"] } },
+            }),
+        ).toBe(0);
+        const [live] = await deploymentLiveStatusService.statusOf([appId]);
+        // As after a failed deploy: the failed request with its reason, over the version still serving.
+        expect(live).toMatchObject({
+            deploymentId: rollback,
+            deploymentStatus: "ERROR",
+            errorMessage: words,
+            readyReplicas: 1,
+        });
     });
 
     it("tells the Servers to stop a failed rollout's Replicas even when recording its failure fails", async () => {
@@ -637,7 +708,9 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         const states: string[][] = [];
         const changed = vi.spyOn(endpointsPort, "changed").mockImplementation(async () => {
             const rows = await db().replica.findMany({ where: { appId }, select: { desiredState: true } });
-            states.push(rows.map(({ desiredState }) => desiredState));
+            // Each proxy document already marks the App's routes stopped.
+            const { desiredState } = await db().app.findUniqueOrThrow({ where: { id: appId } });
+            states.push([desiredState, ...rows.map((row) => row.desiredState)]);
             return [];
         });
         try {
@@ -646,8 +719,8 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             changed.mockRestore();
         }
         expect(states).toEqual([
-            ["DRAIN", "DRAIN"],
-            ["STOP", "STOP"],
+            ["STOPPED", "DRAIN", "DRAIN"],
+            ["STOPPED", "STOP", "STOP"],
         ]);
         expect(await db().app.findUniqueOrThrow({ where: { id: appId } })).toMatchObject({
             desiredState: "STOPPED",

@@ -18,6 +18,8 @@ export type PlanRoute = {
     pathPrefix: string;
     port: number;
     cloudflareProxied: boolean;
+    /** Its App was stopped by its owner, so no Replica will come. */
+    stopped: boolean;
     traffic: TrafficSettings;
     protection: PlanProtection | null;
     /** Null for a connection check. */
@@ -91,6 +93,7 @@ function route(entry: PlanRoute): ProxyConfig["routes"][number] {
         host: entry.hostname,
         pathPrefix: entry.pathPrefix,
         throughCloudflare: entry.cloudflareProxied,
+        stopped: entry.stopped,
         targets: targetsOf(entry.replicas, entry.port),
         healthCheck: {
             path: entry.healthPath,

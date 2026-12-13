@@ -59,6 +59,7 @@ const appDomainSelect = {
     app: {
         select: {
             id: true,
+            desiredState: true,
             rateLimit: true,
             rateLimitAverage: true,
             rateLimitPeriod: true,
@@ -164,6 +165,7 @@ function planRoute(appDomain: AppDomainRow, own: string[], protection: PlanProte
         pathPrefix: appDomain.pathPrefix,
         port: appDomain.port,
         cloudflareProxied: appDomain.cloudflareProxied,
+        stopped: app.desiredState === "STOPPED",
         traffic: { ...app, allowedAddresses: withOwnAddresses(app.allowedAddresses, own) },
         protection,
         healthPath: app.healthChechHttpGetPath?.startsWith("/") ? app.healthChechHttpGetPath : null,

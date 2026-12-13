@@ -35,6 +35,7 @@ const route = (changes: Partial<PlanRoute>): PlanRoute => ({
     pathPrefix: "/",
     port: 3000,
     cloudflareProxied: false,
+    stopped: false,
     traffic: DEFAULT_TRAFFIC_SETTINGS,
     protection: null,
     healthPath: null,
@@ -87,6 +88,7 @@ describe("proxyPlan", () => {
                 host: "web.acme.fastploy.app",
                 pathPrefix: "/",
                 throughCloudflare: false,
+                stopped: false,
                 targets: [
                     { address: "10.42.6.12:3000", server: "test-bed-1" },
                     { address: "10.42.8.5:3000", server: "test-bed-2" },
@@ -216,6 +218,13 @@ describe("proxyPlan", () => {
         const plan = proxyPlan(input({ routes: [], tcpRoutes: [elsewhere, gate], defaultCertificateId: null }));
         expect(plan.payload.tcpRoutes.map(({ host }) => host)).toEqual(["shop.other.app"]);
         expect(plan.payload.certificates).toEqual([]);
+    });
+
+    it("marks the Route of a stopped App, so its proxy says so, and changes the revision when it stops", () => {
+        const running = proxyPlan(input());
+        const stopped = proxyPlan(input({ routes: [route({ stopped: true, replicas: [] })] }));
+        expect(proxyConfigZodModel.parse(stopped.payload).routes[0]).toMatchObject({ stopped: true, targets: [] });
+        expect(stopped.revision).not.toBe(running.revision);
     });
 
     it("carries each App's protection, and changes the revision when it changes", () => {

@@ -28,15 +28,28 @@ func TestErrorPageMiddleware(t *testing.T) {
 		assert.Regexp(t, "Not Found", body)
 	})
 
-	t.Run("when including template arguments in a custom error response", func(t *testing.T) {
+	t.Run("when an App is stopped", func(t *testing.T) {
 		status, contentType, body := check(func(w http.ResponseWriter, r *http.Request) {
-			SetErrorResponse(w, r, http.StatusServiceUnavailable, struct{ Message string }{"Gone to lunch"})
+			SetErrorResponse(w, r, http.StatusServiceUnavailable, Unavailable{Stopped: true})
 		})
 
 		assert.Equal(t, http.StatusServiceUnavailable, status)
 		assert.Equal(t, "text/html; charset=utf-8", contentType)
-		assert.Regexp(t, "Service Temporarily Unavailable", body)
-		assert.Regexp(t, "Gone to lunch", body)
+		assert.Contains(t, body, "<title>503 — App stopped</title>")
+		assert.Contains(t, body, "This App is stopped.")
+		assert.Contains(t, body, "Its owner can start it again in Fastploy.")
+		assert.NotContains(t, body, "Try again")
+	})
+
+	t.Run("when an App can't take requests for now", func(t *testing.T) {
+		_, _, body := check(func(w http.ResponseWriter, r *http.Request) {
+			SetErrorResponse(w, r, http.StatusServiceUnavailable, nil)
+		})
+
+		assert.Contains(t, body, "<title>503 — Service unavailable</title>")
+		assert.Contains(t, body, "This App can’t take requests right now.")
+		assert.Contains(t, body, "Try again in a moment.")
+		assert.NotContains(t, body, "stopped")
 	})
 
 	t.Run("when trying to set an error that we don't have a template for", func(t *testing.T) {

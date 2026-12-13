@@ -1,5 +1,6 @@
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ServerReach } from "@/shared/model/replica-info.model";
+import { START_GRACE_MS } from "../runtime/rollout-decide.utils";
 
 type AppIdentity = Pick<AppLiveStatusModel, "appId" | "appName" | "projectId" | "projectName" | "environmentId">;
 
@@ -27,18 +28,21 @@ export type LiveReplica = {
     phase: string;
     ready: boolean;
     message: string | null;
+    /** When its container last started; none before it ran. */
+    startedAt: Date | null;
     server: ReplicaServer;
 };
 
 /** All of it in PostgreSQL. */
 export type AppLiveFacts = {
     /** `keepsData`: it has Volumes, which live on its Server and never move by themselves. */
-    app: AppIdentity & { desiredState: string; keepsData: boolean };
+    app: AppIdentity & { desiredState: string; keepsData: boolean; startPeriodSeconds: number };
     /** Follows its Servers' sessions and heartbeats. */
     computeStatus: string;
     latest?: LatestDeployment;
     rollout?: LatestRollout;
     replicas: LiveReplica[];
+    now: Date;
 };
 
 /** Replicas that are gone, or on their way out, never count. */
@@ -56,8 +60,18 @@ export function appLiveStatus(facts: AppLiveFacts): AppLiveStatusModel {
     return withRequest(running, facts);
 }
 
-function runningStatus({ app, rollout, replicas }: AppLiveFacts): AppLiveStatusModel {
-    const { desiredState, keepsData, ...identity } = app;
+/**
+ * Every App answers on no port and fails its Health Check for a moment as it starts, so a Replica's reason counts only
+ * once it outlasted the start grace and the Start period, as the rollout's warnings and the Alerts do
+ * (`rollout-decide.utils.ts`).
+ */
+function tellsWhy({ ready, message, startedAt }: LiveReplica, startPeriodSeconds: number, now: Date) {
+    if (ready || !message) return false;
+    return !startedAt || now.getTime() - startedAt.getTime() >= START_GRACE_MS + startPeriodSeconds * 1000;
+}
+
+function runningStatus({ app, rollout, replicas, now }: AppLiveFacts): AppLiveStatusModel {
+    const { desiredState, keepsData, startPeriodSeconds, ...identity } = app;
     if (!rollout) return { ...identity, deploymentStatus: "SHUTDOWN", hasDeployment: false, notReadyReason: null };
     const wanted = desiredState === "STOPPED" ? 0 : rollout.replicas;
     const live = replicas.filter(({ desiredState: desired, phase }) => desired !== "STOP" && !GONE.has(phase));
@@ -65,7 +79,8 @@ function runningStatus({ app, rollout, replicas }: AppLiveFacts): AppLiveStatusM
     const away = live.find(({ server }) => server.reach !== "CONNECTED");
     const serving = answering.filter((replica) => replica.ready && replica.desiredState === "RUN");
     const ready = Math.min(wanted, serving.length);
-    const notReady = ready < wanted ? answering.find((replica) => !replica.ready && replica.message) : undefined;
+    const notReady =
+        ready < wanted ? answering.find((replica) => tellsWhy(replica, startPeriodSeconds, now)) : undefined;
     return {
         ...identity,
         deploymentStatus: runningWord(rollout, wanted, ready, live.length, !!away),

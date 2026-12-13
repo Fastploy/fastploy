@@ -74,9 +74,6 @@ func (r *Router) Prepare(doc *config.Document, store *certs.Store, restore bool)
 		if restore {
 			lb.MarkAllHealthy()
 		}
-		if previous != nil {
-			lb.continueFrom(previous.lb)
-		}
 
 		traffic := middleware.NewTraffic(route.Traffic, route.ThroughCloudflare)
 		if previous != nil && previous.traffic.Same(route.Traffic, route.ThroughCloudflare) {

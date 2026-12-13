@@ -20,6 +20,7 @@ const LIVE_APP = {
     projectId: true,
     environmentId: true,
     desiredState: true,
+    healthCheckStartPeriodSeconds: true,
     project: { select: { name: true } },
     environment: { select: { compute: { select: { status: true } } } },
     _count: { select: { appVolumes: true } },
@@ -30,6 +31,7 @@ const LIVE_APP = {
             phase: true,
             ready: true,
             message: true,
+            startedAt: true,
             server: { select: { name: true, lossConfirmedAt: true, ...SERVER_REACH } },
         },
         orderBy: { id: "asc" },
@@ -94,6 +96,7 @@ class DeploymentLiveStatusService {
                     environmentId: app.environmentId,
                     desiredState: app.desiredState,
                     keepsData: app._count.appVolumes > 0,
+                    startPeriodSeconds: app.healthCheckStartPeriodSeconds,
                 },
                 computeStatus: app.environment.compute.status,
                 latest: app.deployments[0],
@@ -106,6 +109,7 @@ class DeploymentLiveStatusService {
                         lossConfirmed: !!server.lossConfirmedAt,
                     },
                 })),
+                now,
             }),
         );
     }

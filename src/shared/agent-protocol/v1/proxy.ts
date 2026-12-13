@@ -83,6 +83,8 @@ export const proxyConfigZodModel = z.strictObject({
                 host: hostZodModel,
                 pathPrefix: z.string().startsWith("/").max(2048),
                 throughCloudflare: z.boolean(),
+                /** Its App was stopped by its owner: the proxy says so rather than asking visitors to try again. */
+                stopped: z.boolean(),
                 targets: z.array(proxyTargetZodModel).max(1000),
                 healthCheck: z.strictObject({
                     path: z.string().startsWith("/").max(2048).nullable(),

@@ -92,7 +92,15 @@ class UsageSamplerService {
             }),
             dataAccess.client.replica.findMany({
                 where: { server: { computeId }, phase: { notIn: ["LOST", "STOPPED"] } },
-                select: { id: true, appId: true, role: true, ready: true, restarts: true, createdAt: true },
+                select: {
+                    id: true,
+                    appId: true,
+                    role: true,
+                    desiredState: true,
+                    ready: true,
+                    restarts: true,
+                    createdAt: true,
+                },
             }),
             dataAccess.client.app.findMany({ where: { environment: { computeId } }, select: { id: true } }),
         ]);

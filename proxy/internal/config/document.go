@@ -75,10 +75,12 @@ type Route struct {
 	Host       string `json:"host"`
 	PathPrefix string `json:"pathPrefix,omitempty"`
 	// ThroughCloudflare marks a hostname Cloudflare proxies: only a request from Cloudflare has a visitor address.
-	ThroughCloudflare bool         `json:"throughCloudflare,omitempty"`
-	Targets           []Target     `json:"targets"`
-	HealthCheck       HealthCheck  `json:"healthCheck"`
-	Traffic           TrafficRules `json:"traffic"`
+	ThroughCloudflare bool `json:"throughCloudflare,omitempty"`
+	// Stopped marks a route whose App its owner stopped: every request gets the page that says so.
+	Stopped     bool         `json:"stopped,omitempty"`
+	Targets     []Target     `json:"targets"`
+	HealthCheck HealthCheck  `json:"healthCheck"`
+	Traffic     TrafficRules `json:"traffic"`
 	// Protection, when set, lets through only visitors who sign in: with a login, or through team login.
 	Protection *Protection `json:"protection,omitempty"`
 	Buffering  Buffering   `json:"buffering"`

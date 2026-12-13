@@ -465,7 +465,7 @@ back:
 | HTTP startup check answers a server error, such as 500 | a minute after the Health Check's Start period, on a fresh report | the path and its answer, and that the App's logs say why |
 | No Server has room | the progress deadline | what is missing, once in the log as `[WARN] Waiting for room: ...` |
 | Listens only on other ports than its check's | a minute, or the startup check's allowance, on a fresh report | the ports the container listens on, and the check's port; the Agent reports each new reason, so a port the App opens late counts |
-| Not ready (readiness check, or a startup check that gets no answer) | the progress deadline, or the startup check's stop | the check's failure, or that nothing accepts connections on the port; in the log as `[WARN] Replica ... is not ready yet: ...` as soon as its Agent reports it |
+| Not ready (readiness check, or a startup check that gets no answer) | the progress deadline, or the startup check's stop | the check's failure, or that nothing accepts connections on the port; in the log as `[WARN] Replica ... is not ready yet: ...` once it outlasted 30 seconds and the Health Check's Start period, as every App answers on no port for a moment as it starts, and as an Alert from then on |
 
 The progress deadline is 300 seconds, Railway's health check window, or the startup check's full allowance plus a
 minute when a Health Check gives the App longer to start. An App that stops before its new version starts gets its

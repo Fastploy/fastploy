@@ -81,11 +81,15 @@ export type UsageSample = {
 
 export type SampledServer = { name: string; cpuCapacity: number; memoryCapacity: number };
 
-/** A Replica's row: its App, whether it is one of the App's own (not a database's pooler), ready, and its restarts. */
+/**
+ * A Replica's row: its App, whether it is one of the App's own (not a database's pooler), whether it should run or is
+ * on its way out, ready, and its restarts.
+ */
 export type SampledReplica = {
     id: string;
     appId: string;
     role: string;
+    desiredState: string;
     ready: boolean;
     restarts: number;
     createdAt: Date;
@@ -120,7 +124,8 @@ export function readReplicas(sample: RawSample, replicas: SampledReplica[]) {
         // A database's connection pooler runs for the App, but is not one of its Replicas.
         if (replica.role !== "APP") continue;
         const gauges = appGauges(sample, replica.appId);
-        if (replica.ready) gauges.replicas += 1;
+        // A draining or stopping Replica serves no new request, so it counts as ready nowhere (`app-live-status.utils.ts`).
+        if (replica.ready && replica.desiredState === "RUN") gauges.replicas += 1;
         sample.counters.set(counterKey(`app:${replica.appId}`, "restarts", replica.id), {
             value: replica.restarts,
             time: sample.at,

@@ -34,6 +34,8 @@ describe("app-log-archive.service", () => {
             appId: "app-1",
             environmentId: "environment-1",
             serverId: "server-1",
+            serverName: "server-1",
+            desiredState: "RUN",
             phase: "RUNNING",
             ready: true,
             restarts: 0,
