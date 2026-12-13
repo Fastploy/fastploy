@@ -216,7 +216,7 @@ fastploy run web --timeout 10 -- node scripts/backfill.js --since 2026-09-01
 fastploy run web -- sh -c 'psql "$DATABASE_URL" -c "select 1"'
 ```
 
-`run` runs a command once in a new container of the service's current Deployment, with its image, variables and secrets, next to its running Replicas, which it leaves alone. It prints the command's output as it comes and exits with the command's exit code, so a CI step or an agent uses it like a command on its own computer. With one service in the Environment, `fastploy run -- yarn db:seed` picks it.
+`run` runs a command once in a new container of the service's current Deployment, with its image, variables, secrets and files, but no Volumes, next to its running Replicas, which it leaves alone. It prints the command's output as it comes and exits with the command's exit code, so a CI step or an agent uses it like a command on its own computer. With one service in the Environment, `fastploy run -- yarn db:seed` picks it.
 
 Options go before `--`, and everything after it is the command. Its words run as given, without a shell: `$NAME`, `*`, pipes and `&&` mean nothing until you wrap them in `sh -c '…'`, which needs a shell in the image. The container mounts none of the service's Volumes, which belong to its Replicas. Databases do not run commands.
 
