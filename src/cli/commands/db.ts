@@ -16,6 +16,7 @@ import { api, failure, headers } from "../api";
 import { type Command, type Input, text } from "../command";
 import { type CliContext, type Env, token } from "../context";
 import { CliError } from "../errors";
+import { waiting } from "../service-deployment";
 import { ENVIRONMENT_OPTION, linkedService, targetEnvironment, wantedEnvironment } from "../workspace";
 
 /** It never reaches the output. */
@@ -229,14 +230,14 @@ export const dbCreate: Command = {
             params: { environmentId: environment.id },
             body: { ...request, ...(text(input, "name") ? { name: text(input, "name") } : {}) },
         });
-        const { deploymentId } = await client.call(v1Contracts.deployApp, {
+        const started = await client.call(v1Contracts.deployApp, {
             params: { appId: created.appId },
             query: {},
         });
         const version = created.version ? ` (${created.version.label})` : "";
         return {
-            data: { ...created, deploymentId },
-            text: `Added ${created.name}${version} to ${environment.name} and started it. Follow it with fastploy logs ${created.name} --deployment.`,
+            data: { ...created, deploymentId: started.deploymentId, status: started.status },
+            text: `Added ${created.name}${version} to ${environment.name} and started it.${waiting(started)} Follow it with fastploy logs ${created.name} --deployment.`,
         };
     },
 };

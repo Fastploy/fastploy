@@ -37,7 +37,7 @@ async function deploy(request: Request) {
     const deploymentId =
         tag !== null
             ? await appService.deployImage(app, tag, origin)
-            : await appService.buildAndDeploy(app.id, true, undefined, undefined, origin);
+            : await appService.requestDeploy(app.id, true, undefined, undefined, origin);
 
     return Response.json({ status: "success", message: "Deployment started.", deploymentId });
 }

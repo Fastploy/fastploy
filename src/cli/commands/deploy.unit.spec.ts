@@ -752,7 +752,7 @@ describe("deploy SERVICE", () => {
     it.each(WITHOUT_REPOSITORY)("deploys one App without a repository, by $how", async ({ link, flags }) => {
         const server = fakeApi({
             ...DASHBOARD_PROJECT,
-            "POST /api/v1/apps/app-web/deploy": { deploymentId: "d-web" },
+            "POST /api/v1/apps/app-web/deploy": { deploymentId: "d-web", status: "PENDING" },
             "GET /api/v1/apps/app-web/deploy/d-web": appDeployment(),
         });
         const context = testContext({ cwd: tempFolder(link), fetch: server.fetch });
@@ -767,13 +767,28 @@ describe("deploy SERVICE", () => {
 
     it("leaves the other services alone in a linked repository, and refuses what only the file's deployment takes", async () => {
         const { context, server } = setup({
-            "POST /api/v1/apps/app-web/deploy": { deploymentId: "d-web" },
+            "POST /api/v1/apps/app-web/deploy": { deploymentId: "d-web", status: "PENDING" },
             "GET /api/v1/apps/app-web/deploy/d-web": appDeployment(),
         });
         await run(deploy, context, "web");
         expect(server.calls.some(({ path: call }) => call.endsWith("/plan"))).toBe(false);
         await expect(run(deploy, context, "web", "--image", "web=a")).rejects.toMatchObject({ code: "usage" });
         await expect(run(deploy, context, "web", "api")).rejects.toThrow("Deploy one service at a time");
+    });
+
+    it("says why a started deploy waits while Fastploy tries it again", async () => {
+        const { context } = setup({
+            "POST /api/v1/apps/app-web/deploy": {
+                deploymentId: "d-web",
+                status: "BUILDING",
+                errorMessage: "The build Server is offline.",
+            },
+        });
+        const started = await run(deploy, context, "web", "--no-wait");
+        expect(started.text).toBe(
+            "Deploying web. It waits: The build Server is offline. Fastploy tries again. Follow it with fastploy logs web --deployment.",
+        );
+        expect(started.data).toMatchObject({ deploymentId: "d-web", status: "BUILDING" });
     });
 });
 

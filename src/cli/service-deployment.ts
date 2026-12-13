@@ -15,6 +15,14 @@ const POLL_MS = 3_000;
 /** How long a Deployment just started may answer 404 before following it fails: its start may still be on its way. */
 const NOT_FOUND_GRACE_MS = 30_000;
 
+/** A Deployment as the API answers its start. */
+type Started = OutputOf<typeof v1Contracts.deployApp>;
+
+/** Why a Deployment that just started waits, as when its Server is offline: Fastploy tries it again. */
+export function waiting({ errorMessage }: Started) {
+    return errorMessage ? ` It waits: ${errorMessage} Fastploy tries again.` : "";
+}
+
 export async function follow(
     context: CliContext,
     client: Api,
@@ -80,13 +88,15 @@ export async function deployService(context: CliContext, input: Input): Promise<
         throw new CliError("Deploy one service at a time, or all without a name.", "usage");
     const minutes = waitMinutes(input, 30);
     const { client, service, environment } = await linkedService(context, input);
-    const { deploymentId } = await client.call(v1Contracts.deployApp, {
+    const started = await client.call(v1Contracts.deployApp, {
         params: { appId: service.appId },
         query: {},
     });
-    const data = { service: service.name, deploymentId };
+    const { deploymentId } = started;
+    const data = { service: service.name, deploymentId, status: started.status };
     const logs = `fastploy logs ${service.name} --deployment${environment}`;
-    if (flag(input, "no-wait")) return { data, text: `Deploying ${service.name}. Follow it with ${logs}.` };
+    if (flag(input, "no-wait"))
+        return { data, text: `Deploying ${service.name}.${waiting(started)} Follow it with ${logs}.` };
     const params = { appId: service.appId, deploymentId };
     const what = `The deployment of ${service.name}`;
     const ended = await follow(context, client, what, params, minutes, logs);

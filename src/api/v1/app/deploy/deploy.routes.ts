@@ -30,15 +30,15 @@ export const deployRoutes = [
         const origin = await originOf(identity, "deploy");
         const deploymentId =
             query.tag === undefined
-                ? await appService.buildAndDeploy(app.id, query.forceRebuild, undefined, undefined, origin)
+                ? await appService.requestDeploy(app.id, query.forceRebuild, undefined, undefined, origin)
                 : await appService.deployImage(app, query.tag, origin);
-        return { deploymentId };
+        return startedDeployment(app, deploymentId);
     }),
     bind(deployContracts.rollbackDeployment, async ({ params, identity, resolved: { app } }) => {
         const target = await requireDeployment(app, params.deploymentId);
         if (!leftImage(target.status)) throw new ServiceException(NO_IMAGE_TO_ROLL_BACK_TO);
         const origin = await originOf(identity, "rollback");
-        return { deploymentId: await appService.redeployPrevious(app.id, params.deploymentId, origin) };
+        return startedDeployment(app, await appService.redeployPrevious(app.id, params.deploymentId, origin));
     }),
     bind(deployContracts.cancelDeployment, async ({ params, identity, resolved }) => {
         const { app } = resolved;
@@ -70,6 +70,12 @@ export const deployRoutes = [
         return { deploymentId };
     }),
 ];
+
+/** The Deployment just started, with its status and why it waits, so a client follows it as any other. */
+async function startedDeployment(app: { id: string; environmentId: string }, deploymentId: string) {
+    const { status, errorMessage } = await requireDeployment(app, deploymentId);
+    return { deploymentId, status, ...(errorMessage ? { errorMessage } : {}) };
+}
 
 async function requireDeployment(app: { id: string; environmentId: string }, deploymentId: string) {
     const deployment = await deploymentService.getDeploymentHistoryEntryById(app.id, deploymentId);

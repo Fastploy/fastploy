@@ -26,7 +26,7 @@ import { ensureWriteApp } from "@/server/utils/shared-authorization.utils";
 import { projectsContracts } from "@/shared/contracts/app/projects";
 import { normalizeRootDirectory } from "@/shared/model/app-build-config.model";
 import { toComputeOption } from "@/shared/model/compute-management.model";
-import { DeploymentRetryingError, ServiceException } from "@/shared/model/service.exception.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { allTemplates, templateOptions } from "@/shared/templates/all.templates";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
@@ -78,10 +78,8 @@ async function added(session: UserSession, apps: { id: string; name: string }[],
     const failed: { name: string; reason: string }[] = [];
     for (const { id, name } of apps) {
         try {
-            await appService.buildAndDeploy(id, false, undefined, undefined, origin);
+            await appService.requestDeploy(id, false, undefined, undefined, origin);
         } catch (error) {
-            // One that may recover stays open for the worker, so it is deploying.
-            if (error instanceof DeploymentRetryingError) continue;
             failed.push({ name, reason: deployProblem(id, error) });
         }
     }

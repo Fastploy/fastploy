@@ -4,6 +4,16 @@ import { appDeploymentLogsResponseZodModel } from "@/shared/model/app-tail-log-e
 import { deploymentDetailsResponseZodModel } from "@/shared/model/deployment-info.model";
 import { appParams, deployApp, deploymentParams, readApp } from "../app-resource";
 
+/**
+ * A Deployment as it started: its status to follow, and while its first attempt waits on something that may recover,
+ * such as an offline Server, why. The worker tries it again; it fails only when that does not pass.
+ */
+const startedDeploymentZodModel = deploymentDetailsResponseZodModel.pick({
+    deploymentId: true,
+    status: true,
+    errorMessage: true,
+});
+
 export const deployContracts = {
     listDeployments: defineContract({
         surface: "v1",
@@ -47,7 +57,7 @@ export const deployContracts = {
                 .transform((value) => value === "true"),
             tag: z.string().max(512).optional(),
         }),
-        response: z.object({ deploymentId: z.string() }),
+        response: startedDeploymentZodModel,
         access: deployApp,
     }),
     rollbackDeployment: defineContract({
@@ -56,7 +66,7 @@ export const deployContracts = {
         path: "/apps/:appId/deploy/:deploymentId/rollback",
         summary: "Deploy an earlier deployment again: its commit, settings, variables and Vault version",
         params: deploymentParams,
-        response: z.object({ deploymentId: z.string() }),
+        response: startedDeploymentZodModel,
         access: { kind: "resource", resource: "deployment", param: "deploymentId", level: "deploy" },
     }),
     cancelDeployment: defineContract({

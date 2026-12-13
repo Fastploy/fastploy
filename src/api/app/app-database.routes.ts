@@ -32,7 +32,7 @@ export const appDatabaseRoutes = [
         // Applied even when the state was already recorded, so a retry finishes what a failed attempt left.
         const { appType, computeId } = await publicDatabaseService.setPublicState(params.appId, body.enabled);
         if (servesOwnTls(appType))
-            await appService.buildAndDeploy(
+            await appService.requestDeploy(
                 params.appId,
                 false,
                 undefined,

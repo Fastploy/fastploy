@@ -263,7 +263,7 @@ describe("db create", () => {
                 name: "PostgreSQL",
                 version: { value: "19", label: "PostgreSQL 19" },
             },
-            "POST /api/v1/apps/app-pg/deploy": { deploymentId: "deployment-1" },
+            "POST /api/v1/apps/app-pg/deploy": { deploymentId: "deployment-1", status: "PENDING" },
         });
         const context = testContext({
             cwd: repository.root,

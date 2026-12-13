@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
     findDeployments: vi.fn(),
     findMembers: vi.fn(),
     snapshots: vi.fn(),
-    buildAndDeploy: vi.fn(),
+    requestDeploy: vi.fn(),
     deployStack: vi.fn(),
     decode: vi.fn(),
     pendingChanges: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("../adapters/db.client", () => ({
     },
 }));
 vi.mock("../apps/app.service", () => ({
-    default: { getSnapshotsForEnvironment: mocks.snapshots, buildAndDeploy: mocks.buildAndDeploy },
+    default: { getSnapshotsForEnvironment: mocks.snapshots, requestDeploy: mocks.requestDeploy },
 }));
 vi.mock("../stacks/stack.service", () => ({ default: { createReleaseAndDeploy: mocks.deployStack } }));
 vi.mock("./app-deployment.service", () => ({
@@ -34,6 +34,7 @@ vi.mock("@/server/deployments/app-pending-changes.utils", async (importOriginal)
     appPendingChanges: mocks.pendingChanges,
 }));
 
+import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import projectDeploymentService from "./project-deployment.service";
 
 const origin = { trigger: "deploy", triggeredBy: "Alex" } as const;
@@ -50,7 +51,7 @@ const app = (id: string, stacks: Array<{ stackId: string; name: string; mode?: s
 describe("ProjectDeploymentService.deploy", () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.buildAndDeploy.mockImplementation(async (id: string) => `deployment-${id}`);
+        mocks.requestDeploy.mockImplementation(async (id: string) => `deployment-${id}`);
         // Nothing pending unless a test says so.
         mocks.snapshots.mockResolvedValue([]);
         mocks.findReservations.mockResolvedValue([]);
@@ -85,7 +86,7 @@ describe("ProjectDeploymentService.deploy", () => {
             select: { stackId: true, appId: true },
         });
         expect(mocks.deployStack).toHaveBeenCalledExactlyOnceWith("organization-1", "stack-1");
-        expect(mocks.buildAndDeploy.mock.calls.map(([id]) => id)).toEqual(["worker", "docs"]);
+        expect(mocks.requestDeploy.mock.calls.map(([id]) => id)).toEqual(["worker", "docs"]);
         expect(results).toEqual([
             { appId: "web", name: "App web" },
             { appId: "api", name: "App api" },
@@ -98,7 +99,7 @@ describe("ProjectDeploymentService.deploy", () => {
         mocks.findApps.mockResolvedValue([app("web", [{ stackId: "stack-1", name: "Shop" }]), app("docs"), app("api")]);
         mocks.findMembers.mockResolvedValue([{ stackId: "stack-1", appId: "web" }]);
         mocks.deployStack.mockRejectedValue(new Error("Stack is busy."));
-        mocks.buildAndDeploy.mockRejectedValueOnce("offline").mockResolvedValueOnce("deployment-api");
+        mocks.requestDeploy.mockRejectedValueOnce("offline").mockResolvedValueOnce("deployment-api");
 
         const results = await projectDeploymentService.deploy(
             "organization-1",
@@ -115,19 +116,40 @@ describe("ProjectDeploymentService.deploy", () => {
         ]);
     });
 
+    it("answers Deploy changes with each App's Deployment while it retries, and a failed one's reason", async () => {
+        mocks.findApps.mockResolvedValue([app("web"), app("api")]);
+        mocks.findMembers.mockResolvedValue([]);
+        mocks.requestDeploy
+            .mockResolvedValueOnce("deployment-web")
+            .mockRejectedValueOnce(new DeploymentFailedException("There is no Dockerfile on main.", "BUILD"));
+
+        const results = await projectDeploymentService.deploy(
+            "organization-1",
+            "project-1",
+            "environment-1",
+            ["web", "api"],
+            origin,
+        );
+
+        expect(results).toEqual([
+            { appId: "web", name: "App web", deploymentId: "deployment-web" },
+            { appId: "api", name: "App api", error: "There is no Dockerfile on main." },
+        ]);
+    });
+
     it("rejects Apps that disappeared", async () => {
         mocks.findApps.mockResolvedValueOnce([app("web")]);
         await expect(
             projectDeploymentService.deploy("organization-1", "project-1", "environment-1", ["web", "api"], origin),
         ).rejects.toThrow("Some of these Apps were deleted. Refresh and try again.");
-        expect(mocks.buildAndDeploy).not.toHaveBeenCalled();
+        expect(mocks.requestDeploy).not.toHaveBeenCalled();
     });
 
     it("deploys the Apps of a fastploy.yaml Stack each on its own", async () => {
         mocks.findApps.mockResolvedValueOnce([app("web", [{ stackId: "stack-1", name: "Shop", mode: "FILE" }])]);
         await projectDeploymentService.deploy("organization-1", "project-1", "environment-1", ["web"], origin);
         // Each says who deployed it.
-        expect(mocks.buildAndDeploy).toHaveBeenCalledWith("web", false, undefined, undefined, origin);
+        expect(mocks.requestDeploy).toHaveBeenCalledWith("web", false, undefined, undefined, origin);
     });
 
     it("keeps a Git App's running commit for changed settings, and builds the newest for a changed source", async () => {
@@ -148,7 +170,7 @@ describe("ProjectDeploymentService.deploy", () => {
             origin,
         );
 
-        expect(Object.fromEntries(mocks.buildAndDeploy.mock.calls.map(([id, , , kept]) => [id, kept]))).toEqual({
+        expect(Object.fromEntries(mocks.requestDeploy.mock.calls.map(([id, , , kept]) => [id, kept]))).toEqual({
             web: revision,
             api: undefined,
             docs: undefined,

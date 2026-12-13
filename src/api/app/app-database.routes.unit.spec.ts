@@ -2,7 +2,7 @@ const mocks = vi.hoisted(() => ({
     resolve: vi.fn(),
     execution: vi.fn(),
     save: vi.fn(),
-    buildAndDeploy: vi.fn(),
+    requestDeploy: vi.fn(),
     prepare: vi.fn(),
     apply: vi.fn(),
     connection: vi.fn(),
@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
 vi.mock("@/server/apps/app.service", () => ({
-    default: { getExtendedForExecution: mocks.execution, save: mocks.save, buildAndDeploy: mocks.buildAndDeploy },
+    default: { getExtendedForExecution: mocks.execution, save: mocks.save, requestDeploy: mocks.requestDeploy },
 }));
 vi.mock("@/server/apps/app-template.utils", () => ({
     AppTemplateUtils: {
@@ -50,6 +50,7 @@ vi.mock("@/server/deployments/deployment-origin.utils", () => ({
     originOf: async (_identity: unknown, trigger: string) => ({ trigger, triggeredBy: "Alex" }),
 }));
 
+import { DeploymentFailedException } from "@/shared/model/service.exception.model";
 import { appDatabaseRoutes } from "./app-database.routes";
 import { appRoutesUnderTest } from "./app-routes-test.utils";
 
@@ -93,7 +94,7 @@ describe("a database's settings", () => {
     it("redeploys a database that serves its own TLS to open it, and applies the proxy for the rest", async () => {
         mocks.setPublicState.mockResolvedValueOnce({ appType: "MYSQL", computeId: "compute-1" });
         expect((await call("POST", "/apps/db/database/public-access", { enabled: true })).status).toBe(200);
-        expect(mocks.buildAndDeploy).toHaveBeenCalledWith("db", false, undefined, undefined, {
+        expect(mocks.requestDeploy).toHaveBeenCalledWith("db", false, undefined, undefined, {
             trigger: "settings",
             triggeredBy: "Alex",
         });
@@ -102,8 +103,18 @@ describe("a database's settings", () => {
         mocks.setPublicState.mockResolvedValueOnce({ appType: "POSTGRES", computeId: "compute-1" });
         mocks.execution.mockResolvedValue({ id: "db" });
         await call("POST", "/apps/db/database/public-access", { enabled: false });
-        expect(mocks.buildAndDeploy).toHaveBeenCalledOnce();
+        expect(mocks.requestDeploy).toHaveBeenCalledOnce();
         expect(mocks.apply).toHaveBeenCalledOnce();
+    });
+
+    it("answers opening a database whose redeploy cannot succeed with its reason", async () => {
+        mocks.setPublicState.mockResolvedValueOnce({ appType: "MYSQL", computeId: "compute-1" });
+        mocks.requestDeploy.mockRejectedValueOnce(
+            new DeploymentFailedException("The image cannot be pulled.", "IMAGE"),
+        );
+        const failed = await call("POST", "/apps/db/database/public-access", { enabled: true });
+        expect(failed.status).toBe(400);
+        expect(JSON.stringify(failed.body)).toContain("The image cannot be pulled.");
     });
 
     it("lists, installs and removes extensions by a name it checks", async () => {

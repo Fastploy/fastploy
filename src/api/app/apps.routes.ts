@@ -27,7 +27,7 @@ import stackService from "@/server/stacks/stack.service";
 import { appsContracts } from "@/shared/contracts/app/apps";
 import { changesWhatRuns, leftImage, NO_IMAGE_TO_ROLL_BACK_TO } from "@/shared/model/deployment-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
-import { ServiceException, startedAnyway } from "@/shared/model/service.exception.model";
+import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 
@@ -184,10 +184,13 @@ export const appsRoutes = [
         const origin = await originOf(identity, changesWhatRuns(changes) ? "deploy" : "redeploy");
         // Changed settings deploy with the running commit; a rebuild, like a deploy without changes, takes the newest.
         const revision = body.forceBuild ? undefined : await projectDeploymentService.keptRevision(appId, changes);
-        // An attempt that may recover leaves the Deployment open for the worker, so it answers as started.
-        const deploymentId = await appService
-            .buildAndDeploy(appId, body.forceBuild, body.deploymentId, revision, origin)
-            .catch(startedAnyway);
+        const deploymentId = await appService.requestDeploy(
+            appId,
+            body.forceBuild,
+            body.deploymentId,
+            revision,
+            origin,
+        );
         return { deploymentId };
     }),
     bind(appsContracts.rollBackApp, async ({ identity, params, resolved: { app } }) => {
