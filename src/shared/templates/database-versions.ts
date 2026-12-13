@@ -1,9 +1,9 @@
 import type { AppTemplateModel, DatabaseVersionOption } from "../model/app-template.model";
 import type { DatabaseSize } from "../model/database-size.model";
 import { DATABASE_SIZE_LIMITS } from "../model/database-size.model";
-import { databaseEngines, megabytes } from "../model/fastploy-file.model";
 import { defaultPostgresMajor, POSTGRES_VERSIONS } from "../postgres/postgres-catalog";
 import { Constants } from "../utils/constants";
+import { parseImageReference } from "../utils/image-reference.utils";
 
 /** A version with the pinned image it runs; PostgreSQL's image follows its major when the App is created. */
 type DatabaseVersion = DatabaseVersionOption & { image?: string };
@@ -12,6 +12,8 @@ type DatabaseVersion = DatabaseVersionOption & { image?: string };
 const seriesOf = (release: string) => release.split(".").slice(0, 2).join(".");
 
 const appTypeOf = (template: AppTemplateModel) => template.templates[0]?.appModel.appType;
+
+const eitherVersion = new Intl.ListFormat("en", { type: "disjunction" });
 
 /** The versions a new database of this template chooses from, the recommended one first. */
 export function databaseVersionsOf(template: AppTemplateModel): DatabaseVersion[] {
@@ -35,10 +37,51 @@ export function databaseVersionsOf(template: AppTemplateModel): DatabaseVersion[
     }));
 }
 
-/** The smallest Volume, in MB, a database of this template works in: PostgreSQL's keeps its WAL too. */
+/** Whether `written` names this version: its value (8.4), a release of it (8.4.13), or its major when that is all. */
+const names = (version: DatabaseVersionOption, written: string, versions: DatabaseVersionOption[]) =>
+    written === version.value ||
+    written.startsWith(`${version.value}.`) ||
+    (version.value.startsWith(`${written}.`) &&
+        versions.filter(({ value }) => value.startsWith(`${written}.`)).length === 1);
+
+/**
+ * The version a dialog, the REST API, the CLI or fastploy.yaml names, such as 8.4, 8.4.13, or 9 for the one 9.x
+ * series Fastploy runs.
+ */
+export function findDatabaseVersion(template: AppTemplateModel, written: string): DatabaseVersion | undefined {
+    const versions = databaseVersionsOf(template);
+    return versions.find((version) => names(version, written.trim(), versions));
+}
+
+/** What every surface says about a version the template does not offer: "Fastploy runs MySQL 9.7 or MySQL 8.4." */
+export function versionRefusal(template: AppTemplateModel): string {
+    const labels = databaseVersionsOf(template).map(({ label }) => label);
+    return labels.length
+        ? `Fastploy runs ${eitherVersion.format(labels)}.`
+        : `${template.name} has no version to choose.`;
+}
+
+/**
+ * The version a database's image runs, by its tag: 8.4 of `mysql:8.4.13@sha256:…` or of a later 8.4 release, or
+ * undefined for a series Fastploy does not offer.
+ */
+function databaseVersionOfImage(template: AppTemplateModel, image: string | null | undefined) {
+    const tag = parseImageReference(image ?? "")?.tag?.match(/^\d+(?:\.\d+)*/)?.[0];
+    return tag ? findDatabaseVersion(template, tag) : undefined;
+}
+
+/** The version a stored database runs: PostgreSQL by its major, any other by its image's tag. */
+export function databaseVersionOfApp(
+    template: AppTemplateModel,
+    app: { postgresMajor: number | null; containerImageSource: string | null },
+) {
+    if (appTypeOf(template) !== "POSTGRES") return databaseVersionOfImage(template, app.containerImageSource);
+    return app.postgresMajor ? findDatabaseVersion(template, String(app.postgresMajor)) : undefined;
+}
+
+/** The smallest Volume, in MB, a database of this template works in. */
 export function minimumVolumeSizeOf(template: AppTemplateModel): number {
-    const engine = Object.values(databaseEngines).find(({ appType }) => appType === appTypeOf(template));
-    return engine && "minimumVolume" in engine ? megabytes(engine.minimumVolume) : DATABASE_SIZE_LIMITS.volumeSize.min;
+    return template.minimumVolumeSize ?? DATABASE_SIZE_LIMITS.volumeSize.min;
 }
 
 /** What a new database gets unless the person changes it: the template's reservation and data Volume. */

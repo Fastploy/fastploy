@@ -53,7 +53,7 @@ environments:
 | `build` | How to build the repository: method (auto, dockerfile or railpack), root (the service's folder; dockerfile and context are read inside it), dockerfile, context and target, build args, and env: the names of variables the build reads, from env, secrets or references. Builds read only those and names starting with NEXT_PUBLIC_, VITE_, PUBLIC_, NUXT_PUBLIC_, EXPO_PUBLIC_, REACT_APP_, GATSBY_ or RAILPACK_; every other variable reaches the service only when it runs. Without args or env, what the dashboard set stays. Without build, image or database, the repository builds automatically. |
 | `image` | An image to run instead of building the repository, such as ghcr.io/acme/web, or ghcr.io/acme/web:1.2 for a default tag (latest without one). fastploy deploy --image web=TAG deploys the tag CI pushed, and the service keeps it until this value changes. |
 | `registry` | The Registry connection, by name, that pulls image. Without it, the connection whose host and owner match the image most closely pulls it, the oldest first. |
-| `database` | A database from Fastploy's template with generated credentials: postgres, mysql, mariadb, mongodb, clickhouse or redis, optionally with its major version, such as postgres@18. |
+| `database` | A database from Fastploy's template with generated credentials: postgres, mysql, mariadb, mongodb, clickhouse or redis, optionally with its version, such as postgres@18 or mysql@8.4. Without one, the recommended version. |
 | `command` | The start command, as a line split like a shell splits it (sh -c "yarn migrate && yarn start") or an exec array ([sh, -c, ...]). |
 | `args` | Arguments for the start command. |
 | `port` | The port the service listens on. |
@@ -78,7 +78,7 @@ environments:
 | `cronJobs` | Cron jobs by name: a five-field UTC cron schedule, a command, a timeout in minutes, enabled. fastploy cron SERVICE and fastploy cron runs SERVICE show their runs of the last 7 days. |
 | `depends_on` | Services that deploy before this one. References already imply this order. |
 
-Database engines and the major version Fastploy runs: `postgres` (18, a volume of at least 4GB), `mysql` (9), `mariadb` (12), `mongodb` (9), `clickhouse` (26), `redis` (8).
+Database engines and the versions Fastploy runs, the recommended first: `postgres` (18 or 19, a volume of at least 4GB), `mysql` (9.7 or 8.4, a volume of at least 1GB), `mariadb` (12.3 or 11.8, a volume of at least 1GB), `mongodb` (9.0, a volume of at least 1GB), `clickhouse` (26.8, a volume of at least 1GB), `redis` (8.10, a volume of at least 1GB).
 
 ## References
 

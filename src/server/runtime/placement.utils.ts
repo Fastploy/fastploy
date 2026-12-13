@@ -88,6 +88,8 @@ type ServerReason = Extract<
     | "SPREAD"
     | "MEMORY"
     | "CPU"
+    | "MEMORY_SIZE"
+    | "CPU_SIZE"
 >;
 
 type Placement =
@@ -162,6 +164,13 @@ function shortOf(claim: Claim, free: Claim): ServerReason | undefined {
     return undefined;
 }
 
+/** Past a Server's whole size no move or stop makes room there; only a smaller reservation or Server does. */
+function roomReason(claim: Claim, server: PlacementServer, free: Claim): ServerReason | undefined {
+    if (claim.memoryBytes > (server.memoryBytes ?? 0)) return "MEMORY_SIZE";
+    if (claim.cpuMillis > (server.cpuMillis ?? 0)) return "CPU_SIZE";
+    return shortOf(claim, free);
+}
+
 function countsOf(appId: string, replicas: readonly PlacedReplica[]) {
     const counts = new Map<string, number>();
     for (const replica of replicas) {
@@ -202,7 +211,7 @@ function bestFit(request: ReplicaRequest, servers: readonly PlacementServer[], r
         const reason =
             eligible(request, server) ??
             (request.spread === "REQUIRE_SPREADING" && count > fewest ? "SPREAD" : undefined) ??
-            shortOf(request.claim, free);
+            roomReason(request.claim, server, free);
         if (reason) reasons.set(server.id, reason);
         else candidates.push({ server, count, score: freeScore(server, free, request.claim) });
     }

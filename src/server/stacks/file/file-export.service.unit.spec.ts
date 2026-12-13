@@ -243,6 +243,40 @@ describe("fileExportService", () => {
         expect(file.services.off).toEqual({ database: "mysql", backup: false });
     });
 
+    it("writes the version each database runs, so applying the file creates that version again", async () => {
+        const apps = [
+            app("shop", { appType: "MYSQL", version: "8.4" }),
+            app("blog", { appType: "MARIADB", version: "11.8" }),
+            app("db", { appType: "POSTGRES", version: "19" }),
+            app("old", { appType: "MYSQL" }),
+        ];
+        const { file, yaml } = await exported(...apps);
+        expect(file.services.shop.database).toBe("mysql@8.4");
+        expect(file.services.blog.database).toBe("mariadb@11.8");
+        expect(file.services.db.database).toBe("postgres@19");
+        expect(file.services.old.database).toBe("mysql");
+        expect(yaml).toContain(
+            "# old runs a version fastploy.yaml does not offer. Applying the file elsewhere creates the recommended version.",
+        );
+        const parsed = parseFastployFile(yaml);
+        expect(parsed.issues).toEqual([]);
+        const desired = desiredServices(parsed.file?.services ?? {}, {
+            github: null,
+            vaultLinked: false,
+            registries: [],
+        });
+        expect(Object.fromEntries(desired.map(({ name, version }) => [name, version]))).toEqual({
+            blog: "11.8",
+            db: "19",
+            old: undefined,
+            shop: "8.4",
+        });
+        for (const current of apps) {
+            const service = desired.find(({ name }) => name === current.name);
+            expect(service && planService(service, current, "stack-1").action).not.toBe("blocked");
+        }
+    });
+
     it("keeps the extensions the file created when the database cannot say which it has", async () => {
         mocks.extensions.mockRejectedValue(new Error("Start db and try again."));
         const { file, yaml } = await exported(

@@ -261,8 +261,14 @@ describe("adding services to an Environment", () => {
                 memoryReservation: 2_048,
                 appVolumes: [{ size: 8_192 }],
             },
-            // Without a size it keeps the template's, which reserves nothing on its own.
-            { appType: "POSTGRES", postgresMajor: 19, cpuReservation: null, appVolumes: [{ size: 10 * 1_024 }] },
+            // Without a size it reserves the template's, as the dialog's defaults do.
+            {
+                appType: "POSTGRES",
+                postgresMajor: 19,
+                cpuReservation: 500,
+                memoryReservation: 512,
+                appVolumes: [{ size: 10 * 1_024 }],
+            },
         ]);
     });
 

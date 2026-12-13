@@ -99,6 +99,8 @@ export const appTemplateZodModel = z.object({
     versions: z.array(z.object({ release: z.string(), image: z.string() })).optional(),
     /** CPU in millicores and memory in MB that the New menu reserves for a new database unless the person changes them. */
     reservation: z.object({ cpu: z.number().int().positive(), memory: z.number().int().positive() }).optional(),
+    /** The smallest data Volume in MB the database works in, when it needs more than any Volume's floor. */
+    minimumVolumeSize: z.number().int().positive().optional(),
     templates: appTemplateContentZodModel.array(),
 });
 

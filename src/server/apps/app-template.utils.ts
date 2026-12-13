@@ -26,7 +26,7 @@ import {
 } from "@/shared/model/prisma.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { isPostgresMajor } from "@/shared/postgres/postgres-catalog";
-import { databaseVersionsOf, minimumVolumeSizeOf } from "@/shared/templates/database-versions";
+import { findDatabaseVersion, minimumVolumeSizeOf, versionRefusal } from "@/shared/templates/database-versions";
 import { postgresTemplateImage } from "@/shared/templates/databases/postgres.template";
 import { referenceName, referenceVariable, SELF_SERVICE } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
@@ -53,22 +53,14 @@ type DatabaseApp = Pick<AppExecutionModel, "id" | "appType" | "variables" | "con
     appPorts: { port: number; protocol?: string | null }[];
 };
 
-const eitherVersion = new Intl.ListFormat("en", { type: "disjunction" });
-
 /**
  * The template on the version named: its pinned image, or for PostgreSQL its major, whose image the App gets when
  * it is created. Without one it keeps the recommended version.
  */
 export function withVersion(template: AppTemplateModel, version: string | undefined): AppTemplateModel {
     if (version === undefined) return template;
-    const versions = databaseVersionsOf(template);
-    const chosen = versions.find(({ value }) => value === version);
-    if (!chosen)
-        throw new ServiceException(
-            versions.length
-                ? `Fastploy runs ${eitherVersion.format(versions.map(({ label }) => label))}.`
-                : `${template.name} has no version to choose.`,
-        );
+    const chosen = findDatabaseVersion(template, version);
+    if (!chosen) throw new ServiceException(versionRefusal(template));
     const inputs = template.templates.flatMap(({ inputSettings }) => inputSettings);
     const key = chosen.image ? "containerImageSource" : "postgresMajor";
     const input = inputs.find((setting) => setting.key === key);
@@ -78,9 +70,9 @@ export function withVersion(template: AppTemplateModel, version: string | undefi
 }
 
 /** A new database's size, refused below the smallest Volume its engine works in. */
-export function checkDatabaseSize(template: AppTemplateModel, size: DatabaseSize) {
+export function checkDatabaseSize<Size extends Partial<DatabaseSize>>(template: AppTemplateModel, size: Size) {
     const minimum = minimumVolumeSizeOf(template);
-    if (size.volumeSize < minimum)
+    if (size.volumeSize !== undefined && size.volumeSize < minimum)
         throw new ServiceException(
             `A ${template.name} Volume needs at least ${SizeConverter.convertBytesToReadableSize(SizeConverter.fromMegabytesToBytes(minimum))}.`,
         );

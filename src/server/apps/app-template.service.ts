@@ -9,10 +9,11 @@ import type { DatabaseSize } from "@/shared/model/database-size.model";
 import type { DatabaseTemplateInfoModel } from "@/shared/model/database-template-info.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { allTemplates, databaseTemplates } from "@/shared/templates/all.templates";
+import { defaultDatabaseSize } from "@/shared/templates/database-versions";
 import dataAccess from "../adapters/db.client";
 import { postCreateTemplateFunctions } from "../templates/template-builders";
 import appService from "./app.service";
-import { AppTemplateUtils, withVersion } from "./app-template.utils";
+import { AppTemplateUtils, checkDatabaseSize, withVersion } from "./app-template.utils";
 
 /** A template writes up to three Apps with their Volumes, ports and files, which a busy database needs more than five seconds for. */
 const TEMPLATE_TRANSACTION = { timeout: 30_000 };
@@ -63,7 +64,8 @@ class AppTemplateService {
         const submitted = withVersion(structuredClone(template), database.version);
         const [first] = submitted.templates;
         if (database.name && first) first.appModel.name = database.name;
-        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, { size: database.size });
+        const size = database.size && checkDatabaseSize(template, database.size);
+        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, { size });
         if (!appId) throw new ServiceException(`Fastploy could not create the ${template.name} database.`);
         return appId;
     }
@@ -85,7 +87,9 @@ class AppTemplateService {
             throw new ServiceException("Template contents do not match the selected template.");
         }
         const [only] = trustedTemplate.templates;
-        if (options.size && only && trustedTemplate.templates.length === 1) applySize(only, options.size);
+        // A database reserves its template's size unless the caller chose its own, whichever surface created it.
+        const size = { ...(canonicalTemplate.reservation && defaultDatabaseSize(canonicalTemplate)), ...options.size };
+        if (only && trustedTemplate.templates.length === 1) applySize(only, size);
         for (const [index, tmpl] of trustedTemplate.templates.entries())
             applySubmittedTemplate(tmpl, template.templates[index]);
 

@@ -261,7 +261,7 @@ describe("db create", () => {
             "POST /api/v1/environments/environment/databases": {
                 appId: "app-pg",
                 name: "PostgreSQL",
-                postgresMajor: 19,
+                version: { value: "19", label: "PostgreSQL 19" },
             },
             "POST /api/v1/apps/app-pg/deploy": { deploymentId: "deployment-1" },
         });
@@ -279,17 +279,48 @@ describe("db create", () => {
         const result = await run(dbCreate, context, "postgres", "--version", "19", "--name", "orders");
         expect(calls.find(({ contract }) => contract === "createDatabase")?.body).toEqual({
             engine: "postgres",
-            postgresMajor: 19,
+            version: "19",
             name: "orders",
         });
         expect(calls.some(({ contract }) => contract === "deployApp")).toBe(true);
         expect(result.text).toContain("Added PostgreSQL (PostgreSQL 19) to");
     });
 
+    it("sends the version and only the size asked for, CPU in millicores and sizes in MB", async () => {
+        const { context, calls } = created("http://fastploy.test");
+        await run(
+            dbCreate,
+            context,
+            "mysql",
+            "--version",
+            "8.4",
+            "--cpu",
+            "0.5",
+            "--memory",
+            "none",
+            "--volume",
+            "20GB",
+        );
+        expect(calls.find(({ contract }) => contract === "createDatabase")?.body).toEqual({
+            engine: "mysql",
+            version: "8.4",
+            size: { cpuReservation: 500, memoryReservation: null, volumeSize: 20_480 },
+        });
+        await run(dbCreate, context, "redis", "--memory", "1GB");
+        expect(calls.filter(({ contract }) => contract === "createDatabase")[1]?.body).toEqual({
+            engine: "redis",
+            size: { memoryReservation: 1_024 },
+        });
+    });
+
     it.each([
         [["oracle"], "Name the engine: postgres, mysql, mariadb, mongodb, clickhouse, redis."],
-        [["redis", "--version", "8"], "Only PostgreSQL takes --version."],
-        [["postgres", "--version", "17"], "--version takes 18 or 19."],
+        [["mysql", "--version", "5.7"], "Fastploy runs MySQL 9.7 or MySQL 8.4."],
+        [["postgres", "--version", "17"], "Fastploy runs PostgreSQL 18 or PostgreSQL 19."],
+        [["redis", "--cpu", "half"], "--cpu takes cores, such as 0.5, or none."],
+        [["redis", "--cpu", "0.01"], "Reserve at least 0.1 CPU, or none."],
+        [["redis", "--memory", "lots"], "--memory takes a size such as 512MB or 20GB."],
+        [["redis", "--volume", "100MB"], "A Volume needs at least 1 GB."],
     ])("refuses %j before calling Fastploy", async (args, message) => {
         const { context, calls } = created("http://fastploy.test");
         await expect(run(dbCreate, context, ...args)).rejects.toThrow(message);

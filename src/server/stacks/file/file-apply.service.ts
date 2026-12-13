@@ -122,7 +122,7 @@ class FileApplyService {
         const appId = await appTemplateService.createDatabase(stack.projectId, stack.environmentId, {
             appType: service.appType,
             name: service.name,
-            version: service.postgresMajor?.toString(),
+            version: service.version,
             size: { volumeSize: service.dataVolumeSize },
         });
         // So creating them restarts nothing.

@@ -117,9 +117,14 @@ describe("parseFastployFile", () => {
         expect(parseFastployFile("version: 1\nservices:\n  web:\n    prot: 1\n    hots: 2").issues[0].message).toBe(
             "Unknown keys: prot, hots.",
         );
-        expect(parseFastployFile("version: 1\nservices:\n  db: { database: mysql@8 }").issues[0].message).toBe(
-            "Fastploy runs mysql 9. Write mysql@9.",
+        expect(parseFastployFile("version: 1\nservices:\n  db: { database: mysql@5.7 }").issues[0].message).toBe(
+            "Fastploy runs MySQL 9.7 or MySQL 8.4. Write mysql@9.7.",
         );
+        const accepted = (database: string) =>
+            parseFastployFile(`version: 1\nservices:\n  db: { database: ${database} }`).issues;
+        // A series, one of its releases, or a major with one series Fastploy runs.
+        for (const database of ["mysql@8.4", "mysql@8.4.13", "mysql@9", "mariadb@11.8", "postgres@19", "redis@8"])
+            expect(accepted(database), database).toEqual([]);
     });
 
     it("refuses a volume type, since every Volume lives on one Server", () => {
@@ -163,7 +168,7 @@ describe("parseFastployFile", () => {
         expect(unknown.issues[0]).toMatchObject({ path: "services.web.predeploy" });
     });
 
-    it("reads sizes in MB and refuses a Postgres volume too small for its write-ahead log", () => {
+    it("reads sizes in MB and refuses a database volume below its engine's floor, as the dashboard does", () => {
         expect(megabytes("512MB")).toBe(512);
         expect(megabytes("1.5GB")).toBe(1_536);
         expect(megabytes("1tb")).toBe(1_048_576);
@@ -175,7 +180,10 @@ describe("parseFastployFile", () => {
         expect(parseFastployFile("version: 1\nservices:\n  db: { database: postgres@18, volume: 4GB }").issues).toEqual(
             [],
         );
-        expect(parseFastployFile("version: 1\nservices:\n  cache: { database: redis, volume: 256MB }").issues).toEqual(
+        expect(parseFastployFile("version: 1\nservices:\n  cache: { database: redis, volume: 256MB }").issues).toEqual([
+            { path: "services.cache.volume", message: "redis needs a volume of at least 1GB.", line: 3, column: 37 },
+        ]);
+        expect(parseFastployFile("version: 1\nservices:\n  cache: { database: redis, volume: 1GB }").issues).toEqual(
             [],
         );
     });

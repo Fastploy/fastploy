@@ -95,8 +95,12 @@ describe("place", () => {
     });
 
     it("refuses with what the App asks when no Server has room, and says so with no Server at all", () => {
-        const full = [server("a", { memoryBytes: GB }), server("b", { cpuMillis: 100 })];
-        expect(place(request({ claim: { cpuMillis: 500, memoryBytes: 2 * GB } }), full, [])).toMatchObject({
+        const full = [server("a"), server("b")];
+        const taken = [
+            replica("a-1", "a", { claim: { cpuMillis: 0, memoryBytes: 7 * GB }, movable: false }),
+            replica("b-1", "b", { claim: { cpuMillis: 3_900, memoryBytes: 0 }, movable: false }),
+        ];
+        expect(place(request({ claim: { cpuMillis: 500, memoryBytes: 2 * GB } }), full, taken)).toMatchObject({
             refused: {
                 reasons: { MEMORY: 1, CPU: 1 },
                 detail: "No Server can take a new Replica of this App: Server a lacks free memory (the App asks for 2000 MB); Server b lacks free CPU (the App asks for 0.5 CPU). Lower the App's memory or Replicas, or add a Server. Lower the App's CPU or Replicas, or add a Server.",
@@ -108,6 +112,26 @@ describe("place", () => {
                 reasons: {},
                 detail: "No Server can take a new Replica of this App. Add a Server to the Compute.",
                 waits: false,
+            },
+        });
+    });
+
+    it("says a reservation larger than every Server fits none, and asks for a smaller one or None", () => {
+        const small = [
+            server("a", { memoryBytes: GB, cpuMillis: 2000 }),
+            server("b", { memoryBytes: GB, cpuMillis: 500 }),
+        ];
+        expect(place(request({ claim: { cpuMillis: 1000, memoryBytes: 2 * GB } }), small, [])).toMatchObject({
+            refused: {
+                reasons: { MEMORY_SIZE: 2 },
+                detail: "No Server can take a new Replica of this App: Servers a and b have less memory than the App reserves (the App asks for 2000 MB). Reserve less memory, or None, in the App's Scale settings, or add a larger Server.",
+                waits: false,
+            },
+        });
+        expect(place(request({ claim: { cpuMillis: 4000, memoryBytes: GB / 2 } }), small, [])).toMatchObject({
+            refused: {
+                reasons: { CPU_SIZE: 2 },
+                detail: "No Server can take a new Replica of this App: Servers a and b have fewer CPUs than the App reserves (the App asks for 4 CPU). Reserve less CPU, or None, in the App's Scale settings, or add a larger Server.",
             },
         });
     });
@@ -572,6 +596,6 @@ describe("relocations", () => {
             ["db", true],
             ["big", false],
         ]);
-        expect(stuck[1]?.detail).toContain("lack free memory");
+        expect(stuck[1]?.detail).toContain("have less memory than the App reserves");
     });
 });

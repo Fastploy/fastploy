@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
+import { databaseSizeZodModel } from "@/shared/model/database-size.model";
 import { createEnvironmentModel } from "@/shared/model/environment.model";
 import { databaseEngines } from "@/shared/model/fastploy-file.model";
 import { EnvironmentModel } from "@/shared/model/prisma.model";
@@ -8,7 +9,6 @@ import {
     variableChangeZodModel,
     variableNamesResponseZodModel,
 } from "@/shared/model/variables-api.model";
-import { postgresMajorZodModel } from "@/shared/postgres/postgres-catalog";
 
 const environmentParams = z.object({ environmentId: z.string() });
 const readEnvironment = { kind: "resource", resource: "environment", param: "environmentId", level: "read" } as const;
@@ -63,14 +63,19 @@ export const environmentContracts = {
         method: "POST",
         path: "/environments/:environmentId/databases",
         summary:
-            "Add a database to an Environment from its template, with generated credentials and default backups; PostgreSQL on the major version chosen (18 or 19), else the default",
+            "Add a database to an Environment from its template, with generated credentials and default backups, on the version and size chosen (such as 8.4 for MySQL 8.4; null reserves no CPU or memory), else the recommended version and the template's size",
         params: environmentParams,
         body: z.object({
             engine: z.enum(Object.keys(databaseEngines) as [keyof typeof databaseEngines]),
             name: z.string().trim().min(1).max(63).optional(),
-            postgresMajor: postgresMajorZodModel.optional(),
+            version: z.string().trim().min(1).max(32).optional(),
+            size: databaseSizeZodModel.partial().optional(),
         }),
-        response: z.object({ appId: z.string(), name: z.string(), postgresMajor: z.number().nullable() }),
+        response: z.object({
+            appId: z.string(),
+            name: z.string(),
+            version: z.object({ value: z.string(), label: z.string() }).nullable(),
+        }),
         access: {
             kind: "inHandler",
             reason: "People who may create Apps in the Environment's Project, with a full-role key that reaches it.",

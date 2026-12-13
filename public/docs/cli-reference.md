@@ -570,7 +570,7 @@ fastploy db connect <service> [-- <command...>] [options]
 
 ## fastploy db create
 
-Add a database to the linked Environment from its template, with generated credentials and daily backups, and start it; PostgreSQL on the major version you choose.
+Add a database to the linked Environment from its template, with generated credentials and daily backups, and start it, on the version and size you choose.
 
 ```sh
 fastploy db create <postgres|mysql|mariadb|mongodb|clickhouse|redis> [options]
@@ -581,7 +581,10 @@ fastploy db create <postgres|mysql|mariadb|mongodb|clickhouse|redis> [options]
 | `--project <value>` | Project name or ID, in a folder that is not linked or instead of the linked Project |
 | `--environment <value>` | Another Environment of the Project, by its name, slug or ID |
 | `--name <value>` | The service's name (the engine's, numbered when taken) |
-| `--version <value>` | PostgreSQL's major version: 18 or 19 (the newest settled one when left out) |
+| `--version <value>` | The version to run: postgres 18 or 19; mysql 9.7 or 8.4; mariadb 12.3 or 11.8; mongodb 9.0; clickhouse 26.8; redis 8.10 (the recommended first, and the one left out) |
+| `--cpu <value>` | CPU reserved on its Server, in cores such as 0.5, or none (the template's when left out) |
+| `--memory <value>` | Memory reserved on its Server, such as 512MB or 1GB, or none (the template's when left out) |
+| `--volume <value>` | The size of its data Volume, such as 20GB (the template's when left out) |
 
 ## fastploy skill install
 

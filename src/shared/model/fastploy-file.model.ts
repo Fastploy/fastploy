@@ -1,10 +1,17 @@
 import * as z from "zod";
-import { defaultPostgresMajor, POSTGRES_MAJORS } from "@/shared/postgres/postgres-catalog";
+import { databaseTemplates } from "../templates/all.templates";
+import {
+    databaseVersionsOf,
+    findDatabaseVersion,
+    minimumVolumeSizeOf,
+    versionRefusal,
+} from "../templates/database-versions";
 import { isCommandLine } from "../utils/command-words.utils";
 import { cronScheduleError } from "../utils/cron-schedule.utils";
 import { parseImageReference } from "../utils/image-reference.utils";
 import { isDockerStage, isRepositoryPath } from "./app-build-config.model";
 import { hostnameZodModel, pathPrefixZodModel } from "./app-domain.model";
+import type { AppTemplateModel } from "./app-template.model";
 import { DATABASE_BACKUP_APP_TYPES } from "./backup-policy-edit.model";
 import { MAX_CONNECTION_POOL_SIZE, OFFERED_POSTGRES_EXTENSIONS } from "./postgres-database.model";
 import { PUBLIC_DATABASE_TYPES } from "./public-database.model";
@@ -43,8 +50,11 @@ const cron = z
     });
 
 /** A size such as `512MB`, `20GB` or `1TB`, stored in MB. */
-const sizePattern = /^(\d+(?:\.\d+)?)\s*(MB|GB|TB)$/i;
+export const sizePattern = /^(\d+(?:\.\d+)?)\s*(MB|GB|TB)$/i;
 const size = z.string().trim().regex(sizePattern, 'Write sizes like "512MB" or "20GB".');
+
+/** A size in MB as the file writes it: 4GB, or 512MB. */
+export const sizeText = (megabytes: number) => (megabytes % 1_024 === 0 ? `${megabytes / 1_024}GB` : `${megabytes}MB`);
 
 export function megabytes(size: string): number {
     const [, amount, unit] = sizePattern.exec(size) ?? [];
@@ -52,23 +62,21 @@ export function megabytes(size: string): number {
     return Math.round(Number(amount) * factor);
 }
 
-/**
- * Engines Fastploy runs from its database templates, with the major version each template ships and the
- * smallest data Volume it works in. Postgres keeps up to 2.5 GB of write-ahead log for replicas and backups.
- */
+/** Engines Fastploy runs from its database templates, by the name fastploy.yaml gives them. */
 export const databaseEngines = {
-    postgres: { appType: "POSTGRES", major: String(defaultPostgresMajor()), minimumVolume: "4GB" },
-    mysql: { appType: "MYSQL", major: "9" },
-    mariadb: { appType: "MARIADB", major: "12" },
-    mongodb: { appType: "MONGODB", major: "9" },
-    clickhouse: { appType: "CLICKHOUSE", major: "26" },
-    redis: { appType: "REDIS", major: "8" },
+    postgres: { appType: "POSTGRES" },
+    mysql: { appType: "MYSQL" },
+    mariadb: { appType: "MARIADB" },
+    mongodb: { appType: "MONGODB" },
+    clickhouse: { appType: "CLICKHOUSE" },
+    redis: { appType: "REDIS" },
 } as const;
 export type DatabaseEngine = keyof typeof databaseEngines;
 
-/** The majors a database of the file may name: PostgreSQL's catalog, one for every other engine. */
-function majorsOf(engine: DatabaseEngine): string[] {
-    return engine === "postgres" ? POSTGRES_MAJORS.map(String) : [databaseEngines[engine].major];
+/** The template a database of the file is made from, by its engine as `database` names it. */
+export function engineTemplate(database: string | undefined): AppTemplateModel | undefined {
+    const engine = databaseEngines[database?.split("@")[0] as DatabaseEngine];
+    return engine && databaseTemplates.find(({ templates }) => templates[0]?.appModel.appType === engine.appType);
 }
 
 const database = z
@@ -76,16 +84,16 @@ const database = z
     .regex(/^[a-z]+(@\d+(\.\d+)*)?$/, 'Write a database as "postgres" or "postgres@18".')
     .superRefine((value, context) => {
         const [engine, version] = value.split("@");
-        const known = databaseEngines[engine as DatabaseEngine];
-        if (!known)
+        const template = engineTemplate(value);
+        if (!template)
             context.addIssue({
                 code: "custom",
                 message: `Choose one of ${Object.keys(databaseEngines).join(", ")}.`,
             });
-        else if (version && !majorsOf(engine as DatabaseEngine).includes(version.split(".")[0]))
+        else if (version && !findDatabaseVersion(template, version))
             context.addIssue({
                 code: "custom",
-                message: `Fastploy runs ${engine} ${majorsOf(engine as DatabaseEngine).join(" or ")}. Write ${engine}@${known.major}.`,
+                message: `${versionRefusal(template)} Write ${engine}@${databaseVersionsOf(template)[0]?.value}.`,
             });
     });
 
@@ -238,7 +246,7 @@ const serviceShape = {
     database: database
         .optional()
         .describe(
-            "A database from Fastploy's template with generated credentials: postgres, mysql, mariadb, mongodb, clickhouse or redis, optionally with its major version, such as postgres@18.",
+            "A database from Fastploy's template with generated credentials: postgres, mysql, mariadb, mongodb, clickhouse or redis, optionally with its version, such as postgres@18 or mysql@8.4. Without one, the recommended version.",
         ),
     command: z
         .union([
@@ -389,10 +397,12 @@ const appOnlyKeys = [
 
 const serviceObject = z.strictObject(serviceShape);
 
-function minimumVolume(database?: string): string | undefined {
-    const engine = databaseEngines[database?.split("@")[0] as DatabaseEngine];
-    return engine && "minimumVolume" in engine ? engine.minimumVolume : undefined;
+/** The floor the dashboard and the REST API hold a new database's Volume to, so a file never asks for less. */
+function minimumVolume(database?: string) {
+    const template = engineTemplate(database);
+    return template && minimumVolumeSizeOf(template);
 }
+
 /** What is wrong with a service's `backup`, by the database it belongs to; an Environment's too. */
 function backupIssues(database: string | undefined, wanted: FileBackup | false | undefined): string[] {
     if (wanted === undefined) return [];
@@ -535,8 +545,8 @@ const serviceRules: ((service: z.output<typeof serviceObject>) => ServiceIssue[]
                   .map((key) => ({ path: key, message: `Only PostgreSQL databases take ${key}.` })),
     (service) => {
         const minimum = minimumVolume(service.database);
-        return minimum && service.volume && megabytes(service.volume) < megabytes(minimum)
-            ? [{ path: "volume", message: `${service.database} needs a volume of at least ${minimum}.` }]
+        return minimum && service.volume && megabytes(service.volume) < minimum
+            ? [{ path: "volume", message: `${service.database} needs a volume of at least ${sizeText(minimum)}.` }]
             : [];
     },
     (service) =>

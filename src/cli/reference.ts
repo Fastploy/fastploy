@@ -1,5 +1,6 @@
-import { databaseEngines } from "@/shared/model/fastploy-file.model";
+import { databaseEngines, engineTemplate, sizeText } from "@/shared/model/fastploy-file.model";
 import { OFFERED_POSTGRES_EXTENSIONS } from "@/shared/model/postgres-database.model";
+import { databaseVersionsOf, minimumVolumeSizeOf } from "@/shared/templates/database-versions";
 import { fastployFileJsonSchema } from "@/shared/utils/fastploy-file.utils";
 import type { Command } from "./command";
 import { CLI_VERSION } from "./context";
@@ -83,10 +84,12 @@ export function fileReference() {
     const schema = fastployFileJsonSchema("https://app.fastploy.com/schema/v1.json") as Schema;
     const top = schema.properties ?? {};
     const service = top.services?.additionalProperties?.properties ?? {};
-    const engines = Object.entries(databaseEngines).map(
-        ([engine, settings]) =>
-            `\`${engine}\` (${settings.major}${"minimumVolume" in settings ? `, a volume of at least ${settings.minimumVolume}` : ""})`,
-    );
+    const engines = Object.keys(databaseEngines).map((engine) => {
+        const template = engineTemplate(engine);
+        const versions = template ? databaseVersionsOf(template).map(({ value }) => value) : [];
+        const minimum = template && minimumVolumeSizeOf(template);
+        return `\`${engine}\` (${versions.join(" or ")}${minimum ? `, a volume of at least ${sizeText(minimum)}` : ""})`;
+    });
     return [
         "# fastploy.yaml keys",
         "",
@@ -104,7 +107,7 @@ export function fileReference() {
         "",
         ...table(service),
         "",
-        `Database engines and the major version Fastploy runs: ${engines.join(", ")}.`,
+        `Database engines and the versions Fastploy runs, the recommended first: ${engines.join(", ")}.`,
         "",
         REFERENCES,
         "",

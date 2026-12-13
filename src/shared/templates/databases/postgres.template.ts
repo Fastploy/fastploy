@@ -108,5 +108,7 @@ export const postgreAppTemplate: AppTemplateModel = {
     description: "Relational SQL database with pgvector, PostGIS and more",
     iconName: "postgres.svg",
     reservation: { cpu: 500, memory: 512 },
+    // The WAL kept for replicas and backups alone may reach 2.5 GB (wal_keep_size and max_slot_wal_keep_size above).
+    minimumVolumeSize: 4 * 1_024,
     templates: [getPostgresAppTemplate()],
 };

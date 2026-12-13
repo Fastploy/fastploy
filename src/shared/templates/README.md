@@ -35,7 +35,7 @@ Pin every image by tag and digest (`image:tag@sha256:…`). Container arguments 
 The New menu asks for a database's version and size before it adds it, set to the template's choice so Enter adds it as it is.
 
 - `versions`: the releases a new database chooses from, the recommended one first, each `{ release, image }` with its pinned image; the content's `containerImageSource` names the first one's image. The menu shows each by its series, such as MySQL 8.4, never by its image. Offer only a series the backup runner reads (`SUPPORTED_VERSIONS` in `src/server/backups/backup-policy.utils.ts`) and that starts on Fastploy OS. PostgreSQL has none: its majors come from `src/shared/postgres/postgres-catalog.ts`.
-- `reservation`: the CPU (millicores) and memory (MB) the menu reserves by default. The data Volume's size is the first entry of `appVolumes`; `minimumVolumeSize` in `database-versions.ts` holds the engine's floor.
+- `reservation`: the CPU (millicores) and memory (MB) a new database reserves unless whoever creates it (the menu, the REST API, the CLI or fastploy.yaml) chooses another size. The data Volume's size is the first entry of `appVolumes`; `minimumVolumeSize`, in MB, is the engine's floor where it has one.
 
 ## Changing a template
 

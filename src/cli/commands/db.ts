@@ -3,8 +3,15 @@ import { once } from "node:events";
 import net from "node:net";
 import type { OutputOf } from "@/shared/api/client";
 import { v1Contracts } from "@/shared/contracts/v1";
-import { databaseEngines } from "@/shared/model/fastploy-file.model";
-import { POSTGRES_MAJORS } from "@/shared/postgres/postgres-catalog";
+import { databaseSizeZodModel } from "@/shared/model/database-size.model";
+import {
+    type DatabaseEngine,
+    databaseEngines,
+    engineTemplate,
+    megabytes,
+    sizePattern,
+} from "@/shared/model/fastploy-file.model";
+import { databaseVersionsOf, findDatabaseVersion, versionRefusal } from "@/shared/templates/database-versions";
 import { api, failure, headers } from "../api";
 import { type Command, type Input, text } from "../command";
 import { type CliContext, type Env, token } from "../context";
@@ -146,30 +153,73 @@ export const dbConnect: Command = {
     },
 };
 
+/** Cores as the dashboard shows them, such as 0.5, sent in millicores; `none` reserves nothing. */
+function cpuOf(written: string) {
+    if (written === "none") return null;
+    const cores = Number(written);
+    if (!written.trim() || !Number.isFinite(cores)) throw new CliError("--cpu takes cores, such as 0.5, or none.");
+    return Math.round(cores * 1_000);
+}
+
+function megabytesOf(flag: string, written: string) {
+    if (!sizePattern.test(written)) throw new CliError(`${flag} takes a size such as 512MB or 20GB.`);
+    return megabytes(written);
+}
+
+/** Only the parts asked for; Fastploy gives the rest the template's size. Refused in the dashboard's words. */
+function sizeRequest(input: Input) {
+    const [cpu, memory, volume] = [text(input, "cpu"), text(input, "memory"), text(input, "volume")];
+    const size = {
+        ...(cpu === undefined ? {} : { cpuReservation: cpuOf(cpu) }),
+        ...(memory === undefined
+            ? {}
+            : { memoryReservation: memory === "none" ? null : megabytesOf("--memory", memory) }),
+        ...(volume === undefined ? {} : { volumeSize: megabytesOf("--volume", volume) }),
+    };
+    if (!Object.keys(size).length) return {};
+    const parsed = databaseSizeZodModel.partial().safeParse(size);
+    if (!parsed.success) throw new CliError(parsed.error.issues[0]?.message ?? "Choose another size.");
+    return { size: parsed.data };
+}
+
 function databaseRequest(input: Input) {
     const engine = input.positionals[0];
-    if (!engine || !Object.hasOwn(databaseEngines, engine))
-        throw new CliError(`Name the engine: ${Object.keys(databaseEngines).join(", ")}.`);
+    const template = engineTemplate(engine);
+    if (!engine || !template) throw new CliError(`Name the engine: ${Object.keys(databaseEngines).join(", ")}.`);
     const version = text(input, "version");
-    if (version === undefined) return { engine: engine as keyof typeof databaseEngines };
-    const major = Number(version);
-    if (engine !== "postgres") throw new CliError("Only PostgreSQL takes --version.");
-    if (!POSTGRES_MAJORS.includes(major as (typeof POSTGRES_MAJORS)[number]))
-        throw new CliError(`--version takes ${POSTGRES_MAJORS.join(" or ")}.`);
-    return { engine: "postgres" as const, postgresMajor: major as (typeof POSTGRES_MAJORS)[number] };
+    if (version !== undefined && !findDatabaseVersion(template, version)) throw new CliError(versionRefusal(template));
+    return { engine: engine as DatabaseEngine, ...(version === undefined ? {} : { version }), ...sizeRequest(input) };
 }
+
+/** "postgres 18 or 19; mysql 9.7 or 8.4; …", the recommended first. */
+const engineVersions = Object.keys(databaseEngines)
+    .map((engine) => {
+        const template = engineTemplate(engine);
+        return `${engine} ${(template ? databaseVersionsOf(template) : []).map(({ value }) => value).join(" or ")}`;
+    })
+    .join("; ");
 
 export const dbCreate: Command = {
     name: "db create",
     changes: true,
     summary:
-        "Add a database to the linked Environment from its template, with generated credentials and daily backups, and start it; PostgreSQL on the major version you choose",
+        "Add a database to the linked Environment from its template, with generated credentials and daily backups, and start it, on the version and size you choose",
     usage: "<postgres|mysql|mariadb|mongodb|clickhouse|redis>",
-    options: { ...ENVIRONMENT_OPTION.options, name: { type: "string" }, version: { type: "string" } },
+    options: {
+        ...ENVIRONMENT_OPTION.options,
+        name: { type: "string" },
+        version: { type: "string" },
+        cpu: { type: "string" },
+        memory: { type: "string" },
+        volume: { type: "string" },
+    },
     help: {
         ...ENVIRONMENT_OPTION.help,
         name: "The service's name (the engine's, numbered when taken)",
-        version: `PostgreSQL's major version: ${POSTGRES_MAJORS.join(" or ")} (the newest settled one when left out)`,
+        version: `The version to run: ${engineVersions} (the recommended first, and the one left out)`,
+        cpu: "CPU reserved on its Server, in cores such as 0.5, or none (the template's when left out)",
+        memory: "Memory reserved on its Server, such as 512MB or 1GB, or none (the template's when left out)",
+        volume: "The size of its data Volume, such as 20GB (the template's when left out)",
     },
     async run(context, input) {
         const request = databaseRequest(input);
@@ -183,7 +233,7 @@ export const dbCreate: Command = {
             params: { appId: created.appId },
             query: {},
         });
-        const version = created.postgresMajor ? ` (PostgreSQL ${created.postgresMajor})` : "";
+        const version = created.version ? ` (${created.version.label})` : "";
         return {
             data: { ...created, deploymentId },
             text: `Added ${created.name}${version} to ${environment.name} and started it. Follow it with fastploy logs ${created.name} --deployment.`,

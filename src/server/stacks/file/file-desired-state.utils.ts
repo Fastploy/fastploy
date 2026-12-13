@@ -4,11 +4,12 @@ import {
     type DatabaseEngine,
     DEFAULT_POOL_SIZE,
     databaseEngines,
+    engineTemplate,
     type FastployService,
     megabytes,
     takesBackups,
 } from "@/shared/model/fastploy-file.model";
-import { isPostgresMajor, type PostgresMajor } from "@/shared/postgres/postgres-catalog";
+import { findDatabaseVersion } from "@/shared/templates/database-versions";
 import { normalizeBuildVariableNames } from "@/shared/utils/build-variables.utils";
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
 import { DEFAULT_DATABASE_BACKUP } from "../../backups/backup-policy.utils";
@@ -92,7 +93,8 @@ export type DesiredService = {
     name: string;
     appType: string;
     engine?: DatabaseEngine;
-    postgresMajor?: PostgresMajor;
+    /** The version `database` names, such as 8.4; undefined creates the recommended one and leaves one running alone. */
+    version?: string;
     settings: ManagedSettings;
     /** `settings` holds the reference it deploys. */
     fileImage?: string;
@@ -143,9 +145,10 @@ export function desiredServices(
 }
 
 /** The file's schema already refused one Fastploy does not run. */
-function postgresMajorOf(database?: string): PostgresMajor | undefined {
-    const major = Number(database?.split("@")[1]?.split(".")[0]);
-    return isPostgresMajor(major) ? major : undefined;
+function versionOf(database?: string): string | undefined {
+    const written = database?.split("@")[1];
+    const template = engineTemplate(database);
+    return written && template ? findDatabaseVersion(template, written)?.value : undefined;
 }
 
 function desiredService(
@@ -164,7 +167,7 @@ function desiredService(
         name,
         appType: engine ? databaseEngines[engine].appType : "APP",
         engine,
-        postgresMajor: engine === "postgres" ? postgresMajorOf(service.database) : undefined,
+        version: versionOf(service.database),
         registry: service.registry,
         settings: {
             ...(engine ? {} : sourceSettings(name, service, context)),

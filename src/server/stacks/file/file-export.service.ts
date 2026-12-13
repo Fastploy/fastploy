@@ -5,6 +5,7 @@ import {
     databaseEngines,
     type FastployService,
     serviceNamePattern,
+    sizeText,
 } from "@/shared/model/fastploy-file.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
@@ -137,8 +138,9 @@ function databaseService(app: CurrentService, engine: DatabaseEngine): FastployS
     };
 }
 
+/** With the version it runs, so applying the file elsewhere creates that version, not the recommended one. */
 const databaseKey = (app: CurrentService, engine: DatabaseEngine) =>
-    engine === "postgres" && app.postgresMajor ? `postgres@${app.postgresMajor}` : engine;
+    app.version ? `${engine}@${app.version}` : engine;
 
 function backupOf(backup: CurrentService["backup"]): Partial<FastployService> {
     if (!backup) return {};
@@ -152,8 +154,6 @@ function backupOf(backup: CurrentService["backup"]): Partial<FastployService> {
         },
     };
 }
-
-const sizeText = (megabytes: number) => (megabytes % 1_024 === 0 ? `${megabytes / 1_024}GB` : `${megabytes}MB`);
 
 /** Not the tag CI deployed since. */
 function sourceOf(settings: Required<ManagedSettings>, fileImage: string | null): Partial<FastployService> | undefined {
@@ -241,6 +241,10 @@ function dashboardNotes(app: CurrentService) {
     if (app.settings.sourceType === "GITHUB" && Object.keys(JSON.parse(app.settings.dockerBuildArgs || "{}")).length)
         notes.push(
             `# ${app.name} keeps the Docker build args set in the dashboard, whose values may be secret. To declare them here, write them under build.args.`,
+        );
+    if (app.appType !== "APP" && !app.version)
+        notes.push(
+            `# ${app.name} runs a version fastploy.yaml does not offer. Applying the file elsewhere creates the recommended version.`,
         );
     const unmanaged = unmanagedSettings(app);
     if (unmanaged.length)
