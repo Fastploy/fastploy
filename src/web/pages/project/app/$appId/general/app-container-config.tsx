@@ -6,6 +6,7 @@ import { appContracts } from "@/shared/contracts/app";
 import { appContainerConfigZodModel, containerCommandText } from "@/shared/model/app-container-config.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { stopSignalZodModel } from "@/shared/model/stop-signal.model";
+import { deployToApply } from "@/shared/settings/field-behaviour";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { Button } from "@/web/components/ui/button";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
@@ -79,7 +80,7 @@ export default function GeneralAppContainerConfig({
                 guarded(changedFields(form.formState.dirtyFields, COMMAND_FIELDS), () => saveContainerConfig(values))
             }
             saved="Start command saved"
-            savedDescription="Deploy the App to apply it."
+            savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}
             editable={!readonly}
         >

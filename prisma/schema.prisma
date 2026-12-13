@@ -2876,6 +2876,9 @@ model AppDeployment {
   /// The digest of the image buildJobName names, as its build pushed it: what this Deployment runs, and what a reuse,
   /// copy or roll back takes. A tag alone never decides what runs.
   buildDigest            String?
+  /// When BuildService chose to run an earlier build's image instead of building: a reuse, a copy from another App,
+  /// or a roll back whose image the registry still held. Null while undecided and for a Deployment that built.
+  imageReusedAt          DateTime?
   /// Why the build failed, once FAILED.
   buildError             String?
   /// The time of the last log entry copied into the Deployment log, and when the copy reached the log's end.

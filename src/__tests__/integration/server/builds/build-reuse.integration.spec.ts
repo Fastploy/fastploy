@@ -90,7 +90,7 @@ describe("reusing a build's image after its Job expired", () => {
 
         const result = await deploy({ ...app.variables, DATABASE_URL: "postgres://two" });
 
-        expect(result).toEqual(["build-rolled-out", COMMIT, "fix", digestOf("build-rolled-out"), fingerprint]);
+        expect(result).toEqual(["build-rolled-out", COMMIT, "fix", digestOf("build-rolled-out"), fingerprint, true]);
         expect(registryService.holdsBuild).toHaveBeenCalledWith(app.environment.computeId, app.id, {
             tag: "build-rolled-out",
             digest: digestOf("build-rolled-out"),
@@ -228,6 +228,8 @@ describe("reusing an image another App of the Organization built", () => {
             buildDigest: digestOf("build-staging"),
             buildFingerprint: fingerprint,
         });
+        // And marked as an earlier build's image, so its history shows no build it did not run.
+        expect(recorded?.imageReusedAt).toBeInstanceOf(Date);
     });
 
     it("promoting builds when a build variable differs", async () => {

@@ -31,9 +31,13 @@ export function describeSaved(description: SavedDescription | undefined, changes
     return typeof description === "function" ? description(changes) : description;
 }
 
+/** What a save that waits for a deploy says, for the number of changes it saved. */
+export const deployToApply = (changes: number) =>
+    `Deploy the App to apply the ${changes === 1 ? "change" : "changes"}.`;
+
 /** What saving the fields says: a staged field among them waits for a deploy, so the card says to deploy. */
 const SAVED_NOTICE: Record<Behaviour, SavedDescription> = {
-    staged: (changes) => `Deploy the App to apply ${changes === 1 ? "it" : "them"}.`,
+    staged: deployToApply,
     noRestart: "Applied without a restart.",
     live: "Applied.",
 };

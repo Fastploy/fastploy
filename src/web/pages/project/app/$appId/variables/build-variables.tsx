@@ -4,6 +4,7 @@ import { type KeyboardEvent, useId, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type BuildVariableNamesFormModel, buildVariableNamesFormZodModel } from "@/shared/model/env-edit.model";
+import { deployToApply } from "@/shared/settings/field-behaviour";
 import { automaticBuildReason, isBuildVariable } from "@/shared/utils/build-variables.utils";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
@@ -50,7 +51,7 @@ export default function BuildVariables({
             save={(_state, values) => guarded(["buildVariableNames"], () => saveBuildVariableNames(values))}
             afterSave={(values, saved) => saved ?? values}
             saved="Build variables saved"
-            savedDescription="Deploy the App to apply them."
+            savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}
             editable={!readonly}
         >

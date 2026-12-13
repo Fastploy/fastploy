@@ -103,7 +103,8 @@ describe("BuildService.buildApp", () => {
             pin,
         });
 
-        expect(result).toEqual(["build-old", "1234567890abcdef", "fix: checkout", DIGEST]);
+        // Reused only once the registry is found to hold it: a rollback whose image is gone builds.
+        expect(result).toEqual(["build-old", "1234567890abcdef", "fix: checkout", DIGEST, undefined, true]);
         expect(registryService.holdsBuild).toHaveBeenCalledWith(app.environment.computeId, app.id, {
             tag: "build-old",
             digest: DIGEST,
@@ -119,7 +120,7 @@ describe("BuildService.buildApp", () => {
     ])("builds a rollback's commit again when %s, and says so", async (_why, buildDigest) => {
         const app = createTestApp({ sourceType: "GITHUB", buildMethod: "DOCKERFILE" });
 
-        const [buildName, commit, , image] = await buildService.buildApp("rollback-2", app, false, {
+        const [buildName, commit, , image, , reused] = await buildService.buildApp("rollback-2", app, false, {
             gitCommitHash: "1234567890abcdef",
             gitCommitMessage: "fix: checkout",
             buildJobName: "build-old",
@@ -131,7 +132,12 @@ describe("BuildService.buildApp", () => {
             "rollback-2",
             "The image of build build-old is no longer in the registry, so commit 1234567 builds again.",
         );
-        expect([buildName === "build-old", commit, image]).toEqual([false, "1234567890abcdef", null]);
+        expect([buildName === "build-old", commit, image, reused]).toEqual([
+            false,
+            "1234567890abcdef",
+            null,
+            undefined,
+        ]);
         expect(enqueue()).toHaveBeenCalledTimes(1);
         expect(queued().plan.git.commit).toBe("1234567890abcdef");
     });
@@ -189,7 +195,7 @@ describe("BuildService.buildApp", () => {
             const result = await buildService.buildApp("new-deployment", app);
 
             if (reused) {
-                expect(result).toEqual(["previous-build", "abc123", "feat: test", DIGEST, previousFingerprint]);
+                expect(result).toEqual(["previous-build", "abc123", "feat: test", DIGEST, previousFingerprint, true]);
                 expect(registryService.holdsBuild).toHaveBeenCalledWith(app.environment.computeId, "app-1", {
                     tag: "previous-build",
                     digest: DIGEST,
@@ -269,13 +275,13 @@ describe("BuildService.buildApp", () => {
             afterEach(() => vi.mocked(registryService.copyImage).mockReset());
 
             it("copies its image into the App's own repository under a new build name", async () => {
-                const [buildName, commit, , image, fingerprint] = await buildService.buildApp(
+                const [buildName, commit, , image, fingerprint, reused] = await buildService.buildApp(
                     "new-deployment",
                     previous,
                 );
 
                 expect(buildName).toMatch(BUILD_NAME);
-                expect([commit, image, fingerprint]).toEqual(["abc123", DIGEST, previousFingerprint]);
+                expect([commit, image, fingerprint, reused]).toEqual(["abc123", DIGEST, previousFingerprint, true]);
                 expect(findFirst()).toHaveBeenLastCalledWith(
                     expect.objectContaining({
                         where: expect.objectContaining({
@@ -302,6 +308,7 @@ describe("BuildService.buildApp", () => {
                     "new-deployment",
                     { tag: buildName, digest: DIGEST },
                     previousFingerprint,
+                    true,
                 );
                 expect(dlog).toHaveBeenCalledWith(
                     "new-deployment",
@@ -350,7 +357,7 @@ describe("BuildService.buildApp", () => {
             it("waits for that build instead of starting another", async () => {
                 const result = await buildService.buildApp("new-deployment", previous);
 
-                expect(result).toEqual([null, "abc123", "feat: test", null, previousFingerprint]);
+                expect(result).toEqual([null, "abc123", "feat: test", null, previousFingerprint, false]);
                 expect(findFirst()).toHaveBeenLastCalledWith({
                     where: {
                         appId: { not: "app-1" },

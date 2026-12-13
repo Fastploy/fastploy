@@ -49,11 +49,25 @@ function toastSaved(notices: SavedNotice[]) {
         });
         return;
     }
-    const changes = notices.reduce((sum, notice) => sum + notice.changes, 0);
     toast.success("Changes saved", {
-        description: describeSaved(notices.find(({ description }) => description)?.description, changes),
+        description: combinedDescription(notices),
         action: notices.find(({ action }) => action)?.action,
     });
+}
+
+/**
+ * A counted line, such as deploying to apply the changes, counts only the cards that count theirs: a card whose
+ * changes apply at once has none waiting.
+ */
+function combinedDescription(notices: SavedNotice[]) {
+    const counted = notices.filter(({ description }) => typeof description === "function");
+    const [first] = counted;
+    if (first)
+        return describeSaved(
+            first.description,
+            counted.reduce((sum, notice) => sum + notice.changes, 0),
+        );
+    return describeSaved(notices.find(({ description }) => description)?.description, 0);
 }
 
 function dirtyMembers(members: Map<string, Member>) {

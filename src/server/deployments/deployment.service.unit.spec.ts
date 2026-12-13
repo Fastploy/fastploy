@@ -41,7 +41,7 @@ const request = (id: string, status: string, createdAt: string) => ({
     gitCommitHash: null,
     gitCommitMessage: null,
     buildJobName: null as string | null,
-    buildState: null as string | null,
+    imageReusedAt: null as Date | null,
     imageCopyStartedAt: null as Date | null,
     imageStorageBusySince: null as Date | null,
 });
@@ -116,15 +116,16 @@ describe("deployment.service", () => {
         ]);
     });
 
-    it("tells a Deployment that runs an earlier build's image from one that built its own", async () => {
+    it("marks only a Deployment recorded as reusing an earlier build's image, never one that merely names a build", async () => {
         vi.mocked(appDeploymentService.getRecentRequests).mockResolvedValue([
-            { ...request("d3", "APPLIED", "2026-12-03T00:00:00Z"), buildJobName: "b000000000001" },
             {
-                ...request("d2", "APPLIED", "2026-12-02T00:00:00Z"),
+                ...request("d3", "APPLIED", "2026-12-03T00:00:00Z"),
                 buildJobName: "b000000000001",
-                buildState: "SUCCEEDED",
+                imageReusedAt: new Date("2026-12-03T00:00:05Z"),
             },
-            request("d1", "PENDING", "2026-12-01T00:00:00Z"),
+            { ...request("d2", "APPLIED", "2026-12-02T00:00:00Z"), buildJobName: "b000000000001" },
+            // A rollback names the earlier build before it knows whether that image is still there.
+            { ...request("d1", "PENDING", "2026-12-01T00:00:00Z"), buildJobName: "b000000000001" },
         ]);
         const history = await deploymentService.getDeploymentHistory("app-1");
         expect(history.map(({ deploymentId, reusedImage }) => [deploymentId, reusedImage])).toEqual([

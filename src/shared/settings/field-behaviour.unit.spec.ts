@@ -2,8 +2,8 @@ import { describeSaved, fieldBehaviour, savedNoticeOf } from "./field-behaviour"
 
 it("says to deploy when any saved field waits for a deploy, worded for how many changes were saved", () => {
     const notice = savedNoticeOf(["cpuLimit", "replicas"]);
-    expect(describeSaved(notice, 1)).toBe("Deploy the App to apply it.");
-    expect(describeSaved(notice, 2)).toBe("Deploy the App to apply them.");
+    expect(describeSaved(notice, 1)).toBe("Deploy the App to apply the change.");
+    expect(describeSaved(notice, 2)).toBe("Deploy the App to apply the changes.");
 });
 
 it("keeps a fixed second line whatever the count, and none when there is none", () => {

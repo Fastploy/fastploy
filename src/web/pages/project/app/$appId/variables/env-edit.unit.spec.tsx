@@ -131,7 +131,12 @@ describe("EnvEdit", () => {
         expect(overrideFileFields).toHaveBeenCalledWith(app.id, ["env.MODE"]);
         // The form continues from the saved revision only once the save has finished; an edit made before that
         // races the form's reset to the saved text.
-        await waitFor(() => expect(mocks.saved).toHaveBeenCalledWith("Variables saved", expect.anything()));
+        await waitFor(() =>
+            expect(mocks.saved).toHaveBeenCalledWith(
+                "Variables saved",
+                expect.objectContaining({ description: "Deploy the App to apply the change." }),
+            ),
+        );
 
         await replaceText("MODE=b\nTOKEN=y");
         fireEvent.submit(form);

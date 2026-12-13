@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type { ServerActionResult } from "@/shared/model/server-action-error-return.model";
+import { deployToApply } from "@/shared/settings/field-behaviour";
 import { SettingsFormCard } from "./settings-form-card";
 import { SettingsFormGroup } from "./settings-form-group";
 
@@ -24,7 +25,7 @@ function ProfileCard({ save }: { save: (state: unknown, values: Values) => Promi
             save={save}
             afterSave={(values, stored) => stored ?? values}
             saved="Profile saved"
-            savedDescription={(changes) => `Deploy the App to apply ${changes === 1 ? "it" : "them"}.`}
+            savedDescription={deployToApply}
         >
             <input aria-label="Name" {...form.register("name")} />
             <input aria-label="First tag" {...form.register("tags.0")} />
@@ -129,8 +130,8 @@ describe.each(layouts)("SettingsFormCard $name", ({ wrap, saveButton }) => {
     });
 
     it.each([
-        { edits: ["Name"], description: "Deploy the App to apply it." },
-        { edits: ["Name", "First tag"], description: "Deploy the App to apply them." },
+        { edits: ["Name"], description: "Deploy the App to apply the change." },
+        { edits: ["Name", "First tag"], description: "Deploy the App to apply the changes." },
     ])("words the saved toast for $edits.length changed fields", async ({ edits, description }) => {
         render(wrap(<ProfileCard save={vi.fn().mockResolvedValue(stored({ name: "web", tags: ["x", "b"] }))} />));
         for (const label of edits) type(label, label === "Name" ? "web" : "x");

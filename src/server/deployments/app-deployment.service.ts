@@ -401,10 +401,17 @@ export class AppDeploymentService {
     }
 
     /** `buildFingerprint` is undefined when the Deployment already has it, such as a rollback's. */
-    async recordBuild(id: string, { tag, digest }: BuiltImage, buildFingerprint?: string) {
+    /** `reused` when the image is an earlier build's, so its history never shows a build it did not run. */
+    async recordBuild(id: string, { tag, digest }: BuiltImage, buildFingerprint?: string, reused = false) {
         await dataAccess.client.appDeployment.updateMany({
             where: { id },
-            data: { buildJobName: tag, buildDigest: digest, buildFingerprint, buildWaitsForId: null },
+            data: {
+                buildJobName: tag,
+                buildDigest: digest,
+                buildFingerprint,
+                buildWaitsForId: null,
+                imageReusedAt: reused ? new Date() : null,
+            },
         });
     }
 
@@ -493,7 +500,7 @@ export class AppDeploymentService {
             gitCommitHash: true,
             gitCommitMessage: true,
             buildJobName: true,
-            buildState: true,
+            imageReusedAt: true,
             imageCopyStartedAt: true,
             imageStorageBusySince: true,
         };

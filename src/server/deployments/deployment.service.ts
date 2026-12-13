@@ -437,8 +437,7 @@ function historyEntry(
         deploymentId: request.id,
         buildMethod,
         imageCopy: imageCopyOf(request),
-        // It names the build whose image it runs but queued none of its own: a reuse, a copy or a roll back.
-        reusedImage: request.buildJobName !== null && request.buildState === null,
+        reusedImage: request.imageReusedAt !== null,
     };
 }
 

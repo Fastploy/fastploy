@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type { ServerActionResult } from "@/shared/model/server-action-error-return.model";
+import { deployToApply, type SavedDescription } from "@/shared/settings/field-behaviour";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { SettingsFormCard } from "./settings-form-card";
 import { SettingsFormGroup } from "./settings-form-group";
@@ -23,7 +24,7 @@ function NameCard({
     label: string;
     save: Save;
     saved?: string;
-    savedDescription?: (changes: number) => string;
+    savedDescription?: SavedDescription;
 }) {
     const form = useForm({ resolver: zodResolver(schema), defaultValues: { name: label.toLowerCase() } });
     return (
@@ -97,21 +98,26 @@ it("saves every changed card with one toast, and only the changed ones", async (
     expect(toast.success).toHaveBeenCalledWith("Changes saved", { description: undefined, action: undefined });
 });
 
-it("words one toast for the changes every card saved together", async () => {
-    const deployToApply = (changes: number) => `Deploy the App to apply ${changes === 1 ? "it" : "them"}.`;
+it.each([
+    { waiting: ["Source"], description: "Deploy the App to apply the change." },
+    { waiting: ["Source", "Build"], description: "Deploy the App to apply the changes." },
+])("counts only the changes that wait for a deploy in one toast: $waiting", async ({ waiting, description }) => {
+    const labels = ["Source", "Build", "Traffic"];
     render(
         <SettingsFormGroup>
-            <NameCard label="Source" save={ok()} savedDescription={deployToApply} />
-            <NameCard label="Build" save={ok()} />
+            {labels.map((label) => (
+                <NameCard
+                    key={label}
+                    label={label}
+                    save={ok()}
+                    savedDescription={waiting.includes(label) ? deployToApply : "Applied."}
+                />
+            ))}
         </SettingsFormGroup>,
     );
-    type("Source", "web");
-    type("Build", "docker");
+    for (const label of labels) type(label, `${label}-edited`);
     await press("Save");
-    expect(toast.success).toHaveBeenCalledWith("Changes saved", {
-        description: "Deploy the App to apply them.",
-        action: undefined,
-    });
+    expect(toast.success).toHaveBeenCalledWith("Changes saved", { description, action: undefined });
 });
 
 it("keeps a refused card's changes with its error in view, while the others save", async () => {

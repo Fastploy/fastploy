@@ -152,7 +152,7 @@ class AppService {
                 }
                 await dlog(deploymentId, `Deployment ${deploymentId} for App ${appId}`);
                 if (["GITHUB", "GIT", "GIT_SSH"].includes(app.sourceType)) {
-                    const [tag, , , digest, fingerprint] = await buildService.buildApp(
+                    const [tag, , , digest, fingerprint, reused] = await buildService.buildApp(
                         deploymentId,
                         app,
                         request.forceBuild,
@@ -166,7 +166,7 @@ class AppService {
                     );
                     // buildApp recorded the build it queued, or the other App's build this Deployment waits for.
                     if (!tag || !digest) return "BUILDING";
-                    await appDeploymentService.recordBuild(deploymentId, { tag, digest }, fingerprint);
+                    await appDeploymentService.recordBuild(deploymentId, { tag, digest }, fingerprint, reused);
                     await deploymentService.createDeployment(deploymentId, app, digest);
                 } else {
                     // The snapshot as stored: which credentials pull the image is decided now, like the digest.
