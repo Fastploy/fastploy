@@ -31,7 +31,7 @@ import { useFileGuardedSave } from "../managed-by-file";
 import CancelRunButton from "./cancel-run-button";
 import CronJobEditDialog from "./cron-job-edit-dialog";
 import JobRunDialog from "./job-run-dialog";
-import { lastRuns, runDuration, runSource, runStatus } from "./jobs-view.utils";
+import { lastRuns, ofDeletedCronJob, runDuration, runSource, runStatus } from "./jobs-view.utils";
 import RunCommandDialog from "./run-command-dialog";
 
 /**
@@ -136,22 +136,20 @@ function CronJobsCard({
         >
             <ListRowGroup role="list">
                 {cronJobs.map((job) => (
-                    <ListRow key={job.id} role="listitem" density="comfortable" className="gap-4">
-                        <div className="min-w-0 flex-1 space-y-1">
+                    <ListRow key={job.id} role="listitem" density="comfortable" className="flex-wrap gap-x-4 gap-y-2">
+                        <div className="min-w-48 flex-1 space-y-1">
                             <div className="flex min-w-0 items-center gap-2">
                                 <span className="truncate text-label-14">{job.name}</span>
                                 {!job.nextRunAt && <StatusBadge size="sm">Suspended</StatusBadge>}
                             </div>
-                            <p className="flex min-w-0 gap-1 text-copy-13 text-muted-foreground">
-                                <span className="shrink-0" title={`${job.schedule} (UTC)`}>
-                                    {formatCron(job.schedule, timeZone)}
-                                </span>
+                            <p className="flex min-w-0 flex-wrap gap-x-1 text-copy-13 text-muted-foreground">
+                                <span title={`${job.schedule} (UTC)`}>{formatCron(job.schedule, timeZone)}</span>
                                 {job.nextRunAt && (
-                                    <span className="shrink-0" title={formatDateTime(job.nextRunAt)}>
+                                    <span title={formatDateTime(job.nextRunAt)}>
                                         · next {formatRelativeTime(job.nextRunAt)}
                                     </span>
                                 )}
-                                <span className="truncate font-mono">· {job.command}</span>
+                                <span className="min-w-0 max-w-full truncate font-mono">· {job.command}</span>
                             </p>
                         </div>
                         <LastRun run={last.get(job.id)} openRun={openRun} />
@@ -197,7 +195,7 @@ function CronJobActions({
     canRun: boolean;
 }) {
     return (
-        <div className="flex shrink-0 items-center justify-end gap-1">
+        <div className="ml-auto flex shrink-0 items-center justify-end gap-1">
             {canRun && (
                 <Button variant="ghost" size="sm" onClick={() => void actions.runNow(job)}>
                     <Play /> Run now
@@ -308,6 +306,7 @@ function RecentRunsCard({
                         appId={appId}
                         run={run}
                         name={runSource(run, view?.cronJobs ?? [])}
+                        deleted={ofDeletedCronJob(run, view?.cronJobs ?? [])}
                         readonly={readonly}
                         openRun={openRun}
                     />
@@ -321,12 +320,14 @@ function RunRow({
     appId,
     run,
     name,
+    deleted,
     readonly,
     openRun,
 }: {
     appId: string;
     run: AppJobRun;
     name: string;
+    deleted: boolean;
     readonly: boolean;
     openRun: (runId: string) => void;
 }) {
@@ -338,7 +339,14 @@ function RunRow({
                 {status.label}
             </StatusBadge>
             <div className="min-w-0 flex-1">
-                <p className="truncate text-label-14">{name}</p>
+                <p className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-label-14">{name}</span>
+                    {deleted && (
+                        <StatusBadge tone="neutral" size="sm">
+                            Deleted
+                        </StatusBadge>
+                    )}
+                </p>
                 <p className="truncate font-mono text-copy-13 text-muted-foreground">{run.command}</p>
             </div>
             <p className="hidden shrink-0 text-copy-13 text-muted-foreground tabular-nums md:block">

@@ -3,9 +3,12 @@ import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
 import { PhysicalRestoreDialog } from "./physical-restore-dialog";
 
-const target = { policy: { id: "policy-1", appId: "app-1" } as BackupPolicyRow, artifactId: "artifact-1" };
+const target = {
+    policy: { id: "policy-1", appId: "app-1", appName: "orders" } as BackupPolicyRow,
+    artifactId: "artifact-1",
+};
 
-/** The dialog in `timeZone`, set to restore to `time` as its input holds it. */
+/** The dialog in `timeZone`, confirmed and set to restore to `time` as its input holds it. */
 async function pick(timeZone: string, time: string) {
     const onRestore = vi.fn();
     render(
@@ -13,6 +16,7 @@ async function pick(timeZone: string, time: string) {
             <PhysicalRestoreDialog target={target} busy={false} onClose={vi.fn()} onRestore={onRestore} />
         </TimeZoneContext>,
     );
+    confirmReplace();
     await restoreTo("A specific time");
     expect(screen.getByText(`Times are in ${timeZone}.`)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: time } });
@@ -24,12 +28,38 @@ async function restoreTo(option: string) {
     fireEvent.keyDown(await screen.findByRole("option", { name: option }), { key: "Enter" });
 }
 
-const restoreButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Restore database" });
+const restoreButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Replace data" });
+const confirmReplace = () =>
+    fireEvent.click(screen.getByRole("checkbox", { name: "Replace all data in orders with this Backup" }));
 
 beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(cleanup);
+
+it("replaces the database's data only once the person confirms it for this Backup", () => {
+    const onRestore = vi.fn();
+    const dialog = (shown: typeof target) => (
+        <PhysicalRestoreDialog target={shown} busy={false} onClose={vi.fn()} onRestore={onRestore} />
+    );
+    const { rerender } = render(dialog(target));
+    expect(
+        screen.getByText(
+            "This deletes the data in orders and replaces it with the Backup. Fastploy saves a copy first, so Undo restore brings it back.",
+        ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restore database" })).toBeNull();
+    expect(restoreButton().disabled).toBe(true);
+
+    confirmReplace();
+    expect(restoreButton().disabled).toBe(false);
+
+    // A yes for one Backup is no yes for another.
+    rerender(dialog({ ...target, artifactId: "artifact-2" }));
+    expect(restoreButton().disabled).toBe(true);
+    fireEvent.click(restoreButton());
+    expect(onRestore).not.toHaveBeenCalled();
+});
 
 it.each([
     ["UTC", "2026-12-07T14:05:09", "7 Dec 2026, 14:05:09 UTC", "2026-12-07T14:05:09.000Z"],

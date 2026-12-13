@@ -21,6 +21,7 @@ import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { BACKUP_KIND_LABELS, scheduleSummary } from "@/web/pages/backups/backup-view.utils";
 import { ScheduleRestoreButton } from "@/web/pages/backups/schedule-restore";
+import { ScheduleRuns } from "@/web/pages/backups/schedule-runs";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
 import VolumeBackupEditDialog from "./volume-backup-edit-overlay";
 
@@ -104,13 +105,18 @@ export default function VolumeBackupList({
                 )
             }
         >
-            <ListRowGroup role="list">
+            <ListRowGroup role="list" className="@container">
                 {volumeBackups.map((backup) => (
-                    <ListRow key={backup.id} role="listitem" density="comfortable" className="gap-4">
-                        <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex min-w-0 items-center gap-2">
-                                <span className="truncate text-label-14">{backup.name}</span>
+                    <ListRow key={backup.id} role="listitem" density="comfortable" className="flex-wrap gap-4">
+                        <div className="min-w-48 flex-1 space-y-1">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="min-w-0 max-w-full truncate text-label-14">{backup.name}</span>
                                 <StatusBadge size="sm">{BACKUP_KIND_LABELS[backup.kind] ?? backup.kind}</StatusBadge>
+                                {!backup.enabled && (
+                                    <StatusBadge tone="neutral" size="sm">
+                                        Paused
+                                    </StatusBadge>
+                                )}
                             </div>
                             <p
                                 className="truncate text-copy-13 text-muted-foreground"
@@ -118,6 +124,7 @@ export default function VolumeBackupList({
                             >
                                 {scheduleSummary(backup, timeZone)} · {backup.storageConnection.name}
                             </p>
+                            <ScheduleRuns lastRun={backup.lastRun} nextRunAt={backup.nextRunAt} />
                         </div>
                         {!readonly && (
                             <div className="flex shrink-0 items-center gap-1">
@@ -131,7 +138,7 @@ export default function VolumeBackupList({
                                     variant="ghost"
                                     onClick={() => void asyncRunBackupPolicy(backup.id)}
                                 >
-                                    <Play /> Back up now
+                                    <Play /> <span className="hidden @lg:inline">Back up now</span>
                                 </Button>
                                 <VolumeBackupEditDialog backupPolicy={backup} {...dialogProps}>
                                     <Button
