@@ -13,7 +13,7 @@ import { defaultDatabaseSize } from "@/shared/templates/database-versions";
 import dataAccess from "../adapters/db.client";
 import { postCreateTemplateFunctions } from "../templates/template-builders";
 import appService from "./app.service";
-import { AppTemplateUtils, checkDatabaseSize, withVersion } from "./app-template.utils";
+import { AppTemplateUtils, withVersion } from "./app-template.utils";
 
 /** A template writes up to three Apps with their Volumes, ports and files, which a busy database needs more than five seconds for. */
 const TEMPLATE_TRANSACTION = { timeout: 30_000 };
@@ -64,8 +64,8 @@ class AppTemplateService {
         const submitted = withVersion(structuredClone(template), database.version);
         const [first] = submitted.templates;
         if (database.name && first) first.appModel.name = database.name;
-        const size = database.size && checkDatabaseSize(template, database.size);
-        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, { size });
+        // The caller holds the size to its own bounds: fastploy.yaml to its schema, the REST API to the dashboard's.
+        const [appId] = await this.createAppFromTemplate(projectId, environmentId, submitted, { size: database.size });
         if (!appId) throw new ServiceException(`Fastploy could not create the ${template.name} database.`);
         return appId;
     }

@@ -2,6 +2,7 @@ import { authorize } from "@/api/authorize";
 import { bind } from "@/api/bind";
 import dataAccess from "@/server/adapters/db.client";
 import appTemplateService from "@/server/apps/app-template.service";
+import { checkDatabaseSize } from "@/server/apps/app-template.utils";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import zeeliVaultInstallationService from "@/server/connections/zeeli-vault-installation.service";
 import environmentService from "@/server/projects/environment.service";
@@ -39,18 +40,18 @@ async function createDatabase(
     const environment = await requireEnvironment(identity, environmentId);
     await ensureCreateAppInProject(identity, environment.projectId);
     ensureKeyScope(identity, "FULL", { projectId: environment.projectId, environmentId: environment.id });
+    const template = engineTemplate(body.engine);
     const appId = await appTemplateService.createDatabase(environment.projectId, environment.id, {
         appType: databaseEngines[body.engine].appType,
         name: body.name,
         version: body.version,
-        size: body.size,
+        size: body.size && template ? checkDatabaseSize(template, body.size) : body.size,
     });
     await backupPolicyService.backUpNewApps(identity.session.organizationId, [appId]);
     const app = await dataAccess.client.app.findUniqueOrThrow({
         where: { id: appId },
         select: { id: true, name: true, postgresMajor: true, containerImageSource: true },
     });
-    const template = engineTemplate(body.engine);
     const version = template && databaseVersionOfApp(template, app);
     return { appId: app.id, name: app.name, version: version ? { value: version.value, label: version.label } : null };
 }
