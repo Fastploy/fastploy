@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.70.4](https://github.com/Fastploy/fastploy/compare/v0.70.3...v0.70.4) (2026-12-13)
+
+### Bug Fixes
+
+* **backups:** show schedule runs, default restores to a new database, prefill Volume defaults ([#136](https://github.com/Fastploy/fastploy/issues/136)) ([f3abf06](https://github.com/Fastploy/fastploy/commit/f3abf0676d02461f77d464e8941598700e7ac2f0))
+* **ui:** one timestamp form, Roll back wording, clear alert subjects, CLI settings page ([#135](https://github.com/Fastploy/fastploy/issues/135)) ([d4c640c](https://github.com/Fastploy/fastploy/commit/d4c640cde7eb40df8ff6792becef2fa3521e58a3))
+* **web:** show every timestamp in one format ([#139](https://github.com/Fastploy/fastploy/issues/139)) ([1ae5066](https://github.com/Fastploy/fastploy/commit/1ae5066908ae965844ddc5d2f2dfa077f44b8869))
+* **runtime:** spread requests over every Replica, show where each runs, and say when an App is stopped ([#137](https://github.com/Fastploy/fastploy/issues/137)) ([4c7214e](https://github.com/Fastploy/fastploy/commit/4c7214e0f3ccbebb8146f8612e18aa39454d59c9))
+* **apps:** polish App source, deploy and domain states from customer QA ([#138](https://github.com/Fastploy/fastploy/issues/138)) ([36afb39](https://github.com/Fastploy/fastploy/commit/36afb397e47781b2454dacabbc5541ef686e2c24))
+
 ## [0.70.3](https://github.com/Fastploy/fastploy/compare/v0.70.2...v0.70.3) (2026-12-13)
 
 ### Bug Fixes
