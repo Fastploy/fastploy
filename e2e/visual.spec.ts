@@ -164,10 +164,14 @@ for (const viewport of VIEWPORTS) {
                     await page.evaluate(() => document.fonts.ready);
                     if (screen.reference) await fitReference(page);
                     await expectNoViolations(page, testInfo);
-                    // An App's private domain, svc-<appId>, names the seed's random App ID.
+                    // An App's private domain, svc-<appId>, names the seed's random App ID, and the CLI's commands name
+                    // the dashboard's address, whose port is chosen per run.
                     await expect(page).toHaveScreenshot(`${screen.name}-${viewport.name}.png`, {
                         fullPage: true,
-                        mask: [page.getByText(/^svc-[0-9a-f-]{36}$/)],
+                        mask: [
+                            page.getByText(/^svc-[0-9a-f-]{36}$/),
+                            page.locator("pre", { hasText: /127\.0\.0\.1:\d+/ }),
+                        ],
                     });
                 });
             });
