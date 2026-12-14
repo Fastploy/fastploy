@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.70.8](https://github.com/Fastploy/fastploy/compare/v0.70.7...v0.70.8) (2026-12-14)
+
+### Bug Fixes
+
+* **domains:** remove a Compute's Cloudflare address records once it has no entrance ([#144](https://github.com/Fastploy/fastploy/issues/144)) ([302165d](https://github.com/Fastploy/fastploy/commit/302165de5280622fb9a27d9dea78461897c4acff))
+
 ## [0.70.7](https://github.com/Fastploy/fastploy/compare/v0.70.6...v0.70.7) (2026-12-13)
 
 ### Bug Fixes
