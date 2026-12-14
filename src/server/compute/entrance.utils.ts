@@ -10,15 +10,21 @@ import dataAccess from "../adapters/db.client";
 /** How long a resolver may still send visitors to an address DNS no longer lists: the 60 s TTL and a 30 s margin. */
 export const DNS_FORGET_MS = 90_000;
 
-const NO_ENTRANCE_MESSAGE =
+export const NO_ENTRANCE_MESSAGE =
     "No Server of this Compute serves web traffic yet. A Server with the Web traffic role does once it answers on ports 80 and 443 from the internet.";
 
 export async function entranceAddresses(computeId: string): Promise<string[]> {
+    const addresses = await listedAddresses(computeId);
+    if (addresses.length === 0) throw new ServiceException(NO_ENTRANCE_MESSAGE);
+    return addresses;
+}
+
+/** Empty once the last Server with the Web traffic role is forgotten, and before the first one passes. */
+export async function listedAddresses(computeId: string): Promise<string[]> {
     const { entranceAddresses } = await dataAccess.client.compute.findUniqueOrThrow({
         where: { id: computeId },
         select: { entranceAddresses: true },
     });
-    if (entranceAddresses.length === 0) throw new ServiceException(NO_ENTRANCE_MESSAGE);
     return entranceAddresses;
 }
 

@@ -21,7 +21,8 @@ export function domainState(domain: DomainRow): DomainState {
     if (domain.cloudflare?.refused) return "CLOUDFLARE_REFUSED";
     if (domain.checking) return "CHECKING";
     if (domain.dnsError) return "UNCHECKED";
-    // Fastploy clears a managed domain's message once its records are written, so one left means they are not.
+    // Fastploy clears a managed domain's message once its records are written and point at a Server, so one left means
+    // they are not.
     if (domain.cloudflare && domain.statusMessage) return domain.cloudflare.retrying ? "RETRYING" : "ATTENTION";
     const appDomainsLive = domain.appDomains.length > 0 && domain.appDomains.every(({ status }) => status === "ACTIVE");
     const recordsInPlace = domain.records.every(

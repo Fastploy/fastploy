@@ -11,7 +11,7 @@ import {
 } from "../adapters/cloudflare-dns.adapter";
 import { CloudflareGrantRevokedError } from "../adapters/cloudflare-oauth.adapter";
 import dataAccess from "../adapters/db.client";
-import { entranceAddresses } from "../compute/entrance.utils";
+import { listedAddresses, NO_ENTRANCE_MESSAGE } from "../compute/entrance.utils";
 import cloudflareConnectionService from "../connections/cloudflare-connection.service";
 import acmeDelegationService from "./acme-delegation.service";
 import { markVerified } from "./domain-name.utils";
@@ -72,8 +72,8 @@ class CloudflareDomainService {
     }
 
     /**
-     * Writing records proves the Organization controls the zone, so a pending domain is verified at once. A failure is
-     * kept as the domain's status message; one that usually passes, right after a sync that worked, is marked retrying,
+     * Writing records proves the Organization controls the zone, so a pending domain is verified at once. A Compute
+     * without an entrance, and a failure, are kept as the domain's status message; one that usually passes, right after a sync that worked, is marked retrying,
      * and the page asks for nothing until the next sync fails too.
      */
     async sync(domainId: string): Promise<void> {
@@ -84,7 +84,10 @@ class CloudflareDomainService {
         if (!domain?.cloudflareZoneId) return;
         try {
             const zone = await this.zone(domain);
-            const records = await this.records({ ...domain, cloudflareZoneName: await this.zoneName(domain) });
+            const { records, noEntrance } = await this.records({
+                ...domain,
+                cloudflareZoneName: await this.zoneName(domain),
+            });
             await this.assertOwnNames(zone, domain, records);
             // Each record has its own name, so the records sync side by side.
             await mapConcurrent(records, CLOUDFLARE_CONCURRENCY, async (record) => {
@@ -95,7 +98,9 @@ class CloudflareDomainService {
                 comment(domain),
                 new Set(records.map(({ type, name }) => `${type} ${name}`)),
             );
-            if (domain.status !== "VERIFIED") await markVerified(domain);
+            // Another Organization can hold the domain verified, and that message stays.
+            if (domain.status !== "VERIFIED" && (await markVerified(domain)).status !== "VERIFIED") return;
+            if (noEntrance) await this.setMessage(domain.id, NO_ENTRANCE_MESSAGE);
             else if (domain.statusMessage) await this.setMessage(domain.id, null);
         } catch (error) {
             console.warn("[Domains] Cloudflare records not synced", domain.id, errorText(error));
@@ -151,8 +156,12 @@ class CloudflareDomainService {
         this.sslReadings.delete(domainId);
     }
 
-    /** Deeper names also need their own delegation because the wildcard certificate does not cover them. */
-    private async records(domain: ManagedDomain): Promise<ManagedRecord[]> {
+    /**
+     * Deeper names also need their own delegation because the wildcard certificate does not cover them. Without an
+     * entrance only the delegations stay, so visitors stop reaching the Servers the Compute had, which may since serve
+     * someone else.
+     */
+    private async records(domain: ManagedDomain): Promise<{ records: ManagedRecord[]; noEntrance: boolean }> {
         const target = acmeDelegationService.target(await acmeDelegationService.forDomain(domain));
         const challenge = (name: string): ManagedRecord => ({
             type: "CNAME",
@@ -161,15 +170,16 @@ class CloudflareDomainService {
             proxied: false,
         });
         const records = [challenge(domain.name)];
-        if (!domain.computeId) return records;
-        const addresses = await entranceAddresses(domain.computeId);
+        if (!domain.computeId) return { records, noEntrance: false };
+        const addresses = await listedAddresses(domain.computeId);
+        const noEntrance = addresses.length === 0;
         const address = (name: string, proxied = false): ManagedRecord => ({
             type: "A",
             name,
             values: addresses,
             proxied,
         });
-        records.push(address(`*.${domain.name}`));
+        if (!noEntrance) records.push(address(`*.${domain.name}`));
         const proxied = new Set(
             domain.appDomains.filter((appDomain) => appDomain.cloudflareProxied).map((appDomain) => appDomain.hostname),
         );
@@ -177,10 +187,10 @@ class CloudflareDomainService {
             const label = hostname === domain.name ? "" : hostname.slice(0, -(domain.name.length + 1));
             const throughCloudflare = proxied.has(hostname) && cloudflareCovers(hostname, domain.cloudflareZoneName);
             if (label && !label.includes(".") && !throughCloudflare) continue;
-            records.push(address(hostname, throughCloudflare));
+            if (!noEntrance) records.push(address(hostname, throughCloudflare));
             if (label.includes(".")) records.push(challenge(hostname));
         }
-        return records;
+        return { records, noEntrance };
     }
 
     /**

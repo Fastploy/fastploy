@@ -30,7 +30,10 @@ vi.mock("../adapters/db.client", () => ({
 vi.mock("../connections/cloudflare-connection.service", () => ({
     default: { zoneFor: mocks.zoneFor, accessToken: mocks.accessToken },
 }));
-vi.mock("../compute/entrance.utils", () => ({ entranceAddresses: mocks.addresses }));
+vi.mock("../compute/entrance.utils", async (original) => ({
+    ...(await original<typeof import("../compute/entrance.utils")>()),
+    listedAddresses: mocks.addresses,
+}));
 vi.mock("../adapters/cloudflare-api.adapter", async (original) => ({
     ...(await original<typeof import("../adapters/cloudflare-api.adapter")>()),
     default: { sslMode: mocks.sslMode, zoneName: mocks.zoneName },
@@ -186,6 +189,42 @@ describe("CloudflareDomainService", () => {
         mocks.syncRecords.mockClear();
         await cloudflareDomainService.sync("domain-1");
         expect(mocks.syncRecords).not.toHaveBeenCalled();
+    });
+
+    it("removes the address records once the Compute has no entrance, and says why", async () => {
+        mocks.addresses.mockResolvedValueOnce([]);
+        mocks.domainFind.mockResolvedValueOnce({
+            ...managed,
+            appDomains: [
+                { hostname: "example.com", cloudflareProxied: true },
+                { hostname: "eu.shop.example.com", cloudflareProxied: false },
+            ],
+        });
+        await cloudflareDomainService.sync("domain-1");
+
+        const comment = "Fastploy Domain domain-1";
+        const delegations = ["CNAME _acme-challenge.example.com", "CNAME _acme-challenge.eu.shop.example.com"];
+        expect(mocks.syncRecords.mock.calls.map(([type, name]) => `${type} ${name}`)).toEqual(delegations);
+        // The wildcard and hostnames written while it had Servers go with the rest of the domain's records.
+        expect(mocks.deleteByComment).toHaveBeenCalledWith(comment, new Set(delegations));
+        expect(mocks.domainUpdate).toHaveBeenLastCalledWith({
+            where: { id: "domain-1" },
+            data: {
+                statusMessage:
+                    "No Server of this Compute serves web traffic yet. A Server with the Web traffic role does once it answers on ports 80 and 443 from the internet.",
+                cloudflareRetrying: false,
+            },
+        });
+    });
+
+    it("leaves the message of a domain another Organization holds, with or without an entrance", async () => {
+        const held = "example.com is verified by another Organization.";
+        mocks.addresses.mockResolvedValueOnce([]);
+        mocks.domainFind.mockResolvedValueOnce({ ...managed, status: "PENDING" });
+        // markVerified keeps the domain pending with a held-elsewhere message.
+        mocks.domainUpdate.mockResolvedValueOnce({ ...managed, status: "PENDING", statusMessage: held });
+        await cloudflareDomainService.sync("domain-1");
+        expect(mocks.domainUpdate).toHaveBeenCalledTimes(1);
     });
 
     it("retries one failure that usually passes before it asks for attention", async () => {

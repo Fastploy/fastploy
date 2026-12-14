@@ -60,7 +60,9 @@ export function DomainSheet({
                     </Alert>
                 )}
                 {domain.statusMessage && <StatusMessage message={domain.statusMessage} />}
-                {domain.dnsError && <p className="text-copy-13 text-warning">{domain.dnsError}</p>}
+                {domain.dnsError && domain.dnsError !== domain.statusMessage && (
+                    <p className="text-copy-13 text-warning">{domain.dnsError}</p>
+                )}
                 <Section title="Compute">
                     <ComputeTarget domainId={domain.id} computeId={domain.computeId} computes={computes} />
                 </Section>

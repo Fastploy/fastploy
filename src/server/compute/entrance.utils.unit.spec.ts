@@ -6,6 +6,7 @@ import {
     DNS_FORGET_MS,
     type EntranceCandidate,
     entranceAddresses,
+    listedAddresses,
     outOfDns,
     servesWebTraffic,
 } from "./entrance.utils";
@@ -86,5 +87,10 @@ describe("entranceAddresses", () => {
         await expect(entranceAddresses("compute-1")).rejects.toThrow(
             "No Server of this Compute serves web traffic yet.",
         );
+    });
+
+    it("lists nothing, without failing, for a Compute no Server serves web traffic for", async () => {
+        mocks.compute.mockResolvedValueOnce({ entranceAddresses: [] });
+        await expect(listedAddresses("compute-1")).resolves.toEqual([]);
     });
 });
