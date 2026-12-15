@@ -29,8 +29,9 @@ export async function cloudflareCallback(request: Request) {
     }
     const parsed = callbackQuery.safeParse(Object.fromEntries(searchParams));
     if (!parsed.success) return Response.redirect(outcomeUrl(origin, "invalid"), 307);
+    let returnPath: string | null;
     try {
-        await cloudflareConnectionService.completeConnect(session, parsed.data);
+        ({ returnPath } = await cloudflareConnectionService.completeConnect(session, parsed.data));
     } catch (error) {
         return callbackFailure(
             error,
@@ -44,5 +45,5 @@ export async function cloudflareCallback(request: Request) {
         .catch((error) =>
             console.warn("[Cloudflare] Domains not adopted.", error instanceof Error ? error.message : error),
         );
-    return Response.redirect(outcomeUrl(origin, "connected"), 307);
+    return Response.redirect(returnPath ? `${origin}${returnPath}` : outcomeUrl(origin, "connected"), 307);
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.73.0](https://github.com/Fastploy/fastploy/compare/v0.72.0...v0.73.0) (2026-12-15)
+
+### Features
+
+* **domains:** add domains by name, a Compute per hostname, and an optional wildcard ([#149](https://github.com/Fastploy/fastploy/issues/149)) ([8dc70a5](https://github.com/Fastploy/fastploy/commit/8dc70a522c4eb1519533fd59dc80429281548ee2))
+
 ## [0.72.0](https://github.com/Fastploy/fastploy/compare/v0.71.0...v0.72.0) (2026-12-15)
 
 ### Features

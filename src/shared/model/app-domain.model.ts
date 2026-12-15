@@ -49,17 +49,8 @@ export function cloudflareSslMessage(mode: "off" | "flexible") {
     return `Cloudflare SSL is set to ${mode === "off" ? "Off" : "Flexible"}. Set it to Full (strict) so HTTPS works.`;
 }
 
-/** `domainId` null means the platform domain. An empty subdomain means the domain itself. */
 export const appDomainEditZodModel = z.object({
-    subdomain: z
-        .string()
-        .trim()
-        .toLowerCase()
-        .refine(
-            (value) => value === "" || value.split(".").every((label) => dnsLabel.test(label)),
-            "Use letters, digits and hyphens, separated by dots.",
-        ),
-    domainId: z.string().nullable(),
+    hostname: hostnameZodModel,
     pathPrefix: pathPrefixZodModel.default("/"),
     port: stringToNumber.pipe(z.number().int().min(1).max(65_535)),
 });

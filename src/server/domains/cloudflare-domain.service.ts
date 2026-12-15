@@ -13,12 +13,16 @@ import { CloudflareGrantRevokedError } from "../adapters/cloudflare-oauth.adapte
 import dataAccess from "../adapters/db.client";
 import { listedAddresses, NO_ENTRANCE_MESSAGE } from "../compute/entrance.utils";
 import cloudflareConnectionService from "../connections/cloudflare-connection.service";
+import { withSessionLock } from "../utils/pg-lock.utils";
 import acmeDelegationService from "./acme-delegation.service";
-import { markVerified } from "./domain-name.utils";
+import { coveredByDomainCertificate } from "./certificate-name.utils";
+import { hostnameComputes, markVerified, servedByWildcard } from "./domain-name.utils";
 
 type ManagedRecord = { type: "A" | "CNAME"; name: string; values: string[]; proxied: boolean };
 
-type ManagedDomain = Domain & { appDomains: { hostname: string; cloudflareProxied: boolean }[] };
+type ManagedDomain = Domain & {
+    appDomains: { hostname: string; cloudflareProxied: boolean; app: { environment: { computeId: string } } }[];
+};
 
 type SslReading = { mode: CloudflareSslMode | undefined; refused: boolean };
 
@@ -40,8 +44,9 @@ const CLOUDFLARE_CONCURRENCY = 4;
 const CONFLICTS: Record<ManagedRecord["type"], RecordType[]> = { A: ["AAAA", "CNAME"], CNAME: ["A", "AAAA", "TXT"] };
 
 /**
- * Fastploy writes their certificate delegation, wildcard, apex and deeper hostnames and proxied hostnames, tags them
- * with the domain, and keeps address records equal to the Compute's entrances. Conflicting records at a managed name
+ * Fastploy writes their certificate delegation, the wildcard while the domain serves every subdomain, and each hostname
+ * the wildcard does not serve, tags them with the domain, and keeps address records equal to the entrances of the
+ * Compute each points at. Conflicting records at a managed name
  * are replaced, unless Fastploy wrote them for another domain.
  */
 class CloudflareDomainService {
@@ -77,14 +82,27 @@ class CloudflareDomainService {
      * and the page asks for nothing until the next sync fails too.
      */
     async sync(domainId: string): Promise<void> {
+        // The API and the worker both sync: one at a time per domain, so neither deletes what the other just wrote.
+        await withSessionLock(`fastploy:cloudflare-domain:${domainId}`, () => this.syncNow(domainId));
+    }
+
+    private async syncNow(domainId: string): Promise<void> {
         const domain = await dataAccess.client.domain.findUnique({
             where: { id: domainId },
-            include: { appDomains: { select: { hostname: true, cloudflareProxied: true } } },
+            include: {
+                appDomains: {
+                    select: {
+                        hostname: true,
+                        cloudflareProxied: true,
+                        app: { select: { environment: { select: { computeId: true } } } },
+                    },
+                },
+            },
         });
         if (!domain?.cloudflareZoneId) return;
         try {
             const zone = await this.zone(domain);
-            const { records, noEntrance } = await this.records({
+            const { records, withoutEntrance } = await this.records({
                 ...domain,
                 cloudflareZoneName: await this.zoneName(domain),
             });
@@ -100,7 +118,7 @@ class CloudflareDomainService {
             );
             // Another Organization can hold the domain verified, and that message stays.
             if (domain.status !== "VERIFIED" && (await markVerified(domain)).status !== "VERIFIED") return;
-            if (noEntrance) await this.setMessage(domain.id, NO_ENTRANCE_MESSAGE);
+            if (withoutEntrance.length > 0) await this.setMessage(domain.id, await noEntranceMessage(withoutEntrance));
             else if (domain.statusMessage) await this.setMessage(domain.id, null);
         } catch (error) {
             console.warn("[Domains] Cloudflare records not synced", domain.id, errorText(error));
@@ -108,16 +126,37 @@ class CloudflareDomainService {
         }
     }
 
+    /**
+     * Who holds a zone's `_acme-challenge` before it is added: nobody, Fastploy for another domain (another
+     * Organization's, whose records it never replaces), or someone else, whose records adding the zone replaces.
+     */
+    async challengeHolder(
+        connectionId: string,
+        zone: { id: string; name: string },
+    ): Promise<"FASTPLOY" | "OTHER" | null> {
+        const token = await cloudflareConnectionService.accessToken(connectionId);
+        const dns = new CloudflareDnsAdapter(async () => ({
+            zoneId: zone.id,
+            zoneName: zone.name,
+            token,
+            ttlSeconds: DNS_TTL_SECONDS,
+        }));
+        const comments = await dns.commentsAt(`_acme-challenge.${zone.name}`);
+        if (comments.some((other) => other.startsWith(COMMENT_PREFIX))) return "FASTPLOY";
+        return comments.length > 0 ? "OTHER" : null;
+    }
+
+    /** The domains whose wildcard or hostnames point at the Compute. */
     async syncCompute(computeId: string): Promise<void> {
         const domains = await dataAccess.client.domain.findMany({
-            where: { computeId, cloudflareZoneId: { not: null } },
+            where: { cloudflareZoneId: { not: null }, ...onCompute(computeId) },
             select: { id: true },
         });
         await this.syncAll(domains);
     }
 
     async detachCompute(computeId: string): Promise<void> {
-        const domains = await dataAccess.client.domain.findMany({ where: { computeId }, select: { id: true } });
+        const domains = await dataAccess.client.domain.findMany({ where: onCompute(computeId), select: { id: true } });
         await dataAccess.client.domain.updateMany({ where: { computeId }, data: { computeId: null } });
         await this.syncAll(domains);
     }
@@ -157,11 +196,11 @@ class CloudflareDomainService {
     }
 
     /**
-     * Deeper names also need their own delegation because the wildcard certificate does not cover them. Without an
-     * entrance only the delegations stay, so visitors stop reaching the Servers the Compute had, which may since serve
-     * someone else.
+     * A proxied hostname gets its own record, which answers before the wildcard. Deeper names also need their own
+     * delegation because the domain's certificate does not cover them. A name whose Compute has no entrance keeps only
+     * its delegation, so visitors stop reaching the Servers the Compute had, which may since serve someone else.
      */
-    private async records(domain: ManagedDomain): Promise<{ records: ManagedRecord[]; noEntrance: boolean }> {
+    private async records(domain: ManagedDomain): Promise<{ records: ManagedRecord[]; withoutEntrance: string[] }> {
         const target = acmeDelegationService.target(await acmeDelegationService.forDomain(domain));
         const challenge = (name: string): ManagedRecord => ({
             type: "CNAME",
@@ -170,27 +209,25 @@ class CloudflareDomainService {
             proxied: false,
         });
         const records = [challenge(domain.name)];
-        if (!domain.computeId) return { records, noEntrance: false };
-        const addresses = await listedAddresses(domain.computeId);
-        const noEntrance = addresses.length === 0;
-        const address = (name: string, proxied = false): ManagedRecord => ({
-            type: "A",
-            name,
-            values: addresses,
-            proxied,
-        });
-        if (!noEntrance) records.push(address(`*.${domain.name}`));
+        const entrances = new Map<string, Promise<string[]>>();
+        const withoutEntrance = new Set<string>();
+        const address = async (name: string, computeId: string, proxied: boolean) => {
+            if (!entrances.has(computeId)) entrances.set(computeId, listedAddresses(computeId));
+            const values = (await entrances.get(computeId)) ?? [];
+            if (values.length === 0) withoutEntrance.add(computeId);
+            else records.push({ type: "A", name, values, proxied });
+        };
+        if (domain.computeId) await address(`*.${domain.name}`, domain.computeId, false);
         const proxied = new Set(
             domain.appDomains.filter((appDomain) => appDomain.cloudflareProxied).map((appDomain) => appDomain.hostname),
         );
-        for (const hostname of new Set(domain.appDomains.map((appDomain) => appDomain.hostname))) {
-            const label = hostname === domain.name ? "" : hostname.slice(0, -(domain.name.length + 1));
+        for (const [hostname, computeId] of hostnameComputes(domain.appDomains)) {
             const throughCloudflare = proxied.has(hostname) && cloudflareCovers(hostname, domain.cloudflareZoneName);
-            if (label && !label.includes(".") && !throughCloudflare) continue;
-            if (!noEntrance) records.push(address(hostname, throughCloudflare));
-            if (label.includes(".")) records.push(challenge(hostname));
+            if (throughCloudflare || !servedByWildcard(domain, hostname, computeId))
+                await address(hostname, computeId, throughCloudflare);
+            if (!coveredByDomainCertificate(hostname, domain.name)) records.push(challenge(hostname));
         }
-        return { records, noEntrance };
+        return { records, withoutEntrance: [...withoutEntrance] };
     }
 
     /**
@@ -241,6 +278,22 @@ class CloudflareDomainService {
 }
 
 const COMMENT_PREFIX = "Fastploy Domain ";
+
+/** Names the Compute, so a domain whose other names reach healthy Computes says which ones wait. */
+async function noEntranceMessage(computeIds: string[]): Promise<string> {
+    const computes = await dataAccess.client.compute.findMany({
+        where: { id: { in: computeIds } },
+        select: { name: true },
+        orderBy: { name: "asc" },
+    });
+    if (computes.length === 0) return NO_ENTRANCE_MESSAGE;
+    const names = computes.map(({ name }) => name).join(", ");
+    return `No Server of the Compute ${names} serves web traffic yet, so the names on it have no address records. A Server with the Web traffic role does once it answers on ports 80 and 443 from the internet.`;
+}
+
+function onCompute(computeId: string) {
+    return { OR: [{ computeId }, { appDomains: { some: { app: { environment: { computeId } } } } }] };
+}
 const DNS_TTL_SECONDS = 60;
 
 function comment(domain: { id: string }) {

@@ -172,7 +172,7 @@ describe("CloudflareDnsAdapter", () => {
         });
     });
 
-    it("reads the comments of every record at a name, whatever its type", async () => {
+    it("reads the comment of every record at a name, whatever its type, empty where it has none", async () => {
         const fetchMock = vi.spyOn(globalThis, "fetch");
         fetchMock.mockResolvedValueOnce(
             reply([
@@ -188,7 +188,10 @@ describe("CloudflareDnsAdapter", () => {
             ]),
         );
 
-        await expect(new CloudflareDnsAdapter().commentsAt("*.fastploy.app")).resolves.toEqual(["Fastploy Domain d2"]);
+        await expect(new CloudflareDnsAdapter().commentsAt("*.fastploy.app")).resolves.toEqual([
+            "Fastploy Domain d2",
+            "",
+        ]);
         const url = new URL(fetchMock.mock.calls[0][0] as string);
         expect(url.searchParams.get("name")).toBe("*.fastploy.app");
         expect(url.searchParams.has("type")).toBe(false);

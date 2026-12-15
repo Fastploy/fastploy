@@ -115,6 +115,11 @@ const getZeeliVault = defineContract({
 });
 
 const redirect = z.object({ url: z.string() });
+/** A path on this dashboard: one slash, so never another origin. */
+const dashboardPath = z
+    .string()
+    .max(500)
+    .regex(/^\/(?![/\\])[^\s]*$/, "Enter a path on this dashboard.");
 
 export const integrationContracts = {
     getIntegrations,
@@ -148,7 +153,9 @@ export const integrationContracts = {
         surface: "app",
         method: "POST",
         path: "/integrations/cloudflare/connect",
-        summary: "Cloudflare's consent page for this person and Organization, where connecting continues",
+        summary:
+            "Cloudflare's consent page for this person and Organization, where connecting continues; `returnTo` is the dashboard path to come back to",
+        body: z.object({ returnTo: dashboardPath.optional() }),
         response: redirect,
         access: admin,
     }),

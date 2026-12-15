@@ -1736,7 +1736,9 @@ model Domain {
   organizationId         String
   organization           Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                   String // registrable domain, e.g. acme.com
-  computeId              String? // Compute the wildcard record *.<name> points at
+  // Serve every subdomain: the Compute the wildcard record *.<name> points at. Null serves only the hostnames Apps
+  // use, each on its App's Compute through a record of its own.
+  computeId              String?
   compute                Compute?              @relation(fields: [computeId], references: [id], onDelete: SetNull)
   // Set while Fastploy writes the domain's records into this zone through one of the Organization's Cloudflare connections
   cloudflareZoneId       String?
@@ -2457,6 +2459,8 @@ model CloudflareConnectRequest {
   userId                String
   user                  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   encryptedCodeVerifier String
+  // A dashboard path, such as an App's Networking settings, to return to instead of Integrations
+  returnPath            String?
   expiresAt             DateTime
   consumedAt            DateTime?
 

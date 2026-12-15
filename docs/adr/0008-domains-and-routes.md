@@ -9,6 +9,9 @@ built-in hostnames and Protect with Cloudflare, which [ADR 0017](0017-compute-ad
 one address and one wildcard certificate per Compute. Supersedes
 [ADR 0006](0006-managed-app-domains.md) and [ADR 0007](0007-custom-domain-onboarding.md).
 
+Amended by [ADR 0035](0035-domains-up-front.md) (2026-12-14): a Domain is added by name, each App domain goes to
+its App's Compute, and the wildcard is optional.
+
 Amended by [ADR 0034](0034-fastploy-runtime.md) (2026-12-04): the database tools and the file browser, which
 this ADR serves on tool hostnames, are removed (decision 31).
 

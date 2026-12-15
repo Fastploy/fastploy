@@ -4,15 +4,18 @@ import type { Fixture, OrganizationIds } from "./matrix.utils";
 export function domainsFixtures(ids: OrganizationIds) {
     const domain = { params: { domainId: ids.domainId } };
     const route = { params: { appId: ids.appId, appDomainId: ids.appDomainId } };
-    const hostname = { subdomain: "shop", domainId: null, pathPrefix: "/", port: 80 };
+    const hostname = { hostname: "shop.example.org", pathPrefix: "/", port: 80 };
     return {
         listDomains: {},
         checkDomains: {},
-        addDomain: { body: { name: "example.org", computeId: null } },
+        addDomain: { body: { name: "example.org" } },
         verifyDomain: domain,
-        setDomainCompute: { ...domain, body: { computeId: null } },
+        listCloudflareZones: {},
+        addCloudflareZones: { body: { names: ["example.org"] } },
+        setEverySubdomain: { ...domain, body: { computeId: null } },
         removeDomain: domain,
         getAppDomainOptions: { params: { appId: ids.appId } },
+        getAppDomainSetup: route,
         saveAppDomain: { params: { appId: ids.appId }, body: hostname },
         generateAppDomain: { params: { appId: ids.appId } },
         deleteAppDomain: route,

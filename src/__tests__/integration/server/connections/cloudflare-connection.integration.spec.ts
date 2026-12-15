@@ -13,6 +13,7 @@ vi.mock("@/server/adapters/cloudflare-oauth.adapter", async (importOriginal) => 
     return {
         ...original,
         default: {
+            isConfigured: () => true,
             pkce: () => original.default.pkce(),
             authorizeUrl: ({ state }: { state: string }) => `https://dash.cloudflare.test/consent?state=${state}`,
             exchangeCode: mocks.exchange,
@@ -34,7 +35,7 @@ describe("Cloudflare connection with PostgreSQL", () => {
     });
     afterEach(() => vi.unstubAllEnvs());
 
-    async function connect() {
+    async function connect(returnPath?: string) {
         const { organization } = await createTestOrganizationAndCompute("cloudflare");
         const email = `owner-${crypto.randomUUID()}@example.com`;
         const user = await dataAccess.client.user.create({
@@ -46,16 +47,28 @@ describe("Cloudflare connection with PostgreSQL", () => {
             organizationId: organization.id,
             organizationRole: "owner",
         };
-        const state = new URL(await cloudflareConnectionService.startConnect(session)).searchParams.get("state") ?? "";
+        const state =
+            new URL(await cloudflareConnectionService.startConnect(session, returnPath)).searchParams.get("state") ??
+            "";
         mocks.exchange.mockResolvedValue({
             accessToken: "access-1",
             refreshToken: "refresh-1",
             expiresAt: new Date(Date.now() - 1_000),
             scopes: ["dns.write"],
         });
-        await cloudflareConnectionService.completeConnect(session, { state, code: "code-1" });
-        return { session, state };
+        const { returnPath: returned } = await cloudflareConnectionService.completeConnect(session, {
+            state,
+            code: "code-1",
+        });
+        return { session, state, returned };
     }
+
+    it("returns to the page the connect started from, and to Integrations without one", async () => {
+        await expect(connect("/project/p/app/a?tabName=settings")).resolves.toMatchObject({
+            returned: "/project/p/app/a?tabName=settings",
+        });
+        await expect(connect()).resolves.toMatchObject({ returned: null });
+    });
 
     it("stores the grant once, and a second use of the same request is refused", async () => {
         const { session, state } = await connect();
@@ -160,6 +173,6 @@ describe("Cloudflare connection with PostgreSQL", () => {
             cloudflareZoneId: "zone-1",
             cloudflareConnectionId: connections[1].id,
         });
-        await expect(cloudflareConnectionService.isConnected(session.organizationId)).resolves.toBe(true);
+        await expect(cloudflareConnectionService.offer(session.organizationId)).resolves.toBe("add");
     });
 });

@@ -96,7 +96,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("the certificates a Compute needs", () => {
-    it("are its wildcard, each verified Domain's name and wildcard, and each hostname deeper than that", async () => {
+    it("are its wildcard, each verified Domain's name and wildcard it serves, and each hostname deeper than that", async () => {
         mocks.domain.findMany.mockResolvedValue([
             {
                 id: "domain-1",
@@ -115,8 +115,17 @@ describe("the certificates a Compute needs", () => {
             [["*.example.com", "example.com"], "del-domain"],
             [["api.eu.example.com"], "del-domain"],
         ]);
+        // A Domain serves this Compute through its wildcard, or through a hostname an App here uses without one.
         expect(mocks.domain.findMany).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { computeId: "compute-1", status: "VERIFIED" } }),
+            expect.objectContaining({
+                where: {
+                    status: "VERIFIED",
+                    OR: [
+                        { computeId: "compute-1" },
+                        { appDomains: { some: { app: { environment: { computeId: "compute-1" } } } } },
+                    ],
+                },
+            }),
         );
     });
 

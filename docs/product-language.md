@@ -23,7 +23,9 @@ Environment.
 | App | A deployable workload | Workload, Service |
 | Replica | One running App instance | Pod |
 | App public port | Direct external TCP or UDP access to one App port; the UI lists them as TCP/UDP ports | NodePort, port exposure |
-| Domain | A domain the Organization proved it owns with its `_acme-challenge` CNAME record | Domain claim, zone connection |
+| Domain | A domain the Organization proved it owns with its `_acme-challenge` CNAME record, added by name alone | Domain claim, zone connection |
+| Serve every subdomain | A Domain's switch, off by default, that sends `*.<domain>` to one chosen Compute | Wildcard, catch-all, default Compute |
+| Add from Cloudflare | Adding the active domains of connected Cloudflare accounts to Domains, one at a time or all | Import zones, sync zones |
 | App domain | A domain, optionally with a path, that reaches an App over HTTPS; the UI says Domains and Add custom domain | Hostname, ingress, route (in UI copy) |
 | Generated domain | A free domain below its Compute's built-in domain, like `web.northwind.fastploy.app`, created automatically or with Generate domain, live over HTTPS as soon as the App runs | Built-in hostname, managed domain, wildcard domain |
 | Protection | Who reaches an App's domains: Off, Password or Team | Access control, ForwardAuth |

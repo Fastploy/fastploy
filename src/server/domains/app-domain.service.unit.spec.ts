@@ -22,8 +22,6 @@ const mocks = vi.hoisted(() => ({
     readyReplicas: vi.fn(async () => 1),
     openRollouts: vi.fn(async () => 0),
     findCovering: vi.fn(),
-    setDomainCompute: vi.fn(),
-    findCompute: vi.fn(),
     ingressAddresses: vi.fn(),
     countAppDomains: vi.fn(),
     deleteAppDomainRow: vi.fn(),
@@ -55,7 +53,6 @@ vi.mock("../adapters/db.client", () => {
             findUnique: mocks.findUniqueApp,
         },
         appPort: { create: mocks.createPort },
-        compute: { findUnique: mocks.findCompute },
         replica: { count: mocks.readyReplicas },
         rollout: { count: mocks.openRollouts },
         stackMember: { findFirst: mocks.findMembership },
@@ -88,7 +85,6 @@ vi.mock("../deployments/deployment-logs.service", () => ({ dlog: mocks.dlog }));
 vi.mock("./domain.service", () => ({
     default: {
         findCovering: mocks.findCovering,
-        setCompute: mocks.setDomainCompute,
         delegationTarget: async () => "a1b2c3.acme.fastploy.app",
     },
 }));
@@ -170,9 +166,19 @@ describe("App domain status", () => {
         expect(data).toMatchObject({
             status: "PENDING_VERIFICATION",
             statusMessage:
-                "Waiting for DNS records. Add these records at your DNS provider: CNAME _acme-challenge.example.com → a1b2c3.acme.fastploy.app; CNAME *.example.com → compute-compute-1.fastploy.app (or CNAME shop.example.com → the same).",
+                "Waiting for DNS records. Add these records at your DNS provider: CNAME _acme-challenge.example.com → a1b2c3.acme.fastploy.app; CNAME shop.example.com → compute-compute-1.fastploy.app.",
         });
         expect(mocks.signalCompute).not.toHaveBeenCalled();
+
+        // While the domain serves every subdomain from the App's Compute, the wildcard is its record.
+        const everySubdomain = { ...pending, computeId: "compute-1" };
+        expect(await syncStatus(stored({ domain: everySubdomain }))).toMatchObject({
+            statusMessage: expect.stringContaining("; CNAME *.example.com → compute-compute-1.fastploy.app."),
+        });
+        // From another Compute, it is not.
+        expect(await syncStatus(stored({ domain: { ...everySubdomain, computeId: "compute-2" } }))).toMatchObject({
+            statusMessage: expect.stringContaining("; CNAME shop.example.com → compute-compute-1.fastploy.app."),
+        });
 
         // A deeper hostname needs its own certificate record too.
         expect(await syncStatus(stored({ hostname: "eu.shop.example.com", domain: pending }))).toMatchObject({
@@ -227,7 +233,7 @@ describe("App domain status", () => {
         expect(await syncStatus()).toMatchObject({
             status: "PENDING_DNS",
             statusMessage:
-                "Waiting for DNS records. Add CNAME *.example.com → compute-compute-1.fastploy.app (or CNAME shop.example.com → the same) at your DNS provider.",
+                "Waiting for DNS records. Add CNAME shop.example.com → compute-compute-1.fastploy.app at your DNS provider.",
         });
     });
 
@@ -238,7 +244,7 @@ describe("App domain status", () => {
         expect(await syncStatus()).toMatchObject({
             status: "PENDING_DNS",
             statusMessage:
-                "DNS shows CNAME shop.herokudns.com for shop.example.com, not your Servers. Change it to CNAME *.example.com → compute-compute-1.fastploy.app (or CNAME shop.example.com → the same) at your DNS provider.",
+                "DNS shows CNAME shop.herokudns.com for shop.example.com, not your Servers. Change it to CNAME shop.example.com → compute-compute-1.fastploy.app at your DNS provider.",
         });
         expect(await syncStatus()).toMatchObject({
             statusMessage: expect.stringMatching(
@@ -574,18 +580,17 @@ describe("App domain validation", () => {
         });
     });
 
-    it("points a domain without a Compute at the App's, and refuses one that sends its hostnames elsewhere", async () => {
-        mocks.findCovering.mockResolvedValue({ id: "domain-1", name: "example.com", computeId: null });
-        await appDomainService.save("org-1", input);
-        expect(mocks.setDomainCompute).toHaveBeenCalledWith("org-1", "domain-1", "compute-1");
-
-        mocks.findCovering.mockResolvedValue({ id: "domain-1", name: "example.com", computeId: "compute-2" });
-        mocks.findCompute.mockResolvedValue({ name: "Frankfurt" });
-        mocks.createAppDomain.mockClear();
-        await expect(appDomainService.save("org-1", input)).rejects.toThrow(
-            "example.com sends its App domains to Frankfurt, not to this App's Compute. Point it at this App's Compute on the Domains page, or use another domain.",
-        );
-        expect(mocks.createAppDomain).not.toHaveBeenCalled();
+    it("takes a hostname on any Compute, whatever Compute its domain serves every subdomain from", async () => {
+        for (const computeId of [null, "compute-2"]) {
+            mocks.findCovering.mockResolvedValue({ id: "domain-1", name: "example.com", computeId });
+            mocks.createAppDomain.mockClear();
+            await appDomainService.save("org-1", input);
+            expect(mocks.createAppDomain).toHaveBeenCalledWith(
+                expect.objectContaining({ data: expect.objectContaining({ domainId: "domain-1" }) }),
+            );
+        }
+        // Its own record is written where Fastploy manages the zone.
+        expect(mocks.syncCloudflareDomain).toHaveBeenCalledWith("domain-1");
     });
 });
 

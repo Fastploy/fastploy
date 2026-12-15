@@ -3,7 +3,7 @@ import { hostnameZodModel } from "./app-domain.model";
 
 export const domainStatusZodModel = z.enum(["PENDING", "VERIFIED"]);
 
-export const domainCreateZodModel = z.object({ name: hostnameZodModel, computeId: z.string().nullable() });
+export const domainCreateZodModel = z.object({ name: hostnameZodModel });
 export type DomainCreateModel = z.infer<typeof domainCreateZodModel>;
 
 /**
@@ -31,9 +31,10 @@ export function describeDnsAnswers(answers: DnsAnswer[]): string {
 
 /**
  * A DNS record the customer adds for a domain, and what public DNS shows for it. CERTIFICATE lets
- * Fastploy answer certificate challenges and proves the domain is theirs; TRAFFIC sends every
- * hostname below the domain to the Compute's Servers. PROPAGATING: the domain's own nameservers hold the
- * record, and public DNS shows it once it stops remembering the name as missing, usually within minutes.
+ * Fastploy answer certificate challenges and proves the domain is theirs; TRAFFIC sends one hostname, or as
+ * the wildcard every hostname below the domain, to a Compute's Servers. PROPAGATING: the domain's own
+ * nameservers hold the record, and public DNS shows it once it stops remembering the name as missing,
+ * usually within minutes.
  */
 export type DomainDnsRecord = {
     purpose: "CERTIFICATE" | "TRAFFIC";

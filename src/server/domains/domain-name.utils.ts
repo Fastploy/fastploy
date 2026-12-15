@@ -1,5 +1,6 @@
 import { type Domain, Prisma } from "@prisma/client";
 import dataAccess from "../adapters/db.client";
+import { coveredByDomainCertificate } from "./certificate-name.utils";
 
 /** Most specific first, down to but not including the top-level label. */
 export function parentNames(hostname: string): string[] {
@@ -32,4 +33,35 @@ export async function markVerified(domain: Domain): Promise<Domain> {
 /** Addresses outside Production carry their Environment, so shop-staging and shop never look alike. */
 export function environmentLabel(environment: { type: string; slug: string }): string[] {
     return environment.type === "PRODUCTION" ? [] : [environment.slug];
+}
+
+/** The platform domain or a name below it: Fastploy generates those. */
+export function withinPlatformDomain(name: string, platformDomain: string): boolean {
+    return name === platformDomain || name.endsWith(`.${platformDomain}`);
+}
+
+/**
+ * Also a zone that holds the platform domain: Fastploy writes records there itself, so Add from Cloudflare leaves it
+ * out. A person may still add it by name, as they may any parent of the platform domain.
+ */
+export function overlapsPlatformDomain(name: string, platformDomain: string): boolean {
+    return withinPlatformDomain(name, platformDomain) || platformDomain.endsWith(`.${name}`);
+}
+
+/** One label below the domain on the Compute the domain's wildcard points at, so it needs no record of its own. */
+export function servedByWildcard(
+    domain: { name: string; computeId: string | null },
+    hostname: string,
+    computeId: string,
+) {
+    return (
+        computeId === domain.computeId && hostname !== domain.name && coveredByDomainCertificate(hostname, domain.name)
+    );
+}
+
+type HostnameOnCompute = { hostname: string; app: { environment: { computeId: string } } };
+
+/** Each hostname once, with the Compute of the App that serves it: one hostname stays in one Environment. */
+export function hostnameComputes(appDomains: HostnameOnCompute[]): Map<string, string> {
+    return new Map(appDomains.map(({ hostname, app }) => [hostname, app.environment.computeId]));
 }

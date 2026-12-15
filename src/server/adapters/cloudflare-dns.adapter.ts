@@ -87,10 +87,11 @@ class CloudflareDnsAdapter {
         return records.map(({ content }) => this.value(type, content));
     }
 
+    /** One per record at the name, empty for a record without a comment. */
     async commentsAt(name: string): Promise<string[]> {
         const config = await this.requiredConfig();
         const records = await this.findRecords({ name: this.recordName(name, config.zoneName) });
-        return records.flatMap(({ comment }) => (comment ? [comment] : []));
+        return records.map(({ comment }) => comment ?? "");
     }
 
     /** Changes existing A records only; creates none. */
