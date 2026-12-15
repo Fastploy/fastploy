@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.75.2](https://github.com/Fastploy/fastploy/compare/v0.75.1...v0.75.2) (2026-12-15)
+
+### Bug Fixes
+
+* **deployments:** read Deployment snapshots written before Environment.deployedAt ([#153](https://github.com/Fastploy/fastploy/issues/153)) ([11871c0](https://github.com/Fastploy/fastploy/commit/11871c0d913cd3de82c3d620bed51f4e57303bec))
+
 ## [0.75.1](https://github.com/Fastploy/fastploy/compare/v0.75.0...v0.75.1) (2026-12-15)
 
 ### Bug Fixes
