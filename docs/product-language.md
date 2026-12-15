@@ -124,9 +124,13 @@ Services and Credentials), and Notifications (`/settings/notifications`) for adm
 
 App navigation uses Overview, Deployments, Logs, Variables, Connect (database Apps only),
 Extensions (PostgreSQL only), and Settings. An App's Settings is one scrolling page of sections:
-Source, Build, Deploy (start command, pre-deploy command, push and watch paths, Deploy hook),
+Source, Build, Deploy (start command, with the rare entrypoint, pre-deploy command, push and watch paths, Deploy hook),
 Scale (Replicas, and CPU and memory per Replica), Networking, Access, Health check, Storage,
-Cron jobs, Previews, and Danger zone; a database has the ones that apply to it. Networking has two
+Cron jobs, Previews, and Danger zone; a database has the ones that apply to it. **Filter settings**
+at the top finds a setting by its words; settings few Apps change (Run as, Stopping, health check
+Timing, caps, TCP/UDP ports, traffic protection and rules, file mounts, the Deploy hook) wait behind
+**Show all settings (N more)** until the filter names one or it holds a value. Replica placement
+shows on a Compute of two or more Servers. Networking has two
 parts: Public networking lists the App's Domains (Add custom domain, Generate domain) and its
 TCP/UDP ports, and Private networking shows its private domain and ports. Links open a section by
 its anchor, such as `#networking`, `#scale`, `#deploy` or `#cron-jobs`. A fastploy.yaml

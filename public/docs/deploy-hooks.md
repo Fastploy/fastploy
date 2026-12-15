@@ -21,7 +21,7 @@ Follow it on the App's Deployments tab, or with `fastploy logs web --deployment-
 
 Fastploy keeps only a hash of the URL, so it shows the URL once, when it makes it. Store it in your CI's secrets right away; if you lose it, make a new one.
 
-- **In the dashboard:** open the App's **Settings**, then **Deploy**, open **Deploy hook** under Advanced, and choose **Create URL**. Copy the URL into your CI's secrets before you leave the page.
+- **In the dashboard:** open the App's **Settings**, type "Deploy hook" in **Filter settings** (or choose **Show all settings**), and choose **Create URL**. Copy the URL into your CI's secrets before you leave the page.
 - **With the CLI**, for a service in `fastploy.yaml`: `fastploy deploy-hook web --print | gh secret set FASTPLOY_DEPLOY_HOOK_WEB` turns it on and puts the URL straight into a GitHub Actions secret, without showing it. Any other secret store that reads standard input works the same way. `--print` goes without `--json`, so nothing but the URL reaches the pipe. When the service already has a URL, `--print` fails and names the command that replaces it. Without `--print`, the command changes nothing: it says whether the service has a URL and how to store one, and never prints the URL, so an agent can set it up without seeing it.
 - **With the REST API:** `POST /api/v1/apps/{appId}/deploy-hook` makes the URL and returns it; for an App that already has one it returns `"created": false` and no URL. `GET` on the same path says whether the App has one. The `POST` needs a full-role key, because the URL keeps deploying after the key that made it is revoked.
 

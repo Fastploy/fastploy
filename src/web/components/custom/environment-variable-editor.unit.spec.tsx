@@ -4,6 +4,11 @@ import { EnvironmentVariableEditor } from "./environment-variable-editor";
 // CodeMirror loads on demand. Loading it with the spec keeps that import out of the first test that shows it; the
 // editor still renders its placeholder first.
 import "./environment-code-editor";
+
+// These read and edit the text itself; environment-variable-table.unit.spec.tsx covers the Table view.
+beforeEach(() => localStorage.setItem("fp-variables-view", "raw"));
+afterEach(() => localStorage.clear());
+
 import {
     lockedLineNumbers,
     maskEnvironmentFile,

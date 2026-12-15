@@ -276,10 +276,10 @@ describe("building and running", () => {
         expect((await member("POST", `/apps/${APP}/container`, privileged)).status).toBe(403);
         expect((await call("POST", `/apps/${APP}/container`, privileged)).status).toBe(400);
         vi.stubEnv("FP_ENABLE_PRIVILEGED_APPS", "true");
-        expect((await call("POST", `/apps/${APP}/container`, { ...privileged, containerCommand: "yarn" })).status).toBe(
+        expect((await call("POST", `/apps/${APP}/container`, { ...privileged, startCommand: "yarn" })).status).toBe(
             200,
         );
-        expect(saved()).toMatchObject({ securityContextPrivileged: true, containerCommand: "yarn" });
+        expect(saved()).toMatchObject({ securityContextPrivileged: true, startCommand: "yarn" });
     });
 
     it("saves resource limits, refusing no Replicas and an incomplete form", async () => {

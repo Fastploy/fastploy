@@ -226,6 +226,27 @@ describe("git.service integration", () => {
         );
     });
 
+    it("reads the .env files of the root and the App's folder, not .envrc, links or other folders", async () => {
+        await pushBranch("env-files", {
+            files: {
+                ".env.example": "API_URL=https://api.example.test\n",
+                ".envrc": "use node\n",
+                "apps/web/.env": "PORT=3000\n",
+                "apps/api/.env": "PORT=4000\n",
+            },
+            links: { ".env.local": "apps/web/.env" },
+        });
+        const app = appOn("env-files", "./Dockerfile");
+
+        await expect(gitService.openGitContext(app, (ctx) => ctx.envFiles("apps/web"))).resolves.toEqual([
+            { path: ".env.example", content: "API_URL=https://api.example.test\n" },
+            { path: "apps/web/.env", content: "PORT=3000\n" },
+        ]);
+        await expect(gitService.openGitContext(app, (ctx) => ctx.envFiles(null))).resolves.toEqual([
+            { path: ".env.example", content: "API_URL=https://api.example.test\n" },
+        ]);
+    });
+
     it("stops downloading a repository that passes the limit, says so, and leaves nothing behind", async () => {
         await pushBranch("large", { files: { "video.bin": randomBytes(5 * 1024 * 1024) } });
         const app = appOn("large", "./Dockerfile");

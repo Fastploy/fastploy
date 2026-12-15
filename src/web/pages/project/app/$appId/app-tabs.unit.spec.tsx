@@ -150,6 +150,7 @@ function renderTabs(
             zeeliVaultLink={zeeliVaultLink}
             previews={{ environments: [], variables: { names: [] } }}
             privilegedAllowed={false}
+            serverCount={2}
             environmentCount={1}
             previewSource={null}
             connectsTo={[]}
@@ -198,7 +199,9 @@ it("opens an App that never deployed on its settings, and a deployed one on its 
 });
 
 const sectionTitles = () => screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
-const openAdvanced = (summary: RegExp) => fireEvent.click(screen.getByRole("button", { name: summary }));
+const showAll = () => fireEvent.click(screen.getByRole("button", { name: /^Show all settings/ }));
+const filter = (query: string) =>
+    fireEvent.change(screen.getByLabelText("Filter settings"), { target: { value: query } });
 
 it("has Overview, Deployments, Logs, Variables and Settings, and opens the overview for any other tab", () => {
     renderTabs("networking", createTestApp());
@@ -262,33 +265,38 @@ it("gives a GitHub App the 11 sections of App settings in the ADR's order", () =
     expect(screen.getByText("Danger zone", { selector: "p" })).toBeTruthy();
 });
 
-it("folds what few Apps need under each section's Advanced", () => {
+it("keeps what few Apps need behind Show all settings, counting it", () => {
     renderTabs("settings", createTestApp({ sourceType: "GITHUB" }));
-    for (const folded of [
-        "Build variables",
-        "Deploy hook URL",
-        "TCP/UDP ports list",
-        "Traffic protection",
-        "Traffic rules",
-    ])
-        expect(screen.queryByText(new RegExp(`^${folded}`))).toBeNull();
-    openAdvanced(/variables used at build/);
+    const rare = ["Build variables", "Deploy hook URL", "TCP/UDP ports list", "Traffic protection", "Traffic rules"];
+    for (const folded of rare) expect(screen.queryByText(new RegExp(`^${folded}`))).toBeNull();
+    expect(screen.queryByRole("heading", { name: "File mounts" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show all settings (7 more)" })).toBeTruthy();
+    showAll();
     expect(text("Build variables (editable)")).toBeTruthy();
-    openAdvanced(/Deploy hook/);
     expect(text("Deploy hook URL")).toBeTruthy();
-    openAdvanced(/TCP\/UDP ports/);
     expect(text("TCP/UDP ports list (editable)")).toBeTruthy();
-    openAdvanced(/traffic protection, traffic rules/);
     expect(text("Traffic protection (editable)")).toBeTruthy();
     expect(text("Traffic rules (editable)")).toBeTruthy();
-    openAdvanced(/file mounts/);
     expect(screen.getByRole("heading", { name: "File mounts" })).toBeTruthy();
-    expect(screen.getAllByText("File mounts")).toHaveLength(2);
-    openAdvanced(/preview variables/);
     expect(text("Preview variables (editable)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer settings" }));
+    expect(text("Deploy hook URL")).toBeNull();
 });
 
-it("opens an Advanced that already holds something", () => {
+it("filters settings by their words and the terms of rare ones, showing the rare ones it finds", () => {
+    renderTabs("settings", createTestApp({ sourceType: "GITHUB" }));
+    filter("webhook");
+    expect(text("Deploy hook URL")).toBeTruthy();
+    expect(document.getElementById("settings-section-deploy")?.hidden).toBe(false);
+    expect(document.getElementById("settings-section-scale")?.hidden).toBe(true);
+    filter("tcp/udp");
+    expect(text("TCP/UDP ports list (editable)")).toBeTruthy();
+    expect(text("Deploy hook URL")).toBeNull();
+    filter("nothing like this");
+    expect(text("No settings match")).toBeTruthy();
+});
+
+it("shows a rare setting that already holds something", () => {
     renderTabs(
         "settings",
         createTestApp({
@@ -305,7 +313,8 @@ it("gives an image App no Build, and a preview App no triggers, previews or buil
     renderTabs("settings", createTestApp());
     expect(sectionTitles()).not.toContain("Build");
     expect(sectionTitles()).not.toContain("Previews");
-    expect(screen.queryByRole("button", { name: /variables used at build/ })).toBeNull();
+    showAll();
+    expect(text("Build variables (editable)")).toBeNull();
     cleanup();
     renderTabs(
         "settings",
@@ -313,8 +322,9 @@ it("gives an image App no Build, and a preview App no triggers, previews or buil
     );
     expect(text("Pre-deploy step (editable)")).toBeTruthy();
     expect(text("Git automation (editable)")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Deploy hook/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /variables used at build/ })).toBeNull();
+    showAll();
+    expect(text("Deploy hook URL")).toBeNull();
+    expect(text("Build variables (editable)")).toBeNull();
     expect(sectionTitles()).not.toContain("Previews");
 });
 
@@ -337,11 +347,13 @@ it("gives a database its version, networking, access, scale, health check, stora
     expect(text("Domains list (editable)")).toBeNull();
     expect(text("Container config (editable)")).toBeNull();
     expect(text("File mounts")).toBeNull();
-    openAdvanced(/connection pooling/);
+    expect(text("Connection pooling (editable)")).toBeNull();
+    showAll();
     expect(text("Connection pooling (editable)")).toBeTruthy();
     cleanup();
     renderTabs("settings", createTestApp({ appType: "MYSQL" }));
-    expect(screen.queryByRole("button", { name: /connection pooling/ })).toBeNull();
+    showAll();
+    expect(text("Connection pooling (editable)")).toBeNull();
 });
 
 it("gives PostgreSQL an Extensions tab, and other databases none", () => {
@@ -391,7 +403,8 @@ it("hides writer-only settings and the danger zone from people who may not use t
     renderTabs("settings", createTestApp(), { role: RolePermissionEnum.READ });
     mocks.canDelete = true;
     expect(text("Health check (read-only)")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Deploy hook/ })).toBeNull();
+    showAll();
+    expect(text("Deploy hook URL")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Danger zone" })).toBeNull();
 });
 

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
-import { settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.utils";
+import { FoldedSettings, settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.utils";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import GitAutomation from "./git-automation";
@@ -60,18 +60,26 @@ it("hides the trigger and watch paths while auto-deploy is off", () => {
     expect(screen.getByRole("switch", { name: "Deploy on push to main" })).toBeTruthy();
 });
 
-it("names tags in the switch when tags deploy, with the trigger shown under Advanced", () => {
-    renderAutomation({ ...githubApp, deployTrigger: "TAG" });
+const renderFolded = (app: typeof githubApp) =>
+    render(
+        <FoldedSettings>
+            <GitAutomation app={app} readonly={false} pushDeploySiblings={0} />
+        </FoldedSettings>,
+        { wrapper: settingsWrapper(api) },
+    );
+
+it("names tags in the switch when tags deploy, with the trigger shown", () => {
+    renderFolded({ ...githubApp, deployTrigger: "TAG" });
     expect(screen.getByRole("switch", { name: "Deploy on new tags" })).toBeTruthy();
     expect(screen.queryByLabelText("Watch paths")).toBeNull();
-    expect(screen.getByRole("button", { name: "Advanced" }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Deploy when")).toBeTruthy();
 });
 
-it("folds the push-or-tag choice under Advanced for an App that deploys on push", () => {
-    renderAutomation(githubApp);
+it("keeps the push-or-tag choice among the rare settings for an App that deploys on push", () => {
+    const { unmount } = renderFolded(githubApp);
     expect(screen.queryByText("Deploy when")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+    unmount();
+    renderAutomation(githubApp);
     expect(screen.getByText("Deploy when")).toBeTruthy();
 });
 

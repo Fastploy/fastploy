@@ -58,6 +58,78 @@ test("the App panel's Settings tab shows every section", async ({ page, seed }) 
     }
 });
 
+test("the App panel's Settings filter finds a rare setting, and Show all settings shows the rest", async ({
+    page,
+    seed,
+}) => {
+    await page.goto(appPath({ ...seed.acme, tab: "settings" }));
+    const settings = page.getByRole("tabpanel", { name: "Settings" });
+    await expect(settings.getByPlaceholder("Image default").first()).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Add argument" })).toHaveCount(0);
+    await expect(settings.getByRole("spinbutton", { name: "User ID" })).toHaveCount(0);
+
+    await settings.getByRole("searchbox", { name: "Filter settings" }).fill("uid");
+    await expect(settings.getByRole("spinbutton", { name: "User ID" })).toBeVisible();
+    await expect(settings.getByRole("region", { name: "Storage", exact: true })).toBeHidden();
+
+    await settings.getByRole("searchbox", { name: "Filter settings" }).fill("");
+    await settings.getByRole("button", { name: /^Show all settings \(\d+ more\)$/ }).click();
+    await expect(settings.getByRole("spinbutton", { name: "User ID" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Add file mount" })).toBeVisible();
+    await settings.getByRole("button", { name: "Show fewer settings" }).click();
+    await expect(settings.getByRole("spinbutton", { name: "User ID" })).toHaveCount(0);
+});
+
+/** A reference to the worker App's host, spelled out so it isn't mistaken for a template placeholder. */
+const WORKER_HOST = `$${"{{"}worker.HOST}}`;
+
+test("a variable added in the Table suggests another App's reference, and Raw shows it after the save", async ({
+    page,
+    freshOwner,
+    db,
+    uniqueName,
+}) => {
+    const app = await db.$transaction(async (transaction) => {
+        const createdAt = new Date();
+        const compute = await createCompute(transaction, freshOwner.organizationId, createdAt);
+        const seeded = await createProjectWithApp(transaction, freshOwner.organizationId, compute.id, {
+            projectName: `Variables ${uniqueName}`,
+            appName: "web",
+            createdAt,
+        });
+        await transaction.app.create({
+            data: {
+                name: "worker",
+                projectId: seeded.projectId,
+                environmentId: seeded.environmentId,
+                sourceType: "CONTAINER",
+                containerImageSource: "nginx:1.29",
+                createdAt,
+            },
+        });
+        return seeded;
+    });
+    await page.goto(appPath({ ...app, tab: "variables" }));
+    const variables = page.getByRole("tabpanel", { name: "Variables" });
+    await expect(variables.getByRole("radio", { name: "Table" })).toBeChecked();
+
+    await variables.getByRole("button", { name: "Add variable" }).click();
+    await variables.getByRole("textbox", { name: "Name of variable 1" }).fill("WORKER_HOST");
+    const value = variables.getByRole("combobox", { name: "Value of WORKER_HOST" });
+    await value.pressSequentially(WORKER_HOST.slice(0, 6));
+    await expect(page.getByRole("listbox", { name: "Reference variables" })).toBeVisible();
+    await page.getByRole("option", { name: /worker\.HOST/ }).click();
+    await expect(value).toHaveValue(WORKER_HOST);
+    await variables.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "unsaved change" })).toHaveCount(0);
+
+    await variables.getByRole("radio", { name: "Raw" }).check();
+    await page.reload();
+    await expect(variables.getByRole("radio", { name: "Raw" })).toBeChecked();
+    await variables.getByRole("button", { name: /reveal values/i }).click();
+    await expect(variables.getByRole("textbox", { name: "Variables" })).toContainText(`WORKER_HOST=${WORKER_HOST}`);
+});
+
 test("a staged change shows in Review and is discarded", async ({ page, seed, db }) => {
     const { appName, appId } = seed.acme.staging;
     await page.goto(environmentPath(seed.acme.staging));

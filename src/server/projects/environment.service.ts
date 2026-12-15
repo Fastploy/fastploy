@@ -35,6 +35,23 @@ class EnvironmentService {
         });
     }
 
+    /** As getAllForProject, with the Servers of each Compute that match counted in the same statement. */
+    async getAllForProjectWithServers(
+        organizationId: string,
+        projectId: string,
+        servers: Prisma.ComputeNodeWhereInput,
+    ) {
+        return dataAccess.client.environment.findMany({
+            where: { organizationId, projectId },
+            include: {
+                compute: {
+                    select: { id: true, name: true, status: true, _count: { select: { nodes: { where: servers } } } },
+                },
+            },
+            orderBy: [{ type: "asc" }, { name: "asc" }],
+        });
+    }
+
     /** The breadcrumb shows the Environment as a compact chip while it is one. */
     async countForProject(projectId: string) {
         return dataAccess.client.environment.count({ where: { projectId } });

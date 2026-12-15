@@ -124,25 +124,18 @@ describe("an App's runtime spec", () => {
     });
 
     it.each([
-        [{ containerCommand: "sleep infinity" }, { command: ["sleep", "infinity"], args: null }],
-        [{ containerCommand: 'sh -c "a && b"' }, { command: ["sh", "-c", "a && b"], args: null }],
+        [{ startCommand: "serve --port 80" }, { command: null, args: ["serve", "--port", "80"] }],
+        [{ startCommand: 'sh -c "a && b"' }, { command: null, args: ["sh", "-c", "a && b"] }],
+        [{ startCommand: "" }, { command: null, args: [] }],
+        [{ entrypoint: "sleep infinity" }, { command: ["sleep", "infinity"], args: null }],
+        [{ entrypoint: "  " }, { command: null, args: null }],
         [
-            { containerEntrypointJson: '["/entry"]', containerArgs: '["serve"]' },
-            { command: ["/entry"], args: ["serve"] },
-        ],
-        [
-            { containerEntrypointJson: "[]", containerArgs: '["/app", "run"]' },
-            { command: ["/app", "run"], args: [] },
+            { entrypoint: "tini --", startCommand: "node server.js" },
+            { command: ["tini", "--"], args: ["node", "server.js"] },
         ],
         [{}, { command: null, args: null }],
-    ])("runs the command and arguments as the App names them: %j", (settings, expected) => {
+    ])("runs the entrypoint and start command as Compose does: %j", (settings, expected) => {
         expect(appRuntimeSpec(createTestApp(settings), IMAGE)).toMatchObject(expected);
-    });
-
-    it("refuses a cleared entrypoint without a command", () => {
-        expect(() => appRuntimeSpec(createTestApp({ containerEntrypointJson: "[]" }), IMAGE)).toThrow(
-            "requires a nonempty container command",
-        );
     });
 
     it("runs as the App's user and group, root's for the one it does not name", () => {

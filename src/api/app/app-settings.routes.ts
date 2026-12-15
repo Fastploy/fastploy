@@ -18,7 +18,7 @@ import {
     normalizeRootDirectory,
     rootDirectoryZodModel,
 } from "@/shared/model/app-build-config.model";
-import { type appContainerConfigZodModel, containerCommandText } from "@/shared/model/app-container-config.model";
+import type { appContainerConfigZodModel } from "@/shared/model/app-container-config.model";
 import { toWatchPaths } from "@/shared/model/app-git-automation.model";
 import type { AppResourceLimitsModel } from "@/shared/model/app-resource-limits.model";
 import {
@@ -269,18 +269,11 @@ function checkResourceLimits(limits: AppResourceLimitsModel) {
         throw new ServiceException("Target CPU must be between 1 and 100.");
 }
 
-/** A typed command replaces a list command; the unchanged text keeps whichever the App has. */
-function commandChange(existingApp: App, typed: string | null | undefined) {
-    const command = typed?.trim() ?? "";
-    if (command === containerCommandText(existingApp)) return {};
-    return { containerCommand: command || null, containerEntrypointJson: null };
-}
-
 function containerConfigChange(existingApp: App, data: z.output<typeof appContainerConfigZodModel>) {
     return {
         ...existingApp,
-        ...commandChange(existingApp, data.containerCommand),
-        containerArgs: data.containerArgs?.length ? JSON.stringify(data.containerArgs.map((arg) => arg.value)) : null,
+        entrypoint: data.entrypoint || null,
+        startCommand: data.startCommand || null,
         securityContextRunAsUser: data.securityContextRunAsUser ?? null,
         securityContextRunAsGroup: data.securityContextRunAsGroup ?? null,
         securityContextFsGroup: data.securityContextFsGroup ?? null,

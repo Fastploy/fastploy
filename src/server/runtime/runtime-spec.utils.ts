@@ -24,9 +24,8 @@ type RuntimeSpecApp = Pick<
     AppExtendedModel,
     | "appType"
     | "appPorts"
-    | "containerCommand"
-    | "containerArgs"
-    | "containerEntrypointJson"
+    | "entrypoint"
+    | "startCommand"
     | "cpuLimit"
     | "cpuReservation"
     | "memoryLimit"
@@ -78,20 +77,18 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 /** The SHA-256 of a spec's JSON: identical specs, whichever Deployment made them, have one hash. */
 export const runtimeSpecHash = (spec: RuntimeSpec) => sha256(JSON.stringify(spec));
 
-/** `$(NAME)` stays as written for fastploy-init to expand from the Deployment's variables. */
-function commandOf(app: RuntimeSpecApp): Pick<RuntimeSpec, "command" | "args"> {
-    const args = app.containerArgs ? words.parse(JSON.parse(app.containerArgs)) : null;
-    if (app.containerEntrypointJson == null) {
-        // "sleep infinity" is the program and its first argument; sh -c "a && b" keeps its script as one word.
-        const command = commandWords(app.containerCommand ?? "");
-        return { command: command.length ? command : null, args };
-    }
-    const command = words.parse(JSON.parse(app.containerEntrypointJson));
-    if (command.length > 0) return { command, args };
-    // An empty command means the image's entrypoint, so a cleared one runs the App's command in its place.
-    if (!args?.length)
-        throw new ServiceException("Clearing the image entrypoint requires a nonempty container command.");
-    return { command: args, args: [] };
+/**
+ * As Compose's entrypoint and command: the entrypoint runs in place of the image's, and the start command in place of
+ * the image's command. An entrypoint alone runs without the image's command, and an empty start command replaces it
+ * with none. `$(NAME)` stays as written for fastploy-init to expand from the Deployment's variables.
+ */
+function commandOf(app: Pick<RuntimeSpecApp, "entrypoint" | "startCommand">): Pick<RuntimeSpec, "command" | "args"> {
+    // "sleep infinity" is the program and its first argument; sh -c "a && b" keeps its script as one word.
+    const entrypoint = commandWords(app.entrypoint ?? "");
+    return {
+        command: entrypoint.length ? entrypoint : null,
+        args: app.startCommand == null ? null : commandWords(app.startCommand),
+    };
 }
 
 function hostnamePort(app: RuntimeSpecApp) {

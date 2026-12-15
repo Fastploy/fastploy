@@ -111,6 +111,54 @@ beforeEach(() => {
     mocks.deployment.mockResolvedValue({ id: "deployment" });
 });
 
+it.each([
+    ["neither", {}, { entrypoint: null, startCommand: null }],
+    ["a command", { arguments: ["node", "server.js"] }, { entrypoint: null, startCommand: "node server.js" }],
+    // An empty start command, as a saved App migrated from one: it runs none of the image's command either way.
+    ["an entrypoint", { entrypoint: ["tini", "--"], arguments: [] }, { entrypoint: "tini --", startCommand: "" }],
+    [
+        "words in U+00A0 and U+FEFF",
+        { arguments: ["a\u00a0b", "\ufeff"] },
+        { entrypoint: null, startCommand: '"a\u00a0b" "\ufeff"' },
+    ],
+    [
+        "both",
+        { entrypoint: ["/entry"], arguments: ["serve", "a b"] },
+        { entrypoint: "/entry", startCommand: 'serve "a b"' },
+    ],
+    [
+        "an empty entrypoint",
+        { entrypoint: [], arguments: ["/app", "run"] },
+        { entrypoint: "/app run", startCommand: "" },
+    ],
+    [
+        "a database's command",
+        { configuration: { appType: "POSTGRES" as const }, arguments: ["-c", "max_connections=200"] },
+        { entrypoint: null, startCommand: "-c max_connections=200" },
+    ],
+    [
+        "a database's entrypoint and command",
+        {
+            configuration: { appType: "REDIS" as const },
+            entrypoint: ["redis-server"],
+            arguments: ["--appendonly", "yes"],
+        },
+        { entrypoint: "redis-server", startCommand: "--appendonly yes" },
+    ],
+])(
+    "gives a Compose service with %s its entrypoint and start command, as Compose runs them",
+    async (_case, given, saved) => {
+        await materialize({
+            name: "Stack",
+            namedVolumes: ["shared"],
+            services: [service("web"), service("api", given)],
+        });
+        expect(mocks.saveApp).toHaveBeenNthCalledWith(2, expect.objectContaining(saved), false, transaction, {
+            source: "stack",
+        });
+    },
+);
+
 it("preserves source variants, existing identity, shared volume ownership, and transaction scope", async () => {
     await materialize({
         name: "Stack",
@@ -119,7 +167,7 @@ it("preserves source variants, existing identity, shared volume ownership, and t
             service("web"),
             service("worker", {
                 build: { context: ".", dockerfile: "worker/Dockerfile" },
-                command: ["node", "worker.js"],
+                arguments: ["node", "worker.js"],
                 environment: { TOKEN: "secret", KEY: "-----BEGIN-----\nline\n-----END-----" },
             }),
         ],
@@ -150,8 +198,8 @@ it("preserves source variants, existing identity, shared volume ownership, and t
             gitUrl: "https://github.com/acme/source.git",
             githubRepositoryId: "repo",
             dockerfilePath: "worker/Dockerfile",
-            containerCommand: "node",
-            containerArgs: '["worker.js"]',
+            entrypoint: null,
+            startCommand: "node worker.js",
             variables: { TOKEN: "secret", KEY: "-----BEGIN-----\nline\n-----END-----" },
         }),
         false,

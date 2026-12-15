@@ -27,6 +27,7 @@ import { withDeadline } from "../utils/deadline.utils";
 import { withLease } from "../utils/lease.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { serviceBlock } from "./file-source.utils";
+import { SNAPSHOT_COMMAND_KEYS, snapshotCommands } from "./snapshot-command.utils";
 
 /**
  * One change to an App at a time, in any process. The queue keeps this process to one waiting holder per App; a lease
@@ -820,6 +821,10 @@ function withCurrentNames(value: unknown): unknown {
             snapshot[after] = snapshot[before];
             delete snapshot[before];
         }
+    if (SNAPSHOT_COMMAND_KEYS.some((key) => key in snapshot)) {
+        Object.assign(snapshot, snapshotCommands(snapshot));
+        for (const key of SNAPSHOT_COMMAND_KEYS) delete snapshot[key];
+    }
     return snapshot;
 }
 

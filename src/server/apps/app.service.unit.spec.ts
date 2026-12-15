@@ -586,7 +586,7 @@ it("takes the snapshots of several Apps in one Environment with one read of each
                         name: "db",
                         appType: "APP",
                         connectionPooling: false,
-                        containerArgs: null,
+                        startCommand: null,
                         encryptedVariables: null,
                         appPorts: [{ port: 5432, protocol: "TCP" }],
                         domains: [],

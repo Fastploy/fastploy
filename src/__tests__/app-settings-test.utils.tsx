@@ -2,6 +2,7 @@ import type { RenderOptions } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
+import { SettingsFilterProvider } from "@/web/components/custom/settings-filter";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import type { createTestApi } from "./api-test-client";
 
@@ -28,6 +29,17 @@ export function settingsWrapper(api: ReturnType<typeof createTestApi>): RenderOp
         <api.wrapper>
             <TooltipProvider>{children}</TooltipProvider>
         </api.wrapper>
+    );
+}
+
+/** As on an App's Settings tab, where rare settings wait behind "Show all settings" until they hold a value. */
+export function FoldedSettings({ children }: { children: ReactNode }) {
+    return (
+        <SettingsFilterProvider
+            value={{ query: "", showAll: false, hidden: new Set(), reportHidden: () => () => undefined }}
+        >
+            {children}
+        </SettingsFilterProvider>
     );
 }
 

@@ -15,7 +15,7 @@ type Service = {
     ports?: number[];
     domains?: { hostname: string; pathPrefix: string }[];
     alias?: string;
-    containerArgs?: string | null;
+    startCommand?: string | null;
     connectionPooling?: boolean;
 };
 
@@ -24,7 +24,7 @@ const defaults = {
     variables: {},
     ports: [] as number[],
     domains: [],
-    containerArgs: null,
+    startCommand: null,
     connectionPooling: false,
 };
 
@@ -38,7 +38,7 @@ function environment(services: Record<string, Service>) {
                 name,
                 appType: service.appType,
                 connectionPooling: service.connectionPooling,
-                containerArgs: service.containerArgs,
+                startCommand: service.startCommand,
                 encryptedVariables: EnvVarUtils.encrypt(service.variables),
                 appPorts: service.ports.map((port) => ({ port, protocol: "TCP" })),
                 domains: service.domains,
@@ -167,7 +167,7 @@ describe("serviceVariablesService.forReferences", () => {
                 alias: "cache",
                 ports: [6379],
                 variables: { REDIS_PASSWORD: "a%b/c" },
-                containerArgs: JSON.stringify(["--requirepass", "$(REDIS_PASSWORD)"]),
+                startCommand: "--requirepass $(REDIS_PASSWORD) --appendonly yes",
             },
         });
 
@@ -290,5 +290,54 @@ describe("serviceVariablesService.databases", () => {
             { id: "app-db", name: "db" },
             { id: "app-analytics", name: "analytics" },
         ]);
+    });
+});
+
+describe("serviceVariablesService.referenceNames", () => {
+    beforeEach(() => {
+        findMany.mockReset();
+    });
+
+    it("names each other App's variables and what it offers besides them, never a value", async () => {
+        environment({
+            web: {
+                variables: { API_KEY: "secret" },
+                ports: [3000],
+                domains: [{ hostname: "a.test", pathPrefix: "/" }],
+            },
+            "Main DB": { appType: "POSTGRES", variables: { POSTGRES_PASSWORD: "pw" }, connectionPooling: true },
+            cache: { appType: "REDIS" },
+        });
+
+        const names = await serviceVariablesService.referenceNames("env-1", "app-self");
+
+        expect(findMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { environmentId: "env-1", id: { not: "app-self" } } }),
+        );
+        expect(names).toEqual([
+            {
+                appId: "app-web",
+                service: "web",
+                appName: "web",
+                names: ["API_KEY", "HOST", "PORT", "URL", "PUBLIC_HOST"],
+            },
+            {
+                appId: "app-Main DB",
+                service: "main-db",
+                appName: "Main DB",
+                names: [
+                    "POSTGRES_PASSWORD",
+                    "HOST",
+                    "PORT",
+                    "PASSWORD",
+                    "DATABASE_URL",
+                    "POOLED_URL",
+                    "USER",
+                    "DATABASE",
+                ],
+            },
+            { appId: "app-cache", service: "cache", appName: "cache", names: ["HOST", "PORT", "PASSWORD", "URL"] },
+        ]);
+        expect(JSON.stringify(names)).not.toContain("secret");
     });
 });

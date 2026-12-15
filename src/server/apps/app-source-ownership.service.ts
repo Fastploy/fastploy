@@ -13,7 +13,9 @@ type FileField = [subject: string, plural: boolean, fileKey: string, keys?: stri
 
 const SOURCE: FileField = ["This App's source", false, "image or build", ["image", "build"]];
 const BUILD: FileField = ["The build settings", true, "build"];
-const COMMAND: FileField = ["The start command", false, "command"];
+// The file's command and args set both columns together, so writing either writes both.
+const ENTRYPOINT: FileField = ["The entrypoint", false, "command", ["command", "args"]];
+const COMMAND: FileField = ["The start command", false, "args", ["args", "command"]];
 // A fixed number of Replicas and autoscaling replace each other, so writing either writes both.
 const AUTOSCALE: FileField = ["Autoscaling", false, "autoscale", ["autoscale", "replicas"]];
 const RESOURCES: FileField = ["CPU and memory", false, "resources"];
@@ -43,9 +45,8 @@ const FILE_FIELDS: Record<string, FileField> = {
     dockerBuildTarget: BUILD,
     dockerBuildArgs: BUILD,
     buildVariableNames: ["The variables used at build", true, "build.env"],
-    containerCommand: COMMAND,
-    containerEntrypointJson: COMMAND,
-    containerArgs: ["The command arguments", true, "args"],
+    entrypoint: ENTRYPOINT,
+    startCommand: COMMAND,
     replicas: ["Replicas", true, "replicas", ["replicas", "autoscale"]],
     autoscalingEnabled: AUTOSCALE,
     autoscalingMinReplicas: AUTOSCALE,

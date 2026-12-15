@@ -14,9 +14,7 @@ import { appContracts } from "@/shared/contracts/app";
 import type { UserSession } from "@/shared/model/sim-session.model";
 
 const MANAGED = [
-    "containerCommand",
-    "containerEntrypointJson",
-    "containerArgs",
+    "startCommand",
     "replicas",
     "autoscalingEnabled",
     "healthChechHttpGetPath",
@@ -58,7 +56,7 @@ describe("an App a fastploy.yaml declares, changed from its page", () => {
                 name: "web",
                 projectId: project.id,
                 environmentId: environment.id,
-                containerCommand: "yarn start",
+                startCommand: "yarn start",
                 replicas: 2,
                 healthChechHttpGetPath: "/health",
                 healthCheckHttpPort: 3000,
@@ -104,8 +102,7 @@ describe("an App a fastploy.yaml declares, changed from its page", () => {
         const client = ctx.getDataAccess().client;
 
         const container = await save(appContracts.saveAppContainerConfig, app.id, {
-            containerCommand: "yarn start",
-            containerArgs: [],
+            startCommand: "yarn start",
             securityContextRunAsUser: 1001,
             securityContextRunAsGroup: null,
             securityContextFsGroup: null,
@@ -149,7 +146,7 @@ describe("an App a fastploy.yaml declares, changed from its page", () => {
             memoryReservation: 256,
             healthCheckHttpScheme: "HTTPS",
             replicas: 2,
-            containerCommand: "yarn start",
+            startCommand: "yarn start",
         });
     });
 

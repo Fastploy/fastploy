@@ -58,7 +58,13 @@ export function isCommandLine(text: string) {
     }
 }
 
-/** Words as one command line that splits back into them, quoting those with spaces or quotes. */
+/**
+ * Printable ASCII but quotes and backslashes: a word of only these stays as it is. Every other word is quoted, so no
+ * reader's idea of a space splits it. The migration `20270124090000_app_start_command` quotes with the same class.
+ */
+const PLAIN_WORD = /^[\x21\x23-\x26\x28-\x5b\x5d-\x7e]+$/;
+
+/** Words as one command line that splits back into them, quoting those with anything but plain characters. */
 export function commandLine(words: string[]) {
-    return words.map((word) => (/^[^\s"'\\]+$/.test(word) ? word : `"${word.replace(/["\\]/g, "\\$&")}"`)).join(" ");
+    return words.map((word) => (PLAIN_WORD.test(word) ? word : `"${word.replace(/["\\]/g, "\\$&")}"`)).join(" ");
 }

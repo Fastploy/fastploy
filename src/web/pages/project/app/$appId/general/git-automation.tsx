@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { appContracts } from "@/shared/contracts/app";
 import { type AppGitAutomationModel, appGitAutomationZodModel } from "@/shared/model/app-git-automation.model";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
+import { RareSetting } from "@/web/components/custom/settings-filter";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { FormControl, FormDescription, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
@@ -10,7 +11,7 @@ import { Textarea } from "@/web/components/ui/textarea";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import type { AppSettingsProps } from "../app-settings.types";
 import { useAppSettingSave } from "../use-app-setting-save";
-import { Disclosure, FieldLabel, SwitchField } from "./setting-fields";
+import { FieldLabel, SwitchField } from "./setting-fields";
 
 /** Whether GitHub pushes or tags deploy this App, and which files count. */
 export default function GitAutomation({
@@ -74,8 +75,7 @@ export default function GitAutomation({
                             )}
                         />
                     )}
-                    {/* Tag deploys are rare, so the choice sits folded; open while an App uses it. */}
-                    <Disclosure title="Advanced" defaultOpen={app.deployTrigger === "TAG"}>
+                    <RareSetting terms="Deploy when, tag, trigger" set={app.deployTrigger === "TAG"}>
                         <LabeledFormField
                             control={form.control}
                             name="deployTrigger"
@@ -94,7 +94,7 @@ export default function GitAutomation({
                                 </Select>
                             )}
                         />
-                    </Disclosure>
+                    </RareSetting>
                 </>
             )}
         </SettingsFormCard>

@@ -65,7 +65,10 @@ async function replaceText(text: string) {
 }
 
 describe("EnvEdit", () => {
+    // These read and edit the text itself; the Table view has its own specs.
+    beforeEach(() => localStorage.setItem("fp-variables-view", "raw"));
     afterEach(() => {
+        localStorage.clear();
         cleanup();
         vi.restoreAllMocks();
     });
@@ -331,5 +334,96 @@ describe("EnvEdit", () => {
         );
         expect(screen.queryByRole("heading", { name: "Variables" })).toBeNull();
         expect(screen.getByText("Variables", { selector: "label > span" }).className).toBe("sr-only");
+    });
+});
+
+describe("EnvEdit's table", () => {
+    afterEach(() => {
+        cleanup();
+        localStorage.clear();
+    });
+
+    const gitApp = createTestApp({
+        sourceType: "GITHUB",
+        gitUrl: "https://github.com/acme/shop.git",
+        gitBranch: "main",
+    });
+
+    it("imports a .env file of the App's repository into the unsaved variables, then saves them", async () => {
+        api.answer(appContracts.readAppEnvFiles, [
+            { path: ".env.example", content: "A=from-file\nNEW=1" },
+            { path: "apps/web/.env", content: "# nothing" },
+        ]);
+        mocks.save.mockResolvedValueOnce({
+            status: "success",
+            data: { variables: "A=from-file\nNEW=1", revision: "r2" },
+        });
+        const { container } = renderEdit(
+            <EnvEdit
+                app={gitApp}
+                variables={{ names: ["A"], form: { variables: "A=1", revision: "r1" } }}
+                readonly={false}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "Import .env" }));
+        const dialog = await screen.findByRole("dialog", { name: "Import a .env file" });
+        expect(within(dialog).getByText(/on main/)).toBeTruthy();
+        const variables = await within(dialog).findByRole("list", { name: "Variables to import" });
+        expect(variables.textContent).toBe("AReplaces the current valueNEW" + "New");
+        fireEvent.click(within(dialog).getByRole("button", { name: "Import 2 variables" }));
+
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.getByLabelText("Name of NEW")).toBeTruthy();
+        fireEvent.submit(container.querySelector("form") as HTMLFormElement);
+        await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+        expect(mocks.save.mock.calls[0][1]).toEqual({ variables: "A=from-file\nNEW=1", revision: "r1" });
+    });
+
+    it("says when the repository has no .env file", async () => {
+        api.answer(appContracts.readAppEnvFiles, []);
+        renderEdit(
+            <EnvEdit
+                app={gitApp}
+                variables={{ names: [], form: { variables: "", revision: "r1" } }}
+                readonly={false}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Import .env" }));
+        expect(await screen.findByText("No .env files")).toBeTruthy();
+        expect((screen.getByRole("button", { name: "Import 0 variables" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("offers no import for an App that runs an image", () => {
+        renderEdit(
+            <EnvEdit app={app} variables={{ names: [], form: { variables: "", revision: "r1" } }} readonly={false} />,
+        );
+        expect(screen.queryByRole("button", { name: "Import .env" })).toBeNull();
+    });
+
+    it("suggests the Environment's references in a value", async () => {
+        api.answer(appContracts.listAppReferenceVariables, {
+            shared: ["API_KEY"],
+            services: [{ service: "postgres", appName: "Postgres", names: ["DATABASE_URL"] }],
+        });
+        renderEdit(
+            <EnvEdit
+                app={app}
+                variables={{ names: ["DB"], form: { variables: "DB=", revision: "r1" } }}
+                readonly={false}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Show the value of DB" }));
+        const typed = ["$", "{{"].join("");
+        // The references arrive after the first render.
+        await waitFor(() =>
+            expect(api.calls.some(({ contract }) => contract === appContracts.listAppReferenceVariables)).toBe(true),
+        );
+        await act(async () => {});
+        fireEvent.change(screen.getByLabelText("Value of DB"), { target: { value: typed, selectionStart: 3 } });
+        expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+            "environment.API_KEYShared variable",
+            "postgres.DATABASE_URLPostgres",
+        ]);
     });
 });

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
-import { settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.utils";
+import { FoldedSettings, settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.utils";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { renderManaged } from "@/__tests__/managed-file-test.utils";
 import { appContracts } from "@/shared/contracts/app";
@@ -61,8 +61,20 @@ describe("slider marks", () => {
     });
 });
 
-const renderLimits = (app = createTestApp({ cpuReservation: 300, memoryReservation: null, replicas: 2 })) =>
-    render(<GeneralAppResourceLimits app={app} readonly={false} />, { wrapper: settingsWrapper(api) });
+const renderLimits = (
+    app = createTestApp({ cpuReservation: 300, memoryReservation: null, replicas: 2 }),
+    { serverCount = 2, folded = false } = {},
+) =>
+    render(
+        folded ? (
+            <FoldedSettings>
+                <GeneralAppResourceLimits app={app} readonly={false} serverCount={serverCount} />
+            </FoldedSettings>
+        ) : (
+            <GeneralAppResourceLimits app={app} readonly={false} serverCount={serverCount} />
+        ),
+        { wrapper: settingsWrapper(api) },
+    );
 
 it("moves CPU between marks without losing the saved value, and keeps stored units", async () => {
     saveGeneralAppResourceLimits.mockResolvedValue({ status: "success" });
@@ -115,19 +127,32 @@ it("says beside the CPU that Autoscale needs a reservation, and saves nothing un
     expect(saveGeneralAppResourceLimits).not.toHaveBeenCalled();
 });
 
-it("folds the cap away until the App has one", () => {
-    const { unmount } = renderLimits();
+it("keeps the cap among the rare settings until the App has one", () => {
+    const { unmount } = renderLimits(undefined, { folded: true });
     expect(screen.queryByLabelText("CPU cap (cores)")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Cap" }));
-    expect(screen.getByLabelText("CPU cap (cores)")).toBeTruthy();
     unmount();
-    renderLimits(createTestApp({ memoryLimit: 512 }));
+    renderLimits(createTestApp({ memoryLimit: 512 }), { folded: true });
     expect(screen.getByLabelText("Memory cap")).toBeTruthy();
+});
+
+it("offers Replica placement only on a Compute of several Servers, or once it is set", () => {
+    const { unmount } = renderLimits(undefined, { serverCount: 1 });
+    expect(screen.queryByText("Replica placement")).toBeNull();
+    unmount();
+    const several = renderLimits(undefined, { serverCount: 2 });
+    expect(screen.getByText("Replica placement")).toBeTruthy();
+    several.unmount();
+    renderLimits(createTestApp({ availabilityMode: "REQUIRE_SPREADING" }), { serverCount: 1 });
+    expect(screen.getByText("Replica placement")).toBeTruthy();
 });
 
 it("marks what fastploy.yaml sets and keeps it editable", () => {
     renderManaged(
-        <GeneralAppResourceLimits app={createTestApp({ appType: "POSTGRES", memoryLimit: 512 })} readonly={false} />,
+        <GeneralAppResourceLimits
+            app={createTestApp({ appType: "POSTGRES", memoryLimit: 512 })}
+            readonly={false}
+            serverCount={1}
+        />,
         ["memoryLimit"],
         { wrapper: settingsWrapper(api) },
     );
@@ -140,7 +165,7 @@ it("keeps an edit and the Save bar's count when another saved value changes unde
     const inGroup = (app: ReturnType<typeof createTestApp>) => (
         <TooltipProvider>
             <SettingsFormGroup>
-                <GeneralAppResourceLimits app={app} readonly={false} />
+                <GeneralAppResourceLimits app={app} readonly={false} serverCount={1} />
             </SettingsFormGroup>
         </TooltipProvider>
     );
@@ -171,7 +196,7 @@ it("follows a discard from Review that comes after its own save of the same fiel
     save.resolve({ status: "success" });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Discard" })).toBeNull());
     const show = (app: ReturnType<typeof createTestApp>) =>
-        rerender(<GeneralAppResourceLimits app={app} readonly={false} />);
+        rerender(<GeneralAppResourceLimits app={app} readonly={false} serverCount={2} />);
     // The refresh after the save, then Review's Discard puts the deployed value back.
     show(createTestApp({ replicas: 2 }));
     expect(replicas()).toBe("2");
@@ -186,7 +211,7 @@ it("shows the saved replicas again once a staged change to them is discarded", (
     const { rerender } = renderLimits(createTestApp({ replicas: 2 }));
     expect((screen.getByLabelText("Replicas") as HTMLInputElement).value).toBe("2");
 
-    rerender(<GeneralAppResourceLimits app={createTestApp({ replicas: 1 })} readonly={false} />);
+    rerender(<GeneralAppResourceLimits app={createTestApp({ replicas: 1 })} readonly={false} serverCount={2} />);
 
     expect((screen.getByLabelText("Replicas") as HTMLInputElement).value).toBe("1");
 });

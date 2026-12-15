@@ -1,6 +1,6 @@
 import type { App } from "@prisma/client";
-import * as z from "zod";
 import { isBuildArgsJson, isDockerStage, isRepositoryPath } from "@/shared/model/app-build-config.model";
+import { START_COMMAND_UNCLOSED } from "@/shared/model/app-container-config.model";
 import { AUTOSCALE_NEEDS_CPU } from "@/shared/model/app-resource-limits.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { isCommandLine } from "@/shared/utils/command-words.utils";
@@ -18,8 +18,8 @@ export type AppSettings = Partial<
         | "autoscalingMinReplicas"
         | "autoscalingMaxReplicas"
         | "cpuReservation"
-        | "containerArgs"
-        | "containerCommand"
+        | "entrypoint"
+        | "startCommand"
         | "dockerfilePath"
         | "rootDirectory"
         | "dockerBuildContext"
@@ -33,18 +33,9 @@ export type AppSettings = Partial<
 };
 
 const MAX_WATCH_PATHS = 50;
-const stringArray = z.array(z.string());
 
 export function maximumReplicas(app: AppSettings) {
     return app.autoscalingEnabled ? (app.autoscalingMaxReplicas ?? 3) : (app.replicas ?? 1);
-}
-
-function isStringArrayJson(value: string) {
-    try {
-        return stringArray.safeParse(JSON.parse(value)).success;
-    } catch {
-        return false;
-    }
 }
 
 const isDatabase = (app: AppSettings) => (app.appType ?? "APP") !== "APP";
@@ -65,14 +56,8 @@ const rules: ((app: AppSettings) => string | false | undefined)[] = [
         maximumReplicas(app) > 1 &&
         app.appVolumes?.some((volume) => !volume.sharedAccess) &&
         "Several replicas need every Volume to be shared. Share the Volumes or run one replica.",
-    (app) =>
-        !!app.containerCommand &&
-        !isCommandLine(app.containerCommand) &&
-        "Close every quote in the command, and escape a final backslash.",
-    (app) =>
-        !!app.containerArgs &&
-        !isStringArrayJson(app.containerArgs) &&
-        'Container arguments must be a valid JSON array, e.g., ["arg1", "arg2"]',
+    (app) => !!app.entrypoint && !isCommandLine(app.entrypoint) && START_COMMAND_UNCLOSED,
+    (app) => !!app.startCommand && !isCommandLine(app.startCommand) && START_COMMAND_UNCLOSED,
     (app) => isDatabase(app) && isGitSource(app) && "Only application workloads can use Git sources.",
     (app) =>
         isGitSource(app) &&

@@ -267,7 +267,7 @@ describe("buildScript", () => {
         expect(script).toContain("sha256sum -c -");
         expect(script).toContain('{"packages":{"pnpm":"10"}}');
         expect(script).toContain("FP_HAS_START_COMMAND='false'");
-        expect(prepared({ containerCommand: "node server.js" }, "RAILPACK")).toContain("FP_HAS_START_COMMAND='true'");
+        expect(prepared({ startCommand: "node server.js" }, "RAILPACK")).toContain("FP_HAS_START_COMMAND='true'");
         expect(script.indexOf("Serving the static build output")).toBeLessThan(
             script.indexOf("Nothing starts this App."),
         );
