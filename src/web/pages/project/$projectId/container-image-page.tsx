@@ -27,6 +27,29 @@ import type { QuickNext } from "./quick-actions.utils";
 
 type QuickCreate = (key: string, input: object, label: string, next?: QuickNext, projectName?: string) => Promise<void>;
 type Browse = { connection: RegistryConnectionChoice; repository?: string };
+type Saved = (connection: RegistryConnectionChoice) => void;
+/** Opens the registry dialog; `saved` gets the connection it saved. */
+export type ConnectRegistry = (saved: Saved) => void;
+
+/**
+ * The registry dialog the Container Image page opens, for its menu to render outside the menu's list: rendered inside
+ * it, the dialog's keys would still reach the list through React, so Enter would pick a row instead of submitting
+ * and the arrows would move through the rows.
+ */
+export function useConnectRegistry() {
+    const [saved, setSaved] = useState<{ then: Saved }>();
+    const dialog = saved && (
+        <RegistryConnectionDialog
+            open
+            onOpenChange={(open) => {
+                if (!open) setSaved(undefined);
+            }}
+            onSaved={saved.then}
+        />
+    );
+    const connect: ConnectRegistry = (then) => setSaved({ then });
+    return { connect, dialog };
+}
 
 const matches = (value: string, search: string) => value.toLowerCase().includes(search.trim().toLowerCase());
 
@@ -40,11 +63,13 @@ export function ContainerImagePage({
     busy,
     quickCreate,
     setSearch,
+    connectRegistry,
 }: {
     image: string;
     busy?: string;
     quickCreate: QuickCreate;
     setSearch: (search: string) => void;
+    connectRegistry: ConnectRegistry;
 }) {
     const [browse, setBrowse] = useState<Browse>();
     const [chosen, setChosen] = useState<RegistryConnectionChoice>();
@@ -93,11 +118,13 @@ export function ContainerImagePage({
                     setBrowse({ connection: choice });
                     setSearch("");
                 }}
-                added={(choice) => {
-                    setReads((count) => count + 1);
-                    setBrowse({ connection: choice });
-                    setSearch("");
-                }}
+                connect={() =>
+                    connectRegistry((choice) => {
+                        setReads((count) => count + 1);
+                        setBrowse({ connection: choice });
+                        setSearch("");
+                    })
+                }
             />
         </>
     );
@@ -168,52 +195,44 @@ function AddImage({
     );
 }
 
-/**
- * The Registry connections to browse, and for admins a way to add one here: its dialog opens over the menu, and a
- * saved connection opens its repositories.
- */
+/** The Registry connections to browse, and for admins a way to add one here, which opens its repositories once saved. */
 function RegistryRows({
     connections,
     open,
-    added,
+    connect,
 }: {
     connections: Lookup<RegistryConnectionChoice[]>;
     open: (connection: RegistryConnectionChoice) => void;
-    added: (connection: RegistryConnectionChoice) => void;
+    connect: () => void;
 }) {
     const { permissions } = usePermissions();
-    const [adding, setAdding] = useState(false);
     if (connections.loading) return <LoadingRow label="Loading Registry connections" />;
     const choices = connections.value ?? [];
     const canAdd = permissions?.can.manageOrganization === true;
+    if (choices.length === 0 && !canAdd) return null;
     return (
-        <>
-            {(choices.length > 0 || canAdd) && (
-                <CommandGroup heading={choices.length ? "Browse a registry" : "Private images"}>
-                    {choices.map((choice) => (
-                        <Row
-                            key={choice.id}
-                            value={`registry:${choice.id}`}
-                            icon={Connect}
-                            label={choice.name}
-                            detail={choice.registryHost}
-                            next
-                            onSelect={() => open(choice)}
-                        />
-                    ))}
-                    {canAdd && (
-                        <Row
-                            value="registry:connect"
-                            icon={Plus}
-                            label="Connect a registry"
-                            hint={choices.length ? undefined : "GHCR, Docker Hub, GitLab and others"}
-                            onSelect={() => setAdding(true)}
-                        />
-                    )}
-                </CommandGroup>
+        <CommandGroup heading={choices.length ? "Browse a registry" : "Private images"}>
+            {choices.map((choice) => (
+                <Row
+                    key={choice.id}
+                    value={`registry:${choice.id}`}
+                    icon={Connect}
+                    label={choice.name}
+                    detail={choice.registryHost}
+                    next
+                    onSelect={() => open(choice)}
+                />
+            ))}
+            {canAdd && (
+                <Row
+                    value="registry:connect"
+                    icon={Plus}
+                    label="Connect a registry"
+                    hint={choices.length ? undefined : "GHCR, Docker Hub, GitLab and others"}
+                    onSelect={connect}
+                />
             )}
-            {adding && <RegistryConnectionDialog open onOpenChange={setAdding} onSaved={added} />}
-        </>
+        </CommandGroup>
     );
 }
 

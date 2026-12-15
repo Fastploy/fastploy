@@ -590,13 +590,51 @@ describe("adding services to an Environment", () => {
             });
         });
 
-        it("lets only those who create Projects browse repositories without one", async () => {
+        it("lets only those who create Projects browse repositories and branches without one", async () => {
             repository("shop");
-            auth.session = { ...auth.session, organizationRole: "member" } as UserSession;
+            github.branches = ["main"];
+            const branches = () =>
+                api.client.call(appContracts.listGitHubBranches, {
+                    query: {
+                        githubAppInstallationId: installationId,
+                        githubRepositoryId: "1",
+                        githubRepositoryOwner: "acme",
+                        githubRepositoryName: "shop",
+                    },
+                });
+            await expect(branches()).resolves.toEqual(["main"]);
 
-            await expect(listProjectGitHubRepositories(undefined, installationId)).resolves.toMatchObject({
+            auth.session = { ...auth.session, organizationRole: "member" } as UserSession;
+            const refused = { status: 403, detail: "You don't have access to this." };
+            await expect(
+                api.client.call(appContracts.listGitHubRepositories, { query: { installationId } }),
+            ).rejects.toMatchObject(refused);
+            await expect(branches()).rejects.toMatchObject(refused);
+        });
+
+        it("removes a Project made for an App that could not be added, and only while it is empty", async () => {
+            const db = ctx.getDataAccess().client;
+            const discard = (id: string) =>
+                api.call(api.client.call(appContracts.discardNewProject, { body: { projectId: id } }));
+            const made = await createProject({ name: "web" });
+            await expect(discard(made.data?.id ?? "")).resolves.toMatchObject({ status: "success" });
+            expect(await db.project.count({ where: { id: made.data?.id } })).toBe(0);
+            // Its name is free again.
+            await expect(createProject({ name: "web" })).resolves.toMatchObject({ data: { name: "web" } });
+
+            await createAppFromQuickSource(projectId, environmentId, { kind: "empty" });
+            await expect(discard(projectId)).resolves.toMatchObject({
                 status: "error",
+                message: "The Project has Apps; delete it from its menu.",
             });
+            expect(await db.project.count({ where: { id: projectId } })).toBe(1);
+        });
+
+        it("takes the name of a Project being deleted", async () => {
+            const db = ctx.getDataAccess().client;
+            const leaving = await createProject({ name: "api" });
+            await db.project.update({ where: { id: leaving.data?.id }, data: { deletionRequestedAt: new Date() } });
+            await expect(createProject({ name: "api" })).resolves.toMatchObject({ data: { name: "api" } });
         });
     });
 });

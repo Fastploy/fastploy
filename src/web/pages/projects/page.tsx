@@ -28,11 +28,7 @@ export default function ProjectsPage() {
 
     return (
         <PageShell>
-            <PageHeader
-                title="Projects"
-                // With no Projects yet, the empty list offers New Project itself.
-                actions={isAdmin && data && data.projects.length > 0 && <NewProjectButton followsLink />}
-            />
+            <PageHeader title="Projects" actions={isAdmin && <NewProjectButton />} />
             <ZeeliVaultConnectNotice />
             {error ? (
                 <ErrorBlock presentation={presentFailure(error)} />

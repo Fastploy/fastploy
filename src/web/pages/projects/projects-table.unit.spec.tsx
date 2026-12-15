@@ -137,15 +137,13 @@ describe("ProjectsTable", () => {
         expect(screen.queryByRole("button", { name: /New Project/ })).toBeNull();
     });
 
-    it("opens the New Project menu from the URL and clears it on close", async () => {
-        Element.prototype.scrollIntoView = vi.fn();
-        mocks.search = new URLSearchParams("new=project&tab=x");
+    it("opens the page's New Project menu from the empty state through its link", async () => {
+        mocks.search = new URLSearchParams("tab=x");
         renderTable([]);
-        const menu = await screen.findByRole("dialog", { name: "New Project" });
-        fireEvent.keyDown(menu, { key: "Escape" });
+        fireEvent.click(await screen.findByRole("button", { name: /New Project/ }));
         await waitFor(() =>
             expect(routing.navigate).toHaveBeenCalledWith(
-                expect.objectContaining({ href: "/projects?tab=x", replace: true, resetScroll: false }),
+                expect.objectContaining({ href: "/projects?tab=x&new=project", resetScroll: false }),
             ),
         );
     });

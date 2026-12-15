@@ -338,6 +338,10 @@ export const projectsRoutes = [
         if (!production) throw new ServiceException("The Project has no Environment.");
         return { id: project.id, name: project.name, environmentId: production.id };
     }),
+    bind(projectsContracts.discardNewProject, async ({ identity: { session }, body }) => {
+        await projectService.discardEmpty(session.organizationId, body.projectId);
+        return undefined;
+    }),
     bind(projectsContracts.renameProject, async ({ identity: { session }, body }) => {
         await projectService.getById(session.organizationId, body.projectId);
         await projectService.rename(session.organizationId, body.projectId, body.name);

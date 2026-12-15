@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     installUrl: vi.fn(),
     branches: vi.fn(),
     createProject: vi.fn(),
+    discardProject: vi.fn(),
 }));
 let routing = createTestRouter();
 vi.mock("@/web/lib/utils/toast.utils", () => ({
@@ -45,6 +46,7 @@ vi.mock("@/web/lib/api/use-api", () => ({
         isPending: false,
         mutateAsync: ({ params, body }: Input) => {
             if (path === "/projects") return answer(mocks.createProject(body));
+            if (path === "/projects/discard") return answer(mocks.discardProject(body));
             if (path.endsWith("/quick-source"))
                 return answer(mocks.quick(params.projectId, body.environmentId, body.source), (appId) => ({
                     appId,
@@ -120,6 +122,7 @@ beforeEach(() => {
         status: "success",
         data: { id: "new-project", name: "shop", environmentId: "new-env" },
     });
+    mocks.discardProject.mockResolvedValue({ status: "success" });
 });
 
 afterEach(() => {
@@ -662,22 +665,38 @@ describe("CreateProjectActions without a Project", () => {
         );
     });
 
-    it("asks which Compute with several, and adds to the Project it made when the first try fails", async () => {
+    it("asks which Compute with several, and removes the Project it made when the App fails", async () => {
         mocks.quick.mockResolvedValueOnce({ status: "error", message: "No access" });
         openMenu([], true, { computes });
         expect(screen.getByRole("combobox", { name: "Runs on" }).textContent).toContain("Main");
 
         await act(async () => fireEvent.click(row(/Empty App/)));
         expect(routing.navigate).not.toHaveBeenCalled();
+        expect(mocks.discardProject).toHaveBeenCalledExactlyOnceWith({ projectId: "new-project" });
+        // Nothing is left, so the menu still asks where the next try runs.
+        expect(screen.getByRole("combobox", { name: "Runs on" })).toBeTruthy();
         await act(async () => fireEvent.click(row(/Empty App/)));
 
-        expect(mocks.createProject).toHaveBeenCalledExactlyOnceWith({ name: "New Project", computeId: "c1" });
+        expect(mocks.createProject).toHaveBeenCalledTimes(2);
+        expect(mocks.createProject).toHaveBeenLastCalledWith({ name: "New Project", computeId: "c1" });
         expect(mocks.quick).toHaveBeenLastCalledWith("new-project", "new-env", { kind: "empty", deploy: false });
         expect(routing.navigate).toHaveBeenCalledWith(
             expect.objectContaining({ href: "/new-project/new-env/new-app" }),
         );
-        // The Project exists now; the menu no longer asks where it runs.
         expect(screen.queryByRole("combobox", { name: "Runs on" })).toBeNull();
+    });
+
+    it("creates one Project however quickly a source is picked twice", async () => {
+        const { promise: created, resolve: create } = Promise.withResolvers<FakeResult>();
+        mocks.createProject.mockReturnValue(created);
+        openMenu([], true, { computes: [computes[0]] });
+        fireEvent.click(row(/Import Compose/));
+        fireEvent.click(row(/Import Compose/));
+        await act(async () =>
+            create({ status: "success", data: { id: "new-project", name: "New Project", environmentId: "new-env" } }),
+        );
+        expect(mocks.createProject).toHaveBeenCalledTimes(1);
+        expect(routing.navigate).toHaveBeenCalledTimes(1);
     });
 
     it("adds nothing when the Project can't be created", async () => {

@@ -133,10 +133,10 @@ class ProjectService {
         return dataAccess.client.project.findUniqueOrThrow({ where: { id } });
     }
 
-    /** `name`, or the first of "name 2", "name 3"… no Project of the Organization has. */
+    /** `name`, or the first of "name 2", "name 3"… no Project of the Organization has, but one being deleted may. */
     async unusedName(organizationId: string, name: string): Promise<string> {
         const taken = await dataAccess.client.project.findMany({
-            where: { organizationId, name: { startsWith: name } },
+            where: { organizationId, name: { startsWith: name }, deletionRequestedAt: null },
             select: { name: true },
         });
         const names = new Set(taken.map((project) => project.name));
@@ -165,6 +165,27 @@ class ProjectService {
             throw error;
         } finally {
             // The Member group lists every Project, so groups refresh with the Projects.
+            liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
+        }
+    }
+
+    /**
+     * Removes a Project the New menu created for an App that could not be added, so a failed first App leaves nothing
+     * behind. Only while it has neither Apps nor Stacks: nothing runs there, so its Production Environment's
+     * deletion protection has nothing to protect.
+     */
+    async discardEmpty(organizationId: string, projectId: string): Promise<void> {
+        try {
+            await dataAccess.client.$transaction(async (tx) => {
+                await tx.project.findFirstOrThrow({ where: { id: projectId, organizationId }, select: { id: true } });
+                const [apps, stacks] = await Promise.all([
+                    tx.app.count({ where: { projectId } }),
+                    tx.stack.count({ where: { projectId } }),
+                ]);
+                if (apps + stacks > 0) throw new ServiceException("The Project has Apps; delete it from its menu.");
+                await tx.project.delete({ where: { id: projectId } });
+            });
+        } finally {
             liveChanges.publish({ topic: "organization", id: organizationId, kind: "projects" });
         }
     }

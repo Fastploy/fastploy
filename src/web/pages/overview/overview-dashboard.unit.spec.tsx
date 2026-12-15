@@ -23,6 +23,7 @@ function withRouting(api: ReturnType<typeof createTestApi>) {
 
 vi.mock("../projects/new-project-button", () => ({
     NewProjectButton: () => <button type="button">New Project</button>,
+    NewProjectLink: () => <button type="button">Open New Project</button>,
 }));
 vi.mock("../compute/compute-dialogs", () => ({ ConnectComputeDialog: () => <button type="button">Connect</button> }));
 

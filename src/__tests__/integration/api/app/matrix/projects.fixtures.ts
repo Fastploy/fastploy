@@ -30,6 +30,7 @@ export function projectsFixtures(ids: OrganizationIds) {
         deployProjectChanges: { ...project, body: { environmentId: ids.environmentId, appIds: [ids.appId] } },
         discardStagedChanges: { ...app, body: {} },
         createProject: { body: { name: "Shop" } },
+        discardNewProject: { body: { projectId: ids.projectId } },
         renameProject: { body: { projectId: ids.projectId, name: "Shop" } },
         deleteProject: { ...project, query: { confirmationName: "Shop" } },
     } satisfies Record<keyof typeof projectsContracts, Fixture> as Record<string, Fixture>;

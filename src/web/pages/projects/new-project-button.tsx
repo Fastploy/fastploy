@@ -1,29 +1,32 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { IconPlus } from "@tabler/icons-react";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
+import type { TemplateOption } from "@/shared/model/app-template.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
+import { Button } from "@/web/components/ui/button";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import CreateProjectActions from "../project/$projectId/create-project-actions";
 
+const NO_TEMPLATES: TemplateOption[] = [];
+
 /**
  * New Project: the New menu without a Project, whose first App creates one named after it, on the Organization's only
- * Compute or the one chosen in the menu. For admins, once the Organization has a Compute. `followsLink` opens it for
- * `?new=project`, the ⌘K palette's New Project.
+ * Compute or the one chosen in the menu. For admins, once the Organization has a Compute. One per page, in its header,
+ * so it stays put while the first Project appears; empty states open it with `?new=project`, as the ⌘K palette's New
+ * Project does. What the menu offers beyond the Computes is read once it opens.
  */
-export function NewProjectButton({
-    variant,
-    followsLink = false,
-}: {
-    variant?: "default" | "secondary";
-    followsLink?: boolean;
-}) {
+export function NewProjectButton() {
     const { data } = useApiQuery(appContracts.listProjects, {});
-    const { data: menu } = useApiQuery(appContracts.getNewProjectMenu, {});
     const searchParams = useSearchParams();
     const navigate = useNavigate();
     const pathname = useLocation({ select: (location) => location.pathname });
-    if (!data || !menu || data.computes.length === 0) return null;
-    const linked = followsLink && searchParams.get("new") === "project";
+    const linked = searchParams.get("new") === "project";
+    const [asked, setAsked] = useState(false);
+    const menu = useApiQuery(appContracts.getNewProjectMenu, {}, { enabled: asked || linked });
+    if (!data || data.computes.length === 0) return null;
     const forgetLink = () => {
         const params = new URLSearchParams(searchParams.toString());
         params.delete("new");
@@ -36,12 +39,36 @@ export function NewProjectButton({
     return (
         <CreateProjectActions
             target={{ computes: data.computes }}
-            githubInstallations={menu.githubInstallations}
-            templates={menu.templates}
+            githubInstallations={menu.data?.githubInstallations}
+            templates={menu.data?.templates ?? NO_TEMPLATES}
+            options={{
+                loading: menu.isLoading,
+                failure: menu.error ? presentFailure(menu.error).summary : undefined,
+            }}
             canConnectGitHub
-            trigger={{ label: "New Project", variant }}
+            trigger={{ label: "New Project" }}
             opened={linked}
+            onOpen={() => setAsked(true)}
             onClose={linked ? forgetLink : undefined}
         />
+    );
+}
+
+/** Opens the page's New Project menu from an empty state, through the same link the ⌘K palette uses. */
+export function NewProjectLink({ variant = "secondary" }: { variant?: "default" | "secondary" }) {
+    const router = useRouter();
+    const open = () => {
+        const { pathname, searchStr } = router.state.location;
+        const params = new URLSearchParams(searchStr);
+        params.set("new", "project");
+        CatchUtils.detach(
+            router.navigate({ href: `${pathname}?${params}`, resetScroll: false }),
+            "open the New Project menu",
+        );
+    };
+    return (
+        <Button variant={variant} onClick={open}>
+            <IconPlus /> New Project
+        </Button>
     );
 }

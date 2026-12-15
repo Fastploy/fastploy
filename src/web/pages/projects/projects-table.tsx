@@ -46,7 +46,7 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ConnectComputeDialog } from "../compute/compute-dialogs";
 import { EditProjectDialog } from "./edit-project-dialog";
-import { NewProjectButton } from "./new-project-button";
+import { NewProjectLink } from "./new-project-button";
 
 /** Lists at or below this length skip the search field. */
 const SEARCH_THRESHOLD = 8;
@@ -96,10 +96,7 @@ export default function ProjectsTable({
                     icon={ProjectIcon}
                     title="No Projects yet"
                     description={hasCompute ? undefined : "Add a Compute to run them on first."}
-                    action={
-                        isAdmin &&
-                        (hasCompute ? <NewProjectButton variant="secondary" followsLink /> : <ConnectComputeDialog />)
-                    }
+                    action={isAdmin && (hasCompute ? <NewProjectLink /> : <ConnectComputeDialog />)}
                 />
             ) : (
                 <ProjectRows

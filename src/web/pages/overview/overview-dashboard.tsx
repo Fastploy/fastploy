@@ -22,7 +22,7 @@ import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ConnectComputeDialog } from "../compute/compute-dialogs";
-import { NewProjectButton } from "../projects/new-project-button";
+import { NewProjectButton, NewProjectLink } from "../projects/new-project-button";
 import {
     type AppState,
     type AttentionItem,
@@ -61,14 +61,13 @@ export default function OverviewDashboard({ data }: { data: OverviewData }) {
         (appId) => data.deployments.find((deployment) => deployment.appId === appId && deployment.status === "ERROR"),
     );
     const hasCompute = data.computes.length > 0;
-    const createProject = data.isAdmin && hasCompute && <NewProjectButton />;
 
     return (
         <>
             <PageHeader
                 title={answer.title}
                 description={overviewContext(data, counts, readOpenAlerts, stateOf)}
-                actions={data.projects.length > 0 && createProject}
+                actions={data.isAdmin && hasCompute && <NewProjectButton />}
             />
             {/* Without the list, an empty Needs attention would claim nothing is wrong. */}
             {alertList.error && !alertList.data && <ErrorBlock presentation={presentFailure(alertList.error)} />}
@@ -79,7 +78,7 @@ export default function OverviewDashboard({ data }: { data: OverviewData }) {
                 projects={data.projects}
                 statuses={new Map(apps.map(({ id }, i) => [id, statuses[i]]))}
                 // A Project runs on a Compute, so without one the first step is adding it.
-                emptyAction={createProject || (data.isAdmin && <ConnectComputeDialog />)}
+                emptyAction={data.isAdmin && (hasCompute ? <NewProjectLink /> : <ConnectComputeDialog />)}
                 emptyHint={projectsEmptyHint(data.isAdmin, hasCompute)}
             />
             <ActivitySections data={data} hasApps={apps.length > 0} />

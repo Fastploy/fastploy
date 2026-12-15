@@ -73,7 +73,8 @@ const listProjects = defineContract({
 const getNewProjectMenu = defineContract({
     surface: "app",
     method: "GET",
-    path: "/projects/new-menu",
+    // Outside /projects, so the many changes that read the Projects again leave it be.
+    path: "/new-project-menu",
     summary: "What the New menu offers a Project it creates: the GitHub installations and the templates",
     response: z.object({ githubInstallations: z.array(githubInstallation), templates: z.array(templateOption) }),
     access: { kind: "organization", role: "admin" },
@@ -324,8 +325,17 @@ export const projectsContracts = {
         body: z.object({ name: z.string().trim().min(1), computeId: z.string().optional() }),
         response: z.object({ id: z.string(), name: z.string(), environmentId: z.string() }),
         access: { kind: "organization", role: "admin" },
-        // The Projects list reads it again once its first App is added: reading it sooner swaps the empty state, and
-        // the New Project menu in it, for the list while that App is still being added.
+        invalidates: () => [projectsKey()],
+    }),
+    discardNewProject: defineContract({
+        surface: "app",
+        method: "POST",
+        path: "/projects/discard",
+        summary: "Remove a Project the New menu created when its first App could not be added; only while it is empty",
+        body: z.object({ projectId: z.string().min(1) }),
+        response: z.undefined(),
+        access: { kind: "organization", role: "admin" },
+        invalidates: () => [projectsKey()],
     }),
     renameProject: defineContract({
         surface: "app",

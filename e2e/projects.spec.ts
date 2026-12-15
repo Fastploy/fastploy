@@ -151,7 +151,9 @@ test.describe("a new Organization", () => {
         const { organizationId } = freshOwner;
         const compute = await createCompute(db, organizationId, new Date());
         await page.goto("/projects");
-        await page.getByRole("button", { name: "New Project" }).click();
+        // The empty state's New Project opens the header's menu.
+        await expect(page.getByText("No Projects yet")).toBeVisible();
+        await page.getByRole("button", { name: "New Project" }).last().click();
         const menu = page.getByRole("dialog", { name: "New Project" });
         // With one Compute there is nothing to choose.
         await expect(menu.getByRole("combobox", { name: "Runs on" })).toHaveCount(0);

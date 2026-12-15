@@ -17,7 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ApiClient, InputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
@@ -46,7 +46,8 @@ import { resolveTemplateIconSource } from "@/web/lib/utils/app-icon.utils";
 import { installationSettingsUrl } from "@/web/lib/utils/github-installation.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { ContainerImagePage } from "./container-image-page";
+import { type ConnectRegistry, ContainerImagePage, useConnectRegistry } from "./container-image-page";
+import { LoadingRow } from "./menu-rows";
 import { branchBusyKey, pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
 import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
 import { templateDetail } from "./template-detail.utils";
@@ -198,135 +199,123 @@ function useMenuPages(opened: boolean, onClose?: () => void) {
 
 /**
  * The Environment Apps are added to: the menu's own, or the Production Environment of a Project it creates for the
- * first App and keeps, so trying again after a failure adds to the same Project. Each Compute is offered while the
- * Organization has several; with one, the Project runs there.
+ * first App. A Project created for an App that could not be added is removed again, so a failure leaves nothing
+ * behind and trying again starts afresh. Each Compute is offered while the Organization has several; with one, the
+ * Project runs there.
  */
 function usePlace(target: MenuTarget) {
     const fixed =
         "projectId" in target ? { projectId: target.projectId, environmentId: target.environmentId } : undefined;
     const computes = "computes" in target ? target.computes : NO_COMPUTES;
     const [made, setMade] = useState<Place>();
+    // Two quick picks share one Project rather than each creating their own.
+    const creating = useRef<Promise<Place | undefined>>(undefined);
     const [computeId, setComputeId] = useState(computes[0]?.id);
     const createProject = useApiMutation(appContracts.createProject, { problems: "caller" });
+    const discardProject = useApiMutation(appContracts.discardNewProject, { problems: "caller" });
     const place = fixed ?? made;
-    const placeFor = async (name: string): Promise<Place | undefined> => {
-        if (place) return place;
-        const created = await Toast.fromMutation(
+    const placeFor = (name: string): Promise<Place | undefined> => {
+        if (place) return Promise.resolve(place);
+        creating.current ??= Toast.fromMutation(
             () => createProject.mutateAsync({ body: { name, computeId: computes.length > 1 ? computeId : undefined } }),
             ({ name: projectName }) => `Project ${projectName} created`,
-        );
-        if (!created) return undefined;
-        const next = { projectId: created.id, environmentId: created.environmentId };
-        setMade(next);
-        return next;
+        )
+            .then((created) => {
+                if (!created) return undefined;
+                const next = { projectId: created.id, environmentId: created.environmentId };
+                setMade(next);
+                return next;
+            })
+            .finally(() => {
+                creating.current = undefined;
+            });
+        return creating.current;
     };
-    return { projectId: place?.projectId, placeFor, computes: made ? [] : computes, computeId, setComputeId };
+    /** After a failed add: removes the Project made for it, which keeps it when something was added after all. */
+    const undo = async (failed: Place) => {
+        if (fixed) return;
+        const removed = await discardProject
+            .mutateAsync({ body: { projectId: failed.projectId } })
+            .then(() => true)
+            .catch(() => false);
+        if (removed) setMade(undefined);
+    };
+    return { projectId: place?.projectId, placeFor, undo, computes: made ? [] : computes, computeId, setComputeId };
 }
 
 /**
- * The one entry point for adding anything to an Environment, or to a new Project: a command menu whose first page
- * lists every source, and whose search also finds every database and the repositories the GitHub App reaches. A
- * repository asks for its branch, set to its default; a database is added at once with its recommended version and
- * size, which its settings change later. Then the App is created and opens; without a Project, its Project is
- * created first, named after it.
+ * Adds one thing at a time to the Environment, made for a Project named `projectName` when the menu has none yet,
+ * then opens the address `add` answers with. A Project made for an add that failed is removed again.
  */
-export default function CreateProjectActions({
-    target,
-    githubInstallations = NO_INSTALLATIONS,
-    templates,
-    canConnectGitHub = false,
-    trigger = { label: "New" },
-    opened = false,
-    onClose,
-}: {
-    target: MenuTarget;
-    githubInstallations?: GitHubInstallationViewModel[];
-    /** Every template, passed from the server as options so the template module never reaches the browser. */
-    templates: TemplateOption[];
-    /** Admins install the GitHub App; others ask one. */
-    canConnectGitHub?: boolean;
-    trigger?: { label: string; variant?: "default" | "secondary" };
-    /** Open without the trigger, as a link to it does. */
-    opened?: boolean;
-    onClose?: () => void;
-}) {
+function useRun(
+    placeFor: (name: string) => Promise<Place | undefined>,
+    undo: (failed: Place) => Promise<void>,
+    close: () => void,
+) {
     const navigate = useNavigate();
-    const quickSource = useApiMutation(appContracts.createAppFromQuickSource, { problems: "caller" });
-    const fromTemplate = useApiMutation(appContracts.createAppsFromTemplate, { problems: "caller" });
-    const linkFileStack = useApiMutation(appContracts.linkFileStack, { problems: "caller" });
-    const { open, page, search, setSearch, go, back, close, dismiss, show, picked, pickRepository } = useMenuPages(
-        opened,
-        onClose,
-    );
-    const { projectId, placeFor, computes, computeId, setComputeId } = usePlace(target);
     const [busy, setBusy] = useState<string>();
-    const installations = useMemo(
-        () => githubInstallations.filter(({ suspendedAt, removedAt }) => !suspendedAt && !removedAt),
-        [githubInstallations],
-    );
-    const repositories = useGitHubRepositories(open, installations, projectId);
-
-    const openApp = async (place: Place, appId: string, tab?: string) => {
-        close();
-        await navigate({ href: appPath({ ...place, appId, tab }), resetScroll: false });
-    };
-
-    /** Adds to the Environment, made for a Project named `projectName` when the menu has none yet. */
     const run = async (
         key: string,
         projectName: string,
-        create: (place: Place) => Promise<string | undefined>,
-        tab?: string,
+        add: (place: Place) => Promise<string | undefined>,
+        open: (href: string) => unknown = (href) => navigate({ href, resetScroll: false }),
     ) => {
         if (busy) return;
         setBusy(key);
         try {
             const place = await placeFor(projectName);
-            const appId = place && (await create(place));
-            if (place && appId) await openApp(place, appId, tab);
+            if (!place) return;
+            const href = await add(place);
+            if (!href) return await undo(place);
+            close();
+            await open(href);
         } finally {
             setBusy(undefined);
         }
     };
+    return { busy, run };
+}
+
+type Run = ReturnType<typeof useRun>["run"];
+
+/** Each way the menu adds something, through `run`: Apps by source, databases, a fastploy.yaml and a Compose import. */
+function useAdders(run: Run, target: MenuTarget, picked?: PickedRepository) {
+    const quickSource = useApiMutation(appContracts.createAppFromQuickSource, { problems: "caller" });
+    const fromTemplate = useApiMutation(appContracts.createAppsFromTemplate, { problems: "caller" });
+    const linkFileStack = useApiMutation(appContracts.linkFileStack, { problems: "caller" });
 
     const quickCreate: QuickCreate = (key, input, label, next, projectName = label) =>
-        run(
-            key,
-            projectName,
-            async ({ projectId, environmentId }) => {
-                const created = await Toast.fromMutation(
-                    () =>
-                        quickSource.mutateAsync({
-                            params: { projectId },
-                            body: { environmentId, source: { ...input, deploy: next === "deploy" } as QuickSource },
-                        }),
-                    ({ message }) => message,
-                    `Adding ${label}…`,
-                );
-                return created?.appId;
-            },
-            next && NEXT_TAB[next],
-        );
+        run(key, projectName, async (place) => {
+            const created = await Toast.fromMutation(
+                () =>
+                    quickSource.mutateAsync({
+                        params: { projectId: place.projectId },
+                        body: {
+                            environmentId: place.environmentId,
+                            source: { ...input, deploy: next === "deploy" } as QuickSource,
+                        },
+                    }),
+                ({ message }) => message,
+                `Adding ${label}…`,
+            );
+            return created && appPath({ ...place, appId: created.appId, tab: next && NEXT_TAB[next] });
+        });
 
     // A database needs nothing more before it first runs, so it deploys as it is added.
     const addDatabase = (template: TemplateOption) =>
-        run(
-            `template:${template.name}`,
-            template.name,
-            async ({ projectId, environmentId }) => {
-                const created = await Toast.fromMutation(
-                    () =>
-                        fromTemplate.mutateAsync({
-                            params: { projectId },
-                            body: { environmentId, templateName: template.name, deploy: true },
-                        }),
-                    ({ message }) => message,
-                    `Adding ${template.name}…`,
-                );
-                return created?.appIds[0];
-            },
-            NEXT_TAB.deploy,
-        );
+        run(`template:${template.name}`, template.name, async (place) => {
+            const created = await Toast.fromMutation(
+                () =>
+                    fromTemplate.mutateAsync({
+                        params: { projectId: place.projectId },
+                        body: { environmentId: place.environmentId, templateName: template.name, deploy: true },
+                    }),
+                ({ message }) => message,
+                `Adding ${template.name}…`,
+            );
+            const appId = created?.appIds[0];
+            return appId && appPath({ ...place, appId, tab: NEXT_TAB.deploy });
+        });
 
     const addFromBranch: AddFromBranch = (branch, rootDirectory, next) => {
         if (!picked) return;
@@ -345,55 +334,91 @@ export default function CreateProjectActions({
         );
     };
 
-    const linkFile: PickRepository = (installation, repository) => {
-        if (busy) return;
-        setBusy(`file:${repository.id}`);
-        void (async () => {
-            const place = await placeFor(repository.name);
-            const linked =
-                place &&
-                (await Toast.fromMutation(
-                    () =>
-                        linkFileStack.mutateAsync({
-                            params: { projectId: place.projectId },
-                            body: {
-                                environmentId: place.environmentId,
-                                githubAppInstallationId: installation.id,
-                                githubRepositoryId: repository.id,
-                                githubRepositoryOwner: repository.owner,
-                                githubRepositoryName: repository.name,
-                                gitBranch: repository.defaultBranch,
-                            },
-                        }),
-                    `Linked ${repository.name}/fastploy.yaml`,
-                    "Reading fastploy.yaml…",
-                ));
-            if (!place || !linked) return;
-            close();
-            await navigate({ href: stackPath({ ...place, stackId: linked.stackId, tab: "plan" }) });
-        })().finally(() => setBusy(undefined));
-    };
+    const linkFile: PickRepository = (installation, repository) =>
+        void run(`file:${repository.id}`, repository.name, async (place) => {
+            const linked = await Toast.fromMutation(
+                () =>
+                    linkFileStack.mutateAsync({
+                        params: { projectId: place.projectId },
+                        body: {
+                            environmentId: place.environmentId,
+                            githubAppInstallationId: installation.id,
+                            githubRepositoryId: repository.id,
+                            githubRepositoryOwner: repository.owner,
+                            githubRepositoryName: repository.name,
+                            gitBranch: repository.defaultBranch,
+                        },
+                    }),
+                `Linked ${repository.name}/fastploy.yaml`,
+                "Reading fastploy.yaml…",
+            );
+            return linked && stackPath({ ...place, stackId: linked.stackId, tab: "plan" });
+        });
 
-    // The canvas opens its Compose import from the query; a new Project's canvas opens with it.
-    const importCompose = async () => {
-        if (busy) return;
-        const sameCanvas = "projectId" in target;
-        const place = await placeFor(NEW_PROJECT_NAME);
-        if (!place) return;
-        close();
-        const query = new URLSearchParams(sameCanvas ? window.location.search : "");
-        query.set("import", "compose");
-        const href = `${environmentPath(place)}?${query}`;
-        if (sameCanvas) window.history.pushState(null, "", href);
-        else await navigate({ href });
-    };
+    const importCompose = () => run("compose", NEW_PROJECT_NAME, ...composeImport(target));
+
+    return { quickCreate, addDatabase, addFromBranch, linkFile, importCompose };
+}
+
+/**
+ * The one entry point for adding anything to an Environment, or to a new Project: a command menu whose first page
+ * lists every source, and whose search also finds every database and the repositories the GitHub App reaches. A
+ * repository asks for its branch, set to its default; a database is added at once with its recommended version and
+ * size, which its settings change later. Then the App is created and opens; without a Project, its Project is
+ * created first, named after it.
+ */
+export default function CreateProjectActions({
+    target,
+    githubInstallations = NO_INSTALLATIONS,
+    templates,
+    canConnectGitHub = false,
+    trigger = { label: "New" },
+    opened = false,
+    onOpen,
+    onClose,
+    options,
+}: {
+    target: MenuTarget;
+    githubInstallations?: GitHubInstallationViewModel[];
+    /** Every template, passed from the server as options so the template module never reaches the browser. */
+    templates: TemplateOption[];
+    /** Admins install the GitHub App; others ask one. */
+    canConnectGitHub?: boolean;
+    trigger?: { label: string; variant?: "default" | "secondary" };
+    /** Open without the trigger, as a link to it does. */
+    opened?: boolean;
+    onOpen?: () => void;
+    onClose?: () => void;
+    /** How the installations and templates, read once the menu opens, are coming along. */
+    options?: MenuOptions;
+}) {
+    const { open, page, search, setSearch, go, back, close, dismiss, show, picked, pickRepository } = useMenuPages(
+        opened,
+        onClose,
+    );
+    const { projectId, placeFor, undo, computes, computeId, setComputeId } = usePlace(target);
+    const { busy, run } = useRun(placeFor, undo, close);
+    const registry = useConnectRegistry();
+    const installations = useMemo(
+        () => githubInstallations.filter(({ suspendedAt, removedAt }) => !suspendedAt && !removedAt),
+        [githubInstallations],
+    );
+    const repositories = useGitHubRepositories(open, installations, projectId);
+
+    const { quickCreate, addDatabase, addFromBranch, linkFile, importCompose } = useAdders(run, target, picked);
 
     const onRoot = page === "root";
     const title = "environmentId" in target ? `Add to ${target.environmentName ?? "this Environment"}` : "New Project";
 
     return (
         <>
-            <Button variant={trigger.variant} onClick={show}>
+            <Button
+                variant={trigger.variant}
+                onClick={() => {
+                    onOpen?.();
+                    show();
+                }}
+            >
                 <Plus /> {trigger.label}
             </Button>
             <Dialog open={open} onOpenChange={(next) => (next ? show() : dismiss())}>
@@ -413,6 +438,7 @@ export default function CreateProjectActions({
                     {computes.length > 1 && (
                         <RunsOn computes={computes} computeId={computeId} setComputeId={setComputeId} />
                     )}
+                    <MenuOptionsStatus options={options} />
                     <MenuCommand
                         key={page}
                         page={page}
@@ -439,11 +465,41 @@ export default function CreateProjectActions({
                             pickRepository={pickRepository}
                             linkFile={linkFile}
                             setSearch={setSearch}
+                            connectRegistry={registry.connect}
                         />
                     </MenuCommand>
+                    {registry.dialog}
                 </DialogContent>
             </Dialog>
         </>
+    );
+}
+
+type MenuOptions = { loading: boolean; failure?: string };
+
+/**
+ * Where a Compose import opens: the canvas opens it from the query, so on the same canvas the query changes in place,
+ * and a new Project's canvas opens with it.
+ */
+function composeImport(target: MenuTarget) {
+    const sameCanvas = "projectId" in target;
+    const address = async (place: Place) => {
+        const query = new URLSearchParams(sameCanvas ? window.location.search : "");
+        query.set("import", "compose");
+        return `${environmentPath(place)}?${query}`;
+    };
+    const inPlace = (href: string) => window.history.pushState(null, "", href);
+    return [address, sameCanvas ? inPlace : undefined] as const;
+}
+
+/** Whether the installations and templates the menu offers are still loading, or why they could not be read. */
+function MenuOptionsStatus({ options }: { options?: MenuOptions }) {
+    if (options?.loading) return <LoadingRow label="Loading databases and repositories" />;
+    if (!options?.failure) return null;
+    return (
+        <p role="alert" className="border-b px-4 py-2 text-copy-13 text-danger">
+            {options.failure}
+        </p>
     );
 }
 
@@ -551,6 +607,7 @@ type PageRowsProps = {
     pickRepository: PickRepository;
     linkFile: PickRepository;
     setSearch: (search: string) => void;
+    connectRegistry: ConnectRegistry;
 };
 
 function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: PageRowsProps) {
@@ -573,7 +630,13 @@ function PageRows({ page, search, busy, quickCreate, setSearch, ...props }: Page
             return <GitHubPage {...repositoryPage} busyPrefix="file" onPick={props.linkFile} />;
         case "image":
             return (
-                <ContainerImagePage image={search.trim()} busy={busy} quickCreate={quickCreate} setSearch={setSearch} />
+                <ContainerImagePage
+                    image={search.trim()}
+                    busy={busy}
+                    quickCreate={quickCreate}
+                    setSearch={setSearch}
+                    connectRegistry={props.connectRegistry}
+                />
             );
         case "repository":
             return (
@@ -686,6 +749,7 @@ function RootPage({
                     label="Import Compose"
                     hint="Each service becomes an App"
                     keywords={["docker compose", "yaml", "stack"]}
+                    busy={busy === "compose"}
                     onSelect={importCompose}
                 />
                 <MenuRow icon={Terminal} label="Empty App" hint="Choose its source later" {...addEmptyApp} />
