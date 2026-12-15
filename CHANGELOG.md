@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.75.1](https://github.com/Fastploy/fastploy/compare/v0.75.0...v0.75.1) (2026-12-15)
+
+### Bug Fixes
+
+* **cloudflare:** say to switch on the token permission Cloudflare's consent page starts off ([#152](https://github.com/Fastploy/fastploy/issues/152)) ([b02affe](https://github.com/Fastploy/fastploy/commit/b02affe35535d11361ca972a5031bfc373c5409d))
+
 ## [0.75.0](https://github.com/Fastploy/fastploy/compare/v0.74.0...v0.75.0) (2026-12-15)
 
 ### Features
