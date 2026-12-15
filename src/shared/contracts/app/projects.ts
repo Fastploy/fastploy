@@ -23,6 +23,8 @@ const projectSummary = ProjectModel.extend({
     apps: z.array(z.object({ id: z.string() })),
     environments: z.array(EnvironmentModel),
     deletion: projectDeletion.nullable(),
+    /** Whether deleting it loses data: it has Apps, and one of its Environments held data (Environment.deployedAt). */
+    holdsData: z.boolean(),
 });
 
 export type ProjectSummary = z.infer<typeof projectSummary>;

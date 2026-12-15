@@ -202,6 +202,14 @@ _Avoid_: Node, customer server, worker machine when the product concept is meant
 The immutable **Compute** linkage of an **Environment** set at creation time.
 _Avoid_: Project Compute Assignment, moving an Environment between Compute
 
+**Deletion protection**:
+The lock on an **Environment** that stops it, and its **Project**, from being deleted. It turns on by itself the first time something of an **App** in the Environment reaches a Server (a **Deployment** that rolled out, even one that failed while rolling out, or a **Volume** placed on a Server), the point from which the Environment holds data; someone may turn it off or on after that. An Environment Preview never takes it. A Project in which nothing has deployed is deleted with a plain confirm; one that holds data asks for its name.
+_Avoid_: Protection (that word is for App domains), delete lock
+
+**Duplicate Environment**:
+A new **Environment** of the same **Project** made from another: its **Apps** with their settings, variables, ports, file mounts, cron jobs and empty **Volumes**, its **Stacks** and shared variables. No data, domains, public ports, **Deployments**, **Backup** schedules or Zeeli Vault link come along, auto-deploy is off on the copies, and nothing runs until it deploys.
+_Avoid_: clone, fork, copy environment
+
 **Organization REST API Key**:
 A **REST API Key** permanently scoped to the **Organization** active when the key is created.
 _Avoid_: session-selected API key Organization

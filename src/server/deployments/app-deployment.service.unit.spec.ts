@@ -26,6 +26,8 @@ const github = vi.hoisted(() => ({ reportAppDeployment: vi.fn() }));
 vi.mock("../connections/github-deployment.service", () => ({ default: github }));
 const alerts = vi.hoisted(() => ({ openForApp: vi.fn(), resolveForApp: vi.fn() }));
 vi.mock("../alerts/alert.service", () => ({ default: alerts }));
+const environments = vi.hoisted(() => ({ markDeployed: vi.fn() }));
+vi.mock("../projects/environment.service", () => ({ default: environments }));
 
 import {
     DeploymentFailedException,
@@ -335,6 +337,7 @@ describe("Deployment execution", () => {
             data: { status: "APPLIED", errorMessage: null, failedStage: null },
         });
         expect(alerts.resolveForApp).toHaveBeenCalledWith("app-a", "DEPLOYMENT_FAILED");
+        expect(environments.markDeployed).toHaveBeenCalledExactlyOnceWith("app-a");
 
         const reason = "The image nginx:nope does not exist. Check its name and tag.";
         expect(await service.finishRollout("app-a", "deploy-5", reason, "IMAGE")).toBe(true);
@@ -343,6 +346,8 @@ describe("Deployment execution", () => {
             data: { status: "ERROR", errorMessage: reason, failedStage: "IMAGE" },
         });
         expect(alerts.openForApp).toHaveBeenCalledExactlyOnceWith("app-a", "DEPLOYMENT_FAILED", reason, "deployments");
+        // A failed rollout may have run the App or placed its Volumes: the Environment decides whether it holds data.
+        expect(environments.markDeployed).toHaveBeenCalledTimes(2);
         expect(notifications.deploymentFinished.mock.calls).toEqual([
             [{ appId: "app-a", deploymentId: "deploy-4", succeeded: true, detail: undefined }],
             [{ appId: "app-a", deploymentId: "deploy-5", succeeded: false, detail: reason }],

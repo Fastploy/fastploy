@@ -1589,6 +1589,11 @@ paths:
                       type: string
                     protected:
                       type: boolean
+                    deployedAt:
+                      anyOf:
+                        - type: string
+                          format: date-time
+                        - type: "null"
                     createdAt:
                       type: string
                       format: date-time
@@ -1604,6 +1609,7 @@ paths:
                     - slug
                     - type
                     - protected
+                    - deployedAt
                     - createdAt
                     - updatedAt
                   additionalProperties: false
@@ -1843,6 +1849,11 @@ paths:
                     type: string
                   protected:
                     type: boolean
+                  deployedAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                      - type: "null"
                   createdAt:
                     type: string
                     format: date-time
@@ -1858,6 +1869,7 @@ paths:
                   - slug
                   - type
                   - protected
+                  - deployedAt
                   - createdAt
                   - updatedAt
                 additionalProperties: false
@@ -3375,6 +3387,11 @@ paths:
                           type: string
                         protected:
                           type: boolean
+                        deployedAt:
+                          anyOf:
+                            - type: string
+                              format: date-time
+                            - type: "null"
                         createdAt:
                           type: string
                           format: date-time
@@ -3447,6 +3464,7 @@ paths:
                         - slug
                         - type
                         - protected
+                        - deployedAt
                         - createdAt
                         - updatedAt
                         - compute
@@ -4815,6 +4833,11 @@ paths:
                         type: string
                       protected:
                         type: boolean
+                      deployedAt:
+                        anyOf:
+                          - type: string
+                            format: date-time
+                          - type: "null"
                       createdAt:
                         type: string
                         format: date-time
@@ -4887,6 +4910,7 @@ paths:
                       - slug
                       - type
                       - protected
+                      - deployedAt
                       - createdAt
                       - updatedAt
                       - compute
@@ -5814,6 +5838,11 @@ paths:
                         type: string
                       protected:
                         type: boolean
+                      deployedAt:
+                        anyOf:
+                          - type: string
+                            format: date-time
+                          - type: "null"
                       createdAt:
                         type: string
                         format: date-time
@@ -5886,6 +5915,7 @@ paths:
                       - slug
                       - type
                       - protected
+                      - deployedAt
                       - createdAt
                       - updatedAt
                       - compute

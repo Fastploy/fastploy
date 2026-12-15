@@ -72,6 +72,7 @@ describe("POST /environments", () => {
             slug: "staging",
             type: "STAGING",
             protected: false,
+            deployedAt: null,
             createdAt: new Date(0),
             updatedAt: new Date(0),
         });
@@ -112,6 +113,7 @@ describe("GET /environments", () => {
             slug: "staging",
             type: "STAGING",
             protected: false,
+            deployedAt: null,
             deletionRequestedAt,
             createdAt: new Date(0),
             updatedAt: new Date(0),

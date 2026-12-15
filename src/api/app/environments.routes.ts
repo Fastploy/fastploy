@@ -2,14 +2,25 @@ import { bind } from "@/api/bind";
 import zeeliVaultInstallationService from "@/server/connections/zeeli-vault-installation.service";
 import zeeliVaultLinkService from "@/server/connections/zeeli-vault-link.service";
 import environmentService from "@/server/projects/environment.service";
+import environmentCopyService from "@/server/projects/environment-copy.service";
 import projectService from "@/server/projects/project.service";
 import { environmentsContracts } from "@/shared/contracts/app/environments";
 
 export const environmentsRoutes = [
-    bind(environmentsContracts.createEnvironment, async ({ identity: { session }, body: { projectId, ...input } }) => {
-        await projectService.getById(session.organizationId, projectId);
-        return environmentService.create(session.organizationId, projectId, input);
-    }),
+    bind(
+        environmentsContracts.createEnvironment,
+        async ({ identity: { session }, body: { projectId, copyFromEnvironmentId, ...input } }) => {
+            await projectService.getById(session.organizationId, projectId);
+            if (copyFromEnvironmentId)
+                return environmentCopyService.duplicate(
+                    session.organizationId,
+                    projectId,
+                    copyFromEnvironmentId,
+                    input,
+                );
+            return environmentService.create(session.organizationId, projectId, input);
+        },
+    ),
     bind(environmentsContracts.setEnvironmentProtection, async ({ resolved: { environment }, body }) => {
         await environmentService.setProtection(environment.organizationId, environment.id, body.protected);
         return { protected: body.protected };

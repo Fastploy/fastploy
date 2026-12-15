@@ -20,8 +20,17 @@ vi.mock("@/web/components/custom/project-status-indicator", () => ({
     default: () => null,
     useProjectAppCount: (_projectId: string, appCount: number) => appCount,
 }));
-const project = (id: string, name: string, environments: { id: string; name: string; protected: boolean }[] = []) =>
-    ({ id, name, apps: [{ id: `${id}-app` }], environments, createdAt: new Date(0) }) as unknown as ProjectSummaryModel;
+type EnvironmentFixture = { id: string; name: string; protected: boolean; deployedAt?: Date | null };
+/** The server says a Project holds data once one of its Environments did (and it has Apps, as these all do). */
+const project = (id: string, name: string, environments: EnvironmentFixture[] = []) =>
+    ({
+        id,
+        name,
+        apps: [{ id: `${id}-app` }],
+        environments,
+        holdsData: environments.some((environment) => environment.deployedAt !== null),
+        createdAt: new Date(0),
+    }) as unknown as ProjectSummaryModel;
 
 const deletingProject = (deletion: ProjectDeletionModel) =>
     ({ ...project("p1", "Lab"), deletionRequestedAt: new Date(0), deletion }) as ProjectSummaryModel;
@@ -145,7 +154,9 @@ describe("ProjectsTable", () => {
             undefined,
         ];
         api.answer(appContracts.deleteProject, () => deletions.shift());
-        renderTable([project("shop", "Shop", [{ id: "prod", name: "Production", protected: true }])]);
+        renderTable([
+            project("shop", "Shop", [{ id: "prod", name: "Production", protected: true, deployedAt: new Date(0) }]),
+        ]);
         openMenu("Shop");
         fireEvent.click(screen.getByRole("menuitem", { name: /Delete Project/ }));
         expect(screen.getByText("Deletes all its Apps and their data. This can't be undone.")).toBeTruthy();
@@ -305,6 +316,24 @@ describe("ProjectsTable", () => {
         ]);
         expect(screen.getByText("Deleting")).toBeTruthy();
         expect(container.querySelector('[style*="width"]')).toBeNull();
+    });
+
+    it("deletes a Project where nothing has deployed with a plain confirm", async () => {
+        api.answer(appContracts.deleteProject, undefined);
+        renderTable([project("lab", "Lab", [{ id: "prod", name: "Production", protected: false, deployedAt: null }])]);
+        openMenu("Lab");
+        fireEvent.click(screen.getByRole("menuitem", { name: /Delete Project/ }));
+        expect(screen.getByText("Nothing has deployed in it yet, so no data is lost.")).toBeTruthy();
+        expect(screen.queryByLabelText(/to confirm/)).toBeNull();
+        expect(screen.queryByRole("list", { name: "Protected Environments" })).toBeNull();
+
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete Project" })));
+
+        expect(callsOf(appContracts.deleteProject)[0]).toMatchObject({
+            params: { projectId: "lab" },
+            query: { confirmationName: "Lab", withoutLastBackup: "false" },
+        });
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("closes the delete dialog on cancel", () => {

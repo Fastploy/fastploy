@@ -30,6 +30,7 @@ const environment = (id: string, name: string) => ({
     type: id.toUpperCase(),
     slug: id,
     protected: false,
+    deployedAt: null,
     organizationId: "org-1",
     projectId: "project-1",
     computeId: "compute-1",

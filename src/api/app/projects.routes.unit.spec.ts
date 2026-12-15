@@ -85,6 +85,7 @@ const environment = (id: string, type: string) => ({
     type,
     slug: id,
     protected: false,
+    deployedAt: null,
     organizationId: "org-1",
     projectId: PROJECT,
     computeId: "compute-1",
@@ -344,13 +345,15 @@ describe("the Projects list", () => {
                     { id: "api", deletionStatus: null },
                     { id: "worker", deletionStatus: null },
                 ],
+                environments: [{ ...environment("production", "PRODUCTION"), deployedAt: new Date(0) }],
             },
             { ...base, id: "other", name: "Other", deletionRequestedAt: null, apps: [] },
         ]);
         mocks.computes.mockResolvedValue([{ id: "compute-1", name: "EU" }]);
         const { body } = await call("GET", "/projects");
         expect(body).toMatchObject({
-            projects: [{ id: PROJECT, apps: [{ id: "api" }], deletion: null }],
+            // Whether it holds data counts every App, not only the ones this person reads.
+            projects: [{ id: PROJECT, apps: [{ id: "api" }], deletion: null, holdsData: true }],
             computes: [{ id: "compute-1", name: "EU" }],
         });
         expect((body as { projects: unknown[] }).projects).toHaveLength(1);

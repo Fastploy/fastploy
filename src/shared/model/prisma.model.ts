@@ -187,6 +187,7 @@ export const EnvironmentModel = z.object({
     slug: z.string(),
     type: z.string().default("PRODUCTION"),
     protected: z.boolean(),
+    deployedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
 });

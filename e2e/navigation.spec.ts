@@ -116,3 +116,30 @@ test.describe("a page whose script fails to load", () => {
         expect(failures).toBe(2);
     });
 });
+
+test.describe("the sidebar", () => {
+    test.use({ storageState: storageStateOf("owner") });
+
+    test("groups related pages under seven destinations and opens each group's pages", async ({ page }) => {
+        await page.goto("/");
+        const sidebar = page.getByRole("navigation", { name: "Main" });
+        for (const name of ["Overview", "Projects", "Deployments", "Backups", "Infrastructure", "Settings"]) {
+            await expect(sidebar.getByRole("link", { name, exact: true })).toBeVisible();
+        }
+        await sidebar.getByRole("link", { name: /^Monitoring/ }).click();
+        await expect(page).toHaveURL("/monitoring");
+        await sidebar
+            .getByRole("list", { name: "Monitoring" })
+            .getByRole("link", { name: /^Alerts/ })
+            .click();
+        await expect(page.getByRole("heading", { name: "Alerts", level: 1 })).toBeVisible();
+
+        await sidebar.getByRole("link", { name: "Infrastructure" }).click();
+        await expect(page).toHaveURL("/compute");
+        await sidebar.getByRole("list", { name: "Infrastructure" }).getByRole("link", { name: "Domains" }).click();
+        await expect(page.getByRole("heading", { name: "Domains", level: 1 })).toBeVisible();
+
+        await sidebar.getByRole("link", { name: "Settings" }).click();
+        await expect(page).toHaveURL("/settings/general");
+    });
+});

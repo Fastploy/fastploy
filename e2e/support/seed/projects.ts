@@ -29,6 +29,7 @@ export async function createProject(
             slug: "production",
             type: "PRODUCTION",
             protected: true,
+            deployedAt: createdAt,
             createdAt,
         },
     });

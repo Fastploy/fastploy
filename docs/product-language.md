@@ -103,13 +103,17 @@ firewall ports, DNS records, and certificate requirements are not hidden.
 
 ## Navigation
 
-The sidebar has no group labels, only two clusters; Settings sits on the rail above the account:
+The sidebar has seven destinations, in this order, with Docs and the account at its foot:
 
-- Overview, Projects, Deployments, Backups
-- Compute, Domains, Monitoring, Alerts
+- Overview, Projects, Deployments
+- Monitoring, which holds Usage (`/monitoring`) and Alerts (`/alerts`); its row carries the unread Alerts count
+- Backups
+- Infrastructure, for owners and admins, which holds Compute (`/compute`) and Domains (`/domains`)
+- Settings
 
-Builds are a view inside Deployments (`/deployments?view=builds`). Alerts, like Compute and Domains,
-is for owners and admins. Settings (`/settings`, which opens General for admins and Account for
+A row that holds pages links to the first one it shows and lists them under it while one of them is open.
+
+Builds are a view inside Deployments (`/deployments?view=builds`). Settings (`/settings`, which opens General for admins and Account for
 others) holds Account and security (`/settings/account`), API keys (`/settings/api-keys`, also in
 the account menu) and CLI (`/settings/cli`: installing the `fastploy` CLI, logging in and its main
 commands), plus General (`/settings/general`, the

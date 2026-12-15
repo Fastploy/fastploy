@@ -230,6 +230,7 @@ export function environment(patch: object = {}) {
         slug: "production",
         type: "PRODUCTION",
         protected: false,
+        deployedAt: null,
         createdAt: CREATED_AT,
         updatedAt: CREATED_AT,
         ...patch,

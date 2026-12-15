@@ -1,6 +1,7 @@
 import {
     IconCheck as Check,
     IconChevronDown as ChevronDown,
+    IconCopy as Copy,
     IconFileExport as FileExport,
     IconPencil as Pencil,
     IconPlus as Plus,
@@ -20,7 +21,6 @@ import { CatchUtils } from "@/shared/utils/catch.utils";
 import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
-import { ConfirmByName } from "@/web/components/custom/confirm-by-name";
 import { Button } from "@/web/components/ui/button";
 import {
     Dialog,
@@ -43,6 +43,7 @@ import { Label } from "@/web/components/ui/label";
 import { Switch } from "@/web/components/ui/switch";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
+import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -113,7 +114,8 @@ export default function EnvironmentSwitcher({
                 selectedEnvironmentId={selectedEnvironmentId}
                 canManage={canManage}
                 onSelect={selectEnvironment}
-                onCreate={() => create.setOpen(true)}
+                onCreate={() => create.start()}
+                onDuplicate={() => create.start(selectedEnvironment)}
                 onManage={() => setManageOpen(true)}
                 onVariables={() => setVariablesOpen(true)}
                 onRename={() => setRenameOpen(true)}
@@ -136,6 +138,7 @@ export default function EnvironmentSwitcher({
             <CreateEnvironmentDialog
                 open={create.open}
                 onOpenChange={create.setOpen}
+                source={create.source}
                 name={create.name}
                 onNameChange={create.setName}
                 type={create.type}
@@ -151,8 +154,6 @@ export default function EnvironmentSwitcher({
                 onOpenChange={setManageOpen}
                 environment={selectedEnvironment}
                 pending={manage.pending}
-                confirmationName={manage.confirmationName}
-                onConfirmationChange={manage.setConfirmationName}
                 onProtectionChange={Actions.handler(manage.updateProtection)}
                 onDelete={Actions.handler(manage.remove)}
                 zeeliVaultLink={zeeliVaultLink}
@@ -161,21 +162,33 @@ export default function EnvironmentSwitcher({
     );
 }
 
-/** A new Environment's form, which opens the Environment once it is created. */
+/**
+ * A new Environment's form, empty or duplicating `source`, which opens the Environment once it is created. A
+ * duplicate runs on the source's Compute unless someone picks another.
+ */
 function useCreateEnvironment(
     projectId: string,
     computeResources: ComputeOptionModel[],
     selectEnvironment: (id: string) => void,
 ) {
     const [open, setOpen] = useState(false);
+    const [source, setSource] = useState<EnvironmentOption>();
     const [name, setName] = useState("");
     const [type, setType] = useState<EnvironmentType>("STAGING");
     const [computeId, setComputeId] = useState(computeResources[0]?.id ?? "");
     const create = useApiMutation(appContracts.createEnvironment, { problems: "caller" });
+    const start = (from?: EnvironmentOption) => {
+        setSource(from);
+        setName("");
+        setType("STAGING");
+        if (from && computeResources.some(({ id }) => id === from.computeId)) setComputeId(from.computeId);
+        setOpen(true);
+    };
     const submit = async () => {
+        const body = { name, type, computeId, projectId, copyFromEnvironmentId: source?.id };
         const environment = await Toast.fromMutation(
-            () => create.mutateAsync({ body: { name, type, computeId, projectId } }),
-            "Environment created",
+            () => create.mutateAsync({ body }),
+            source ? "Environment duplicated" : "Environment created",
         );
         if (!environment) return;
         setOpen(false);
@@ -183,7 +196,7 @@ function useCreateEnvironment(
         selectEnvironment(environment.id);
     };
     const pending = create.isPending;
-    return { open, setOpen, name, setName, type, setType, computeId, setComputeId, pending, submit };
+    return { open, setOpen, source, start, name, setName, type, setType, computeId, setComputeId, pending, submit };
 }
 
 /** Protecting and deleting the selected Environment; after a deletion another one opens, or the Projects page. */
@@ -194,7 +207,6 @@ function useManageEnvironment(
     close: () => void,
 ) {
     const navigate = useNavigate();
-    const [confirmationName, setConfirmationName] = useState("");
     const protect = useApiMutation(appContracts.setEnvironmentProtection, { problems: "caller" });
     const deletion = useApiMutation(appContracts.deleteEnvironment, { problems: "caller" });
     const pending = protect.isPending || deletion.isPending;
@@ -209,23 +221,33 @@ function useManageEnvironment(
             protectedEnvironment ? "Deletion protection on" : "Deletion protection off",
         );
     };
+    // An Environment is deleted only once its Apps are gone, so a plain confirm is enough: nothing else goes with it.
     const remove = async () => {
         if (!environment) return;
+        const confirmed = await useConfirmDialog.getState().openConfirmDialog({
+            title: `Delete ${environment.name}?`,
+            description: "It has no Apps, so only the Environment and its shared variables go.",
+            okButton: "Delete Environment",
+            destructive: true,
+        });
+        if (!confirmed) return;
         const deleted = await Toast.fromMutation(
             () =>
                 deletion
-                    .mutateAsync({ params: { environmentId: environment.id }, query: { confirmationName } })
+                    .mutateAsync({
+                        params: { environmentId: environment.id },
+                        query: { confirmationName: environment.name },
+                    })
                     .then(() => true),
             "Environment deleted",
         );
         if (!deleted) return;
         const fallback = environments.find(({ id }) => id !== environment.id);
         close();
-        setConfirmationName("");
         if (fallback) selectEnvironment(fallback.id);
         else await navigate({ href: "/projects" });
     };
-    return { pending, confirmationName, setConfirmationName, updateProtection, remove };
+    return { pending, updateProtection, remove };
 }
 
 /** The current Environment as a chip beside the Project name; switching, creating and settings live inside it. */
@@ -235,6 +257,7 @@ function EnvironmentToolbar({
     canManage,
     onSelect,
     onCreate,
+    onDuplicate,
     onManage,
     onVariables,
     onRename,
@@ -246,6 +269,8 @@ function EnvironmentToolbar({
     canManage: boolean;
     onSelect: (id: string) => void;
     onCreate: () => void;
+    /** Opens the new Environment's form as a copy of the selected one. */
+    onDuplicate: () => void;
     onManage: () => void;
     onVariables: () => void;
     onRename: () => void;
@@ -292,6 +317,11 @@ function EnvironmentToolbar({
                         <DropdownMenuItem onSelect={onCreate}>
                             <Plus /> New Environment
                         </DropdownMenuItem>
+                        {selected && (
+                            <DropdownMenuItem onSelect={onDuplicate}>
+                                <Copy /> Duplicate Environment
+                            </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem onSelect={onVariables}>
                             <Variable /> Shared variables
                         </DropdownMenuItem>
@@ -317,6 +347,7 @@ function EnvironmentToolbar({
 function CreateEnvironmentDialog({
     open,
     onOpenChange,
+    source,
     name,
     onNameChange,
     type,
@@ -329,6 +360,8 @@ function CreateEnvironmentDialog({
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    /** The Environment this one copies, if any. */
+    source?: EnvironmentOption;
     name: string;
     onNameChange: (name: string) => void;
     type: EnvironmentType;
@@ -343,7 +376,13 @@ function CreateEnvironmentDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent size="sm">
                 <DialogHeader>
-                    <DialogTitle>New Environment</DialogTitle>
+                    <DialogTitle>{source ? `Duplicate ${source.name}` : "New Environment"}</DialogTitle>
+                    {source && (
+                        <DialogDescription>
+                            Copies its Apps with their settings and variables, empty Volumes and its shared variables.
+                            Data, domains and Deployments stay behind. Auto-deploy is off on the copies.
+                        </DialogDescription>
+                    )}
                 </DialogHeader>
                 <form
                     className="contents"
@@ -390,7 +429,7 @@ function CreateEnvironmentDialog({
                             Cancel
                         </Button>
                         <Button type="submit" disabled={pending || !name.trim() || !computeId}>
-                            {pending ? "Creating…" : "Create Environment"}
+                            <CreateLabel pending={pending} duplicate={Boolean(source)} />
                         </Button>
                     </DialogFooter>
                 </form>
@@ -404,8 +443,6 @@ function ManageEnvironmentDialog({
     onOpenChange,
     environment,
     pending,
-    confirmationName,
-    onConfirmationChange,
     onProtectionChange,
     onDelete,
     zeeliVaultLink,
@@ -414,8 +451,6 @@ function ManageEnvironmentDialog({
     onOpenChange: (open: boolean) => void;
     environment?: EnvironmentOption;
     pending: boolean;
-    confirmationName: string;
-    onConfirmationChange: (name: string) => void;
     onProtectionChange: (value: boolean) => void;
     onDelete: () => void;
     zeeliVaultLink?: ZeeliVaultLinkViewModel | null;
@@ -433,7 +468,9 @@ function ManageEnvironmentDialog({
                     <div className="flex items-center justify-between gap-6 rounded-lg border bg-card p-4">
                         <div className="min-w-0 space-y-1">
                             <Label htmlFor="environment-protection">Deletion protection</Label>
-                            <p className="text-copy-13 text-muted-foreground">Prevents deleting it.</p>
+                            <p className="text-copy-13 text-muted-foreground">
+                                Prevents deleting it. Turns on when an App first deploys here.
+                            </p>
                         </div>
                         <Switch
                             id="environment-protection"
@@ -450,13 +487,7 @@ function ManageEnvironmentDialog({
                         />
                     )}
                     {environment && (
-                        <DeleteEnvironmentForm
-                            environment={environment}
-                            pending={pending}
-                            confirmationName={confirmationName}
-                            onConfirmationChange={onConfirmationChange}
-                            onDelete={onDelete}
-                        />
+                        <DeleteEnvironmentForm environment={environment} pending={pending} onDelete={onDelete} />
                     )}
                 </DialogBody>
             </DialogContent>
@@ -474,18 +505,14 @@ function deletionBlocker({ protected: locked, appCount = 0 }: EnvironmentOption)
 function DeleteEnvironmentForm({
     environment,
     pending,
-    confirmationName,
-    onConfirmationChange,
     onDelete,
 }: {
     environment: EnvironmentOption;
     pending: boolean;
-    confirmationName: string;
-    onConfirmationChange: (name: string) => void;
     onDelete: () => void;
 }) {
     const blocker = deletionBlocker(environment);
-    const deleteDisabled = pending || Boolean(blocker) || confirmationName !== environment.name;
+    const deleteDisabled = pending || Boolean(blocker);
     return (
         <form
             className="space-y-3 rounded-lg border border-destructive/40 p-3"
@@ -498,16 +525,14 @@ function DeleteEnvironmentForm({
                 <p className="text-label-14">Delete Environment</p>
                 {blocker && <p className="text-copy-13 text-muted-foreground">{blocker}</p>}
             </div>
-            <ConfirmByName
-                id="environment-confirmation"
-                name={environment.name}
-                value={confirmationName}
-                onChange={onConfirmationChange}
-                disabled={Boolean(blocker)}
-            />
             <Button type="submit" variant="destructive" disabled={deleteDisabled}>
                 <Trash /> Delete Environment
             </Button>
         </form>
     );
+}
+
+function CreateLabel({ pending, duplicate }: { pending: boolean; duplicate: boolean }) {
+    if (duplicate) return pending ? "Duplicating…" : "Duplicate Environment";
+    return pending ? "Creating…" : "Create Environment";
 }

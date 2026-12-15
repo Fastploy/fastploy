@@ -20,6 +20,7 @@ import alertService from "../alerts/alert.service";
 import type { BuiltImage } from "../builds/registry.service";
 import githubDeploymentService from "../connections/github-deployment.service";
 import notificationService from "../platform/notification.service";
+import environmentService from "../projects/environment.service";
 import { recordedErrorMessage } from "../utils/api-response.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { withDeadline } from "../utils/deadline.utils";
@@ -336,6 +337,8 @@ export class AppDeploymentService {
         announce({ appId, deploymentId: id, succeeded: !failure, detail: failure });
         if (failure) await alertService.openForApp(appId, "DEPLOYMENT_FAILED", failure, "deployments");
         else await alertService.resolveForApp(appId, "DEPLOYMENT_FAILED");
+        // A rollout that failed may still have run the App or placed its Volumes.
+        await environmentService.markDeployed(appId);
         return true;
     }
 
@@ -357,6 +360,7 @@ export class AppDeploymentService {
             data: { status: "SUPERSEDED", errorMessage: null },
         });
         appChanged(appId);
+        await environmentService.markDeployed(appId);
     }
 
     /** False when it has moved on meanwhile. */

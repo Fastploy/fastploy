@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     updateEnvironment: vi.fn(),
     findEnvironments: vi.fn(),
     updateApps: vi.fn(),
+    updateEnvironments: vi.fn(),
 }));
 vi.mock("../utils/live-changes.utils", () => ({ liveChanges: { publish: mocks.publish } }));
 vi.mock("../adapters/db.client", () => ({
@@ -18,6 +19,7 @@ vi.mock("../adapters/db.client", () => ({
             environment: {
                 findFirst: mocks.findEnvironment,
                 findMany: mocks.findEnvironments,
+                updateMany: mocks.updateEnvironments,
                 create: mocks.createEnvironment,
                 update: mocks.updateEnvironment,
                 delete: mocks.deleteEnvironment,
@@ -29,7 +31,7 @@ vi.mock("../adapters/db.client", () => ({
 
 import { Prisma } from "@prisma/client";
 import { appDeletionSignal } from "../signals/app-deletion.signal";
-import environmentService from "./environment.service";
+import environmentService, { APP_HOLDS_DATA } from "./environment.service";
 
 describe("EnvironmentService.create", () => {
     const input = { name: "Staging EU", computeId: "compute-1", type: "STAGING" } as const;
@@ -51,12 +53,13 @@ describe("EnvironmentService.create", () => {
             name: "Staging EU",
             slug: "staging-eu",
             type: "STAGING",
-            protected: false,
         });
+        // Deletion protection waits for the first successful Deployment.
+        expect(environment).not.toHaveProperty("protected");
         expect(mocks.publish).toHaveBeenCalledOnce();
     });
 
-    it("protects production and leaves the write to the surrounding transaction", async () => {
+    it("leaves production unprotected until something deploys, and the write to the surrounding transaction", async () => {
         const create = vi.fn(async ({ data }) => data);
         const tx = {
             project: { findFirst: mocks.findProject },
@@ -71,7 +74,8 @@ describe("EnvironmentService.create", () => {
             tx,
         );
 
-        expect(environment).toMatchObject({ slug: "environment", protected: true });
+        expect(environment).toMatchObject({ slug: "environment", type: "PRODUCTION" });
+        expect(environment).not.toHaveProperty("protected");
         expect(create).toHaveBeenCalledOnce();
         expect(mocks.createEnvironment).not.toHaveBeenCalled();
         expect(mocks.publish).not.toHaveBeenCalled();
@@ -226,5 +230,44 @@ describe("EnvironmentService.continueDeletions", () => {
             expect.any(Error),
         );
         error.mockRestore();
+    });
+});
+
+describe("EnvironmentService.markDeployed", () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it("turns protection on the first time an App of the Environment holds data", async () => {
+        mocks.findEnvironment.mockResolvedValue({ id: "env-1", organizationId: "org-1" });
+        mocks.updateEnvironments.mockResolvedValue({ count: 1 });
+
+        await environmentService.markDeployed("app-1");
+
+        expect(mocks.findEnvironment).toHaveBeenCalledWith({
+            where: { apps: { some: { id: "app-1", ...APP_HOLDS_DATA } }, deployedAt: null, type: { not: "PREVIEW" } },
+            select: { id: true, organizationId: true },
+        });
+        expect(mocks.updateEnvironments).toHaveBeenCalledWith({
+            where: { id: "env-1", deployedAt: null },
+            data: { deployedAt: expect.any(Date), protected: true },
+        });
+        expect(mocks.publish).toHaveBeenCalledWith({ topic: "organization", id: "org-1", kind: "projects" });
+    });
+
+    it("changes nothing while the App holds no data, once the Environment has, or for an Environment Preview", async () => {
+        mocks.findEnvironment.mockResolvedValue(null);
+
+        await environmentService.markDeployed("app-1");
+
+        expect(mocks.updateEnvironments).not.toHaveBeenCalled();
+        expect(mocks.publish).not.toHaveBeenCalled();
+    });
+
+    it("leaves protection alone when another rollout marked the Environment first", async () => {
+        mocks.findEnvironment.mockResolvedValue({ id: "env-1", organizationId: "org-1" });
+        mocks.updateEnvironments.mockResolvedValue({ count: 0 });
+
+        await environmentService.markDeployed("app-1");
+
+        expect(mocks.publish).not.toHaveBeenCalled();
     });
 });
