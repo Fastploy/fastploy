@@ -2,16 +2,18 @@ import {
     IconArrowLeft as Back,
     IconPlugConnected as Connect,
     IconPackage as Image,
+    IconPlus as Plus,
     IconTag as Tag,
 } from "@tabler/icons-react";
-import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { RegistryConnectionChoice } from "@/shared/model/container-registry-connection-edit.model";
-import { CatchUtils } from "@/shared/utils/catch.utils";
+import { imageName } from "@/shared/utils/image-reference.utils";
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
 import { CommandGroup } from "@/web/components/ui/command";
 import { Input } from "@/web/components/ui/input";
+import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { ImagePullNote } from "@/web/pages/settings/integrations/registries/image-pull-note";
+import { RegistryConnectionDialog } from "@/web/pages/settings/integrations/registries/registry-connection-dialog";
 import {
     type Lookup,
     useImageInspection,
@@ -23,8 +25,31 @@ import { LoadingRow, Row } from "./menu-rows";
 import { QuickActions } from "./quick-actions";
 import type { QuickNext } from "./quick-actions.utils";
 
-type QuickCreate = (key: string, input: object, label: string, next?: QuickNext) => Promise<void>;
+type QuickCreate = (key: string, input: object, label: string, next?: QuickNext, projectName?: string) => Promise<void>;
 type Browse = { connection: RegistryConnectionChoice; repository?: string };
+type Saved = (connection: RegistryConnectionChoice) => void;
+/** Opens the registry dialog; `saved` gets the connection it saved. */
+export type ConnectRegistry = (saved: Saved) => void;
+
+/**
+ * The registry dialog the Container Image page opens, for its menu to render outside the menu's list: rendered inside
+ * it, the dialog's keys would still reach the list through React, so Enter would pick a row instead of submitting
+ * and the arrows would move through the rows.
+ */
+export function useConnectRegistry() {
+    const [saved, setSaved] = useState<{ then: Saved }>();
+    const dialog = saved && (
+        <RegistryConnectionDialog
+            open
+            onOpenChange={(open) => {
+                if (!open) setSaved(undefined);
+            }}
+            onSaved={saved.then}
+        />
+    );
+    const connect: ConnectRegistry = (then) => setSaved({ then });
+    return { connect, dialog };
+}
 
 const matches = (value: string, search: string) => value.toLowerCase().includes(search.trim().toLowerCase());
 
@@ -38,15 +63,18 @@ export function ContainerImagePage({
     busy,
     quickCreate,
     setSearch,
+    connectRegistry,
 }: {
     image: string;
     busy?: string;
     quickCreate: QuickCreate;
     setSearch: (search: string) => void;
+    connectRegistry: ConnectRegistry;
 }) {
     const [browse, setBrowse] = useState<Browse>();
     const [chosen, setChosen] = useState<RegistryConnectionChoice>();
-    const connections = useRegistryConnectionChoices();
+    const [reads, setReads] = useState(0);
+    const connections = useRegistryConnectionChoices(reads);
     // A connection picked by browsing pulls the image as long as it covers what the search box holds.
     const connection = chosen && registryConnectionCovers(chosen.registryHost, image) ? chosen : undefined;
 
@@ -90,6 +118,13 @@ export function ContainerImagePage({
                     setBrowse({ connection: choice });
                     setSearch("");
                 }}
+                connect={() =>
+                    connectRegistry((choice) => {
+                        setReads((count) => count + 1);
+                        setBrowse({ connection: choice });
+                        setSearch("");
+                    })
+                }
             />
         </>
     );
@@ -121,6 +156,7 @@ function AddImage({
             },
             image,
             next,
+            imageName(image),
         );
     // A registry that answers "no such image" is sure; a refusal or an outage may be about access.
     const missing = inspection.value?.problem === "not_found";
@@ -159,34 +195,24 @@ function AddImage({
     );
 }
 
+/** The Registry connections to browse, and for admins a way to add one here, which opens its repositories once saved. */
 function RegistryRows({
     connections,
     open,
+    connect,
 }: {
     connections: Lookup<RegistryConnectionChoice[]>;
     open: (connection: RegistryConnectionChoice) => void;
+    connect: () => void;
 }) {
-    const navigate = useNavigate();
+    const { permissions } = usePermissions();
     if (connections.loading) return <LoadingRow label="Loading Registry connections" />;
-    if (!connections.value?.length)
-        return (
-            <CommandGroup heading="Private images">
-                <Row
-                    icon={Connect}
-                    label="Connect a registry"
-                    hint="GHCR, Docker Hub, GitLab and others"
-                    onSelect={() =>
-                        CatchUtils.detach(
-                            navigate({ href: "/settings/integrations" }),
-                            "open the integrations settings",
-                        )
-                    }
-                />
-            </CommandGroup>
-        );
+    const choices = connections.value ?? [];
+    const canAdd = permissions?.can.manageOrganization === true;
+    if (choices.length === 0 && !canAdd) return null;
     return (
-        <CommandGroup heading="Browse a registry">
-            {connections.value.map((choice) => (
+        <CommandGroup heading={choices.length ? "Browse a registry" : "Private images"}>
+            {choices.map((choice) => (
                 <Row
                     key={choice.id}
                     value={`registry:${choice.id}`}
@@ -197,6 +223,15 @@ function RegistryRows({
                     onSelect={() => open(choice)}
                 />
             ))}
+            {canAdd && (
+                <Row
+                    value="registry:connect"
+                    icon={Plus}
+                    label="Connect a registry"
+                    hint={choices.length ? undefined : "GHCR, Docker Hub, GitLab and others"}
+                    onSelect={connect}
+                />
+            )}
         </CommandGroup>
     );
 }

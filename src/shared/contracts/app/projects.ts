@@ -29,6 +29,37 @@ const projectSummary = ProjectModel.extend({
 
 export type ProjectSummary = z.infer<typeof projectSummary>;
 
+export const githubRepositoryView = z.object({
+    id: z.string(),
+    name: z.string(),
+    fullName: z.string(),
+    private: z.boolean(),
+    defaultBranch: z.string(),
+    owner: z.string(),
+});
+
+export const githubInstallation = z.object({
+    id: z.string(),
+    installationId: z.string(),
+    accountLogin: z.string(),
+    accountType: z.string(),
+    repositorySelection: z.string(),
+    suspendedAt: z.date().nullable(),
+    removedAt: z.date().nullable(),
+});
+
+const templateOption = z.object({
+    name: z.string(),
+    description: z.string(),
+    iconName: z.string().nullish(),
+    versions: z.array(
+        z.object({ value: z.string(), label: z.string(), release: z.string(), recommended: z.boolean() }),
+    ),
+    size: databaseSizeZodModel,
+    minimumVolumeSize: z.number().int(),
+    stats: z.object({ deploys: z.number(), successRate: z.number() }).optional(),
+});
+
 const listProjects = defineContract({
     surface: "app",
     method: "GET",
@@ -36,6 +67,17 @@ const listProjects = defineContract({
     summary: "The Projects the person may read, and the Computes a new one can run on",
     response: z.object({ projects: z.array(projectSummary), computes: z.array(computeOption) }),
     access: { kind: "signedIn" },
+});
+
+/** Read apart from the Projects, so listing them stays cheap: the template statistics count Deployments. */
+const getNewProjectMenu = defineContract({
+    surface: "app",
+    method: "GET",
+    // Outside /projects, so the many changes that read the Projects again leave it be.
+    path: "/new-project-menu",
+    summary: "What the New menu offers a Project it creates: the GitHub installations and the templates",
+    response: z.object({ githubInstallations: z.array(githubInstallation), templates: z.array(templateOption) }),
+    access: { kind: "organization", role: "admin" },
 });
 
 /** Every Project's list and canvas: a change to one Project's Apps or Environments shows in both. */
@@ -70,37 +112,6 @@ const pendingAppChange = z.object({
 });
 
 export type PendingAppChange = z.infer<typeof pendingAppChange>;
-
-export const githubRepositoryView = z.object({
-    id: z.string(),
-    name: z.string(),
-    fullName: z.string(),
-    private: z.boolean(),
-    defaultBranch: z.string(),
-    owner: z.string(),
-});
-
-export const githubInstallation = z.object({
-    id: z.string(),
-    installationId: z.string(),
-    accountLogin: z.string(),
-    accountType: z.string(),
-    repositorySelection: z.string(),
-    suspendedAt: z.date().nullable(),
-    removedAt: z.date().nullable(),
-});
-
-const templateOption = z.object({
-    name: z.string(),
-    description: z.string(),
-    iconName: z.string().nullish(),
-    versions: z.array(
-        z.object({ value: z.string(), label: z.string(), release: z.string(), recommended: z.boolean() }),
-    ),
-    size: databaseSizeZodModel,
-    minimumVolumeSize: z.number().int(),
-    stats: z.object({ deploys: z.number(), successRate: z.number() }).optional(),
-});
 
 const canvasEnvironment = EnvironmentModel.extend({
     compute: z.object({ id: z.string(), name: z.string(), status: z.string() }),
@@ -137,19 +148,41 @@ const getProjectCanvas = defineContract({
 
 const projectChanged = () => [projectsKey()];
 
+export const githubRepositorySelection = z.object({
+    githubAppInstallationId: z.string().uuid(),
+    githubRepositoryId: z.string().min(1),
+    githubRepositoryOwner: z.string().min(1),
+    githubRepositoryName: z.string().min(1),
+});
+
+/** Browsing reads any repository the installation reaches, so it takes the access that creates Apps there. */
+const browsesRepositories = {
+    kind: "inHandler",
+    reason: "Creating Apps in the Project named, or creating Projects without one.",
+} as const;
+
 export const projectsContracts = {
     listProjects,
+    getNewProjectMenu,
     getProjectCanvas,
-    listProjectRepositories: defineContract({
+    listGitHubRepositories: defineContract({
         surface: "app",
         method: "GET",
-        path: "/projects/:projectId/github-repositories",
-        summary: "The repositories a GitHub App installation reaches, to add an App or a Stack from",
-        params: projectParams,
-        query: z.object({ installationId: z.string().uuid() }),
+        path: "/github/repositories",
+        summary:
+            "The repositories a GitHub App installation reaches, to add an App or a Stack to the Project named, or to a new Project",
+        query: z.object({ installationId: z.string().uuid(), projectId: z.string().optional() }),
         response: z.array(githubRepositoryView),
-        // Browsing reads any repository the installation reaches, so it takes the access that creates Apps.
-        access: createApps,
+        access: browsesRepositories,
+    }),
+    listGitHubBranches: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/github/branches",
+        summary: "A repository's branches, its default first, for the source of a new App or Stack",
+        query: githubRepositorySelection.extend({ projectId: z.string().optional() }),
+        response: z.array(z.string()),
+        access: browsesRepositories,
     }),
     createApp: defineContract({
         surface: "app",
@@ -283,17 +316,34 @@ export const projectsContracts = {
         access: { kind: "resource", resource: "app", param: "appId", level: "write" },
         invalidates: ({ params }) => [["app", "apps", params?.appId], projectsKey()],
     }),
-    saveProject: defineContract({
+    createProject: defineContract({
         surface: "app",
         method: "POST",
         path: "/projects",
-        summary: "Create a Project on a Compute, or rename one with projectId",
-        body: z.object({
-            projectName: z.string().trim().min(1),
-            projectId: z.string().optional(),
-            computeId: z.string().optional(),
-        }),
-        response: z.object({ id: z.string(), created: z.boolean() }),
+        summary:
+            "Create a Project with its Production Environment, named after what it is created for and numbered when the name is taken; it runs on the Compute named, or the Organization's only one",
+        body: z.object({ name: z.string().trim().min(1), computeId: z.string().optional() }),
+        response: z.object({ id: z.string(), name: z.string(), environmentId: z.string() }),
+        access: { kind: "organization", role: "admin" },
+        invalidates: () => [projectsKey()],
+    }),
+    discardNewProject: defineContract({
+        surface: "app",
+        method: "POST",
+        path: "/projects/discard",
+        summary: "Remove a Project the New menu created when its first App could not be added; only while it is empty",
+        body: z.object({ projectId: z.string().min(1) }),
+        response: z.undefined(),
+        access: { kind: "organization", role: "admin" },
+        invalidates: () => [projectsKey()],
+    }),
+    renameProject: defineContract({
+        surface: "app",
+        method: "POST",
+        path: "/projects/rename",
+        summary: "Rename a Project",
+        body: z.object({ projectId: z.string().min(1), name: z.string().trim().min(1) }),
+        response: z.object({ id: z.string() }),
         access: { kind: "organization", role: "admin" },
         invalidates: () => [projectsKey()],
     }),

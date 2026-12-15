@@ -7,7 +7,6 @@ import { useShallow } from "zustand/react/shallow";
 import { formatRelativeTime } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import { splitDetail } from "@/shared/model/alert.model";
-import type { ComputeOptionModel } from "@/shared/model/compute-management.model";
 import { computeFleetStatus } from "@/shared/status/compute";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageSection } from "@/web/components/custom/page-header";
@@ -23,7 +22,7 @@ import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ConnectComputeDialog } from "../compute/compute-dialogs";
-import { EditProjectDialog } from "../projects/edit-project-dialog";
+import { NewProjectButton, NewProjectLink } from "../projects/new-project-button";
 import {
     type AppState,
     type AttentionItem,
@@ -38,13 +37,7 @@ import {
 import { FleetSection } from "./overview-fleet";
 import { BusiestAppsSection, ComputeSection, RecentDeploymentsSection } from "./overview-panels";
 
-export default function OverviewDashboard({
-    data,
-    computeOptions,
-}: {
-    data: OverviewData;
-    computeOptions: ComputeOptionModel[];
-}) {
+export default function OverviewDashboard({ data }: { data: OverviewData }) {
     const apps = data.projects.flatMap((project) =>
         project.apps.map((app) => ({ ...app, projectId: project.id, projectName: project.name })),
     );
@@ -68,14 +61,13 @@ export default function OverviewDashboard({
         (appId) => data.deployments.find((deployment) => deployment.appId === appId && deployment.status === "ERROR"),
     );
     const hasCompute = data.computes.length > 0;
-    const createProject = data.isAdmin && hasCompute && <EditProjectDialog computeResources={computeOptions} />;
 
     return (
         <>
             <PageHeader
                 title={answer.title}
                 description={overviewContext(data, counts, readOpenAlerts, stateOf)}
-                actions={data.projects.length > 0 && createProject}
+                actions={data.isAdmin && hasCompute && <NewProjectButton />}
             />
             {/* Without the list, an empty Needs attention would claim nothing is wrong. */}
             {alertList.error && !alertList.data && <ErrorBlock presentation={presentFailure(alertList.error)} />}
@@ -86,7 +78,7 @@ export default function OverviewDashboard({
                 projects={data.projects}
                 statuses={new Map(apps.map(({ id }, i) => [id, statuses[i]]))}
                 // A Project runs on a Compute, so without one the first step is adding it.
-                emptyAction={createProject || (data.isAdmin && <ConnectComputeDialog />)}
+                emptyAction={data.isAdmin && (hasCompute ? <NewProjectLink /> : <ConnectComputeDialog />)}
                 emptyHint={projectsEmptyHint(data.isAdmin, hasCompute)}
             />
             <ActivitySections data={data} hasApps={apps.length > 0} />

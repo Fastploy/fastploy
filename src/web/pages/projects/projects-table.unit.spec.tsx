@@ -39,19 +39,19 @@ let reducedMotion = false;
 let api: ReturnType<typeof createTestApi>;
 let routing = createTestRouter();
 
-function table(data: ProjectSummaryModel[], isAdmin = true) {
+function table(data: ProjectSummaryModel[], isAdmin = true, hasCompute = true) {
     return (
         <routing.wrapper>
             <api.wrapper>
-                <ProjectsTable data={data} isAdmin={isAdmin} computeResources={[{ id: "c1", name: "Main" }]} />
+                <ProjectsTable data={data} isAdmin={isAdmin} hasCompute={hasCompute} />
             </api.wrapper>
         </routing.wrapper>
     );
 }
 
-const renderTable = (data: ProjectSummaryModel[], isAdmin = true) => {
+const renderTable = (data: ProjectSummaryModel[], isAdmin = true, hasCompute = true) => {
     routing = createTestRouter(`/projects?${mocks.search}`);
-    return render(table(data, isAdmin));
+    return render(table(data, isAdmin, hasCompute));
 };
 const callsOf = (contract: (typeof appContracts)[keyof typeof appContracts]) =>
     api.calls.filter((call) => call.contract === contract);
@@ -63,6 +63,11 @@ function openMenu(name: string) {
 beforeEach(() => {
     mocks.search = new URLSearchParams();
     api = createTestApi();
+    api.answer(appContracts.listProjects, {
+        projects: [],
+        computes: [{ id: "c1", name: "Main" }],
+    });
+    api.answer(appContracts.getNewProjectMenu, { githubInstallations: [], templates: [] });
     reducedMotion = false;
     vi.stubGlobal(
         "matchMedia",
@@ -117,22 +122,29 @@ describe("ProjectsTable", () => {
         expect(screen.getByText("Page 1 of 2")).toBeTruthy();
     });
 
-    it("says when there are no Projects, with Create Project for admins only", () => {
+    it("says when there are no Projects, with New Project for admins only", async () => {
         renderTable([]);
         expect(screen.getByText("No Projects yet")).toBeTruthy();
-        expect(screen.getByRole("button", { name: /Create Project/ })).toBeTruthy();
+        expect(await screen.findByRole("button", { name: /New Project/ })).toBeTruthy();
         cleanup();
         renderTable([], false);
-        expect(screen.queryByRole("button", { name: /Create Project/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /New Project/ })).toBeNull();
     });
 
-    it("opens the new Project dialog from the URL and clears it on close", () => {
-        mocks.search = new URLSearchParams("new=project&tab=x");
+    it("asks for a Compute before the first Project", () => {
+        renderTable([], true, false);
+        expect(screen.getByText("Add a Compute to run them on first.")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /New Project/ })).toBeNull();
+    });
+
+    it("opens the page's New Project menu from the empty state through its link", async () => {
+        mocks.search = new URLSearchParams("tab=x");
         renderTable([]);
-        expect(screen.getByRole("dialog", { name: "Create Project" })).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-        expect(routing.navigate).toHaveBeenCalledWith(
-            expect.objectContaining({ href: "/projects?tab=x", replace: true, resetScroll: false }),
+        fireEvent.click(await screen.findByRole("button", { name: /New Project/ }));
+        await waitFor(() =>
+            expect(routing.navigate).toHaveBeenCalledWith(
+                expect.objectContaining({ href: "/projects?tab=x&new=project", resetScroll: false }),
+            ),
         );
     });
 

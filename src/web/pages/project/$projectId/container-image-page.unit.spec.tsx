@@ -1,10 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
-import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { answerImageLookups } from "@/__tests__/image-lookups.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { appContracts } from "@/shared/contracts/app";
 import { Command, CommandInput, CommandList } from "@/web/components/ui/command";
-import { ContainerImagePage } from "./container-image-page";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { ContainerImagePage, useConnectRegistry } from "./container-image-page";
 
 const mocks = vi.hoisted(() => ({
     choices: vi.fn(),
@@ -20,7 +22,9 @@ let routing = createTestRouter();
 function Providers({ children }: { children: ReactNode }) {
     return (
         <routing.wrapper>
-            <api.wrapper>{children}</api.wrapper>
+            <api.wrapper>
+                <TooltipProvider>{children}</TooltipProvider>
+            </api.wrapper>
         </routing.wrapper>
     );
 }
@@ -28,15 +32,25 @@ function Providers({ children }: { children: ReactNode }) {
 const acme = { id: "acme", name: "GHCR acme", provider: "GHCR", registryHost: "ghcr.io/acme", createdAt: new Date() };
 const success = <T,>(data: T) => ({ status: "success", data });
 
+/** The page as the New menu holds it: in the menu's list, with the registry dialog outside it. */
 function Page() {
     const [search, setSearch] = useState("");
+    const registry = useConnectRegistry();
     return (
-        <Command shouldFilter={false}>
-            <CommandInput value={search} onValueChange={setSearch} placeholder="Image" />
-            <CommandList>
-                <ContainerImagePage image={search} quickCreate={mocks.quick} setSearch={setSearch} />
-            </CommandList>
-        </Command>
+        <>
+            <Command shouldFilter={false}>
+                <CommandInput value={search} onValueChange={setSearch} placeholder="Image" />
+                <CommandList>
+                    <ContainerImagePage
+                        image={search}
+                        quickCreate={mocks.quick}
+                        setSearch={setSearch}
+                        connectRegistry={registry.connect}
+                    />
+                </CommandList>
+            </Command>
+            {registry.dialog}
+        </>
     );
 }
 
@@ -115,6 +129,7 @@ it("browses a connection's repositories and tags, then adds the image it picked 
         },
         "ghcr.io/acme/web:1.2",
         "deploy",
+        "web",
     );
 
     // An image outside the connection's namespace goes back to the best match.
@@ -154,6 +169,7 @@ it("warns about a private image no connection covers, and still adds it", async 
         { kind: "image", containerImageSource: "quay.io/a/b", containerRegistryConnectionId: null, port: undefined },
         "quay.io/a/b",
         "deploy",
+        "b",
     );
 });
 
@@ -168,7 +184,13 @@ it("adds the image without deploying when its Variables come first", async () =>
     expect(variablesFirst?.getAttribute("aria-label")).toBe("Add variables first");
     await act(async () => variablesFirst?.click());
     expect(mocks.quick).toHaveBeenCalledTimes(1);
-    expect(mocks.quick).toHaveBeenCalledWith("image", expect.objectContaining({ port: 3000 }), "nginx:1", "variables");
+    expect(mocks.quick).toHaveBeenCalledWith(
+        "image",
+        expect.objectContaining({ port: 3000 }),
+        "nginx:1",
+        "variables",
+        "nginx",
+    );
 });
 
 it("does not add an image its registry says does not exist", async () => {
@@ -202,10 +224,52 @@ it("says why a connection's repositories cannot be listed, and when nothing matc
     expect(screen.getByText("Nothing matches “zzz”.")).toBeTruthy();
 });
 
-it("sends someone without a Registry connection to connect one", async () => {
-    mocks.choices.mockResolvedValue(success([]));
+it("connects a registry over the picker for an admin, then opens the saved connection's repositories", async () => {
+    mocks.choices.mockResolvedValueOnce(success([])).mockResolvedValue(success([acme]));
+    api.answer(appContracts.getMe, testMe());
+    api.answer(appContracts.saveRegistryConnection, { message: "Container Registry saved", connection: acme });
     render(<Page />, { wrapper: Providers });
     fireEvent.click(await screen.findByRole("option", { name: /Connect a registry/ }));
-    expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/settings/integrations" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add Container Registry" });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "GHCR acme" } });
+    fireEvent.change(within(dialog).getByPlaceholderText("ghcr.io"), { target: { value: "ghcr.io/acme" } });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Add Container Registry" })));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("option", { name: /ghcr.io\/acme\/api/ })).toBeTruthy();
+    expect(mocks.repositories).toHaveBeenCalledWith("acme");
+    expect(routing.navigate).not.toHaveBeenCalled();
+});
+
+it("submits the registry form on Enter, which never reaches the picker's rows behind it", async () => {
+    api.answer(appContracts.getMe, testMe());
+    api.answer(appContracts.saveRegistryConnection, { message: "Container Registry saved", connection: acme });
+    render(<Page />, { wrapper: Providers });
+    // A connection is listed, so the picker has a row Enter could pick.
+    expect(await screen.findByRole("option", { name: /GHCR acme/ })).toBeTruthy();
+    fireEvent.click(option(/Connect a registry/));
+    const dialog = await screen.findByRole("dialog", { name: "Add Container Registry" });
+    const name = within(dialog).getByLabelText("Name") as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "GHCR acme" } });
+    fireEvent.change(within(dialog).getByPlaceholderText("ghcr.io"), { target: { value: "ghcr.io/acme" } });
+
+    const notCancelled = fireEvent.keyDown(name, { key: "Enter" });
+    expect(notCancelled).toBe(true);
+    expect(mocks.repositories).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Add Container Registry" })).toBeTruthy();
+    // jsdom submits no form on Enter; a browser does, for an Enter nobody cancelled.
+    await act(async () => name.form?.requestSubmit());
+    await waitFor(() =>
+        expect(api.calls.some(({ contract }) => contract === appContracts.saveRegistryConnection)).toBe(true),
+    );
+    expect(mocks.quick).not.toHaveBeenCalled();
+});
+
+it("offers connecting a registry to admins only", async () => {
+    mocks.choices.mockResolvedValue(success([]));
+    api.answer(appContracts.getMe, testMe({ admin: false }));
+    render(<Page />, { wrapper: Providers });
+    await waitFor(() => expect(mocks.choices).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.queryByRole("option", { name: /Connect a registry/ })).toBeNull();
 });

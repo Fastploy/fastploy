@@ -1,5 +1,6 @@
 import { appPath, environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { chooseFromMenu, expect, storageStateOf, test } from "./support/fixtures";
+import { createCompute } from "./support/seed/compute";
 import { createProjectWithApp } from "./support/seed/projects";
 
 test.use({ storageState: storageStateOf("owner") });
@@ -137,4 +138,34 @@ test("a Project where nothing has deployed is deleted with a plain confirm", asy
     await expect
         .poll(async () => (await db.project.findUnique({ where: { id: project.id } }))?.deletionRequestedAt ?? "gone")
         .not.toBeNull();
+});
+
+test.describe("a new Organization", () => {
+    test.use({ storageState: { cookies: [], origins: [] } });
+
+    test("New Project creates the Project with its first App, on the only Compute", async ({
+        page,
+        freshOwner,
+        db,
+    }) => {
+        const { organizationId } = freshOwner;
+        const compute = await createCompute(db, organizationId, new Date());
+        await page.goto("/projects");
+        // The empty state's New Project opens the header's menu.
+        await expect(page.getByText("No Projects yet")).toBeVisible();
+        await page.getByRole("button", { name: "New Project" }).last().click();
+        const menu = page.getByRole("dialog", { name: "New Project" });
+        // With one Compute there is nothing to choose.
+        await expect(menu.getByRole("combobox", { name: "Runs on" })).toHaveCount(0);
+        await menu.getByRole("option", { name: /^Empty App/ }).click();
+
+        await expect(page.getByRole("heading", { name: "New Project, Production", level: 1 })).toBeVisible();
+        const project = await db.project.findFirstOrThrow({
+            where: { organizationId },
+            include: { apps: true, environments: true },
+        });
+        expect(project.name).toBe("New Project");
+        expect(project.apps).toHaveLength(1);
+        expect(project.environments).toEqual([expect.objectContaining({ type: "PRODUCTION", computeId: compute.id })]);
+    });
 });

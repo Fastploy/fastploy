@@ -101,9 +101,11 @@ export default function ProjectCanvas({
                     permissions?.canCreateApp(projectId) && (
                         <CreateProjectActions
                             key="create-actions"
-                            projectId={projectId}
-                            environmentId={environment.id}
-                            environmentName={environment.name}
+                            target={{
+                                projectId,
+                                environmentId: environment.id,
+                                environmentName: environment.name,
+                            }}
                             githubInstallations={canvas.githubInstallations}
                             templates={canvas.templates}
                             canConnectGitHub={canManage}

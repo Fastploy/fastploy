@@ -2,11 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 vi.mock("./overview-dashboard", () => ({
-    default: ({ data, computeOptions }: { data: { projects: unknown[] }; computeOptions: unknown[] }) => (
-        <p>
-            {data.projects.length} Projects, {computeOptions.length} Computes
-        </p>
-    ),
+    default: ({ data }: { data: { projects: unknown[] } }) => <p>{data.projects.length} Projects</p>,
 }));
 
 import { createTestApi } from "@/__tests__/api-test-client";
@@ -33,7 +29,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("shows the Overview the API answers, with the Computes a new Project may use", async () => {
+it("shows the Overview the API answers", async () => {
     api.answer(appContracts.getOverview, {
         data: {
             isAdmin: true,
@@ -41,11 +37,10 @@ it("shows the Overview the API answers, with the Computes a new Project may use"
             deployments: [],
             computes: [],
         },
-        computeOptions: [{ id: "c", name: "Primary" }],
     });
     renderPage();
     expect(screen.getByRole("status", { name: "Loading page" })).toBeTruthy();
-    expect(await screen.findByText("1 Projects, 1 Computes")).toBeTruthy();
+    expect(await screen.findByText("1 Projects")).toBeTruthy();
 });
 
 it("says what failed when the Overview cannot load", async () => {
@@ -61,10 +56,9 @@ it("reads the usage again on its own, as Monitoring does", async () => {
     });
     api.answer(appContracts.getOverview, {
         data: { isAdmin: true, projects: [], deployments: [], computes: [] },
-        computeOptions: [],
     });
     renderPage();
-    await screen.findByText("0 Projects, 0 Computes");
+    await screen.findByText("0 Projects");
     const reads = () => api.calls.filter(({ contract }) => contract === appContracts.getOverview).length;
     expect(reads()).toBe(1);
     await act(async () => {

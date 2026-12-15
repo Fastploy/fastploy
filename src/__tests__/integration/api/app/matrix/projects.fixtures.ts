@@ -17,8 +17,10 @@ export function projectsFixtures(ids: OrganizationIds) {
     const app = { params: { appId: ids.appId } };
     return {
         listProjects: {},
+        getNewProjectMenu: {},
         getProjectCanvas: project,
-        listProjectRepositories: { ...project, query: { installationId: INSTALLATION } },
+        listGitHubRepositories: { query: { installationId: INSTALLATION, projectId: ids.projectId } },
+        listGitHubBranches: { query: { ...repository, projectId: ids.projectId } },
         createApp: { ...project, body: { name: "worker", environmentId: ids.environmentId } },
         createAppsFromTemplate: { ...project, body: { environmentId: ids.environmentId, templateName: "Redis" } },
         createAppFromQuickSource: { ...project, body: { environmentId: ids.environmentId, source: { kind: "empty" } } },
@@ -27,7 +29,9 @@ export function projectsFixtures(ids: OrganizationIds) {
         listStagedChanges: { ...project, query: { environmentId: ids.environmentId, appIds: ids.appId } },
         deployProjectChanges: { ...project, body: { environmentId: ids.environmentId, appIds: [ids.appId] } },
         discardStagedChanges: { ...app, body: {} },
-        saveProject: { body: { projectName: "Shop" } },
+        createProject: { body: { name: "Shop" } },
+        discardNewProject: { body: { projectId: ids.projectId } },
+        renameProject: { body: { projectId: ids.projectId, name: "Shop" } },
         deleteProject: { ...project, query: { confirmationName: "Shop" } },
     } satisfies Record<keyof typeof projectsContracts, Fixture> as Record<string, Fixture>;
 }
@@ -54,7 +58,6 @@ export function stacksFixtures(ids: OrganizationIds) {
     const project = { params: { projectId: ids.projectId } };
     const stack = { params: { stackId: ids.stackId } };
     return {
-        listStackBranches: { ...project, query: repository },
         findStackComposeFiles: { ...project, query: { ...repository, branch: "main" } },
         readStackComposeFile: { ...project, query: { ...repository, branch: "main", path: "compose.yaml" } },
         analyzeStackDraft: { ...project, body: { name: "shop", sourceYaml: "services: {}", envFile: "" } },

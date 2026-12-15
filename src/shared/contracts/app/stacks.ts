@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { type ActivitySpec, defineContract } from "@/shared/api/contract";
 import { publicStackServicesZodModel, saveStackDraftZodModel, stackAnalysisZodModel } from "@/shared/model/stack.model";
-import { projectsKey } from "./projects";
+import { githubRepositorySelection, projectsKey } from "./projects";
 
 const projectParams = z.object({ projectId: z.string() });
 const stackParams = z.object({ stackId: z.string().uuid() });
@@ -9,13 +9,6 @@ const stackParams = z.object({ stackId: z.string().uuid() });
 const createsApps = { kind: "resource", resource: "project", param: "projectId", level: "createApp" } as const;
 const writeStack = { kind: "resource", resource: "stack", param: "stackId", level: "write" } as const;
 const deployStack = { kind: "resource", resource: "stack", param: "stackId", level: "deploy" } as const;
-
-const repositorySelection = z.object({
-    githubAppInstallationId: z.string().uuid(),
-    githubRepositoryId: z.string().min(1),
-    githubRepositoryOwner: z.string().min(1),
-    githubRepositoryName: z.string().min(1),
-});
 
 /** A Stack's lifecycle runs in the background: the Stack page and the canvas read it again as it moves. */
 const stackChanged = (stackId: string | undefined) => [["app", "stacks", stackId], projectsKey()];
@@ -29,23 +22,13 @@ const onStack = (action: string, summary: (query: Record<string, unknown>) => st
 const sourcePath = (segment: string) => `/projects/:projectId/stack-sources/${segment}` as const;
 
 export const stacksContracts = {
-    listStackBranches: defineContract({
-        surface: "app",
-        method: "GET",
-        path: sourcePath("branches"),
-        summary: "A repository's branches, its default first, for the source of a new App or Stack",
-        params: projectParams,
-        query: repositorySelection,
-        response: z.array(z.string()),
-        access: createsApps,
-    }),
     findStackComposeFiles: defineContract({
         surface: "app",
         method: "GET",
         path: sourcePath("compose-files"),
         summary: "The Compose files on a branch of a repository",
         params: projectParams,
-        query: repositorySelection.extend({ branch: z.string().min(1) }),
+        query: githubRepositorySelection.extend({ branch: z.string().min(1) }),
         response: z.array(z.string()),
         access: createsApps,
     }),
@@ -55,7 +38,7 @@ export const stacksContracts = {
         path: sourcePath("compose-file"),
         summary: "One Compose file of a branch, with the commit it was read at",
         params: projectParams,
-        query: repositorySelection.extend({ branch: z.string().min(1), path: z.string().min(1) }),
+        query: githubRepositorySelection.extend({ branch: z.string().min(1), path: z.string().min(1) }),
         response: z.object({ content: z.string(), blobSha: z.string(), commitSha: z.string(), path: z.string() }),
         access: createsApps,
     }),
@@ -93,7 +76,7 @@ export const stacksContracts = {
         path: "/projects/:projectId/stacks/link-file",
         summary: "Link an Environment to a fastploy.yaml in a GitHub repository and plan it, without applying",
         params: projectParams,
-        body: repositorySelection.extend({
+        body: githubRepositorySelection.extend({
             environmentId: z.string().min(1),
             gitBranch: z.string().min(1),
             sourcePath: z.string().trim().max(256).optional(),
