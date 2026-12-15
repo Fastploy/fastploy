@@ -15,22 +15,25 @@ export type AppDomainRow = z.infer<typeof appDomainRowZodModel>;
 
 const dnsAnswerZodModel = z.object({ type: z.enum(["A", "AAAA", "CNAME"]), value: z.string() });
 
+const dnsRecordZodModel = z.object({
+    purpose: z.enum(["CERTIFICATE", "TRAFFIC"]),
+    type: z.enum(["A", "CNAME"]),
+    name: z.string(),
+    value: z.string(),
+    state: z.enum(["FOUND", "PROXIED", "MISSING", "MISMATCH", "PROPAGATING"]),
+    found: z.array(dnsAnswerZodModel).optional(),
+});
+
+const cloudflareOfferZodModel = z.enum(["connect", "add"]).nullable();
+
 const domainRowZodModel = z.object({
     id: z.string(),
     name: z.string(),
     status: z.string(),
     statusMessage: z.string().nullable(),
+    /** Serve every subdomain: the Compute `*.<name>` points at, null while it is off. */
     computeId: z.string().nullable(),
-    records: z.array(
-        z.object({
-            purpose: z.enum(["CERTIFICATE", "TRAFFIC"]),
-            type: z.enum(["A", "CNAME"]),
-            name: z.string(),
-            value: z.string(),
-            state: z.enum(["FOUND", "PROXIED", "MISSING", "MISMATCH", "PROPAGATING"]),
-            found: z.array(dnsAnswerZodModel).optional(),
-        }),
-    ),
+    records: z.array(dnsRecordZodModel),
     /** The records are then empty. */
     dnsError: z.string().nullable(),
     /** The page reads them after the list. */
@@ -77,7 +80,7 @@ export const domainContracts = {
             builtIn: z.array(builtInDomainRowZodModel),
             computes: z.array(z.object({ id: z.string(), name: z.string() })),
             /** Nothing on a platform without Cloudflare. */
-            offerCloudflare: z.enum(["connect", "add"]).nullable(),
+            offerCloudflare: cloudflareOfferZodModel,
         }),
         access: { kind: "organization", role: "admin" },
     }),
@@ -93,7 +96,7 @@ export const domainContracts = {
         surface: "app",
         method: "POST",
         path: "/domains",
-        summary: "Add a Domain and the Compute its App domains point to",
+        summary: "Add a Domain by its name",
         body: domainCreateZodModel,
         response: z.object({ domainId: z.string(), managed: z.boolean() }),
         access: { kind: "organization", role: "admin" },
@@ -117,11 +120,49 @@ export const domainContracts = {
         access: domainAdmin,
         invalidates: () => [domainsKey()],
     }),
-    setDomainCompute: defineContract({
+    listCloudflareZones: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/domains/cloudflare-zones",
+        summary:
+            "The zones of the Organization's Cloudflare accounts, each marked when it is added already, another Organization manages it, or adding it replaces an _acme-challenge record; and the connections Cloudflare refused",
+        response: z.object({
+            zones: z.array(
+                z.object({
+                    name: z.string(),
+                    account: z.string(),
+                    added: z.boolean(),
+                    note: z.enum(["OTHER_ORGANIZATION", "REPLACES_CHALLENGE"]).nullable(),
+                }),
+            ),
+            refused: z.array(z.object({ accounts: z.array(z.string()), message: z.string(), reconnect: z.boolean() })),
+        }),
+        access: { kind: "organization", role: "admin" },
+    }),
+    addCloudflareZones: defineContract({
         surface: "app",
         method: "POST",
-        path: "/domains/:domainId/compute",
-        summary: "Point a Domain's App domains to another Compute, or to none",
+        path: "/domains/cloudflare-zones",
+        summary: "Add zones of the Organization's Cloudflare accounts as Domains, which writes their records at once",
+        body: z.object({ names: z.array(z.string().min(1).max(253)).min(1).max(100) }),
+        response: z.object({
+            added: z.number().int(),
+            failed: z.array(z.object({ name: z.string(), message: z.string() })),
+        }),
+        access: { kind: "organization", role: "admin" },
+        invalidates: () => [domainsKey()],
+        activity: {
+            action: "domain.add",
+            target: () => ({ type: "domain", id: "" }),
+            summary: (_input, output) =>
+                `Added ${(output as { added?: number } | undefined)?.added ?? 0} Domains from Cloudflare`,
+        },
+    }),
+    setEverySubdomain: defineContract({
+        surface: "app",
+        method: "POST",
+        path: "/domains/:domainId/every-subdomain",
+        summary: "Serve every subdomain of a Domain from a Compute, or with none only the hostnames Apps use",
         params: domainParams,
         body: z.object({ computeId: z.string().nullable() }),
         response: z.object({ message: z.string() }),
@@ -148,22 +189,41 @@ export const domainContracts = {
         surface: "app",
         method: "GET",
         path: "/apps/:appId/domains/options",
-        summary:
-            "What the domain picker offers: the Compute's domain with a suggested name, and the Organization's Domains",
+        summary: "What Add custom domain suggests: the Organization's Domains, and a name for the App below them",
         params: appParams,
         response: z.object({
-            builtInDomain: z.string(),
-            suggestedSubdomain: z.string(),
             appSubdomain: z.string(),
             domains: z.array(z.object({ id: z.string(), name: z.string(), status: domainStatusZodModel })),
         }),
         access: { kind: "resource", resource: "app", param: "appId", level: "write" },
     }),
+    getAppDomainSetup: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/domains/:appDomainId/setup",
+        summary:
+            "What an App domain still needs: who writes its DNS records, the records to add by hand with what DNS shows, and its status",
+        params: appDomainParams,
+        response: z.object({
+            hostname: z.string(),
+            /** The Domain it is below; null for a generated domain. */
+            domainName: z.string().nullable(),
+            status: appDomainStatusZodModel,
+            statusMessage: z.string().nullable(),
+            provider: z.enum(["GENERATED", "MANAGED", "CLOUDFLARE", "OTHER"]),
+            /** Set when the domain's nameservers are Cloudflare's: connect it, or add the account that holds it. */
+            offerCloudflare: cloudflareOfferZodModel,
+            askAdminForCloudflare: z.boolean(),
+            records: z.array(dnsRecordZodModel),
+        }),
+        access: { ...appDomainWrite, level: "read" },
+    }),
     saveAppDomain: defineContract({
         surface: "app",
         method: "POST",
         path: "/apps/:appId/domains",
-        summary: "Add a custom domain to an App, or change one of its domains when the body names it",
+        summary:
+            "Add a custom domain to an App, adding the Domain it is below when an admin asks and it is not added yet, or change one of the App's domains when the body names it",
         params: appParams,
         body: appDomainEditZodModel.extend({ id: z.string().nullish() }),
         response: z.object({ appDomainId: z.string(), status: appDomainStatusZodModel }),

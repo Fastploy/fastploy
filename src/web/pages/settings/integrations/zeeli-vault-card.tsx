@@ -11,7 +11,7 @@ import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
-import { useConnectRedirect } from "./integration-actions";
+import { useZeeliVaultInstall } from "./integration-actions";
 import IntegrationCard, { IntegrationMenu, IntegrationRow, IntegrationRows, RowMark } from "./integration-card";
 
 const DESCRIPTION = (
@@ -41,7 +41,7 @@ export function ZeeliVaultCardLoading() {
  * and every Environment, including those an agent links with `fastploy link`, then reads its secrets from Vault.
  */
 export default function ZeeliVaultCard({ view }: { view: ZeeliVaultInstallationView | null }) {
-    const { connecting, connect } = useConnectRedirect(appContracts.startZeeliVaultInstall);
+    const { connecting, connect } = useZeeliVaultInstall();
     return (
         <IntegrationCard
             icon={<ProductIcon.variables />}

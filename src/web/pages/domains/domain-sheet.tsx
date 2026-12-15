@@ -17,11 +17,11 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
-import { ComputeTarget, DnsRecords } from "./dns-records";
+import { DnsRecords, EverySubdomain } from "./dns-records";
 import { CLOUDFLARE_REFUSED_MESSAGE, DomainStateBadge, ProviderMark, ReconnectCloudflareLink } from "./domain-status";
 import { type CloudflareOffer, domainState } from "./domain-status.utils";
 
-/** One domain in full: its Compute, App domains and DNS records, and what to do about them. */
+/** One domain in full: whether it serves every subdomain, its App domains and DNS records, and what to do about them. */
 export function DomainSheet({
     domain,
     computes,
@@ -63,8 +63,8 @@ export function DomainSheet({
                 {domain.dnsError && domain.dnsError !== domain.statusMessage && (
                     <p className="text-copy-13 text-warning">{domain.dnsError}</p>
                 )}
-                <Section title="Compute">
-                    <ComputeTarget domainId={domain.id} computeId={domain.computeId} computes={computes} />
+                <Section title="Subdomains">
+                    <EverySubdomain domain={domain} computes={computes} />
                 </Section>
                 <Section title="App domains">
                     <AppDomainList

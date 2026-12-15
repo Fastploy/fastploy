@@ -105,10 +105,15 @@ describe("Integrations on /api/app", () => {
         mocks.startInstall.mockResolvedValue("https://vault.test/install");
         mocks.disconnectVault.mockResolvedValue({ vaultError: "Vault refused." });
         const call = appApi(integrationRoutes);
-        expect((await call("POST", "/integrations/cloudflare/connect")).json).toEqual({
+        expect((await call("POST", "/integrations/cloudflare/connect", { body: {} })).json).toEqual({
             url: "https://dash.cloudflare.test/consent",
         });
-        expect(mocks.startConnect).toHaveBeenCalledWith(OWNER);
+        expect(mocks.startConnect).toHaveBeenCalledWith(OWNER, undefined);
+        // Connecting from an App's Add custom domain comes back to that App, never to another origin.
+        await call("POST", "/integrations/cloudflare/connect", { body: { returnTo: "/project/p/app/a?tab=settings" } });
+        expect(mocks.startConnect).toHaveBeenLastCalledWith(OWNER, "/project/p/app/a?tab=settings");
+        for (const returnTo of ["//evil.example", "https://evil.example/", "/\\evil.example"])
+            expect((await call("POST", "/integrations/cloudflare/connect", { body: { returnTo } })).status).toBe(422);
         expect((await call("POST", "/integrations/zeeli-vault/install")).json).toEqual({
             url: "https://vault.test/install",
         });

@@ -13,7 +13,7 @@ import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { useConnectRedirect } from "./integration-actions";
+import { useCloudflareConnect } from "./integration-actions";
 import IntegrationCard, {
     ConnectedCount,
     IntegrationMenu,
@@ -49,7 +49,7 @@ export function CloudflareCardLoading() {
 export default function CloudflareCard({ view }: { view: CloudflareConnectionView }) {
     // Cloudflare's consent page lists the accounts of the login signed in there; the grant it returns is
     // added beside the others, or replaces that login's earlier one.
-    const { connecting, connect } = useConnectRedirect(appContracts.startCloudflareConnect);
+    const { connecting, connect } = useCloudflareConnect();
     if (!view.available) return null;
     const { connections } = view;
 

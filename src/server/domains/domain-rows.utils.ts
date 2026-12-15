@@ -7,6 +7,7 @@ import cloudflareConnectionService from "../connections/cloudflare-connection.se
 import appDomainService from "./app-domain.service";
 import cloudflareDomainService from "./cloudflare-domain.service";
 import domainService from "./domain.service";
+import { overlapsPlatformDomain } from "./domain-name.utils";
 import generatedDomainService from "./generated-domain.service";
 
 type ListedDomain = Awaited<ReturnType<typeof domainService.list>>[number];
@@ -89,7 +90,7 @@ const appDomainRowSelect = { id: true, hostname: true, pathPrefix: true, status:
 
 /** Without the slow DNS reads. */
 export async function domainsPage(organizationId: string) {
-    const [domains, computes, generatedDomains, cloudflareConnected] = await Promise.all([
+    const [domains, computes, generatedDomains, offerCloudflare] = await Promise.all([
         domainService.list(organizationId),
         dataAccess.client.compute.findMany({
             where: { organizationId, status: { not: "DECOMMISSIONING" } },
@@ -113,19 +114,14 @@ export async function domainsPage(organizationId: string) {
                 },
             },
         }),
-        cloudflareConnectionService.isConnected(organizationId),
+        cloudflareConnectionService.offer(organizationId),
     ]);
     return {
         domains: domains.map((domain) => uncheckedRow(domain)),
         builtIn: builtInDomains(computes, generatedDomains),
         computes: computes.map(({ id, name }) => ({ id, name })),
-        offerCloudflare: cloudflareOffer(cloudflareConnected),
+        offerCloudflare,
     };
-}
-
-function cloudflareOffer(connected: boolean) {
-    if (!cloudflareConnectionService.isAvailable()) return null;
-    return connected ? ("add" as const) : ("connect" as const);
 }
 
 /** A Compute gets its label on first use, so one without a label has no generated domains yet and is left out. */
@@ -156,13 +152,89 @@ export async function syncDomainAppDomains(domainId: string) {
     );
 }
 
-/** What is left to do after a domain moved: nothing in a zone Fastploy manages, one record elsewhere. */
-export function computeChangedMessage(domain: {
+/** What is left to do once "Serve every subdomain" changed: nothing in a zone Fastploy manages, one record elsewhere. */
+export function everySubdomainMessage(domain: {
     name: string;
     computeId: string | null;
     cloudflareZoneId: string | null;
 }) {
-    if (!domain.computeId) return "Domains now point to no Compute";
-    if (domain.cloudflareZoneId) return "Domains now point to the new Compute";
-    return `Domains now point to the new Compute. Change *.${domain.name} to ${generatedDomainService.computeTarget(domain.computeId)} at your DNS provider`;
+    if (!domain.computeId) return `Only the hostnames your Apps use on ${domain.name} are served`;
+    if (domain.cloudflareZoneId) return `Every subdomain of ${domain.name} is served`;
+    return `Add *.${domain.name} → ${generatedDomainService.computeTarget(domain.computeId)} at your DNS provider to serve every subdomain`;
+}
+
+/** Well inside Cloudflare's API rate limit. */
+const CLOUDFLARE_CONCURRENCY = 4;
+
+const OTHER_ORGANIZATION = "Used by another organization.";
+
+/** Names another Organization has added, which writing records for here would fight over. */
+async function usedElsewhere(organizationId: string, names: string[]): Promise<Set<string>> {
+    const domains = await dataAccess.client.domain.findMany({
+        where: { name: { in: names }, organizationId: { not: organizationId }, cloudflareZoneId: { not: null } },
+        select: { name: true },
+    });
+    return new Set(domains.map(({ name }) => name));
+}
+
+/**
+ * The zones the Organization's Cloudflare connections reach, without the platform's own, each marked when the
+ * Organization added it already, when another Organization manages it, or when its `_acme-challenge` holds a record
+ * someone else wrote, which adding replaces. Connections Cloudflare refused are named apart.
+ */
+export async function cloudflareZoneRows(organizationId: string) {
+    const [{ zones, refused }, added] = await Promise.all([
+        cloudflareConnectionService.zones(organizationId),
+        dataAccess.client.domain.findMany({ where: { organizationId }, select: { name: true } }),
+    ]);
+    const addedNames = new Set(added.map(({ name }) => name));
+    const platformDomain = generatedDomainService.platformDomain();
+    const listed = zones.filter(({ name }) => !overlapsPlatformDomain(name, platformDomain));
+    const elsewhere = await usedElsewhere(
+        organizationId,
+        listed.map(({ name }) => name),
+    );
+    const rows = await mapConcurrent(listed, CLOUDFLARE_CONCURRENCY, async (zone) => {
+        const row = { name: zone.name, account: zone.account.name, added: addedNames.has(zone.name) };
+        if (row.added) return { ...row, note: null };
+        if (elsewhere.has(zone.name)) return { ...row, note: "OTHER_ORGANIZATION" as const };
+        return { ...row, note: await challengeNote(zone) };
+    });
+    return { zones: rows, refused };
+}
+
+async function challengeNote(zone: { id: string; name: string; connectionId: string }) {
+    const holder = await cloudflareDomainService.challengeHolder(zone.connectionId, zone).catch((error) => {
+        console.warn("[Domains] Cloudflare challenge record not read", zone.name, error);
+        return null;
+    });
+    if (holder === "FASTPLOY") return "OTHER_ORGANIZATION" as const;
+    return holder === "OTHER" ? ("REPLACES_CHALLENGE" as const) : null;
+}
+
+/**
+ * A few at a time, each adopted at once. Only a zone whose records Fastploy wrote counts as added; any other is named
+ * with the reason, and a zone another Organization manages is not added at all.
+ */
+export async function addCloudflareZones(organizationId: string, names: string[]) {
+    const unique = [...new Set(names)];
+    const elsewhere = await usedElsewhere(organizationId, unique);
+    const results = await mapConcurrent(unique, CLOUDFLARE_CONCURRENCY, async (name) => {
+        if (elsewhere.has(name)) return { name, message: OTHER_ORGANIZATION };
+        try {
+            const domain = await domainService.add(organizationId, name);
+            if (domain.cloudflareZoneId && domain.status === "VERIFIED") return null;
+            return {
+                name,
+                message:
+                    domain.statusMessage ??
+                    "Fastploy could not write its records in Cloudflare. It is added for records kept by hand.",
+            };
+        } catch (error) {
+            if (!(error instanceof ServiceException)) throw error;
+            return { name, message: error.message };
+        }
+    });
+    const failed = results.filter((result) => result !== null);
+    return { added: unique.length - failed.length, failed };
 }

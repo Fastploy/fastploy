@@ -40,8 +40,11 @@ function Muted({ children }: { children: ReactNode }) {
     return <span className={`whitespace-nowrap ${MUTED}`}>{children}</span>;
 }
 
-/** A person: their name when they set one, else their email, and the email under a real name. */
-function PersonCell({ name, email }: { name: string; email: string }) {
+/**
+ * A person: their name when they set one, else their email, and the email under a real name. Plain elements rather than
+ * a component, so the table's search reads both.
+ */
+function personCell({ name, email }: { name: string; email: string }) {
     const named = Boolean(name) && name !== email;
     return (
         <div className="min-w-0 max-w-64">
@@ -200,7 +203,7 @@ export function UsersTable({
             tableIdentifier="operator-users"
             data={data}
             columns={[
-                ["email", "User", true, (item) => <PersonCell {...item} />],
+                ["email", "User", true, (item) => personCell(item)],
                 [
                     "role",
                     "Platform role",
@@ -309,7 +312,7 @@ export function PlatformTeamTable({
             data={data}
             onItemClickLink={(item) => `/operator/users/${item.id}`}
             columns={[
-                ["email", "Name", true, (item) => <PersonCell {...item} />],
+                ["email", "Name", true, (item) => personCell(item)],
                 ["role", "Role", true, (item) => <StatusBadge tone="neutral">{enumLabel(item.role)}</StatusBadge>],
                 ["banned", "Status", true, (item) => <AccountStatusBadge banned={item.banned} deleted={false} />],
                 [

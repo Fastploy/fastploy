@@ -56,7 +56,7 @@ export function settingsFixtures(ids: OrganizationIds) {
         getZeeliVault: {},
         refreshGitHubInstallations: {},
         removeGitHubInstallation: { body: { id: "installation" } },
-        startCloudflareConnect: {},
+        startCloudflareConnect: { body: {} },
         disconnectCloudflare: { body: { connectionId: "connection" } },
         startZeeliVaultInstall: {},
         disconnectZeeliVaultInstallation: {},

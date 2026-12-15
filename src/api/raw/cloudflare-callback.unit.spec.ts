@@ -28,7 +28,7 @@ describe("GET /api/integrations/cloudflare/callback", () => {
         vi.clearAllMocks();
         vi.stubEnv("PUBLIC_URL", "https://app.fastploy.test");
         mocks.getFromHeaders.mockResolvedValue(admin);
-        mocks.completeConnect.mockResolvedValue(undefined);
+        mocks.completeConnect.mockResolvedValue({ returnPath: null });
         mocks.adoptAll.mockResolvedValue(undefined);
     });
     afterEach(() => vi.unstubAllEnvs());
@@ -36,6 +36,12 @@ describe("GET /api/integrations/cloudflare/callback", () => {
     it("connects, adopts the domains Cloudflare now reaches, and returns to Integrations", async () => {
         expect(await callback()).toBe("https://app.fastploy.test/settings/integrations?cloudflare=connected");
         expect(mocks.completeConnect).toHaveBeenCalledWith(admin, { state, code: "code-1" });
+        expect(mocks.adoptAll).toHaveBeenCalledWith("org-1");
+    });
+
+    it("returns to the page the connect started from, such as an App's Add custom domain", async () => {
+        mocks.completeConnect.mockResolvedValue({ returnPath: "/project/p/app/a?tabName=settings" });
+        expect(await callback()).toBe("https://app.fastploy.test/project/p/app/a?tabName=settings");
         expect(mocks.adoptAll).toHaveBeenCalledWith("org-1");
     });
 

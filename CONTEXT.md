@@ -51,11 +51,11 @@ A direct TCP or UDP exposure that maps one external port to one container port o
 _Avoid_: NodePort, node port forwarding when the product concept is meant
 
 **Domain**:
-A domain an **Organization** connected with two records: `_acme-challenge.<domain>` delegates HTTPS certificates to Fastploy and proves the domain is theirs, and a wildcard record `*.<domain>` sends every hostname below it to the Compute the domain names. On most DNS providers both are CNAMEs added once, the wildcard pointing at the **Compute target**; a routed apex, and an **App domain** more than one label below the domain, need records of their own. In a zone of the Organization's **Cloudflare connection**, Fastploy writes the records itself and keeps them on the Servers, and each **App domain** can go through Cloudflare's proxy. Certificates come from the DNS challenge, so a proxy can stay switched on. Several Organizations can add one domain, and one of them holds it verified: another takes it over once DNS proves it theirs and the holder's record is gone.
+A domain an **Organization** added by its name and verified with one record: `_acme-challenge.<domain>` delegates HTTPS certificates to Fastploy and proves the domain is theirs. Each **App domain** below it gets a record of its own pointing at the **Compute target** of its App's **Compute**, so one Domain can serve Apps on several Computes; an App domain more than one label below the domain also needs its own `_acme-challenge` record. **Serve every subdomain**, off by default, adds a wildcard `*.<domain>` to one chosen Compute, and App domains one label below on that Compute then need no record of their own. In a zone of the Organization's **Cloudflare connection**, Fastploy writes the records itself and keeps them on the Servers, and each **App domain** can go through Cloudflare's proxy; Add from Cloudflare adds the connected accounts' zones as Domains. Certificates come from the DNS challenge, so a proxy can stay switched on. Several Organizations can add one domain, and one of them holds it verified: another takes it over once DNS proves it theirs and the holder's record is gone.
 _Avoid_: domain claim, zone connection
 
 **Compute target**:
-The `compute-<hash>` name on the platform domain whose records follow a **Compute**'s Servers. A **Domain**'s wildcard CNAME points at it, so Servers can join or leave without DNS changes.
+The `compute-<hash>` name on the platform domain whose records follow a **Compute**'s Servers. An **App domain**'s CNAME, and a **Domain**'s wildcard, point at it, so Servers can join or leave without DNS changes.
 _Avoid_: edge hostname, load balancer
 
 **Cloudflare connection**:

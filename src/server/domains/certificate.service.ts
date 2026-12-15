@@ -58,8 +58,8 @@ const deeperThanWildcard = (hostname: string, domain: string) =>
 /**
  * Ordered over the DNS challenge at the delegation every Compute and Domain already has, once the value reached every
  * authoritative nameserver. The key is kept encrypted and sealed to each Server whose proxy routes the names. A Compute
- * has one certificate for its generated domains, one per verified Domain (`d` and `*.d`) it serves, and one per
- * hostname deeper than its Domain's wildcard.
+ * has one certificate for its generated domains, one per verified Domain (`d` and `*.d`) whose wildcard or App
+ * domains it serves, and one per hostname deeper than its Domain's wildcard.
  */
 class CertificateService {
     async wantedFor(computeId: string): Promise<WantedCertificate[]> {
@@ -68,7 +68,11 @@ class CertificateService {
             { names: [`*.${computeDomain}`], delegation: await acmeDelegationService.forCompute(computeId) },
         ];
         const domains = await dataAccess.client.domain.findMany({
-            where: { computeId, status: "VERIFIED" },
+            // The domain's wildcard points here, or an App here uses a hostname below it.
+            where: {
+                status: "VERIFIED",
+                OR: [{ computeId }, { appDomains: { some: { app: { environment: { computeId } } } } }],
+            },
             select: {
                 id: true,
                 name: true,

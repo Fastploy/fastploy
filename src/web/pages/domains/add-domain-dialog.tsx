@@ -6,18 +6,20 @@ import { toast } from "sonner";
 import { domainContracts } from "@/shared/contracts/app/domains";
 import { type DomainCreateModel, domainCreateZodModel } from "@/shared/model/domain.model";
 import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
-import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
-import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody } from "@/web/components/ui/dialog";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 
-/** Adds a domain and the Compute its App domains point to, then opens it to show its DNS records. */
-export function AddDomainDialog({ computes }: { computes: { id: string; name: string }[] }) {
+const defaults = { name: "" };
+
+/**
+ * Adds a domain by its name alone, then opens it to show the one record that proves it is yours. Each App that uses a
+ * hostname below it decides the Compute that hostname goes to.
+ */
+export function AddDomainDialog() {
     const [isOpen, setIsOpen] = useState(false);
-    const defaults = { name: "", computeId: computes[0]?.id ?? null };
     const form = useForm<DomainCreateModel>({ resolver: zodResolver(domainCreateZodModel), defaultValues: defaults });
     const add = useApiForm(domainContracts.addDomain, {
         form,
@@ -52,22 +54,8 @@ export function AddDomainDialog({ computes }: { computes: { id: string; name: st
                     name="name"
                     label="Domain"
                     inputProps={{ placeholder: "example.com", autoComplete: "off" }}
+                    description="Add it before any App uses it. Apps choose their hostnames below it."
                 />
-                {computes.length > 0 && (
-                    <LabeledFormField
-                        control={form.control}
-                        name="computeId"
-                        label="Compute"
-                        render={({ field }) => (
-                            <ChoiceSelect
-                                value={field.value ?? undefined}
-                                onValueChange={field.onChange}
-                                formControl
-                                options={computes.map(({ id, name }) => ({ value: id, label: name }))}
-                            />
-                        )}
-                    />
-                )}
             </DialogBody>
             <DialogFormFooter onCancel={() => setIsOpen(false)} submitLabel="Add domain" />
         </ActionFormDialog>

@@ -6,24 +6,42 @@ const mocks = vi.hoisted(() => ({
     appDomains: vi.fn(async () => [] as unknown[]),
     sslReading: vi.fn(async (_domain: unknown) => ({ mode: undefined as string | undefined, refused: false })),
     verify: vi.fn(),
-    setCompute: vi.fn(),
+    serveEverySubdomain: vi.fn(),
+    zones: vi.fn(),
+    challengeHolder: vi.fn(),
+    addDomain: vi.fn(),
+    domainNames: vi.fn(),
     syncAppDomain: vi.fn(),
     signIn: vi.fn(),
 }));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
 vi.mock("@/server/adapters/db.client", () => ({
-    default: { client: { compute: { findMany: mocks.computes }, appDomain: { findMany: mocks.appDomains } } },
+    default: {
+        client: {
+            compute: { findMany: mocks.computes },
+            appDomain: { findMany: mocks.appDomains },
+            domain: { findMany: mocks.domainNames },
+        },
+    },
 }));
 vi.mock("@/server/domains/generated-domain.service", () => ({
     default: { platformDomain: () => "fastploy.app", computeTarget: (id: string) => `${id}.fastploy.app` },
 }));
 vi.mock("@/server/connections/cloudflare-connection.service", () => ({
-    default: { isConnected: async () => true, isAvailable: () => true },
+    default: { offer: async () => "add", zones: mocks.zones },
 }));
-vi.mock("@/server/domains/cloudflare-domain.service", () => ({ default: { sslReading: mocks.sslReading } }));
+vi.mock("@/server/domains/cloudflare-domain.service", () => ({
+    default: { sslReading: mocks.sslReading, challengeHolder: mocks.challengeHolder },
+}));
 vi.mock("@/server/domains/domain.service", () => ({
-    default: { list: mocks.list, dnsRecords: mocks.dnsRecords, verify: mocks.verify, setCompute: mocks.setCompute },
+    default: {
+        list: mocks.list,
+        dnsRecords: mocks.dnsRecords,
+        verify: mocks.verify,
+        serveEverySubdomain: mocks.serveEverySubdomain,
+        add: mocks.addDomain,
+    },
 }));
 vi.mock("@/server/domains/app-domain.service", () => ({ default: { sync: mocks.syncAppDomain } }));
 vi.mock("@/server/domains/route-access.service", () => ({ default: { signIn: mocks.signIn } }));
@@ -171,13 +189,98 @@ describe("the Domains page on /api/app", () => {
         expect(mocks.appDomains).toHaveBeenCalledWith({ where: { domainId: "d-1" }, select: { id: true } });
         expect(mocks.syncAppDomain).toHaveBeenCalledWith("r-1");
 
-        mocks.setCompute.mockResolvedValue({ name: "example.com", computeId: "compute-2", cloudflareZoneId: null });
-        const moved = await call("POST", "/domains/d-1/compute", { computeId: "compute-2" });
-        expect(moved.body).toEqual({
-            message:
-                "Domains now point to the new Compute. Change *.example.com to compute-2.fastploy.app at your DNS provider",
+        const served = (computeId: string | null, cloudflareZoneId: string | null = null) =>
+            mocks.serveEverySubdomain.mockResolvedValueOnce({ name: "example.com", computeId, cloudflareZoneId });
+        const serve = async (computeId: string | null) =>
+            (await call("POST", "/domains/d-1/every-subdomain", { computeId })).body;
+        served("compute-2");
+        await expect(serve("compute-2")).resolves.toEqual({
+            message: "Add *.example.com → compute-2.fastploy.app at your DNS provider to serve every subdomain",
         });
-        expect(mocks.setCompute).toHaveBeenCalledWith("org-1", "d-1", "compute-2");
+        expect(mocks.serveEverySubdomain).toHaveBeenCalledWith("org-1", "d-1", "compute-2");
+        served("compute-2", "zone-1");
+        await expect(serve("compute-2")).resolves.toEqual({ message: "Every subdomain of example.com is served" });
+        served(null);
+        await expect(serve(null)).resolves.toEqual({
+            message: "Only the hostnames your Apps use on example.com are served",
+        });
+    });
+
+    it("lists the Cloudflare zones it can add, never the platform's own, each marked when adding it would fight", async () => {
+        const zone = (name: string) => ({ id: name, name, account: { id: "a1", name: "Acme" }, connectionId: "c1" });
+        const refused = { accounts: ["Old"], message: "Revoked.", reconnect: true };
+        mocks.zones.mockResolvedValue({
+            zones: [
+                zone("apps.fastploy.app"),
+                zone("blog.example"),
+                zone("example.com"),
+                zone("fastploy.app"),
+                zone("other.example"),
+                zone("shop.example"),
+                zone("taken.example"),
+            ],
+            refused: [refused],
+        });
+        mocks.domainNames.mockImplementation(async ({ where }) =>
+            where.organizationId === "org-1" ? [{ name: "example.com" }] : [{ name: "other.example" }],
+        );
+        mocks.challengeHolder.mockImplementation(
+            async (_connection: string, { name }: { name: string }) =>
+                ({ "blog.example": "OTHER", "taken.example": "FASTPLOY" })[name] ?? null,
+        );
+        expect((await call("GET", "/domains/cloudflare-zones")).body).toEqual({
+            zones: [
+                { name: "blog.example", account: "Acme", added: false, note: "REPLACES_CHALLENGE" },
+                { name: "example.com", account: "Acme", added: true, note: null },
+                { name: "other.example", account: "Acme", added: false, note: "OTHER_ORGANIZATION" },
+                { name: "shop.example", account: "Acme", added: false, note: null },
+                { name: "taken.example", account: "Acme", added: false, note: "OTHER_ORGANIZATION" },
+            ],
+            refused: [refused],
+        });
+        expect(mocks.zones).toHaveBeenCalledWith("org-1");
+        // Only the zones that need a look are read.
+        expect(mocks.challengeHolder.mock.calls.map(([, { name }]) => name).sort()).toEqual([
+            "blog.example",
+            "shop.example",
+            "taken.example",
+        ]);
+    });
+
+    it("adds zones a few at a time, counting only the ones whose records Fastploy wrote", async () => {
+        mocks.domainNames.mockResolvedValue([{ name: "other.example" }]);
+        const managed = { cloudflareZoneId: "z", status: "VERIFIED", statusMessage: null };
+        mocks.addDomain.mockImplementation(async (_org: string, name: string) => {
+            if (name === "blog.example") throw new ServiceException("blog.example is already in this Organization.");
+            if (name === "slow.example")
+                return { cloudflareZoneId: "z", status: "PENDING", statusMessage: "Cloudflare refused it." };
+            return managed;
+        });
+        const { body } = await call("POST", "/domains/cloudflare-zones", {
+            names: ["shop.example", "blog.example", "shop.example", "other.example", "slow.example"],
+        });
+        expect(body).toEqual({
+            added: 1,
+            failed: [
+                { name: "blog.example", message: "blog.example is already in this Organization." },
+                { name: "other.example", message: "Used by another organization." },
+                { name: "slow.example", message: "Cloudflare refused it." },
+            ],
+        });
+        // Another Organization's zone is never added here.
+        expect(mocks.addDomain.mock.calls.map(([, name]) => name).sort()).toEqual([
+            "blog.example",
+            "shop.example",
+            "slow.example",
+        ]);
+        expect(mocks.domainNames).toHaveBeenCalledWith(
+            expect.objectContaining({ where: expect.objectContaining({ organizationId: { not: "org-1" } }) }),
+        );
+        expect(
+            (await call("POST", "/domains/cloudflare-zones", { names: new Array(101).fill("a.example") })).status,
+        ).toBe(422);
+        mocks.addDomain.mockRejectedValueOnce(new Error("database down"));
+        expect((await call("POST", "/domains/cloudflare-zones", { names: ["x.example"] })).status).toBe(500);
     });
 });
 

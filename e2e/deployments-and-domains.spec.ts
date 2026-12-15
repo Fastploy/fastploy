@@ -1,5 +1,8 @@
+import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { expect, storageStateOf, test } from "./support/fixtures";
 import { USERS } from "./support/seed/accounts";
+import { createCompute } from "./support/seed/compute";
+import { createProjectWithApp } from "./support/seed/projects";
 
 test.use({ storageState: storageStateOf("owner") });
 
@@ -46,4 +49,61 @@ test("Domains lists the Organization's Domains, and one whose Cloudflare connect
             name: new RegExp(`${seed.acme.refusedDomainName} Needs attention Connect Cloudflare again`),
         }),
     ).toBeVisible();
+});
+
+test("a Domain is added by its name alone and asks only for its certificate record", async ({
+    page,
+    freshOwner,
+    uniqueName,
+    db,
+}) => {
+    const name = `shop-${uniqueName}.example`;
+    await page.goto("/domains");
+    await page.getByRole("button", { name: "Add domain" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add domain" });
+    await dialog.getByLabel("Domain").fill(name);
+    await dialog.getByRole("button", { name: "Add domain" }).click();
+    await expect(dialog).toBeHidden();
+
+    const sheet = page.getByRole("dialog", { name });
+    await expect(sheet.getByText(`_acme-challenge.${name}`)).toBeVisible();
+    await expect(sheet.getByRole("switch", { name: "Serve every subdomain" })).not.toBeChecked();
+    expect(
+        await db.domain.findFirstOrThrow({ where: { organizationId: freshOwner.organizationId, name } }),
+    ).toMatchObject({ computeId: null, status: "PENDING" });
+});
+
+test("Add custom domain on an App adds its Domain and shows the records it needs", async ({
+    page,
+    freshOwner,
+    uniqueName,
+    db,
+}) => {
+    const createdAt = new Date();
+    const app = await db.$transaction(async (transaction) => {
+        const compute = await createCompute(transaction, freshOwner.organizationId, createdAt);
+        return createProjectWithApp(transaction, freshOwner.organizationId, compute.id, {
+            projectName: "Storefront",
+            appName: "web",
+            createdAt,
+        });
+    });
+    const domainName = `shop-${uniqueName}.example`;
+    const hostname = `www.${domainName}`;
+    await page.goto(appPath({ ...app, tab: "settings" }));
+    await page.getByRole("button", { name: "Add custom domain" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add custom domain" });
+    await dialog.getByLabel("Domain", { exact: true }).fill(hostname);
+    await expect(dialog.getByText("Its domain is added to your Domains too.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Add custom domain" }).click();
+
+    const setup = dialog.getByRole("region", { name: `Setting up ${hostname}` });
+    await expect(setup).toBeVisible();
+    await expect(setup.getByText(`_acme-challenge.${domainName}`)).toBeVisible();
+    await expect(setup.getByText(hostname, { exact: true }).last()).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+    expect(
+        await db.domain.findFirstOrThrow({ where: { organizationId: freshOwner.organizationId, name: domainName } }),
+    ).toMatchObject({ computeId: null });
 });

@@ -183,6 +183,17 @@ describe("UsersTable", () => {
         expect(row("deleted").getByText("Deleted")).toBeTruthy();
     });
 
+    it("finds an account on a later page by its name or email", async () => {
+        const users = Array.from({ length: 12 }, (_, index) => user(`person-${index}`));
+        render(<UsersTable data={users} canManage={false} />);
+        expect(screen.queryByText("person-11@example.com")).toBeNull();
+        const search = screen.getByPlaceholderText("Search…");
+        fireEvent.change(search, { target: { value: "person-11@example.com" } });
+        expect(await screen.findByText("person-11@example.com")).toBeTruthy();
+        fireEvent.change(search, { target: { value: "User person-10" } });
+        expect(await screen.findByText("person-10@example.com")).toBeTruthy();
+    });
+
     it.each([
         { banned: false, item: "Suspend account", title: "Suspend a@example.com?", toast: "Account suspended" },
         { banned: true, item: "Restore account", title: "Restore a@example.com?", toast: "Account restored" },

@@ -6,10 +6,9 @@ import { appContracts } from "@/shared/contracts/app";
 import { domainContracts } from "@/shared/contracts/app/domains";
 
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
-vi.mock("./add-domain-dialog", () => ({
-    AddDomainDialog: ({ computes }: { computes: { name: string }[] }) => (
-        <p>Add domain to {computes.map(({ name }) => name).join(", ")}</p>
-    ),
+vi.mock("./add-domain-dialog", () => ({ AddDomainDialog: () => <p>Add domain</p> }));
+vi.mock("./add-from-cloudflare-dialog", () => ({
+    AddFromCloudflare: ({ offer }: { offer: string }) => <p>Cloudflare: {offer}</p>,
 }));
 vi.mock("./domains-list", () => ({
     DomainsList: ({ domains }: { domains: { name: string; checking?: boolean }[] }) => (
@@ -80,7 +79,9 @@ it("shows the stored Domains at once, then the ones whose DNS was read", async (
     api.answer(domainContracts.checkDomains, () => new Promise((resolve) => (release = resolve)));
     render(<DomainsPage />, { wrapper: withRouting(api) });
     expect(await screen.findByText("example.com: checking")).toBeTruthy();
-    expect(screen.getByText("Add domain to Production")).toBeTruthy();
+    expect(screen.getByText("Add domain")).toBeTruthy();
+    // Nothing to add from on a platform without Cloudflare.
+    expect(screen.queryByText(/^Cloudflare:/)).toBeNull();
     release([row("example.com", false)]);
     expect(await screen.findByText("example.com: checked")).toBeTruthy();
 });

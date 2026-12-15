@@ -3,16 +3,13 @@ import {
     IconSparkles as GenerateIcon,
     IconExternalLink as OpenIcon,
     IconPlus as Plus,
-    IconRefresh as RefreshIcon,
     IconTrash as TrashIcon,
 } from "@tabler/icons-react";
 import { useId, useState } from "react";
-import { toast } from "sonner";
 import { domainContracts } from "@/shared/contracts/app/domains";
 import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { cloudflareCovers } from "@/shared/model/domain.model";
-import { describeStatus } from "@/shared/status/registry";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { CollectionCard } from "@/web/components/custom/collection-card";
 import { DataTableHeader } from "@/web/components/custom/data-table-header";
@@ -28,6 +25,7 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { FileMark, useFileGuardedMutation } from "../managed-by-file";
 import DomainEditDialog from "./domain-edit-dialog";
 import { DomainProgress } from "./domain-progress";
+import { CheckAgain } from "./domain-setup";
 
 type AppDomain = AppExtendedModel["domains"][number];
 
@@ -242,27 +240,16 @@ function AppDomainStatusBadge({ appDomain }: { appDomain: AppDomain }) {
     const [checked, setChecked] = useState<{ from: string; status: string }>();
     const current = checked?.from === appDomain.status ? checked.status : appDomain.status;
     const status = appDomainStatusZodModel.parse(current);
-    const check = useApiMutation(domainContracts.checkAppDomain, {
-        onSuccess: (result) => {
-            // Only a live domain is good news; anything else says what it still waits for.
-            if (result.status === "ACTIVE") toast.success(result.message);
-            else toast.info(result.message || describeStatus("appDomain", result.status).label);
-            setChecked({ from: appDomain.status, status: result.status });
-        },
-    });
     return (
         <div className="flex items-center gap-1">
             <StatusBadge object="appDomain" status={status} />
             {status !== "ACTIVE" && (
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    aria-label={`Check ${appDomain.hostname} again`}
-                    onClick={() => check.mutate({ params: { appId: appDomain.appId, appDomainId: appDomain.id } })}
-                >
-                    <RefreshIcon className="size-3.5" />
-                </Button>
+                <CheckAgain
+                    appId={appDomain.appId}
+                    appDomainId={appDomain.id}
+                    hostname={appDomain.hostname}
+                    onChecked={(found) => setChecked({ from: appDomain.status, status: found })}
+                />
             )}
         </div>
     );
