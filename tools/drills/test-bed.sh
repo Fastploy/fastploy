@@ -347,7 +347,7 @@ ci() {
   # A virtual machine guest runs under QEMU with UEFI firmware, and Incus's agent inside it runs exec and file pushes.
   if [ "$vms" = true ]; then
     [ -c /dev/kvm ] || fail 'virtual machine guests need /dev/kvm, which this VM does not have.'
-    packages+=(qemu-system-x86 ovmf incus-agent)
+    packages+=(qemu-system-x86 qemu-utils ovmf incus-agent)
   fi
   iptables -P FORWARD ACCEPT
   swapoff -a

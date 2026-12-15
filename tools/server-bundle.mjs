@@ -167,7 +167,7 @@ export async function writeBundle(repository, directory, { version, issuedAt }) 
 }
 
 /** Downloads a file, trying three times with growing pauses so a brief upstream failure does not fail the release. */
-export async function download(url, attempt = 1) {
+async function download(url, attempt = 1) {
     try {
         const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
         if (response.ok) return Buffer.from(await response.arrayBuffer());

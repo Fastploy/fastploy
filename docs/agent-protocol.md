@@ -283,7 +283,7 @@ AppArmor profile, `fastploy-buildkit`, and deletes its cache. With `--finalize` 
 that FINALIZE item's result.
 
 **The preflight** (`fastploy-agent preflight [--volume-device <by-id path> [--wipe-volume-device]] [--builds]` prints
-its report as JSON and exits 1 when it refuses) checks, in this order: Ubuntu 26.04; amd64 or arm64; 2 CPUs,
+its report as JSON and exits 1 when it refuses) checks, in this order: Ubuntu 24.04 or 26.04; amd64 or arm64; 2 CPUs,
 3,800,000 KiB of memory and 30,000,000 KiB free on `/var/lib`; ufw not active; the
 unified cgroup v2 hierarchy on `/sys/fs/cgroup` with the `cpu`, `io`, `memory` and `pids` controllers; the
 `wireguard`, `nf_tables`, `overlay`, `veth`, `loop` and `xfs` modules loaded or loadable; other container runtimes;

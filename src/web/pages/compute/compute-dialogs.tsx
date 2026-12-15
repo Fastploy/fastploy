@@ -366,7 +366,7 @@ function SetupRequirements({ roles = DEFAULT_SERVER_ROLES }: { roles?: readonly 
         <details className="group rounded-lg border px-3 py-3 text-copy-13">
             <summary className="cursor-pointer text-label-14 text-foreground">Requirements</summary>
             <ul className="mt-2 list-disc space-y-1 pl-6 text-muted-foreground">
-                <li>Ubuntu 26.04 on amd64 or arm64, root access</li>
+                <li>Ubuntu 24.04 or 26.04 on amd64 or arm64, root access</li>
                 <li>
                     2 CPUs, 4 GB memory, at least {roles.includes("build") ? "60 GiB free" : "40 GiB free"} on an ext4
                     or XFS root disk, more on a larger disk

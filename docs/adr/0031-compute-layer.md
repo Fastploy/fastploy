@@ -104,7 +104,7 @@ the Agent protocol, enrollment, the network and the cluster layout can change wi
   - `curl | sh` downloads it, verifies it and runs `fastploy-agent install`.
   - Install, join, repair, role changes and uninstall are idempotent Go steps that report progress.
   - Preflight checks every Server:
-    - resources and Ubuntu 26.04;
+    - resources and Ubuntu 24.04 or 26.04;
     - no active ufw;
     - the volume filesystem;
     - its fsync latency;
@@ -112,7 +112,11 @@ the Agent protocol, enrollment, the network and the cluster layout can change wi
 
 ### The Server
 
-- **OS:** Ubuntu 26.04 LTS only.
+- **OS:** Ubuntu 24.04 LTS or 26.04 LTS.
+  - *Update, 2026-12-15:* the owner widened this from 26.04 only, since most providers still offer 24.04 first. The
+    preflight accepts both (`ubuntuVersions` in `agent/internal/preflight`). The distro matrix (`distros.yml`,
+    `tools/drills/dr-distros.sh`) boots each release in a virtual machine on its own kernel every night and runs the
+    preflight, the firewall across a reboot and the Agent's T1 tests there; it also checks that 22.04 is refused.
   - The kernel canary (`ComputeFailedKernel`) stays.
   - Updates are security-only.
   - Reboots are drained and scheduled by the Agent.
