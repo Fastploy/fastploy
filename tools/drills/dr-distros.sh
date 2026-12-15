@@ -45,9 +45,10 @@ node "$here/guest.mjs" create "$guest" --bridge br-pub --image "$image" --vm --r
   --memory 8GiB --job "${GITHUB_RUN_ID:-manual}"
 incus file push --quiet --mode 0755 "$work/fastploy-agent" "$guest/usr/local/bin/fastploy-agent"
 in_guest sh -c '. /etc/os-release && echo "$PRETTY_NAME, kernel $(uname -r)"'
-# As on a Server someone just rented: cloud-init done (2 is done with a recoverable error) and the root grown, every
-# unit started, and the clock synchronized.
-in_guest sh -c 'cloud-init status --wait >/dev/null 2>&1 || [ $? = 2 ]' || fail "cloud-init did not finish"
+# As on a Server someone just rented: cloud-init done where the image has it (2 is done with a recoverable error),
+# every unit started, and the clock synchronized.
+in_guest sh -c 'command -v cloud-init >/dev/null || exit 0; cloud-init status --wait >/dev/null 2>&1 || [ $? = 2 ] ||
+  { cloud-init status --long; exit 1; }' || fail "cloud-init did not finish"
 state="$(in_guest systemctl is-system-running --wait || true)"
 [ "$state" = running ] || fail "the guest booted $state: $(in_guest systemctl list-units --state=failed --no-legend --plain)"
 in_guest sh -c 'for _ in $(seq 1 60); do [ "$(timedatectl show --property=NTPSynchronized --value)" = yes ] && exit 0; sleep 5; done; exit 1' ||
