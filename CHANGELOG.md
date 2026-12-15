@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.75.0](https://github.com/Fastploy/fastploy/compare/v0.74.0...v0.75.0) (2026-12-15)
+
+### Features
+
+* **apps:** filter App settings, one start command, and a Variables table ([#150](https://github.com/Fastploy/fastploy/issues/150)) ([c64d458](https://github.com/Fastploy/fastploy/commit/c64d4584e308cce47022b60df8f04b352153d5d3))
+
 ## [0.74.0](https://github.com/Fastploy/fastploy/compare/v0.73.0...v0.74.0) (2026-12-15)
 
 ### Features
