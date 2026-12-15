@@ -72,7 +72,10 @@ vi.mock("../adapters/cloudflare-api.adapter", async (importOriginal) => ({
 import { CloudflareApiError } from "../adapters/cloudflare-api.adapter";
 import { CloudflareGrantRevokedError } from "../adapters/cloudflare-oauth.adapter";
 import { withLease } from "../utils/lease.utils";
-import cloudflareConnectionService, { CloudflareConnectError } from "./cloudflare-connection.service";
+import cloudflareConnectionService, {
+    CloudflareConnectError,
+    CloudflareScopeMissingError,
+} from "./cloudflare-connection.service";
 
 const session = { userId: "user-1", email: "owner@example.com", organizationId: "org-1", organizationRole: "owner" };
 const tokens = {
@@ -255,6 +258,34 @@ describe("CloudflareConnectionService", () => {
         expect(mocks.refresh).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps the grant's scopes when Cloudflare's refresh answer names none", async () => {
+        const expiring = stored({
+            accessTokenExpiresAt: new Date(Date.now() - 1),
+            scopes: ["dns.write", "cache.purge"],
+        });
+        mocks.connectionFind.mockResolvedValue(expiring);
+        mocks.connectionFindOrThrow.mockResolvedValue(expiring);
+        mocks.refresh.mockResolvedValueOnce({ ...tokens, scopes: [] });
+        await cloudflareConnectionService.accessToken("connection-1");
+        expect(mocks.connectionUpdate.mock.calls[0][0].data.scopes).toEqual(["dns.write", "cache.purge"]);
+        mocks.refresh.mockResolvedValueOnce({ ...tokens, scopes: ["dns.write"] });
+        await cloudflareConnectionService.accessToken("connection-1");
+        expect(mocks.connectionUpdate.mock.calls[1][0].data.scopes).toEqual(["dns.write"]);
+    });
+
+    it("hands out a token for an optional scope only when the grant holds it", async () => {
+        mocks.connectionFind.mockResolvedValue(stored({ scopes: ["dns.write", "cache.purge"] }));
+        await expect(cloudflareConnectionService.scopedToken("connection-1", "cache.purge")).resolves.toBe("access-1");
+        const missing = await cloudflareConnectionService
+            .scopedToken("connection-1", "analytics.read")
+            .catch((error: unknown) => error);
+        expect(missing).toBeInstanceOf(CloudflareScopeMissingError);
+        expect(missing).toMatchObject({
+            scope: "analytics.read",
+            message: "Reconnect Cloudflare to allow showing traffic analytics.",
+        });
+    });
+
     it("records a revoked grant so nothing retries it, and refuses without a connection", async () => {
         const expiring = stored({ accessTokenExpiresAt: new Date(Date.now() - 1) });
         mocks.connectionFind.mockResolvedValueOnce(expiring);
@@ -353,14 +384,39 @@ describe("CloudflareConnectionService", () => {
             stored({ id: where.id, encryptedAccessToken: CryptoUtils.encrypt(`access-${where.id}`) }),
         );
         await expect(cloudflareConnectionService.accountToken("org-1", "b1")).resolves.toBe("access-connection-2");
+        await expect(cloudflareConnectionService.accountConnection("org-1", "b1")).resolves.toEqual({
+            id: "connection-2",
+            scopes: [],
+        });
         await expect(cloudflareConnectionService.accountToken("org-1", "z9")).rejects.toThrow("do not reach");
         await expect(cloudflareConnectionService.offer("org-1")).resolves.toBe("add");
+    });
+
+    it("prefers the login whose grant holds a scope when two reach the account", async () => {
+        mocks.connectionFindMany.mockResolvedValue([
+            stored({ id: "connection-1", accountIds: ["a1"], scopes: ["dns.write"] }),
+            stored({ id: "connection-2", accountIds: ["a1"], scopes: ["dns.write", "account-api-tokens.write"] }),
+        ]);
+        await expect(cloudflareConnectionService.accountConnection("org-1", "a1")).resolves.toMatchObject({
+            id: "connection-1",
+        });
+        await expect(
+            cloudflareConnectionService.accountConnection("org-1", "a1", "account-api-tokens.write"),
+        ).resolves.toMatchObject({ id: "connection-2" });
+        // Without one that holds it, the first still answers, and the scope check says what is missing.
+        await expect(
+            cloudflareConnectionService.accountConnection("org-1", "a1", "cache.purge"),
+        ).resolves.toMatchObject({ id: "connection-1" });
     });
 
     it("shows every connection with the accounts it reaches now, or why it cannot", async () => {
         mocks.connectionFindMany.mockResolvedValueOnce([
             {
-                ...stored({ accountIds: ["a1", "a2", "a3"], accountNames: ["One", "Two", "Three"] }),
+                ...stored({
+                    accountIds: ["a1", "a2", "a3"],
+                    accountNames: ["One", "Two", "Three"],
+                    scopes: ["dns.write", "zone-settings.read", "analytics.read", "cache.purge"],
+                }),
                 connectedBy: { name: "Alex", email: "m@x" },
                 domains: [{ name: "one.com" }],
             },
@@ -391,6 +447,9 @@ describe("CloudflareConnectionService", () => {
                     connectedAt: "2026-09-29T10:00:00.000Z",
                     problem: null,
                     reconnect: false,
+                    // A grant made without some optional scopes says what reconnecting would allow.
+                    missingScopes: ["zone-settings.write", "account-api-tokens.write"],
+                    scopesUnknown: false,
                 },
                 // A connection Cloudflare refuses keeps the names it last had, so the row says which login it is.
                 expect.objectContaining({
@@ -399,6 +458,8 @@ describe("CloudflareConnectionService", () => {
                     problem: "Revoked.",
                     reconnect: true,
                     connectedBy: null,
+                    // Stored without scopes: Cloudflare did not say which it granted.
+                    scopesUnknown: true,
                 }),
                 expect.objectContaining({
                     id: "connection-3",
@@ -462,9 +523,9 @@ describe("CloudflareConnectionService", () => {
             reconnect: true,
         });
         // An outage, a rate limit or a timeout leaves the grant standing.
-        await expect(problem(new CloudflareApiError(503, undefined, "HTTP 503"))).resolves.toMatchObject({
+        await expect(problem(new CloudflareApiError(503, undefined, undefined))).resolves.toMatchObject({
             problem: expect.stringMatching(
-                /^Cloudflare did not answer just now \(Cloudflare request failed: HTTP 503\)/,
+                /^Cloudflare did not answer just now \(Cloudflare request failed \(HTTP 503\)\)/,
             ),
             reconnect: false,
         });

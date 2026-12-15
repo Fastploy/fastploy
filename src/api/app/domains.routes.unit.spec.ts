@@ -154,12 +154,12 @@ describe("the Domains page on /api/app", () => {
     });
 
     it("marks the domains whose Cloudflare connection is refused, stored or found by their SSL read", async () => {
-        const managed = (name: string, lastError: string | null) =>
-            domain(name, { cloudflareZoneId: `zone-${name}`, cloudflareConnection: { lastError } });
+        const managed = (name: string, lastError: string | null, scopes: string[] = []) =>
+            domain(name, { cloudflareZoneId: `zone-${name}`, cloudflareConnection: { lastError, scopes } });
         mocks.list.mockResolvedValue([
             managed("revoked.example", "Cloudflare revoked this connection."),
             managed("refused.example", null),
-            managed("fine.example", null),
+            managed("fine.example", null, ["dns.write", "zone-settings.write"]),
         ]);
         mocks.dnsRecords.mockResolvedValue([]);
         mocks.sslReading.mockImplementation(async (read: unknown) => ({
@@ -172,11 +172,14 @@ describe("the Domains page on /api/app", () => {
             "refused.example: checking",
             "fine.example: checking",
         ]);
-        expect(names((await call("GET", "/domains/checked")).body)).toEqual([
+        const checked = (await call("GET", "/domains/checked")).body as { cloudflare: { sslWritable: boolean } }[];
+        expect(names(checked)).toEqual([
             "revoked.example: 0 records: refused",
             "refused.example: 0 records: refused",
             "fine.example: 0 records",
         ]);
+        // Only a grant with Zone Settings Write may set the zone's SSL/TLS mode.
+        expect(checked.map(({ cloudflare }) => cloudflare.sslWritable)).toEqual([false, false, true]);
         expect(mocks.sslReading).toHaveBeenCalledTimes(3);
     });
 

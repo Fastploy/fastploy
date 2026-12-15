@@ -121,7 +121,7 @@ function OwnStorageRow({
     const host = endpointHost(connection.endpoint);
     const remove = useDeleteCredential(appContracts.deleteStorageConnection, connection, {
         description: "Remove its Backup schedules first.",
-        deleted: "Storage Connection deleted",
+        deleted: ({ warning }) => (warning ? `Storage Connection deleted. ${warning}` : "Storage Connection deleted"),
     });
     return (
         <>

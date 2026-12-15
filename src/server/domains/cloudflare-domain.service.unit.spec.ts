@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
     accessToken: vi.fn(),
     addresses: vi.fn(),
     sslMode: vi.fn(),
+    setSslMode: vi.fn(),
+    sslAutomaticMode: vi.fn(),
+    setSslAutomaticMode: vi.fn(),
+    scopedToken: vi.fn(),
     zoneName: vi.fn(),
     zones: [] as { access: () => Promise<unknown> }[],
     commentsAt: vi.fn(),
@@ -37,7 +41,7 @@ vi.mock("../utils/pg-lock.utils", () => ({
     },
 }));
 vi.mock("../connections/cloudflare-connection.service", () => ({
-    default: { zoneFor: mocks.zoneFor, accessToken: mocks.accessToken },
+    default: { zoneFor: mocks.zoneFor, accessToken: mocks.accessToken, scopedToken: mocks.scopedToken },
 }));
 vi.mock("../compute/entrance.utils", async (original) => ({
     ...(await original<typeof import("../compute/entrance.utils")>()),
@@ -45,7 +49,13 @@ vi.mock("../compute/entrance.utils", async (original) => ({
 }));
 vi.mock("../adapters/cloudflare-api.adapter", async (original) => ({
     ...(await original<typeof import("../adapters/cloudflare-api.adapter")>()),
-    default: { sslMode: mocks.sslMode, zoneName: mocks.zoneName },
+    default: {
+        sslMode: mocks.sslMode,
+        setSslMode: mocks.setSslMode,
+        sslAutomaticMode: mocks.sslAutomaticMode,
+        setSslAutomaticMode: mocks.setSslAutomaticMode,
+        zoneName: mocks.zoneName,
+    },
 }));
 vi.mock("./acme-delegation.service", () => ({
     default: {
@@ -495,6 +505,50 @@ describe("CloudflareDomainService", () => {
         await read();
         expect(mocks.sslMode).toHaveBeenCalledTimes(4);
         cloudflareDomainService.forgetSslMode(managed.id);
+    });
+
+    it("sets a managed zone to Full (strict) with the scope for it, and reads the zone's mode again afterwards", async () => {
+        mocks.scopedToken.mockResolvedValue("access-ssl");
+        mocks.accessToken.mockResolvedValue("access-1");
+        mocks.sslAutomaticMode.mockResolvedValue("custom");
+        const sibling = { ...managed, id: "domain-sibling", name: "shop.example.com" };
+        mocks.sslMode.mockResolvedValue("flexible");
+        await expect(cloudflareDomainService.sslReading(managed as never)).resolves.toMatchObject({ mode: "flexible" });
+        await expect(cloudflareDomainService.sslReading(sibling as never)).resolves.toMatchObject({ mode: "flexible" });
+        await cloudflareDomainService.setStrictSsl(managed as never);
+        expect(mocks.scopedToken).toHaveBeenCalledWith("connection-1", "zone-settings.write");
+        expect(mocks.setSslAutomaticMode).not.toHaveBeenCalled();
+        expect(mocks.setSslMode).toHaveBeenCalledWith("access-ssl", "zone-1", "strict");
+        // Every domain of the zone reads the new mode, not only the one the fix came from.
+        mocks.sslMode.mockResolvedValue("strict");
+        await expect(cloudflareDomainService.sslReading(managed as never)).resolves.toMatchObject({ mode: "strict" });
+        await expect(cloudflareDomainService.sslReading(sibling as never)).resolves.toMatchObject({ mode: "strict" });
+
+        // A refusal still drops the reading, since Cloudflare may have changed the mode before it answered.
+        mocks.setSslMode.mockRejectedValueOnce(new CloudflareApiError(403, 10000, "Authentication error"));
+        await expect(cloudflareDomainService.setStrictSsl(managed as never)).rejects.toThrow(
+            "Cloudflare request failed (HTTP 403, code 10000): Authentication error",
+        );
+        await expect(
+            cloudflareDomainService.setStrictSsl({ ...managed, cloudflareZoneId: null } as never),
+        ).rejects.toThrow("Fastploy does not manage this domain's records in Cloudflare.");
+    });
+
+    it("moves a zone off Automatic SSL/TLS before it sets Full (strict)", async () => {
+        mocks.scopedToken.mockResolvedValue("access-ssl");
+        mocks.sslAutomaticMode.mockResolvedValueOnce("auto");
+        const order: string[] = [];
+        mocks.setSslAutomaticMode.mockImplementationOnce(async () => order.push("custom"));
+        mocks.setSslMode.mockImplementationOnce(async () => order.push("strict"));
+        await cloudflareDomainService.setStrictSsl(managed as never);
+        expect(mocks.setSslAutomaticMode).toHaveBeenCalledWith("access-ssl", "zone-1", "custom");
+        expect(order).toEqual(["custom", "strict"]);
+
+        // A setting Cloudflare would not show leaves the automatic mode alone.
+        mocks.sslAutomaticMode.mockRejectedValueOnce(new CloudflareApiError(403, 10000, undefined));
+        await cloudflareDomainService.setStrictSsl(managed as never);
+        expect(mocks.setSslAutomaticMode).toHaveBeenCalledOnce();
+        expect(mocks.setSslMode).toHaveBeenCalledTimes(2);
     });
 
     it("adopts every unmanaged domain of the Organization", async () => {

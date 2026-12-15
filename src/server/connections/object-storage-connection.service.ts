@@ -13,12 +13,25 @@ export type ObjectStorageCredentials = ObjectStorageConnection & {
     sessionToken?: string;
 };
 
+/** An R2 API token Fastploy created for a bucket, whose ID is the bucket's access key. */
+export type CreatedR2Token = { accountId: string; tokenId: string };
+
 class ObjectStorageConnectionService {
-    async deleteById(organizationId: string, id: string): Promise<void> {
+    /** Answers the R2 API token Fastploy created for the bucket, which is left to delete in Cloudflare. */
+    async deleteById(
+        organizationId: string,
+        id: string,
+    ): Promise<{ bucketName: string; createdToken: CreatedR2Token | undefined }> {
         try {
             const connection = await dataAccess.client.objectStorageConnection.findFirst({
                 where: { id, organizationId },
-                select: { managed: true, _count: { select: { backupPolicies: true } } },
+                select: {
+                    managed: true,
+                    bucketName: true,
+                    cloudflareTokenAccountId: true,
+                    encryptedAccessKeyId: true,
+                    _count: { select: { backupPolicies: true } },
+                },
             });
             if (!connection) throw new ServiceException("Storage Connection not found.");
             if (connection.managed) throw new ServiceException(`${FASTPLOY_BACKUPS_NAME} cannot be deleted.`);
@@ -26,9 +39,25 @@ class ObjectStorageConnectionService {
                 throw new ServiceException("Remove Backup schedules using this Storage Connection before deleting it.");
             }
             await dataAccess.client.objectStorageConnection.deleteMany({ where: { id, organizationId } });
+            const accountId = connection.cloudflareTokenAccountId;
+            return {
+                bucketName: connection.bucketName,
+                createdToken: accountId
+                    ? { accountId, tokenId: CryptoUtils.decrypt(connection.encryptedAccessKeyId) }
+                    : undefined,
+            };
         } finally {
             liveChanges.publish({ topic: "organization", id: organizationId, kind: "connections" });
         }
+    }
+
+    /** The IDs of the R2 API tokens Fastploy created in the account that a Storage Connection still uses. */
+    async createdTokenIds(accountId: string): Promise<Set<string>> {
+        const connections = await dataAccess.client.objectStorageConnection.findMany({
+            where: { cloudflareTokenAccountId: accountId },
+            select: { encryptedAccessKeyId: true },
+        });
+        return new Set(connections.map(({ encryptedAccessKeyId }) => CryptoUtils.decrypt(encryptedAccessKeyId)));
     }
 
     async getAll(organizationId: string): Promise<ObjectStorageConnection[]> {
@@ -72,7 +101,12 @@ class ObjectStorageConnectionService {
         return { ...target, accessKeyId, secretKey: secretAccessKey, sessionToken };
     }
 
-    async save(organizationId: string, item: ObjectStorageConnectionEditModel): Promise<ObjectStorageConnection> {
+    /** `cloudflareTokenAccountId` marks keys of an R2 API token Fastploy created in that account. */
+    async save(
+        organizationId: string,
+        item: ObjectStorageConnectionEditModel,
+        cloudflareTokenAccountId: string | null = null,
+    ): Promise<ObjectStorageConnection> {
         try {
             const existing = item.id
                 ? await dataAccess.client.objectStorageConnection.findFirstOrThrow({
@@ -104,6 +138,8 @@ class ObjectStorageConnectionService {
                 usePathStyle: item.usePathStyle,
                 storageClass: item.storageClass,
                 roleArn: item.roleArn || null,
+                // Keys pasted over created ones leave the token to the person.
+                ...(item.accessKeyId || !existing ? { cloudflareTokenAccountId } : {}),
                 encryptedAccessKeyId: item.accessKeyId
                     ? CryptoUtils.encrypt(item.accessKeyId)
                     : existing?.encryptedAccessKeyId,

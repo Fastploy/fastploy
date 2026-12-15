@@ -105,8 +105,9 @@ describe("StorageConnectionsList", () => {
         expect(screen.queryByText(note)).toBeNull();
     });
 
-    it("deletes a connection only after confirmation", async () => {
+    it("deletes a connection only after confirmation, saying when Cloudflare kept its token", async () => {
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        mocks.remove.mockResolvedValueOnce({ warning: "Delete the API token “Fastploy – acme-backups” yourself." });
         render(<StorageConnectionsList connections={connections as never} />, { wrapper: api.wrapper });
         for (let attempt = 0; attempt < 2; attempt++) {
             openMenu("R2 backups");
@@ -115,6 +116,11 @@ describe("StorageConnectionsList", () => {
         }
         await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("s1"));
         expect(mocks.remove).toHaveBeenCalledTimes(1);
+        const deleted = mocks.fromAction.mock.calls[0][1] as (result: { warning: string | null }) => string;
+        expect(deleted({ warning: null })).toBe("Storage Connection deleted");
+        expect(deleted({ warning: "Delete the token yourself." })).toBe(
+            "Storage Connection deleted. Delete the token yourself.",
+        );
     });
 
     it("pages more than ten connections", () => {

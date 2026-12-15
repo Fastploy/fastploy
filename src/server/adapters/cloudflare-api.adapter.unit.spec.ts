@@ -91,12 +91,14 @@ describe("CloudflareApiAdapter", () => {
         const refused = await cloudflareApiAdapter.createBucket("t", "a1", "backups").catch((error) => error);
         expect(refused).toBeInstanceOf(CloudflareApiError);
         expect(refused).toMatchObject({ status: 403, code: 10042, r2NotEnabled: true });
-        expect(refused.message).toBe("Cloudflare request failed: Please enable R2 through the Dashboard.");
+        expect(refused.message).toBe(
+            "Cloudflare request failed (HTTP 403, code 10042): Please enable R2 through the Dashboard.",
+        );
 
         fetch.mockResolvedValueOnce(new Response("Bad gateway", { status: 502 }));
         const unavailable = await cloudflareApiAdapter.accounts("t").catch((error) => error);
         expect(unavailable).toMatchObject({ status: 502, code: undefined, r2NotEnabled: false });
-        expect(unavailable.message).toBe("Cloudflare request failed: HTTP 502");
+        expect(unavailable.message).toBe("Cloudflare request failed (HTTP 502)");
     });
 
     it("reads a pasted token's ID as an account token, then as a user token", async () => {
@@ -116,5 +118,104 @@ describe("CloudflareApiAdapter", () => {
         await expect(cloudflareApiAdapter.tokenId("pasted", "a1")).rejects.toThrow("not active");
         fetch.mockResolvedValue(reply(null, { status: 401 }));
         await expect(cloudflareApiAdapter.tokenId("pasted", "a1")).rejects.toThrow("did not recognize");
+    });
+
+    it("sets a zone's SSL/TLS mode and purges hostnames from its cache", async () => {
+        const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(reply({ id: "ssl", value: "strict" }));
+        await cloudflareApiAdapter.setSslMode("t", "z1", "strict");
+        expect(fetch.mock.calls[0][0]).toBe("https://api.cloudflare.com/client/v4/zones/z1/settings/ssl");
+        expect(fetch.mock.calls[0][1]).toMatchObject({ method: "PATCH", body: JSON.stringify({ value: "strict" }) });
+
+        fetch.mockResolvedValueOnce(reply({ id: "purge" }));
+        await cloudflareApiAdapter.purgeHosts("t", "z1", ["a.example.com", "b.example.com"]);
+        expect(fetch.mock.calls[1][0]).toBe("https://api.cloudflare.com/client/v4/zones/z1/purge_cache");
+        expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({
+            hosts: ["a.example.com", "b.example.com"],
+        });
+
+        fetch.mockResolvedValueOnce(reply({ id: "ssl_automatic_mode", value: "auto" }));
+        await expect(cloudflareApiAdapter.sslAutomaticMode("t", "z1")).resolves.toBe("auto");
+        expect(fetch.mock.calls[2][0]).toBe(
+            "https://api.cloudflare.com/client/v4/zones/z1/settings/ssl_automatic_mode",
+        );
+        fetch.mockResolvedValueOnce(reply({ id: "ssl_automatic_mode", value: "custom" }));
+        await cloudflareApiAdapter.setSslAutomaticMode("t", "z1", "custom");
+        expect(fetch.mock.calls[3][1]).toMatchObject({ method: "PATCH", body: JSON.stringify({ value: "custom" }) });
+    });
+
+    it("finds a permission group by its exact name, and says when Cloudflare has none by that name", async () => {
+        const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            reply([
+                { id: "g-read", name: "Workers R2 Storage Bucket Item Read" },
+                { id: "g-write", name: "Workers R2 Storage Bucket Item Write" },
+            ]),
+        );
+        await expect(
+            cloudflareApiAdapter.permissionGroupId("t", "a1", "Workers R2 Storage Bucket Item Write"),
+        ).resolves.toBe("g-write");
+        expect(fetch.mock.calls[0][0]).toBe(
+            "https://api.cloudflare.com/client/v4/accounts/a1/tokens/permission_groups?name=Workers+R2+Storage+Bucket+Item+Write",
+        );
+        fetch.mockResolvedValueOnce(reply([]));
+        await expect(cloudflareApiAdapter.permissionGroupId("t", "a1", "Missing")).rejects.toThrow(
+            "Cloudflare has no permission group named Missing.",
+        );
+    });
+
+    it("creates an account token with one policy, and deletes it, a token already gone included", async () => {
+        const fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(reply({ id: "token-1", value: "secret-value", name: "Fastploy – b" }));
+        await expect(
+            cloudflareApiAdapter.createAccountToken("t", "a1", {
+                name: "Fastploy – b",
+                permissionGroupId: "g-write",
+                resources: { "com.cloudflare.edge.r2.bucket.a1_default_b": "*" },
+            }),
+        ).resolves.toEqual({ id: "token-1", value: "secret-value" });
+        expect(fetch.mock.calls[0][0]).toBe("https://api.cloudflare.com/client/v4/accounts/a1/tokens");
+        expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+            name: "Fastploy – b",
+            policies: [
+                {
+                    effect: "allow",
+                    permission_groups: [{ id: "g-write" }],
+                    resources: { "com.cloudflare.edge.r2.bucket.a1_default_b": "*" },
+                },
+            ],
+        });
+
+        fetch.mockResolvedValueOnce(reply({ id: "token-1" }));
+        await cloudflareApiAdapter.deleteAccountToken("t", "a1", "token-1");
+        expect(fetch.mock.calls[1][0]).toBe("https://api.cloudflare.com/client/v4/accounts/a1/tokens/token-1");
+        expect(fetch.mock.calls[1][1]).toMatchObject({ method: "DELETE" });
+        fetch.mockResolvedValueOnce(reply(null, { status: 404 }));
+        await expect(cloudflareApiAdapter.deleteAccountToken("t", "a1", "token-1")).resolves.toBeUndefined();
+        fetch.mockResolvedValueOnce(reply(null, { status: 403 }));
+        await expect(cloudflareApiAdapter.deleteAccountToken("t", "a1", "token-1")).rejects.toThrow("HTTP 403");
+    });
+
+    it("answers GraphQL data, and throws GraphQL's own error even with HTTP 200", async () => {
+        const graphql = (body: unknown, status = 200) =>
+            new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+        const fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(graphql({ data: { viewer: 1 }, errors: null }));
+        await expect(cloudflareApiAdapter.graphql("t", "query { viewer }", { zoneTag: "z1" })).resolves.toEqual({
+            viewer: 1,
+        });
+        expect(fetch.mock.calls[0][0]).toBe("https://api.cloudflare.com/client/v4/graphql");
+        expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+            query: "query { viewer }",
+            variables: { zoneTag: "z1" },
+        });
+        fetch.mockResolvedValueOnce(graphql({ data: null, errors: [{ message: "not authorized for that zone" }] }));
+        await expect(cloudflareApiAdapter.graphql("t", "q", {})).rejects.toThrow(
+            "Cloudflare request failed (HTTP 200): not authorized for that zone",
+        );
+        fetch.mockResolvedValueOnce(new Response("Bad gateway", { status: 502 }));
+        await expect(cloudflareApiAdapter.graphql("t", "q", {})).rejects.toThrow(
+            "Cloudflare request failed (HTTP 502)",
+        );
     });
 });

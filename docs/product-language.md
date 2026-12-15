@@ -162,6 +162,9 @@ storage.
 - A PostgreSQL database's major changes with "Upgrade to PostgreSQL 19" in its Version settings; the copy Fastploy
   saves first is never shown as a restore point, and "Undo upgrade" brings it back for 7 days. Its steps read
   "Stopping the database", "Saving the database for Undo", "Copying the database" and "Upgrading the data".
+- A Cloudflare connection whose grant lacks an optional permission says "Reconnect Cloudflare to allow …" with
+  what it would allow, and offers "Reconnect Cloudflare". A zone's SSL/TLS warning offers "Fix it for me",
+  which sets Full (strict) after a confirmation. An App's Cloudflare traffic card reads "Cloudflare traffic".
 - Connect an OAuth service (GitHub, Cloudflare, Zeeli Vault), Add a credential (Git host,
   Container Registry, Storage Connection), Invite a person. The catch-all providers are "Other Git
   host" and "Other registry".

@@ -2,7 +2,7 @@ import { IconArrowUpRight as ExternalIcon } from "@tabler/icons-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
-import { type R2StorageConnectionModel, r2BucketNameZodModel } from "@/shared/model/cloudflare.model";
+import { type R2StorageConnectionModel, r2BucketNameZodModel, r2TokenName } from "@/shared/model/cloudflare.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
@@ -22,6 +22,7 @@ import { Label } from "@/web/components/ui/label";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useOpenState } from "@/web/lib/hooks/use-open-state";
+import { ReconnectCloudflare } from "../reconnect-cloudflare";
 
 type Account = { id: string; name: string };
 
@@ -31,14 +32,17 @@ const steps = {
         description: "For Backups, in your Cloudflare account.",
     },
     key: {
-        title: "Create an access key",
-        description: "Only you can create R2 keys in Cloudflare. Fastploy does the rest.",
+        title: "Add the bucket's key",
+        description: "Backups read and write the bucket with an R2 API token for it alone.",
     },
 };
 
+/** Fastploy creates the bucket's API token, or the person pastes one: when the grant lacks the scope, or by choice. */
+type KeySource = "create" | "paste" | "paste-without-scope";
+
 /**
- * Creates an R2 bucket for Backups through the Cloudflare connection, then turns the key the user creates
- * for it in Cloudflare into a Storage Connection. Cloudflare only lets people create R2 keys themselves.
+ * Creates an R2 bucket for Backups through the Cloudflare connection, then its Storage Connection: with an API token
+ * Fastploy creates for the bucket when the connection may, or one the person creates in Cloudflare and pastes.
  */
 export function R2BucketDialog({
     accounts,
@@ -61,6 +65,7 @@ export function R2BucketDialog({
     const [step, setStep] = useState<keyof typeof steps>("bucket");
     const [name, setName] = useState("");
     const [token, setToken] = useState("");
+    const [keySource, setKeySource] = useState<KeySource>("paste");
     const request = useR2Requests();
 
     const toggle = (next: boolean) => {
@@ -74,16 +79,24 @@ export function R2BucketDialog({
     const createBucket = () => {
         const parsed = r2BucketNameZodModel.safeParse(bucketName);
         if (!parsed.success) return request.setError(parsed.error.issues[0]?.message);
-        request.createBucket({ accountId, bucketName: parsed.data }, () => {
+        request.createBucket({ accountId, bucketName: parsed.data }, ({ keys }) => {
             setName(`R2 ${parsed.data}`);
+            setKeySource(keys === "create" ? "create" : "paste-without-scope");
             setStep("key");
         });
     };
     const save = () =>
-        request.saveConnection({ accountId, bucketName, name, token }, () => {
-            toast.success("Storage Connection added");
-            toggle(false);
-        });
+        request.saveConnection(
+            { accountId, bucketName, name, token: keySource === "create" ? undefined : token },
+            () => {
+                toast.success("Storage Connection added");
+                toggle(false);
+            },
+            // Cloudflare's refusal stays shown above the fields for a key of the person's own.
+            () => {
+                if (keySource === "create") setKeySource("paste");
+            },
+        );
 
     return (
         <Dialog open={open} onOpenChange={toggle}>
@@ -104,6 +117,11 @@ export function R2BucketDialog({
                         />
                     ) : (
                         <KeyFields
+                            keySource={keySource}
+                            onPaste={() => {
+                                setKeySource("paste");
+                                request.setError(undefined);
+                            }}
                             accountId={accountId}
                             bucketName={bucketName}
                             name={name}
@@ -121,15 +139,17 @@ export function R2BucketDialog({
                     <StepAction
                         step={step}
                         pending={request.pending}
-                        ready={
-                            step === "bucket" ? Boolean(accountId) : token.trim().length >= 20 && Boolean(name.trim())
-                        }
+                        ready={step === "bucket" ? Boolean(accountId) : keyReady(keySource, token, name)}
                         onClick={step === "bucket" ? createBucket : save}
                     />
                 </DialogFooter>
             </DialogContent>
         </Dialog>
     );
+}
+
+function keyReady(keySource: KeySource, token: string, name: string) {
+    return Boolean(name.trim()) && (keySource === "create" || token.trim().length >= 20);
 }
 
 const actionLabels = {
@@ -154,20 +174,25 @@ function useR2Requests() {
     const { mutateAsync: saveR2StorageConnection } = useApiMutation(appContracts.saveR2StorageConnection, {
         problems: "caller",
     });
-    const run = (request: () => Promise<unknown>, onSuccess: () => void) => {
+    const run = <T,>(request: () => Promise<T>, onSuccess: (result: T) => void, onFailure?: () => void) => {
         setPending(true);
         setError(undefined);
         CatchUtils.detach(
             request()
-                .then(onSuccess, (failure: unknown) => setError(presentFailure(failure).summary))
+                .then(onSuccess, (failure: unknown) => {
+                    setError(presentFailure(failure).summary);
+                    onFailure?.();
+                })
                 .finally(() => setPending(false)),
             "R2 bucket dialog",
         );
     };
-    const createBucket = (body: { accountId: string; bucketName: string }, onSuccess: () => void) =>
-        run(() => createR2Bucket({ body }), onSuccess);
-    const saveConnection = (body: R2StorageConnectionModel, onSuccess: () => void) =>
-        run(() => saveR2StorageConnection({ body }), onSuccess);
+    const createBucket = (
+        body: { accountId: string; bucketName: string },
+        onSuccess: (result: { keys: "create" | "paste" }) => void,
+    ) => run(() => createR2Bucket({ body }), onSuccess);
+    const saveConnection = (body: R2StorageConnectionModel, onSuccess: () => void, onFailure: () => void) =>
+        run(() => saveR2StorageConnection({ body }), onSuccess, onFailure);
     return { error, setError, pending, createBucket, saveConnection };
 }
 
@@ -207,6 +232,8 @@ function BucketFields(props: {
 }
 
 function KeyFields(props: {
+    keySource: KeySource;
+    onPaste: () => void;
     accountId: string;
     bucketName: string;
     name: string;
@@ -217,6 +244,50 @@ function KeyFields(props: {
     const ids = { name: useId(), token: useId() };
     return (
         <>
+            {props.keySource === "create" ? (
+                <CreatedKey bucketName={props.bucketName} onPaste={props.onPaste} />
+            ) : (
+                <PastedKey {...props} tokenId={ids.token} />
+            )}
+            <div className="flex flex-col gap-3">
+                <Label htmlFor={ids.name}>Name in Fastploy</Label>
+                <Input id={ids.name} value={props.name} onChange={(event) => props.onName(event.target.value)} />
+            </div>
+        </>
+    );
+}
+
+function CreatedKey({ bucketName, onPaste }: { bucketName: string; onPaste: () => void }) {
+    return (
+        <div className="space-y-2 text-copy-14">
+            <p>
+                Fastploy creates an Account API token named <span className="font-mono">{r2TokenName(bucketName)}</span>{" "}
+                with Object Read & Write on <span className="font-mono">{bucketName}</span> only, and deletes it with
+                the Storage Connection.
+            </p>
+            <Button variant="link" className="h-auto p-0 text-copy-13" onClick={onPaste}>
+                Paste a token of your own instead
+            </Button>
+        </div>
+    );
+}
+
+function PastedKey(props: {
+    keySource: KeySource;
+    accountId: string;
+    bucketName: string;
+    token: string;
+    onToken: (token: string) => void;
+    tokenId: string;
+}) {
+    return (
+        <>
+            {props.keySource === "paste-without-scope" && (
+                <ReconnectCloudflare
+                    scopes={["account-api-tokens.write"]}
+                    message="Fastploy can create this key itself once Cloudflare allows creating R2 keys. Reconnect Cloudflare to allow it, or paste a key."
+                />
+            )}
             <ol className="list-decimal space-y-2 pl-6 text-copy-14">
                 <li>
                     <a
@@ -236,18 +307,14 @@ function KeyFields(props: {
                 <li>Paste its Token value below.</li>
             </ol>
             <div className="flex flex-col gap-3">
-                <Label htmlFor={ids.token}>Token value</Label>
+                <Label htmlFor={props.tokenId}>Token value</Label>
                 <Input
-                    id={ids.token}
+                    id={props.tokenId}
                     type="password"
                     autoComplete="off"
                     value={props.token}
                     onChange={(event) => props.onToken(event.target.value)}
                 />
-            </div>
-            <div className="flex flex-col gap-3">
-                <Label htmlFor={ids.name}>Name in Fastploy</Label>
-                <Input id={ids.name} value={props.name} onChange={(event) => props.onName(event.target.value)} />
             </div>
         </>
     );

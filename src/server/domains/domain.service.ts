@@ -35,8 +35,9 @@ type HostnameOnCompute = { hostname: string; app: { environment: { computeId: st
 type DomainWithHostnames = Domain & { appDomains: HostnameOnCompute[] };
 
 const listedInclude = {
-    // Why Fastploy can't write the domain's records through its Cloudflare connection, if it can't.
-    cloudflareConnection: { select: { lastError: true } },
+    // Why Fastploy can't write the domain's records through its Cloudflare connection, if it can't, and what its
+    // grant allows.
+    cloudflareConnection: { select: { lastError: true, scopes: true } },
     appDomains: {
         orderBy: [{ hostname: "asc" }, { pathPrefix: "asc" }],
         select: {
