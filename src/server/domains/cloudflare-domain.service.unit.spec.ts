@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
     deleteRecords: vi.fn(),
     syncRecords: vi.fn(),
     deleteByComment: vi.fn(),
+    computeFindMany: vi.fn(),
+    lock: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -24,7 +26,14 @@ vi.mock("../adapters/db.client", () => ({
                 update: mocks.domainUpdate,
                 updateMany: mocks.domainUpdateMany,
             },
+            compute: { findMany: mocks.computeFindMany },
         },
+    },
+}));
+vi.mock("../utils/pg-lock.utils", () => ({
+    withSessionLock: async (key: string, work: () => Promise<unknown>) => {
+        mocks.lock(key);
+        return work();
     },
 }));
 vi.mock("../connections/cloudflare-connection.service", () => ({
@@ -93,6 +102,7 @@ describe("CloudflareDomainService", () => {
         mocks.addresses.mockResolvedValue(["203.0.113.1", "203.0.113.2"]);
         mocks.domainFind.mockResolvedValue(managed);
         mocks.commentsAt.mockResolvedValue([]);
+        mocks.computeFindMany.mockResolvedValue([{ name: "Primary" }]);
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
     });
 
@@ -251,9 +261,36 @@ describe("CloudflareDomainService", () => {
             where: { id: "domain-1" },
             data: {
                 statusMessage:
-                    "No Server of this Compute serves web traffic yet. A Server with the Web traffic role does once it answers on ports 80 and 443 from the internet.",
+                    "No Server of the Compute Primary serves web traffic yet, so the names on it have no address records. A Server with the Web traffic role does once it answers on ports 80 and 443 from the internet.",
                 cloudflareRetrying: false,
             },
+        });
+        // One sync of a domain at a time, across the API and the worker.
+        expect(mocks.lock).toHaveBeenCalledWith("fastploy:cloudflare-domain:domain-1");
+    });
+
+    it("keeps the records of a Compute with Servers while another Compute of the domain has none, and names it", async () => {
+        mocks.addresses.mockImplementation(async (computeId: string) =>
+            computeId === "compute-2" ? [] : ["203.0.113.1"],
+        );
+        mocks.computeFindMany.mockResolvedValueOnce([{ name: "Frankfurt" }]);
+        mocks.domainFind.mockResolvedValueOnce({
+            ...managed,
+            computeId: null,
+            appDomains: [on("www.example.com", false), on("api.example.com", false, "compute-2")],
+        });
+        await cloudflareDomainService.sync("domain-1");
+
+        expect(mocks.syncRecords.mock.calls.map(([type, name, values]) => `${type} ${name} ${values}`)).toEqual([
+            "CNAME _acme-challenge.example.com d1.acme.fastploy.app",
+            "A www.example.com 203.0.113.1",
+        ]);
+        expect(mocks.computeFindMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: { in: ["compute-2"] } } }),
+        );
+        expect(mocks.domainUpdate).toHaveBeenLastCalledWith({
+            where: { id: "domain-1" },
+            data: { statusMessage: expect.stringContaining("the Compute Frankfurt serves"), cloudflareRetrying: false },
         });
     });
 

@@ -60,7 +60,7 @@ export const domainRoutes = [
         appDomainOptions(identity.session.organizationId, appId),
     ),
     bind(contracts.getAppDomainSetup, ({ identity, params: { appDomainId } }) =>
-        appDomainSetup(identity.session.organizationId, appDomainId),
+        appDomainSetup(identity.session.organizationId, appDomainId, UserGroupUtils.isAdmin(identity.session)),
     ),
     bind(contracts.saveAppDomain, async ({ identity, params: { appId }, body }) => {
         // Adding a Domain is for those who manage the Organization's Domains, as on the Domains page.

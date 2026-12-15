@@ -125,8 +125,18 @@ export const domainContracts = {
         method: "GET",
         path: "/domains/cloudflare-zones",
         summary:
-            "The zones of the Organization's Cloudflare accounts, each marked when it is added as a Domain already",
-        response: z.array(z.object({ name: z.string(), account: z.string(), added: z.boolean() })),
+            "The zones of the Organization's Cloudflare accounts, each marked when it is added already, another Organization manages it, or adding it replaces an _acme-challenge record; and the connections Cloudflare refused",
+        response: z.object({
+            zones: z.array(
+                z.object({
+                    name: z.string(),
+                    account: z.string(),
+                    added: z.boolean(),
+                    note: z.enum(["OTHER_ORGANIZATION", "REPLACES_CHALLENGE"]).nullable(),
+                }),
+            ),
+            refused: z.array(z.object({ accounts: z.array(z.string()), message: z.string(), reconnect: z.boolean() })),
+        }),
         access: { kind: "organization", role: "admin" },
     }),
     addCloudflareZones: defineContract({
@@ -134,7 +144,7 @@ export const domainContracts = {
         method: "POST",
         path: "/domains/cloudflare-zones",
         summary: "Add zones of the Organization's Cloudflare accounts as Domains, which writes their records at once",
-        body: z.object({ names: z.array(z.string().min(1).max(253)).min(1).max(500) }),
+        body: z.object({ names: z.array(z.string().min(1).max(253)).min(1).max(100) }),
         response: z.object({
             added: z.number().int(),
             failed: z.array(z.object({ name: z.string(), message: z.string() })),
@@ -203,6 +213,7 @@ export const domainContracts = {
             provider: z.enum(["GENERATED", "MANAGED", "CLOUDFLARE", "OTHER"]),
             /** Set when the domain's nameservers are Cloudflare's: connect it, or add the account that holds it. */
             offerCloudflare: cloudflareOfferZodModel,
+            askAdminForCloudflare: z.boolean(),
             records: z.array(dnsRecordZodModel),
         }),
         access: { ...appDomainWrite, level: "read" },

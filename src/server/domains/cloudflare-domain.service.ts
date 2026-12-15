@@ -13,6 +13,7 @@ import { CloudflareGrantRevokedError } from "../adapters/cloudflare-oauth.adapte
 import dataAccess from "../adapters/db.client";
 import { listedAddresses, NO_ENTRANCE_MESSAGE } from "../compute/entrance.utils";
 import cloudflareConnectionService from "../connections/cloudflare-connection.service";
+import { withSessionLock } from "../utils/pg-lock.utils";
 import acmeDelegationService from "./acme-delegation.service";
 import { coveredByDomainCertificate } from "./certificate-name.utils";
 import { hostnameComputes, markVerified, servedByWildcard } from "./domain-name.utils";
@@ -81,6 +82,11 @@ class CloudflareDomainService {
      * and the page asks for nothing until the next sync fails too.
      */
     async sync(domainId: string): Promise<void> {
+        // The API and the worker both sync: one at a time per domain, so neither deletes what the other just wrote.
+        await withSessionLock(`fastploy:cloudflare-domain:${domainId}`, () => this.syncNow(domainId));
+    }
+
+    private async syncNow(domainId: string): Promise<void> {
         const domain = await dataAccess.client.domain.findUnique({
             where: { id: domainId },
             include: {
@@ -96,7 +102,7 @@ class CloudflareDomainService {
         if (!domain?.cloudflareZoneId) return;
         try {
             const zone = await this.zone(domain);
-            const { records, noEntrance } = await this.records({
+            const { records, withoutEntrance } = await this.records({
                 ...domain,
                 cloudflareZoneName: await this.zoneName(domain),
             });
@@ -112,12 +118,32 @@ class CloudflareDomainService {
             );
             // Another Organization can hold the domain verified, and that message stays.
             if (domain.status !== "VERIFIED" && (await markVerified(domain)).status !== "VERIFIED") return;
-            if (noEntrance) await this.setMessage(domain.id, NO_ENTRANCE_MESSAGE);
+            if (withoutEntrance.length > 0) await this.setMessage(domain.id, await noEntranceMessage(withoutEntrance));
             else if (domain.statusMessage) await this.setMessage(domain.id, null);
         } catch (error) {
             console.warn("[Domains] Cloudflare records not synced", domain.id, errorText(error));
             await this.setMessage(domain.id, failureMessage(error), passing(error) && !domain.statusMessage);
         }
+    }
+
+    /**
+     * Who holds a zone's `_acme-challenge` before it is added: nobody, Fastploy for another domain (another
+     * Organization's, whose records it never replaces), or someone else, whose records adding the zone replaces.
+     */
+    async challengeHolder(
+        connectionId: string,
+        zone: { id: string; name: string },
+    ): Promise<"FASTPLOY" | "OTHER" | null> {
+        const token = await cloudflareConnectionService.accessToken(connectionId);
+        const dns = new CloudflareDnsAdapter(async () => ({
+            zoneId: zone.id,
+            zoneName: zone.name,
+            token,
+            ttlSeconds: DNS_TTL_SECONDS,
+        }));
+        const comments = await dns.commentsAt(`_acme-challenge.${zone.name}`);
+        if (comments.some((other) => other.startsWith(COMMENT_PREFIX))) return "FASTPLOY";
+        return comments.length > 0 ? "OTHER" : null;
     }
 
     /** The domains whose wildcard or hostnames point at the Compute. */
@@ -174,7 +200,7 @@ class CloudflareDomainService {
      * delegation because the domain's certificate does not cover them. A name whose Compute has no entrance keeps only
      * its delegation, so visitors stop reaching the Servers the Compute had, which may since serve someone else.
      */
-    private async records(domain: ManagedDomain): Promise<{ records: ManagedRecord[]; noEntrance: boolean }> {
+    private async records(domain: ManagedDomain): Promise<{ records: ManagedRecord[]; withoutEntrance: string[] }> {
         const target = acmeDelegationService.target(await acmeDelegationService.forDomain(domain));
         const challenge = (name: string): ManagedRecord => ({
             type: "CNAME",
@@ -184,11 +210,11 @@ class CloudflareDomainService {
         });
         const records = [challenge(domain.name)];
         const entrances = new Map<string, Promise<string[]>>();
-        let noEntrance = false;
+        const withoutEntrance = new Set<string>();
         const address = async (name: string, computeId: string, proxied: boolean) => {
             if (!entrances.has(computeId)) entrances.set(computeId, listedAddresses(computeId));
             const values = (await entrances.get(computeId)) ?? [];
-            if (values.length === 0) noEntrance = true;
+            if (values.length === 0) withoutEntrance.add(computeId);
             else records.push({ type: "A", name, values, proxied });
         };
         if (domain.computeId) await address(`*.${domain.name}`, domain.computeId, false);
@@ -201,7 +227,7 @@ class CloudflareDomainService {
                 await address(hostname, computeId, throughCloudflare);
             if (!coveredByDomainCertificate(hostname, domain.name)) records.push(challenge(hostname));
         }
-        return { records, noEntrance };
+        return { records, withoutEntrance: [...withoutEntrance] };
     }
 
     /**
@@ -252,6 +278,18 @@ class CloudflareDomainService {
 }
 
 const COMMENT_PREFIX = "Fastploy Domain ";
+
+/** Names the Compute, so a domain whose other names reach healthy Computes says which ones wait. */
+async function noEntranceMessage(computeIds: string[]): Promise<string> {
+    const computes = await dataAccess.client.compute.findMany({
+        where: { id: { in: computeIds } },
+        select: { name: true },
+        orderBy: { name: "asc" },
+    });
+    if (computes.length === 0) return NO_ENTRANCE_MESSAGE;
+    const names = computes.map(({ name }) => name).join(", ");
+    return `No Server of the Compute ${names} serves web traffic yet, so the names on it have no address records. A Server with the Web traffic role does once it answers on ports 80 and 443 from the internet.`;
+}
 
 function onCompute(computeId: string) {
     return { OR: [{ computeId }, { appDomains: { some: { app: { environment: { computeId } } } } }] };

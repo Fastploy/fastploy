@@ -9,11 +9,16 @@ vi.mock("sonner", () => ({ toast: mocks.toast }));
 import { AddFromCloudflare } from "./add-from-cloudflare-dialog";
 
 let api: ReturnType<typeof createTestApi>;
-const zones = [
-    { name: "blog.example", account: "Acme", added: false },
-    { name: "example.com", account: "Acme", added: true },
-    { name: "shop.example", account: "Shop", added: false },
-];
+const zones = {
+    zones: [
+        { name: "blog.example", account: "Acme", added: false, note: null },
+        { name: "example.com", account: "Acme", added: true, note: null },
+        { name: "mail.example", account: "Acme", added: false, note: "REPLACES_CHALLENGE" as const },
+        { name: "other.example", account: "Acme", added: false, note: "OTHER_ORGANIZATION" as const },
+        { name: "shop.example", account: "Shop", added: false, note: null },
+    ],
+    refused: [],
+};
 
 beforeEach(() => {
     api = createTestApi();
@@ -61,10 +66,39 @@ it("adds every zone not added yet at once", async () => {
 });
 
 it("says when the accounts hold no domain", async () => {
-    api.answer(domainContracts.listCloudflareZones, []);
+    api.answer(domainContracts.listCloudflareZones, { zones: [], refused: [] });
     const dialog = await openDialog();
     expect(await dialog.findByText("Your connected Cloudflare accounts have no active domains.")).toBeTruthy();
     expect(dialog.getByRole("button", { name: "Add all" }).hasAttribute("disabled")).toBe(true);
+});
+
+it("adds a zone whose _acme-challenge someone else wrote only on its own, and never another Organization's", async () => {
+    const dialog = await openDialog();
+    expect(await dialog.findByText("Already has an _acme-challenge record — adding replaces it")).toBeTruthy();
+    expect(dialog.getByText("Used by another organization")).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: "Add other.example" })).toBeNull();
+    // Add all leaves both out.
+    expect(dialog.getByRole("button", { name: "Add all (2)" })).toBeTruthy();
+    await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Add mail.example" })));
+    await waitFor(() => expect(added()).toEqual([{ names: ["mail.example"] }]));
+});
+
+it("names a connection Cloudflare refused, whose zones are missing, and reconnects it", async () => {
+    vi.stubGlobal("location", { ...window.location, assign: mocks.assign });
+    api.answer(appContracts.startCloudflareConnect, { url: "https://dash.cloudflare.test/consent" });
+    api.answer(domainContracts.listCloudflareZones, {
+        zones: [],
+        refused: [
+            { accounts: ["Old login"], message: "Cloudflare no longer accepts this connection.", reconnect: true },
+        ],
+    });
+    const dialog = await openDialog();
+    expect(await dialog.findByRole("alert")).toHaveProperty(
+        "textContent",
+        expect.stringContaining("Old login: Cloudflare no longer accepts this connection."),
+    );
+    await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Reconnect" })));
+    await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
 });
 
 it("connects Cloudflare first, coming back to Domains", async () => {

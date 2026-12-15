@@ -21,7 +21,13 @@ import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { useCloudflareConnect } from "../settings/integrations/integration-actions";
 
-type Zone = OutputOf<typeof domainContracts.listCloudflareZones>[number];
+type Listing = OutputOf<typeof domainContracts.listCloudflareZones>;
+type Zone = Listing["zones"][number];
+
+const NOTES: Record<NonNullable<Zone["note"]>, string> = {
+    OTHER_ORGANIZATION: "Used by another organization",
+    REPLACES_CHALLENGE: "Already has an _acme-challenge record — adding replaces it",
+};
 
 /**
  * Add from Cloudflare: every zone of the Organization's Cloudflare accounts, one click each or all at once. Fastploy
@@ -70,13 +76,19 @@ function Zones({ onDone }: { onDone: () => void }) {
         },
     });
     const adding = new Set(add.isPending ? (add.variables?.body.names ?? []) : []);
-    const open = (zones.data ?? []).filter((zone) => !zone.added);
+    // Add all leaves out what another Organization manages and what would replace someone's record.
+    const open = (zones.data?.zones ?? []).filter((zone) => !zone.added && zone.note === null);
     const addNames = (names: string[]) => add.mutate({ body: { names } });
     return (
         <>
             <DialogBody className="space-y-4">
                 {zones.data ? (
-                    <ZoneList zones={zones.data} adding={adding} onAdd={(name) => addNames([name])} />
+                    <>
+                        {zones.data.refused.map((refused) => (
+                            <RefusedConnection key={refused.accounts.join(",")} refused={refused} />
+                        ))}
+                        <ZoneList zones={zones.data.zones} adding={adding} onAdd={(name) => addNames([name])} />
+                    </>
                 ) : (
                     <p role="status" className="text-copy-13 text-muted-foreground">
                         {zones.error ? presentFailure(zones.error).summary : "Loading your Cloudflare domains…"}
@@ -122,9 +134,14 @@ function ZoneList({
                             {zone.name}
                         </span>
                         <span className="block truncate text-copy-13 text-muted-foreground">{zone.account}</span>
+                        {zone.note === "REPLACES_CHALLENGE" && (
+                            <span className="block text-copy-13 text-warning">{NOTES.REPLACES_CHALLENGE}</span>
+                        )}
                     </span>
                     {zone.added ? (
                         <StatusBadge tone="success">Added</StatusBadge>
+                    ) : zone.note === "OTHER_ORGANIZATION" ? (
+                        <StatusBadge tone="neutral">{NOTES.OTHER_ORGANIZATION}</StatusBadge>
                     ) : (
                         <Button
                             size="sm"
@@ -139,5 +156,22 @@ function ZoneList({
                 </ListRow>
             ))}
         </ListRowGroup>
+    );
+}
+
+/** A connection Cloudflare refused: its zones are missing from the list until it is connected again. */
+function RefusedConnection({ refused }: { refused: Listing["refused"][number] }) {
+    const { connecting, connect } = useCloudflareConnect("/domains");
+    return (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+            <p className="min-w-0 text-copy-13">
+                <span className="font-medium">{refused.accounts.join(", ")}</span>: {refused.message}
+            </p>
+            {refused.reconnect && (
+                <Button size="sm" variant="outline" onClick={Actions.handler(connect)} disabled={connecting}>
+                    Reconnect
+                </Button>
+            )}
+        </div>
     );
 }

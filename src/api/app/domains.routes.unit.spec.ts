@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     verify: vi.fn(),
     serveEverySubdomain: vi.fn(),
     zones: vi.fn(),
+    challengeHolder: vi.fn(),
     addDomain: vi.fn(),
     domainNames: vi.fn(),
     syncAppDomain: vi.fn(),
@@ -30,7 +31,9 @@ vi.mock("@/server/domains/generated-domain.service", () => ({
 vi.mock("@/server/connections/cloudflare-connection.service", () => ({
     default: { offer: async () => "add", zones: mocks.zones },
 }));
-vi.mock("@/server/domains/cloudflare-domain.service", () => ({ default: { sslReading: mocks.sslReading } }));
+vi.mock("@/server/domains/cloudflare-domain.service", () => ({
+    default: { sslReading: mocks.sslReading, challengeHolder: mocks.challengeHolder },
+}));
 vi.mock("@/server/domains/domain.service", () => ({
     default: {
         list: mocks.list,
@@ -203,35 +206,79 @@ describe("the Domains page on /api/app", () => {
         });
     });
 
-    it("lists the Cloudflare zones it can add, never the platform's own, and adds the ones asked for", async () => {
-        const zone = (name: string) => ({ id: name, name, account: { id: "a1", name: "Acme" } });
-        mocks.zones.mockResolvedValue([
-            zone("apps.fastploy.app"),
-            zone("example.com"),
-            zone("fastploy.app"),
-            zone("shop.example"),
-        ]);
-        mocks.domainNames.mockResolvedValue([{ name: "example.com" }]);
-        expect((await call("GET", "/domains/cloudflare-zones")).body).toEqual([
-            { name: "example.com", account: "Acme", added: true },
-            { name: "shop.example", account: "Acme", added: false },
-        ]);
+    it("lists the Cloudflare zones it can add, never the platform's own, each marked when adding it would fight", async () => {
+        const zone = (name: string) => ({ id: name, name, account: { id: "a1", name: "Acme" }, connectionId: "c1" });
+        const refused = { accounts: ["Old"], message: "Revoked.", reconnect: true };
+        mocks.zones.mockResolvedValue({
+            zones: [
+                zone("apps.fastploy.app"),
+                zone("blog.example"),
+                zone("example.com"),
+                zone("fastploy.app"),
+                zone("other.example"),
+                zone("shop.example"),
+                zone("taken.example"),
+            ],
+            refused: [refused],
+        });
+        mocks.domainNames.mockImplementation(async ({ where }) =>
+            where.organizationId === "org-1" ? [{ name: "example.com" }] : [{ name: "other.example" }],
+        );
+        mocks.challengeHolder.mockImplementation(
+            async (_connection: string, { name }: { name: string }) =>
+                ({ "blog.example": "OTHER", "taken.example": "FASTPLOY" })[name] ?? null,
+        );
+        expect((await call("GET", "/domains/cloudflare-zones")).body).toEqual({
+            zones: [
+                { name: "blog.example", account: "Acme", added: false, note: "REPLACES_CHALLENGE" },
+                { name: "example.com", account: "Acme", added: true, note: null },
+                { name: "other.example", account: "Acme", added: false, note: "OTHER_ORGANIZATION" },
+                { name: "shop.example", account: "Acme", added: false, note: null },
+                { name: "taken.example", account: "Acme", added: false, note: "OTHER_ORGANIZATION" },
+            ],
+            refused: [refused],
+        });
         expect(mocks.zones).toHaveBeenCalledWith("org-1");
+        // Only the zones that need a look are read.
+        expect(mocks.challengeHolder.mock.calls.map(([, { name }]) => name).sort()).toEqual([
+            "blog.example",
+            "shop.example",
+            "taken.example",
+        ]);
+    });
 
-        mocks.addDomain
-            .mockResolvedValueOnce({ id: "d-2" })
-            .mockRejectedValueOnce(new ServiceException("blog.example is already in this Organization."));
+    it("adds zones a few at a time, counting only the ones whose records Fastploy wrote", async () => {
+        mocks.domainNames.mockResolvedValue([{ name: "other.example" }]);
+        const managed = { cloudflareZoneId: "z", status: "VERIFIED", statusMessage: null };
+        mocks.addDomain.mockImplementation(async (_org: string, name: string) => {
+            if (name === "blog.example") throw new ServiceException("blog.example is already in this Organization.");
+            if (name === "slow.example")
+                return { cloudflareZoneId: "z", status: "PENDING", statusMessage: "Cloudflare refused it." };
+            return managed;
+        });
         const { body } = await call("POST", "/domains/cloudflare-zones", {
-            names: ["shop.example", "blog.example", "shop.example"],
+            names: ["shop.example", "blog.example", "shop.example", "other.example", "slow.example"],
         });
         expect(body).toEqual({
             added: 1,
-            failed: [{ name: "blog.example", message: "blog.example is already in this Organization." }],
+            failed: [
+                { name: "blog.example", message: "blog.example is already in this Organization." },
+                { name: "other.example", message: "Used by another organization." },
+                { name: "slow.example", message: "Cloudflare refused it." },
+            ],
         });
-        expect(mocks.addDomain.mock.calls).toEqual([
-            ["org-1", "shop.example"],
-            ["org-1", "blog.example"],
+        // Another Organization's zone is never added here.
+        expect(mocks.addDomain.mock.calls.map(([, name]) => name).sort()).toEqual([
+            "blog.example",
+            "shop.example",
+            "slow.example",
         ]);
+        expect(mocks.domainNames).toHaveBeenCalledWith(
+            expect.objectContaining({ where: expect.objectContaining({ organizationId: { not: "org-1" } }) }),
+        );
+        expect(
+            (await call("POST", "/domains/cloudflare-zones", { names: new Array(101).fill("a.example") })).status,
+        ).toBe(422);
         mocks.addDomain.mockRejectedValueOnce(new Error("database down"));
         expect((await call("POST", "/domains/cloudflare-zones", { names: ["x.example"] })).status).toBe(500);
     });

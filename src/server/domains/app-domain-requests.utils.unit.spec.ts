@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     generateDomain: vi.fn(),
     findCovering: vi.fn(),
     addFor: vi.fn(),
+    removeDomain: vi.fn(),
     recordsFor: vi.fn(),
     onCloudflare: vi.fn(),
     offer: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock("@/server/domains/domain.service", () => ({
         verify: mocks.verifyDomain,
         findCovering: mocks.findCovering,
         addFor: mocks.addFor,
+        remove: mocks.removeDomain,
         recordsFor: mocks.recordsFor,
     },
 }));
@@ -131,6 +133,20 @@ describe("a saved domain", () => {
         expect(mocks.save).toHaveBeenCalledTimes(1);
     });
 
+    it("removes the domain it added when the hostname is refused, and keeps one added before", async () => {
+        mocks.findCovering.mockResolvedValue(undefined);
+        mocks.addFor.mockResolvedValue({ id: "domain-9" });
+        mocks.removeDomain.mockResolvedValue(undefined);
+        mocks.save.mockRejectedValueOnce(new Error("www.example.com is already in use."));
+        await expect(saveRequestedAppDomain("org-a", input)).rejects.toThrow("already in use");
+        expect(mocks.removeDomain).toHaveBeenCalledWith("org-a", "domain-9");
+
+        mocks.findCovering.mockResolvedValue({ id: "domain-1", name: "example.com" });
+        mocks.save.mockRejectedValueOnce(new Error("www.example.com is already in use."));
+        await expect(saveRequestedAppDomain("org-a", input)).rejects.toThrow("already in use");
+        expect(mocks.removeDomain).toHaveBeenCalledTimes(1);
+    });
+
     it("adds no domain for a generated hostname or a change to an App domain", async () => {
         mocks.findCovering.mockResolvedValue(undefined);
         await saveRequestedAppDomain("org-a", { ...input, hostname: "shop.acme.fastploy.app" });
@@ -174,7 +190,7 @@ describe("an App domain's setup", () => {
 
     it("asks nothing of a generated domain or one in a zone Fastploy manages", async () => {
         mocks.findUniqueOrThrow.mockResolvedValueOnce(appDomain(null));
-        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toMatchObject({
+        await expect(appDomainSetup("org-a", "app-domain-1", true)).resolves.toMatchObject({
             provider: "GENERATED",
             domainName: null,
             records: [],
@@ -182,7 +198,7 @@ describe("an App domain's setup", () => {
         mocks.findUniqueOrThrow.mockResolvedValueOnce(
             appDomain({ id: "domain-1", name: "example.com", cloudflareZoneId: "z" }),
         );
-        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toMatchObject({
+        await expect(appDomainSetup("org-a", "app-domain-1", true)).resolves.toMatchObject({
             provider: "MANAGED",
             domainName: "example.com",
             records: [],
@@ -198,14 +214,20 @@ describe("an App domain's setup", () => {
         mocks.recordsFor.mockResolvedValue([record]);
         mocks.onCloudflare.mockResolvedValue(true);
         mocks.offer.mockResolvedValue("connect");
-        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toEqual({
+        await expect(appDomainSetup("org-a", "app-domain-1", true)).resolves.toEqual({
             hostname: "shop.example.com",
             domainName: "example.com",
             status: "PENDING_DNS",
             statusMessage: "Waiting for DNS records.",
             provider: "CLOUDFLARE",
             offerCloudflare: "connect",
+            askAdminForCloudflare: false,
             records: [record],
+        });
+        // Connecting Cloudflare is an admin's: anyone else is told to ask one.
+        await expect(appDomainSetup("org-a", "app-domain-1", false)).resolves.toMatchObject({
+            offerCloudflare: null,
+            askAdminForCloudflare: true,
         });
         expect(mocks.recordsFor).toHaveBeenCalledWith("org-a", "domain-1", "shop.example.com");
         expect(mocks.onCloudflare).toHaveBeenCalledWith("example.com");
@@ -213,13 +235,13 @@ describe("an App domain's setup", () => {
         // Any other provider: the records alone. DNS that does not answer shows none for now.
         mocks.onCloudflare.mockResolvedValue(false);
         mocks.recordsFor.mockRejectedValue(new DomainDnsUnavailableError());
-        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toMatchObject({
+        await expect(appDomainSetup("org-a", "app-domain-1", true)).resolves.toMatchObject({
             provider: "OTHER",
             offerCloudflare: null,
             records: [],
         });
         mocks.recordsFor.mockRejectedValue(new Error("database down"));
-        await expect(appDomainSetup("org-a", "app-domain-1")).rejects.toThrow("database down");
+        await expect(appDomainSetup("org-a", "app-domain-1", true)).rejects.toThrow("database down");
     });
 });
 

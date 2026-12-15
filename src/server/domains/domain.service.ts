@@ -7,7 +7,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import domainDns from "../adapters/domain-dns.adapter";
 import computeService from "../compute/compute.service";
-import { entranceAddresses, listedAddresses } from "../compute/entrance.utils";
+import { listedAddresses } from "../compute/entrance.utils";
 import { signalCompute } from "../compute/security-policy.service";
 import { liveChanges } from "../utils/live-changes.utils";
 import acmeDelegationService from "./acme-delegation.service";
@@ -18,9 +18,9 @@ import {
     heldElsewhereMessage,
     hostnameComputes,
     markVerified,
-    overlapsPlatformDomain,
     parentNames,
     servedByWildcard,
+    withinPlatformDomain,
 } from "./domain-name.utils";
 import generatedDomainService from "./generated-domain.service";
 
@@ -85,7 +85,7 @@ class DomainService {
             throw new ServiceException("Enter a domain you can register, like example.com.");
         }
         const platformDomain = generatedDomainService.platformDomain();
-        if (overlapsPlatformDomain(name, platformDomain)) {
+        if (withinPlatformDomain(name, platformDomain)) {
             throw new ServiceException(
                 `${platformDomain} domains are generated. Generate one in the App's Networking settings.`,
             );
@@ -189,11 +189,11 @@ class DomainService {
             ...(domain.computeId ? [[`*.${domain.name}`, domain.computeId] as const] : []),
             ...[...hostnames].filter(([hostname, computeId]) => !servedByWildcard(domain, hostname, computeId)),
         ];
-        // A CNAME to the Compute target is right before the Compute has an entrance; a managed zone's A records are not.
-        const read = domain.cloudflareZoneId ? entranceAddresses : listedAddresses;
+        // A CNAME to the Compute target is right before the Compute has an entrance. A managed zone lists no address
+        // for a Compute without one, and the domain's message names that Compute; the other Computes' records stay.
         const addresses = new Map<string, Promise<string[]>>();
         const addressesOf = (computeId: string) => {
-            if (!addresses.has(computeId)) addresses.set(computeId, read(computeId));
+            if (!addresses.has(computeId)) addresses.set(computeId, listedAddresses(computeId));
             return addresses.get(computeId) as Promise<string[]>;
         };
         const records = await Promise.all(
@@ -326,7 +326,14 @@ class DomainService {
         });
         this.forgetDnsRecords(holder.id);
         liveChanges.publish({ topic: "domain", id: holder.id, organizationId: holder.organizationId });
-        if (holder.computeId) await signalCompute(holder.computeId);
+        // Every Compute that served the holder's names drops them: the wildcard's and each App domain's.
+        const appDomains = await dataAccess.client.appDomain.findMany({
+            where: { domainId: holder.id },
+            select: { app: { select: { environment: { select: { computeId: true } } } } },
+        });
+        const computeIds = new Set(appDomains.map(({ app }) => app.environment.computeId));
+        if (holder.computeId) computeIds.add(holder.computeId);
+        await Promise.all([...computeIds].map((computeId) => signalCompute(computeId)));
         return true;
     }
 

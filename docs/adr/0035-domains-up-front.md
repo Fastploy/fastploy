@@ -28,9 +28,17 @@ done, as on Vercel.
   the Domain's challenge, the hostname's challenge and the hostname's CNAME.
 - The App's Add custom domain dialog adds the Domain of a new hostname inline (for Organization admins) and reads the
   zone's nameservers: a zone a Cloudflare connection reaches needs nothing, a zone on Cloudflare's nameservers that no
-  connection reaches offers to connect Cloudflare and returns to the dialog, and any other provider gets the records.
+  connection reaches offers admins to connect Cloudflare (anyone else is told to ask an admin), and the connect flow
+  comes back to the App with Add custom domain open again on the same hostname's setup; any other provider gets the
+  records. A Domain added for a hostname the save then refuses is removed again.
 - The Domains page can add the active zones of the connected Cloudflare accounts, one at a time or all, never the
-  platform's own zone.
+  platform's own zone (a parent zone of the platform domain may still be added by name). Add all leaves out zones whose
+  `_acme-challenge` already holds a record Fastploy did not write, which only their own Add replaces, and zones another
+  Organization manages, which are never added. A connection Cloudflare refuses is named, with Reconnect, instead of
+  hiding the zones of the others.
+- Syncs of one Domain's Cloudflare records run one at a time, under a PostgreSQL advisory lock, since the API and the
+  worker both sync. A Compute without an entrance loses only its own names' address records, and the Domain's message
+  names it.
 
 ## Consequences
 

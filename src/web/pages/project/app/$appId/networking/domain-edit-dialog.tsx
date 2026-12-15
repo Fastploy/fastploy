@@ -30,7 +30,7 @@ import { useApiQuery } from "@/web/lib/api/use-api";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 import { useFileGuardedMutation } from "../managed-by-file";
 import { domainOf, hostnameSuggestions } from "./domain-edit.utils";
-import { DomainSetup } from "./domain-setup";
+import { DomainSetup, SETUP_PARAM } from "./domain-setup";
 
 type AppDomain = AppExtendedModel["domains"][number];
 type DomainForm = UseFormReturn<z.input<typeof appDomainEditZodModel>, unknown, AppDomainEditModel>;
@@ -52,14 +52,18 @@ export default function DomainEditDialog({
     appDomain?: AppDomain;
     ports: number[];
 }) {
-    const [isOpen, setIsOpen] = useState(false);
-    const [addedId, setAddedId] = useState<string>();
+    // Back from connecting Cloudflare, Add custom domain opens again on the domain it was setting up.
+    const [returnedTo] = useState(() => (appDomain ? undefined : returnedSetup()));
+    const [isOpen, setIsOpen] = useState(Boolean(returnedTo));
+    const [addedId, setAddedId] = useState(returnedTo);
     const options = useApiQuery(domainContracts.getAppDomainOptions, { params: { appId } }, { enabled: isOpen });
-    const close = () => setIsOpen(false);
     const openChange = (open: boolean) => {
         setIsOpen(open);
-        if (!open) setAddedId(undefined);
+        if (open) return;
+        setAddedId(undefined);
+        forgetReturnedSetup();
     };
+    const close = () => openChange(false);
     return (
         <Dialog open={isOpen} onOpenChange={openChange}>
             <DialogTrigger asChild>{children}</DialogTrigger>
@@ -96,6 +100,17 @@ export default function DomainEditDialog({
             </DialogContent>
         </Dialog>
     );
+}
+
+function returnedSetup(): string | undefined {
+    return new URLSearchParams(window.location.search).get(SETUP_PARAM) ?? undefined;
+}
+
+function forgetReturnedSetup() {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(SETUP_PARAM)) return;
+    url.searchParams.delete(SETUP_PARAM);
+    window.history.replaceState(window.history.state, "", url);
 }
 
 function DomainEditForm({

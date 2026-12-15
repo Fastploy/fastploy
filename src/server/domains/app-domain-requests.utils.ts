@@ -23,12 +23,12 @@ export async function appDomainOptions(organizationId: string, appId: string) {
     };
 }
 
-/** So a hostname on a domain nobody added yet is added in the same step. */
+/** So a hostname on a domain nobody added yet is added in the same step. Returns the domain it added. */
 async function addDomainFor(organizationId: string, hostname: string, mayAddDomain: boolean) {
     if (generatedDomainService.isGenerated(hostname) || (await domainService.findCovering(organizationId, hostname)))
-        return;
+        return undefined;
     if (!mayAddDomain) throw new ServiceException(`Ask an admin to add the domain of ${hostname} on the Domains page.`);
-    await domainService.addFor(organizationId, hostname);
+    return domainService.addFor(organizationId, hostname);
 }
 
 /** Keeps its status when public DNS cannot be reached right now. */
@@ -55,10 +55,21 @@ export async function saveRequestedAppDomain(organizationId: string, request: Ap
     const { appId, id, hostname, pathPrefix, port } = request;
     if (id && !(await dataAccess.client.appDomain.findFirst({ where: { id, appId }, select: { id: true } })))
         throw new ServiceException("Domain not found.");
-    if (!id) await addDomainFor(organizationId, hostname, request.mayAddDomain);
-    const appDomain = await appDeploymentService.withMutableApp(appId, () =>
-        appDomainService.save(organizationId, { appId, id: id ?? undefined, hostname, pathPrefix, port }),
-    );
+    const added = id ? undefined : await addDomainFor(organizationId, hostname, request.mayAddDomain);
+    const appDomain = await appDeploymentService
+        .withMutableApp(appId, () =>
+            appDomainService.save(organizationId, { appId, id: id ?? undefined, hostname, pathPrefix, port }),
+        )
+        .catch(async (error) => {
+            // A domain added for this hostname alone goes again, with the records it wrote, when the hostname is refused.
+            if (added)
+                await domainService
+                    .remove(organizationId, added.id)
+                    .catch((cleanup) =>
+                        console.warn("[Domains] Domain added for a refused hostname kept", added.id, cleanup),
+                    );
+            throw error;
+        });
     return { appDomainId: appDomain.id, status: (await syncQuietly(appDomain.id))?.status ?? appDomain.status };
 }
 
@@ -87,9 +98,9 @@ export async function checkRequestedAppDomain(organizationId: string, appDomainI
 /**
  * What one App domain still needs, for its Add custom domain dialog. `MANAGED`: Fastploy writes the records in
  * Cloudflare. `CLOUDFLARE`: the domain's nameservers are Cloudflare's, so connecting the account that holds it writes
- * them. `OTHER`: the records to add by hand. `GENERATED`: Fastploy runs its DNS.
+ * them, which only an admin may do. `OTHER`: the records to add by hand. `GENERATED`: Fastploy runs its DNS.
  */
-export async function appDomainSetup(organizationId: string, appDomainId: string) {
+export async function appDomainSetup(organizationId: string, appDomainId: string, mayConnect: boolean) {
     const { hostname, status, statusMessage, domain } = await dataAccess.client.appDomain.findUniqueOrThrow({
         where: { id: appDomainId },
         select: { hostname: true, status: true, statusMessage: true, domain: true },
@@ -101,6 +112,7 @@ export async function appDomainSetup(organizationId: string, appDomainId: string
         statusMessage,
         records: [],
         offerCloudflare: null,
+        askAdminForCloudflare: false,
     };
     if (!domain) return { ...base, provider: "GENERATED" as const };
     if (domain.cloudflareZoneId) return { ...base, provider: "MANAGED" as const };
@@ -111,10 +123,13 @@ export async function appDomainSetup(organizationId: string, appDomainId: string
         }),
         domainDns.onCloudflare(domain.name),
     ]);
+    // Connecting Cloudflare is for admins; anyone else is told to ask one.
+    const offer = onCloudflare ? await cloudflareConnectionService.offer(organizationId) : null;
     return {
         ...base,
         records,
         provider: onCloudflare ? ("CLOUDFLARE" as const) : ("OTHER" as const),
-        offerCloudflare: onCloudflare ? await cloudflareConnectionService.offer(organizationId) : null,
+        offerCloudflare: mayConnect ? offer : null,
+        askAdminForCloudflare: !mayConnect && offer !== null,
     };
 }

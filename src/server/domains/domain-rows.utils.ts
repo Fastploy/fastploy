@@ -163,34 +163,78 @@ export function everySubdomainMessage(domain: {
     return `Add *.${domain.name} → ${generatedDomainService.computeTarget(domain.computeId)} at your DNS provider to serve every subdomain`;
 }
 
+/** Well inside Cloudflare's API rate limit. */
+const CLOUDFLARE_CONCURRENCY = 4;
+
+const OTHER_ORGANIZATION = "Used by another organization.";
+
+/** Names another Organization has added, which writing records for here would fight over. */
+async function usedElsewhere(organizationId: string, names: string[]): Promise<Set<string>> {
+    const domains = await dataAccess.client.domain.findMany({
+        where: { name: { in: names }, organizationId: { not: organizationId }, cloudflareZoneId: { not: null } },
+        select: { name: true },
+    });
+    return new Set(domains.map(({ name }) => name));
+}
+
 /**
  * The zones the Organization's Cloudflare connections reach, without the platform's own, each marked when the
- * Organization added it already.
+ * Organization added it already, when another Organization manages it, or when its `_acme-challenge` holds a record
+ * someone else wrote, which adding replaces. Connections Cloudflare refused are named apart.
  */
 export async function cloudflareZoneRows(organizationId: string) {
-    const [zones, added] = await Promise.all([
+    const [{ zones, refused }, added] = await Promise.all([
         cloudflareConnectionService.zones(organizationId),
         dataAccess.client.domain.findMany({ where: { organizationId }, select: { name: true } }),
     ]);
     const addedNames = new Set(added.map(({ name }) => name));
     const platformDomain = generatedDomainService.platformDomain();
-    return zones
-        .filter(({ name }) => !overlapsPlatformDomain(name, platformDomain))
-        .map(({ name, account }) => ({ name, account: account.name, added: addedNames.has(name) }));
+    const listed = zones.filter(({ name }) => !overlapsPlatformDomain(name, platformDomain));
+    const elsewhere = await usedElsewhere(
+        organizationId,
+        listed.map(({ name }) => name),
+    );
+    const rows = await mapConcurrent(listed, CLOUDFLARE_CONCURRENCY, async (zone) => {
+        const row = { name: zone.name, account: zone.account.name, added: addedNames.has(zone.name) };
+        if (row.added) return { ...row, note: null };
+        if (elsewhere.has(zone.name)) return { ...row, note: "OTHER_ORGANIZATION" as const };
+        return { ...row, note: await challengeNote(zone) };
+    });
+    return { zones: rows, refused };
 }
 
-/** One after another, each adopted at once; a zone that fails does not stop the rest. */
+async function challengeNote(zone: { id: string; name: string; connectionId: string }) {
+    const holder = await cloudflareDomainService.challengeHolder(zone.connectionId, zone).catch((error) => {
+        console.warn("[Domains] Cloudflare challenge record not read", zone.name, error);
+        return null;
+    });
+    if (holder === "FASTPLOY") return "OTHER_ORGANIZATION" as const;
+    return holder === "OTHER" ? ("REPLACES_CHALLENGE" as const) : null;
+}
+
+/**
+ * A few at a time, each adopted at once. Only a zone whose records Fastploy wrote counts as added; any other is named
+ * with the reason, and a zone another Organization manages is not added at all.
+ */
 export async function addCloudflareZones(organizationId: string, names: string[]) {
-    const failed: { name: string; message: string }[] = [];
-    let added = 0;
-    for (const name of new Set(names)) {
+    const unique = [...new Set(names)];
+    const elsewhere = await usedElsewhere(organizationId, unique);
+    const results = await mapConcurrent(unique, CLOUDFLARE_CONCURRENCY, async (name) => {
+        if (elsewhere.has(name)) return { name, message: OTHER_ORGANIZATION };
         try {
-            await domainService.add(organizationId, name);
-            added++;
+            const domain = await domainService.add(organizationId, name);
+            if (domain.cloudflareZoneId && domain.status === "VERIFIED") return null;
+            return {
+                name,
+                message:
+                    domain.statusMessage ??
+                    "Fastploy could not write its records in Cloudflare. It is added for records kept by hand.",
+            };
         } catch (error) {
             if (!(error instanceof ServiceException)) throw error;
-            failed.push({ name, message: error.message });
+            return { name, message: error.message };
         }
-    }
-    return { added, failed };
+    });
+    const failed = results.filter((result) => result !== null);
+    return { added: unique.length - failed.length, failed };
 }

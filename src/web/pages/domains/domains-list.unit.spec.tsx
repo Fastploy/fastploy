@@ -15,6 +15,32 @@ const mocks = vi.hoisted(() => ({
     toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: mocks.toast }));
+vi.mock("@/web/components/custom/choice-select", () => ({
+    ChoiceSelect: ({
+        value,
+        options,
+        onValueChange,
+        triggerProps,
+    }: {
+        value: string | undefined;
+        options: { value: string; label: string }[];
+        onValueChange: (value: string) => void;
+        triggerProps?: { "aria-label"?: string };
+    }) => (
+        <select
+            aria-label={triggerProps?.["aria-label"]}
+            value={value ?? ""}
+            onChange={(event) => onValueChange(event.target.value)}
+        >
+            <option value="">Choose a Compute</option>
+            {options.map((option) => (
+                <option key={option.value} value={option.value}>
+                    {option.label}
+                </option>
+            ))}
+        </select>
+    ),
+}));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
         selector({ openConfirmDialog: mocks.confirm }),
@@ -207,7 +233,7 @@ describe("DomainsList", () => {
         expect(window.location.search).toBe("?domain=domain-1");
     });
 
-    it("turns Serve every subdomain on with the first Compute, changes its Compute, and turns it off", async () => {
+    it("asks which Compute serves every subdomain when there are several, changes it, and turns it off", async () => {
         const served: unknown[] = [];
         const twoComputes = [...computes, { id: "compute-2", name: "Spare" }];
         render(
@@ -224,7 +250,11 @@ describe("DomainsList", () => {
         expect(sheet.getByText("Only the hostnames your Apps use are served, each on its App's Compute.")).toBeTruthy();
         expect(sheet.queryByRole("combobox", { name: "Compute" })).toBeNull();
         fireEvent.click(sheet.getByRole("switch", { name: "Serve every subdomain" }));
-        await waitFor(() => expect(served).toEqual([{ computeId: "compute-1" }]));
+        // Nothing is sent until a Compute is chosen.
+        expect(sheet.getByText("Choose the Compute every subdomain goes to.")).toBeTruthy();
+        expect(served).toEqual([]);
+        fireEvent.change(sheet.getByRole("combobox", { name: "Compute" }), { target: { value: "compute-2" } });
+        await waitFor(() => expect(served).toEqual([{ computeId: "compute-2" }]));
         expect(paramsOf(domainContracts.setEverySubdomain)).toEqual([{ domainId: "domain-1" }]);
         await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Saved"));
 
@@ -237,7 +267,18 @@ describe("DomainsList", () => {
         sheet = openSheet("shop.example");
         expect(sheet.getByText(/Any name under shop.example reaches this Compute/)).toBeTruthy();
         fireEvent.click(sheet.getByRole("switch", { name: "Serve every subdomain" }));
-        await waitFor(() => expect(served).toEqual([{ computeId: "compute-1" }, { computeId: null }]));
+        await waitFor(() => expect(served).toEqual([{ computeId: "compute-2" }, { computeId: null }]));
+    });
+
+    it("serves every subdomain from the only Compute at once", async () => {
+        const served: unknown[] = [];
+        render(<DomainsList domains={[domain({ computeId: null })]} computes={computes} />);
+        api.answer(domainContracts.setEverySubdomain, ({ body }) => {
+            served.push(body);
+            return { message: "Saved" };
+        });
+        fireEvent.click(openSheet().getByRole("switch", { name: "Serve every subdomain" }));
+        await waitFor(() => expect(served).toEqual([{ computeId: "compute-1" }]));
     });
 
     it("guides DNS setup for a domain that is still waiting, explaining the delay once", () => {

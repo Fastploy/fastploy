@@ -42,6 +42,8 @@ function accountColumns(accounts: ConnectionAccount[]) {
 }
 
 /** An account Cloudflare never named here has an empty name. */
+type RefusedConnection = { accounts: string[]; message: string; reconnect: boolean };
+
 function storedAccounts({ accountIds, accountNames }: CloudflareConnection): ConnectionAccount[] {
     return accountIds.map((id, index) => ({ id, name: accountNames[index] ?? "" }));
 }
@@ -226,18 +228,41 @@ class CloudflareConnectionService {
         return undefined;
     }
 
-    /** Every zone Cloudflare serves in the accounts the Organization's connections use, each once. */
-    async zones(organizationId: string): Promise<CloudflareZone[]> {
-        const zones = new Map<string, CloudflareZone>();
-        for (const connection of await this.usable(organizationId)) {
+    /**
+     * Every zone Cloudflare serves in the accounts the Organization's connections use, each once with the connection
+     * that reaches it. A connection Cloudflare refuses, or that fails to answer, is skipped and named in `refused`.
+     */
+    async zones(
+        organizationId: string,
+    ): Promise<{ zones: (CloudflareZone & { connectionId: string })[]; refused: RefusedConnection[] }> {
+        const zones = new Map<string, CloudflareZone & { connectionId: string }>();
+        const refused: RefusedConnection[] = [];
+        const connections = await dataAccess.client.cloudflareConnection.findMany({
+            where: { organizationId },
+            orderBy: { createdAt: "asc" },
+        });
+        for (const connection of connections) {
             const accounts = new Set(connection.accountIds);
-            const reached = await cloudflareApiAdapter.zones(await this.accessToken(connection.id), { active: true });
+            const named = storedAccounts(connection).map(({ id, name }) => name || id);
+            if (connection.lastError) {
+                refused.push({ accounts: named, message: connection.lastError, reconnect: true });
+                continue;
+            }
+            let reached: CloudflareZone[];
+            try {
+                reached = await cloudflareApiAdapter.zones(await this.accessToken(connection.id), { active: true });
+            } catch (error) {
+                const { problem, reconnect } = connectionProblem(error);
+                refused.push({ accounts: named, message: problem ?? "Cloudflare did not answer just now.", reconnect });
+                continue;
+            }
             for (const zone of reached) {
                 const name = zone.name.toLowerCase();
-                if (accounts.has(zone.account.id) && !zones.has(name)) zones.set(name, { ...zone, name });
+                if (accounts.has(zone.account.id) && !zones.has(name))
+                    zones.set(name, { ...zone, name, connectionId: connection.id });
             }
         }
-        return [...zones.values()].sort((a, b) => a.name.localeCompare(b.name));
+        return { zones: [...zones.values()].sort((a, b) => a.name.localeCompare(b.name)), refused };
     }
 
     async accessToken(connectionId: string): Promise<string> {

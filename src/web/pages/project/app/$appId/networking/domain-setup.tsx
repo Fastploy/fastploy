@@ -68,13 +68,13 @@ function SetupState({ appId, appDomainId, setup }: { appId: string; appDomainId:
                     managed={setup.provider === "MANAGED"}
                 />
             )}
-            {!live && <Provider setup={setup} />}
+            {!live && <Provider appDomainId={appDomainId} setup={setup} />}
         </section>
     );
 }
 
 /** Who adds the records: Fastploy in a connected Cloudflare zone, otherwise the person, maybe after connecting. */
-function Provider({ setup }: { setup: Setup }) {
+function Provider({ appDomainId, setup }: { appDomainId: string; setup: Setup }) {
     if (setup.provider === "GENERATED") return null;
     if (setup.provider === "MANAGED")
         return (
@@ -85,7 +85,13 @@ function Provider({ setup }: { setup: Setup }) {
     const waiting = setup.records.filter(({ state }) => state !== "FOUND" && state !== "PROXIED");
     return (
         <>
-            {setup.offerCloudflare && <ConnectCloudflare setup={setup} />}
+            {setup.offerCloudflare && <ConnectCloudflare appDomainId={appDomainId} setup={setup} />}
+            {setup.askAdminForCloudflare && (
+                <p className="text-copy-13 text-muted-foreground">
+                    {setup.domainName} is on Cloudflare. Ask an admin to connect Cloudflare and Fastploy adds the
+                    records.
+                </p>
+            )}
             {setup.records.length > 0 && (
                 <>
                     <p className="text-copy-13 text-muted-foreground">
@@ -104,9 +110,17 @@ function Provider({ setup }: { setup: Setup }) {
     );
 }
 
-/** The domain's nameservers are Cloudflare's: connecting the account that holds it writes the records, then returns here. */
-function ConnectCloudflare({ setup }: { setup: Setup }) {
-    const { connecting, connect } = useCloudflareConnect(`${window.location.pathname}${window.location.search}`);
+/** The query parameter that reopens Add custom domain on this App domain's setup after connecting Cloudflare. */
+export const SETUP_PARAM = "domainSetup";
+
+/**
+ * The domain's nameservers are Cloudflare's: connecting the account that holds it writes the records, then comes back
+ * to this page with the dialog open on the same domain.
+ */
+function ConnectCloudflare({ appDomainId, setup }: { appDomainId: string; setup: Setup }) {
+    const search = new URLSearchParams(window.location.search);
+    search.set(SETUP_PARAM, appDomainId);
+    const { connecting, connect } = useCloudflareConnect(`${window.location.pathname}?${search}`);
     const adding = setup.offerCloudflare === "add";
     return (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">

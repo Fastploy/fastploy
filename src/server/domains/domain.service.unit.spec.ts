@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
     domains: vi.fn(),
     appsWithDomains: vi.fn(),
     delegation: vi.fn(),
-    addresses4Compute: vi.fn(),
     listedAddresses4Compute: vi.fn(),
     findUniqueOrThrow: vi.fn(),
     adopt: vi.fn(),
@@ -80,7 +79,6 @@ vi.mock("./generated-domain.service", async (importOriginal) => {
     };
 });
 vi.mock("../compute/entrance.utils", () => ({
-    entranceAddresses: mocks.addresses4Compute,
     listedAddresses: mocks.listedAddresses4Compute,
 }));
 
@@ -100,7 +98,6 @@ describe("organization domains", () => {
         mocks.delegation.mockResolvedValue({ label: "a1b2c3" });
         mocks.cnames.mockResolvedValue([]);
         mocks.authoritative.mockResolvedValue(undefined);
-        mocks.addresses4Compute.mockResolvedValue(["144.91.94.213", "144.91.94.214"]);
         mocks.listedAddresses4Compute.mockResolvedValue(["144.91.94.213", "144.91.94.214"]);
         mocks.adopt.mockResolvedValue(false);
         mocks.publishTarget.mockResolvedValue(undefined);
@@ -121,9 +118,13 @@ describe("organization domains", () => {
         await expect(domainService.add("org-1", "co.uk")).rejects.toThrow("Enter a domain you can register");
         await expect(domainService.add("org-1", "shop.fastploy.app")).rejects.toThrow("domains are generated");
         await expect(domainService.add("org-1", "fastploy.app")).rejects.toThrow("domains are generated");
-        // A zone that holds the platform domain is the platform's to write.
+        // A zone that holds the platform domain is a domain like any other, added by name or through a hostname.
         vi.stubEnv("FP_PLATFORM_DOMAIN", "apps.example.org");
-        await expect(domainService.add("org-1", "example.org")).rejects.toThrow("domains are generated");
+        await expect(domainService.add("org-1", "example.org")).resolves.toMatchObject({ name: "example.org" });
+        await expect(domainService.addFor("org-1", "www.example.org")).resolves.toMatchObject({ name: "example.org" });
+        await expect(domainService.add("org-1", "apps.example.org")).rejects.toThrow(
+            "apps.example.org domains are generated",
+        );
     });
 
     it("adds a domain by its name alone, and lets a connected Cloudflare zone write its record", async () => {
@@ -313,7 +314,23 @@ describe("organization domains", () => {
             { name: "_acme-challenge.example.com" },
             { type: "CNAME", name: "www.example.com", value: generatedDomainService.computeTarget("compute-1") },
         ]);
-        expect(mocks.addresses4Compute).not.toHaveBeenCalled();
+    });
+
+    it("keeps a managed domain's records on a Compute with Servers while another of its Computes has none", async () => {
+        mocks.addresses.mockResolvedValue({ ipv4: [], ipv6: [] });
+        mocks.listedAddresses4Compute.mockImplementation(async (computeId: string) =>
+            computeId === "compute-2" ? [] : ["203.0.113.1"],
+        );
+        const records = await domainService.dnsRecords({
+            ...pending,
+            cloudflareZoneId: "zone-1",
+            computeId: null,
+            appDomains: [onCompute("www.example.com"), onCompute("api.example.com", "compute-2")],
+        } as never);
+        expect(records.map(({ type, name, value }) => `${type} ${name} ${value}`)).toEqual([
+            "CNAME _acme-challenge.example.com a1b2c3.acme.fastploy.app",
+            "A www.example.com 203.0.113.1",
+        ]);
     });
 
     it("narrows the records to the ones one App domain needs", async () => {
@@ -463,6 +480,22 @@ describe("organization domains", () => {
             data: expect.objectContaining({ unverifiedIn: "org-2", status: "PENDING_VERIFICATION" }),
         });
         expect(mocks.signalCompute).toHaveBeenCalledWith("compute-2");
+    });
+
+    it("stops the holder's hostnames on each Compute that served them when a domain without a wildcard changes hands", async () => {
+        mocks.holder.mockResolvedValue({ ...pending, id: "domain-2", organizationId: "org-2", status: "VERIFIED" });
+        mocks.delegation.mockImplementation(async ({ id }) => ({ label: id }));
+        mocks.appsWithDomains.mockResolvedValue([
+            { app: { environment: { computeId: "compute-3" } } },
+            { app: { environment: { computeId: "compute-4" } } },
+            { app: { environment: { computeId: "compute-3" } } },
+        ]);
+        mocks.cnames.mockResolvedValue(["domain-1.acme.fastploy.app"]);
+        mocks.update.mockRejectedValueOnce(
+            new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "test" }),
+        );
+        await expect(domainService.verify("org-1", "domain-1")).resolves.toMatchObject({ status: "VERIFIED" });
+        expect(mocks.signalCompute.mock.calls.sort()).toEqual([["compute-3"], ["compute-4"]]);
     });
 
     it("refuses to remove a domain that still has App domains", async () => {

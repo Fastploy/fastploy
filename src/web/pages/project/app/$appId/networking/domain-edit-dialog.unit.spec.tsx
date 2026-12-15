@@ -2,6 +2,7 @@ import { act, render as baseRender, cleanup, fireEvent, screen, waitFor } from "
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { appContracts } from "@/shared/contracts/app";
 import { domainContracts } from "@/shared/contracts/app/domains";
 import DomainEditDialog from "./domain-edit-dialog";
 
@@ -31,6 +32,7 @@ const setup = {
     statusMessage: null,
     provider: "OTHER",
     offerCloudflare: null,
+    askAdminForCloudflare: false,
     records: [
         {
             purpose: "CERTIFICATE",
@@ -154,6 +156,50 @@ it("offers to connect Cloudflare for a domain on Cloudflare's nameservers, and a
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add custom domain" })));
     expect(await screen.findByText("Fastploy adds the DNS records in Cloudflare. Nothing to do.")).toBeTruthy();
     expect(screen.queryByText("_acme-challenge.other.example")).toBeNull();
+});
+
+it("connects Cloudflare from the setup and comes back to it, the dialog open on the same domain", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    api.answer(appContracts.startCloudflareConnect, { url: "https://dash.cloudflare.test/consent" });
+    api.answer(domainContracts.getAppDomainSetup, { ...setup, provider: "CLOUDFLARE", offerCloudflare: "connect" });
+    await openDialog([3000]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add custom domain" })));
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Connect Cloudflare" })));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
+    const started = api.calls.find(({ contract }) => contract === appContracts.startCloudflareConnect);
+    const { returnTo } = (started?.body ?? {}) as { returnTo?: string };
+    expect(new URL(returnTo ?? "", "https://dashboard.test").searchParams.get("domainSetup")).toBe("app-domain-1");
+    vi.unstubAllGlobals();
+
+    // Back from Cloudflare: the dialog opens by itself on that domain, which is now managed.
+    cleanup();
+    window.history.replaceState(null, "", "/projects/p/app/app-1?tab=settings&domainSetup=app-domain-1");
+    api.answer(domainContracts.getAppDomainSetup, { ...setup, provider: "MANAGED", records: [] });
+    render(
+        <DomainEditDialog appId="app-1" ports={[3000]}>
+            <button type="button">Open</button>
+        </DomainEditDialog>,
+        { wrapper: api.wrapper },
+    );
+    expect(await screen.findByRole("region", { name: "Setting up web.other.example" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Add custom domain" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.location.search).toBe("?tab=settings");
+    window.history.replaceState(null, "", "/");
+});
+
+it("tells someone who may not connect Cloudflare to ask an admin", async () => {
+    api.answer(domainContracts.getAppDomainSetup, { ...setup, provider: "CLOUDFLARE", askAdminForCloudflare: true });
+    await openDialog([3000]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add custom domain" })));
+    expect(
+        await screen.findByText(
+            "other.example is on Cloudflare. Ask an admin to connect Cloudflare and Fastploy adds the records.",
+        ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Connect Cloudflare" })).toBeNull();
 });
 
 describe("editing a domain", () => {

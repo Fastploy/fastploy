@@ -317,24 +317,33 @@ describe("CloudflareConnectionService", () => {
         await expect(cloudflareConnectionService.offer("org-1")).resolves.toBe("connect");
     });
 
-    it("lists every active zone the connections' accounts hold, each once and in order", async () => {
+    it("lists every active zone the connections' accounts hold, each once and in order, skipping a refused connection", async () => {
         mocks.connectionFindMany.mockResolvedValue([
             stored(),
             stored({ id: "connection-2", accountIds: ["b1"], accountNames: ["Two"] }),
+            stored({ id: "connection-3", accountIds: ["c1"], accountNames: ["Three"] }),
+            stored({ id: "connection-4", accountIds: ["d1"], accountNames: ["Four"], lastError: "Revoked." }),
         ]);
         mocks.connectionFind.mockImplementation(async ({ where }: { where: { id: string } }) =>
             stored({ id: where.id, encryptedAccessToken: CryptoUtils.encrypt(`access-${where.id}`) }),
         );
         const zone = (name: string, account: string) => ({ id: name, name, account: { id: account, name: account } });
-        mocks.zones.mockImplementation(async (token: string) =>
-            token === "access-connection-1"
+        mocks.zones.mockImplementation(async (token: string) => {
+            if (token === "access-connection-3") throw new CloudflareGrantRevokedError();
+            return token === "access-connection-1"
                 ? [zone("Shop.example", "a1"), zone("unused.example", "z9")]
-                : [zone("shop.example", "b1"), zone("blog.example", "b1")],
-        );
-        await expect(cloudflareConnectionService.zones("org-1")).resolves.toEqual([
-            zone("blog.example", "b1"),
-            { ...zone("Shop.example", "a1"), name: "shop.example" },
-        ]);
+                : [zone("shop.example", "b1"), zone("blog.example", "b1")];
+        });
+        await expect(cloudflareConnectionService.zones("org-1")).resolves.toEqual({
+            zones: [
+                { ...zone("blog.example", "b1"), connectionId: "connection-2" },
+                { ...zone("Shop.example", "a1"), name: "shop.example", connectionId: "connection-1" },
+            ],
+            refused: [
+                { accounts: ["Three"], message: new CloudflareGrantRevokedError().message, reconnect: true },
+                { accounts: ["Four"], message: "Revoked.", reconnect: true },
+            ],
+        });
         expect(mocks.zones).toHaveBeenCalledWith("access-connection-1", { active: true });
     });
 

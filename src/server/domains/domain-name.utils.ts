@@ -35,9 +35,17 @@ export function environmentLabel(environment: { type: string; slug: string }): s
     return environment.type === "PRODUCTION" ? [] : [environment.slug];
 }
 
-/** The platform domain, a name below it, or a zone that holds it: Fastploy writes those records itself. */
+/** The platform domain or a name below it: Fastploy generates those. */
+export function withinPlatformDomain(name: string, platformDomain: string): boolean {
+    return name === platformDomain || name.endsWith(`.${platformDomain}`);
+}
+
+/**
+ * Also a zone that holds the platform domain: Fastploy writes records there itself, so Add from Cloudflare leaves it
+ * out. A person may still add it by name, as they may any parent of the platform domain.
+ */
 export function overlapsPlatformDomain(name: string, platformDomain: string): boolean {
-    return name === platformDomain || name.endsWith(`.${platformDomain}`) || platformDomain.endsWith(`.${name}`);
+    return withinPlatformDomain(name, platformDomain) || platformDomain.endsWith(`.${name}`);
 }
 
 /** One label below the domain on the Compute the domain's wildcard points at, so it needs no record of its own. */

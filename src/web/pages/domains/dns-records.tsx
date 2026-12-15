@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import type { DomainRow } from "@/shared/contracts/app/domains";
 import { domainContracts } from "@/shared/contracts/app/domains";
@@ -106,11 +106,23 @@ export function EverySubdomain({
     computes: { id: string; name: string }[];
 }) {
     const id = useId();
+    // With several Computes, turning it on asks which one before anything is sent.
+    const [choosing, setChoosing] = useState(false);
     const serve = useApiMutation(domainContracts.setEverySubdomain, {
         onSuccess: ({ message }) => toast.success(message),
     });
-    const change = (computeId: string | null) => serve.mutate({ params: { domainId: domain.id }, body: { computeId } });
-    const firstCompute = computes[0];
+    const change = (computeId: string | null) => {
+        setChoosing(false);
+        serve.mutate({ params: { domainId: domain.id }, body: { computeId } });
+    };
+    const toggle = (on: boolean) => {
+        if (!on) {
+            if (choosing) setChoosing(false);
+            else change(null);
+        } else if (computes.length === 1) change(computes[0].id);
+        else setChoosing(true);
+    };
+    const on = domain.computeId !== null || choosing;
     return (
         <div className="flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3">
@@ -119,21 +131,24 @@ export function EverySubdomain({
                     <p id={`${id}-description`} className="text-muted-foreground">
                         {domain.computeId
                             ? `Any name under ${domain.name} reaches this Compute, so a new hostname needs no DNS record of its own.`
-                            : "Only the hostnames your Apps use are served, each on its App's Compute."}
+                            : choosing
+                              ? "Choose the Compute every subdomain goes to."
+                              : "Only the hostnames your Apps use are served, each on its App's Compute."}
                     </p>
                 </div>
                 <Switch
                     id={id}
                     aria-describedby={`${id}-description`}
-                    checked={domain.computeId !== null}
-                    disabled={serve.isPending || !firstCompute}
-                    onCheckedChange={(on) => change(on && firstCompute ? firstCompute.id : null)}
+                    checked={on}
+                    disabled={serve.isPending || computes.length === 0}
+                    onCheckedChange={toggle}
                 />
             </div>
-            {domain.computeId && (
+            {on && (
                 <ChoiceSelect
-                    value={domain.computeId}
+                    value={domain.computeId ?? undefined}
                     onValueChange={change}
+                    placeholder="Choose a Compute"
                     options={computes.map((compute) => ({ value: compute.id, label: compute.name }))}
                     triggerProps={{ className: "w-64 max-w-full", "aria-label": "Compute" }}
                 />

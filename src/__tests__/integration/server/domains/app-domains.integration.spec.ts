@@ -311,6 +311,27 @@ describe("domains and App domains", () => {
             ["*.shop.example", "shop.example"],
             ["api.eu.shop.example"],
         ]);
+
+        // Two syncs at once, as the API and the worker may start: the second reads nothing until the first is done,
+        // so it never deletes a record the first just wrote.
+        const reads = vi.spyOn(CloudflareDnsAdapter.prototype, "commentsAt").mockClear().mockResolvedValue([]);
+        let release = () => {};
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const sweeps = vi
+            .spyOn(CloudflareDnsAdapter.prototype, "deleteRecordsByComment")
+            .mockClear()
+            .mockImplementationOnce(() => gate)
+            .mockResolvedValue();
+        const both = Promise.all([cloudflareDomainService.sync(domain.id), cloudflareDomainService.sync(domain.id)]);
+        await vi.waitFor(() => expect(sweeps).toHaveBeenCalledTimes(1));
+        // One read per name it writes, the first sync's alone.
+        const readByFirst = records.length;
+        expect(reads).toHaveBeenCalledTimes(readByFirst);
+        release();
+        await both;
+        expect(reads).toHaveBeenCalledTimes(readByFirst * 2);
     });
 
     it("names each Compute after its Organization and keeps generated domains one label below it", async () => {
