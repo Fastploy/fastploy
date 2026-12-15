@@ -27,10 +27,14 @@ export type CloudflareOptionalScope = keyof typeof CLOUDFLARE_OPTIONAL_SCOPE_USE
 
 export const CLOUDFLARE_OPTIONAL_SCOPES = Object.keys(CLOUDFLARE_OPTIONAL_SCOPE_USES) as CloudflareOptionalScope[];
 
+/** Cloudflare's consent page starts this sensitive scope switched off, so asking for it again needs a hint. */
+export const API_TOKENS_CONSENT_HINT = "On Cloudflare's page, turn on Account API Tokens Write, which starts off.";
+
 export function reconnectToAllow(...scopes: CloudflareOptionalScope[]) {
     const uses = scopes.map((scope) => CLOUDFLARE_OPTIONAL_SCOPE_USES[scope]);
     const listed = uses.length > 1 ? `${uses.slice(0, -1).join(", ")} and ${uses.at(-1)}` : uses.join("");
-    return `Reconnect Cloudflare to allow ${listed}.`;
+    const hint = scopes.includes("account-api-tokens.write") ? ` ${API_TOKENS_CONSENT_HINT}` : "";
+    return `Reconnect Cloudflare to allow ${listed}.${hint}`;
 }
 
 export type CloudflareConnectOutcome = keyof typeof cloudflareConnectMessages;
