@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.72.0](https://github.com/Fastploy/fastploy/compare/v0.71.0...v0.72.0) (2026-12-15)
+
+### Features
+
+* **projects:** create the Project with its first App, add databases in one click, connect a registry in the image picker ([#148](https://github.com/Fastploy/fastploy/issues/148)) ([f031f7c](https://github.com/Fastploy/fastploy/commit/f031f7c0dac25a040ac6db228917dc67488b1af3))
+
 ## [0.71.0](https://github.com/Fastploy/fastploy/compare/v0.70.9...v0.71.0) (2026-12-15)
 
 ### Features
