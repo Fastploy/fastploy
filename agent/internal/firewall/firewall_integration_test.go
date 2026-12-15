@@ -96,10 +96,10 @@ func (b *testbed) run(name string, args ...string) string {
 	return string(output)
 }
 
+// link joins two namespaces with a veth made inside them, never in the host's namespace, where udev would give it a
+// new MAC address while the test runs and leave the neighbours' ARP entries pointing at the old one.
 func (b *testbed) link(left, leftName, leftAddress, right, rightName, rightAddress string) {
-	b.run("ip", "link", "add", b.prefix+"a", "type", "veth", "peer", "name", b.prefix+"b")
-	b.run("ip", "link", "set", b.prefix+"a", "netns", left, "name", leftName)
-	b.run("ip", "link", "set", b.prefix+"b", "netns", right, "name", rightName)
+	b.run("ip", "-n", left, "link", "add", leftName, "type", "veth", "peer", "name", rightName, "netns", right)
 	for _, side := range [][3]string{{left, leftName, leftAddress}, {right, rightName, rightAddress}} {
 		b.run("ip", "-n", side[0], "address", "add", side[2]+"/24", "dev", side[1])
 		b.run("ip", "-n", side[0], "link", "set", side[1], "up")

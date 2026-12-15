@@ -64,12 +64,11 @@ func (b *topology) in(ns string, args ...string) string {
 	return b.run("ip", append([]string{"netns", "exec", b.ns(ns)}, args...)...)
 }
 
-// veth joins two namespaces; an empty address leaves a side unaddressed (a bridge port).
+// veth joins two namespaces; an empty address leaves a side unaddressed (a bridge port). The pair is made inside
+// them, never in the host's namespace, where udev would give it a new MAC address while the test runs and leave the
+// neighbours' ARP and bridge entries pointing at the old one.
 func (b *topology) veth(left, leftName, leftAddress, right, rightName, rightAddress string) {
-	a, z := b.prefix+"a", b.prefix+"z"
-	b.run("ip", "link", "add", a, "type", "veth", "peer", "name", z)
-	b.run("ip", "link", "set", a, "netns", b.ns(left), "name", leftName)
-	b.run("ip", "link", "set", z, "netns", b.ns(right), "name", rightName)
+	b.run("ip", "-n", b.ns(left), "link", "add", leftName, "type", "veth", "peer", "name", rightName, "netns", b.ns(right))
 	for _, side := range [][3]string{{left, leftName, leftAddress}, {right, rightName, rightAddress}} {
 		if side[2] != "" {
 			b.run("ip", "-n", b.ns(side[0]), "address", "add", side[2], "dev", side[1])
