@@ -11,7 +11,8 @@
  * run them (`vitest run --project …`, `go test` in a working directory, with the tags its `//go:build` line needs, such
  * as `-tags integration`; a file that needs a tag no job passes, as the drills' `drill`, runs in no job). A job
  * on a CI runner has what every runner image has (below), Go from setup-go and Node from the setup action; the Go
- * integration job runs its tests in the drill guest, which has what its `apt-get install` line adds. A program found
+ * integration job runs its tests in the drill guest, which has what its `apt-get install` line adds, through
+ * tools/drills/agent-tests.sh, whose text stands for the step that runs it. A program found
  * nowhere fails the test: install it in the job, or, only if every runner or guest has it, add it to the lists below.
  */
 import { execFileSync } from "node:child_process";
@@ -55,6 +56,24 @@ function aptPackages(text) {
     );
 }
 
+/** Repository scripts a job's step runs by path, with the directory their `go test` runs in. */
+const SCRIPTS = { "tools/drills/agent-tests.sh": "agent" };
+
+/** The workflow with each step that runs a script in SCRIPTS replaced by the script's text. */
+function inlineScripts(workflow) {
+    for (const job of Object.values(workflow.jobs)) {
+        job.steps = (job.steps ?? []).map((step) => {
+            const script = Object.keys(SCRIPTS).find((file) => typeof step.run === "string" && step.run.includes(file));
+            return script ? { ...step, run: read(script), "working-directory": SCRIPTS[script] } : step;
+        });
+    }
+    return workflow;
+}
+
+/** guest.mjs's exec and exec-test, run by path or through a variable naming it ($guest_mjs). */
+const GUEST_EXEC = /guest[._]mjs["']? exec\b/;
+const GUEST_TEST = /guest[._]mjs["']? exec-test\b/;
+
 const programsOfPackages = (packages) => packages.flatMap((name) => PACKAGE_PROGRAMS[name] ?? [name]);
 
 /** The projects a `vitest run` command runs: those it names, or every one. */
@@ -68,12 +87,12 @@ function vitestProjects(command, projects) {
 function describeJob(job, { projects }) {
     const steps = job.steps ?? [];
     const runs = steps.filter((step) => typeof step.run === "string");
-    const guest = runs.some((step) => step.run.includes("guest.mjs exec-test"));
+    const guest = runs.some((step) => GUEST_TEST.test(step.run));
     const installed = guest
         ? [
               ...EVERY_GUEST.keys(),
               ...programsOfPackages(
-                  runs.filter((step) => step.run.includes("guest.mjs exec")).flatMap((step) => aptPackages(step.run)),
+                  runs.filter((step) => GUEST_EXEC.test(step.run)).flatMap((step) => aptPackages(step.run)),
               ),
           ]
         : [
@@ -219,7 +238,7 @@ function repository() {
         .split("\0")
         .filter((file) => /\.([cm]?tsx?|go)$/.test(file));
     return {
-        workflow: parse(read(".github/workflows/tests.yml")),
+        workflow: inlineScripts(parse(read(".github/workflows/tests.yml"))),
         files: new Map(tracked.map((file) => [file, read(file)])),
         vitestConfig: config,
     };
@@ -234,7 +253,7 @@ const withJob = (name, change) => {
 const withoutSetupGo = (job) => {
     job.steps = job.steps.filter((step) => !step.uses?.startsWith("actions/setup-go@"));
 };
-const guestInstall = (job) => job.steps.find((step) => step.name === "Install the tests' tools in the container");
+const guestInstall = (job) => job.steps.find((step) => step.run?.includes("apt-get install"));
 
 describe("programs the tests spawn", () => {
     it("are installed in every CI job that runs the tests", () => {
@@ -242,7 +261,7 @@ describe("programs the tests spawn", () => {
     });
 
     it("are installed in every nightly job that runs the tests, and a missing Go fails", () => {
-        const nightly = { ...real, workflow: parse(read(".github/workflows/nightly.yml")) };
+        const nightly = { ...real, workflow: inlineScripts(parse(read(".github/workflows/nightly.yml"))) };
         expect(missingPrograms(nightly)).toEqual([]);
         const planted = structuredClone(nightly.workflow);
         withoutSetupGo(planted.jobs.quality);
