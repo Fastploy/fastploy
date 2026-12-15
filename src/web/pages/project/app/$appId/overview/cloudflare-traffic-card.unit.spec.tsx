@@ -32,7 +32,10 @@ describe("CloudflareTrafficCard", () => {
         vi.clearAllMocks();
         api = createTestApi();
         api.answer(appContracts.getMe, testMe());
-        vi.stubGlobal("location", Object.assign(new URL("http://localhost/"), { assign: mocks.assign }));
+        vi.stubGlobal(
+            "location",
+            Object.assign(new URL("http://localhost/projects/p1/apps/app-1?tab=monitoring"), { assign: mocks.assign }),
+        );
     });
     afterEach(() => {
         cleanup();
@@ -106,6 +109,10 @@ describe("CloudflareTrafficCard", () => {
         expect(await screen.findByText("Reconnect Cloudflare to allow showing traffic analytics.")).toBeTruthy();
         fireEvent.click(await screen.findByRole("button", { name: "Reconnect Cloudflare" }));
         await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
+        // Cloudflare's consent comes back to the App's Monitoring, where reconnecting started.
+        expect(api.calls.find(({ contract }) => contract === appContracts.startCloudflareConnect)?.body).toEqual({
+            returnTo: "/projects/p1/apps/app-1?tab=monitoring",
+        });
         reconnect.unmount();
 
         const refused = show({ state: "error", message: "Cloudflare's analytics could not be read. HTTP 403" });

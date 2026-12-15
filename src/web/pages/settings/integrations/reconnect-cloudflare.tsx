@@ -1,10 +1,9 @@
-import { appContracts } from "@/shared/contracts/app";
 import { type CloudflareOptionalScope, reconnectToAllow } from "@/shared/model/cloudflare.model";
 import { Button } from "@/web/components/ui/button";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { useConnectRedirect } from "./integration-actions";
+import { useCloudflareConnect } from "./integration-actions";
 
 /**
  * What a feature needs from Cloudflare that the connection's grant left out, and the button that asks Cloudflare
@@ -33,8 +32,9 @@ export function ReconnectCloudflare({
     );
 }
 
+/** Cloudflare's consent comes back to the page the button is on. */
 function ReconnectButton() {
-    const { connecting, connect } = useConnectRedirect(appContracts.startCloudflareConnect);
+    const { connecting, connect } = useCloudflareConnect(window.location.pathname + window.location.search);
     return (
         <Button size="sm" variant="outline" onClick={Actions.handler(connect)} disabled={connecting}>
             {connecting ? "Opening Cloudflare…" : "Reconnect Cloudflare"}
