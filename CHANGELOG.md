@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.76.0](https://github.com/Fastploy/fastploy/compare/v0.75.2...v0.76.0) (2026-12-15)
+
+### Features
+
+* **agent:** support Ubuntu 24.04 and prove each release in a distro matrix ([#154](https://github.com/Fastploy/fastploy/issues/154)) ([5315b85](https://github.com/Fastploy/fastploy/commit/5315b85e87ad715dc25e75774474e10cd94f2d10))
+
 ## [0.75.2](https://github.com/Fastploy/fastploy/compare/v0.75.1...v0.75.2) (2026-12-15)
 
 ### Bug Fixes
