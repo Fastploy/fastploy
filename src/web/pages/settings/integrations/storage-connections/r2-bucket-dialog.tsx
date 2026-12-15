@@ -2,7 +2,12 @@ import { IconArrowUpRight as ExternalIcon } from "@tabler/icons-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
-import { type R2StorageConnectionModel, r2BucketNameZodModel, r2TokenName } from "@/shared/model/cloudflare.model";
+import {
+    API_TOKENS_CONSENT_HINT,
+    type R2StorageConnectionModel,
+    r2BucketNameZodModel,
+    r2TokenName,
+} from "@/shared/model/cloudflare.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
@@ -285,7 +290,7 @@ function PastedKey(props: {
             {props.keySource === "paste-without-scope" && (
                 <ReconnectCloudflare
                     scopes={["account-api-tokens.write"]}
-                    message="Fastploy can create this key itself once Cloudflare allows creating R2 keys. Reconnect Cloudflare to allow it, or paste a key."
+                    message={`Fastploy can create this key itself once Cloudflare allows creating R2 keys. Reconnect Cloudflare to allow it, or paste a key. ${API_TOKENS_CONSENT_HINT}`}
                 />
             )}
             <ol className="list-decimal space-y-2 pl-6 text-copy-14">
