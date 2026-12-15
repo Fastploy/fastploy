@@ -14,7 +14,7 @@ describe("BuildStatusBadge", () => {
     it("says Queued, Building and Built, and spins only while a build is in progress", () => {
         render(badgeFor("RUNNING"));
         const badge = screen.getByText("Building");
-        expect(badge.className).toContain("bg-info/12");
+        expect(badge.className).toContain("bg-accent-soft");
         expect(badge.querySelector(".animate-spin")).toBeTruthy();
         cleanup();
         render(badgeFor("PENDING"));
@@ -27,7 +27,7 @@ describe("BuildStatusBadge", () => {
     it("shows a succeeded build as failed when its deployment failed", () => {
         render(badgeFor("SUCCEEDED", true));
         const badge = screen.getByText("Failed");
-        expect(badge.className).toContain("bg-danger/12");
+        expect(badge.className).toContain("bg-danger-soft");
         expect(badge.querySelector(".rounded-full, .animate-spin")).toBeNull();
     });
 

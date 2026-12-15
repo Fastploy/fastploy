@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-theme="dark">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,8 +7,17 @@
         <meta name="description" content="Deploy Apps on your own Servers." />
         <link rel="icon" href="/brand/fastploy-mark.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/brand/fastploy-mark.svg" />
+        <link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="preload" href="/fonts/geist-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+        <script>
+            // The person's theme before the first paint, so a light page never flashes dark (src/web/lib/theme.ts).
+            if (/(?:^|; )fp-theme=light(?:;|$)/.test(document.cookie)) {
+                document.documentElement.dataset.theme = "light";
+                document.documentElement.classList.remove("dark");
+            }
+        </script>
     </head>
-    <body class="min-h-screen bg-background font-sans antialiased">
+    <body class="min-h-screen">
         <div id="root"></div>
         <script type="module" src="./main.tsx"></script>
     </body>

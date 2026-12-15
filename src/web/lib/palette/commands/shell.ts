@@ -1,5 +1,6 @@
-import { IconBook, IconShield } from "@tabler/icons-react";
+import { IconBook, IconMoon, IconShield } from "@tabler/icons-react";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { toggleTheme } from "@/web/lib/theme";
 import { type NavigationCommand, registerCommands } from "../registry";
 
 type Destination = Omit<NavigationCommand, "kind" | "group">;
@@ -102,6 +103,17 @@ const settingsPages: Destination[] = [
 ];
 
 registerCommands("shell", {
+    listed: () => [
+        {
+            kind: "action",
+            id: "shell:theme",
+            label: "Switch theme",
+            group: "Actions",
+            icon: IconMoon,
+            keywords: ["dark", "light", "appearance"],
+            run: async () => toggleTheme(),
+        },
+    ],
     destinations: [
         ...destinations.map((command): NavigationCommand => ({ ...command, kind: "navigation", group: "Go to" })),
         ...settingsPages.map(

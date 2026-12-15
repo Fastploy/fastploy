@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { permissionsOf, usePermissions } from "@/web/lib/permissions/use-permissions";
+import { toggleTheme } from "@/web/lib/theme";
 import { letterShortcutsOn } from "./letter-shortcuts";
 import { SHORTCUT_WINDOW_MS, shortcutHref } from "./registry";
 
@@ -51,10 +52,16 @@ function shortcutLetter(event: KeyboardEvent): string | undefined {
     return letterShortcutsOn() && !document.querySelector(OPEN_OVERLAY) ? letter : undefined;
 }
 
+/** ⇧T, which switches the theme: a letter shortcut too, so it obeys the same setting and never fires in a field. */
+function switchesTheme(event: KeyboardEvent) {
+    if (letterOf(event) !== "t" || !event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+    return !isTypingIn(event.target) && letterShortcutsOn() && !document.querySelector(OPEN_OVERLAY);
+}
+
 /**
  * The palette's keys anywhere in the dashboard: ⌘K (Ctrl+K) opens and closes it, and `G` then a letter opens a
  * destination the person may open, such as `G` `P` for Projects, unless they turned letter shortcuts off under
- * Account. Neither fires while typing in a field, a held key never repeats them, and `G` does nothing while another
+ * Account. ⇧T switches between the dark and light theme under the same setting. None fires while typing in a field, a held key never repeats them, and `G` does nothing while another
  * dialog, menu or list is open.
  */
 export function usePaletteShortcuts(togglePalette: () => void) {
@@ -68,6 +75,12 @@ export function usePaletteShortcuts(togglePalette: () => void) {
             if (togglesPalette(event)) {
                 event.preventDefault();
                 togglePalette();
+                return;
+            }
+            if (switchesTheme(event)) {
+                event.preventDefault();
+                pressedG.current = undefined;
+                toggleTheme();
                 return;
             }
             const since = pressedG.current === undefined ? Number.POSITIVE_INFINITY : Date.now() - pressedG.current;

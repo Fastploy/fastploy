@@ -10,66 +10,65 @@ directly from CSS.
 ## Three layers
 
 ```text
-Layer 1  Primitives      raw measured values      --surface-canvas, --shape-field, --motion-fast
-Layer 2  Semantic tokens named by role            --background, --muted-foreground, --danger
-Layer 3  Tailwind theme  utility classes          bg-background, text-muted-foreground, rounded-field
+Layer 1  Design tokens   the redesign's tokens.css, verbatim   --panel, --ink-3, --line, --deploy, --r-md, --h-md
+Layer 2  Product roles   aliases onto Layer 1                  --surface-canvas, --muted-foreground, --brand-fill
+Layer 3  Tailwind theme  utility classes                       bg-panel, text-ink-3, bg-deploy, rounded-control
 ```
 
-Components only ever touch Layer 3. Layer 1 holds the literal neutrals, radii, control heights,
-and durations. Layer 2 names roles; most of them point at Layer 1, but the brand, status, chart,
-and sidebar colours and a few foregrounds are written there directly.
+Layer 1 is the Fastploy Redesign mockup's `assets/tokens.css`, copied verbatim: the dark set on
+`:root` and the light set on `:root[data-theme="light"]`. It is the only place a colour, radius,
+height, shadow or duration is written. To change the look, change the mockup and copy it again;
+never edit a value here alone.
 
-**To reskin the product, edit Layer 1 and those Layer 2 colours.** Changing `--brand` recolours
-focus rings, marks, and `--chart-1`; the Deploy button's `--brand-fill` and its `--brand-strong`
-hover are set beside it and change separately. Neutral sidebar selection has its own tokens.
+Layer 2 keeps the product's older role names (`--surface-*`, `--text-*`, `--background`,
+`--muted-foreground`, `--brand*`, `--sidebar-*`, `--success`/`--warning`/`--info`), each pointing at a
+Layer 1 token, so every screen follows the redesign in both themes. New code uses the design's own
+names in Layer 3 (`bg-panel`, `bg-surface`, `bg-raised`, `bg-control`, `text-ink-2`, `text-ink-3`,
+`border-line`, `bg-ok-soft text-ok-text`, `bg-deploy`); the role names go as each area is redone.
+
+Components only ever touch Layer 3. A raw hex, `hsl(...)` or stock palette colour in a component
+fails `yarn lint:design`; a value read in script (charts, the code editor, the terminal) reads the
+custom property with `var(--token)` or `getComputedStyle`.
+
+## Themes
+
+Dark is the default. `toggleTheme()` (`src/web/lib/theme.ts`) switches `data-theme` and the `dark`
+class on `<html>` and keeps the choice in the `fp-theme` cookie; a script in `index.html` applies a
+kept light theme before the first paint, so a light page never flashes dark. A person switches with
+⇧T, the command palette's "Switch theme", or "Switch theme" in the account menu.
 
 ## Colour
 
-Surfaces stack darkest to lightest. The ladder is named by role, not by depth:
+Grounds, darkest to lightest in the dark theme:
 
-| Token                   | Use                                                  |
-| ----------------------- | ---------------------------------------------------- |
-| `bg-background`         | the page                                             |
-| `bg-card`               | cards, panels, dialogs, and sheets                   |
-| `bg-popover`            | popovers, menus, and floating toolbars               |
-| `bg-surface-input`      | control fills                                        |
-| `bg-surface-hover`      | row and control hover                                |
-| `bg-surface-active`     | pressed, selected, and accent fills                  |
+| Utility        | Use                                                        |
+| -------------- | ---------------------------------------------------------- |
+| `bg-frame`     | window chrome: the sidebar, the canvas viewport, the body  |
+| `bg-panel`     | the main content panel                                     |
+| `bg-sheet`     | sheets and the App panel beside the canvas                 |
+| `bg-surface`   | grouped blocks and cards                                   |
+| `bg-raised`    | fields inside cards, menu hover                            |
+| `bg-control`   | buttons and inputs at rest (`-hover`, `-active` for states) |
+| `bg-hover`, `bg-selected` | row hover and the selected row                  |
+| `bg-popover`   | floating things only: menus, popovers, the palette (glass with its blur) |
 
-The dark neutral palette matches Reviewcanvas's `apps/web/app/globals.css`. Its OKLCH
-values are converted to HSL channels for Fastploy's existing token consumers. The brand
-color also matches Reviewcanvas: `#f45120`, with its 84% OKLab-to-black hover mix. Status colors and the Geist type scale retain their roles.
+Text descends in emphasis: `text-ink` → `text-ink-2` → `text-ink-3` (meta, 5.1:1 on the panel) →
+`text-ink-4` (disabled and placeholder). `text-ink-3` on `bg-control-active` or `bg-raised` falls
+under 4.5:1; small text on a filled ground uses `text-ink-2`. Lines are `border-line` and
+`border-line-strong`.
 
-| Role | Reviewcanvas source value | Approximate sRGB |
-| ---- | ------------------------- | ---------------- |
-| Main canvas | `oklch(0.155 0.005 260)` | `#0b0c0e` |
-| Sidebar | `oklch(0.135 0.005 260)` | `#07080a` |
-| Cards | `oklch(0.188 0.006 260)` | `#121316` |
-| Popovers | `oklch(0.205 0.007 260)` | `#15171a` |
-| Input fill | `oklch(0.215 0.007 260)` | `#181a1d` |
-| Primary text | `oklch(0.96 0.003 255)` | `#f0f2f4` |
-| Secondary text | `oklch(0.68 0.01 258)` | `#94999f` |
-| Sidebar text | `oklch(0.8 0.006 258)` | `#bbbec2` |
-| Borders | `oklch(0.268 0.008 260)` | `#24262a` |
+State comes in families of glyph, text and soft fill: `ok`, `warn`, `danger`, `accent` (info and
+focus). A chip pairs the soft fill with its text colour (`bg-ok-soft text-ok-text`); a glyph beside a
+word uses the glyph colour. `danger-fill` is the destructive button. Red always means failed or
+destructive.
 
-The sidebar is darker than the main canvas. Cards and popovers become progressively
-lighter. Secondary and tertiary text use the same readable reference gray; disabled text
-has its own lower-emphasis token. Focus rings use the brand token.
+The primary action of a view is the light pill, `bg-action text-action-ink` (`Button` default). The
+deploy family alone is orange: `bg-deploy text-deploy-ink`, hover `bg-deploy-hover`, a chip
+`bg-deploy-soft text-deploy`. Do not use orange for generic emphasis, usage bars, the active tab or
+a wizard step. When the Deploy button is the only orange on a screen, it reads as intentional.
 
-The modal backdrop is `SCRIM_CLASS` (`bg-scrim/70`) from `@/components/ui/overlay`, so the page
-recedes behind a dialog rather than merely dimming. `bg-black/…` fails `yarn lint:design`.
-
-Text descends in emphasis: `text-foreground` → `text-muted-foreground` → `text-tertiary` →
-`text-disabled`.
-
-Status colours are `success`, `warning`, `danger`, and `info`. `destructive` is for
-irreversible actions, not for error display — use `danger` for that.
-
-The brand accent is reserved for the deploy action family. Do not use `bg-brand` for generic
-emphasis, including usage bars, the active tab underline (`border-foreground`) and the current
-step of a wizard (`bg-primary`). When the Deploy button is the only orange on a screen, it reads
-as intentional. The button fills with `bg-brand-fill`, the brand hue deep enough for white text
-at 4.6:1; `brand` itself stays for focus rings and marks, and `brand-strong` for hover.
+The modal backdrop is `SCRIM_CLASS` from `@/components/ui/overlay`. `bg-black/…` fails
+`yarn lint:design`.
 
 Provider logos are their owner's official files in `public/provider-icons`, like App logos in
 `public/template-icons`: Cloudflare's sits beside a proxied domain and in its record's chip.
@@ -83,14 +82,15 @@ Colour still carries meaning everywhere else — a screen of grey hides what nee
 - **Actions** show their consequence: `DropdownMenuItem tone="destructive"` for Stop, Delete and
   Remove, `tone="success"` for Start. Destructive buttons outside menus use `text-danger`.
 
-Charts use `--chart-1` through `--chart-5` in order. Do not hand-pick chart colours.
+Charts use `--chart-1` through `--chart-4` in order, `--chart-5` for a quiet fifth series and
+`--chart-grid` for the grid. Do not hand-pick chart colours.
 
 ## Typography
 
-Fastploy sets text in Geist Sans and Geist Mono (the `geist` package). The font variables are
-applied to `<html>`, not `<body>` — `--font-sans` is declared at `:root`, and a custom
-property that references an undefined one is invalid at computed-value time, which silently
-drops the whole app to the system font stack.
+Fastploy sets text in Geist and Geist Mono, self-hosted from `public/fonts` (the redesign's two
+variable Latin files), preloaded in `index.html` and declared with `font-display: block`, so text
+never paints in a fallback face and reflows. The body is 13px with the design's `ss01` and `cv11`
+features. `font-sans` and `font-mono` are the only families.
 
 Tokens are named by role and size, so `text-heading-16` is a 16px heading. Each token carries
 its own size, line-height, letter-spacing, and weight, so one utility fully specifies the
@@ -108,6 +108,7 @@ text.
 | `text-label-14`   | 14   | 20   | 400    | —        | Field labels, menus, nav, tabs         |
 | `text-label-13`   | 13   | 16   | 400    | —        | Compact canvas and toolbar labels      |
 | `text-label-12`   | 12   | 16   | 400    | —        | Overlines, badges, table headers       |
+| `text-label-11`   | 11   | 11   | 400    | —        | Keycaps and chart axes only            |
 | `text-button-14`  | 14   | 24   | 500    | —        | Button and control text                |
 
 Because each token sets weight and tracking, **do not add `font-medium`, `font-semibold`,
@@ -117,7 +118,7 @@ Because each token sets weight and tracking, **do not add `font-medium`, `font-s
 Tailwind's stock steps coincide with three of these and remain in use for plain body copy:
 `text-xs` = label-12 (12/16), `text-sm` = copy-14 (14/20), `text-base` = copy-16 (16/24).
 
-There is no step below 12px. The former 10px and 11px tokens are gone.
+There is no step below 11px, and 11px is for keycaps and chart axes only.
 
 ## Heading hierarchy
 
@@ -146,11 +147,11 @@ When a title and its description are the same size, the block reads as one lump.
 
 ## Radius
 
-Corners are small, as in the other Zeeli products. `rounded-control`, `rounded-field` and
-`rounded-lg` are 6px. The scale is 3px / 4px / 5px / 6px / 10px / 14px for
-`rounded-xs/sm/md/lg/xl/2xl`. Cards use 10px; sidebar rows and rail buttons use 6px.
-Chips, badges and keycaps use `rounded-chip` (5px): square enough to read as a label, not a
-pill. `StatusBadge` is the only chip; do not hand-roll one with `rounded-md border px-2`.
+The redesign's radii: `--r-xs` 4px, `--r-sm` 6px, `--r-md` 8px, `--r-lg` 12px, `--r-card` 14px,
+`--r-node` 16px and `--r-pill`. `rounded-control` and `rounded-field` are 8px; `rounded-xs`/`sm` 4px,
+`rounded-md` 6px, `rounded-lg` 8px, `rounded-xl` 12px, `rounded-2xl` and `rounded-card` 14px,
+`rounded-node` 16px. Chips are pills (`rounded-chip`); keycaps are 4px (`rounded-xs`).
+`StatusBadge` is the only chip; do not hand-roll one with `rounded-md border px-2`.
 
 ## Spacing and layout
 
@@ -217,13 +218,13 @@ The frame is the Zeeli shell (`AppFrame`), in Fastploy's colours:
 
 ## Elevation and rings
 
-The dark elevation ramp matches Reviewcanvas. Use `shadow-hairline` for the
-application canvas, `shadow-sm` for small resting elements, `shadow-md` for raised
-controls and `shadow-lg` for floating overlays. `shadow-xl` aliases the same overlay
-shadow so existing dialogs remain consistent.
+Shadows are the redesign's two: `--shadow-node` (resting cards and nodes; `shadow-sm`) and
+`--shadow-menu` (floating things; `shadow-md`, `shadow-lg` and `shadow-xl` alias it).
+`shadow-lift` is a node's hover, `shadow-kbd` a keycap's edge, `shadow-hairline` the application
+canvas's 1px outline.
 
-Rings are separate and named: `shadow-ring-selected` and `shadow-ring-hover` for selection
-states, `shadow-hairline` and `shadow-hairline-accent` for 1px outlines.
+Rings are separate and named: `shadow-ring-selected` and `shadow-ring-hover` (3px of
+`--accent-soft`) for selection states, `shadow-hairline` and `shadow-hairline-accent` for 1px outlines.
 
 ## Page structure
 

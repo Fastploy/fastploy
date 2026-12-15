@@ -82,7 +82,7 @@ function InternetCard() {
                         key={host}
                         className={cn(
                             "flex h-9 items-center px-3 font-mono text-label-12",
-                            app !== SELECTED && "opacity-50",
+                            app !== SELECTED && "text-ink-3",
                         )}
                     >
                         {host}
@@ -273,7 +273,7 @@ export function CanvasScreen() {
                 <div
                     className="relative min-w-0 flex-1 overflow-hidden"
                     style={{
-                        backgroundImage: "radial-gradient(hsl(var(--stroke-strong)) 1px, transparent 1px)",
+                        backgroundImage: "radial-gradient(var(--stroke-strong) 1px, transparent 1px)",
                         backgroundSize: "16px 16px",
                     }}
                 >

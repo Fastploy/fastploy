@@ -5,9 +5,9 @@ import { useServerMetricSeries } from "@/web/lib/hooks/use-metric-series";
 import { percentOf, serverChartRows } from "./server-usage.utils";
 import { RefreshNote } from "./use-monitoring-refresh";
 
-const CPU = "hsl(var(--chart-2))";
-const NETWORK_IN = "hsl(var(--chart-2))";
-const NETWORK_OUT = "hsl(var(--chart-1))";
+const CPU = "var(--chart-2)";
+const NETWORK_IN = "var(--chart-2)";
+const NETWORK_OUT = "var(--chart-1)";
 
 /**
  * CPU, memory, network and disk over the range: one Server's when `serverName` is given, otherwise every Server of

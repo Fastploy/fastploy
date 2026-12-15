@@ -186,6 +186,7 @@ describe("the dashboard's commands", () => {
     it("lists actions, then destinations, then the objects the search route found", () => {
         expect(listed(owner)).toEqual([
             "Create: New Project",
+            "Actions: Switch theme",
             "Go to: Overview",
             "Go to: Projects",
             "Go to: Deployments",

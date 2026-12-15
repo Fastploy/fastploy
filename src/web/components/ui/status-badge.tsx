@@ -19,13 +19,12 @@ const statusBadgeVariants = cva(
         variants: {
             tone: {
                 // The tint carries the state; no ring, so a row of chips reads as labels, not buttons.
-                neutral: "bg-surface-active text-muted-foreground",
-                outline: "bg-transparent text-muted-foreground ring-1 ring-inset ring-border",
-                info: "bg-info/12 text-info",
-                warning: "bg-warning/12 text-warning",
-                success: "bg-success/12 text-success",
-                destructive: "bg-danger/12 text-danger",
-                brand: "bg-brand/12 text-brand",
+                neutral: "bg-hover text-ink-2 ring-1 ring-inset ring-line",
+                outline: "bg-transparent text-ink-2 ring-1 ring-inset ring-line",
+                info: "bg-accent-soft text-accent-text",
+                warning: "bg-warn-soft text-warn-text",
+                success: "bg-ok-soft text-ok-text",
+                destructive: "bg-danger-soft text-danger-text",
             },
             size: {
                 default: "h-5 gap-1 px-2 text-label-12",

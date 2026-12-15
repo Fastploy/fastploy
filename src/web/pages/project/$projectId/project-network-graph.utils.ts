@@ -288,7 +288,7 @@ export function trafficPath(appId: string, links: TrafficLink[], reachedFromInte
 }
 
 export type TrafficEdgeData = { row?: number };
-const TRAFFIC_COLOR = { public: "hsl(var(--info))", private: "hsl(var(--text-secondary))" } as const;
+const TRAFFIC_COLOR = { public: "var(--info)", private: "var(--text-secondary)" } as const;
 
 /**
  * A line from the Internet card's row to each public App, and one for every call between Apps. With

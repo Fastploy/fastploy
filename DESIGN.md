@@ -1,9 +1,17 @@
 # Fastploy design direction
 
 Developers and small teams deploy Apps to their own Servers and check that they run. Flavor:
-technical and premium. Built with art-director. Tokens, components and enforcement live in
+technical and premium, a quiet instrument. Tokens, components and enforcement live in
 [docs/design-system.md](docs/design-system.md); this file holds the direction every screen is
 checked against.
+
+The design authority is the Fastploy Redesign mockup: 47 static pages with their own `DESIGN.md`,
+`assets/tokens.css` (dark and light), the component CSS (`ui.css`, `shell.css`, `pages.css`,
+`canvas.css`, `console.css`), the icon sprite and the brand files. Its tokens are copied verbatim
+into `src/web/globals.css`; a screen takes its colours, spacing, radii, icons and components from
+it and invents none. Where the mockup and the product disagree on a fact (the mockup's copy says
+Ubuntu 26.04 only; the product supports 24.04 and 26.04), the product's truth wins and the
+look stays the mockup's.
 
 ## Direction
 
@@ -33,10 +41,11 @@ Pick: C, because the rail already carries Settings, Networking and Storage, and 
   one way to lay out a page of settings is what makes the product read as one surface.
 Signature: the Project canvas, with App nodes that show deploy state at a glance, and the rail
   down every panel tab.
-Palette: blue-gray near-black neutrals from Reviewcanvas; one orange (#f45120) for the deploy
-  family only; green, amber and red carry state, as words in tinted chips. Red always means
-  failed or destructive.
-Type: Geist and Geist Mono (code, IDs, ports, paths, versions). Scale 12 / 13 / 14 / 16 / 20 / 24.
+Palette: the redesign's neutral near-black (dark) and near-white (light) ladders; one light pill
+  for the view's primary action; one orange (--deploy) for the deploy family only; green, amber
+  and red carry state, as words in tinted chips. Red always means failed or destructive.
+Type: Geist and Geist Mono (code, IDs, ports, paths, versions), self-hosted. 13px body.
+  Scale 11 (keycaps, chart axes) / 12 / 13 / 14 / 16 / 20 / 24 / 32.
 First screen: how many Apps run, whether Compute is healthy, and what was built recently.
 ```
 
@@ -145,4 +154,7 @@ Palette: the product's neutrals; YAML keys, strings and numbers in info, success
 
 ## Done means
 
-Looked at in a browser at 1440 and 390 wide. Fastploy is dark only.
+Looked at in a real browser at 1440, 820 and 390 wide, in the dark and the light theme, beside
+the same page of the redesign mockup. Dark is the default; a person switches with ⇧T, the command
+palette's "Switch theme" or the account menu, and the choice is kept in the `fp-theme` cookie
+and applied before the first paint.
