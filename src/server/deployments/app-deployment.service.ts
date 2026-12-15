@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AppDeployment, Prisma } from "@prisma/client";
+import * as z from "zod";
 import { type AppExecutionModel, AppExecutionZodModel } from "@/shared/model/app-extended.model";
 import {
     type DeploymentOrigin,
@@ -477,7 +478,7 @@ export class AppDeploymentService {
         });
         if (!running?.gitCommitHash) return undefined;
         const hash = running.gitCommitHash;
-        const built = running.encryptedApp ? decodeAppDeploymentSnapshot(running.encryptedApp) : undefined;
+        const built = decodeComparableSnapshot(running.encryptedApp);
         return { hash, branch: built?.gitBranch ?? undefined, url: built && gitCommitUrl(built, hash) };
     }
 
@@ -804,6 +805,24 @@ export function decodeAppDeploymentSnapshot(encrypted: string | null): AppExecut
 }
 
 /**
+ * What a Deployment ran, to compare the App's settings with. A forgotten snapshot, or one the models cannot read,
+ * compares as none: the App shows as changed and its page still loads. Running one stays refused by
+ * {@link decodeAppDeploymentSnapshot}.
+ */
+export function decodeComparableSnapshot(encrypted: string | null): AppExecutionModel | undefined {
+    if (encrypted === null) return undefined;
+    try {
+        return decodeAppDeploymentSnapshot(encrypted);
+    } catch (error) {
+        if (!(error instanceof z.ZodError)) throw error;
+        console.warn(
+            `[Deployments] A snapshot no longer decodes at ${error.issues.map(({ path }) => path.join(".")).join(", ")}.`,
+        );
+        return undefined;
+    }
+}
+
+/**
  * Snapshots are encrypted, so a database migration cannot rename their keys; older snapshots get the current names
  * here.
  */
@@ -821,11 +840,19 @@ function withCurrentNames(value: unknown): unknown {
             snapshot[after] = snapshot[before];
             delete snapshot[before];
         }
+    if (Array.isArray(snapshot.publicPorts)) snapshot.publicPorts = snapshot.publicPorts.map(withPublicPort);
     if (SNAPSHOT_COMMAND_KEYS.some((key) => key in snapshot)) {
         Object.assign(snapshot, snapshotCommands(snapshot));
         for (const key of SNAPSHOT_COMMAND_KEYS) delete snapshot[key];
     }
     return snapshot;
+}
+
+/** AppPortExposure.externalPort became publicPort, the same number. */
+function withPublicPort(port: unknown): unknown {
+    if (!port || typeof port !== "object" || !("externalPort" in port) || "publicPort" in port) return port;
+    const { externalPort, ...rest } = port;
+    return { ...rest, publicPort: externalPort };
 }
 
 const appDeploymentService = new AppDeploymentService();

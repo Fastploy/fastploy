@@ -26,7 +26,7 @@ vi.mock("../adapters/db.client", () => ({
     },
 }));
 vi.mock("../runtime/rollout.service", () => ({ default: { runningRollouts: mocks.runningRollouts } }));
-vi.mock("../deployments/app-deployment.service", () => ({ decodeAppDeploymentSnapshot: mocks.decode }));
+vi.mock("../deployments/app-deployment.service", () => ({ decodeComparableSnapshot: mocks.decode }));
 vi.mock("./app.service", () => ({
     default: {
         getSnapshotsForEnvironment: mocks.snapshots,

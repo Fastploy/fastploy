@@ -63,7 +63,14 @@ export const AppExecutionZodModel = z.lazy(() =>
         variables: variablesZodModel,
         appFileMounts: AppFileMountModel.array(),
         appBasicAuths: AppBasicAuthModel.array(),
+        // A deploy reads each Volume's handle and its Environment's state from the database, never from the snapshot,
+        // so a snapshot without them decodes.
+        appVolumes: AppVolumeModel.extend({
+            readOnly: z.boolean().default(false),
+            handle: z.string().default(""),
+        }).array(),
         environment: EnvironmentModel.extend({
+            deployedAt: z.date().nullable().default(null),
             compute: ComputeModel,
             sharedVariables: variablesZodModel.optional(),
             // Read with the snapshot.

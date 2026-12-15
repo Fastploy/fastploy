@@ -2,7 +2,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import type { StagedChange } from "@/shared/model/staged-change.model";
 import type { ZeeliVaultSelectionFormModel } from "@/shared/model/zeeli-vault.model";
 import dataAccess from "../adapters/db.client";
-import { decodeAppDeploymentSnapshot } from "../deployments/app-deployment.service";
+import { decodeComparableSnapshot } from "../deployments/app-deployment.service";
 import { zeeliVaultValuesChanged } from "../deployments/app-pending-changes.utils";
 import rolloutService from "../runtime/rollout.service";
 import appService from "./app.service";
@@ -93,9 +93,7 @@ class StagedChangesService {
                 const deployment =
                     (await this.templateDeployment(appId, rollouts.get(appId)?.deploymentId)) ??
                     (await this.newestRolledOut(appId));
-                const snapshot = deployment?.encryptedApp
-                    ? decodeAppDeploymentSnapshot(deployment.encryptedApp)
-                    : undefined;
+                const snapshot = deployment ? decodeComparableSnapshot(deployment.encryptedApp) : undefined;
                 return [appId, { deployment, snapshot }] as const;
             }),
         );
