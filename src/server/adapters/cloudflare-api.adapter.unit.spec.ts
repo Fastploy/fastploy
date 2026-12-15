@@ -58,6 +58,11 @@ describe("CloudflareApiAdapter", () => {
             { id: "z1", name: "one.com", account: { id: "a1", name: "One" } },
         ]);
         expect(fetch.mock.calls[0][0]).toBe("https://api.cloudflare.com/client/v4/zones?per_page=50&page=1");
+        fetch.mockResolvedValueOnce(reply([]));
+        await cloudflareApiAdapter.zones("t", { active: true });
+        expect(fetch.mock.calls[1][0]).toBe(
+            "https://api.cloudflare.com/client/v4/zones?status=active&per_page=50&page=1",
+        );
     });
 
     it("reads a zone's name by its ID", async () => {

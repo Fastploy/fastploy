@@ -14,11 +14,14 @@ import dataAccess from "../adapters/db.client";
 import { listedAddresses, NO_ENTRANCE_MESSAGE } from "../compute/entrance.utils";
 import cloudflareConnectionService from "../connections/cloudflare-connection.service";
 import acmeDelegationService from "./acme-delegation.service";
-import { markVerified } from "./domain-name.utils";
+import { coveredByDomainCertificate } from "./certificate-name.utils";
+import { hostnameComputes, markVerified, servedByWildcard } from "./domain-name.utils";
 
 type ManagedRecord = { type: "A" | "CNAME"; name: string; values: string[]; proxied: boolean };
 
-type ManagedDomain = Domain & { appDomains: { hostname: string; cloudflareProxied: boolean }[] };
+type ManagedDomain = Domain & {
+    appDomains: { hostname: string; cloudflareProxied: boolean; app: { environment: { computeId: string } } }[];
+};
 
 type SslReading = { mode: CloudflareSslMode | undefined; refused: boolean };
 
@@ -40,8 +43,9 @@ const CLOUDFLARE_CONCURRENCY = 4;
 const CONFLICTS: Record<ManagedRecord["type"], RecordType[]> = { A: ["AAAA", "CNAME"], CNAME: ["A", "AAAA", "TXT"] };
 
 /**
- * Fastploy writes their certificate delegation, wildcard, apex and deeper hostnames and proxied hostnames, tags them
- * with the domain, and keeps address records equal to the Compute's entrances. Conflicting records at a managed name
+ * Fastploy writes their certificate delegation, the wildcard while the domain serves every subdomain, and each hostname
+ * the wildcard does not serve, tags them with the domain, and keeps address records equal to the entrances of the
+ * Compute each points at. Conflicting records at a managed name
  * are replaced, unless Fastploy wrote them for another domain.
  */
 class CloudflareDomainService {
@@ -79,7 +83,15 @@ class CloudflareDomainService {
     async sync(domainId: string): Promise<void> {
         const domain = await dataAccess.client.domain.findUnique({
             where: { id: domainId },
-            include: { appDomains: { select: { hostname: true, cloudflareProxied: true } } },
+            include: {
+                appDomains: {
+                    select: {
+                        hostname: true,
+                        cloudflareProxied: true,
+                        app: { select: { environment: { select: { computeId: true } } } },
+                    },
+                },
+            },
         });
         if (!domain?.cloudflareZoneId) return;
         try {
@@ -108,16 +120,17 @@ class CloudflareDomainService {
         }
     }
 
+    /** The domains whose wildcard or hostnames point at the Compute. */
     async syncCompute(computeId: string): Promise<void> {
         const domains = await dataAccess.client.domain.findMany({
-            where: { computeId, cloudflareZoneId: { not: null } },
+            where: { cloudflareZoneId: { not: null }, ...onCompute(computeId) },
             select: { id: true },
         });
         await this.syncAll(domains);
     }
 
     async detachCompute(computeId: string): Promise<void> {
-        const domains = await dataAccess.client.domain.findMany({ where: { computeId }, select: { id: true } });
+        const domains = await dataAccess.client.domain.findMany({ where: onCompute(computeId), select: { id: true } });
         await dataAccess.client.domain.updateMany({ where: { computeId }, data: { computeId: null } });
         await this.syncAll(domains);
     }
@@ -157,9 +170,9 @@ class CloudflareDomainService {
     }
 
     /**
-     * Deeper names also need their own delegation because the wildcard certificate does not cover them. Without an
-     * entrance only the delegations stay, so visitors stop reaching the Servers the Compute had, which may since serve
-     * someone else.
+     * A proxied hostname gets its own record, which answers before the wildcard. Deeper names also need their own
+     * delegation because the domain's certificate does not cover them. A name whose Compute has no entrance keeps only
+     * its delegation, so visitors stop reaching the Servers the Compute had, which may since serve someone else.
      */
     private async records(domain: ManagedDomain): Promise<{ records: ManagedRecord[]; noEntrance: boolean }> {
         const target = acmeDelegationService.target(await acmeDelegationService.forDomain(domain));
@@ -170,25 +183,23 @@ class CloudflareDomainService {
             proxied: false,
         });
         const records = [challenge(domain.name)];
-        if (!domain.computeId) return { records, noEntrance: false };
-        const addresses = await listedAddresses(domain.computeId);
-        const noEntrance = addresses.length === 0;
-        const address = (name: string, proxied = false): ManagedRecord => ({
-            type: "A",
-            name,
-            values: addresses,
-            proxied,
-        });
-        if (!noEntrance) records.push(address(`*.${domain.name}`));
+        const entrances = new Map<string, Promise<string[]>>();
+        let noEntrance = false;
+        const address = async (name: string, computeId: string, proxied: boolean) => {
+            if (!entrances.has(computeId)) entrances.set(computeId, listedAddresses(computeId));
+            const values = (await entrances.get(computeId)) ?? [];
+            if (values.length === 0) noEntrance = true;
+            else records.push({ type: "A", name, values, proxied });
+        };
+        if (domain.computeId) await address(`*.${domain.name}`, domain.computeId, false);
         const proxied = new Set(
             domain.appDomains.filter((appDomain) => appDomain.cloudflareProxied).map((appDomain) => appDomain.hostname),
         );
-        for (const hostname of new Set(domain.appDomains.map((appDomain) => appDomain.hostname))) {
-            const label = hostname === domain.name ? "" : hostname.slice(0, -(domain.name.length + 1));
+        for (const [hostname, computeId] of hostnameComputes(domain.appDomains)) {
             const throughCloudflare = proxied.has(hostname) && cloudflareCovers(hostname, domain.cloudflareZoneName);
-            if (label && !label.includes(".") && !throughCloudflare) continue;
-            if (!noEntrance) records.push(address(hostname, throughCloudflare));
-            if (label.includes(".")) records.push(challenge(hostname));
+            if (throughCloudflare || !servedByWildcard(domain, hostname, computeId))
+                await address(hostname, computeId, throughCloudflare);
+            if (!coveredByDomainCertificate(hostname, domain.name)) records.push(challenge(hostname));
         }
         return { records, noEntrance };
     }
@@ -241,6 +252,10 @@ class CloudflareDomainService {
 }
 
 const COMMENT_PREFIX = "Fastploy Domain ";
+
+function onCompute(computeId: string) {
+    return { OR: [{ computeId }, { appDomains: { some: { app: { environment: { computeId } } } } }] };
+}
 const DNS_TTL_SECONDS = 60;
 
 function comment(domain: { id: string }) {

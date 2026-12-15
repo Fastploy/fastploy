@@ -16,39 +16,36 @@ function render(ui: ReactElement, options: { wrapper?: ComponentType<{ children:
 }
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/web/components/custom/choice-select", () => ({
-    ChoiceSelect: ({
-        value,
-        onValueChange,
-        options,
-        triggerProps,
-    }: {
-        value: string;
-        onValueChange: (value: string) => void;
-        options: { value: string; label: string }[];
-        triggerProps?: { "aria-label"?: string };
-    }) => (
-        <select
-            aria-label={triggerProps?.["aria-label"]}
-            value={value}
-            onChange={(event) => onValueChange(event.target.value)}
-        >
-            {options.map((option) => (
-                <option key={option.value} value={option.value}>
-                    {option.label}
-                </option>
-            ))}
-        </select>
-    ),
-}));
-
 const domainOptions = {
-    builtInDomain: "acme.fastploy.app",
-    suggestedSubdomain: "web-acme",
     appSubdomain: "web",
     domains: [
         { id: "domain-1", name: "example.com", status: "PENDING" },
-        { id: "domain-2", name: "shop.dev", status: "VERIFIED" },
+        { id: "domain-2", name: "shop.example", status: "VERIFIED" },
+    ],
+};
+
+const setup = {
+    hostname: "web.other.example",
+    domainName: "other.example",
+    status: "PENDING_VERIFICATION",
+    statusMessage: null,
+    provider: "OTHER",
+    offerCloudflare: null,
+    records: [
+        {
+            purpose: "CERTIFICATE",
+            type: "CNAME",
+            name: "_acme-challenge.other.example",
+            value: "a1.acme.fastploy.app",
+            state: "MISSING",
+        },
+        {
+            purpose: "TRAFFIC",
+            type: "CNAME",
+            name: "web.other.example",
+            value: "compute-1.fastploy.app",
+            state: "FOUND",
+        },
     ],
 };
 
@@ -56,13 +53,18 @@ let api: ReturnType<typeof createTestApi>;
 beforeEach(() => {
     api = createTestApi();
     api.answer(domainContracts.getAppDomainOptions, domainOptions);
-    api.answer(domainContracts.saveAppDomain, { appDomainId: "app-domain-1", status: "WAITING_FOR_DEPLOYMENT" });
+    api.answer(domainContracts.saveAppDomain, { appDomainId: "app-domain-1", status: "PENDING_VERIFICATION" });
+    api.answer(domainContracts.getAppDomainSetup, setup);
+    api.answer(domainContracts.checkAppDomain, { status: "PENDING_VERIFICATION", message: "Waiting." });
 });
 
 afterEach(() => {
     cleanup();
     vi.clearAllMocks();
 });
+
+const hostnameField = () => screen.getByRole("combobox", { name: "Domain" }) as HTMLInputElement;
+const saved = () => api.calls.find(({ contract }) => contract === domainContracts.saveAppDomain);
 
 async function openDialog(ports: number[]) {
     render(
@@ -72,7 +74,7 @@ async function openDialog(ports: number[]) {
         { wrapper: api.wrapper },
     );
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Open" })));
-    await waitFor(() => expect(screen.getByLabelText("Subdomain")).toBeTruthy());
+    await waitFor(() => expect(hostnameField()).toBeTruthy());
 }
 
 it("asks for the port when the App has none, and saves the custom domain with it", async () => {
@@ -85,9 +87,9 @@ it("asks for the port when the App has none, and saves the custom domain with it
     fireEvent.change(port, { target: { value: "3000" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add custom domain" })));
     await waitFor(() =>
-        expect(api.calls.find(({ contract }) => contract === domainContracts.saveAppDomain)).toMatchObject({
+        expect(saved()).toMatchObject({
             params: { appId: "app-1" },
-            body: { subdomain: "web", domainId: "domain-1", port: 3000 },
+            body: { hostname: "web.shop.example", pathPrefix: "/", port: 3000 },
         }),
     );
 });
@@ -98,40 +100,64 @@ it("keeps the port picker when the App has ports", async () => {
     expect(screen.getByText("App port")).toBeTruthy();
 });
 
-it("starts on the first Organization Domain, and keeps a typed name when the domain changes", async () => {
+it("starts as the App's name on the first verified domain, and suggests names below every verified one", async () => {
     await openDialog([3000]);
-    const subdomain = screen.getByLabelText("Subdomain") as HTMLInputElement;
-    const domain = screen.getByRole("combobox", { name: "Domain" });
-    expect(subdomain.value).toBe("web");
-    expect(screen.getByText("https://web.example.com")).toBeTruthy();
-    expect(screen.getByText(/Finish connecting example.com/)).toBeTruthy();
-    // A custom domain is never on the Compute's generated domain.
-    expect(screen.queryByRole("option", { name: ".acme.fastploy.app" })).toBeNull();
-    fireEvent.change(domain, { target: { value: "domain-2" } });
-    expect(subdomain.value).toBe("web");
-    expect(screen.getByText("https://web.shop.dev")).toBeTruthy();
+    expect(hostnameField().value).toBe("web.shop.example");
+    expect(screen.getByText("On shop.example.")).toBeTruthy();
 
-    fireEvent.change(subdomain, { target: { value: "shop" } });
-    fireEvent.change(domain, { target: { value: "domain-1" } });
-    expect(subdomain.value).toBe("shop");
+    fireEvent.change(hostnameField(), { target: { value: "api" } });
+    const suggestions = [...document.querySelectorAll("datalist option")].map((option) => option.getAttribute("value"));
+    // The pending domain is not offered, but a hostname typed on it is taken.
+    expect(suggestions).toEqual(["api.shop.example"]);
+    fireEvent.change(hostnameField(), { target: { value: "www.example.com" } });
+    expect(screen.getByText("On example.com, which waits for its certificate record.")).toBeTruthy();
+    fireEvent.change(hostnameField(), { target: { value: "www.other.example" } });
+    expect(screen.getByText("Its domain is added to your Domains too.")).toBeTruthy();
 });
 
-it("sends a person without Organization Domains to the Domains page first", async () => {
+it("adds a hostname on a domain nobody added yet, then shows the records it needs and its status", async () => {
     api.answer(domainContracts.getAppDomainOptions, { ...domainOptions, domains: [] });
-    render(
-        <DomainEditDialog appId="app-1" ports={[3000]}>
-            <button type="button">Open</button>
-        </DomainEditDialog>,
-        { wrapper: api.wrapper },
+    await openDialog([3000]);
+    expect(hostnameField().value).toBe("");
+    fireEvent.change(hostnameField(), { target: { value: "web.other.example" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add custom domain" })));
+    await waitFor(() => expect(saved()).toMatchObject({ body: { hostname: "web.other.example" } }));
+
+    expect(await screen.findByRole("region", { name: "Setting up web.other.example" })).toBeTruthy();
+    expect(screen.getByText("Add these records at your DNS provider.")).toBeTruthy();
+    expect(screen.getByText("_acme-challenge.other.example")).toBeTruthy();
+    expect(screen.getByText("Not found yet")).toBeTruthy();
+    expect(screen.getByText("Found")).toBeTruthy();
+    expect(api.calls.find(({ contract }) => contract === domainContracts.getAppDomainSetup)).toMatchObject({
+        params: { appId: "app-1", appDomainId: "app-domain-1" },
+    });
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Check web.other.example again" })));
+    await waitFor(() =>
+        expect(api.calls.some(({ contract }) => contract === domainContracts.checkAppDomain)).toBe(true),
     );
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Open" })));
-    expect(await screen.findByText(/Add your domain on the/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Domains page" }).getAttribute("href")).toBe("/domains");
-    expect(screen.queryByLabelText("Subdomain")).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Done" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("offers to connect Cloudflare for a domain on Cloudflare's nameservers, and asks nothing in a managed zone", async () => {
+    api.answer(domainContracts.getAppDomainSetup, { ...setup, provider: "CLOUDFLARE", offerCloudflare: "connect" });
+    await openDialog([3000]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add custom domain" })));
+    expect(await screen.findByRole("button", { name: "Connect Cloudflare" })).toBeTruthy();
+    expect(screen.getByText(/other.example is on Cloudflare/)).toBeTruthy();
+    expect(screen.getByText("Or add these records at your DNS provider.")).toBeTruthy();
+
+    cleanup();
+    api.answer(domainContracts.getAppDomainSetup, { ...setup, provider: "MANAGED", records: [] });
+    await openDialog([3000]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add custom domain" })));
+    expect(await screen.findByText("Fastploy adds the DNS records in Cloudflare. Nothing to do.")).toBeTruthy();
+    expect(screen.queryByText("_acme-challenge.other.example")).toBeNull();
 });
 
 describe("editing a domain", () => {
-    const appDomain = (hostname: string, domainId: string | null) => ({
+    const appDomain = (hostname: string, domainId: string | null, status = "ACTIVE") => ({
         id: "app-domain-1",
         appId: "app-1",
         hostname,
@@ -139,7 +165,7 @@ describe("editing a domain", () => {
         pathPrefix: "/api",
         port: 8080,
         cloudflareProxied: false,
-        status: "ACTIVE",
+        status,
         createdAt: new Date(),
         updatedAt: new Date(),
     });
@@ -152,29 +178,30 @@ describe("editing a domain", () => {
             { wrapper: api.wrapper },
         );
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Open" })));
-        await waitFor(() => expect(screen.getByLabelText("Subdomain")).toBeTruthy());
+        await waitFor(() => expect(hostnameField()).toBeTruthy());
         expect(screen.getByRole("heading", { name: "Edit domain" })).toBeTruthy();
-        return (screen.getByLabelText("Subdomain") as HTMLInputElement).value;
+        return hostnameField();
     }
 
-    it("starts from the subdomain below its Organization Domain, and saves it with its path and port", async () => {
-        expect(await openEdit(appDomain("shop.example.com", "domain-1"))).toBe("shop");
+    it("keeps its hostname and saves it with its path and port", async () => {
+        const field = await openEdit(appDomain("shop.example.com", "domain-1"));
+        expect(field.value).toBe("shop.example.com");
+        expect(field.readOnly).toBe(true);
+        expect(screen.queryByRole("region", { name: /Setting up/ })).toBeNull();
 
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
         await waitFor(() =>
-            expect(api.calls.find(({ contract }) => contract === domainContracts.saveAppDomain)).toMatchObject({
-                body: { id: "app-domain-1", subdomain: "shop", domainId: "domain-1", pathPrefix: "/api", port: 8080 },
+            expect(saved()).toMatchObject({
+                body: { id: "app-domain-1", hostname: "shop.example.com", pathPrefix: "/api", port: 8080 },
             }),
         );
     });
 
-    it("starts from the subdomain below the Compute's domain for a generated domain", async () => {
-        expect(await openEdit(appDomain("web-acme.acme.fastploy.app", null))).toBe("web-acme");
-    });
-
-    it("starts with no subdomain for a domain's apex, or a domain no longer in the Organization", async () => {
-        expect(await openEdit(appDomain("example.com", "domain-1"))).toBe("");
+    it("shows what a custom domain on its way still needs, never for a generated one", async () => {
+        await openEdit(appDomain("web.other.example", "domain-1", "PENDING_VERIFICATION"));
+        expect(await screen.findByRole("region", { name: "Setting up web.other.example" })).toBeTruthy();
         cleanup();
-        expect(await openEdit(appDomain("www.gone.test", "domain-9"))).toBe("");
+        await openEdit(appDomain("web-acme.acme.fastploy.app", null, "PENDING_DNS"));
+        expect(screen.queryByRole("region", { name: /Setting up/ })).toBeNull();
     });
 });

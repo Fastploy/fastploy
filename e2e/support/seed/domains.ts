@@ -19,7 +19,7 @@ export async function createDomains(
         createdAt: Date;
     },
 ) {
-    const domainName = "acme-shop.com";
+    const domainName = "acme-shop.example";
     await db.domain.create({
         data: {
             organizationId,
@@ -45,7 +45,7 @@ export async function createDomains(
             createdAt,
         },
     });
-    const refusedDomainName = "acme-cdn.com";
+    const refusedDomainName = "acme-cdn.example";
     await db.domain.create({
         data: {
             organizationId,

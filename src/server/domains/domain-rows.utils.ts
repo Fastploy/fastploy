@@ -7,6 +7,7 @@ import cloudflareConnectionService from "../connections/cloudflare-connection.se
 import appDomainService from "./app-domain.service";
 import cloudflareDomainService from "./cloudflare-domain.service";
 import domainService from "./domain.service";
+import { overlapsPlatformDomain } from "./domain-name.utils";
 import generatedDomainService from "./generated-domain.service";
 
 type ListedDomain = Awaited<ReturnType<typeof domainService.list>>[number];
@@ -89,7 +90,7 @@ const appDomainRowSelect = { id: true, hostname: true, pathPrefix: true, status:
 
 /** Without the slow DNS reads. */
 export async function domainsPage(organizationId: string) {
-    const [domains, computes, generatedDomains, cloudflareConnected] = await Promise.all([
+    const [domains, computes, generatedDomains, offerCloudflare] = await Promise.all([
         domainService.list(organizationId),
         dataAccess.client.compute.findMany({
             where: { organizationId, status: { not: "DECOMMISSIONING" } },
@@ -113,19 +114,14 @@ export async function domainsPage(organizationId: string) {
                 },
             },
         }),
-        cloudflareConnectionService.isConnected(organizationId),
+        cloudflareConnectionService.offer(organizationId),
     ]);
     return {
         domains: domains.map((domain) => uncheckedRow(domain)),
         builtIn: builtInDomains(computes, generatedDomains),
         computes: computes.map(({ id, name }) => ({ id, name })),
-        offerCloudflare: cloudflareOffer(cloudflareConnected),
+        offerCloudflare,
     };
-}
-
-function cloudflareOffer(connected: boolean) {
-    if (!cloudflareConnectionService.isAvailable()) return null;
-    return connected ? ("add" as const) : ("connect" as const);
 }
 
 /** A Compute gets its label on first use, so one without a label has no generated domains yet and is left out. */
@@ -156,13 +152,45 @@ export async function syncDomainAppDomains(domainId: string) {
     );
 }
 
-/** What is left to do after a domain moved: nothing in a zone Fastploy manages, one record elsewhere. */
-export function computeChangedMessage(domain: {
+/** What is left to do once "Serve every subdomain" changed: nothing in a zone Fastploy manages, one record elsewhere. */
+export function everySubdomainMessage(domain: {
     name: string;
     computeId: string | null;
     cloudflareZoneId: string | null;
 }) {
-    if (!domain.computeId) return "Domains now point to no Compute";
-    if (domain.cloudflareZoneId) return "Domains now point to the new Compute";
-    return `Domains now point to the new Compute. Change *.${domain.name} to ${generatedDomainService.computeTarget(domain.computeId)} at your DNS provider`;
+    if (!domain.computeId) return `Only the hostnames your Apps use on ${domain.name} are served`;
+    if (domain.cloudflareZoneId) return `Every subdomain of ${domain.name} is served`;
+    return `Add *.${domain.name} → ${generatedDomainService.computeTarget(domain.computeId)} at your DNS provider to serve every subdomain`;
+}
+
+/**
+ * The zones the Organization's Cloudflare connections reach, without the platform's own, each marked when the
+ * Organization added it already.
+ */
+export async function cloudflareZoneRows(organizationId: string) {
+    const [zones, added] = await Promise.all([
+        cloudflareConnectionService.zones(organizationId),
+        dataAccess.client.domain.findMany({ where: { organizationId }, select: { name: true } }),
+    ]);
+    const addedNames = new Set(added.map(({ name }) => name));
+    const platformDomain = generatedDomainService.platformDomain();
+    return zones
+        .filter(({ name }) => !overlapsPlatformDomain(name, platformDomain))
+        .map(({ name, account }) => ({ name, account: account.name, added: addedNames.has(name) }));
+}
+
+/** One after another, each adopted at once; a zone that fails does not stop the rest. */
+export async function addCloudflareZones(organizationId: string, names: string[]) {
+    const failed: { name: string; message: string }[] = [];
+    let added = 0;
+    for (const name of new Set(names)) {
+        try {
+            await domainService.add(organizationId, name);
+            added++;
+        } catch (error) {
+            if (!(error instanceof ServiceException)) throw error;
+            failed.push({ name, message: error.message });
+        }
+    }
+    return { added, failed };
 }

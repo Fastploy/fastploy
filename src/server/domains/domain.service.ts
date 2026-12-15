@@ -7,13 +7,21 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import domainDns from "../adapters/domain-dns.adapter";
 import computeService from "../compute/compute.service";
-import { entranceAddresses } from "../compute/entrance.utils";
+import { entranceAddresses, listedAddresses } from "../compute/entrance.utils";
 import { signalCompute } from "../compute/security-policy.service";
 import { liveChanges } from "../utils/live-changes.utils";
 import acmeDelegationService from "./acme-delegation.service";
+import { coveredByDomainCertificate } from "./certificate-name.utils";
 import cloudflareDomainService from "./cloudflare-domain.service";
 import { type DnsTarget, resolveDnsTarget } from "./dns-target.utils";
-import { heldElsewhereMessage, markVerified, parentNames } from "./domain-name.utils";
+import {
+    heldElsewhereMessage,
+    hostnameComputes,
+    markVerified,
+    overlapsPlatformDomain,
+    parentNames,
+    servedByWildcard,
+} from "./domain-name.utils";
 import generatedDomainService from "./generated-domain.service";
 
 const PENDING_CHECK_INTERVAL_MS = 60_000;
@@ -23,12 +31,39 @@ const VERIFY_CONCURRENCY = 4;
 /** The page refreshes every 15 seconds while a domain is pending. */
 const DNS_READING_TTL_MS = 30_000;
 
-type DomainWithCompute = Domain & { compute: { id: string } | null; appDomains?: { hostname: string }[] };
+type HostnameOnCompute = { hostname: string; app: { environment: { computeId: string } } };
+type DomainWithHostnames = Domain & { appDomains: HostnameOnCompute[] };
+
+const listedInclude = {
+    // Why Fastploy can't write the domain's records through its Cloudflare connection, if it can't.
+    cloudflareConnection: { select: { lastError: true } },
+    appDomains: {
+        orderBy: [{ hostname: "asc" }, { pathPrefix: "asc" }],
+        select: {
+            id: true,
+            hostname: true,
+            pathPrefix: true,
+            status: true,
+            statusMessage: true,
+            cloudflareProxied: true,
+            app: {
+                select: {
+                    id: true,
+                    name: true,
+                    projectId: true,
+                    environmentId: true,
+                    environment: { select: { computeId: true } },
+                },
+            },
+        },
+    },
+} satisfies Prisma.DomainInclude;
 
 /**
- * `_acme-challenge.<domain>` delegates certificate challenges to Fastploy, which also proves ownership; `*.<domain>`
- * sends every hostname below it to the Compute. Certificates come from the DNS challenge, so a proxy can stay on from
- * the start.
+ * `_acme-challenge.<domain>` delegates certificate challenges to Fastploy, which also proves ownership. Each hostname
+ * an App uses goes to that App's Compute through a record of its own; with "Serve every subdomain" on, `*.<domain>`
+ * sends every hostname below it to the domain's Compute instead. Certificates come from the DNS challenge, so a proxy
+ * can stay on from the start.
  */
 class DomainService {
     private recordsKeptAt = 0;
@@ -38,42 +73,26 @@ class DomainService {
         return dataAccess.client.domain.findMany({
             where: { organizationId },
             orderBy: { name: "asc" },
-            include: {
-                compute: { select: { id: true, name: true } },
-                // Why Fastploy can't write the domain's records through its Cloudflare connection, if it can't.
-                cloudflareConnection: { select: { lastError: true } },
-                appDomains: {
-                    orderBy: [{ hostname: "asc" }, { pathPrefix: "asc" }],
-                    select: {
-                        id: true,
-                        hostname: true,
-                        pathPrefix: true,
-                        status: true,
-                        statusMessage: true,
-                        cloudflareProxied: true,
-                        app: { select: { id: true, name: true, projectId: true, environmentId: true } },
-                    },
-                },
-            },
+            include: listedInclude,
         });
     }
 
-    async add(organizationId: string, rawName: string, computeId: string | null): Promise<Domain> {
-        const { name } = domainCreateZodModel.parse({ name: rawName, computeId });
-        if (computeId) await computeService.requireForOrganization(organizationId, computeId);
+    /** Only its name: the Compute is the one of each App that uses a hostname below it. */
+    async add(organizationId: string, rawName: string): Promise<Domain> {
+        const { name } = domainCreateZodModel.parse({ name: rawName });
         const registrable = getDomain(name, { allowPrivateDomains: true });
         if (!registrable || !name.endsWith(registrable)) {
             throw new ServiceException("Enter a domain you can register, like example.com.");
         }
         const platformDomain = generatedDomainService.platformDomain();
-        if (name === platformDomain || name.endsWith(`.${platformDomain}`)) {
+        if (overlapsPlatformDomain(name, platformDomain)) {
             throw new ServiceException(
                 `${platformDomain} domains are generated. Generate one in the App's Networking settings.`,
             );
         }
         let domain: Domain;
         try {
-            domain = await dataAccess.client.domain.create({ data: { organizationId, name, computeId } });
+            domain = await dataAccess.client.domain.create({ data: { organizationId, name } });
         } catch (error) {
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
                 throw new ServiceException(`${name} is already in this Organization.`);
@@ -81,31 +100,23 @@ class DomainService {
             throw error;
         }
         // A zone in the Organization's Cloudflare connection gets its records written for it.
-        if (!(await cloudflareDomainService.adopt(domain))) await this.publishTarget(domain.computeId);
+        await cloudflareDomainService.adopt(domain);
+        liveChanges.publish({ topic: "domain", id: domain.id, organizationId });
         return dataAccess.client.domain.findUniqueOrThrow({ where: { id: domain.id } });
     }
 
+    /** The registrable domain above a hostname no added domain covers yet, such as example.com for www.example.com. */
+    async addFor(organizationId: string, hostname: string): Promise<Domain> {
+        return this.add(organizationId, getDomain(hostname, { allowPrivateDomains: true }) ?? hostname);
+    }
+
     /**
-     * Its App domains reach Apps on one Compute only, so it may not leave the Compute they run on while it still routes
-     * them.
+     * "Serve every subdomain": `*.<domain>` goes to the Compute, or with none, only the hostnames Apps use are served,
+     * each through its own record. Hostnames on another Compute keep their own records either way.
      */
-    async setCompute(organizationId: string, domainId: string, computeId: string | null): Promise<Domain> {
+    async serveEverySubdomain(organizationId: string, domainId: string, computeId: string | null): Promise<Domain> {
         const domain = await this.get(organizationId, domainId);
         if (computeId) await computeService.requireForOrganization(organizationId, computeId);
-        const stranded = await dataAccess.client.appDomain.findMany({
-            where: {
-                domainId: domain.id,
-                ...(computeId !== null && { app: { environment: { computeId: { not: computeId } } } }),
-            },
-            select: { hostname: true, app: { select: { name: true } } },
-            orderBy: { hostname: "asc" },
-        });
-        if (stranded.length > 0) {
-            const hostnames = stranded.map(({ hostname, app }) => `${hostname} (${app.name})`).join(", ");
-            throw new ServiceException(
-                `${domain.name} still has domains on ${computeId ? "Apps on another Compute" : "Apps"}: ${hostnames}. Remove them from those Apps first.`,
-            );
-        }
         const updated = await dataAccess.client.domain.update({ where: { id: domain.id }, data: { computeId } });
         if (updated.cloudflareZoneId) await cloudflareDomainService.sync(updated.id);
         else await this.publishTarget(computeId);
@@ -121,12 +132,12 @@ class DomainService {
      * the Servers on its own. Readings are remembered for 30 seconds so a page with many domains does not query DNS on
      * every render; another Compute, hostname set or `verify` reads again.
      */
-    async dnsRecords(domain: DomainWithCompute): Promise<DomainDnsRecord[]> {
+    async dnsRecords(domain: DomainWithHostnames): Promise<DomainDnsRecord[]> {
         const key = JSON.stringify([
             domain.name,
-            domain.compute?.id,
+            domain.computeId,
             domain.cloudflareZoneId,
-            domain.appDomains?.map(({ hostname }) => hostname),
+            [...hostnameComputes(domain.appDomains)],
         ]);
         const remembered = this.readings.get(domain.id);
         if (remembered?.key === key && remembered.expiresAt > Date.now()) return remembered.records;
@@ -145,30 +156,56 @@ class DomainService {
         cloudflareDomainService.forgetSslMode(domainId);
     }
 
-    private async readDnsRecords(domain: DomainWithCompute): Promise<DomainDnsRecord[]> {
+    /**
+     * The records one App domain needs: the domain's certificate record until the domain is verified, the hostname's
+     * own record or the wildcard that serves it, and a deeper hostname's certificate record.
+     */
+    async recordsFor(organizationId: string, domainId: string, hostname: string): Promise<DomainDnsRecord[]> {
+        const domain = await dataAccess.client.domain.findFirstOrThrow({
+            where: { id: domainId, organizationId },
+            include: listedInclude,
+        });
+        const wanted = new Set([hostname, `_acme-challenge.${hostname}`, `*.${domain.name}`]);
+        if (domain.status !== "VERIFIED") wanted.add(`_acme-challenge.${domain.name}`);
+        const computeId = hostnameComputes(domain.appDomains).get(hostname);
+        if (!computeId || !servedByWildcard(domain, hostname, computeId)) wanted.delete(`*.${domain.name}`);
+        return (await this.dnsRecords(domain)).filter(({ name }) => wanted.has(name));
+    }
+
+    private async readDnsRecords(domain: DomainWithHostnames): Promise<DomainDnsRecord[]> {
         const target = await this.delegationTarget(domain);
         // Read the record rather than trusting the domain's status: certificates renew from it, so a
         // domain that was verified some other way still has to have it.
         const certificate = await this.delegationRecord(`_acme-challenge.${domain.name}`, target);
-        const hostnames = uncoveredHostnames(domain);
-        // A hostname more than one label below the domain sits outside the wildcard certificate, so it
+        const hostnames = hostnameComputes(domain.appDomains);
+        // A hostname more than one label below the domain sits outside the domain's certificate, so it
         // delegates its own challenge name to the same target.
         const deep = await Promise.all(
-            hostnames
-                .filter((hostname) => hostname !== domain.name)
+            [...hostnames.keys()]
+                .filter((hostname) => !coveredByDomainCertificate(hostname, domain.name))
                 .map((hostname) => this.delegationRecord(`_acme-challenge.${hostname}`, target)),
         );
-        if (!domain.compute) return [certificate, ...deep];
-        const compute = domain.compute;
-        const addresses = await entranceAddresses(compute.id);
-        const traffic = await Promise.all(
-            [`*.${domain.name}`, ...hostnames].map((name) => this.trafficRecords(domain, compute.id, name, addresses)),
+        const traffic = [
+            ...(domain.computeId ? [[`*.${domain.name}`, domain.computeId] as const] : []),
+            ...[...hostnames].filter(([hostname, computeId]) => !servedByWildcard(domain, hostname, computeId)),
+        ];
+        // A CNAME to the Compute target is right before the Compute has an entrance; a managed zone's A records are not.
+        const read = domain.cloudflareZoneId ? entranceAddresses : listedAddresses;
+        const addresses = new Map<string, Promise<string[]>>();
+        const addressesOf = (computeId: string) => {
+            if (!addresses.has(computeId)) addresses.set(computeId, read(computeId));
+            return addresses.get(computeId) as Promise<string[]>;
+        };
+        const records = await Promise.all(
+            traffic.map(async ([name, computeId]) =>
+                this.trafficRecords(domain, computeId, name, await addressesOf(computeId)),
+            ),
         );
-        return [certificate, ...traffic.flat(), ...deep];
+        return [certificate, ...records.flat(), ...deep];
     }
 
     private async trafficRecords(
-        domain: DomainWithCompute,
+        domain: Domain,
         computeId: string,
         name: string,
         addresses: string[],
@@ -353,15 +390,27 @@ class DomainService {
 
     private async keepRecords(): Promise<void> {
         const domains = await dataAccess.client.domain.findMany({
-            where: { computeId: { not: null } },
-            select: { id: true, computeId: true, cloudflareZoneId: true },
+            select: {
+                id: true,
+                computeId: true,
+                cloudflareZoneId: true,
+                appDomains: { select: { app: { select: { environment: { select: { computeId: true } } } } } },
+            },
         });
         await mapConcurrent(
             domains.filter(({ cloudflareZoneId }) => cloudflareZoneId),
             VERIFY_CONCURRENCY,
             (domain) => cloudflareDomainService.sync(domain.id),
         );
-        const targets = new Set(domains.filter(({ cloudflareZoneId }) => !cloudflareZoneId).map((d) => d.computeId));
+        // Records people keep by hand point at Compute targets, which must stay published.
+        const targets = new Set(
+            domains
+                .filter(({ cloudflareZoneId }) => !cloudflareZoneId)
+                .flatMap(({ computeId, appDomains }) => [
+                    computeId,
+                    ...appDomains.map(({ app }) => app.environment.computeId),
+                ]),
+        );
         await mapConcurrent([...targets], VERIFY_CONCURRENCY, (computeId) => this.publishTarget(computeId));
     }
 
@@ -384,13 +433,6 @@ class DomainService {
         if (!domain) throw new ServiceException("Domain not found.");
         return domain;
     }
-}
-
-function uncoveredHostnames(domain: DomainWithCompute): string[] {
-    const hostnames = (domain.appDomains ?? []).map(({ hostname }) => hostname);
-    return [...new Set(hostnames)].filter(
-        (hostname) => hostname === domain.name || hostname.slice(0, -(domain.name.length + 1)).includes("."),
-    );
 }
 
 /** A direct wildcard shows which Server addresses it already lists; a proxied or wrong one applies to all. */

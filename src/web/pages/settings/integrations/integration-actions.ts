@@ -1,25 +1,33 @@
 import { useState } from "react";
-import type { appContracts } from "@/shared/contracts/app";
+import { appContracts } from "@/shared/contracts/app";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 
-type RedirectContract = typeof appContracts.startCloudflareConnect | typeof appContracts.startZeeliVaultInstall;
-
 /** Continues connecting at the service's own page; `connecting` stays on until the browser has left. */
-export function useConnectRedirect(contract: RedirectContract) {
+function useRedirect(start: () => Promise<{ url: string }>) {
     const [connecting, setConnecting] = useState(false);
-    const start = useApiMutation(contract);
     const connect = async () => {
         setConnecting(true);
         try {
-            window.location.assign((await start.mutateAsync({})).url);
+            window.location.assign((await start()).url);
         } catch {
             // The mutation showed the problem.
             setConnecting(false);
         }
     };
     return { connecting, connect };
+}
+
+export function useZeeliVaultInstall() {
+    const start = useApiMutation(appContracts.startZeeliVaultInstall);
+    return useRedirect(() => start.mutateAsync({}));
+}
+
+/** `returnTo`: the dashboard path Cloudflare's consent comes back to, Integrations without one. */
+export function useCloudflareConnect(returnTo?: string) {
+    const start = useApiMutation(appContracts.startCloudflareConnect);
+    return useRedirect(() => start.mutateAsync({ body: { returnTo } }));
 }
 
 type DeleteContract =

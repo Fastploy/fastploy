@@ -88,7 +88,8 @@ class CloudflareConnectionService {
         };
     }
 
-    async startConnect(session: UserSession): Promise<string> {
+    /** `returnPath`: where the callback sends the person once connected, Integrations without one. */
+    async startConnect(session: UserSession, returnPath?: string): Promise<string> {
         const state = randomBytes(32).toString("base64url");
         const { verifier, challenge } = cloudflareOAuthAdapter.pkce();
         const now = Date.now();
@@ -99,6 +100,7 @@ class CloudflareConnectionService {
                 organizationId: session.organizationId,
                 userId: session.userId,
                 encryptedCodeVerifier: CryptoUtils.encrypt(verifier),
+                returnPath,
                 expiresAt: new Date(now + REQUEST_TTL_MS),
             },
         });
@@ -107,9 +109,13 @@ class CloudflareConnectionService {
 
     /**
      * The state must be this user's, in their active Organization, unused and unexpired; it is used up before the code
-     * is exchanged. A grant sharing an account with an existing connection is the same login and replaces it.
+     * is exchanged. A grant sharing an account with an existing connection is the same login and replaces it. Answers
+     * the path the connect started from, if it named one.
      */
-    async completeConnect(session: UserSession, input: { state: string; code: string }): Promise<void> {
+    async completeConnect(
+        session: UserSession,
+        input: { state: string; code: string },
+    ): Promise<{ returnPath: string | null }> {
         const request = await dataAccess.client.cloudflareConnectRequest.findUnique({
             where: { stateDigest: digest(input.state) },
         });
@@ -133,16 +139,17 @@ class CloudflareConnectionService {
         const granted = new Set(accountIds);
         const previous = existing.find((connection) => connection.accountIds.some((id) => granted.has(id)));
         const data = { ...this.tokenData(tokens), ...columns, connectedByUserId: session.userId, lastError: null };
+        const { returnPath } = request;
         if (!previous) {
             await dataAccess.client.cloudflareConnection.create({
                 data: { organizationId: session.organizationId, ...data },
             });
-            return;
+            return { returnPath };
         }
         await dataAccess.client.cloudflareConnection.update({ where: { id: previous.id }, data });
         // The login's earlier grant should not stay authorized in Cloudflare.
         await this.revokeQuietly(previous);
-        if (previous.accountIds.every((id) => granted.has(id))) return;
+        if (previous.accountIds.every((id) => granted.has(id))) return { returnPath };
         // The connection stands either way; a domain left attached reports Cloudflare's refusal when it syncs.
         await this.zoneIdsIn(tokens.accessToken, accountIds)
             .then((kept) =>
@@ -154,6 +161,7 @@ class CloudflareConnectionService {
             .catch((error) =>
                 console.warn("[Cloudflare] Domains not released.", error instanceof Error ? error.message : error),
             );
+        return { returnPath };
     }
 
     /** Domains whose records it wrote keep them, to maintain by hand from now on. */
@@ -181,8 +189,13 @@ class CloudflareConnectionService {
         ]);
     }
 
-    async isConnected(organizationId: string): Promise<boolean> {
-        return (await this.usable(organizationId)).length > 0;
+    /**
+     * How the dashboard offers Cloudflare for a domain whose records are kept by hand: connect it, or add the account
+     * that holds the domain beside those connected. Nothing on a platform without Cloudflare.
+     */
+    async offer(organizationId: string): Promise<"connect" | "add" | null> {
+        if (!this.isAvailable()) return null;
+        return (await this.usable(organizationId)).length > 0 ? "add" : "connect";
     }
 
     async accountToken(organizationId: string, accountId: string): Promise<string> {
@@ -211,6 +224,20 @@ class CloudflareConnectionService {
             }
         }
         return undefined;
+    }
+
+    /** Every zone Cloudflare serves in the accounts the Organization's connections use, each once. */
+    async zones(organizationId: string): Promise<CloudflareZone[]> {
+        const zones = new Map<string, CloudflareZone>();
+        for (const connection of await this.usable(organizationId)) {
+            const accounts = new Set(connection.accountIds);
+            const reached = await cloudflareApiAdapter.zones(await this.accessToken(connection.id), { active: true });
+            for (const zone of reached) {
+                const name = zone.name.toLowerCase();
+                if (accounts.has(zone.account.id) && !zones.has(name)) zones.set(name, { ...zone, name });
+            }
+        }
+        return [...zones.values()].sort((a, b) => a.name.localeCompare(b.name));
     }
 
     async accessToken(connectionId: string): Promise<string> {

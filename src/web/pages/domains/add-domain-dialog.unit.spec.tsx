@@ -34,29 +34,29 @@ describe("AddDomainDialog", () => {
         vi.unstubAllGlobals();
     });
 
-    it("adds a domain pointed at the first Compute and closes", async () => {
+    it("adds a domain by its name alone and opens it", async () => {
         mocks.addDomain.mockReturnValue({ domainId: "domain-9", managed: false });
-        render(<AddDomainDialog computes={[{ id: "compute-1", name: "Production" }]} />);
+        render(<AddDomainDialog />);
         fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
-        expect(screen.getByText("Compute")).toBeTruthy();
-        fireEvent.change(screen.getByRole("textbox", { name: "Domain" }), { target: { value: "example.com" } });
-        fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
-        await waitFor(() => expect(sent()).toEqual([{ name: "example.com", computeId: "compute-1" }]));
-        await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Domain added"));
-        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-        // The list opens the new domain, with the records to add.
-        expect(window.location.search).toBe("?domain=domain-9");
-    });
-
-    it("adds a domain without a Compute and shows the API's refusal", async () => {
-        mocks.addDomain.mockReturnValue(new ApiProblem(400, { detail: "Domain already added." }));
-        render(<AddDomainDialog computes={[]} />);
-        fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
+        // The Compute is each App's, chosen when the App uses a hostname below the domain.
         expect(screen.queryByText("Compute")).toBeNull();
         fireEvent.change(screen.getByRole("textbox", { name: "Domain" }), { target: { value: "example.com" } });
         fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
+        await waitFor(() => expect(sent()).toEqual([{ name: "example.com" }]));
+        await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Domain added"));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        // The list opens the new domain, with the record to add.
+        expect(window.location.search).toBe("?domain=domain-9");
+    });
+
+    it("shows the API's refusal and stays open", async () => {
+        mocks.addDomain.mockReturnValue(new ApiProblem(400, { detail: "Domain already added." }));
+        render(<AddDomainDialog />);
+        fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Domain" }), { target: { value: "example.com" } });
+        fireEvent.click(screen.getByRole("button", { name: "Add domain" }));
         await waitFor(() => expect(mocks.error.mock.calls[0]?.[0]).toBe("Domain already added."));
-        expect(sent()).toEqual([{ name: "example.com", computeId: null }]);
+        expect(sent()).toEqual([{ name: "example.com" }]);
         expect(mocks.success).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

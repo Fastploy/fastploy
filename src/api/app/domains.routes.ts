@@ -3,21 +3,25 @@ import appDeploymentService from "@/server/deployments/app-deployment.service";
 import appDomainService from "@/server/domains/app-domain.service";
 import {
     appDomainOptions,
+    appDomainSetup,
     checkRequestedAppDomain,
     generateRequestedAppDomain,
     saveRequestedAppDomain,
 } from "@/server/domains/app-domain-requests.utils";
 import domainService from "@/server/domains/domain.service";
 import {
+    addCloudflareZones,
     checkedRow,
-    computeChangedMessage,
+    cloudflareZoneRows,
     domainsPage,
+    everySubdomainMessage,
     syncDomainAppDomains,
 } from "@/server/domains/domain-rows.utils";
 import routeAccessService from "@/server/domains/route-access.service";
 import { domainContracts as contracts } from "@/shared/contracts/app/domains";
 import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import { domainStatusZodModel } from "@/shared/model/domain.model";
+import { UserGroupUtils } from "@/shared/utils/role.utils";
 
 export const domainRoutes = [
     bind(contracts.listDomains, ({ identity }) => domainsPage(identity.session.organizationId)),
@@ -25,8 +29,8 @@ export const domainRoutes = [
         const domains = await domainService.list(identity.session.organizationId);
         return Promise.all(domains.map(checkedRow));
     }),
-    bind(contracts.addDomain, async ({ identity, body: { name, computeId } }) => {
-        const domain = await domainService.add(identity.session.organizationId, name, computeId);
+    bind(contracts.addDomain, async ({ identity, body: { name } }) => {
+        const domain = await domainService.add(identity.session.organizationId, name);
         return { domainId: domain.id, managed: Boolean(domain.cloudflareZoneId) };
     }),
     bind(contracts.verifyDomain, async ({ identity, params: { domainId } }) => {
@@ -39,10 +43,14 @@ export const domainRoutes = [
             statusMessage: domain.statusMessage,
         };
     }),
-    bind(contracts.setDomainCompute, async ({ identity, params: { domainId }, body: { computeId } }) => {
-        const domain = await domainService.setCompute(identity.session.organizationId, domainId, computeId);
+    bind(contracts.listCloudflareZones, ({ identity }) => cloudflareZoneRows(identity.session.organizationId)),
+    bind(contracts.addCloudflareZones, ({ identity, body: { names } }) =>
+        addCloudflareZones(identity.session.organizationId, names),
+    ),
+    bind(contracts.setEverySubdomain, async ({ identity, params: { domainId }, body: { computeId } }) => {
+        const domain = await domainService.serveEverySubdomain(identity.session.organizationId, domainId, computeId);
         await syncDomainAppDomains(domainId);
-        return { message: computeChangedMessage(domain) };
+        return { message: everySubdomainMessage(domain) };
     }),
     bind(contracts.removeDomain, async ({ identity, params: { domainId } }) => {
         await domainService.remove(identity.session.organizationId, domainId);
@@ -51,8 +59,13 @@ export const domainRoutes = [
     bind(contracts.getAppDomainOptions, ({ identity, params: { appId } }) =>
         appDomainOptions(identity.session.organizationId, appId),
     ),
+    bind(contracts.getAppDomainSetup, ({ identity, params: { appDomainId } }) =>
+        appDomainSetup(identity.session.organizationId, appDomainId),
+    ),
     bind(contracts.saveAppDomain, async ({ identity, params: { appId }, body }) => {
-        const saved = await saveRequestedAppDomain(identity.session.organizationId, { ...body, appId });
+        // Adding a Domain is for those who manage the Organization's Domains, as on the Domains page.
+        const mayAddDomain = UserGroupUtils.isAdmin(identity.session);
+        const saved = await saveRequestedAppDomain(identity.session.organizationId, { ...body, appId, mayAddDomain });
         return { appDomainId: saved.appDomainId, status: appDomainStatusZodModel.parse(saved.status) };
     }),
     bind(contracts.generateAppDomain, async ({ identity, params: { appId } }) => {

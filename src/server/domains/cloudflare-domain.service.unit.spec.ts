@@ -75,8 +75,15 @@ const managed = {
     cloudflareConnectionId: "connection-1",
     status: "VERIFIED",
     statusMessage: null,
-    appDomains: [] as { hostname: string; cloudflareProxied: boolean }[],
+    appDomains: [] as { hostname: string; cloudflareProxied: boolean; app: { environment: { computeId: string } } }[],
 };
+
+/** An App domain of an App on the Compute. */
+const on = (hostname: string, cloudflareProxied: boolean, computeId = "compute-1") => ({
+    hostname,
+    cloudflareProxied,
+    app: { environment: { computeId } },
+});
 
 describe("CloudflareDomainService", () => {
     beforeEach(() => {
@@ -119,12 +126,12 @@ describe("CloudflareDomainService", () => {
         mocks.domainFind.mockResolvedValue({
             ...managed,
             appDomains: [
-                { hostname: "shop.example.com", cloudflareProxied: true },
-                { hostname: "docs.example.com", cloudflareProxied: false },
-                { hostname: "example.com", cloudflareProxied: true },
+                on("shop.example.com", true),
+                on("docs.example.com", false),
+                on("example.com", true),
                 // Cloudflare's free certificate stops one level down, so a deeper hostname stays direct.
-                { hostname: "eu.shop.example.com", cloudflareProxied: true },
-                { hostname: "eu.shop.example.com", cloudflareProxied: false },
+                on("eu.shop.example.com", true),
+                on("eu.shop.example.com", false),
             ],
         });
         await cloudflareDomainService.sync("domain-1");
@@ -163,6 +170,42 @@ describe("CloudflareDomainService", () => {
         );
     });
 
+    it("writes each hostname's own records on its App's Compute where the wildcard does not serve it", async () => {
+        mocks.addresses.mockImplementation(async (computeId: string) =>
+            computeId === "compute-2" ? ["198.51.100.7"] : ["203.0.113.1"],
+        );
+        mocks.domainFind.mockResolvedValue({
+            ...managed,
+            computeId: null,
+            appDomains: [on("shop.example.com", false), on("api.example.com", false, "compute-2")],
+        });
+        await cloudflareDomainService.sync("domain-1");
+        expect(mocks.syncRecords.mock.calls.map(([type, name, values]) => `${type} ${name} ${values}`)).toEqual([
+            "CNAME _acme-challenge.example.com d1.acme.fastploy.app",
+            "A shop.example.com 203.0.113.1",
+            "A api.example.com 198.51.100.7",
+        ]);
+
+        // With every subdomain served from compute-1, shop answers through the wildcard; api, elsewhere, does not.
+        mocks.syncRecords.mockClear();
+        mocks.domainFind.mockResolvedValue({
+            ...managed,
+            appDomains: [on("shop.example.com", false), on("api.example.com", false, "compute-2")],
+        });
+        await cloudflareDomainService.sync("domain-1");
+        expect(mocks.syncRecords.mock.calls.map(([type, name]) => `${type} ${name}`)).toEqual([
+            "CNAME _acme-challenge.example.com",
+            "A *.example.com",
+            "A api.example.com",
+        ]);
+        expect(mocks.addresses.mock.calls.map(([computeId]) => computeId)).toEqual([
+            "compute-1",
+            "compute-2",
+            "compute-1",
+            "compute-2",
+        ]);
+    });
+
     it("keeps only the delegation without a Compute, and records why a sync failed", async () => {
         mocks.domainFind.mockResolvedValueOnce({ ...managed, computeId: null, statusMessage: "Old problem" });
         await cloudflareDomainService.sync("domain-1");
@@ -195,10 +238,7 @@ describe("CloudflareDomainService", () => {
         mocks.addresses.mockResolvedValueOnce([]);
         mocks.domainFind.mockResolvedValueOnce({
             ...managed,
-            appDomains: [
-                { hostname: "example.com", cloudflareProxied: true },
-                { hostname: "eu.shop.example.com", cloudflareProxied: false },
-            ],
+            appDomains: [on("example.com", true), on("eu.shop.example.com", false)],
         });
         await cloudflareDomainService.sync("domain-1");
 
@@ -288,13 +328,20 @@ describe("CloudflareDomainService", () => {
     it("re-points a Compute's managed domains, and detaches them when the Compute goes away", async () => {
         mocks.domainFindMany.mockResolvedValue([{ id: "domain-1" }]);
         await cloudflareDomainService.syncCompute("compute-1");
+        const onCompute = {
+            OR: [
+                { computeId: "compute-1" },
+                { appDomains: { some: { app: { environment: { computeId: "compute-1" } } } } },
+            ],
+        };
         expect(mocks.domainFindMany).toHaveBeenCalledWith({
-            where: { computeId: "compute-1", cloudflareZoneId: { not: null } },
+            where: { cloudflareZoneId: { not: null }, ...onCompute },
             select: { id: true },
         });
         expect(mocks.syncRecords).toHaveBeenCalled();
 
         await cloudflareDomainService.detachCompute("compute-1");
+        expect(mocks.domainFindMany).toHaveBeenLastCalledWith({ where: onCompute, select: { id: true } });
         expect(mocks.domainUpdateMany).toHaveBeenCalledWith({
             where: { computeId: "compute-1" },
             data: { computeId: null },
@@ -305,10 +352,7 @@ describe("CloudflareDomainService", () => {
         const inParent = {
             ...managed,
             name: "app.example.com",
-            appDomains: [
-                { hostname: "web.app.example.com", cloudflareProxied: true },
-                { hostname: "app.example.com", cloudflareProxied: true },
-            ],
+            appDomains: [on("web.app.example.com", true), on("app.example.com", true)],
         };
         mocks.domainFind.mockResolvedValue(inParent);
         await cloudflareDomainService.sync("domain-1");
@@ -330,7 +374,7 @@ describe("CloudflareDomainService", () => {
         mocks.domainFind.mockResolvedValue({
             ...managed,
             cloudflareZoneName: null,
-            appDomains: [{ hostname: "shop.example.com", cloudflareProxied: true }],
+            appDomains: [on("shop.example.com", true)],
         });
         mocks.zoneName.mockResolvedValueOnce("example.com");
         await cloudflareDomainService.sync("domain-1");

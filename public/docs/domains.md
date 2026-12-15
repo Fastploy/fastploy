@@ -2,33 +2,39 @@
 
 Every web App can have a generated domain below its Compute's built-in domain, like `web.northwind.fastploy.app`. Fastploy creates one for a new App, and **Generate domain** under the App's **Settings**, **Networking**, makes one for an App without it. It needs no DNS and is live over HTTPS as soon as the App runs. Use your own domain for everything else.
 
-## Add a domain once
+## Add a domain
 
-Add the domain under **Domains** and choose the Compute its App domains go to. After that, any App on that Compute can take a custom domain below it: open the App's **Settings**, then **Networking**, and choose **Add custom domain** under Public networking, or list it under `domains` in [fastploy.yaml](fastploy-yaml.md). HTTPS certificates are automatic.
+There are two ways to add your own domain:
 
-A domain sends its App domains to one Compute. The first App domain on a domain without a Compute gives it that App's Compute. An App domain for an App on another Compute is refused; point the domain at that Compute on the Domains page first.
+- **From the App.** Open the App's **Settings**, then **Networking**, choose **Add custom domain** under Public networking, and type the hostname, like `www.example.com`. The field suggests hostnames on your verified domains. A hostname whose domain is not on the Domains page yet adds the domain there too, if you are an admin of the Organization. The dialog then shows the records to add and the domain's status, which updates while it is open.
+- **From the Domains page.** Choose **Add domain** and type only its name, like `example.com`. Then add custom domains below it from any App, or list them under `domains` in [fastploy.yaml](fastploy-yaml.md).
+
+Each custom domain goes to the Compute of its App's Environment, so one domain can serve Apps on several Computes. HTTPS certificates are automatic.
 
 ## The records to add
 
-The Domains page lists the records each domain needs and checks them against public DNS every minute. For `example.com` there are two, both CNAMEs:
+A domain needs one record to be verified, a CNAME the Domains page shows:
 
 | Name | Points to | What it does |
 | --- | --- | --- |
 | `_acme-challenge.example.com` | the value on the Domains page, like `a1b2c3.northwind.fastploy.app` | Lets Fastploy get HTTPS certificates, and proves the domain is yours |
-| `*.example.com` | your Compute target, like `compute-4f2a.fastploy.app` | Sends every hostname below the domain to your Servers |
 
-Two kinds of App domain need a record of their own, which the Domains page adds to its list once an App uses them:
+Each custom domain then needs one record of its own, a CNAME from the hostname to the Compute target of its App's Compute, like `www.example.com` → `compute-4f2a.fastploy.app`. The App's **Add custom domain** dialog and the Domains page list it. Two kinds need more:
 
 - **The root, `example.com`.** A CNAME at the root needs your DNS provider's CNAME flattening or an ALIAS record to the Compute target.
-- **An App domain more than one label deep, like `eu.shop.example.com`.** It needs a CNAME to the Compute target, and `_acme-challenge.eu.shop.example.com` pointing to the same value as the domain's.
+- **A custom domain more than one label deep, like `eu.shop.example.com`.** It needs `_acme-challenge.eu.shop.example.com` too, pointing to the same value as the domain's, because the domain's certificate covers only one label below it. That makes three records for a new domain: the domain's `_acme-challenge`, the hostname's own, and the hostname's CNAME.
 
-You can leave out the wildcard and add one CNAME per App domain instead. The domain then counts as connected once each of its App domains is live.
+The Domains page checks the records against public DNS every minute.
+
+### Serve every subdomain
+
+**Serve every subdomain**, in a domain's details on the Domains page, is off by default. Turn it on and choose a Compute, and `*.example.com` sends every name one label below the domain to that Compute: add `*.example.com` as a CNAME to the Compute target the page shows. Custom domains one label below the domain on that Compute then need no record of their own. Custom domains on other Computes, deeper ones and the root keep their own records. Turn it off, or choose another Compute, at any time; outside Cloudflare, change or delete the `*.example.com` record to match.
 
 Each record shows what public DNS says about it. A record that points somewhere else names what DNS shows instead, such as `A 203.0.113.9` or `CNAME old.example.net`, so you know which record to change. Public resolvers remember a name that did not exist, often for up to an hour, so a record added after someone looked the name up can take a while to show. Fastploy also asks your domain's own nameservers: a record they already hold reads **Added, not public yet**, and a certificate record they hold verifies the domain at once.
 
 ## With Cloudflare
 
-If the domain's DNS is on Cloudflare, connect Cloudflare under **Settings, Integrations** before or after adding the domain. Fastploy then writes the records itself, keeps them pointed at your Servers, and verifies the domain as soon as they are written. While the domain's Compute has no Server serving web traffic, such as after its last one is forgotten, only the `_acme-challenge` records stay, so visitors don't reach addresses that may since belong to someone else; the rest come back once a Server serves web traffic again. Each App domain that Cloudflare's free certificate covers goes through Cloudflare's proxy by default; switch it per domain in the App's **Networking** settings. That certificate covers the zone and one level below it, counted from the zone's own name: with `app.example.com` added in the `example.com` zone, `app.example.com` can go through Cloudflare but `web.app.example.com` stays direct. With the proxy on, set Cloudflare's SSL/TLS mode for the zone to Full (strict): Flexible and Off reach your Servers over plain HTTP, which they redirect back to HTTPS, so visitors get a redirect loop. When the Cloudflare connection may read the zone's settings, an App domain through Cloudflare in such a zone shows Needs attention, and the Domains page warns.
+If the domain's DNS is on Cloudflare, connect Cloudflare under **Settings, Integrations** before or after adding the domain. Once Cloudflare is connected, **Add from Cloudflare** on the Domains page lists the active domains of the connected accounts: add one, or **Add all**. The App's **Add custom domain** dialog also notices a domain whose nameservers are Cloudflare's and offers to connect Cloudflare, then brings you back. Fastploy then writes the records itself, keeps them pointed at your Servers, and verifies the domain as soon as they are written. While a Compute the domain's records point at has no Server serving web traffic, such as after its last one is forgotten, only the `_acme-challenge` records stay for its names, so visitors don't reach addresses that may since belong to someone else; the rest come back once a Server serves web traffic again. Each App domain that Cloudflare's free certificate covers goes through Cloudflare's proxy by default; switch it per domain in the App's **Networking** settings. That certificate covers the zone and one level below it, counted from the zone's own name: with `app.example.com` added in the `example.com` zone, `app.example.com` can go through Cloudflare but `web.app.example.com` stays direct. With the proxy on, set Cloudflare's SSL/TLS mode for the zone to Full (strict): Flexible and Off reach your Servers over plain HTTP, which they redirect back to HTTPS, so visitors get a redirect loop. When the Cloudflare connection may read the zone's settings, an App domain through Cloudflare in such a zone shows Needs attention, and the Domains page warns.
 
 Integrations lists every Cloudflare account Fastploy uses. **Add Cloudflare account** opens Cloudflare's consent page, which offers the accounts of the login signed in there: choose the accounts to add, or sign in with another login first to add its accounts. Disconnect an account from its own menu; its domains keep their records in Cloudflare, and you maintain them by hand from then on. When Cloudflare does not answer, it says so and the connection keeps working; only a connection Cloudflare no longer accepts, such as one revoked in Cloudflare, asks you to connect again. Creating an R2 bucket there needs R2 enabled on the account: in the Cloudflare dashboard, open R2 Object Storage and subscribe to it first.
 
@@ -99,6 +105,6 @@ WebRTC and QUIC tell clients which port to use, so such an App must listen on th
 
 ## Moving and removing
 
-Choose another Compute for a domain on the Domains page once its App domains reach no App outside that Compute; until then the page names the App domains to remove from their Apps first. The same holds for pointing it at no Compute, which would take every App domain offline. Outside Cloudflare, change the `*.example.com` record to the new Compute target the page shows.
+A custom domain goes to its App's Compute, and outside Cloudflare its CNAME points at that Compute's target, which the page shows. To send every subdomain elsewhere, choose another Compute under **Serve every subdomain**.
 
-Remove a domain's App domains from their Apps before removing the domain. Then delete its `_acme-challenge` and `*.` records at your DNS provider; in a Cloudflare zone Fastploy connected, it deletes the records it wrote.
+Remove a domain's custom domains from their Apps before removing the domain. Then delete its records at your DNS provider; in a Cloudflare zone Fastploy connected, it deletes the records it wrote.

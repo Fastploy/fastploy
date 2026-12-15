@@ -1,44 +1,34 @@
+import { appDomainStatusZodModel } from "@/shared/model/app-domain.model";
 import { domainStatusZodModel } from "@/shared/model/domain.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import dataAccess from "../adapters/db.client";
-import { DomainDnsUnavailableError } from "../adapters/domain-dns.adapter";
+import domainDns, { DomainDnsUnavailableError } from "../adapters/domain-dns.adapter";
+import cloudflareConnectionService from "../connections/cloudflare-connection.service";
 import appDeploymentService from "../deployments/app-deployment.service";
 import appDomainService from "./app-domain.service";
 import domainService from "./domain.service";
 import generatedDomainService from "./generated-domain.service";
 
-async function appComputeId(appId: string) {
-    const app = await dataAccess.client.app.findUniqueOrThrow({
-        where: { id: appId },
-        select: { name: true, environment: { select: { computeId: true } } },
-    });
-    return { name: app.name, computeId: app.environment.computeId };
-}
-
+/** Every domain of the Organization: a hostname goes to its App's Compute whichever domain it is below. */
 export async function appDomainOptions(organizationId: string, appId: string) {
-    const app = await appComputeId(appId);
-    // A domain sends its hostnames to one Compute; one without a Compute takes this App's on its first App domain.
+    const app = await dataAccess.client.app.findUniqueOrThrow({ where: { id: appId }, select: { name: true } });
     const domains = await dataAccess.client.domain.findMany({
-        where: { organizationId, OR: [{ computeId: app.computeId }, { computeId: null }] },
+        where: { organizationId },
         orderBy: { name: "asc" },
         select: { id: true, name: true, status: true },
     });
     return {
-        builtInDomain: await generatedDomainService.computeDomain(app.computeId),
-        suggestedSubdomain: await appDomainService.availableGeneratedLabel(app.computeId, app.name),
         appSubdomain: generatedDomainService.suggestLabel(app.name),
         domains: domains.map((domain) => ({ ...domain, status: domainStatusZodModel.parse(domain.status) })),
     };
 }
 
-async function pickedHostname(organizationId: string, appId: string, subdomain: string, domainId: string | null) {
-    if (!domainId) {
-        if (!subdomain) throw new ServiceException("Enter a name for the generated domain.");
-        return `${subdomain}.${await generatedDomainService.computeDomain((await appComputeId(appId)).computeId)}`;
-    }
-    const domain = await dataAccess.client.domain.findFirst({ where: { id: domainId, organizationId } });
-    if (!domain) throw new ServiceException("Domain not found.");
-    return subdomain ? `${subdomain}.${domain.name}` : domain.name;
+/** So a hostname on a domain nobody added yet is added in the same step. */
+async function addDomainFor(organizationId: string, hostname: string, mayAddDomain: boolean) {
+    if (generatedDomainService.isGenerated(hostname) || (await domainService.findCovering(organizationId, hostname)))
+        return;
+    if (!mayAddDomain) throw new ServiceException(`Ask an admin to add the domain of ${hostname} on the Domains page.`);
+    await domainService.addFor(organizationId, hostname);
 }
 
 /** Keeps its status when public DNS cannot be reached right now. */
@@ -54,17 +44,18 @@ async function syncQuietly(appDomainId: string) {
 type AppDomainRequest = {
     appId: string;
     id?: string | null;
-    subdomain: string;
-    domainId: string | null;
+    hostname: string;
     pathPrefix: string;
     port: number;
+    /** Whoever asks may add the domain a new hostname is below when the Organization has not added it yet. */
+    mayAddDomain: boolean;
 };
 
 export async function saveRequestedAppDomain(organizationId: string, request: AppDomainRequest) {
-    const { appId, id, subdomain, domainId, pathPrefix, port } = request;
+    const { appId, id, hostname, pathPrefix, port } = request;
     if (id && !(await dataAccess.client.appDomain.findFirst({ where: { id, appId }, select: { id: true } })))
         throw new ServiceException("Domain not found.");
-    const hostname = await pickedHostname(organizationId, appId, subdomain, domainId);
+    if (!id) await addDomainFor(organizationId, hostname, request.mayAddDomain);
     const appDomain = await appDeploymentService.withMutableApp(appId, () =>
         appDomainService.save(organizationId, { appId, id: id ?? undefined, hostname, pathPrefix, port }),
     );
@@ -91,4 +82,39 @@ export async function checkRequestedAppDomain(organizationId: string, appDomainI
     const appDomain = await syncQuietly(appDomainId);
     if (!appDomain) throw new ServiceException("Public DNS could not be checked. Try again shortly.");
     return { status: appDomain.status, message: appDomain.statusMessage ?? `${hostname} is live` };
+}
+
+/**
+ * What one App domain still needs, for its Add custom domain dialog. `MANAGED`: Fastploy writes the records in
+ * Cloudflare. `CLOUDFLARE`: the domain's nameservers are Cloudflare's, so connecting the account that holds it writes
+ * them. `OTHER`: the records to add by hand. `GENERATED`: Fastploy runs its DNS.
+ */
+export async function appDomainSetup(organizationId: string, appDomainId: string) {
+    const { hostname, status, statusMessage, domain } = await dataAccess.client.appDomain.findUniqueOrThrow({
+        where: { id: appDomainId },
+        select: { hostname: true, status: true, statusMessage: true, domain: true },
+    });
+    const base = {
+        hostname,
+        domainName: domain?.name ?? null,
+        status: appDomainStatusZodModel.parse(status),
+        statusMessage,
+        records: [],
+        offerCloudflare: null,
+    };
+    if (!domain) return { ...base, provider: "GENERATED" as const };
+    if (domain.cloudflareZoneId) return { ...base, provider: "MANAGED" as const };
+    const [records, onCloudflare] = await Promise.all([
+        domainService.recordsFor(organizationId, domain.id, hostname).catch((error) => {
+            if (error instanceof DomainDnsUnavailableError) return [];
+            throw error;
+        }),
+        domainDns.onCloudflare(domain.name),
+    ]);
+    return {
+        ...base,
+        records,
+        provider: onCloudflare ? ("CLOUDFLARE" as const) : ("OTHER" as const),
+        offerCloudflare: onCloudflare ? await cloudflareConnectionService.offer(organizationId) : null,
+    };
 }

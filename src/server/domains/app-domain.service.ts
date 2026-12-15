@@ -21,7 +21,7 @@ import { coveredByDomainCertificate } from "./certificate-name.utils";
 import cloudflareDomainService from "./cloudflare-domain.service";
 import { type DnsTarget, reachesCompute, resolveDnsTarget } from "./dns-target.utils";
 import domainService from "./domain.service";
-import { environmentLabel } from "./domain-name.utils";
+import { environmentLabel, servedByWildcard } from "./domain-name.utils";
 import generatedDomainService from "./generated-domain.service";
 import { claimOnSave, claimVerified, heldMessage, holderElsewhere } from "./hostname-claim.utils";
 
@@ -71,7 +71,6 @@ class AppDomainService {
         }
         if (input.id) await this.assertEditable(input.id, app.id, hostname);
         const domain = await this.resolveDomain(organizationId, hostname, app.environment.computeId);
-        if (domain) await this.onAppCompute(organizationId, domain, app.environment.computeId);
         const domainId = domain?.id ?? null;
         const data = { hostname, pathPrefix, port: input.port, domainId };
         try {
@@ -80,7 +79,7 @@ class AppDomainService {
                 ...data,
                 ...(!input.id && { cloudflareProxied: await this.proxiedByDefault(hostname, domain) }),
             });
-            // The apex and deeper hostnames need records of their own in a zone Fastploy manages.
+            // A hostname the domain's wildcard does not serve needs a record of its own in a zone Fastploy manages.
             if (domainId) await cloudflareDomainService.sync(domainId);
             return appDomain;
         } finally {
@@ -458,7 +457,7 @@ class AppDomainService {
         if (dns.state === "PROPAGATING") {
             return "Record added. Waiting for public DNS.";
         }
-        const record = trafficRecord(appDomain.hostname, appDomain.domain.name, this.computeTarget(appDomain));
+        const record = trafficRecord(appDomain, appDomain.domain, this.computeTarget(appDomain));
         if (dns.state === "MISMATCH") {
             return `DNS shows ${describeDnsAnswers(dns.found)} for ${appDomain.hostname}, not your Servers. Change it to ${record} at your DNS provider.`;
         }
@@ -481,7 +480,7 @@ class AppDomainService {
             ...(deep ? [`CNAME _acme-challenge.${appDomain.hostname} → ${delegation}`] : []),
             ...(reachesCompute(traffic.state) || traffic.state === "PROPAGATING"
                 ? []
-                : [trafficRecord(appDomain.hostname, domain.name, target)]),
+                : [trafficRecord(appDomain, domain, target)]),
         ];
         const these = records.length === 1 ? "this record" : "these records";
         return `Waiting for DNS records. Add ${these} at your DNS provider: ${records.join("; ")}.`;
@@ -502,22 +501,6 @@ class AppDomainService {
         const { mode } = await cloudflareDomainService.sslReading(domain);
         if (mode !== "off" && mode !== "flexible") return undefined;
         return cloudflareSslMessage(mode);
-    }
-
-    /** A domain sends all its hostnames to one Compute; an App domain on another Compute would never be reached. */
-    private async onAppCompute(organizationId: string, domain: Domain, computeId: string): Promise<void> {
-        if (domain.computeId === computeId) return;
-        if (!domain.computeId) {
-            await domainService.setCompute(organizationId, domain.id, computeId);
-            return;
-        }
-        const current = await dataAccess.client.compute.findUnique({
-            where: { id: domain.computeId },
-            select: { name: true },
-        });
-        throw new ServiceException(
-            `${domain.name} sends its App domains to ${current?.name ?? "another Compute"}, not to this App's Compute. Point it at this App's Compute on the Domains page, or use another domain.`,
-        );
     }
 
     private async resolveDomain(organizationId: string, hostname: string, computeId: string): Promise<Domain | null> {
@@ -582,12 +565,14 @@ class AppDomainService {
     }
 }
 
-/** As a person types it at their DNS provider. */
-function trafficRecord(hostname: string, domainName: string, target: string) {
-    if (hostname === domainName)
+/** As a person types it at their DNS provider: the wildcard when it serves the hostname, otherwise its own. */
+function trafficRecord(appDomain: AppDomainContext, domain: Domain, target: string) {
+    const { hostname } = appDomain;
+    if (hostname === domain.name)
         return `CNAME ${hostname} → ${target} (at the root, as CNAME flattening or an ALIAS record)`;
-    if (hostname.slice(0, -(domainName.length + 1)).includes(".")) return `CNAME ${hostname} → ${target}`;
-    return `CNAME *.${domainName} → ${target} (or CNAME ${hostname} → the same)`;
+    if (servedByWildcard(domain, hostname, appDomain.app.environment.compute.id))
+        return `CNAME *.${domain.name} → ${target}`;
+    return `CNAME ${hostname} → ${target}`;
 }
 
 /** HTTP needs TCP: the App's first TCP port, or `fallbackPort` for an App that lists no port. */

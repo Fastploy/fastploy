@@ -221,7 +221,7 @@ describe("CloudflareConnectionService", () => {
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
         mocks.accounts.mockResolvedValueOnce([{ id: "a1", name: "One" }]);
         mocks.zones.mockRejectedValueOnce(new Error("Cloudflare is down"));
-        await expect(connect()).resolves.toBeUndefined();
+        await expect(connect()).resolves.toEqual({ returnPath: undefined });
     });
 
     it("returns a valid token as it is, and refreshes one about to expire under the connection's lease", async () => {
@@ -314,7 +314,28 @@ describe("CloudflareConnectionService", () => {
         await expect(cloudflareConnectionService.zoneFor("org-1", "example.co.uk")).resolves.toBeUndefined();
         mocks.connectionFindMany.mockResolvedValue([]);
         await expect(cloudflareConnectionService.zoneFor("org-1", "example.co.uk")).resolves.toBeUndefined();
-        await expect(cloudflareConnectionService.isConnected("org-1")).resolves.toBe(false);
+        await expect(cloudflareConnectionService.offer("org-1")).resolves.toBe("connect");
+    });
+
+    it("lists every active zone the connections' accounts hold, each once and in order", async () => {
+        mocks.connectionFindMany.mockResolvedValue([
+            stored(),
+            stored({ id: "connection-2", accountIds: ["b1"], accountNames: ["Two"] }),
+        ]);
+        mocks.connectionFind.mockImplementation(async ({ where }: { where: { id: string } }) =>
+            stored({ id: where.id, encryptedAccessToken: CryptoUtils.encrypt(`access-${where.id}`) }),
+        );
+        const zone = (name: string, account: string) => ({ id: name, name, account: { id: account, name: account } });
+        mocks.zones.mockImplementation(async (token: string) =>
+            token === "access-connection-1"
+                ? [zone("Shop.example", "a1"), zone("unused.example", "z9")]
+                : [zone("shop.example", "b1"), zone("blog.example", "b1")],
+        );
+        await expect(cloudflareConnectionService.zones("org-1")).resolves.toEqual([
+            zone("blog.example", "b1"),
+            { ...zone("Shop.example", "a1"), name: "shop.example" },
+        ]);
+        expect(mocks.zones).toHaveBeenCalledWith("access-connection-1", { active: true });
     });
 
     it("hands out a token for an account only from the connection that reaches it", async () => {
@@ -324,7 +345,7 @@ describe("CloudflareConnectionService", () => {
         );
         await expect(cloudflareConnectionService.accountToken("org-1", "b1")).resolves.toBe("access-connection-2");
         await expect(cloudflareConnectionService.accountToken("org-1", "z9")).rejects.toThrow("do not reach");
-        await expect(cloudflareConnectionService.isConnected("org-1")).resolves.toBe(true);
+        await expect(cloudflareConnectionService.offer("org-1")).resolves.toBe("add");
     });
 
     it("shows every connection with the accounts it reaches now, or why it cannot", async () => {

@@ -7,29 +7,52 @@ const mocks = vi.hoisted(() => ({
     findApp: vi.fn(),
     verifyDomain: vi.fn(),
     generateDomain: vi.fn(),
+    findCovering: vi.fn(),
+    addFor: vi.fn(),
+    recordsFor: vi.fn(),
+    onCloudflare: vi.fn(),
+    offer: vi.fn(),
+    findDomains: vi.fn(),
 }));
 vi.mock("@/server/adapters/db.client", () => ({
     default: {
         client: {
             appDomain: { findFirst: mocks.findFirst, findUniqueOrThrow: mocks.findUniqueOrThrow },
             app: { findUniqueOrThrow: mocks.findApp },
-            domain: { findFirst: mocks.findDomain },
+            domain: { findFirst: mocks.findDomain, findMany: mocks.findDomains },
         },
     },
 }));
-vi.mock("@/server/adapters/domain-dns.adapter", () => ({ DomainDnsUnavailableError: class extends Error {} }));
+vi.mock("@/server/adapters/domain-dns.adapter", () => ({
+    DomainDnsUnavailableError: class extends Error {},
+    default: { onCloudflare: mocks.onCloudflare },
+}));
+vi.mock("@/server/connections/cloudflare-connection.service", () => ({ default: { offer: mocks.offer } }));
 vi.mock("@/server/deployments/app-deployment.service", () => ({
     default: { withMutableApp: (_appId: string, operation: () => Promise<unknown>) => operation() },
 }));
 vi.mock("@/server/domains/generated-domain.service", () => ({
-    default: { computeDomain: async (computeId: string) => `${computeId}.fastploy.app` },
+    default: {
+        isGenerated: (hostname: string) => hostname.endsWith(".fastploy.app"),
+        suggestLabel: (name: string) => name.toLowerCase(),
+    },
 }));
-vi.mock("@/server/domains/domain.service", () => ({ default: { verify: mocks.verifyDomain } }));
+vi.mock("@/server/domains/domain.service", () => ({
+    default: {
+        verify: mocks.verifyDomain,
+        findCovering: mocks.findCovering,
+        addFor: mocks.addFor,
+        recordsFor: mocks.recordsFor,
+    },
+}));
 vi.mock("@/server/domains/app-domain.service", () => ({
     default: { sync: mocks.sync, save: mocks.save, generateDomain: mocks.generateDomain },
 }));
 
+import { DomainDnsUnavailableError } from "@/server/adapters/domain-dns.adapter";
 import {
+    appDomainOptions,
+    appDomainSetup,
     checkRequestedAppDomain,
     generateRequestedAppDomain,
     saveRequestedAppDomain,
@@ -66,47 +89,58 @@ it("checks the certificate record of a domain that is not verified yet before th
 });
 
 describe("a saved domain", () => {
-    const input = { appId: "app-a", id: null, subdomain: "shop", domainId: null, pathPrefix: "/", port: 80 };
+    const input = {
+        appId: "app-a",
+        id: null,
+        hostname: "shop.example.com",
+        pathPrefix: "/",
+        port: 80,
+        mayAddDomain: true,
+    };
     beforeEach(() => {
         mocks.save.mockResolvedValue({ id: "app-domain-1", status: "PENDING_DNS" });
         mocks.sync.mockResolvedValue({ status: "ISSUING_CERTIFICATE" });
+        mocks.findCovering.mockResolvedValue({ id: "domain-1", name: "example.com" });
     });
 
-    it("uses the App's Compute domain for a generated domain and requires a name", async () => {
-        mocks.findApp.mockResolvedValue({ name: "shop", environment: { computeId: "acme" } });
+    it("saves the hostname on the domain the Organization added, and answers its first status", async () => {
         await expect(saveRequestedAppDomain("org-a", input)).resolves.toEqual({
             appDomainId: "app-domain-1",
             status: "ISSUING_CERTIFICATE",
         });
-        expect(mocks.findApp).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "app-a" } }));
-        expect(mocks.save).toHaveBeenCalledWith(
-            "org-a",
-            expect.objectContaining({ hostname: "shop.acme.fastploy.app" }),
-        );
-
-        await expect(saveRequestedAppDomain("org-a", { ...input, subdomain: "" })).rejects.toThrow(
-            "Enter a name for the generated domain.",
-        );
+        expect(mocks.findCovering).toHaveBeenCalledWith("org-a", "shop.example.com");
+        expect(mocks.addFor).not.toHaveBeenCalled();
+        expect(mocks.save).toHaveBeenCalledWith("org-a", {
+            appId: "app-a",
+            id: undefined,
+            hostname: "shop.example.com",
+            pathPrefix: "/",
+            port: 80,
+        });
     });
 
-    it("uses the Organization's own domain, with or without a subdomain", async () => {
-        mocks.findDomain.mockResolvedValue({ name: "example.com" });
+    it("adds the domain of a hostname nobody added yet in the same step, for those who may", async () => {
+        mocks.findCovering.mockResolvedValue(undefined);
+        await saveRequestedAppDomain("org-a", input);
+        expect(mocks.addFor).toHaveBeenCalledWith("org-a", "shop.example.com");
+        expect(mocks.addFor.mock.invocationCallOrder[0]).toBeLessThan(mocks.save.mock.invocationCallOrder[0]);
 
-        await saveRequestedAppDomain("org-a", { ...input, domainId: "domain-1" });
-        await saveRequestedAppDomain("org-a", { ...input, domainId: "domain-1", subdomain: "" });
-
-        expect(mocks.findDomain).toHaveBeenCalledWith({ where: { id: "domain-1", organizationId: "org-a" } });
-        expect(mocks.save.mock.calls.map(([, appDomain]) => appDomain.hostname)).toEqual([
-            "shop.example.com",
-            "example.com",
-        ]);
+        await expect(saveRequestedAppDomain("org-a", { ...input, mayAddDomain: false })).rejects.toThrow(
+            "Ask an admin to add the domain of shop.example.com on the Domains page.",
+        );
+        expect(mocks.save).toHaveBeenCalledTimes(1);
     });
 
-    it("rejects a domain outside the Organization, and a hostname of another App", async () => {
-        mocks.findDomain.mockResolvedValue(null);
-        await expect(saveRequestedAppDomain("org-a", { ...input, domainId: "foreign" })).rejects.toThrow(
-            "Domain not found.",
-        );
+    it("adds no domain for a generated hostname or a change to an App domain", async () => {
+        mocks.findCovering.mockResolvedValue(undefined);
+        await saveRequestedAppDomain("org-a", { ...input, hostname: "shop.acme.fastploy.app" });
+        mocks.findFirst.mockResolvedValue({ id: "app-domain-1" });
+        await saveRequestedAppDomain("org-a", { ...input, id: "app-domain-1" });
+        expect(mocks.addFor).not.toHaveBeenCalled();
+        expect(mocks.save).toHaveBeenCalledTimes(2);
+    });
+
+    it("rejects a hostname of another App", async () => {
         mocks.findFirst.mockResolvedValue(null);
         await expect(saveRequestedAppDomain("org-a", { ...input, id: "app-domain-b" })).rejects.toThrow(
             "Domain not found.",
@@ -116,6 +150,76 @@ describe("a saved domain", () => {
             select: { id: true },
         });
         expect(mocks.save).not.toHaveBeenCalled();
+    });
+});
+
+it("offers every domain of the Organization, whatever Compute, with a name for the App", async () => {
+    mocks.findApp.mockResolvedValue({ name: "Shop" });
+    mocks.findDomains.mockResolvedValue([{ id: "domain-1", name: "example.com", status: "VERIFIED" }]);
+    await expect(appDomainOptions("org-a", "app-a")).resolves.toEqual({
+        appSubdomain: "shop",
+        domains: [{ id: "domain-1", name: "example.com", status: "VERIFIED" }],
+    });
+    expect(mocks.findDomains).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: "org-a" } }));
+});
+
+describe("an App domain's setup", () => {
+    const appDomain = (domain: object | null) => ({
+        hostname: "shop.example.com",
+        status: "PENDING_DNS",
+        statusMessage: "Waiting for DNS records.",
+        domain,
+    });
+    const record = { purpose: "TRAFFIC", type: "CNAME", name: "shop.example.com", value: "t", state: "MISSING" };
+
+    it("asks nothing of a generated domain or one in a zone Fastploy manages", async () => {
+        mocks.findUniqueOrThrow.mockResolvedValueOnce(appDomain(null));
+        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toMatchObject({
+            provider: "GENERATED",
+            domainName: null,
+            records: [],
+        });
+        mocks.findUniqueOrThrow.mockResolvedValueOnce(
+            appDomain({ id: "domain-1", name: "example.com", cloudflareZoneId: "z" }),
+        );
+        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toMatchObject({
+            provider: "MANAGED",
+            domainName: "example.com",
+            records: [],
+            offerCloudflare: null,
+        });
+        expect(mocks.recordsFor).not.toHaveBeenCalled();
+    });
+
+    it("offers Cloudflare beside the records when the domain's nameservers are Cloudflare's", async () => {
+        mocks.findUniqueOrThrow.mockResolvedValue(
+            appDomain({ id: "domain-1", name: "example.com", cloudflareZoneId: null }),
+        );
+        mocks.recordsFor.mockResolvedValue([record]);
+        mocks.onCloudflare.mockResolvedValue(true);
+        mocks.offer.mockResolvedValue("connect");
+        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toEqual({
+            hostname: "shop.example.com",
+            domainName: "example.com",
+            status: "PENDING_DNS",
+            statusMessage: "Waiting for DNS records.",
+            provider: "CLOUDFLARE",
+            offerCloudflare: "connect",
+            records: [record],
+        });
+        expect(mocks.recordsFor).toHaveBeenCalledWith("org-a", "domain-1", "shop.example.com");
+        expect(mocks.onCloudflare).toHaveBeenCalledWith("example.com");
+
+        // Any other provider: the records alone. DNS that does not answer shows none for now.
+        mocks.onCloudflare.mockResolvedValue(false);
+        mocks.recordsFor.mockRejectedValue(new DomainDnsUnavailableError());
+        await expect(appDomainSetup("org-a", "app-domain-1")).resolves.toMatchObject({
+            provider: "OTHER",
+            offerCloudflare: null,
+            records: [],
+        });
+        mocks.recordsFor.mockRejectedValue(new Error("database down"));
+        await expect(appDomainSetup("org-a", "app-domain-1")).rejects.toThrow("database down");
     });
 });
 

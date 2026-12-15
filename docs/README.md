@@ -53,6 +53,7 @@ today it runs as Fastploy Cloud. These documents describe the platform as it wor
 - [0032 The dashboard experience: one way to do each thing, nothing that lies, nothing that waits](adr/0032-dashboard-experience.md) (proposed)
 - [0033 Database branching](adr/0033-database-branching.md) (deferred)
 - [0034 Fastploy's own runtime: the control plane schedules, the Agent runs the containers](adr/0034-fastploy-runtime.md)
+- [0035 Domains by name, a Compute per hostname, and an optional wildcard](adr/0035-domains-up-front.md)
 
 ## Guides
 

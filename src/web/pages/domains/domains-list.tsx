@@ -51,9 +51,9 @@ export function DomainsList({
                         ["status", "Status", true, (item) => <DomainStatusCell domain={item} />],
                         [
                             "computeId",
-                            "Compute",
+                            "Every subdomain",
                             true,
-                            (item) => computeName(item.computeId) ?? <span className="text-tertiary">None</span>,
+                            (item) => computeName(item.computeId) ?? <span className="text-tertiary">Off</span>,
                         ],
                         [
                             "appDomains",

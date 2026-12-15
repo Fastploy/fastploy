@@ -66,6 +66,15 @@ describe("DomainDnsAdapter", () => {
         await expect(domainDns.authoritativeCnames("www.shop.co.uk")).resolves.toBeUndefined();
     });
 
+    it("tells a zone Cloudflare serves by its nameservers, and counts an unknown zone as elsewhere", async () => {
+        await expect(domainDns.onCloudflare("example.com")).resolves.toBe(false);
+        dns.publicAnswers.set("NS shop.example", ["Ada.NS.Cloudflare.com.", "bob.ns.cloudflare.com"]);
+        await expect(domainDns.onCloudflare("www.shop.example")).resolves.toBe(true);
+        await expect(domainDns.onCloudflare("unknown.example")).resolves.toBe(false);
+        dns.publicAnswers.set("NS broken.example", "ETIMEOUT");
+        await expect(domainDns.onCloudflare("broken.example")).resolves.toBe(false);
+    });
+
     it("says it cannot tell when the nameservers do not answer, instead of reporting the record missing", async () => {
         dns.authoritative.set("192.0.2.53", new Map([["CNAME www.example.com", "ETIMEOUT"]]));
         await expect(domainDns.authoritativeCnames("www.example.com")).resolves.toBeUndefined();

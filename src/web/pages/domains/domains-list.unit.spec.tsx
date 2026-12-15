@@ -120,7 +120,7 @@ describe("DomainsList", () => {
         expect(screen.getByPlaceholderText("Search…")).toBeTruthy();
     });
 
-    it("sums up a domain in its row: status, Compute and how many App domains are live", () => {
+    it("sums up a domain in its row: status, the Compute serving every subdomain and how many App domains are live", () => {
         render(
             <DomainsList
                 domains={[
@@ -142,7 +142,8 @@ describe("DomainsList", () => {
         expect(row("example.com").getByText("Connected")).toBeTruthy();
         expect(row("example.com").getByText("Production")).toBeTruthy();
         expect(row("example.com").getByText("1 of 2 live")).toBeTruthy();
-        expect(row("other.test").getAllByText("None")).toHaveLength(2);
+        expect(row("other.test").getByText("Off")).toBeTruthy();
+        expect(row("other.test").getByText("None")).toBeTruthy();
         expect(row("broken.test").getByText("1 need attention")).toBeTruthy();
         // Nothing repeats under every domain.
         expect(screen.queryByText(/Fastploy keeps its records/)).toBeNull();
@@ -206,6 +207,39 @@ describe("DomainsList", () => {
         expect(window.location.search).toBe("?domain=domain-1");
     });
 
+    it("turns Serve every subdomain on with the first Compute, changes its Compute, and turns it off", async () => {
+        const served: unknown[] = [];
+        const twoComputes = [...computes, { id: "compute-2", name: "Spare" }];
+        render(
+            <DomainsList
+                domains={[domain({ computeId: null }), domain({ id: "domain-2", name: "shop.example" })]}
+                computes={twoComputes}
+            />,
+        );
+        api.answer(domainContracts.setEverySubdomain, ({ body }) => {
+            served.push(body);
+            return { message: "Saved" };
+        });
+        let sheet = openSheet();
+        expect(sheet.getByText("Only the hostnames your Apps use are served, each on its App's Compute.")).toBeTruthy();
+        expect(sheet.queryByRole("combobox", { name: "Compute" })).toBeNull();
+        fireEvent.click(sheet.getByRole("switch", { name: "Serve every subdomain" }));
+        await waitFor(() => expect(served).toEqual([{ computeId: "compute-1" }]));
+        expect(paramsOf(domainContracts.setEverySubdomain)).toEqual([{ domainId: "domain-1" }]);
+        await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Saved"));
+
+        cleanup();
+        render(<DomainsList domains={[domain({ id: "domain-2", name: "shop.example" })]} computes={twoComputes} />);
+        api.answer(domainContracts.setEverySubdomain, ({ body }) => {
+            served.push(body);
+            return { message: "Saved" };
+        });
+        sheet = openSheet("shop.example");
+        expect(sheet.getByText(/Any name under shop.example reaches this Compute/)).toBeTruthy();
+        fireEvent.click(sheet.getByRole("switch", { name: "Serve every subdomain" }));
+        await waitFor(() => expect(served).toEqual([{ computeId: "compute-1" }, { computeId: null }]));
+    });
+
     it("guides DNS setup for a domain that is still waiting, explaining the delay once", () => {
         render(
             <DomainsList
@@ -261,7 +295,8 @@ describe("DomainsList", () => {
             sheet.getByText("Sends example.com to your Servers. At the root, use CNAME flattening or an ALIAS record"),
         ).toBeTruthy();
         expect(sheet.getByText("Certificate record not found yet. We'll keep checking.")).toBeTruthy();
-        expect(sheet.getByText("Connect Compute to use this domain.")).toBeTruthy();
+        // With no Compute to choose, the switch waits for one.
+        expect(sheet.getByRole("switch", { name: "Serve every subdomain" }).hasAttribute("disabled")).toBe(true);
         expect(sheet.getByRole("link", { name: "Connect Cloudflare" }).getAttribute("href")).toBe(
             "/settings/integrations",
         );
@@ -304,7 +339,10 @@ describe("DomainsList", () => {
         expect(sheet.getByText("Through Cloudflare")).toBeTruthy();
         expect(sheet.queryByRole("link", { name: "Connect Cloudflare" })).toBeNull();
         // The proxy is chosen per App domain, on the App.
-        expect(sheet.queryByRole("switch")).toBeNull();
+        expect(
+            sheet.getAllByRole("switch").map((control) => control.getAttribute("aria-label") ?? control.id),
+        ).toHaveLength(1);
+        expect(sheet.getByRole("switch", { name: "Serve every subdomain" })).toBeTruthy();
     });
 
     it("folds Cloudflare's own error text into Technical details", () => {

@@ -45,8 +45,9 @@ class CloudflareApiAdapter {
         return zone && { id: zone.id, name: zone.name, account: { id: zone.account.id, name: zone.account.name } };
     }
 
-    async zones(token: string): Promise<CloudflareZone[]> {
-        const zones = await this.list<CloudflareZone>(token, "/zones");
+    /** `active`: only zones Cloudflare serves, whose nameservers the registrar already points at it. */
+    async zones(token: string, { active = false } = {}): Promise<CloudflareZone[]> {
+        const zones = await this.list<CloudflareZone>(token, active ? "/zones?status=active" : "/zones");
         return zones.map(({ id, name, account }) => ({ id, name, account: { id: account.id, name: account.name } }));
     }
 

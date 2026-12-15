@@ -14,7 +14,11 @@ vi.mock("@/server/adapters/domain-dns.adapter", async (importOriginal) => ({
     default: dns,
 }));
 
+import { CloudflareDnsAdapter } from "@/server/adapters/cloudflare-dns.adapter";
+import cloudflareConnectionService from "@/server/connections/cloudflare-connection.service";
 import appDomainService from "@/server/domains/app-domain.service";
+import certificateService from "@/server/domains/certificate.service";
+import cloudflareDomainService from "@/server/domains/cloudflare-domain.service";
 import domainService from "@/server/domains/domain.service";
 import generatedDomainService from "@/server/domains/generated-domain.service";
 import routeAccessService from "@/server/domains/route-access.service";
@@ -54,7 +58,7 @@ describe("domains and App domains", () => {
         const first = await organizationWithApp("first");
         const second = await organizationWithApp("second");
         const domains = await Promise.all(
-            [first, second].map(({ organization }) => domainService.add(organization.id, "example.com", null)),
+            [first, second].map(({ organization }) => domainService.add(organization.id, "example.com")),
         );
         const targets = await Promise.all(domains.map((domain) => domainService.delegationTarget(domain)));
         dns.cnames.mockImplementation(async () => targets);
@@ -70,7 +74,7 @@ describe("domains and App domains", () => {
 
     it("serves App domains below a pending domain, waiting for verification, and keeps the domain while App domains use it", async () => {
         const { organization, app } = await organizationWithApp("domains");
-        const domain = await domainService.add(organization.id, "shop.example", null);
+        const domain = await domainService.add(organization.id, "shop.example");
         const appDomain = await appDomainService.save(organization.id, {
             appId: app.id,
             hostname: "www.shop.example",
@@ -83,7 +87,7 @@ describe("domains and App domains", () => {
         await expect(appDomainService.sync(appDomain.id)).resolves.toMatchObject({
             status: "PENDING_VERIFICATION",
             statusMessage: expect.stringContaining(
-                `Waiting for DNS records. Add these records at your DNS provider: CNAME _acme-challenge.shop.example → ${target}; CNAME *.shop.example → compute-`,
+                `Waiting for DNS records. Add these records at your DNS provider: CNAME _acme-challenge.shop.example → ${target}; CNAME www.shop.example → compute-`,
             ),
         });
         await expect(
@@ -100,7 +104,7 @@ describe("domains and App domains", () => {
     /** The Organization's Domain, with an App domain on its App. */
     async function withAppDomain(label: string, name: string, hostname: string) {
         const { organization, app } = await organizationWithApp(label);
-        const domain = await domainService.add(organization.id, name, null);
+        const domain = await domainService.add(organization.id, name);
         const save = (patch: object = {}) =>
             appDomainService.save(organization.id, { appId: app.id, hostname, pathPrefix: "/", port: 80, ...patch });
         const appDomain = await save();
@@ -145,7 +149,7 @@ describe("domains and App domains", () => {
         await appDomainService.sync(before.appDomain.id);
 
         const { organization, app } = await organizationWithApp("after");
-        const domain = await domainService.add(organization.id, "shop.example", null);
+        const domain = await domainService.add(organization.id, "shop.example");
         const target = await domainService.delegationTarget(domain);
         dns.cnames.mockImplementation(async () => [target]);
         await expect(domainService.verify(organization.id, domain.id)).resolves.toMatchObject({ status: "VERIFIED" });
@@ -195,18 +199,17 @@ describe("domains and App domains", () => {
         expect(new URL(await signIn()).hostname).toBe("www.shop.example");
     });
 
-    it("sends a domain without a Compute to its first App domain's, and refuses App domains on other Compute", async () => {
+    it("serves each hostname on its own App's Compute, and every subdomain only when asked", async () => {
         const { organization, app } = await organizationWithApp("placement");
         const client = ctx.getDataAccess().client;
         const { computeId } = await client.environment.findUniqueOrThrow({ where: { id: app.environmentId } });
-        const domain = await domainService.add(organization.id, "shop.example", null);
+        const domain = await domainService.add(organization.id, "shop.example");
         await appDomainService.save(organization.id, {
             appId: app.id,
             hostname: "www.shop.example",
             pathPrefix: "/",
             port: 80,
         });
-        expect((await client.domain.findUniqueOrThrow({ where: { id: domain.id } })).computeId).toBe(computeId);
 
         const elsewhere = await client.compute.create({
             data: { organizationId: organization.id, name: "Frankfurt", status: "READY" },
@@ -227,20 +230,87 @@ describe("domains and App domains", () => {
                 pathPrefix: "/",
                 port: 80,
             }),
-        ).rejects.toThrow("shop.example sends its App domains to placement Compute, not to this App's Compute.");
-        expect(await client.appDomain.count({ where: { hostname: "api.shop.example" } })).toBe(0);
+        ).resolves.toMatchObject({ hostname: "api.shop.example", domainId: domain.id });
+        // Hostnames choose no Compute for the domain: every subdomain stays off.
+        expect((await client.domain.findUniqueOrThrow({ where: { id: domain.id } })).computeId).toBeNull();
 
-        // Nor does the domain leave the Compute its routed App runs on, or point at none while it routes.
-        await expect(domainService.setCompute(organization.id, domain.id, elsewhere.id)).rejects.toThrow(
-            `shop.example still has domains on Apps on another Compute: www.shop.example (${app.name}).`,
-        );
-        await expect(domainService.setCompute(organization.id, domain.id, null)).rejects.toThrow(
-            `shop.example still has domains on Apps: www.shop.example (${app.name}).`,
-        );
-        expect((await client.domain.findUniqueOrThrow({ where: { id: domain.id } })).computeId).toBe(computeId);
-        await expect(domainService.setCompute(organization.id, domain.id, computeId)).resolves.toMatchObject({
-            computeId,
+        await expect(
+            domainService.serveEverySubdomain(organization.id, domain.id, elsewhere.id),
+        ).resolves.toMatchObject({ computeId: elsewhere.id });
+        await expect(domainService.serveEverySubdomain(organization.id, domain.id, null)).resolves.toMatchObject({
+            computeId: null,
         });
+        expect(computeId).not.toBe(elsewhere.id);
+    });
+
+    it("gives each hostname of a domain without a wildcard its own Cloudflare record and a certificate on its Compute", async () => {
+        const { organization, app } = await organizationWithApp("records");
+        const client = ctx.getDataAccess().client;
+        const { computeId } = await client.environment.findUniqueOrThrow({ where: { id: app.environmentId } });
+        const elsewhere = await client.compute.create({
+            data: { organizationId: organization.id, name: "Frankfurt", status: "READY" },
+        });
+        const { project, environment } = await createTestProjectAndEnvironment("api", organization.id, elsewhere.id);
+        const api = await client.app.create({
+            data: {
+                name: "Api",
+                projectId: project.id,
+                environmentId: environment.id,
+                appPorts: { create: { port: 80 } },
+            },
+        });
+        const domain = await domainService.add(organization.id, "shop.example");
+        for (const [appId, hostname] of [
+            [app.id, "www.shop.example"],
+            [api.id, "api.eu.shop.example"],
+        ])
+            await appDomainService.save(organization.id, { appId, hostname, pathPrefix: "/", port: 80 });
+        await client.compute.update({ where: { id: computeId }, data: { entranceAddresses: ["203.0.113.10"] } });
+        await client.compute.update({ where: { id: elsewhere.id }, data: { entranceAddresses: ["198.51.100.20"] } });
+        const connection = await client.cloudflareConnection.create({
+            data: {
+                organizationId: organization.id,
+                encryptedAccessToken: "",
+                encryptedRefreshToken: "",
+                accessTokenExpiresAt: new Date(),
+                accountIds: ["account-1"],
+                scopes: [],
+            },
+        });
+        await client.domain.update({
+            where: { id: domain.id },
+            data: {
+                cloudflareZoneId: "zone-1",
+                cloudflareZoneName: "shop.example",
+                cloudflareConnectionId: connection.id,
+            },
+        });
+        vi.spyOn(cloudflareConnectionService, "accessToken").mockResolvedValue("token");
+        vi.spyOn(CloudflareDnsAdapter.prototype, "commentsAt").mockResolvedValue([]);
+        vi.spyOn(CloudflareDnsAdapter.prototype, "deleteRecords").mockResolvedValue();
+        vi.spyOn(CloudflareDnsAdapter.prototype, "deleteRecordsByComment").mockResolvedValue();
+        const written = vi.spyOn(CloudflareDnsAdapter.prototype, "syncRecords").mockResolvedValue();
+
+        await cloudflareDomainService.sync(domain.id);
+
+        const records = written.mock.calls.map(([type, name, values]) => `${type} ${name} ${values.join(",")}`).sort();
+        const target = await domainService.delegationTarget(domain);
+        expect(records).toEqual([
+            `A api.eu.shop.example 198.51.100.20`,
+            `A www.shop.example 203.0.113.10`,
+            `CNAME _acme-challenge.api.eu.shop.example ${target}`,
+            `CNAME _acme-challenge.shop.example ${target}`,
+        ]);
+        expect(await client.domain.findUniqueOrThrow({ where: { id: domain.id } })).toMatchObject({
+            status: "VERIFIED",
+            computeId: null,
+        });
+        const names = async (id: string) => (await certificateService.wantedFor(id)).slice(1).map((c) => c.names);
+        await expect(names(computeId)).resolves.toEqual([["*.shop.example", "shop.example"]]);
+        await expect(names(elsewhere.id)).resolves.toEqual([
+            ["*.shop.example", "shop.example"],
+            ["api.eu.shop.example"],
+        ]);
     });
 
     it("names each Compute after its Organization and keeps generated domains one label below it", async () => {

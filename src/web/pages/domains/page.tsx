@@ -8,6 +8,7 @@ import { useApiQuery } from "@/web/lib/api/use-api";
 import { NoAccess } from "@/web/lib/permissions/can";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { AddDomainDialog } from "./add-domain-dialog";
+import { AddFromCloudflare } from "./add-from-cloudflare-dialog";
 import { domainState } from "./domain-status.utils";
 import { DomainsList } from "./domains-list";
 
@@ -43,7 +44,14 @@ function Domains() {
             <PageHeader
                 title="Domains"
                 description="Use your own domains for your Apps."
-                actions={list.data && <AddDomainDialog computes={list.data.computes} />}
+                actions={
+                    list.data && (
+                        <>
+                            {list.data.offerCloudflare && <AddFromCloudflare offer={list.data.offerCloudflare} />}
+                            <AddDomainDialog />
+                        </>
+                    )
+                }
             />
             {list.data ? (
                 <DomainsList

@@ -64,8 +64,8 @@ export const integrationRoutes = [
         await githubInstallationService.remove(session.organizationId, body.id);
         return undefined;
     }),
-    bind(integrationContracts.startCloudflareConnect, async ({ identity: { session } }) => ({
-        url: await cloudflareConnectionService.startConnect(session),
+    bind(integrationContracts.startCloudflareConnect, async ({ identity: { session }, body }) => ({
+        url: await cloudflareConnectionService.startConnect(session, body.returnTo),
     })),
     bind(integrationContracts.disconnectCloudflare, async ({ identity: { session }, body }) => {
         if (body.accountId)
