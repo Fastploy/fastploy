@@ -215,6 +215,9 @@ const IN_HANDLER: Record<string, Decide> = {
     // A Replica no one has: 404 for everyone.
     streamReplicaLogs: () => 404,
     listEnvironments: (c) => resource(c, "project", "read"),
+    // Named with Project A, which only those who create its Apps may browse repositories for.
+    listGitHubRepositories: (c) => passIf(c.createApps),
+    listGitHubBranches: (c) => passIf(c.createApps),
     createEnvironment: (c) => passIf(c.admin && keyReaches(c, "FULL", false)),
     setEnvironmentVariables: (c) => {
         const read = resource(c, "environment", "read");

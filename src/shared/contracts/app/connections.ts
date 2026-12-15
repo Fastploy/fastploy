@@ -18,20 +18,20 @@ const deletedActivity = (type: string, label: string): ActivitySpec => ({
     summary: () => `Deleted a ${label}`,
 });
 
+const registryConnectionChoice = z.object({
+    id: z.string(),
+    name: z.string(),
+    provider: z.string(),
+    registryHost: z.string(),
+    createdAt: z.date(),
+});
+
 const listRegistryConnectionChoices = defineContract({
     surface: "app",
     method: "GET",
     path: "/registry-connections/choices",
     summary: "The Organization's Registry connections, for choosing the one that pulls an image",
-    response: z.array(
-        z.object({
-            id: z.string(),
-            name: z.string(),
-            provider: z.string(),
-            registryHost: z.string(),
-            createdAt: z.date(),
-        }),
-    ),
+    response: z.array(registryConnectionChoice),
     access: { kind: "signedIn" },
 });
 
@@ -76,9 +76,10 @@ export const connectionContracts = {
         surface: "app",
         method: "POST",
         path: "/registry-connections",
-        summary: "Add a Container Registry, or change one, after a test sign-in",
+        summary:
+            "Add a Container Registry, or change one, after a test sign-in; answers it as the image picker lists it",
         body: containerRegistryConnectionEditZodModel,
-        response: saved,
+        response: saved.extend({ connection: registryConnectionChoice }),
         access: admin,
         invalidates: () => [...stale(), keys.prefix(listRegistryConnectionChoices)],
     }),

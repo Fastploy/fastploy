@@ -22,7 +22,12 @@ import { projectDeletionProgress, projectHoldsData } from "@/server/projects/pro
 import { getProjectNetworkDependencies } from "@/server/projects/project-network-dependencies.utils";
 import { exposedPort, looksLikeWebService } from "@/server/projects/quick-source.utils";
 import stackService from "@/server/stacks/stack.service";
-import { ensureWriteApp } from "@/server/utils/shared-authorization.utils";
+import {
+    ensureCreateAppInProject,
+    ensureOrgAdmin,
+    ensureWriteApp,
+    type RequesterIdentity,
+} from "@/server/utils/shared-authorization.utils";
 import { projectsContracts } from "@/shared/contracts/app/projects";
 import { normalizeRootDirectory } from "@/shared/model/app-build-config.model";
 import { toComputeOption } from "@/shared/model/compute-management.model";
@@ -30,6 +35,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { allTemplates, templateOptions } from "@/shared/templates/all.templates";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
+import { imageName } from "@/shared/utils/image-reference.utils";
 import { UserGroupUtils } from "@/shared/utils/role.utils";
 
 const listFormat = new Intl.ListFormat("en");
@@ -57,11 +63,6 @@ async function dockerfilePort(
         .readRepositoryFile(organizationId, selection, branch, path)
         .catch(() => undefined);
     return dockerfile && exposedPort(dockerfile.content);
-}
-
-function nameFromImage(image: string) {
-    const last = image.split("/").pop() ?? image;
-    return last.split(/[:@]/)[0] || "App";
 }
 
 /** Why an App's deploy didn't start, in words for the person; anything unexpected is logged. */
@@ -144,7 +145,7 @@ async function createImageApp(session: UserSession, base: Base, source: Extract<
     const app = await appService.save(
         {
             ...base,
-            name: nameFromImage(containerImageSource),
+            name: imageName(containerImageSource),
             sourceType: "CONTAINER",
             containerImageSource,
             containerRegistryConnectionId,
@@ -155,6 +156,25 @@ async function createImageApp(session: UserSession, base: Base, source: Extract<
     if (port !== undefined) await appService.savePort({ appId: app.id, port });
     if (looksLikeWebService(exposed)) await givePublicAddress(organizationId, app.id);
     return { appId: app.id, message: await added(session, [{ id: app.id, name: app.name }], app.name, source.deploy) };
+}
+
+/** Browsing a repository for a Project takes creating Apps there; for a new Project, creating Projects. */
+async function ensureBrowsesRepositories(identity: RequesterIdentity, projectId: string | undefined) {
+    if (projectId) await ensureCreateAppInProject(identity, projectId);
+    else ensureOrgAdmin(identity);
+}
+
+/** The Compute named, or the Organization's only one, so one Compute never has to be chosen. */
+async function computeForNewProject(organizationId: string, computeId: string | undefined) {
+    if (computeId) {
+        const compute = await computeService.getByIdForOrganization(organizationId, computeId);
+        if (!compute) throw new ServiceException("Compute not found.");
+        return compute.id;
+    }
+    const [only, ...others] = await computeService.getAllForOrganization(organizationId);
+    if (!only) throw new ServiceException("Connect a Compute before creating a Project.");
+    if (others.length > 0) throw new ServiceException("Choose the Compute the Project runs on.");
+    return only.id;
 }
 
 async function readCanvas(session: UserSession, project: { id: string; name: string }, environmentId?: string) {
@@ -223,13 +243,25 @@ export const projectsRoutes = [
             computes: computes.map(toComputeOption),
         };
     }),
+    bind(projectsContracts.getNewProjectMenu, async ({ identity: { session } }) => {
+        const [githubInstallations, templates] = await Promise.all([
+            githubAppService.getInstallations(session.organizationId),
+            templateStatsService.withStats(templateOptions),
+        ]);
+        return { githubInstallations, templates };
+    }),
     bind(projectsContracts.getProjectCanvas, async ({ identity: { session }, resolved: { project }, query }) => ({
         project: { id: project.id, name: project.name, deletionRequested: project.deletionRequestedAt !== null },
         ...(await readCanvas(session, project, query.environmentId)),
     })),
-    bind(projectsContracts.listProjectRepositories, ({ identity: { session }, query }) =>
-        githubAppService.listRepositories(session.organizationId, query.installationId),
-    ),
+    bind(projectsContracts.listGitHubRepositories, async ({ identity, query }) => {
+        await ensureBrowsesRepositories(identity, query.projectId);
+        return githubAppService.listRepositories(identity.session.organizationId, query.installationId);
+    }),
+    bind(projectsContracts.listGitHubBranches, async ({ identity, query: { projectId, ...selection } }) => {
+        await ensureBrowsesRepositories(identity, projectId);
+        return githubAppService.listBranches(identity.session.organizationId, selection);
+    }),
 
     bind(projectsContracts.createApp, async ({ identity: { session }, params, body }) => {
         await requireEnvironmentInProject(session.organizationId, params.projectId, body.environmentId);
@@ -298,17 +330,22 @@ export const projectsRoutes = [
     bind(projectsContracts.discardStagedChanges, ({ identity: { session }, resolved: { app }, body }) =>
         stagedChangesService.discard(session.organizationId, app.id, body.keys),
     ),
-    bind(projectsContracts.saveProject, async ({ identity: { session }, body }) => {
-        if (body.projectId) {
-            await projectService.getById(session.organizationId, body.projectId);
-            await projectService.rename(session.organizationId, body.projectId, body.projectName);
-            return { id: body.projectId, created: false };
-        }
-        if (!body.computeId) throw new ServiceException("Select a Compute before creating a Project.");
-        const compute = await computeService.getByIdForOrganization(session.organizationId, body.computeId);
-        if (!compute) throw new ServiceException("Compute not found.");
-        const project = await projectService.create(session.organizationId, body.computeId, body.projectName);
-        return { id: project.id, created: true };
+    bind(projectsContracts.createProject, async ({ identity: { session }, body }) => {
+        const computeId = await computeForNewProject(session.organizationId, body.computeId);
+        const name = await projectService.unusedName(session.organizationId, body.name);
+        const project = await projectService.create(session.organizationId, computeId, name);
+        const [production] = await environmentService.getAllForProject(session.organizationId, project.id);
+        if (!production) throw new ServiceException("The Project has no Environment.");
+        return { id: project.id, name: project.name, environmentId: production.id };
+    }),
+    bind(projectsContracts.discardNewProject, async ({ identity: { session }, body }) => {
+        await projectService.discardEmpty(session.organizationId, body.projectId);
+        return undefined;
+    }),
+    bind(projectsContracts.renameProject, async ({ identity: { session }, body }) => {
+        await projectService.getById(session.organizationId, body.projectId);
+        await projectService.rename(session.organizationId, body.projectId, body.name);
+        return { id: body.projectId };
     }),
     bind(projectsContracts.deleteProject, async ({ identity: { session }, params, query }) => {
         await projectService.deleteById(

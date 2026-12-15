@@ -41,8 +41,8 @@ const repository = (id: string, fullName: string) => ({
 /** The fake routes answer `{ status, data }` or `{ status: "error", message }`. */
 const show = (installations = [installation(INSTALLATION)]) => {
     const api = createTestApi();
-    api.answer(appContracts.listProjectRepositories, ({ params, query, body }) =>
-        settingRoute(() => mocks.list(params.projectId, query.installationId))({ body, params }),
+    api.answer(appContracts.listGitHubRepositories, ({ query, body }) =>
+        settingRoute(() => mocks.list(query.projectId, query.installationId))({ body, params: {} }),
     );
     api.answer(appContracts.exportEnvironmentToRepository, ({ params, body }) =>
         settingRoute(() => {

@@ -12,6 +12,7 @@ import type { RegistryConnectionView } from "@/shared/contracts/app/integrations
 import {
     type ContainerRegistryConnectionEditModel,
     containerRegistryConnectionEditZodModel,
+    type RegistryConnectionChoice,
 } from "@/shared/model/container-registry-connection-edit.model";
 import { ActionFormDialog } from "@/web/components/custom/action-form-dialog";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
@@ -61,6 +62,7 @@ export function RegistryConnectionDialog({
     children,
     connection,
     githubUsername,
+    onSaved,
     ...props
 }: {
     /** The button that opens it; omit it and control `open` to open it from a menu. */
@@ -70,6 +72,8 @@ export function RegistryConnectionDialog({
     githubUsername?: string;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+    /** Told the connection once it is saved, as the image picker lists it. */
+    onSaved?: (connection: RegistryConnectionChoice) => void;
 }) {
     const [open, setOpen] = useOpenState(props.open, props.onOpenChange);
     const form = useForm<ContainerRegistryConnectionEditModel>({
@@ -79,10 +83,11 @@ export function RegistryConnectionDialog({
     const save = useApiForm(appContracts.saveRegistryConnection, {
         form,
         input: (data) => ({ body: { ...data, id: connection?.id } }),
-        onSuccess: ({ message }) => {
+        onSuccess: ({ message, connection: saved }) => {
             // Says when the token could not be checked, or how many running Apps got new credentials.
             toast.success(message ?? "Container Registry saved");
             setOpen(false);
+            onSaved?.(saved);
         },
     });
 

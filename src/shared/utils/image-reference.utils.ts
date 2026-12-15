@@ -36,6 +36,12 @@ export function parseImageReference(reference: string): ImageReference | undefin
     return { repository, ...(tag !== undefined && { tag }), ...(digest !== undefined && { digest }) };
 }
 
+/** What an App made from an image, and a Project made for it, are named: `web` for `ghcr.io/acme/web:1.2`. */
+export function imageName(image: string) {
+    const last = image.split("/").pop() ?? image;
+    return last.split(/[:@]/)[0] || "App";
+}
+
 /**
  * Whether typed text reads as an image rather than a search: a valid reference that names a tag, a digest or
  * a registry, such as `nginx:alpine` or `ghcr.io/acme/web`. `redis` and `acme/web` stay searches.

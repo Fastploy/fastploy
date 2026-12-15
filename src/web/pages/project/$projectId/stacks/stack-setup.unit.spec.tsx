@@ -45,10 +45,8 @@ const api = vi.hoisted(() => {
     const reads: Record<string, (input: Input) => Promise<unknown>> = {
         "/projects/:projectId/stacks/analyze": ({ params, body }) =>
             answer(mocks.analyze(params.projectId, body.name, body.sourceYaml, body.envFile)),
-        "/projects/:projectId/github-repositories": ({ params, query }) =>
-            answer(mocks.repositories(params.projectId, query.installationId)),
-        "/projects/:projectId/stack-sources/branches": ({ params, query }) =>
-            answer(mocks.branches(params.projectId, query)),
+        "/github/repositories": ({ query }) => answer(mocks.repositories(query.projectId, query.installationId)),
+        "/github/branches": ({ query: { projectId, ...selection } }) => answer(mocks.branches(projectId, selection)),
         "/projects/:projectId/stack-sources/compose-files": ({ params, query }) =>
             answer(mocks.files(params.projectId, selectionOf(query), query.branch)),
         "/projects/:projectId/stack-sources/compose-file": ({ params, query }) =>

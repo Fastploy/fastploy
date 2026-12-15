@@ -88,11 +88,17 @@ describe("Credentials on /api/app", () => {
     });
 
     it("saves a Container Registry with what the test said, and lets any member look images up", async () => {
-        mocks.saveRegistry.mockResolvedValue({ message: "Container Registry saved" });
+        const saved = { id: "r1", name: "GHCR", provider: "GHCR", registryHost: "ghcr.io", createdAt: new Date(0) };
+        mocks.saveRegistry.mockResolvedValue({
+            message: "Container Registry saved",
+            connection: { ...saved, username: "octo", password: "sealed" },
+        });
         const body = { name: "GHCR", provider: "GHCR", registryHost: "ghcr.io", username: "octo", password: "p" };
         const admin = appApi(connectionRoutes);
+        // The picker selects the connection it saved; its credentials stay on the server.
         expect((await admin("POST", "/registry-connections", { body })).json).toEqual({
             message: "Container Registry saved",
+            connection: { ...saved, createdAt: new Date(0).toISOString() },
         });
         expect(mocks.safeHostname).toHaveBeenCalledWith("ghcr.io");
 

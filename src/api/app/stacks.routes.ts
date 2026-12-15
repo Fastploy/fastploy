@@ -30,9 +30,6 @@ const selectionOf = <
 });
 
 export const stacksRoutes = [
-    bind(stacksContracts.listStackBranches, ({ identity: { session }, query }) =>
-        githubAppService.listBranches(session.organizationId, selectionOf(query)),
-    ),
     bind(stacksContracts.findStackComposeFiles, ({ identity: { session }, query }) =>
         githubAppService.findComposeFiles(session.organizationId, selectionOf(query), query.branch),
     ),

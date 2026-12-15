@@ -97,9 +97,8 @@ function useRepositories(projectId: string, installations: GitHubInstallationVie
             installations.map(async (installation) => {
                 // An installation GitHub refuses, such as a suspended one, adds no repositories.
                 const repositories = await client
-                    .call(appContracts.listProjectRepositories, {
-                        params: { projectId },
-                        query: { installationId: installation.id },
+                    .call(appContracts.listGitHubRepositories, {
+                        query: { installationId: installation.id, projectId },
                     })
                     .catch(() => []);
                 return repositories.map((repository) => ({

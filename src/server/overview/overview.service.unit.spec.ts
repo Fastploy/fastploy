@@ -79,7 +79,7 @@ beforeEach(() => {
 it("sends a member only the Apps, Deployments and usage they may read", async () => {
     vi.spyOn(UserGroupUtils, "isAdmin").mockReturnValue(false);
 
-    const { data, computeOptions } = await overviewService.read(session("member"));
+    const { data } = await overviewService.read(session("member"));
 
     expect(data.projects).toEqual([
         {
@@ -97,7 +97,6 @@ it("sends a member only the Apps, Deployments and usage they may read", async ()
     expect(
         (data.busiestApps ?? []).map(({ appId, projectId, environmentId }) => [appId, projectId, environmentId]),
     ).toEqual([["api", "project-1", "env-1"]]);
-    expect(computeOptions).toEqual([]);
     expect(mocks.computes).not.toHaveBeenCalled();
 });
 

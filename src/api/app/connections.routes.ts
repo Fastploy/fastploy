@@ -90,8 +90,9 @@ export const connectionRoutes = [
     })),
     bind(connectionContracts.saveRegistryConnection, async ({ identity: { session }, body }) => {
         await assertSafeOutboundHostname(urlOf(body.registryHost).hostname);
-        const { message } = await containerRegistryConnectionService.save(session.organizationId, body);
-        return { message };
+        const { connection, message } = await containerRegistryConnectionService.save(session.organizationId, body);
+        const { id, name, provider, registryHost, createdAt } = connection;
+        return { message, connection: { id, name, provider, registryHost, createdAt } };
     }),
     bind(connectionContracts.deleteRegistryConnection, async ({ identity: { session }, params }) => {
         await containerRegistryConnectionService.deleteById(session.organizationId, params.connectionId);

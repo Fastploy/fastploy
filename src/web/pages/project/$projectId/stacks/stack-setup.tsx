@@ -133,10 +133,7 @@ function useGitHubComposeSource(
             dispatch({ type: "start", request, selection: { kind: "account", id } });
             try {
                 const items = await Actions.reported(
-                    client.call(appContracts.listProjectRepositories, {
-                        params: { projectId },
-                        query: { installationId: id },
-                    }),
+                    client.call(appContracts.listGitHubRepositories, { query: { installationId: id, projectId } }),
                 );
                 dispatch({ type: "result", request, result: { kind: "repositories", items } });
             } finally {
@@ -152,7 +149,7 @@ function useGitHubComposeSource(
             githubRepositoryName: repository.name,
         };
         const items = await Actions.reported(
-            client.call(appContracts.listStackBranches, { params: { projectId }, query: nextSelection }),
+            client.call(appContracts.listGitHubBranches, { query: { ...nextSelection, projectId } }),
         );
         if (request !== requestVersion.current) return;
         const preferred = items.includes(repository.defaultBranch) ? repository.defaultBranch : (items[0] ?? "");

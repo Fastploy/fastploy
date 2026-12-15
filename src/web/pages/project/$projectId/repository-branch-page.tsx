@@ -24,16 +24,17 @@ export function RepositoryBranchPage({
     busy,
     add,
 }: {
-    projectId: string;
+    /** Without one, the Project is created with the App. */
+    projectId?: string;
     picked: PickedRepository;
     busy?: string;
     add: AddFromBranch;
 }) {
     const [rootDirectory, setRootDirectory] = useState("");
     const rootId = useId();
-    const branches = useApiQuery(appContracts.listStackBranches, {
-        params: { projectId },
+    const branches = useApiQuery(appContracts.listGitHubBranches, {
         query: {
+            projectId,
             githubAppInstallationId: installation.id,
             githubRepositoryId: repository.id,
             githubRepositoryOwner: repository.owner,

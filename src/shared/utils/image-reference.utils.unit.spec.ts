@@ -2,6 +2,7 @@ import { ServiceException } from "../model/service.exception.model";
 import {
     canonicalImage,
     imageDeploymentSource,
+    imageName,
     looksLikeImageReference,
     parseImageReference,
     sameImageRepository,
@@ -116,4 +117,11 @@ describe("canonicalImage", () => {
         expect(canonicalImage("localhost:5000/web:2")).toBe("localhost:5000/web:2");
         expect(canonicalImage("Not An Image")).toBe("Not An Image");
     });
+});
+
+it("names an App after its image's last path segment, without tag or digest", () => {
+    expect(imageName("ghcr.io/acme/web:1.2")).toBe("web");
+    expect(imageName(`redis@sha256:${"a".repeat(64)}`)).toBe("redis");
+    expect(imageName("localhost:5000/api")).toBe("api");
+    expect(imageName(":")).toBe("App");
 });

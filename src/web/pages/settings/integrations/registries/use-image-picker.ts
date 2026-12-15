@@ -70,9 +70,9 @@ export function useImageInspection(image: string, connectionId: string | null) {
     );
 }
 
-/** The Organization's Registry connections. */
-export function useRegistryConnectionChoices() {
-    return useLookup<RegistryConnectionChoice[]>("all", choices, 0);
+/** The Organization's Registry connections, read again whenever `reads` changes, as after one is added. */
+export function useRegistryConnectionChoices(reads = 0) {
+    return useLookup<RegistryConnectionChoice[]>(`all:${reads}`, choices, 0);
 }
 
 /** The images a Registry connection can pull. */

@@ -22,7 +22,7 @@ export default function OverviewPage() {
         <PageShell>
             <BreadcrumbSetter items={CRUMBS} />
             {overview.data ? (
-                <OverviewDashboard data={overview.data.data} computeOptions={overview.data.computeOptions} />
+                <OverviewDashboard data={overview.data.data} />
             ) : overview.error ? (
                 <ErrorBlock presentation={presentFailure(overview.error)} />
             ) : (
