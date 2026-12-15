@@ -1,20 +1,16 @@
 import {
     IconPencil as Edit2,
-    IconPlus,
     IconLock as LockIcon,
     IconDots as MoreHorizontal,
     IconFolder as ProjectIcon,
     IconTrash as Trash,
     IconLockOpen as UnlockedIcon,
 } from "@tabler/icons-react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import type { ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/app/projects";
-import type { ComputeOptionModel } from "@/shared/model/compute-management.model";
 import type { ProjectDeletionModel } from "@/shared/model/project-extended.model";
-import { CatchUtils } from "@/shared/utils/catch.utils";
 import { projectPath } from "@/shared/utils/dashboard-paths.utils";
 import { ConfirmByName } from "@/web/components/custom/confirm-by-name";
 import { DeletingIcon } from "@/web/components/custom/deleting-icon";
@@ -45,11 +41,12 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
-import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
+import { ConnectComputeDialog } from "../compute/compute-dialogs";
 import { EditProjectDialog } from "./edit-project-dialog";
+import { NewProjectButton } from "./new-project-button";
 
 /** Lists at or below this length skip the search field. */
 const SEARCH_THRESHOLD = 8;
@@ -58,16 +55,14 @@ const SEARCH_THRESHOLD = 8;
 export default function ProjectsTable({
     data,
     isAdmin,
-    computeResources,
+    hasCompute,
 }: {
     data: ProjectSummaryModel[];
     /** Owners and admins create, rename and delete Projects. */
     isAdmin: boolean;
-    computeResources: ComputeOptionModel[];
+    /** A Project needs a Compute to run on; without one, the empty list offers to connect it. */
+    hasCompute: boolean;
 }) {
-    const navigate = useNavigate();
-    const pathname = useLocation({ select: (location) => location.pathname });
-    const searchParams = useSearchParams();
     const [projectToDelete, setProjectToDelete] = useState<{
         project: ProjectSummaryModel;
         withoutLastBackup: boolean;
@@ -85,14 +80,6 @@ export default function ProjectsTable({
                 onDelete={() => setProjectToDelete({ project: item, withoutLastBackup: false })}
             />
         );
-    const closeNewProject = () => {
-        const params = new URLSearchParams(searchParams.toString());
-        params.delete("new");
-        CatchUtils.detach(
-            navigate({ href: `${pathname}?${params}`, replace: true, resetScroll: false }),
-            "close the new Project form",
-        );
-    };
 
     return (
         <>
@@ -108,14 +95,10 @@ export default function ProjectsTable({
                 <EmptyState
                     icon={ProjectIcon}
                     title="No Projects yet"
+                    description={hasCompute ? undefined : "Add a Compute to run them on first."}
                     action={
-                        isAdmin && (
-                            <EditProjectDialog computeResources={computeResources}>
-                                <Button variant="secondary">
-                                    <IconPlus /> Create Project
-                                </Button>
-                            </EditProjectDialog>
-                        )
+                        isAdmin &&
+                        (hasCompute ? <NewProjectButton variant="secondary" followsLink /> : <ConnectComputeDialog />)
                     }
                 />
             ) : (
@@ -126,20 +109,10 @@ export default function ProjectsTable({
                     onDeleteWithoutBackup={(project) => setProjectToDelete({ project, withoutLastBackup: true })}
                 />
             )}
-            {isAdmin && searchParams.get("new") === "project" && (
-                <EditProjectDialog
-                    computeResources={computeResources}
-                    open
-                    onOpenChange={(dialogOpen) => {
-                        if (!dialogOpen) closeNewProject();
-                    }}
-                />
-            )}
             {projectToEdit && (
                 <EditProjectDialog
                     key={projectToEdit.id}
                     existingItem={projectToEdit}
-                    computeResources={computeResources}
                     open
                     onOpenChange={(dialogOpen) => {
                         if (!dialogOpen) setProjectToEdit(undefined);

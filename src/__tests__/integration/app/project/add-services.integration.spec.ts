@@ -89,10 +89,8 @@ const createAppFromQuickSource = async (projectId: string, environmentId: string
     );
     return { ...result, data: result.data?.appId, message: result.data?.message ?? result.message };
 };
-const listProjectGitHubRepositories = (projectId: string, _environmentId: string, installationId: string) =>
-    api.call(
-        api.client.call(appContracts.listProjectRepositories, { params: { projectId }, query: { installationId } }),
-    );
+const listProjectGitHubRepositories = (projectId: string | undefined, installationId: string) =>
+    api.call(api.client.call(appContracts.listGitHubRepositories, { query: { installationId, projectId } }));
 const linkFileStack = (
     projectId: string,
     body: Parameters<typeof api.client.call<typeof appContracts.linkFileStack>>[1]["body"],
@@ -121,6 +119,7 @@ describe("adding services to an Environment", () => {
     let projectId: string;
     let environmentId: string;
     let installationId: string;
+    let organizationId: string;
 
     beforeEach(async () => {
         vi.stubEnv("FP_PLATFORM_DOMAIN", "fastploy.app");
@@ -132,6 +131,7 @@ describe("adding services to an Environment", () => {
         const { project, environment } = await createTestProjectAndEnvironment("Shop", organization.id, compute.id);
         projectId = project.id;
         environmentId = environment.id;
+        organizationId = organization.id;
         auth.session = {
             userId: "user-1",
             email: "owner@shop.test",
@@ -384,9 +384,9 @@ describe("adding services to an Environment", () => {
         github.files.set("acme/api@feature/search:apps/web/Dockerfile", "FROM node:24-slim\nEXPOSE 4000\n");
         const source = repository("api");
         const listed = await api.call(
-            api.client.call(appContracts.listStackBranches, {
-                params: { projectId },
+            api.client.call(appContracts.listGitHubBranches, {
                 query: {
+                    projectId,
                     githubAppInstallationId: installationId,
                     githubRepositoryId: "1",
                     githubRepositoryOwner: "acme",
@@ -466,7 +466,7 @@ describe("adding services to an Environment", () => {
         await ctx
             .getDataAccess()
             .client.gitHubAppInstallation.update({ where: { id: installationId }, data: { removedAt: new Date() } });
-        await expect(listProjectGitHubRepositories(projectId, environmentId, installationId)).resolves.toMatchObject({
+        await expect(listProjectGitHubRepositories(projectId, installationId)).resolves.toMatchObject({
             status: "error",
             message:
                 "The Fastploy GitHub App was uninstalled from acme. Install it again under Settings, Integrations.",
@@ -544,5 +544,59 @@ describe("adding services to an Environment", () => {
             where: { stackId: (linked.data as { stackId: string }).stackId },
         });
         expect(draft.status).not.toBe("INVALID");
+    });
+
+    describe("a first App in a new Project", () => {
+        const createProject = (body: { name: string; computeId?: string }) =>
+            api.call(api.client.call(appContracts.createProject, { body }));
+
+        it("lists repositories without a Project, then makes the Project on the only Compute, numbering a name that is taken", async () => {
+            const source = repository("Shop Project");
+            const listed = await listProjectGitHubRepositories(undefined, installationId);
+            expect(listed.data?.map(({ name }) => name)).toEqual(["Shop Project"]);
+
+            const first = await createProject({ name: "Shop Project" });
+            const second = await createProject({ name: "Shop Project" });
+
+            expect(first.data?.name).toBe("Shop Project 2");
+            expect(second.data?.name).toBe("Shop Project 3");
+            const db = ctx.getDataAccess().client;
+            const environment = await db.environment.findUniqueOrThrow({
+                where: { id: first.data?.environmentId ?? "" },
+            });
+            expect(environment).toMatchObject({ projectId: first.data?.id, type: "PRODUCTION" });
+            const created = await createAppFromQuickSource(first.data?.id ?? "", environment.id, source);
+            expect(created.status).toBe("success");
+            expect(await db.app.count({ where: { projectId: first.data?.id } })).toBe(1);
+        });
+
+        it("asks which Compute when the Organization has several, and needs one", async () => {
+            const db = ctx.getDataAccess().client;
+            const other = await db.compute.create({ data: { organizationId, name: "Other", status: "READY" } });
+
+            await expect(createProject({ name: "web" })).resolves.toMatchObject({
+                status: "error",
+                message: "Choose the Compute the Project runs on.",
+            });
+            const created = await createProject({ name: "web", computeId: other.id });
+            const environment = await db.environment.findFirstOrThrow({ where: { projectId: created.data?.id } });
+            expect(environment.computeId).toBe(other.id);
+
+            await db.environment.deleteMany({ where: { organizationId } });
+            await db.compute.deleteMany({ where: { organizationId } });
+            await expect(createProject({ name: "api" })).resolves.toMatchObject({
+                status: "error",
+                message: "Connect a Compute before creating a Project.",
+            });
+        });
+
+        it("lets only those who create Projects browse repositories without one", async () => {
+            repository("shop");
+            auth.session = { ...auth.session, organizationRole: "member" } as UserSession;
+
+            await expect(listProjectGitHubRepositories(undefined, installationId)).resolves.toMatchObject({
+                status: "error",
+            });
+        });
     });
 });

@@ -21,7 +21,9 @@ function withRouting(api: ReturnType<typeof createTestApi>) {
     );
 }
 
-vi.mock("../projects/edit-project-dialog", () => ({ EditProjectDialog: () => <button type="button">Create</button> }));
+vi.mock("../projects/new-project-button", () => ({
+    NewProjectButton: () => <button type="button">New Project</button>,
+}));
 vi.mock("../compute/compute-dialogs", () => ({ ConnectComputeDialog: () => <button type="button">Connect</button> }));
 
 const apps = ["web", "api", "worker"].map((name) => ({
@@ -123,7 +125,7 @@ function renderDashboard(overview: OverviewData, alerts: AlertRow[] | ApiProblem
     return render(
         <TooltipProvider>
             <SidebarCount />
-            <OverviewDashboard data={overview} computeOptions={[]} />
+            <OverviewDashboard data={overview} />
         </TooltipProvider>,
         { wrapper: withRouting(api) },
     );
@@ -143,7 +145,7 @@ it("checks the Apps before it answers, then says everything runs", () => {
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All 3 Apps are running");
     expect(screen.getByText(/^2 Servers/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New Project" })).toBeTruthy();
     expect(screen.queryByText("Needs attention")).toBeNull();
     expect(screen.getByText("No deployments yet")).toBeTruthy();
 });
@@ -196,7 +198,7 @@ it("asks an admin without Compute to connect one before creating a Project", () 
     expect(screen.getByText("No Projects yet")).toBeTruthy();
     expect(screen.getByText("Add a Compute to run them on first.")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Compute" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New Project" })).toBeNull();
     expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(1);
 });
 

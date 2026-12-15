@@ -8,7 +8,7 @@ import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { ZeeliVaultConnectNotice } from "@/web/pages/project/$projectId/zeeli-vault-settings";
-import { EditProjectDialog } from "./edit-project-dialog";
+import { NewProjectButton } from "./new-project-button";
 import ProjectsTable from "./projects-table";
 
 /** A deleting Project's row follows its Apps as they go, and leaves once the Project has. */
@@ -30,18 +30,14 @@ export default function ProjectsPage() {
         <PageShell>
             <PageHeader
                 title="Projects"
-                // With no Projects yet, the empty list offers Create Project itself.
-                actions={
-                    isAdmin &&
-                    data &&
-                    data.projects.length > 0 && <EditProjectDialog computeResources={data.computes} />
-                }
+                // With no Projects yet, the empty list offers New Project itself.
+                actions={isAdmin && data && data.projects.length > 0 && <NewProjectButton followsLink />}
             />
             <ZeeliVaultConnectNotice />
             {error ? (
                 <ErrorBlock presentation={presentFailure(error)} />
             ) : data ? (
-                <ProjectsTable isAdmin={isAdmin} data={data.projects} computeResources={data.computes} />
+                <ProjectsTable isAdmin={isAdmin} data={data.projects} hasCompute={data.computes.length > 0} />
             ) : (
                 <Skeleton className="h-40 w-full" />
             )}

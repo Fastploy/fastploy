@@ -133,6 +133,18 @@ class ProjectService {
         return dataAccess.client.project.findUniqueOrThrow({ where: { id } });
     }
 
+    /** `name`, or the first of "name 2", "name 3"… no Project of the Organization has. */
+    async unusedName(organizationId: string, name: string): Promise<string> {
+        const taken = await dataAccess.client.project.findMany({
+            where: { organizationId, name: { startsWith: name } },
+            select: { name: true },
+        });
+        const names = new Set(taken.map((project) => project.name));
+        let candidate = name;
+        for (let number = 2; names.has(candidate); number++) candidate = `${name} ${number}`;
+        return candidate;
+    }
+
     /** Made together or not at all. */
     async create(organizationId: string, computeId: string, name: string): Promise<Project> {
         try {

@@ -71,10 +71,7 @@ export const overviewContracts = {
         path: "/overview",
         summary:
             "The Overview of the active Organization: the Projects and Apps the person may read, recent Deployments, and for owners and admins Compute; its Alerts are the Alerts page's",
-        response: z.object({
-            data: overviewDataSchema,
-            computeOptions: z.array(z.object({ id: z.string(), name: z.string() })),
-        }),
+        response: z.object({ data: overviewDataSchema }),
         access: { kind: "signedIn" },
     }),
 };

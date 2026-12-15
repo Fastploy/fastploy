@@ -128,14 +128,14 @@ describe("EnvironmentSwitcher", () => {
     });
 
     it("renames the Project", async () => {
-        api.answer(appContracts.saveProject, { id: "project-1", created: false });
+        api.answer(appContracts.renameProject, { id: "project-1" });
         renderSwitcher();
         openMenu();
         fireEvent.click(screen.getByRole("menuitem", { name: /Rename Project/ }));
         fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lab 2" } });
         expect(screen.getByRole("dialog", { name: "Rename Project" })).toBeTruthy();
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Rename" })));
-        expect(callsOf(appContracts.saveProject)[0]?.body).toEqual({ projectName: "Lab 2", projectId: "project-1" });
+        expect(callsOf(appContracts.renameProject)[0]?.body).toEqual({ projectId: "project-1", name: "Lab 2" });
     });
 
     it("creates an Environment and opens it", async () => {

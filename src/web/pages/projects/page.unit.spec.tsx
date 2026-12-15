@@ -35,10 +35,14 @@ afterEach(() => {
 });
 
 describe("Projects page", () => {
-    it("lists the Projects from the API, with Create Project for admins", async () => {
+    it("lists the Projects from the API, with New Project for admins", async () => {
         const api = createTestApi();
         api.answer(appContracts.getMe, testMe());
-        api.answer(appContracts.listProjects, { projects: [project("p1", "Shop")], computes: [] });
+        api.answer(appContracts.listProjects, {
+            projects: [project("p1", "Shop")],
+            computes: [{ id: "c1", name: "Main" }],
+        });
+        api.answer(appContracts.getNewProjectMenu, { githubInstallations: [], templates: [] });
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>
@@ -48,7 +52,7 @@ describe("Projects page", () => {
             </routing.wrapper>,
         );
         expect(await screen.findByRole("link", { name: "Open Shop" })).toBeTruthy();
-        await waitFor(() => expect(screen.getAllByRole("button", { name: /Create Project/ })).toHaveLength(1));
+        await waitFor(() => expect(screen.getAllByRole("button", { name: /New Project/ })).toHaveLength(1));
     });
 
     it("reads the list again while a deletion runs, until the Project is gone", async () => {
@@ -56,7 +60,10 @@ describe("Projects page", () => {
         api.answer(appContracts.getMe, testMe({ admin: false }));
         const deleting = { total: 1, deleted: 0, error: null, stopped: false, lastBackupFailed: false };
         const answers = [[project("p1", "Lab", deleting)], []];
-        api.answer(appContracts.listProjects, () => ({ projects: answers.shift() ?? [], computes: [] }));
+        api.answer(appContracts.listProjects, () => ({
+            projects: answers.shift() ?? [],
+            computes: [],
+        }));
         const routing = createTestRouter("/projects");
         render(
             <routing.wrapper>
@@ -66,7 +73,7 @@ describe("Projects page", () => {
             </routing.wrapper>,
         );
         expect(await screen.findByText("Lab")).toBeTruthy();
-        expect(screen.queryByRole("button", { name: /Create Project/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /New Project/ })).toBeNull();
         await waitFor(() => expect(screen.getByText("No Projects yet")).toBeTruthy(), { timeout: 4_000 });
     }, 10_000);
 });

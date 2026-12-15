@@ -5,7 +5,7 @@ import appDeploymentService from "@/server/deployments/app-deployment.service";
 import projectService from "@/server/projects/project.service";
 import type { OutputOf } from "@/shared/api/client";
 import type { overviewContracts } from "@/shared/contracts/app/overview";
-import { countComputeWorkloads, toComputeOption, toComputeSummary } from "@/shared/model/compute-management.model";
+import { countComputeWorkloads, toComputeSummary } from "@/shared/model/compute-management.model";
 import type { ServerResourceModel } from "@/shared/model/server-resource.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
@@ -154,7 +154,7 @@ class OverviewService {
                     ramUsageBytes,
                 })),
         };
-        return { data, computeOptions: computeResources.map(toComputeOption) };
+        return { data };
     }
 }
 

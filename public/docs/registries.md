@@ -4,7 +4,7 @@ An App can run a container image instead of building a repository. Public images
 
 ## Connect a registry
 
-In **Settings > Integrations**, add a Registry connection with the registry's host, a username and a token. Fastploy signs in with the token before it saves the connection, so a wrong token fails there and says why, not at a deploy.
+In **Settings > Integrations**, add a Registry connection with the registry's host, a username and a token. An admin can also add one while adding an image: **Connect a registry** on the New menu's Container Image page opens the same form, and once it is saved the page lists that registry's repositories. Fastploy signs in with the token before it saves the connection, so a wrong token fails there and says why, not at a deploy.
 
 ### GitHub Container Registry
 
