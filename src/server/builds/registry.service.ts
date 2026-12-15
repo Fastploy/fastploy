@@ -4,8 +4,10 @@ import { COMPUTE_REGISTRY, COMPUTE_REGISTRY_SHARED, resolveImageReference } from
 import containerRegistryAdapter from "../adapters/container-registry.adapter";
 import dataAccess from "../adapters/db.client";
 import { RegistryApiAdapter } from "../adapters/registry-api.adapter";
+import { POSTGRES_REGISTRY_REPOSITORY, postgresImages } from "../apps/postgres-images";
 import computeRegistryService from "../compute/compute-registry.service";
 import { gatewayKey } from "../compute/gateway-key.utils";
+import { CryptoUtils } from "../utils/crypto.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { adminAuthorization, pullCredential } from "../utils/registry-credentials.utils";
 import { copyImageInto, copyTag } from "./image-copy.utils";
@@ -117,6 +119,47 @@ async function tasksRunning(computeId: string) {
     });
 }
 
+/** How a runtime spec names a PostgreSQL image's copy: `registry.fastploy.internal/fastploy/postgres:18.6@sha256:…`. */
+const POSTGRES_COPY = new RegExp(
+    `${COMPUTE_REGISTRY.replaceAll(".", "\\.")}/${POSTGRES_REGISTRY_REPOSITORY}(?::[\\w.-]+)?@(sha256:[a-f0-9]{64})`,
+    "g",
+);
+
+/**
+ * The tags of this release's PostgreSQL images and of those the Compute's Replicas run, which a Server pulls again to
+ * start one elsewhere. Undefined while a Deployment of the Compute is open, since one rolling back copies an earlier
+ * release's images before any Replica names them, or while the release names none.
+ */
+async function postgresCopiesInUse(computeId: string) {
+    const configured = process.env.FP_POSTGRES_IMAGES?.trim() ? postgresImages() : [];
+    if (configured.length === 0) return undefined;
+    const [open, replicas] = await Promise.all([
+        dataAccess.client.appDeployment.findFirst({
+            where: { status: { in: OPEN_DEPLOYMENTS }, app: { environment: { computeId } } },
+            select: { id: true },
+        }),
+        dataAccess.client.replica.findMany({
+            where: { server: { computeId }, desiredState: { not: "STOP" } },
+            select: {
+                runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
+                deployment: { select: { runtimeSpec: { select: { specHash: true, encryptedSpec: true } } } },
+            },
+        }),
+    ]);
+    if (open) return undefined;
+    const specs = new Map(
+        replicas.flatMap(({ runtimeSpec, deployment }) =>
+            [runtimeSpec, deployment?.runtimeSpec].flatMap((spec) =>
+                spec ? [[spec.specHash, spec.encryptedSpec]] : [],
+            ),
+        ) as [string, string][],
+    );
+    const digests = configured.map((image) => image.split("@")[1] ?? "");
+    for (const spec of specs.values())
+        for (const [, digest] of CryptoUtils.decrypt(spec).matchAll(POSTGRES_COPY)) digests.push(digest);
+    return new Set(digests.map(copyTag));
+}
+
 /**
  * The shared ones (`fastploy/…`) hold Fastploy's own images, which every Compute keeps while a Deployment may name
  * them, so cleanups and purges leave them.
@@ -185,10 +228,40 @@ class RegistryService {
                 const unused = tags.filter((tag) => !keep.includes(tag));
                 return unused.length > 0 ? registry.deleteImages(repository, unused, keep) : 0;
             });
+            const postgres = await this.prunePostgresCopies(registry, computeId).catch((error: unknown) => {
+                console.warn(
+                    `[Registry] The PostgreSQL images in ${computeId}'s registry are left to the next cleanup.`,
+                    error,
+                );
+                return 0;
+            });
             // Collecting also frees the caches newer builds replaced, which no tag names any more.
             await this.requestCollection(computeId);
-            return freed.reduce((total, size) => total + size, 0);
+            return freed.reduce((total, size) => total + size, postgres);
         });
+    }
+
+    /**
+     * Each release copies its PostgreSQL images into `fastploy/postgres`, tagged by digest. Garbage collection reads
+     * every tag for each manifest it keeps, so the copies earlier releases left slowed it with each release until it
+     * no longer finished. Only the copies in use stay; a Deployment copies what it runs again before it starts. Left
+     * to a later cleanup while an image is copied, which may name a manifest an unused copy shares.
+     */
+    private async prunePostgresCopies(registry: RegistryApiAdapter, computeId: string) {
+        let freed = 0;
+        await computeRegistryService.unlessCopying(computeId, async () => {
+            const inUse = await postgresCopiesInUse(computeId);
+            if (!inUse) return;
+            const tags = await registry.listTagsForImage(POSTGRES_REGISTRY_REPOSITORY);
+            const unused = tags.filter((tag) => !inUse.has(tag));
+            if (unused.length === 0) return;
+            const keep = tags.filter((tag) => inUse.has(tag));
+            freed = await registry.deleteImages(POSTGRES_REGISTRY_REPOSITORY, unused, keep);
+            console.log(
+                `[Registry] Deleted ${unused.length} PostgreSQL images earlier releases left in ${computeId}'s registry.`,
+            );
+        });
+        return freed;
     }
 
     /** Left to a later cleanup while an image is copied: builds wait for a collection, which would wait for the copy. */
