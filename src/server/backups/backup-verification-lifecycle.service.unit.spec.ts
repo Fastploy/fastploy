@@ -106,6 +106,24 @@ describe("a Test restore's end", () => {
         expect(mocks.createDeletion).toHaveBeenCalledOnce();
     });
 
+    it("cancels only a Test restore still open, then lets its throwaway Volume go", async () => {
+        mocks.findUnique.mockResolvedValue(testRestore({ status: "CANCELLED" }));
+
+        await backupVerificationLifecycleService.cancel("verification-1");
+
+        expect(mocks.updateMany).toHaveBeenCalledWith({
+            where: { id: "verification-1", status: { in: OPEN } },
+            data: {
+                activeKey: null,
+                errorCode: "CANCELLED_BY_USER",
+                errorMessage: "Cancelled.",
+                finishedAt: expect.any(Date),
+                status: "CANCELLED",
+            },
+        });
+        expect(mocks.createDeletion).toHaveBeenCalledOnce();
+    });
+
     it("lets go of every throwaway Volume an ended Test restore still holds, on the worker's tick", async () => {
         mocks.findMany.mockResolvedValue([{ id: "verification-1" }, { id: "verification-2" }]);
         mocks.findUnique.mockImplementation(async ({ where }) =>

@@ -10,8 +10,7 @@ const mocks = vi.hoisted(() => ({
     removeRun: vi.fn(),
     updateBackupRun: vi.fn(),
     updateRestoreRun: vi.fn(),
-    updateVerification: vi.fn(),
-    releaseVerification: vi.fn(),
+    cancelVerification: vi.fn(),
 }));
 
 vi.mock("../adapters/db.client", () => ({
@@ -19,7 +18,7 @@ vi.mock("../adapters/db.client", () => ({
         client: {
             backupRun: { findFirst: mocks.findBackupRun, updateMany: mocks.updateBackupRun },
             task: { findUnique: mocks.findTask },
-            backupVerification: { findFirst: mocks.findVerification, update: mocks.updateVerification },
+            backupVerification: { findFirst: mocks.findVerification },
             restoreRun: {
                 findFirst: mocks.findRestoreRun,
                 update: mocks.updateRestoreRun,
@@ -34,7 +33,7 @@ vi.mock("./backup-live.utils", () => ({ backupRunChanged: vi.fn(), restoreRunCha
 vi.mock("./database-restore-run.service", () => ({
     default: { putBack: mocks.putBack, proceed: mocks.proceedRestore },
 }));
-vi.mock("./backup-verification-lifecycle.service", () => ({ default: { release: mocks.releaseVerification } }));
+vi.mock("./backup-verification-lifecycle.service", () => ({ default: { cancel: mocks.cancelVerification } }));
 
 import backupOperationCancellationService from "./backup-operation-cancellation.service";
 
@@ -270,7 +269,7 @@ describe("BackupOperationCancellationService", () => {
         expect(mocks.updateRestoreRun).not.toHaveBeenCalled();
     });
 
-    it("cancels an active verification's task and releases the artifact lock", async () => {
+    it("stops an active Test restore's task, then closes it", async () => {
         mocks.findVerification.mockResolvedValue({
             id: "verification-1",
             activeKey: "artifact-1",
@@ -288,11 +287,7 @@ describe("BackupOperationCancellationService", () => {
         await backupOperationCancellationService.cancelVerification("organization-1", "verification-1");
 
         expect(mocks.cancelTask).toHaveBeenCalledWith("task-verify");
-        expect(mocks.updateVerification).toHaveBeenCalledWith({
-            where: { id: "verification-1" },
-            data: expect.objectContaining({ activeKey: null, status: "CANCELLED", errorCode: "CANCELLED_BY_USER" }),
-        });
-        expect(mocks.releaseVerification).toHaveBeenCalledWith("verification-1");
+        expect(mocks.cancelVerification).toHaveBeenCalledExactlyOnceWith("verification-1");
     });
 
     it("stops a Volume Backup's Test restore while its throwaway Volume is still being made, and lets the Volume go", async () => {
@@ -306,10 +301,6 @@ describe("BackupOperationCancellationService", () => {
         await backupOperationCancellationService.cancelVerification("organization-1", "verification-2");
 
         expect(mocks.cancelTask).not.toHaveBeenCalled();
-        expect(mocks.updateVerification).toHaveBeenCalledWith({
-            where: { id: "verification-2" },
-            data: expect.objectContaining({ status: "CANCELLED" }),
-        });
-        expect(mocks.releaseVerification).toHaveBeenCalledExactlyOnceWith("verification-2");
+        expect(mocks.cancelVerification).toHaveBeenCalledExactlyOnceWith("verification-2");
     });
 });

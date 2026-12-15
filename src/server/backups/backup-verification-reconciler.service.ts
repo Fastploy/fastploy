@@ -110,7 +110,12 @@ class BackupVerificationReconcilerService {
             await this.completeWith(verification, outcome.result);
             return ended;
         }
-        if (outcome.errorCode === "CANCELLED_BY_USER") return ended;
+        // Stopping it closes it before its task ends, so one still open here was stopped by something that did not
+        // record it, such as its App's deletion.
+        if (outcome.errorCode === "CANCELLED_BY_USER") {
+            await backupVerificationLifecycleService.cancel(verification.id);
+            return ended;
+        }
         const unavailable = unavailableExtensions(outcome.detail);
         if (unavailable.length > 0) await this.failMissing(verification.id, unavailable);
         else await this.fail(verification.id, outcome.errorCode, failureMessage(outcome));

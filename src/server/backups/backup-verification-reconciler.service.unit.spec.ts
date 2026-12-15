@@ -328,8 +328,20 @@ describe("BackupVerificationReconcilerService", () => {
         );
     });
 
-    it("leaves a cancelled Test restore as its cancellation recorded it", async () => {
+    it("closes a Test restore whose task something else stopped, such as its App's deletion", async () => {
         mocks.findVerificationUnique.mockResolvedValue(verification());
+        mocks.findTask.mockResolvedValue(ended({ state: "FAILED", cancelled: true, output: "" }));
+
+        await backupVerificationReconcilerService.reconcile("verification-1");
+
+        expect(mocks.verificationUpdateMany).toHaveBeenCalledExactlyOnceWith({
+            where: { id: "verification-1", status: { in: ["PENDING", "RUNNING"] } },
+            data: expect.objectContaining({ status: "CANCELLED", activeKey: null, errorCode: "CANCELLED_BY_USER" }),
+        });
+    });
+
+    it("leaves a Test restore its cancellation already closed", async () => {
+        mocks.findVerificationUnique.mockResolvedValue(verification({ status: "CANCELLED" }));
         mocks.findTask.mockResolvedValue(ended({ state: "FAILED", cancelled: true, output: "" }));
 
         await backupVerificationReconcilerService.reconcile("verification-1");
