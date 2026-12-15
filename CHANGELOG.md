@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.74.0](https://github.com/Fastploy/fastploy/compare/v0.73.0...v0.74.0) (2026-12-15)
+
+### Features
+
+* **cloudflare:** fix SSL, create R2 keys, purge cache on deploy, show traffic ([#151](https://github.com/Fastploy/fastploy/issues/151)) ([04b9693](https://github.com/Fastploy/fastploy/commit/04b9693b6c2a48f0499ed46abab000062a141fbb))
+
 ## [0.73.0](https://github.com/Fastploy/fastploy/compare/v0.72.0...v0.73.0) (2026-12-15)
 
 ### Features
