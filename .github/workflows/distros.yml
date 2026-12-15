@@ -74,6 +74,6 @@ jobs:
             exit 0
           fi
           body="$RUNNER_TEMP/issue.md"
-          printf 'The nightly distro matrix of `main` at %s did not pass (%s): %s\n' "$GITHUB_SHA" "$RESULT" "$RUN_URL" >"$body"
+          echo "The nightly distro matrix of main at $GITHUB_SHA did not pass ($RESULT): $RUN_URL" >"$body"
           node tools/rolling-issue.mjs open "$title" "$body"
           exit 1
