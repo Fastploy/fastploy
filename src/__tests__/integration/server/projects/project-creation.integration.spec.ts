@@ -10,7 +10,7 @@ describe("Project creation", () => {
         vi.restoreAllMocks();
     });
 
-    it("makes the Project with its protected Production Environment on the Compute, and tells the Organization", async () => {
+    it("makes the Project with its Production Environment on the Compute, unprotected until something deploys, and tells the Organization", async () => {
         const { organization, compute } = await createTestOrganizationAndCompute("project-creation");
         const publish = vi.spyOn(liveChanges, "publish");
 
@@ -18,7 +18,13 @@ describe("Project creation", () => {
 
         expect(project).toMatchObject({ organizationId: organization.id, name: "Shop" });
         expect(await db().environment.findMany({ where: { projectId: project.id } })).toEqual([
-            expect.objectContaining({ name: "Production", type: "PRODUCTION", protected: true, computeId: compute.id }),
+            expect.objectContaining({
+                name: "Production",
+                type: "PRODUCTION",
+                protected: false,
+                deployedAt: null,
+                computeId: compute.id,
+            }),
         ]);
         expect(publish).toHaveBeenCalledWith({ topic: "organization", id: organization.id, kind: "projects" });
     });

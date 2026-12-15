@@ -76,3 +76,12 @@ it.each([true, false])("links owners and admins to General settings (%s)", async
     const settings = screen.queryByRole("menuitem", { name: "General settings" });
     expect(settings?.getAttribute("href") ?? null).toBe(canManage ? "/settings/general" : null);
 });
+
+it("opens on the raised popover surface at full opacity, with no fade over the sidebar", async () => {
+    renderOrganizations([{ id: "one", name: "Acme" }]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Switch organization: Acme" }), { key: "ArrowDown" });
+    const menu = await screen.findByRole("menu");
+    expect(menu.className).toContain("bg-popover");
+    expect(menu.className).toContain("shadow-lg");
+    expect(menu.style.animation).toBe("none");
+});

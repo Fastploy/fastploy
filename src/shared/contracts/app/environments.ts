@@ -25,7 +25,8 @@ export const environmentsContracts = {
         surface: "app",
         method: "POST",
         path: "/environments",
-        summary: "Create an Environment in a Project, optionally copying another's Apps",
+        summary:
+            "Create an Environment in a Project, or duplicate another of its Environments with copyFromEnvironmentId",
         body: createEnvironmentModel.extend({ projectId: z.string() }),
         response: EnvironmentModel,
         access: { kind: "organization", role: "admin" },

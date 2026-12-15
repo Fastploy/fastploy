@@ -20,6 +20,7 @@ import alertService from "../alerts/alert.service";
 import type { BuiltImage } from "../builds/registry.service";
 import githubDeploymentService from "../connections/github-deployment.service";
 import notificationService from "../platform/notification.service";
+import environmentService from "../projects/environment.service";
 import { recordedErrorMessage } from "../utils/api-response.utils";
 import { CryptoUtils } from "../utils/crypto.utils";
 import { withDeadline } from "../utils/deadline.utils";
@@ -335,7 +336,10 @@ export class AppDeploymentService {
         appChanged(appId);
         announce({ appId, deploymentId: id, succeeded: !failure, detail: failure });
         if (failure) await alertService.openForApp(appId, "DEPLOYMENT_FAILED", failure, "deployments");
-        else await alertService.resolveForApp(appId, "DEPLOYMENT_FAILED");
+        else {
+            await alertService.resolveForApp(appId, "DEPLOYMENT_FAILED");
+            await environmentService.markDeployed(appId);
+        }
         return true;
     }
 

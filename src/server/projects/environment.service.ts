@@ -54,7 +54,6 @@ class EnvironmentService {
                     name: input.name,
                     slug,
                     type: input.type,
-                    protected: input.type === "PRODUCTION",
                 },
             });
         } catch (error: unknown) {
@@ -180,6 +179,24 @@ class EnvironmentService {
             });
             return Object.keys(variables);
         });
+    }
+
+    /**
+     * Run after each successful rollout of the App. The first one in its Environment turns deletion protection on,
+     * once: from then on the Environment holds data, and someone who turns protection off keeps it off. Environment
+     * Previews are deleted with their pull request, so they never take it.
+     */
+    async markDeployed(appId: string) {
+        const environment = await dataAccess.client.environment.findFirst({
+            where: { apps: { some: { id: appId } }, deployedAt: null, type: { not: "PREVIEW" } },
+            select: { id: true, organizationId: true },
+        });
+        if (!environment) return;
+        const { count } = await dataAccess.client.environment.updateMany({
+            where: { id: environment.id, deployedAt: null },
+            data: { deployedAt: new Date(), protected: true },
+        });
+        if (count > 0) this.invalidate(environment.organizationId);
     }
 
     async setProtection(organizationId: string, environmentId: string, protectedEnvironment: boolean) {

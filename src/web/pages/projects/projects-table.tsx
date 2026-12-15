@@ -372,32 +372,12 @@ function ProtectedEnvironmentRow({
     );
 }
 
-/**
- * Deleting a Project is blocked by any protected Environment. The dialog lists those Environments with
- * what they are now and one button to change it, so the block can be lifted here instead of on another
- * page, and the name is asked for only once nothing blocks.
- */
-function DeleteProjectDialog({
-    project,
-    withoutLastBackup,
-    onClose,
-}: {
-    project: ProjectSummaryModel;
-    /** Deletes the Apps without the last Backup an App's failed one stopped them at. */
-    withoutLastBackup: boolean;
-    onClose: () => void;
-}) {
-    const [confirmationName, setConfirmationName] = useState("");
+/** Each Environment's deletion protection as the dialog last set it, and the switch that changes one. */
+function useProtectionToggle(project: ProjectSummaryModel, setPending: (pending: boolean) => void) {
     const [protection, setProtection] = useState(
         () => new Map(project.environments.map((environment) => [environment.id, environment.protected])),
     );
-    const [pending, setPending] = useState(false);
-    const [failure, setFailure] = useState<string>();
-    const protectedEnvironments = project.environments.filter((environment) => protection.get(environment.id));
-    const everProtected = project.environments.filter((environment) => environment.protected);
     const protect = useApiMutation(appContracts.setEnvironmentProtection, { problems: "caller" });
-    const deletion = useApiMutation(appContracts.deleteProject, { problems: "caller" });
-
     // Disabling the switch waits for a render; a second click in that gap would flip it back.
     const toggling = useRef(false);
     const toggleProtection = async (environmentId: string, value: boolean) => {
@@ -415,6 +395,84 @@ function DeleteProjectDialog({
             setPending(false);
         }
     };
+    return { protection, toggleProtection };
+}
+
+/** The Environments that were protected when the dialog opened, each with what it is now and the switch. */
+function ProtectedEnvironmentList({
+    environments,
+    protection,
+    pending,
+    onChange,
+}: {
+    environments: ProjectSummaryModel["environments"];
+    protection: Map<string, boolean>;
+    pending: boolean;
+    onChange: (environmentId: string, locked: boolean) => void;
+}) {
+    if (environments.length === 0) return null;
+    const blocked = environments.some((environment) => protection.get(environment.id));
+    return (
+        <div className="space-y-2">
+            {blocked && (
+                <p className="text-copy-13 text-muted-foreground">
+                    Turn off deletion protection to delete this Project.
+                </p>
+            )}
+            <ul aria-label="Protected Environments" className="divide-y rounded-lg border">
+                {environments.map((environment) => (
+                    <ProtectedEnvironmentRow
+                        key={environment.id}
+                        name={environment.name}
+                        locked={protection.get(environment.id) ?? false}
+                        pending={pending}
+                        onChange={(value) => onChange(environment.id, value)}
+                    />
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+/** Whether deleting it loses something that ran: an App deployed successfully in one of its Environments. */
+function holdsData(project: ProjectSummaryModel) {
+    return project.apps.length > 0 && project.environments.some((environment) => environment.deployedAt !== null);
+}
+
+/** What deleting it removes, in the dialog's own words. */
+function deletionDescription(project: ProjectSummaryModel, withoutLastBackup: boolean) {
+    if (withoutLastBackup)
+        return "Its Apps go without the last Backup that failed. Whatever they stored since their latest Backup is gone for good. This can't be undone.";
+    if (holdsData(project)) return "Deletes all its Apps and their data. This can't be undone.";
+    return "Nothing has deployed in it yet, so no data is lost.";
+}
+
+/**
+ * Deleting a Project is blocked by any protected Environment. The dialog lists those Environments with
+ * what they are now and one button to change it, so the block can be lifted here instead of on another
+ * page. The name is asked for only once nothing blocks, and only when the Project holds data: an empty
+ * one is deleted with a plain confirm.
+ */
+function DeleteProjectDialog({
+    project,
+    withoutLastBackup,
+    onClose,
+}: {
+    project: ProjectSummaryModel;
+    /** Deletes the Apps without the last Backup an App's failed one stopped them at. */
+    withoutLastBackup: boolean;
+    onClose: () => void;
+}) {
+    // A deletion without a last Backup is only offered for Apps that hold data.
+    const askName = withoutLastBackup || holdsData(project);
+    const [typedName, setConfirmationName] = useState("");
+    const confirmationName = askName ? typedName : project.name;
+    const [pending, setPending] = useState(false);
+    const [failure, setFailure] = useState<string>();
+    const { protection, toggleProtection } = useProtectionToggle(project, setPending);
+    const protectedEnvironments = project.environments.filter((environment) => protection.get(environment.id));
+    const everProtected = project.environments.filter((environment) => environment.protected);
+    const deletion = useApiMutation(appContracts.deleteProject, { problems: "caller" });
 
     const remove = async (event: React.FormEvent) => {
         event.preventDefault();
@@ -441,51 +499,35 @@ function DeleteProjectDialog({
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>
-                        {withoutLastBackup
-                            ? `Delete ${project.name} without a last Backup?`
-                            : `Delete ${project.name}?`}
+                        {`Delete ${project.name}${withoutLastBackup ? " without a last Backup" : ""}?`}
                     </DialogTitle>
-                    <DialogDescription>
-                        {withoutLastBackup
-                            ? "Its Apps go without the last Backup that failed. Whatever they stored since their latest Backup is gone for good. This can't be undone."
-                            : "Deletes all its Apps and their data. This can't be undone."}
-                    </DialogDescription>
+                    <DialogDescription>{deletionDescription(project, withoutLastBackup)}</DialogDescription>
                 </DialogHeader>
                 <form onSubmit={Actions.handler(remove)} className="contents">
-                    <DialogBody className="space-y-6">
-                        {everProtected.length > 0 && (
-                            <div className="space-y-2">
-                                {protectedEnvironments.length > 0 && (
-                                    <p className="text-copy-13 text-muted-foreground">
-                                        Turn off deletion protection to delete this Project.
-                                    </p>
-                                )}
-                                <ul aria-label="Protected Environments" className="divide-y rounded-lg border">
-                                    {everProtected.map((environment) => (
-                                        <ProtectedEnvironmentRow
-                                            key={environment.id}
-                                            name={environment.name}
-                                            locked={protection.get(environment.id) ?? false}
-                                            pending={pending}
-                                            onChange={(value) => void toggleProtection(environment.id, value)}
-                                        />
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-                        <ConfirmByName
-                            id="project-confirmation"
-                            name={project.name}
-                            value={confirmationName}
-                            onChange={setConfirmationName}
-                            disabled={protectedEnvironments.length > 0}
-                        />
-                        {failure && (
-                            <p role="alert" className="wrap-anywhere text-copy-13 text-danger">
-                                {failure}
-                            </p>
-                        )}
-                    </DialogBody>
+                    {(everProtected.length > 0 || askName || failure) && (
+                        <DialogBody className="space-y-6">
+                            <ProtectedEnvironmentList
+                                environments={everProtected}
+                                protection={protection}
+                                pending={pending}
+                                onChange={(id, value) => void toggleProtection(id, value)}
+                            />
+                            {askName && (
+                                <ConfirmByName
+                                    id="project-confirmation"
+                                    name={project.name}
+                                    value={typedName}
+                                    onChange={setConfirmationName}
+                                    disabled={protectedEnvironments.length > 0}
+                                />
+                            )}
+                            {failure && (
+                                <p role="alert" className="wrap-anywhere text-copy-13 text-danger">
+                                    {failure}
+                                </p>
+                            )}
+                        </DialogBody>
+                    )}
                     <DialogFooter>
                         <Button type="button" variant="outline" onClick={onClose}>
                             Cancel

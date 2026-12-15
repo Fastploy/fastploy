@@ -85,6 +85,7 @@ const environment = (id: string, type: string) => ({
     type,
     slug: id,
     protected: false,
+    deployedAt: null,
     organizationId: "org-1",
     projectId: PROJECT,
     computeId: "compute-1",

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { Me } from "@/web/lib/permissions/use-permissions";
 
@@ -70,37 +70,65 @@ describe("Sidebar", () => {
     beforeEach(() => vi.clearAllMocks());
     afterEach(cleanup);
 
-    it("shows the full workspace navigation and Settings to admins, and marks the active section", () => {
+    it("shows admins seven destinations, and marks the active one", () => {
         renderSidebar("/abc/env-1/app-1", session("admin"));
         expect(linkNames()).toEqual([
             "Overview",
             "Projects",
             "Deployments",
-            "Monitoring",
+            "Monitoring3 unread",
             "Backups",
-            "Domains",
-            "Compute",
-            "Alerts3 unread",
-            "General",
-            "Team",
-            "Integrations",
-            "Notifications",
+            "Infrastructure",
+            "Settings",
             "Docs",
         ]);
         expect(screen.getByRole("link", { name: "Projects" }).getAttribute("aria-current")).toBe("page");
         expect(screen.getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBeNull();
+        expect(screen.getByRole("link", { name: /^Monitoring/ }).getAttribute("href")).toBe("/monitoring");
+        expect(screen.getByRole("link", { name: "Infrastructure" }).getAttribute("href")).toBe("/compute");
+        expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
         expect(screen.getByText("Organization org-1")).toBeTruthy();
-        expect(screen.getByText("Settings")).toBeTruthy();
         fireEvent.click(screen.getByRole("button", { name: /Search or jump/ }));
         expect(mocks.setOpen).toHaveBeenCalledWith(true);
     });
 
-    it("hides admin sections and Backups from members without access", () => {
-        renderSidebar("/settings/integrations", session("member"));
+    it("lists a group's pages under it while one is open, with the unread count on Alerts", () => {
+        renderSidebar("/alerts", session("admin"));
+        const monitoring = screen.getByRole("list", { name: "Monitoring" });
+        expect(
+            within(monitoring)
+                .getAllByRole("link")
+                .map((link) => link.textContent),
+        ).toEqual(["Usage", "Alerts3 unread"]);
+        expect(
+            within(monitoring)
+                .getByRole("link", { name: /^Alerts/ })
+                .getAttribute("aria-current"),
+        ).toBe("page");
+        expect(screen.getByRole("link", { name: "Monitoring" }).getAttribute("aria-current")).toBeNull();
+        expect(screen.queryByRole("list", { name: "Infrastructure" })).toBeNull();
+        cleanup();
+
+        renderSidebar("/domains", session("admin"));
+        const infrastructure = screen.getByRole("list", { name: "Infrastructure" });
+        expect(
+            within(infrastructure)
+                .getAllByRole("link")
+                .map((link) => link.textContent),
+        ).toEqual(["Compute", "Domains"]);
+        expect(within(infrastructure).getByRole("link", { name: "Domains" }).getAttribute("aria-current")).toBe("page");
+    });
+
+    it("marks Settings on any of its pages", () => {
+        renderSidebar("/settings/integrations", session("admin"));
+        expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+    });
+
+    it("hides admin destinations and Backups from members without access", () => {
+        renderSidebar("/settings/account", session("member"));
         // Alerts follow their subject: a member sees those of the Apps they may read.
-        // A Member's Settings hold only their own account, which the account menu opens.
-        expect(linkNames()).toEqual(["Overview", "Projects", "Deployments", "Monitoring", "Alerts3 unread", "Docs"]);
-        expect(screen.queryByText("Settings")).toBeNull();
+        expect(linkNames()).toEqual(["Overview", "Projects", "Deployments", "Monitoring3 unread", "Settings", "Docs"]);
+        expect(screen.queryByRole("link", { name: "Infrastructure" })).toBeNull();
     });
 
     it("shows Backups to members granted backup access", () => {

@@ -27,6 +27,7 @@ export function createTestApp(overrides: Partial<AppExecutionModel> = {}): AppEx
             slug: "production",
             type: "PRODUCTION",
             protected: true,
+            deployedAt: now,
             createdAt: now,
             updatedAt: now,
             compute: {

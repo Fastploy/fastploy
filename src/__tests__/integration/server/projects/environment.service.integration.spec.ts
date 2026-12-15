@@ -4,6 +4,7 @@ import {
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
 import environmentService from "@/server/projects/environment.service";
+import projectService from "@/server/projects/project.service";
 
 describe("environment service ownership boundaries", () => {
     const dbCtx = createPrismaTestContext("environment-service-ownership");
@@ -85,5 +86,67 @@ describe("environment service ownership boundaries", () => {
             id: environment.id,
             protected: false,
         });
+    });
+
+    it("protects a Project's Environment from deletion once an App in it first deploys, and only once", async () => {
+        const client = dbCtx.getDataAccess().client;
+        const { organization, compute } = await createTestOrganizationAndCompute("protection-on-data");
+        const project = await projectService.create(organization.id, compute.id, "Shop");
+        const production = await client.environment.findFirstOrThrow({ where: { projectId: project.id } });
+        expect(production).toMatchObject({ protected: false, deployedAt: null });
+        const web = await client.app.create({
+            data: { name: "web", projectId: project.id, environmentId: production.id },
+        });
+
+        await environmentService.markDeployed(web.id);
+
+        const deployed = await client.environment.findUniqueOrThrow({ where: { id: production.id } });
+        expect(deployed.protected).toBe(true);
+        expect(deployed.deployedAt).toBeInstanceOf(Date);
+
+        // Someone turned it off on purpose: later Deployments leave it off.
+        await environmentService.setProtection(organization.id, production.id, false);
+        await environmentService.markDeployed(web.id);
+        await expect(client.environment.findUniqueOrThrow({ where: { id: production.id } })).resolves.toMatchObject({
+            protected: false,
+            deployedAt: deployed.deployedAt,
+        });
+    });
+
+    it("never protects an Environment Preview", async () => {
+        const client = dbCtx.getDataAccess().client;
+        const { organization, compute } = await createTestOrganizationAndCompute("protection-preview");
+        const { project } = await createTestProjectAndEnvironment("Preview", organization.id, compute.id);
+        const preview = await environmentService.create(organization.id, project.id, {
+            name: "PR #4",
+            type: "PREVIEW",
+            computeId: compute.id,
+        });
+        const web = await client.app.create({
+            data: { name: "web", projectId: project.id, environmentId: preview.id },
+        });
+
+        await environmentService.markDeployed(web.id);
+
+        await expect(client.environment.findUniqueOrThrow({ where: { id: preview.id } })).resolves.toMatchObject({
+            protected: false,
+            deployedAt: null,
+        });
+    });
+
+    it("deletes an Environment that never held data without turning anything off first", async () => {
+        const { organization, compute } = await createTestOrganizationAndCompute("delete-empty");
+        const project = await projectService.create(organization.id, compute.id, "Empty");
+        const staging = await environmentService.create(organization.id, project.id, {
+            name: "Staging",
+            type: "STAGING",
+            computeId: compute.id,
+        });
+
+        await environmentService.delete(organization.id, staging.id, "Staging");
+
+        await expect(
+            dbCtx.getDataAccess().client.environment.findUnique({ where: { id: staging.id } }),
+        ).resolves.toBeNull();
     });
 });

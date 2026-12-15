@@ -1270,7 +1270,12 @@ model Environment {
   name                   String
   slug                   String
   type                   String                  @default("PRODUCTION") // PRODUCTION | STAGING | DEVELOPMENT | CUSTOM | PREVIEW (an Environment Preview)
+  /// Deletion protection, which an App's first successful Deployment in it turns on (`deployedAt`); someone may turn
+  /// it off or on at any time after.
   protected              Boolean                 @default(false)
+  /// When an App in it first deployed successfully: from then on it holds data, and deleting its Project asks for
+  /// the Project's name. Null while nothing ran there; an Environment Preview never sets it.
+  deployedAt             DateTime?
   /// Set once the Environment is being deleted with its Apps; the App deletion reconciler deletes it once they are gone.
   deletionRequestedAt    DateTime?
   sharedVariables        EnvironmentVariables?

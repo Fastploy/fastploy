@@ -1,11 +1,9 @@
 import {
     IconActivity as Activity,
-    IconBell as Bell,
     IconBook2 as Book,
     IconBuilding as Buildings,
     IconFileTime as FileClock,
     IconPackages as Packages,
-    IconPlug as Plug,
     IconSearch as Search,
     IconShield as Shield,
     IconTools as Tools,
@@ -37,6 +35,8 @@ interface NavItem {
     visible?: boolean;
     /** Open Alerts not yet read, which the badge shows. */
     unread?: number;
+    /** The pages it groups: it links to the first, and lists them under it while one is open. */
+    children?: NavItem[];
 }
 
 interface NavGroup {
@@ -48,7 +48,26 @@ interface NavGroup {
 /** Open Alerts the person sees and has not read, in an Organization: those the Alerts page lists as unread. */
 const startsWith = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
 
-/** The Organization's destinations, then its Settings group. */
+/**
+ * A row that groups pages, with only the pages the person may open. It links to the first and is active while any is
+ * open; with a single page it is that page's row, under the group's name. Nothing is left when none is visible.
+ */
+function groupRow(label: string, icon: ReactNode, children: NavItem[]): NavItem[] {
+    const visible = children.filter((child) => child.visible !== false);
+    const [first] = visible;
+    if (!first) return [];
+    const unread = visible.reduce<number | undefined>(
+        (total, child) => (child.unread === undefined ? total : (total ?? 0) + child.unread),
+        undefined,
+    );
+    const row = { href: first.href, label, icon, active: visible.some((child) => child.active), unread };
+    return [visible.length > 1 ? { ...row, children: visible } : row];
+}
+
+/**
+ * The Organization's destinations, seven at most: related pages share a row (Usage and Alerts under Monitoring,
+ * Compute and Domains under Infrastructure), and Settings is one row whose page lists its sections.
+ */
 function workspaceGroups(path: string, inProject: boolean, me: Me, unreadAlerts: number): NavGroup[] {
     const isAdmin = me.can.manageOrganization;
     const item = (href: string, label: string, icon: ReactNode, visible = true): NavItem => ({
@@ -58,37 +77,26 @@ function workspaceGroups(path: string, inProject: boolean, me: Me, unreadAlerts:
         active: startsWith(path, href),
         visible,
     });
-    const groups: NavGroup[] = [
+    const items: NavItem[] = [
+        { href: "/", label: "Overview", icon: <ProductIcon.overview />, active: path === "/" },
         {
-            items: [
-                { href: "/", label: "Overview", icon: <ProductIcon.overview />, active: path === "/" },
-                {
-                    ...item("/projects", "Projects", <ProductIcon.project />),
-                    active: path === "/projects" || inProject,
-                },
-                item("/deployments", "Deployments", <ProductIcon.deployment />),
-                item("/monitoring", "Monitoring", <ProductIcon.monitoring />),
-                item("/backups", "Backups", <ProductIcon.backup />, me.can.accessBackups),
-                item("/domains", "Domains", <ProductIcon.domain />, isAdmin),
-                item("/compute", "Compute", <ProductIcon.compute />, isAdmin),
-                { ...item("/alerts", "Alerts", <ProductIcon.alert />), unread: unreadAlerts },
-            ],
+            ...item("/projects", "Projects", <ProductIcon.project />),
+            active: path === "/projects" || inProject,
         },
-        {
-            title: "Settings",
-            items: [
-                // A Member's Settings hold only their own account, which the account menu opens.
-                item("/settings/general", "General", <Buildings />, isAdmin),
-                item("/settings/team", "Team", <Users />, isAdmin),
-                item("/settings/integrations", "Integrations", <Plug />, isAdmin),
-                item("/settings/notifications", "Notifications", <Bell />, isAdmin),
-            ],
-        },
+        item("/deployments", "Deployments", <ProductIcon.deployment />),
+        ...groupRow("Monitoring", <ProductIcon.monitoring />, [
+            item("/monitoring", "Usage", <ProductIcon.monitoring />),
+            { ...item("/alerts", "Alerts", <ProductIcon.alert />), unread: unreadAlerts },
+        ]),
+        item("/backups", "Backups", <ProductIcon.backup />, me.can.accessBackups),
+        ...groupRow("Infrastructure", <ProductIcon.compute />, [
+            item("/compute", "Compute", <ProductIcon.compute />, isAdmin),
+            item("/domains", "Domains", <ProductIcon.domain />, isAdmin),
+        ]),
+        // Opens General for admins and Account and security for anyone else; the Settings page lists every section.
+        item("/settings", "Settings", <ProductIcon.settings />),
     ];
-    // A group with nothing visible is left out.
-    return groups
-        .map((group) => ({ ...group, items: group.items.filter((entry) => entry.visible !== false) }))
-        .filter((group) => group.items.length > 0);
+    return [{ items: items.filter((entry) => entry.visible !== false) }];
 }
 
 /** The Platform console's sections, in the same sidebar: tenants, then activity, then the system and its team. */
@@ -132,18 +140,37 @@ function rowState(active: boolean) {
         : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground";
 }
 
-function NavRow({ item }: { item: NavItem }) {
+function NavRow({ item, nested = false }: { item: NavItem; nested?: boolean }) {
+    // An open group marks the page inside it, and shows its count there.
+    const expanded = item.active && item.children !== undefined;
     return (
         <Link
             href={item.href}
-            aria-current={item.active ? "page" : undefined}
+            aria-current={item.active && !expanded ? "page" : undefined}
             data-active={item.active}
-            className={cn(rowClass, rowState(item.active))}
+            className={cn(rowClass, nested && "pl-8", rowState(item.active && !expanded))}
         >
-            {item.icon}
+            {!nested && item.icon}
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.unread !== undefined && <UnreadAlertsBadge count={item.unread} />}
+            {item.unread !== undefined && !expanded && <UnreadAlertsBadge count={item.unread} />}
         </Link>
+    );
+}
+
+/** A row, and the pages it groups under it while one of them is open. */
+function NavEntry({ item }: { item: NavItem }) {
+    if (!item.children || !item.active) return <NavRow item={item} />;
+    return (
+        <div className="space-y-1">
+            <NavRow item={item} />
+            <ul aria-label={item.label} className="space-y-1">
+                {item.children.map((child) => (
+                    <li key={child.href}>
+                        <NavRow item={child} nested />
+                    </li>
+                ))}
+            </ul>
+        </div>
     );
 }
 
@@ -173,8 +200,8 @@ function SidebarHead({ me, operatorMode }: { me: Me; operatorMode: boolean }) {
 }
 
 /**
- * The one sidebar: the Organization switcher and search on top, the destinations, then the Settings group; the docs,
- * the Platform console and the account at its foot. Inside the Platform console it shows the console's sections, with
+ * The one sidebar: the Organization switcher and search on top, then the destinations, Settings last; the docs, the
+ * Platform console and the account at its foot. Inside the Platform console it shows the console's sections, with
  * the way back to the Organization. There is no icon rail.
  */
 export function Sidebar() {
@@ -211,7 +238,7 @@ export function Sidebar() {
                     <div key={group.title ?? "main"} className="space-y-1">
                         {group.title && <p className="px-2 pb-1 text-label-12 text-tertiary">{group.title}</p>}
                         {group.items.map((item) => (
-                            <NavRow key={item.href} item={item} />
+                            <NavEntry key={item.label} item={item} />
                         ))}
                     </div>
                 ))}

@@ -93,3 +93,16 @@ An App's main button says what it will do. **Deploy changes** deploys the settin
 While a deployment runs, the button turns into **Cancel deployment**. A deployment still queued or building never rolls out, and the previous version keeps running. One already rolling out stops, and the previous version runs again; a first deployment leaves the App not running. The same option is on the deployment's row in the App's Deployments, and a Stack's page cancels its whole deployment. `fastploy deploy cancel` does the same from a terminal.
 
 Each row in Deployments says what started it and who, such as "Redeployed by Ana", "Push to main by ana" or "fastploy.yaml apply", and a cancelled one says who cancelled it. The deployment that put the previous version back after a cancel says "Previous version back after cancel", and shows a build time only when it built. For an App in a fastploy.yaml Stack, an open deployment names the keys of its service's block in the file and links to that line on GitHub, at the commit that applied them.
+
+## Environments
+
+The Environment chip beside the Project name switches between a Project's Environments, and holds what changes them: **New Environment**, **Duplicate Environment**, **Shared variables** and **Environment settings**.
+
+**Duplicate Environment** makes a new Environment from the one you are in, with a name you give and the Compute it should run on. It copies the Apps with their settings, variables, ports, file mounts, cron jobs and Volumes (empty), and the Environment's Stacks and shared variables. Data, domains, public TCP/UDP ports, Deployments, Backup schedules and the Zeeli Vault link stay behind, and the copies start as new Apps: nothing runs until you deploy them. A Git App that deploys on push deploys its copy on the next push to the same branch too, so point the copy at another branch first if it should not follow.
+
+**Deletion protection** stops an Environment, and the Project it belongs to, from being deleted. It turns on by itself when an App first deploys successfully in the Environment, because from then on the Environment holds data, and you can turn it off or on in **Environment settings**. A Project in which nothing has deployed yet is deleted with a plain confirm; one that holds data asks you to turn protection off and type its name. An Environment is deleted once its Apps are gone, with a plain confirm.
+
+## Navigation
+
+The sidebar has seven destinations. **Monitoring** holds Usage and Alerts, and shows how many open Alerts you have not read. **Infrastructure**, for owners and admins, holds Compute and Domains. **Settings** holds your account, API keys and the CLI, and, for owners and admins, the Organization's General, Team, Integrations and Notifications.
+

@@ -663,7 +663,14 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         // The Agent refuses an item past its deadline.
         expect(Date.parse(item?.deadline ?? "")).toBeGreaterThan(Date.now());
 
-        const stuck = cronRun({ job: jobId, app: appId, dueAt: "2026-12-08T03:05:00.000Z" });
+        // Within the seven days runs are kept, which the sweep below also enforces.
+        const dueAt = new Date(Date.now() - 60 * 60_000);
+        const stuck = cronRun({
+            job: jobId,
+            app: appId,
+            dueAt: dueAt.toISOString(),
+            startedAt: new Date(dueAt.getTime() + 1000).toISOString(),
+        });
         await runs(stuck);
         await db().appJobRun.update({ where: { id: stuck.id }, data: { serverId: null } });
         await appJobRunService.cancel(stuck.id);

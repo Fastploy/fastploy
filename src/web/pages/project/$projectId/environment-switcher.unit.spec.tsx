@@ -23,7 +23,11 @@ const render = (ui: React.ReactElement) => {
 };
 const callsOf = (contract: Contract) => api.calls.filter((call) => call.contract === contract);
 
-const mocks = vi.hoisted(() => ({ search: "logs=d-1&import=compose&view=list" }));
+const mocks = vi.hoisted(() => ({ search: "logs=d-1&import=compose&view=list", confirm: vi.fn() }));
+vi.mock("@/web/lib/states/zustand.states", async (importActual) => ({
+    ...(await importActual<object>()),
+    useConfirmDialog: { getState: () => ({ openConfirmDialog: mocks.confirm }) },
+}));
 vi.mock("@/web/lib/utils/toast.utils", () => ({
     Toast: { fromMutation: (run: () => Promise<unknown>) => run().catch(() => undefined) },
 }));
@@ -43,6 +47,7 @@ const environment = (id: string, name: string, type: string, protectedEnvironmen
     name,
     type,
     protected: protectedEnvironment,
+    deployedAt: null,
     slug: id,
     organizationId: "org-1",
     projectId: "project-1",
@@ -79,6 +84,7 @@ function openMenu() {
 }
 
 beforeEach(() => {
+    mocks.confirm.mockResolvedValue(true);
     api = createTestApi();
     api.answer(appContracts.getZeeliVaultChoices, { choices: null });
     vi.stubGlobal(
@@ -164,7 +170,39 @@ describe("EnvironmentSwitcher", () => {
         await waitFor(() => expect(screen.queryByRole("dialog", { name: "New Environment" })).toBeNull());
     });
 
-    it("toggles protection and deletes an Environment once its name is typed", async () => {
+    it("duplicates the selected Environment onto its Compute and opens the copy", async () => {
+        api.answer(appContracts.createEnvironment, { ...staging, id: "copy" });
+        renderSwitcher([{ ...production, computeId: COMPUTE_ID }, staging]);
+        openMenu();
+        fireEvent.click(screen.getByRole("menuitem", { name: /Duplicate Environment/ }));
+        const dialog = screen.getByRole("dialog", { name: "Duplicate Production" });
+        expect(dialog.textContent).toContain("Data, domains and Deployments stay behind.");
+        const duplicate = screen.getByRole("button", { name: "Duplicate Environment" });
+        expect(duplicate.hasAttribute("disabled")).toBe(true);
+        fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Staging 2" } });
+        await act(async () => fireEvent.click(duplicate));
+        await waitFor(() =>
+            expect(callsOf(appContracts.createEnvironment)[0]?.body).toEqual({
+                name: "Staging 2",
+                type: "STAGING",
+                computeId: COMPUTE_ID,
+                projectId: "project-1",
+                copyFromEnvironmentId: "production",
+            }),
+        );
+        await waitFor(() =>
+            expect(routing.navigate).toHaveBeenCalledWith(
+                expect.objectContaining({ href: "/project-1/copy?view=list" }),
+            ),
+        );
+
+        // A new Environment after a duplicate copies nothing.
+        openMenu();
+        fireEvent.click(screen.getByRole("menuitem", { name: /New Environment/ }));
+        expect(screen.getByRole("dialog", { name: "New Environment" })).toBeTruthy();
+    });
+
+    it("toggles protection and deletes an Environment after a plain confirm", async () => {
         api.answer(appContracts.setEnvironmentProtection, { protected: true });
         api.answer(appContracts.deleteEnvironment, undefined);
         renderSwitcher();
@@ -177,10 +215,15 @@ describe("EnvironmentSwitcher", () => {
             body: { protected: true },
         });
 
+        expect(screen.queryByLabelText(/to confirm/)).toBeNull();
         const remove = screen.getByRole("button", { name: /Delete Environment/ });
-        expect(remove.hasAttribute("disabled")).toBe(true);
-        fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: "Production" } });
+        mocks.confirm.mockResolvedValueOnce(false);
         await act(async () => fireEvent.click(remove));
+        expect(callsOf(appContracts.deleteEnvironment)).toEqual([]);
+        await act(async () => fireEvent.click(remove));
+        expect(mocks.confirm).toHaveBeenLastCalledWith(
+            expect.objectContaining({ title: "Delete Production?", okButton: "Delete Environment", destructive: true }),
+        );
         expect(callsOf(appContracts.deleteEnvironment)[0]).toMatchObject({
             params: { environmentId: "production" },
             query: { confirmationName: "Production" },
@@ -201,8 +244,8 @@ describe("EnvironmentSwitcher", () => {
         renderSwitcher([production]);
         openMenu();
         fireEvent.click(screen.getByRole("menuitem", { name: /Environment settings/ }));
-        fireEvent.change(screen.getByLabelText(/to confirm/), { target: { value: "Production" } });
-        await act(async () => fireEvent.submit(screen.getByLabelText(/to confirm/).closest("form") as HTMLFormElement));
+        const remove = screen.getByRole("button", { name: /Delete Environment/ });
+        await act(async () => fireEvent.submit(remove.closest("form") as HTMLFormElement));
         await waitFor(() =>
             expect(routing.navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/projects" })),
         );
@@ -213,7 +256,7 @@ describe("EnvironmentSwitcher", () => {
         openMenu();
         fireEvent.click(screen.getByRole("menuitem", { name: /Environment settings/ }));
         expect(screen.getByText("Turn off deletion protection to delete this Environment.")).toBeTruthy();
-        expect(screen.getByLabelText(/to confirm/).hasAttribute("disabled")).toBe(true);
+        expect(screen.getByRole("button", { name: /Delete Environment/ }).hasAttribute("disabled")).toBe(true);
         await act(async () => fireEvent.click(screen.getByRole("switch")));
         expect(callsOf(appContracts.setEnvironmentProtection).at(-1)).toMatchObject({
             body: { protected: false },
@@ -225,7 +268,7 @@ describe("EnvironmentSwitcher", () => {
         openMenu();
         fireEvent.click(screen.getByRole("menuitem", { name: /Environment settings/ }));
         expect(screen.getByText("Delete its 2 Apps first.")).toBeTruthy();
-        expect(screen.getByLabelText(/to confirm/).hasAttribute("disabled")).toBe(true);
+        expect(screen.getByRole("button", { name: /Delete Environment/ }).hasAttribute("disabled")).toBe(true);
         cleanup();
         renderSwitcher([production]);
         openMenu();

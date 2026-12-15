@@ -1,5 +1,6 @@
 import { appPath, environmentPath } from "@/shared/utils/dashboard-paths.utils";
-import { expect, storageStateOf, test } from "./support/fixtures";
+import { chooseFromMenu, expect, storageStateOf, test } from "./support/fixtures";
+import { createProjectWithApp } from "./support/seed/projects";
 
 test.use({ storageState: storageStateOf("owner") });
 
@@ -84,4 +85,56 @@ test("a staged change shows in Review and is discarded", async ({ page, seed, db
     await expect(review).toHaveCount(0);
     expect((await db.app.findUniqueOrThrow({ where: { id: appId } })).replicas).toBe(1);
     await expect(panel.getByRole("spinbutton", { name: "Replicas" })).toHaveValue("1");
+});
+
+test("an Environment is duplicated with its Apps into a new Environment", async ({ page, freshOwner, db }) => {
+    const compute = await db.compute.create({
+        data: { organizationId: freshOwner.organizationId, name: "Main", status: "READY" },
+    });
+    const { projectId, environmentId } = await createProjectWithApp(db, freshOwner.organizationId, compute.id, {
+        projectName: "Docs site",
+        appName: "web",
+        createdAt: new Date(),
+    });
+    await page.goto(environmentPath({ projectId, environmentId }));
+    await chooseFromMenu(page, "Environment: Production", "Duplicate Environment");
+    const dialog = page.getByRole("dialog", { name: "Duplicate Production" });
+    await dialog.getByLabel("Name").fill("Staging");
+    await dialog.getByRole("button", { name: "Duplicate Environment" }).click();
+
+    await expect(page.getByRole("button", { name: "Environment: Staging" })).toBeVisible();
+    await expect(page.getByRole("application").getByRole("button", { name: "web", exact: true })).toBeVisible();
+    const staging = await db.environment.findFirstOrThrow({ where: { projectId, name: "Staging" } });
+    expect(staging).toMatchObject({ type: "STAGING", protected: false, deployedAt: null });
+    const copy = await db.app.findFirstOrThrow({ where: { environmentId: staging.id }, include: { appPorts: true } });
+    expect(copy).toMatchObject({ name: "web", containerImageSource: "nginx:1.29" });
+    expect(copy.appPorts.map(({ port }) => port)).toEqual([80]);
+});
+
+test("a Project where nothing has deployed is deleted with a plain confirm", async ({ page, freshOwner, db }) => {
+    const compute = await db.compute.create({
+        data: { organizationId: freshOwner.organizationId, name: "Main", status: "READY" },
+    });
+    const project = await db.project.create({ data: { organizationId: freshOwner.organizationId, name: "Scratch" } });
+    await db.environment.create({
+        data: {
+            id: crypto.randomUUID(),
+            organizationId: freshOwner.organizationId,
+            projectId: project.id,
+            computeId: compute.id,
+            name: "Production",
+            slug: "production",
+        },
+    });
+    await page.goto("/projects");
+    await chooseFromMenu(page, "Open Scratch menu", "Delete Project");
+    const dialog = page.getByRole("dialog", { name: "Delete Scratch?" });
+    await expect(dialog.getByText("Nothing has deployed in it yet, so no data is lost.")).toBeVisible();
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Delete Project" }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect
+        .poll(async () => (await db.project.findUnique({ where: { id: project.id } }))?.deletionRequestedAt ?? "gone")
+        .not.toBeNull();
 });
