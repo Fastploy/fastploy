@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# The distro matrix: one Ubuntu release in a virtual machine that boots the release's own kernel, on this test bed.
+#
+#   tools/drills/dr-distros.sh <ubuntu/24.04 | ubuntu/26.04 | ubuntu/22.04>
+#
+# Run it on a test bed with virtual machine guests (test-bed.sh ci --vms), from a checkout with Go and Node; distros.yml
+# runs it for each release every night. A supported release (agent/internal/preflight's ubuntuVersions) passes when, in
+# a fresh guest of 75 GiB, 3 CPUs and 8 GiB of memory:
+#
+# - `fastploy-agent preflight` passes, its OS check naming the release;
+# - the Agent's firewall table (install step 5) with a Standard lockdown is in place after a real reboot, loaded by
+#   fastploy-firewall.service, and no unit failed during the boot;
+# - the Agent's T1 tests (agent-tests.sh) pass on the release's kernel and userland: Fastploy's containerd and its
+#   Replicas, the database engines, the volume filesystem with its snapshots, the mesh, the container network, the
+#   firewall, and the boot recovery under real systemd.
+#
+# Any other release passes when the preflight refuses it with the OS check. The guest is destroyed at the end, also on
+# failure.
+set -euo pipefail
+
+image="${1:?usage: dr-distros.sh <ubuntu/24.04 | ubuntu/26.04 | ubuntu/22.04>}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+version="${image#ubuntu/}"
+guest="distro-${version/./}-${GITHUB_RUN_ID:-manual}"
+work="$(mktemp -d)"
+
+log() { printf '[%s] %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
+fail() { log "FAIL: $*"; exit 1; }
+in_guest() { node "$here/guest.mjs" exec "$guest" -- "$@"; }
+cleanup() {
+  node "$here/guest.mjs" destroy "$guest" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+supported=false
+grep -q "\"$version\"" <(sed -n '/^var ubuntuVersions/p' "$here/../../agent/internal/preflight/checks.go") && supported=true
+
+log "building fastploy-agent for linux/amd64"
+(cd "$here/../../agent" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
+  -o "$work/fastploy-agent" ./cmd/fastploy-agent)
+
+log "booting a virtual machine of $image"
+node "$here/guest.mjs" create "$guest" --bridge br-pub --image "$image" --vm --root-size 75GiB --cpus 3 \
+  --memory 8GiB --job "${GITHUB_RUN_ID:-manual}"
+incus file push --quiet --mode 0755 "$work/fastploy-agent" "$guest/usr/local/bin/fastploy-agent"
+in_guest sh -c '. /etc/os-release && echo "$PRETTY_NAME, kernel $(uname -r)"'
+
+log "preflight"
+code=0
+in_guest fastploy-agent preflight >"$work/preflight.json" || code=$?
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); [print("    "+c["name"]+": "+c["value"]+("" if c["passed"] else ", "+c["refusal"])) for c in r["checks"]]' \
+  "$work/preflight.json"
+os_check="$(python3 -c 'import json,sys; c=[c for c in json.load(open(sys.argv[1]))["checks"] if c["name"]=="OS"][0]; print(c["passed"], c["value"])' "$work/preflight.json")"
+if [ "$supported" = false ]; then
+  [ "$code" = 1 ] && [ "$os_check" = "False ubuntu $version" ] || fail "the preflight did not refuse Ubuntu $version"
+  log "PASS: the preflight refuses Ubuntu $version"
+  exit 0
+fi
+[ "$os_check" = "True ubuntu $version" ] || fail "the OS check did not pass on Ubuntu $version"
+[ "$code" = 0 ] || fail "the preflight refused this Server"
+
+log "the firewall table with a Standard lockdown, then a reboot"
+in_guest sh -c 'fastploy-agent firewall install && fastploy-agent --apply-security >/dev/null' <<'JSON'
+{"revision":"distros","lockdown":"STANDARD","trustedInterfaces":[],"automaticUpdates":null,
+ "rules":[{"protocol":"tcp","portStart":80,"portEnd":80,"source":""}],
+ "blocking":{"addresses":[],"countries":[],"countryRangesHash":"","exempt":[]}}
+JSON
+boot_before="$(in_guest cat /proc/sys/kernel/random/boot_id)"
+incus restart "$guest" --timeout 300
+# Incus's agent in the guest answers once the guest has booted far enough to start it.
+boot_after=""
+for _ in $(seq 1 120); do
+  boot_after="$(in_guest cat /proc/sys/kernel/random/boot_id 2>/dev/null)" && break
+  sleep 5
+done
+[ -n "$boot_after" ] && [ "$boot_after" != "$boot_before" ] || fail "the guest did not come back from the reboot"
+in_guest systemctl is-system-running --wait >/dev/null || true
+in_guest systemctl is-active --quiet fastploy-firewall.service || fail "fastploy-firewall.service is not active after the reboot"
+grep -q 'chain protect_ports' <<<"$(in_guest nft list table inet fastploy)" || fail "the firewall table is not loaded after the reboot"
+failed="$(in_guest systemctl list-units --state=failed --no-legend --plain)"
+[ -z "$failed" ] || fail "units failed during the boot: $failed"
+in_guest fastploy-agent firewall uninstall
+log "the firewall came back with the boot, and no unit failed"
+
+log "the Agent's T1 tests"
+bash "$here/agent-tests.sh" "$guest"
+log "PASS: Ubuntu $version"

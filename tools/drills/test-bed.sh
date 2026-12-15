@@ -7,8 +7,9 @@
 #   test-bed.sh setup             install or repair the test bed
 #   test-bed.sh clean [--reboot]  remove everything setup added, leaving the bare OS; --reboot restarts afterwards
 #   test-bed.sh check             after clean and a reboot: only Tailscale listens, no unit failed, nothing left
-#   test-bed.sh ci                make the hosted CI VM a job runs on a test bed for that job (tests.yml's
-#                                 go-integration): only on GitHub Actions, never on a Server
+#   test-bed.sh ci [--vms]        make the hosted CI VM a job runs on a test bed for that job (tests.yml's
+#                                 go-integration): only on GitHub Actions, never on a Server; --vms adds QEMU and
+#                                 the drill-vm profile for virtual machine guests (distros.yml)
 #
 # Never touches tailscaled, /etc/ssh or the hosting provider's agents: Tailscale is the only way in. Incus's bridges
 # and the drill NAT live in their own nftables tables (inet incus, ip fastploy_drill); the ruleset is never flushed.
@@ -16,11 +17,13 @@ set -euo pipefail
 
 mode="${1:-}"
 reboot=false
+vms=false
 case "$mode:${2:-}" in
   setup: | check: | ci:) ;;
+  ci:--vms) vms=true ;;
   clean: | clean:--reboot) [ "${2:-}" = --reboot ] && reboot=true ;;
   *)
-    echo 'Usage: test-bed.sh setup | clean [--reboot] | check | ci' >&2
+    echo 'Usage: test-bed.sh setup | clean [--reboot] | check | ci [--vms]' >&2
     exit 2
     ;;
 esac
@@ -230,6 +233,28 @@ CONFIG
   fi
 }
 
+# The virtual machine guests' profile: only their root disk on the drill pool. A virtual machine has its own kernel, so
+# none of the container profile's privileges, modules or device rules apply.
+setup_vm_profile() {
+  if ! incus profile show drill-vm >/dev/null 2>&1; then
+    incus profile create drill-vm </dev/null >/dev/null
+    changed 'profile drill-vm'
+  fi
+  local key value
+  while IFS='=' read -r key value; do
+    if [ "$(incus profile get drill-vm "$key" </dev/null)" != "$value" ]; then
+      incus profile set drill-vm "$key=$value" </dev/null
+      changed "profile drill-vm $key"
+    fi
+  done <<CONFIG
+boot.autostart=false
+security.secureboot=false
+CONFIG
+  if ! incus profile device show drill-vm </dev/null | grep '^root:' >/dev/null; then
+    incus profile device add drill-vm root disk path=/ pool=drill size=10GiB </dev/null >/dev/null
+    changed 'profile drill-vm root disk'
+  fi
+}
 setup_networks() {
   local output line
   output="$("$prefix/node/bin/node" "$prefix/drills/net.mjs" up)"
@@ -319,6 +344,11 @@ setup() {
 ci() {
   # Ubuntu 24.04 ships Incus 6.0 as one package, incus.
   packages=(incus dnsmasq-base lvm2 thin-provisioning-tools)
+  # A virtual machine guest runs under QEMU with UEFI firmware, and Incus's agent inside it runs exec and file pushes.
+  if [ "$vms" = true ]; then
+    [ -c /dev/kvm ] || fail 'virtual machine guests need /dev/kvm, which this VM does not have.'
+    packages+=(qemu-system-x86 ovmf incus-agent)
+  fi
   iptables -P FORWARD ACCEPT
   swapoff -a
   setup_packages
@@ -332,6 +362,7 @@ ci() {
   setup_files
   DRILL_POOL_GIB="${DRILL_POOL_GIB:-$(($(df --output=avail -B1G /var/lib/incus/disks | tail -1) * 8 / 10))}"
   setup_incus
+  [ "$vms" = false ] || setup_vm_profile
   setup_networks
   setfacl -m "u:${SUDO_USER:?run ci through sudo}:rw" /var/lib/incus/unix.socket
   echo "test-bed: $changes changes"

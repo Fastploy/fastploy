@@ -1,0 +1,39 @@
+name: Distros
+# The distro matrix (tools/drills/dr-distros.sh): each Ubuntu release in a virtual machine that boots its own kernel,
+# on a GitHub-hosted VM made a test bed with virtual machine guests (test-bed.sh ci --vms). The supported releases run
+# the preflight, the firewall across a real reboot and the Agent's T1 tests; 22.04 proves the preflight refuses it. It
+# runs every night, by hand, and on a pull request labelled run:distros (docs/release-workflow.md).
+on:
+  schedule:
+    - cron: "53 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+permissions:
+  contents: read
+concurrency:
+  group: distros-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  distro:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run:distros')
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu/24.04, ubuntu/26.04, ubuntu/22.04]
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Make this VM a test bed with virtual machine guests
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tools/drills/test-bed.sh ci --vms
+      - name: Use the test bed's Node
+        run: echo /opt/fastploy-drill/node/bin >> "$GITHUB_PATH"
+      - name: Run the distro drill
+        run: bash tools/drills/dr-distros.sh "${{ matrix.image }}"
