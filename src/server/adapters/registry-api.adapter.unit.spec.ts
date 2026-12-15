@@ -160,6 +160,7 @@ describe("RegistryApiAdapter", () => {
         )
             .mockResolvedValueOnce(new Response(null, { status: 202 }))
             .mockResolvedValueOnce(new Response(null, { status: 202 }))
+            .mockResolvedValueOnce(new Response(null, { status: 202 }))
             // Another index of the same repository listed it too, and was deleted first.
             .mockRejectedValueOnce(gone);
         await expect(new RegistryApiAdapter(ENDPOINT).deleteImages("app", ["multiarch"])).resolves.toBe(0);
@@ -167,6 +168,7 @@ describe("RegistryApiAdapter", () => {
             .filter(([request]) => request.method === "DELETE")
             .map(([request]) => request.path);
         expect(deleted).toEqual([
+            "v2/app/manifests/multiarch",
             "v2/app/manifests/sha256:index",
             "v2/app/manifests/sha256:amd64",
             "v2/app/manifests/sha256:attest",
@@ -203,7 +205,13 @@ describe("RegistryApiAdapter", () => {
         const deleted = send.mock.calls
             .filter(([request]) => request.method === "DELETE")
             .map(([request]) => request.path);
-        expect(deleted).toEqual(["v2/app/manifests/sha256:old", "v2/app/manifests/sha256:attest-old"]);
+        // Each tag goes first, since deleting a manifest reads every tag left; the kept image stays under its own.
+        expect(deleted).toEqual([
+            "v2/app/manifests/build-old",
+            "v2/app/manifests/build-copy",
+            "v2/app/manifests/sha256:old",
+            "v2/app/manifests/sha256:attest-old",
+        ]);
     });
 
     it("counts a tag whose image is already gone as deleted, and still fails on other errors", async () => {

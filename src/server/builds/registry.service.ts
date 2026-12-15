@@ -126,33 +126,37 @@ const POSTGRES_COPY = new RegExp(
 );
 
 /**
- * The tags of this release's PostgreSQL images and of those the Compute's Replicas run, which a Server pulls again to
- * start one elsewhere. Undefined while a Deployment of the Compute is open, since one rolling back copies an earlier
- * release's images before any Replica names them, or while the release names none.
+ * The tags of this release's PostgreSQL images, of those the Compute's Replicas run, which a Server pulls again to
+ * start one elsewhere, and of those each App's live Deployment names, which a stopped database starts on again without
+ * a copy. Undefined while a Deployment of the Compute is open, since one rolling back copies an earlier release's
+ * images before any Replica names them, or while the release names none.
  */
 async function postgresCopiesInUse(computeId: string) {
     const configured = process.env.FP_POSTGRES_IMAGES?.trim() ? postgresImages() : [];
     if (configured.length === 0) return undefined;
-    const [open, replicas] = await Promise.all([
+    const runtimeSpec = { select: { specHash: true, encryptedSpec: true } };
+    const [open, replicas, live] = await Promise.all([
         dataAccess.client.appDeployment.findFirst({
             where: { status: { in: OPEN_DEPLOYMENTS }, app: { environment: { computeId } } },
             select: { id: true },
         }),
         dataAccess.client.replica.findMany({
-            where: { server: { computeId }, desiredState: { not: "STOP" } },
-            select: {
-                runtimeSpec: { select: { specHash: true, encryptedSpec: true } },
-                deployment: { select: { runtimeSpec: { select: { specHash: true, encryptedSpec: true } } } },
-            },
+            where: { server: { computeId } },
+            select: { runtimeSpec, deployment: { select: { runtimeSpec } } },
+        }),
+        dataAccess.client.appDeployment.findMany({
+            where: { status: "APPLIED", runtimeSpecHash: { not: null }, app: { environment: { computeId } } },
+            distinct: ["appId"],
+            orderBy: [{ appId: "asc" }, { sequence: "desc" }],
+            select: { runtimeSpec },
         }),
     ]);
     if (open) return undefined;
     const specs = new Map(
-        replicas.flatMap(({ runtimeSpec, deployment }) =>
-            [runtimeSpec, deployment?.runtimeSpec].flatMap((spec) =>
-                spec ? [[spec.specHash, spec.encryptedSpec]] : [],
-            ),
-        ) as [string, string][],
+        [
+            ...replicas.flatMap(({ runtimeSpec, deployment }) => [runtimeSpec, deployment?.runtimeSpec]),
+            ...live.map(({ runtimeSpec }) => runtimeSpec),
+        ].flatMap((spec) => (spec ? [[spec.specHash, spec.encryptedSpec] as const] : [])),
     );
     const digests = configured.map((image) => image.split("@")[1] ?? "");
     for (const spec of specs.values())
