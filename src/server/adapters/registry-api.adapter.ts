@@ -245,6 +245,12 @@ export class RegistryApiAdapter {
                 ...(manifest.manifests ?? []).map((child) => child.digest),
             ]),
         );
+        // Untagged first: deleting a manifest reads every tag the repository still holds.
+        await mapConcurrent(
+            tags.filter((_, index) => found[index]),
+            REGISTRY_CONCURRENCY,
+            (tag) => this.removeTag(repository, tag),
+        );
         await mapConcurrent(
             [...digests].filter((digest) => !kept.has(digest)),
             REGISTRY_CONCURRENCY,

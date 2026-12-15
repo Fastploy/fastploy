@@ -12,10 +12,12 @@ const mocks = vi.hoisted(() => ({
     building: vi.fn(),
     copying: vi.fn(),
     whileCopying: vi.fn(),
+    unlessCopying: vi.fn(),
     collecting: vi.fn(),
     requestCollection: vi.fn(),
     findApps: vi.fn(),
     findDeployments: vi.fn(),
+    findOpenDeployment: vi.fn(),
     findReplicas: vi.fn(),
     findTasks: vi.fn(),
     findCompute: vi.fn(),
@@ -43,6 +45,7 @@ vi.mock("../compute/compute-registry.service", () => ({
         building: mocks.building,
         copying: mocks.copying,
         whileCopying: mocks.whileCopying,
+        unlessCopying: mocks.unlessCopying,
         collecting: mocks.collecting,
         requestCollection: mocks.requestCollection,
     },
@@ -51,7 +54,7 @@ vi.mock("../adapters/db.client", () => ({
     default: {
         client: {
             app: { findMany: mocks.findApps },
-            appDeployment: { findMany: mocks.findDeployments },
+            appDeployment: { findMany: mocks.findDeployments, findFirst: mocks.findOpenDeployment },
             replica: { findMany: mocks.findReplicas },
             task: { findMany: mocks.findTasks },
             compute: { findUniqueOrThrow: mocks.findCompute, findMany: mocks.findComputes },
@@ -59,6 +62,7 @@ vi.mock("../adapters/db.client", () => ({
     },
 }));
 
+import { CryptoUtils } from "../utils/crypto.utils";
 import { KeyedQueue } from "../utils/keyed-queue.utils";
 import { registryPassword } from "../utils/registry-credentials.utils";
 import registryService from "./registry.service";
@@ -71,6 +75,8 @@ beforeEach(() => {
     vi.clearAllMocks();
     mocks.endpoints.length = 0;
     vi.stubEnv("FP_AGENT_GATEWAY_KEY", GATEWAY_KEY);
+    // Only the PostgreSQL images' own tests name a release's images.
+    vi.stubEnv("FP_POSTGRES_IMAGES", "");
     mocks.server.mockResolvedValue({ id: "server-1", gatewayUrl: "http://10.0.0.5:8443" });
     mocks.key.mockResolvedValue(KEY);
     mocks.building.mockResolvedValue(false);
@@ -78,6 +84,11 @@ beforeEach(() => {
     mocks.requestCollection.mockResolvedValue(true);
     mocks.findReplicas.mockResolvedValue([]);
     mocks.findTasks.mockResolvedValue([]);
+    mocks.findOpenDeployment.mockResolvedValue(null);
+    mocks.unlessCopying.mockImplementation(async (_computeId: string, task: () => Promise<void>) => {
+        await task();
+        return true;
+    });
     mocks.deleteImages.mockResolvedValue(0);
     mocks.deleteRepository.mockResolvedValue(0);
     // Turns run at once: the advisory lock is PostgreSQL's.
@@ -233,6 +244,108 @@ describe("purgeRegistryImages", () => {
 });
 
 describe("pruneImages", () => {
+    describe("the PostgreSQL images", () => {
+        const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
+        const tag = (digit: string) => `sha256-${digit.repeat(64)}`;
+        const copy = (digit: string, version = "") =>
+            `registry.fastploy.internal/fastploy/postgres${version}@${digest(digit)}`;
+        const stored = (specHash: string, spec: unknown) => ({
+            specHash,
+            encryptedSpec: CryptoUtils.encrypt(JSON.stringify(spec)),
+        });
+
+        beforeEach(() => {
+            vi.stubEnv(
+                "FP_POSTGRES_IMAGES",
+                `18=ghcr.io/fastploy/postgres:18.6@${digest("1")},18/pgvector=ghcr.io/fastploy/postgres-pgvector@${digest("2")}`,
+            );
+            mocks.getAllImages.mockResolvedValue(["fastploy/postgres"]);
+            mocks.findApps.mockResolvedValue([]);
+            const database = stored("spec-1", { image: copy("3", ":17.2") });
+            mocks.findReplicas.mockResolvedValue([
+                // A stopped database starts again on its Deployment's spec.
+                { runtimeSpec: null, deployment: { runtimeSpec: database } },
+                { runtimeSpec: null, deployment: { runtimeSpec: database } },
+                // A WAL stream's own spec, naming an extension's copy without a version.
+                { runtimeSpec: stored("spec-2", { imageMounts: [{ image: copy("5") }] }), deployment: null },
+            ]);
+            mocks.findDeployments.mockImplementation(async ({ where }: { where: { status: unknown } }) =>
+                where.status === "APPLIED" ? [{ runtimeSpec: stored("spec-3", { image: copy("6", ":16.4") }) }] : [],
+            );
+            mocks.listTagsForImage.mockResolvedValue(["1", "2", "3", "4", "5", "6", "7"].map(tag));
+            mocks.deleteImages.mockResolvedValue(2048);
+        });
+
+        it("deletes the ones earlier releases left, and keeps this release's and those a Replica or live Deployment names", async () => {
+            await expect(registryService.pruneImages("compute-1")).resolves.toBe(2048);
+
+            expect(mocks.findReplicas).toHaveBeenCalledWith(
+                expect.objectContaining({ where: { server: { computeId: "compute-1" } } }),
+            );
+            expect(mocks.findDeployments).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    where: {
+                        status: "APPLIED",
+                        runtimeSpecHash: { not: null },
+                        app: { environment: { computeId: "compute-1" } },
+                    },
+                    distinct: ["appId"],
+                    orderBy: [{ appId: "asc" }, { sequence: "desc" }],
+                }),
+            );
+            expect(mocks.deleteImages).toHaveBeenCalledExactlyOnceWith(
+                "fastploy/postgres",
+                [tag("4"), tag("7")],
+                [tag("1"), tag("2"), tag("3"), tag("5"), tag("6")],
+            );
+            expect(mocks.requestCollection).toHaveBeenCalledExactlyOnceWith("compute-1");
+        });
+
+        it("keeps them all while a Deployment of the Compute is open, which may roll back to an earlier release's", async () => {
+            mocks.findOpenDeployment.mockResolvedValue({ id: "deployment-1" });
+
+            await registryService.pruneImages("compute-1");
+
+            expect(mocks.findOpenDeployment).toHaveBeenCalledWith({
+                where: {
+                    status: { in: ["PENDING", "BUILDING", "DEPLOYING"] },
+                    app: { environment: { computeId: "compute-1" } },
+                },
+                select: { id: true },
+            });
+            expect(mocks.deleteImages).not.toHaveBeenCalled();
+        });
+
+        it("keeps them all while an image is copied, which may name a manifest an earlier one shares", async () => {
+            mocks.unlessCopying.mockResolvedValue(false);
+
+            await registryService.pruneImages("compute-1");
+
+            expect(mocks.deleteImages).not.toHaveBeenCalled();
+        });
+
+        it("keeps them all while the release names none", async () => {
+            vi.stubEnv("FP_POSTGRES_IMAGES", "");
+
+            await registryService.pruneImages("compute-1");
+
+            expect(mocks.deleteImages).not.toHaveBeenCalled();
+        });
+
+        it("still asks for the collection when deleting them fails", async () => {
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+            mocks.deleteImages.mockRejectedValue(new Error("Compute service request failed (503): unavailable"));
+
+            await expect(registryService.pruneImages("compute-1")).resolves.toBe(0);
+
+            expect(warn).toHaveBeenCalledWith(
+                "[Registry] The PostgreSQL images in compute-1's registry are left to the next cleanup.",
+                expect.any(Error),
+            );
+            expect(mocks.requestCollection).toHaveBeenCalledExactlyOnceWith("compute-1");
+        });
+    });
+
     it("keeps an App's open and newest live images and its current caches, and frees everything else", async () => {
         mocks.getAllImages.mockResolvedValue(["app-web", "fastploy/postgres", "app-deleted"]);
         mocks.findApps.mockResolvedValue([{ id: "app-web" }]);

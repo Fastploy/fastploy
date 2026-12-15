@@ -615,7 +615,7 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         expect(ended).toMatchObject({ status: "CANCELLED", exitCode: 143 });
         expect(ended?.failure).toBeUndefined();
         await vi.waitFor(async () => expect(await appJobService.getRunLogs(appId, running.id)).toContain("half done"));
-        await appJobRunService.sweep();
+        await appJobRunService.sweep(new Date("2026-12-08T04:00:00.000Z"));
         expect(await db().alert.count({ where: { kind: "CRON_JOB_FAILED" } })).toBe(0);
 
         const next = cronRun({ job: jobId, app: appId, dueAt: "2026-12-08T03:05:00.000Z" });
@@ -667,7 +667,8 @@ describe("Cron jobs on the runtime", { timeout: 60_000 }, () => {
         await runs(stuck);
         await db().appJobRun.update({ where: { id: stuck.id }, data: { serverId: null } });
         await appJobRunService.cancel(stuck.id);
-        await appJobRunService.sweep();
+        // At the run's own time: a sweep a week later deletes it as an old run.
+        await appJobRunService.sweep(new Date("2026-12-08T04:00:00.000Z"));
         expect(await appJobService.getRun(appId, stuck.id)).toMatchObject({ status: "CANCELLED" });
     });
 

@@ -76,6 +76,11 @@ class ComputeRegistryService {
         while (!(await tryWithSessionLock(copyLock(computeId), copy)).held) await delay(COPY_POLL_MS);
     }
 
+    /** No copy starts meanwhile. False, without running it, while a copy runs. */
+    async unlessCopying(computeId: string, task: () => Promise<void>): Promise<boolean> {
+        return (await tryWithSessionLock(copyLock(computeId), task)).held;
+    }
+
     /** What a running copy uploads is named by no manifest yet. */
     async copying(computeId: string): Promise<boolean> {
         return !(await tryWithSessionLock(copyLock(computeId), async () => undefined)).held;

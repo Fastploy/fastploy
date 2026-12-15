@@ -12,8 +12,14 @@ class PostgresImageMirrorService {
         await registryService.mirror(computeId, images, POSTGRES_REGISTRY_REPOSITORY);
     }
 
+    /**
+     * In the registry's turn, which its cleanup holds: once that cleanup sees this Deployment open, it deletes none of
+     * these images.
+     */
     async copied(computeId: string, images: string[]): Promise<boolean> {
-        return registryService.holds(computeId, images, POSTGRES_REGISTRY_REPOSITORY);
+        return registryService.takeTurn(computeId, () =>
+            registryService.holds(computeId, images, POSTGRES_REGISTRY_REPOSITORY),
+        );
     }
 
     /**
