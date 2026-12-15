@@ -44,10 +44,14 @@ export const changesWhatRuns = (changes: string[]) => changes.some((change) => c
 
 /**
  * Whether deploying these pending changes keeps the commit a Git App runs: only its settings changed. A changed
- * source, or a failed last deploy that a fix on the branch may mend, builds the branch's newest commit instead.
+ * source, a failed last deploy that a fix on the branch may mend, or settings with nothing to compare them with build
+ * the branch's newest commit instead.
  */
 export const keepsRunningCommit = (changes: string[]) =>
-    changes.length > 0 && !changes.includes("Source") && !changes.includes(FAILED_DEPLOY_CHANGE);
+    changes.length > 0 &&
+    !changes.includes("Source") &&
+    !changes.includes(FAILED_DEPLOY_CHANGE) &&
+    !changes.includes(NEW_APP_CHANGE);
 
 /** What started a new Deployment and who: a person's name, or none for a push without a pusher or a webhook. */
 export type DeploymentOrigin = { trigger: DeploymentTrigger; triggeredBy: string | null };

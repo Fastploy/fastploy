@@ -805,9 +805,9 @@ export function decodeAppDeploymentSnapshot(encrypted: string | null): AppExecut
 }
 
 /**
- * What a Deployment ran, to compare the App's settings with. A forgotten snapshot, or one older than the models can
- * read (written before Volumes had a handle), compares as none: the App shows as changed and its page still loads.
- * Running one stays refused by {@link decodeAppDeploymentSnapshot}.
+ * What a Deployment ran, to compare the App's settings with. A forgotten snapshot, or one the models cannot read,
+ * compares as none: the App shows as changed and its page still loads. Running one stays refused by
+ * {@link decodeAppDeploymentSnapshot}.
  */
 export function decodeComparableSnapshot(encrypted: string | null): AppExecutionModel | undefined {
     if (encrypted === null) return undefined;
