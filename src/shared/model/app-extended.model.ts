@@ -64,6 +64,8 @@ export const AppExecutionZodModel = z.lazy(() =>
         appFileMounts: AppFileMountModel.array(),
         appBasicAuths: AppBasicAuthModel.array(),
         environment: EnvironmentModel.extend({
+            // Snapshots written before the column existed decode without it; nothing reads it from a snapshot.
+            deployedAt: z.date().nullable().default(null),
             compute: ComputeModel,
             sharedVariables: variablesZodModel.optional(),
             // Read with the snapshot.

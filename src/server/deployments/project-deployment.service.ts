@@ -11,7 +11,7 @@ import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import stackService from "../stacks/stack.service";
-import appDeploymentService, { decodeAppDeploymentSnapshot } from "./app-deployment.service";
+import appDeploymentService, { decodeComparableSnapshot } from "./app-deployment.service";
 
 const DEPLOY_CONCURRENCY = 4;
 type ProjectDeploymentResult = { appId?: string; name: string; deploymentId?: string; error?: string };
@@ -52,7 +52,7 @@ class ProjectDeploymentService {
             const current = currentById.get(app.id);
             if (!current) return [];
             const previous = delivered.get(app.id);
-            const before = previous ? decodeAppDeploymentSnapshot(previous.encryptedApp) : undefined;
+            const before = previous ? decodeComparableSnapshot(previous.encryptedApp) : undefined;
             const changes = appPendingChanges(current, before);
             if (zeeliVaultValuesChanged(app.vaultDigest, previous)) changes.push(ZEELI_VAULT_PENDING_CHANGE);
             // Deploy retries a failed deploy even when nothing changed since, as a fix may be on the branch.

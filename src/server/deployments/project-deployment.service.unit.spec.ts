@@ -26,7 +26,7 @@ vi.mock("../apps/app.service", () => ({
 }));
 vi.mock("../stacks/stack.service", () => ({ default: { createReleaseAndDeploy: mocks.deployStack } }));
 vi.mock("./app-deployment.service", () => ({
-    decodeAppDeploymentSnapshot: mocks.decode,
+    decodeComparableSnapshot: mocks.decode,
     default: { getRunningRevision: mocks.runningRevision },
 }));
 vi.mock("@/server/deployments/app-pending-changes.utils", async (importOriginal) => ({
