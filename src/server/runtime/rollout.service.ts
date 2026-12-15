@@ -6,6 +6,7 @@ import dataAccess from "../adapters/db.client";
 import appDeploymentService from "../deployments/app-deployment.service";
 import { dlog } from "../deployments/deployment-logs.service";
 import appDomainService from "../domains/app-domain.service";
+import cloudflareCacheService from "../domains/cloudflare-cache.service";
 import { rolloutSignal } from "../signals/rollout.signal";
 import { liveChanges } from "../utils/live-changes.utils";
 import { eachApart, runSteps } from "../utils/pass.utils";
@@ -472,8 +473,14 @@ class RolloutService {
         if (next.stop.length > 0) await dlog(deploymentId, `Stopped ${replicaWords(next.stop)}.`);
         if (next.accept) await dlog(deploymentId, "Every Replica of this Deployment is available.");
         liveChanges.publish({ topic: "app", id: appId });
-        if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId)))
+        if (next.finish && (await appDeploymentService.finishRollout(appId, deploymentId))) {
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
+            // Purging Cloudflare's cache must not hold up the next pass; its outcome goes to the Deployment's log.
+            CatchUtils.detach(
+                cloudflareCacheService.purgeApp(appId, deploymentId),
+                "[Cloudflare] Cache not purged after a rollout",
+            );
+        }
         // Its domains go live with it rather than at the next minute's reconcile. Their DNS and certificate checks
         // must not hold up the rollout; the reconcile retries what fails here.
         if (next.accept)

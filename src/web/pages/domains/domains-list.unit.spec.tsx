@@ -364,7 +364,13 @@ describe("DomainsList", () => {
             <DomainsList
                 domains={[
                     domain({
-                        cloudflare: { proxied: true, sslMode: "flexible", retrying: false, refused: false },
+                        cloudflare: {
+                            proxied: true,
+                            sslMode: "flexible",
+                            retrying: false,
+                            refused: false,
+                            sslWritable: false,
+                        },
                         records: [record({ state: "MISSING" })],
                         appDomains: [appDomainRow({ status: "ERROR", statusMessage: sslMessage })],
                     }),
@@ -391,7 +397,13 @@ describe("DomainsList", () => {
             <DomainsList
                 domains={[
                     domain({
-                        cloudflare: { proxied: false, sslMode: null, retrying: false, refused: false },
+                        cloudflare: {
+                            proxied: false,
+                            sslMode: null,
+                            retrying: false,
+                            refused: false,
+                            sslWritable: false,
+                        },
                         statusMessage: "Couldn't update the records in Cloudflare. Retrying.\nRecord already exists",
                     }),
                 ]}
@@ -410,7 +422,17 @@ describe("DomainsList", () => {
     it("says a domain needs attention, and where to fix it, while Cloudflare refuses its connection", () => {
         render(
             <DomainsList
-                domains={[domain({ cloudflare: { proxied: false, sslMode: null, retrying: false, refused: true } })]}
+                domains={[
+                    domain({
+                        cloudflare: {
+                            proxied: false,
+                            sslMode: null,
+                            retrying: false,
+                            refused: true,
+                            sslWritable: false,
+                        },
+                    }),
+                ]}
                 computes={computes}
             />,
         );
@@ -432,7 +454,13 @@ describe("DomainsList", () => {
             <DomainsList
                 domains={[
                     domain({
-                        cloudflare: { proxied: false, sslMode: null, retrying: true, refused: false },
+                        cloudflare: {
+                            proxied: false,
+                            sslMode: null,
+                            retrying: true,
+                            refused: false,
+                            sslWritable: false,
+                        },
                         statusMessage:
                             "Cloudflare could not take the update just now. The records already there stay as they are, and Fastploy tries again within 15 minutes.\nThe operation was aborted due to timeout",
                     }),

@@ -11,6 +11,28 @@ export const cloudflareConnectMessages = {
     failed: "Cloudflare could not be connected. Try again.",
 } as const;
 
+/**
+ * The scopes a person may decline on Cloudflare's consent page, each with what it lets Fastploy do, worded to follow
+ * "Reconnect Cloudflare to allow".
+ */
+const CLOUDFLARE_OPTIONAL_SCOPE_USES = {
+    "zone-settings.read": "reading the zone's SSL/TLS mode",
+    "zone-settings.write": "setting SSL/TLS to Full (strict)",
+    "analytics.read": "showing traffic analytics",
+    "cache.purge": "purging the cache on deploy",
+    "account-api-tokens.write": "creating R2 keys",
+} as const;
+
+export type CloudflareOptionalScope = keyof typeof CLOUDFLARE_OPTIONAL_SCOPE_USES;
+
+export const CLOUDFLARE_OPTIONAL_SCOPES = Object.keys(CLOUDFLARE_OPTIONAL_SCOPE_USES) as CloudflareOptionalScope[];
+
+export function reconnectToAllow(...scopes: CloudflareOptionalScope[]) {
+    const uses = scopes.map((scope) => CLOUDFLARE_OPTIONAL_SCOPE_USES[scope]);
+    const listed = uses.length > 1 ? `${uses.slice(0, -1).join(", ")} and ${uses.at(-1)}` : uses.join("");
+    return `Reconnect Cloudflare to allow ${listed}.`;
+}
+
 export type CloudflareConnectOutcome = keyof typeof cloudflareConnectMessages;
 
 export function cloudflareConnectOutcome(value: string | null | undefined): CloudflareConnectOutcome | undefined {
@@ -35,6 +57,8 @@ export type CloudflareConnectionItem = {
      * Cloudflare did not answer this time, and the connection keeps working once it does.
      */
     reconnect: boolean;
+    /** Optional scopes its grant lacks; reconnecting asks for them again. */
+    missingScopes: CloudflareOptionalScope[];
 };
 
 export type CloudflareConnectionView = {
@@ -54,8 +78,9 @@ export const r2BucketCreateZodModel = z.object({
     bucketName: r2BucketNameZodModel,
 });
 
+/** Without `token`, Fastploy creates the bucket's API token itself. */
 export const r2StorageConnectionZodModel = r2BucketCreateZodModel.extend({
     name: z.string().trim().min(1).max(100),
-    token: z.string().trim().min(20, "Paste the token value Cloudflare showed."),
+    token: z.string().trim().min(20, "Paste the token value Cloudflare showed.").optional(),
 });
 export type R2StorageConnectionModel = z.infer<typeof r2StorageConnectionZodModel>;

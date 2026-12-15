@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { CloudflareConnection } from "@prisma/client";
 import { getDomain } from "tldts";
-import type {
-    CloudflareConnectionItem,
-    CloudflareConnectionView,
-    CloudflareConnectOutcome,
+import {
+    CLOUDFLARE_OPTIONAL_SCOPES,
+    type CloudflareConnectionItem,
+    type CloudflareConnectionView,
+    type CloudflareConnectOutcome,
+    type CloudflareOptionalScope,
+    reconnectToAllow,
 } from "@/shared/model/cloudflare.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import type { UserSession } from "@/shared/model/sim-session.model";
@@ -27,6 +30,14 @@ export class CloudflareConnectError extends ServiceException {
     constructor(readonly outcome: CloudflareConnectOutcome) {
         super(`Cloudflare connection ended with ${outcome}.`);
         this.name = CloudflareConnectError.name;
+    }
+}
+
+/** The connection's grant lacks an optional scope the feature needs; reconnecting asks for it again. */
+export class CloudflareScopeMissingError extends ServiceException {
+    constructor(readonly scope: CloudflareOptionalScope) {
+        super(reconnectToAllow(scope));
+        this.name = CloudflareScopeMissingError.name;
     }
 }
 
@@ -201,9 +212,24 @@ class CloudflareConnectionService {
     }
 
     async accountToken(organizationId: string, accountId: string): Promise<string> {
+        return this.accessToken((await this.accountConnection(organizationId, accountId)).id);
+    }
+
+    /** The usable connection that reaches the account, with the scopes its grant holds. */
+    async accountConnection(organizationId: string, accountId: string): Promise<{ id: string; scopes: string[] }> {
         const connection = (await this.usable(organizationId)).find(({ accountIds }) => accountIds.includes(accountId));
         if (!connection) throw new ServiceException("Your Cloudflare connections do not reach that account.");
-        return this.accessToken(connection.id);
+        return { id: connection.id, scopes: connection.scopes };
+    }
+
+    /** The access token, once the grant holds `scope`; a `CloudflareScopeMissingError` otherwise. */
+    async scopedToken(connectionId: string, scope: CloudflareOptionalScope): Promise<string> {
+        const connection = await dataAccess.client.cloudflareConnection.findUnique({
+            where: { id: connectionId },
+            select: { scopes: true },
+        });
+        if (connection && !connection.scopes.includes(scope)) throw new CloudflareScopeMissingError(scope);
+        return this.accessToken(connectionId);
     }
 
     /**
@@ -297,6 +323,7 @@ class CloudflareConnectionService {
             connectedAt: connection.createdAt.toISOString(),
             problem: connection.lastError,
             reconnect: Boolean(connection.lastError),
+            missingScopes: CLOUDFLARE_OPTIONAL_SCOPES.filter((scope) => !connection.scopes.includes(scope)),
         };
         if (connection.lastError) return view;
         try {
@@ -372,8 +399,13 @@ class CloudflareConnectionService {
                 const tokens = await cloudflareOAuthAdapter.refresh(
                     CryptoUtils.decrypt(connection.encryptedRefreshToken),
                 );
+                // A refresh answer without `scope` keeps the scopes the grant was made with.
+                const scopes = tokens.scopes.length > 0 ? tokens.scopes : connection.scopes;
                 await lease.fenced((tx) =>
-                    tx.cloudflareConnection.update({ where: { id: connection.id }, data: this.tokenData(tokens) }),
+                    tx.cloudflareConnection.update({
+                        where: { id: connection.id },
+                        data: this.tokenData({ ...tokens, scopes }),
+                    }),
                 );
                 return tokens.accessToken;
             } catch (error) {

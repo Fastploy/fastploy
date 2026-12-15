@@ -195,6 +195,19 @@ class CloudflareDomainService {
         this.sslReadings.delete(domainId);
     }
 
+    /** Sets the zone's SSL/TLS mode to Full (strict), which every proxied hostname of the zone then uses. */
+    async setStrictSsl(domain: Domain): Promise<void> {
+        const { cloudflareZoneId: zoneId, cloudflareConnectionId: connectionId } = domain;
+        if (!zoneId || !connectionId)
+            throw new ServiceException("Fastploy does not manage this domain's records in Cloudflare.");
+        const token = await cloudflareConnectionService.scopedToken(connectionId, "zone-settings.write");
+        try {
+            await cloudflareApiAdapter.setSslMode(token, zoneId, "strict");
+        } finally {
+            this.forgetSslMode(domain.id);
+        }
+    }
+
     /**
      * A proxied hostname gets its own record, which answers before the wildcard. Deeper names also need their own
      * delegation because the domain's certificate does not cover them. A name whose Compute has no entrance keeps only

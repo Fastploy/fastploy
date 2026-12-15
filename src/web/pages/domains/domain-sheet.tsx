@@ -17,6 +17,7 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { CloudflareSslAlert } from "./cloudflare-ssl-alert";
 import { DnsRecords, EverySubdomain } from "./dns-records";
 import { CLOUDFLARE_REFUSED_MESSAGE, DomainStateBadge, ProviderMark, ReconnectCloudflareLink } from "./domain-status";
 import { type CloudflareOffer, domainState } from "./domain-status.utils";
@@ -45,13 +46,7 @@ export function DomainSheet({
                 </div>
             </SheetHeader>
             <SheetBody className="space-y-6">
-                {sslMode && (
-                    <Alert variant="warning">
-                        <AlertDescription>
-                            {cloudflareSslMessage(sslMode)} <LearnMore href="/docs/domains" />
-                        </AlertDescription>
-                    </Alert>
-                )}
+                {sslMode && <CloudflareSslAlert domain={domain} mode={sslMode} />}
                 {domain.cloudflare?.refused && (
                     <Alert variant="warning">
                         <AlertDescription>

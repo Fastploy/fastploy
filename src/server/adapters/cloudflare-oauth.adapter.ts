@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { CLOUDFLARE_OPTIONAL_SCOPES } from "@/shared/model/cloudflare.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { readSecret } from "../config/platform-config";
 
@@ -7,9 +8,9 @@ const TOKEN_URL = "https://dash.cloudflare.com/oauth2/token";
 const REVOKE_URL = "https://dash.cloudflare.com/oauth2/revoke";
 
 /**
- * What a connection may do: find zones and write their DNS records, create R2 buckets, and list the
- * accounts it reaches. Zone Settings Read is optional; without it Fastploy cannot warn about SSL mode.
- * `offline_access` asks for a refresh token.
+ * What a connection may do: find zones and write their DNS records, create R2 buckets, and list the accounts it
+ * reaches. The scopes of `CLOUDFLARE_OPTIONAL_SCOPES` may be declined on Cloudflare's consent page; the scopes a grant
+ * holds decide which features a connection offers. `offline_access` asks for a refresh token.
  */
 export const CLOUDFLARE_SCOPES = [
     "zone.read",
@@ -18,8 +19,8 @@ export const CLOUDFLARE_SCOPES = [
     "workers-r2.read",
     "workers-r2.write",
     "account-settings.read",
-    "zone-settings.read",
     "offline_access",
+    ...CLOUDFLARE_OPTIONAL_SCOPES,
 ];
 
 export type CloudflareTokens = { accessToken: string; refreshToken: string; expiresAt: Date; scopes: string[] };

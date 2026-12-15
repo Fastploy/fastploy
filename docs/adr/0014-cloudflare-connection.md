@@ -85,3 +85,11 @@ Storage Connection's endpoint, region and keys after checking them against the b
   releases its domains to records kept by hand; the grant stays for the others, and disconnecting the last
   account revokes it. A grant that replaces a login's earlier one releases the domains of accounts it no
   longer covers, and a zone is adopted only through a connection that uses its account.
+- 2026-12: The connection also asks for Zone Settings Write, Analytics Read, Cache Purge and Account API Tokens
+  Write, each optional on Cloudflare's consent page; the scopes a grant holds decide what Fastploy offers, and a
+  feature without its scope offers to reconnect instead of failing. With Zone Settings Write, the SSL/TLS warning
+  sets the zone to Full (strict) once the person confirms; Fastploy still never changes a zone-wide setting on its
+  own. With Account API Tokens Write, Fastploy creates an R2 bucket's token itself, scoped to that bucket, and
+  deletes it with the Storage Connection; pasting a token stays for grants without it. Cache Purge purges an
+  App's proxied hostnames after each successful rollout, best-effort, and Analytics Read shows their Cloudflare
+  traffic in the App's charts.

@@ -21,6 +21,7 @@ import IntegrationCard, {
     IntegrationRows,
     RowMark,
 } from "./integration-card";
+import { ReconnectCloudflare } from "./reconnect-cloudflare";
 
 const DESCRIPTION = "Manage DNS for your domains and create R2 buckets for Backups.";
 const DISCONNECT_NOTE =
@@ -131,7 +132,7 @@ function AccountRows({ connection }: { connection: CloudflareConnectionItem }) {
                 "Cloudflare account disconnected",
             );
     };
-    return connection.accounts.map((account) => (
+    return connection.accounts.map((account, index) => (
         <IntegrationRow
             key={account.id}
             leading={mark}
@@ -156,7 +157,12 @@ function AccountRows({ connection }: { connection: CloudflareConnectionItem }) {
                     </DropdownMenuItem>
                 </IntegrationMenu>
             }
-        />
+        >
+            {/* One grant covers every account of the login, so its first row says what it leaves out. */}
+            {index === 0 && connection.missingScopes.length > 0 && (
+                <ReconnectCloudflare scopes={connection.missingScopes} />
+            )}
+        </IntegrationRow>
     ));
 }
 

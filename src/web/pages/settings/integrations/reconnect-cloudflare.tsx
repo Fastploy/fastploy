@@ -1,0 +1,31 @@
+import { appContracts } from "@/shared/contracts/app";
+import { type CloudflareOptionalScope, reconnectToAllow } from "@/shared/model/cloudflare.model";
+import { Button } from "@/web/components/ui/button";
+import { Actions } from "@/web/lib/utils/actions.utils";
+import { cn } from "@/web/lib/utils/utils";
+import { useConnectRedirect } from "./integration-actions";
+
+/**
+ * What a feature needs from Cloudflare that the connection's grant left out, and the button that asks Cloudflare
+ * again. Connecting the same login again replaces its connection, with the scopes chosen this time.
+ */
+export function ReconnectCloudflare({
+    scopes,
+    message = reconnectToAllow(...scopes),
+    className,
+}: {
+    scopes: CloudflareOptionalScope[];
+    /** Overrides the sentence, such as with one the API answered. */
+    message?: string;
+    className?: string;
+}) {
+    const { connecting, connect } = useConnectRedirect(appContracts.startCloudflareConnect);
+    return (
+        <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2", className)}>
+            <p className="text-copy-13 text-muted-foreground">{message}</p>
+            <Button size="sm" variant="outline" onClick={Actions.handler(connect)} disabled={connecting}>
+                {connecting ? "Opening Cloudflare…" : "Reconnect Cloudflare"}
+            </Button>
+        </div>
+    );
+}

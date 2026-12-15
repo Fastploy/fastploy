@@ -49,6 +49,16 @@ describe("CloudflareOAuthAdapter", () => {
             code_challenge_method: "S256",
         });
         expect(CLOUDFLARE_SCOPES).toContain("offline_access");
+        // The optional scopes are asked for too; the consent page lets the person decline each.
+        expect(url.searchParams.get("scope")?.split(" ")).toEqual(
+            expect.arrayContaining([
+                "zone-settings.read",
+                "zone-settings.write",
+                "analytics.read",
+                "cache.purge",
+                "account-api-tokens.write",
+            ]),
+        );
     });
 
     it("exchanges a code with the client secret and reads the granted scopes", async () => {

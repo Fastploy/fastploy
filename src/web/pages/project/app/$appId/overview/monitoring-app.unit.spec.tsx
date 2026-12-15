@@ -28,6 +28,7 @@ let api = createTestApi();
 const render = (ui: ReactElement) => renderUi(ui, { wrapper: api.wrapper });
 beforeEach(() => {
     api = createTestApi();
+    api.answer(appContracts.getAppCloudflareTraffic, { state: "none" });
 });
 afterEach(() => {
     cleanup();
@@ -114,10 +115,15 @@ it("charts the App's usage, limits, traffic and Replicas over the picked range",
     api.answer(appContracts.getLiveAppMetrics, null);
     expect((await loadSeries("7d")).points).toHaveLength(1);
     expect(await loadLive()).toBeNull();
-    expect(api.calls.map(({ params, query }) => ({ params, query }))).toEqual([
+    const metrics = api.calls.filter(({ contract }) => contract !== appContracts.getAppCloudflareTraffic);
+    expect(metrics.map(({ params, query }) => ({ params, query }))).toEqual([
         { params: { appId: "app-1" }, query: { range: "7d" } },
         { params: { appId: "app-1" }, query: {} },
     ]);
+    // Cloudflare's traffic follows the range picked.
+    expect(
+        api.calls.filter(({ contract }) => contract === appContracts.getAppCloudflareTraffic).map(({ query }) => query),
+    ).toContainEqual({ range: "7d" });
 });
 
 it("draws no traffic it did not measure, and no web charts for a database", () => {

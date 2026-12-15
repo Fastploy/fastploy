@@ -40,6 +40,7 @@ const connection = {
     connectedAt: "2026-09-29T10:00:00.000Z",
     problem: null,
     reconnect: false,
+    missingScopes: [],
 };
 const otherLogin = {
     ...connection,
@@ -98,6 +99,21 @@ describe("CloudflareCard", () => {
         expect(mocks.disconnectAccount).not.toHaveBeenCalled();
         disconnect();
         await waitFor(() => expect(mocks.disconnectAccount).toHaveBeenCalledWith("connection-1", "a2"));
+    });
+
+    it("says once per login what its grant leaves out, and reconnects it to ask Cloudflare again", async () => {
+        mocks.run.mockResolvedValue("https://dash.cloudflare.test/consent");
+        show({
+            available: true,
+            connections: [{ ...connection, missingScopes: ["cache.purge", "analytics.read"] }, otherLogin],
+        });
+        expect(
+            screen.getAllByText(
+                "Reconnect Cloudflare to allow purging the cache on deploy and showing traffic analytics.",
+            ),
+        ).toHaveLength(1);
+        fireEvent.click(screen.getByRole("button", { name: "Reconnect Cloudflare" }));
+        await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
     });
 
     it("says why a login cannot be used, connects it again, or disconnects it", async () => {

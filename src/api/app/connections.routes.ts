@@ -113,14 +113,12 @@ export const connectionRoutes = [
     bind(connectionContracts.saveStorageConnection, ({ identity: { session }, body }) =>
         saveStorageConnection(session.organizationId, body),
     ),
-    bind(connectionContracts.deleteStorageConnection, async ({ identity: { session }, params }) => {
-        await objectStorageConnectionService.deleteById(session.organizationId, params.connectionId);
-        return undefined;
-    }),
-    bind(connectionContracts.createR2Bucket, async ({ identity: { session }, body }) => {
-        await r2StorageService.createBucket(session.organizationId, body.accountId, body.bucketName);
-        return undefined;
-    }),
+    bind(connectionContracts.deleteStorageConnection, ({ identity: { session }, params }) =>
+        r2StorageService.deleteConnection(session.organizationId, params.connectionId),
+    ),
+    bind(connectionContracts.createR2Bucket, ({ identity: { session }, body }) =>
+        r2StorageService.createBucket(session.organizationId, body.accountId, body.bucketName),
+    ),
     bind(connectionContracts.saveR2StorageConnection, async ({ identity: { session }, body }) => {
         await r2StorageService.saveConnection(session.organizationId, body);
         return undefined;
