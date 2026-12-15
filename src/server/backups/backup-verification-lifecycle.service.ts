@@ -70,6 +70,21 @@ class BackupVerificationLifecycleService {
         await this.release(id);
     }
 
+    /** One its task ended without recording why, such as on its App's deletion, closes here too. */
+    async cancel(id: string): Promise<void> {
+        await dataAccess.client.backupVerification.updateMany({
+            where: { id, status: { in: OPEN } },
+            data: {
+                activeKey: null,
+                errorCode: "CANCELLED_BY_USER",
+                errorMessage: "Cancelled.",
+                finishedAt: new Date(),
+                status: "CANCELLED",
+            },
+        });
+        await this.release(id);
+    }
+
     /** The deletion waits for its task to stop. */
     async release(id: string): Promise<void> {
         const verification = await dataAccess.client.backupVerification.findUnique({

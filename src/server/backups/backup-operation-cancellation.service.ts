@@ -120,17 +120,7 @@ class BackupOperationCancellationService {
         }
         // It can stop while it waits for room, or while its throwaway Volume is being made.
         if (verification.taskId) await taskService.cancel(verification.taskId);
-        await dataAccess.client.backupVerification.update({
-            where: { id: verification.id },
-            data: {
-                activeKey: null,
-                errorCode: "CANCELLED_BY_USER",
-                errorMessage: "Cancelled.",
-                finishedAt: new Date(),
-                status: "CANCELLED",
-            },
-        });
-        await backupVerificationLifecycleService.release(verification.id);
+        await backupVerificationLifecycleService.cancel(verification.id);
     }
 }
 
