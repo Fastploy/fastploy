@@ -392,6 +392,23 @@ describe("CloudflareConnectionService", () => {
         await expect(cloudflareConnectionService.offer("org-1")).resolves.toBe("add");
     });
 
+    it("prefers the login whose grant holds a scope when two reach the account", async () => {
+        mocks.connectionFindMany.mockResolvedValue([
+            stored({ id: "connection-1", accountIds: ["a1"], scopes: ["dns.write"] }),
+            stored({ id: "connection-2", accountIds: ["a1"], scopes: ["dns.write", "account-api-tokens.write"] }),
+        ]);
+        await expect(cloudflareConnectionService.accountConnection("org-1", "a1")).resolves.toMatchObject({
+            id: "connection-1",
+        });
+        await expect(
+            cloudflareConnectionService.accountConnection("org-1", "a1", "account-api-tokens.write"),
+        ).resolves.toMatchObject({ id: "connection-2" });
+        // Without one that holds it, the first still answers, and the scope check says what is missing.
+        await expect(
+            cloudflareConnectionService.accountConnection("org-1", "a1", "cache.purge"),
+        ).resolves.toMatchObject({ id: "connection-1" });
+    });
+
     it("shows every connection with the accounts it reaches now, or why it cannot", async () => {
         mocks.connectionFindMany.mockResolvedValueOnce([
             {
@@ -432,6 +449,7 @@ describe("CloudflareConnectionService", () => {
                     reconnect: false,
                     // A grant made without some optional scopes says what reconnecting would allow.
                     missingScopes: ["zone-settings.write", "account-api-tokens.write"],
+                    scopesUnknown: false,
                 },
                 // A connection Cloudflare refuses keeps the names it last had, so the row says which login it is.
                 expect.objectContaining({
@@ -440,6 +458,8 @@ describe("CloudflareConnectionService", () => {
                     problem: "Revoked.",
                     reconnect: true,
                     connectedBy: null,
+                    // Stored without scopes: Cloudflare did not say which it granted.
+                    scopesUnknown: true,
                 }),
                 expect.objectContaining({
                     id: "connection-3",

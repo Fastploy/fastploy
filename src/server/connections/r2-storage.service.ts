@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ObjectStorageConnection } from "@prisma/client";
-import type { R2StorageConnectionModel } from "@/shared/model/cloudflare.model";
+import { type R2StorageConnectionModel, r2TokenName } from "@/shared/model/cloudflare.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import cloudflareApiAdapter, { CloudflareApiError } from "../adapters/cloudflare-api.adapter";
 import s3Service, { R2_NOT_ENABLED } from "./aws-s3.service";
 import cloudflareConnectionService from "./cloudflare-connection.service";
-import objectStorageConnectionService, { type ObjectStorageCredentials } from "./object-storage-connection.service";
+import objectStorageConnectionService, {
+    type CreatedR2Token,
+    type ObjectStorageCredentials,
+} from "./object-storage-connection.service";
 
 /** Cloudflare's permission group for reading, writing and listing the objects of the buckets a token names. */
 const R2_OBJECT_WRITE = "Workers R2 Storage Bucket Item Write";
@@ -24,11 +27,6 @@ function credentialsOf(organizationId: string, connection: object) {
     return { ...connection, organizationId, storageClass: null } as ObjectStorageCredentials;
 }
 
-/** How a person finds the token in Cloudflare's list of Account API tokens. */
-export function r2TokenName(bucketName: string) {
-    return `Fastploy – ${bucketName}`;
-}
-
 /**
  * R2's S3 keys are an API token: the access key is the token's ID and the secret the SHA-256 of its value. With the
  * optional Account API Tokens Write scope Fastploy creates a token for the bucket alone; otherwise the person pastes
@@ -41,7 +39,11 @@ class R2StorageService {
         accountId: string,
         bucketName: string,
     ): Promise<{ keys: "create" | "paste" }> {
-        const connection = await cloudflareConnectionService.accountConnection(organizationId, accountId);
+        const connection = await cloudflareConnectionService.accountConnection(
+            organizationId,
+            accountId,
+            "account-api-tokens.write",
+        );
         const token = await cloudflareConnectionService.accessToken(connection.id);
         try {
             await cloudflareApiAdapter.createBucket(token, accountId, bucketName);
@@ -55,7 +57,11 @@ class R2StorageService {
 
     async saveConnection(organizationId: string, input: R2StorageConnectionModel): Promise<ObjectStorageConnection> {
         // Only accounts the Organization's connections reach can hold its buckets.
-        const connection = await cloudflareConnectionService.accountConnection(organizationId, input.accountId);
+        const connection = await cloudflareConnectionService.accountConnection(
+            organizationId,
+            input.accountId,
+            "account-api-tokens.write",
+        );
         if (input.token) return this.savePasted(organizationId, input, input.token);
         const token = await cloudflareConnectionService.scopedToken(connection.id, "account-api-tokens.write");
         const created = await this.createToken(token, input);
@@ -84,19 +90,31 @@ class R2StorageService {
     async deleteConnection(organizationId: string, id: string): Promise<{ warning: string | null }> {
         const { bucketName, createdToken } = await objectStorageConnectionService.deleteById(organizationId, id);
         if (!createdToken) return { warning: null };
+        return { warning: await this.deleteCreatedToken(organizationId, bucketName, createdToken) };
+    }
+
+    /**
+     * Deletes an R2 API token Fastploy created once nothing uses its keys any more, such as after keys pasted in its
+     * place. Answers the sentence to show when Cloudflare would not, so the person deletes it by hand.
+     */
+    async deleteCreatedToken(organizationId: string, bucketName: string, created: CreatedR2Token) {
         try {
-            const token = await cloudflareConnectionService.accountToken(organizationId, createdToken.accountId);
-            await cloudflareApiAdapter.deleteAccountToken(token, createdToken.accountId, createdToken.tokenId);
-            return { warning: null };
+            const token = await cloudflareConnectionService.accountToken(
+                organizationId,
+                created.accountId,
+                "account-api-tokens.write",
+            );
+            await cloudflareApiAdapter.deleteAccountToken(token, created.accountId, created.tokenId);
+            return null;
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
-            return {
-                warning: `Delete the API token “${r2TokenName(bucketName)}” in Cloudflare yourself: Fastploy could not. ${reason}`,
-            };
+            return `Delete the API token “${r2TokenName(bucketName)}” in Cloudflare yourself: Fastploy could not. ${reason}`;
         }
     }
 
     private async createToken(token: string, input: R2StorageConnectionModel) {
+        // One a timed-out or interrupted attempt left behind goes first, so the account keeps one per bucket.
+        await this.deleteUnused(token, input);
         try {
             const permissionGroupId = await cloudflareApiAdapter.permissionGroupId(
                 token,
@@ -110,8 +128,32 @@ class R2StorageService {
                 resources: { [`com.cloudflare.edge.r2.bucket.${input.accountId}_default_${input.bucketName}`]: "*" },
             });
         } catch (error) {
+            // Cloudflare may have created it before the answer was lost.
+            await this.deleteUnused(token, input);
             const reason = error instanceof Error ? error.message : String(error);
-            throw new ServiceException(`Fastploy could not create the bucket's key. Paste one instead. ${reason}`);
+            // The grant allows it, but the person's role in the account may not.
+            const role =
+                error instanceof CloudflareApiError && error.status === 403
+                    ? " Creating API tokens takes the Super Administrator or API Token Provisioning role in the Cloudflare account."
+                    : "";
+            throw new ServiceException(
+                `Fastploy could not create the bucket's key. Paste one instead. ${reason}${role}`,
+            );
+        }
+    }
+
+    /** Deletes the bucket's tokens by Fastploy's exact name that no Storage Connection uses. Best-effort. */
+    private async deleteUnused(token: string, input: R2StorageConnectionModel) {
+        try {
+            const name = r2TokenName(input.bucketName);
+            const [tokens, used] = await Promise.all([
+                cloudflareApiAdapter.accountTokens(token, input.accountId),
+                objectStorageConnectionService.createdTokenIds(input.accountId),
+            ]);
+            for (const unused of tokens.filter((listed) => listed.name === name && !used.has(listed.id)))
+                await cloudflareApiAdapter.deleteAccountToken(token, input.accountId, unused.id);
+        } catch (error) {
+            console.warn("[R2] Unused tokens not deleted.", error instanceof Error ? error.message : error);
         }
     }
 

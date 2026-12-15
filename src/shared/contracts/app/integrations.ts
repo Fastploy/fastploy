@@ -94,6 +94,7 @@ const getCloudflare = defineContract({
                 problem: z.string().nullable(),
                 reconnect: z.boolean(),
                 missingScopes: z.array(z.enum(CLOUDFLARE_OPTIONAL_SCOPES as [CloudflareOptionalScope])),
+                scopesUnknown: z.boolean(),
             }),
         ),
     }),

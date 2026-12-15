@@ -13,7 +13,7 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: { getState: () => ({ openConfirmDialog: mocks.confirm }) },
 }));
 
-import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { appContracts } from "@/shared/contracts/app";
 import type { CloudflareConnectionView } from "@/shared/model/cloudflare.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
@@ -41,6 +41,7 @@ const connection = {
     problem: null,
     reconnect: false,
     missingScopes: [],
+    scopesUnknown: false,
 };
 const otherLogin = {
     ...connection,
@@ -53,6 +54,7 @@ describe("CloudflareCard", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         api = createTestApi();
+        api.answer(appContracts.getMe, testMe());
         api.answer(appContracts.startCloudflareConnect, async () => ({ url: await mocks.run() }));
         api.answer(appContracts.disconnectCloudflare, ({ body }) => {
             const { connectionId, accountId } = body as { connectionId: string; accountId?: string };
@@ -112,8 +114,20 @@ describe("CloudflareCard", () => {
                 "Reconnect Cloudflare to allow purging the cache on deploy and showing traffic analytics.",
             ),
         ).toHaveLength(1);
-        fireEvent.click(screen.getByRole("button", { name: "Reconnect Cloudflare" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Reconnect Cloudflare" }));
         await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
+    });
+
+    it("says when Cloudflare did not say which permissions it granted", async () => {
+        show({
+            available: true,
+            connections: [{ ...connection, missingScopes: ["cache.purge"], scopesUnknown: true }],
+        });
+        expect(
+            screen.getByText(
+                "Cloudflare did not say which permissions it granted, so Fastploy uses none of the optional ones. Reconnect Cloudflare to try again.",
+            ),
+        ).toBeTruthy();
     });
 
     it("says why a login cannot be used, connects it again, or disconnects it", async () => {

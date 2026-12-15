@@ -59,6 +59,8 @@ export type CloudflareConnectionItem = {
     reconnect: boolean;
     /** Optional scopes its grant lacks; reconnecting asks for them again. */
     missingScopes: CloudflareOptionalScope[];
+    /** Cloudflare did not say which scopes it granted, so Fastploy assumes none of the optional ones. */
+    scopesUnknown: boolean;
 };
 
 export type CloudflareConnectionView = {
@@ -79,6 +81,11 @@ export const r2BucketCreateZodModel = z.object({
 });
 
 /** Without `token`, Fastploy creates the bucket's API token itself. */
+/** How a person finds the R2 API token Fastploy created in Cloudflare's list of Account API tokens. */
+export function r2TokenName(bucketName: string) {
+    return `Fastploy – ${bucketName}`;
+}
+
 export const r2StorageConnectionZodModel = r2BucketCreateZodModel.extend({
     name: z.string().trim().min(1).max(100),
     token: z.string().trim().min(20, "Paste the token value Cloudflare showed.").optional(),

@@ -13,7 +13,7 @@ vi.mock("@/web/components/custom/metric-chart-card", async (importOriginal) => (
     MetricChartCard: mocks.card,
 }));
 
-import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { CloudflareTraffic } from "@/shared/model/metrics.model";
@@ -31,6 +31,7 @@ describe("CloudflareTrafficCard", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         api = createTestApi();
+        api.answer(appContracts.getMe, testMe());
         vi.stubGlobal("location", Object.assign(new URL("http://localhost/"), { assign: mocks.assign }));
     });
     afterEach(() => {
@@ -103,7 +104,7 @@ describe("CloudflareTrafficCard", () => {
             message: "Reconnect Cloudflare to allow showing traffic analytics.",
         });
         expect(await screen.findByText("Reconnect Cloudflare to allow showing traffic analytics.")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "Reconnect Cloudflare" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Reconnect Cloudflare" }));
         await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
         reconnect.unmount();
 
@@ -115,5 +116,12 @@ describe("CloudflareTrafficCard", () => {
         expect(
             await screen.findByText("Fastploy could not ask Cloudflare just now. Reload to try again."),
         ).toBeTruthy();
+    });
+
+    it("asks a member who cannot reconnect Cloudflare to ask an admin", async () => {
+        api.answer(appContracts.getMe, testMe({ admin: false }));
+        show({ state: "reconnect", message: "Reconnect Cloudflare to allow showing traffic analytics." });
+        expect(await screen.findByText("Ask an admin to reconnect Cloudflare.")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Reconnect Cloudflare" })).toBeNull();
     });
 });

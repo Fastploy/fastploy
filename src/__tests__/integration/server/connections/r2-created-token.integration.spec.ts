@@ -32,7 +32,26 @@ describe("An R2 Storage Connection whose token Fastploy created, with PostgreSQL
         await expect(dataAccess.client.objectStorageConnection.count({ where: { id: saved.id } })).resolves.toBe(0);
     });
 
-    it("leaves a token to the person once keys of their own replace the created ones", async () => {
+    it("knows which created tokens of an account a Storage Connection still uses", async () => {
+        const { organization } = await createTestOrganizationAndCompute("r2-used");
+        await objectStorageConnectionService.save(
+            organization.id,
+            { ...bucket, accessKeyId: "used-token-id", secretKey: "derived-secret" },
+            "account-2",
+        );
+        await objectStorageConnectionService.save(organization.id, {
+            ...bucket,
+            name: "Pasted",
+            accessKeyId: "pasted-key",
+            secretKey: "pasted-secret",
+        });
+        await expect(objectStorageConnectionService.createdTokenIds("account-2")).resolves.toEqual(
+            new Set(["used-token-id"]),
+        );
+        await expect(objectStorageConnectionService.createdTokenIds("account-3")).resolves.toEqual(new Set());
+    });
+
+    it("stops marking the token as created once keys of their own replace the created ones", async () => {
         const { organization } = await createTestOrganizationAndCompute("r2-pasted");
         const saved = await objectStorageConnectionService.save(
             organization.id,

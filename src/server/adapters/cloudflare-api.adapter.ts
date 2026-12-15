@@ -72,6 +72,22 @@ class CloudflareApiAdapter {
         });
     }
 
+    /** Whether Cloudflare picks the zone's SSL/TLS mode itself (`auto`) or keeps the one set (`custom`). */
+    async sslAutomaticMode(token: string, zoneId: string): Promise<"auto" | "custom"> {
+        const { result } = await this.request<{ value: "auto" | "custom" }>(
+            token,
+            `/zones/${zoneId}/settings/ssl_automatic_mode`,
+        );
+        return result.value;
+    }
+
+    async setSslAutomaticMode(token: string, zoneId: string, mode: "auto" | "custom"): Promise<void> {
+        await this.request(token, `/zones/${zoneId}/settings/ssl_automatic_mode`, {
+            method: "PATCH",
+            body: JSON.stringify({ value: mode }),
+        });
+    }
+
     /** At most 100 hostnames a request, the limit of every plan. */
     async purgeHosts(token: string, zoneId: string, hosts: string[]): Promise<void> {
         await this.request(token, `/zones/${zoneId}/purge_cache`, {
@@ -111,6 +127,12 @@ class CloudflareApiAdapter {
             }),
         });
         return { id: result.id, value: result.value };
+    }
+
+    /** The account's API tokens, by ID and name; never their values, which Cloudflare shows only at creation. */
+    async accountTokens(token: string, accountId: string): Promise<{ id: string; name: string }[]> {
+        const tokens = await this.list<{ id: string; name: string }>(token, `/accounts/${accountId}/tokens`);
+        return tokens.map(({ id, name }) => ({ id, name }));
     }
 
     /** A token already gone counts as deleted. */

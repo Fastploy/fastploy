@@ -47,6 +47,7 @@ const connection = {
     problem: null,
     reconnect: false,
     missingScopes: [],
+    scopesUnknown: false,
 };
 
 /** Renders with every service answered, unless `overrides` says otherwise. */

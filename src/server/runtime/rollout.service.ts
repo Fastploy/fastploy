@@ -477,7 +477,7 @@ class RolloutService {
             await dlog(deploymentId, "Rollout finished: every Replica runs this Deployment.");
             // Purging Cloudflare's cache must not hold up the next pass; its outcome goes to the Deployment's log.
             CatchUtils.detach(
-                cloudflareCacheService.purgeApp(appId, deploymentId),
+                cloudflareCacheService.afterRollout({ id: rollout.id, appId, deploymentId }),
                 "[Cloudflare] Cache not purged after a rollout",
             );
         }

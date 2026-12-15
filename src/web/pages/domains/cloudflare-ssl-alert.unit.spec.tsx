@@ -12,7 +12,7 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: { getState: () => ({ openConfirmDialog: mocks.confirm }) },
 }));
 
-import { createTestApi } from "@/__tests__/api-test-client";
+import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import type { DomainRow } from "@/shared/contracts/app/domains";
@@ -47,6 +47,7 @@ describe("CloudflareSslAlert", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         api = createTestApi();
+        api.answer(appContracts.getMe, testMe());
         api.answer(appContracts.setDomainStrictSsl, ({ params }) => mocks.setStrict(params.domainId));
         api.answer(appContracts.startCloudflareConnect, () => ({ url: mocks.connect() }));
         vi.stubGlobal("location", Object.assign(new URL("http://localhost/"), { assign: mocks.assign }));
@@ -84,7 +85,7 @@ describe("CloudflareSslAlert", () => {
         show(domain(false), "off");
         expect(screen.queryByRole("button", { name: "Fix it for me" })).toBeNull();
         expect(screen.getByText("Reconnect Cloudflare to allow setting SSL/TLS to Full (strict).")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "Reconnect Cloudflare" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Reconnect Cloudflare" }));
         await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
     });
 });

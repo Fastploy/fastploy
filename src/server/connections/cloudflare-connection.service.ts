@@ -211,13 +211,21 @@ class CloudflareConnectionService {
         return (await this.usable(organizationId)).length > 0 ? "add" : "connect";
     }
 
-    async accountToken(organizationId: string, accountId: string): Promise<string> {
-        return this.accessToken((await this.accountConnection(organizationId, accountId)).id);
+    async accountToken(organizationId: string, accountId: string, prefer?: CloudflareOptionalScope): Promise<string> {
+        return this.accessToken((await this.accountConnection(organizationId, accountId, prefer)).id);
     }
 
-    /** The usable connection that reaches the account, with the scopes its grant holds. */
-    async accountConnection(organizationId: string, accountId: string): Promise<{ id: string; scopes: string[] }> {
-        const connection = (await this.usable(organizationId)).find(({ accountIds }) => accountIds.includes(accountId));
+    /**
+     * The usable connection that reaches the account, with the scopes its grant holds. When two logins reach it, one
+     * whose grant holds `prefer` comes first.
+     */
+    async accountConnection(
+        organizationId: string,
+        accountId: string,
+        prefer?: CloudflareOptionalScope,
+    ): Promise<{ id: string; scopes: string[] }> {
+        const reaching = (await this.usable(organizationId)).filter(({ accountIds }) => accountIds.includes(accountId));
+        const connection = reaching.find(({ scopes }) => prefer && scopes.includes(prefer)) ?? reaching[0];
         if (!connection) throw new ServiceException("Your Cloudflare connections do not reach that account.");
         return { id: connection.id, scopes: connection.scopes };
     }
@@ -324,6 +332,7 @@ class CloudflareConnectionService {
             problem: connection.lastError,
             reconnect: Boolean(connection.lastError),
             missingScopes: CLOUDFLARE_OPTIONAL_SCOPES.filter((scope) => !connection.scopes.includes(scope)),
+            scopesUnknown: connection.scopes.length === 0,
         };
         if (connection.lastError) return view;
         try {
@@ -347,6 +356,9 @@ class CloudflareConnectionService {
                 verifier: CryptoUtils.decrypt(encryptedVerifier),
                 redirectUri: this.redirectUri(),
             });
+            // Every optional feature then asks to reconnect; the Integrations card says why.
+            if (tokens.scopes.length === 0)
+                console.warn("[Cloudflare] The code exchange did not say which scopes were granted; none are assumed.");
             return { tokens, accounts: await cloudflareApiAdapter.accounts(tokens.accessToken) };
         } catch (error) {
             console.warn("[Cloudflare] Code exchange failed.", error instanceof Error ? error.message : error);

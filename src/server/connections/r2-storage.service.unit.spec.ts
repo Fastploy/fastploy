@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
     permissionGroupId: vi.fn(),
     createAccountToken: vi.fn(),
     deleteAccountToken: vi.fn(),
+    accountTokens: vi.fn(),
+    createdTokenIds: vi.fn(),
     testConnection: vi.fn(),
     save: vi.fn(),
     deleteById: vi.fn(),
@@ -34,6 +36,7 @@ vi.mock("../adapters/cloudflare-api.adapter", async (importOriginal) => ({
         permissionGroupId: mocks.permissionGroupId,
         createAccountToken: mocks.createAccountToken,
         deleteAccountToken: mocks.deleteAccountToken,
+        accountTokens: mocks.accountTokens,
     },
 }));
 vi.mock("./aws-s3.service", () => ({
@@ -41,12 +44,13 @@ vi.mock("./aws-s3.service", () => ({
     default: { testConnection: mocks.testConnection },
 }));
 vi.mock("./object-storage-connection.service", () => ({
-    default: { save: mocks.save, deleteById: mocks.deleteById },
+    default: { save: mocks.save, deleteById: mocks.deleteById, createdTokenIds: mocks.createdTokenIds },
 }));
 
+import { r2TokenName } from "@/shared/model/cloudflare.model";
 import { CloudflareApiError } from "../adapters/cloudflare-api.adapter";
 import { CloudflareScopeMissingError } from "./cloudflare-connection.service";
-import r2StorageService, { r2SecretKey, r2TokenName } from "./r2-storage.service";
+import r2StorageService, { r2SecretKey } from "./r2-storage.service";
 
 const input = { accountId: "a1", bucketName: "acme-backups", name: "R2 acme-backups", token: "t".repeat(40) };
 const destination = {
@@ -79,6 +83,8 @@ describe("R2StorageService", () => {
         mocks.createAccountToken.mockResolvedValue({ id: "created-id", value: "created-value" });
         mocks.save.mockResolvedValue({ id: "storage-1" });
         mocks.deleteAccountToken.mockResolvedValue(undefined);
+        mocks.accountTokens.mockResolvedValue([]);
+        mocks.createdTokenIds.mockResolvedValue(new Set());
     });
 
     it("derives the S3 secret key as the SHA-256 of the token value, in hex", () => {
@@ -91,6 +97,8 @@ describe("R2StorageService", () => {
             keys: "paste",
         });
         expect(mocks.createBucket).toHaveBeenCalledWith("access-1", "a1", "acme-backups");
+        // Of two logins reaching the account, one that may create keys answers.
+        expect(mocks.accountConnection).toHaveBeenCalledWith("org-1", "a1", "account-api-tokens.write");
         mocks.accountConnection.mockResolvedValueOnce({
             id: "connection-1",
             scopes: ["dns.write", "account-api-tokens.write"],
@@ -190,9 +198,42 @@ describe("R2StorageService", () => {
             new CloudflareApiError(403, 9109, "Unauthorized to access requested resource"),
         );
         await expect(r2StorageService.saveConnection("org-1", { ...input, token: undefined })).rejects.toThrow(
-            "Fastploy could not create the bucket's key. Paste one instead. Cloudflare request failed (HTTP 403, code 9109): Unauthorized to access requested resource",
+            "Fastploy could not create the bucket's key. Paste one instead. Cloudflare request failed (HTTP 403, code 9109): Unauthorized to access requested resource Creating API tokens takes the Super Administrator or API Token Provisioning role in the Cloudflare account.",
         );
         expect(mocks.save).not.toHaveBeenCalled();
+    });
+
+    it("deletes the bucket's tokens an earlier attempt left behind, before creating one and after a lost answer", async () => {
+        const name = "Fastploy – acme-backups";
+        mocks.accountTokens.mockResolvedValue([
+            { id: "left-behind", name },
+            { id: "in-use", name },
+            { id: "other-bucket", name: "Fastploy – other" },
+            { id: "persons-own", name: "acme-backups" },
+        ]);
+        mocks.createdTokenIds.mockResolvedValue(new Set(["in-use"]));
+        mocks.testConnection.mockResolvedValueOnce(undefined);
+        await r2StorageService.saveConnection("org-1", { ...input, token: undefined });
+        expect(mocks.createdTokenIds).toHaveBeenCalledWith("a1");
+        expect(mocks.deleteAccountToken.mock.calls).toEqual([["access-1", "a1", "left-behind"]]);
+
+        // Cloudflare may create the token although its answer timed out; it goes without being named.
+        mocks.deleteAccountToken.mockClear();
+        mocks.createAccountToken.mockRejectedValueOnce(new DOMException("The operation timed out.", "TimeoutError"));
+        await expect(r2StorageService.saveConnection("org-1", { ...input, token: undefined })).rejects.toThrow(
+            "Fastploy could not create the bucket's key. Paste one instead. The operation timed out.",
+        );
+        expect(mocks.deleteAccountToken.mock.calls).toEqual([
+            ["access-1", "a1", "left-behind"],
+            ["access-1", "a1", "left-behind"],
+        ]);
+
+        // A list Cloudflare would not give leaves the tokens, and creating goes on.
+        mocks.accountTokens.mockRejectedValue(new CloudflareApiError(403, 9109, undefined));
+        mocks.testConnection.mockResolvedValueOnce(undefined);
+        await expect(r2StorageService.saveConnection("org-1", { ...input, token: undefined })).resolves.toEqual({
+            id: "storage-1",
+        });
     });
 
     it("deletes the token it created with the connection, and names one it could not delete", async () => {

@@ -20,14 +20,18 @@ import cloudflareTrafficService from "./cloudflare-traffic.service";
 const HOUR = 3_600_000;
 const zones = (answer: unknown) => ({ viewer: { zones: [answer] } });
 
-/** Cloudflare's answers by query: its plan's limits, the requests by time and cache status, and by security action. */
+type Bucket = { count: number; dimensions: { at: string } };
+
+/** Cloudflare's answers by query: its plan's limits, all and cached requests by time, and by security action. */
 function cloudflare({
     spanSeconds,
-    groups,
+    total,
+    cached = [],
     security,
 }: {
     spanSeconds?: number;
-    groups: { count: number; dimensions: { at: string; cacheStatus: string } }[];
+    total: Bucket[];
+    cached?: Bucket[];
     security?: { count: number; dimensions: { securityAction: string } }[] | Error;
 }) {
     mocks.graphql.mockImplementation(async (_token: string, query: string) => {
@@ -41,7 +45,7 @@ function cloudflare({
             if (security instanceof Error) throw security;
             return zones({ groups: security ?? [] });
         }
-        return zones({ groups });
+        return zones({ total, cached });
     });
 }
 
@@ -68,11 +72,8 @@ describe("CloudflareTrafficService", () => {
         const at = new Date(now - HOUR).toISOString();
         cloudflare({
             spanSeconds: 86_400,
-            groups: [
-                { count: 10, dimensions: { at, cacheStatus: "hit" } },
-                { count: 5, dimensions: { at, cacheStatus: "miss" } },
-                { count: 1, dimensions: { at, cacheStatus: "revalidated" } },
-            ],
+            total: [{ count: 16, dimensions: { at } }],
+            cached: [{ count: 11, dimensions: { at } }],
             security: [
                 { count: 3, dimensions: { securityAction: "block" } },
                 { count: 2, dimensions: { securityAction: "managedChallenge" } },
@@ -84,24 +85,27 @@ describe("CloudflareTrafficService", () => {
         expect(traffic).toEqual({
             state: "ready",
             hostnames: ["blog.test", "www.shop.test"],
-            // The Free plan's day, not the week asked for.
-            from: now - 24 * HOUR,
+            // The Free plan's day, not the week asked for, a minute short of its edge.
+            from: now - 24 * HOUR + 60_000,
             requests: 32,
             cachedRequests: 22,
             mitigatedRequests: 10,
             points: [{ at: Date.parse(at), requests: 32, cachedRequests: 22 }],
         });
         expect(mocks.scopedToken).toHaveBeenCalledWith("c1", "analytics.read");
-        const traffic7d = mocks.graphql.mock.calls.find(([, query]) => String(query).includes("cacheStatus"));
+        const traffic7d = mocks.graphql.mock.calls.find(([, query]) => String(query).includes("cached:"));
         expect(traffic7d?.[1]).toContain("at: datetimeHour");
+        expect(traffic7d?.[1]).toContain("orderBy: [datetimeHour_ASC]");
+        const filter = {
+            datetime_geq: new Date(now - 24 * HOUR + 60_000).toISOString(),
+            datetime_lt: new Date(now).toISOString(),
+            clientRequestHTTPHost_in: ["www.shop.test"],
+            requestSource: "eyeball",
+        };
         expect(traffic7d?.[2]).toEqual({
             zoneTag: "z1",
-            filter: {
-                datetime_geq: new Date(now - 24 * HOUR).toISOString(),
-                datetime_lt: new Date(now).toISOString(),
-                clientRequestHTTPHost_in: ["www.shop.test"],
-                requestSource: "eyeball",
-            },
+            filter,
+            cached: { ...filter, cacheStatus_in: ["hit", "stale", "updating", "revalidated"] },
         });
 
         // Read again within a minute, the answer is the one already read.
@@ -112,7 +116,7 @@ describe("CloudflareTrafficService", () => {
 
     it("reads the whole range when the plan's limits are unknown, and leaves out blocked requests it cannot read", async () => {
         mocks.proxiedZonesOf.mockResolvedValue([{ connectionId: "c1", zoneId: "z9", hostnames: ["shop.test"] }]);
-        cloudflare({ groups: [], security: new Error("unknown field securityAction") });
+        cloudflare({ total: [], security: new Error("unknown field securityAction") });
         await expect(cloudflareTrafficService.forApp("app-1", "1h", now)).resolves.toEqual({
             state: "ready",
             hostnames: ["shop.test"],
@@ -122,6 +126,31 @@ describe("CloudflareTrafficService", () => {
             mitigatedRequests: null,
             points: [],
         });
+        // Limits Cloudflare would not give are asked for again at the next read.
+        const limitsAsked = () => mocks.graphql.mock.calls.filter(([, query]) => String(query).includes("settings"));
+        expect(limitsAsked()).toHaveLength(1);
+        await cloudflareTrafficService.forApp("app-1", "6h", now);
+        expect(limitsAsked()).toHaveLength(2);
+    });
+
+    it("adds 30 days of hourly buckets up into the six hours the other Monitoring charts show", async () => {
+        mocks.proxiedZonesOf.mockResolvedValue([{ connectionId: "c1", zoneId: "z30", hostnames: ["shop.test"] }]);
+        const sixHours = Math.floor((now - 3 * 24 * HOUR) / (6 * HOUR)) * 6 * HOUR;
+        const hour = (offset: number) => new Date(sixHours + offset * HOUR).toISOString();
+        cloudflare({
+            spanSeconds: 2_678_400,
+            total: [
+                { count: 4, dimensions: { at: hour(0) } },
+                { count: 6, dimensions: { at: hour(5) } },
+                { count: 1, dimensions: { at: hour(6) } },
+            ],
+            cached: [{ count: 3, dimensions: { at: hour(5) } }],
+        });
+        const traffic = await cloudflareTrafficService.forApp("app-1", "30d", now);
+        expect(traffic.state === "ready" && traffic.points).toEqual([
+            { at: sixHours, requests: 10, cachedRequests: 3 },
+            { at: sixHours + 6 * HOUR, requests: 1, cachedRequests: 0 },
+        ]);
     });
 
     it("asks to reconnect without Analytics Read, and shows Cloudflare's refusal otherwise", async () => {
@@ -132,11 +161,13 @@ describe("CloudflareTrafficService", () => {
             message: "Reconnect Cloudflare to allow showing traffic analytics.",
         });
         mocks.graphql.mockRejectedValue(new CloudflareApiError(200, undefined, "zone not authorized"));
-        // A minute later the answer kept for those hostnames has expired.
-        await expect(cloudflareTrafficService.forApp("app-2", "6h", now + 60_000)).resolves.toEqual({
+        // Only traffic is kept: right after a reconnect, the next read asks Cloudflare again.
+        await expect(cloudflareTrafficService.forApp("app-2", "6h", now)).resolves.toEqual({
             state: "error",
             message:
                 "Cloudflare's analytics could not be read. Cloudflare request failed (HTTP 200): zone not authorized",
         });
+        cloudflare({ spanSeconds: 86_400, total: [] });
+        await expect(cloudflareTrafficService.forApp("app-2", "6h", now)).resolves.toMatchObject({ state: "ready" });
     });
 });

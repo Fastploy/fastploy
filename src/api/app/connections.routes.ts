@@ -64,7 +64,14 @@ async function saveStorageConnection(organizationId: string, input: ObjectStorag
     });
     // A registry and a WAL stream read their credential from a file, so each takes the new one without restarting.
     CatchUtils.detach(computeCredentialsService.renew({ organizationId }), "[Credentials] Renewal after a save failed");
-    return {};
+    // Keys pasted in place of an R2 API token Fastploy created leave that token unused, so it goes.
+    if (!existing?.cloudflareTokenAccountId || !input.accessKeyId || input.accessKeyId === existing.accessKeyId)
+        return {};
+    const warning = await r2StorageService.deleteCreatedToken(organizationId, existing.bucketName, {
+        accountId: existing.cloudflareTokenAccountId,
+        tokenId: existing.accessKeyId,
+    });
+    return warning ? { message: `Storage Connection saved. ${warning}` } : {};
 }
 
 export const connectionRoutes = [

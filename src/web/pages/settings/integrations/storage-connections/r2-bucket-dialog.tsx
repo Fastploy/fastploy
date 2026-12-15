@@ -2,7 +2,7 @@ import { IconArrowUpRight as ExternalIcon } from "@tabler/icons-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
-import { type R2StorageConnectionModel, r2BucketNameZodModel } from "@/shared/model/cloudflare.model";
+import { type R2StorageConnectionModel, r2BucketNameZodModel, r2TokenName } from "@/shared/model/cloudflare.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
@@ -92,6 +92,10 @@ export function R2BucketDialog({
                 toast.success("Storage Connection added");
                 toggle(false);
             },
+            // Cloudflare's refusal stays shown above the fields for a key of the person's own.
+            () => {
+                if (keySource === "create") setKeySource("paste");
+            },
         );
 
     return (
@@ -170,12 +174,15 @@ function useR2Requests() {
     const { mutateAsync: saveR2StorageConnection } = useApiMutation(appContracts.saveR2StorageConnection, {
         problems: "caller",
     });
-    const run = <T,>(request: () => Promise<T>, onSuccess: (result: T) => void) => {
+    const run = <T,>(request: () => Promise<T>, onSuccess: (result: T) => void, onFailure?: () => void) => {
         setPending(true);
         setError(undefined);
         CatchUtils.detach(
             request()
-                .then(onSuccess, (failure: unknown) => setError(presentFailure(failure).summary))
+                .then(onSuccess, (failure: unknown) => {
+                    setError(presentFailure(failure).summary);
+                    onFailure?.();
+                })
                 .finally(() => setPending(false)),
             "R2 bucket dialog",
         );
@@ -184,8 +191,8 @@ function useR2Requests() {
         body: { accountId: string; bucketName: string },
         onSuccess: (result: { keys: "create" | "paste" }) => void,
     ) => run(() => createR2Bucket({ body }), onSuccess);
-    const saveConnection = (body: R2StorageConnectionModel, onSuccess: () => void) =>
-        run(() => saveR2StorageConnection({ body }), onSuccess);
+    const saveConnection = (body: R2StorageConnectionModel, onSuccess: () => void, onFailure: () => void) =>
+        run(() => saveR2StorageConnection({ body }), onSuccess, onFailure);
     return { error, setError, pending, createBucket, saveConnection };
 }
 
@@ -254,20 +261,15 @@ function CreatedKey({ bucketName, onPaste }: { bucketName: string; onPaste: () =
     return (
         <div className="space-y-2 text-copy-14">
             <p>
-                Fastploy creates an Account API token named{" "}
-                <span className="font-mono">{r2TokenLabel(bucketName)}</span> with Object Read & Write on{" "}
-                <span className="font-mono">{bucketName}</span> only, and deletes it with the Storage Connection.
+                Fastploy creates an Account API token named <span className="font-mono">{r2TokenName(bucketName)}</span>{" "}
+                with Object Read & Write on <span className="font-mono">{bucketName}</span> only, and deletes it with
+                the Storage Connection.
             </p>
             <Button variant="link" className="h-auto p-0 text-copy-13" onClick={onPaste}>
                 Paste a token of your own instead
             </Button>
         </div>
     );
-}
-
-/** As the server names it, so the person finds it in Cloudflare. */
-function r2TokenLabel(bucketName: string) {
-    return `Fastploy – ${bucketName}`;
 }
 
 function PastedKey(props: {

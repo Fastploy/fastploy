@@ -160,7 +160,14 @@ function AccountRows({ connection }: { connection: CloudflareConnectionItem }) {
         >
             {/* One grant covers every account of the login, so its first row says what it leaves out. */}
             {index === 0 && connection.missingScopes.length > 0 && (
-                <ReconnectCloudflare scopes={connection.missingScopes} />
+                <ReconnectCloudflare
+                    scopes={connection.missingScopes}
+                    message={
+                        connection.scopesUnknown
+                            ? "Cloudflare did not say which permissions it granted, so Fastploy uses none of the optional ones. Reconnect Cloudflare to try again."
+                            : undefined
+                    }
+                />
             )}
         </IntegrationRow>
     ));

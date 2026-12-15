@@ -132,6 +132,15 @@ describe("CloudflareApiAdapter", () => {
         expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({
             hosts: ["a.example.com", "b.example.com"],
         });
+
+        fetch.mockResolvedValueOnce(reply({ id: "ssl_automatic_mode", value: "auto" }));
+        await expect(cloudflareApiAdapter.sslAutomaticMode("t", "z1")).resolves.toBe("auto");
+        expect(fetch.mock.calls[2][0]).toBe(
+            "https://api.cloudflare.com/client/v4/zones/z1/settings/ssl_automatic_mode",
+        );
+        fetch.mockResolvedValueOnce(reply({ id: "ssl_automatic_mode", value: "custom" }));
+        await cloudflareApiAdapter.setSslAutomaticMode("t", "z1", "custom");
+        expect(fetch.mock.calls[3][1]).toMatchObject({ method: "PATCH", body: JSON.stringify({ value: "custom" }) });
     });
 
     it("finds a permission group by its exact name, and says when Cloudflare has none by that name", async () => {

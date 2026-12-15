@@ -36,7 +36,7 @@ function FixSslButton({ domain }: { domain: DomainRow }) {
     const fix = async () => {
         const confirmed = await useConfirmDialog.getState().openConfirmDialog({
             title: "Set SSL/TLS to Full (strict)?",
-            description: `Cloudflare then reaches your Servers over HTTPS and checks their certificates. The setting covers every hostname in the Cloudflare zone of ${domain.name}, including any Fastploy does not serve: one whose server has no valid certificate stops working until it has one.`,
+            description: `Cloudflare then reaches your Servers over HTTPS and checks their certificates. The setting covers every hostname in the Cloudflare zone of ${domain.name}, including any Fastploy does not serve: one whose server has no valid certificate stops working until it has one. A zone on Automatic SSL/TLS is switched to choosing its mode by hand first, so Cloudflare keeps Full (strict).`,
             okButton: "Set Full (strict)",
         });
         if (confirmed)
