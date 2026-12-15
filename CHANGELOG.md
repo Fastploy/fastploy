@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.70.9](https://github.com/Fastploy/fastploy/compare/v0.70.8...v0.70.9) (2026-12-15)
+
+### Bug Fixes
+
+* **backups:** close a test restore whose task something else stopped ([#145](https://github.com/Fastploy/fastploy/issues/145)) ([8756085](https://github.com/Fastploy/fastploy/commit/8756085d8071926588c971f7128d8963758fa01d))
+* **registry:** delete the PostgreSQL images earlier releases left, so collection finishes ([#146](https://github.com/Fastploy/fastploy/issues/146)) ([d388887](https://github.com/Fastploy/fastploy/commit/d388887d0b11c41a8a60d0fd5a3534149f7ed29b))
+
 ## [0.70.8](https://github.com/Fastploy/fastploy/compare/v0.70.7...v0.70.8) (2026-12-14)
 
 ### Bug Fixes
