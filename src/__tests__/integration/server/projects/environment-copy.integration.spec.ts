@@ -1,9 +1,29 @@
+import { randomUUID } from "node:crypto";
 import {
     createPrismaTestContext,
     createTestOrganizationAndCompute,
     createTestProjectAndEnvironment,
 } from "@/__tests__/prisma-test.utils";
+import appDeploymentService from "@/server/deployments/app-deployment.service";
 import environmentCopyService from "@/server/projects/environment-copy.service";
+import stackService from "@/server/stacks/stack.service";
+import { EnvVarUtils } from "@/server/utils/env-var.utils";
+
+vi.mock("@/worker/jobs/stack-deployment-runner.service", () => ({
+    default: { run: vi.fn(), reconcile: vi.fn() },
+}));
+
+const compose = `services:
+  web:
+    image: acme/whoami:v1.11.0
+    expose: [80]
+    depends_on: [db]
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: private
+    expose: [5432]
+`;
 
 describe("duplicating an Environment", () => {
     const ctx = createPrismaTestContext("environment-copy");
@@ -22,7 +42,7 @@ describe("duplicating an Environment", () => {
                 appType: "POSTGRES",
                 projectId: project.id,
                 environmentId: environment.id,
-                encryptedVariables: "encrypted-db-variables",
+                encryptedVariables: EnvVarUtils.encrypt({ POSTGRES_PASSWORD: "private" }),
                 publicDomain: "db-public.fastploy.test",
                 deployHookIdHash: "hook-hash",
                 liveReplicas: 1,
@@ -36,8 +56,8 @@ describe("duplicating an Environment", () => {
                 name: "web",
                 projectId: project.id,
                 environmentId: environment.id,
-                encryptedVariables: "encrypted-web-variables",
                 gitBranch: "main",
+                autoDeploy: true,
                 replicas: 3,
                 protection: "PASSWORD",
                 networkPolicyPeerAppIds: JSON.stringify([db.id]),
@@ -61,6 +81,17 @@ describe("duplicating an Environment", () => {
                 },
             },
         });
+        // Variables that reach the database by its private names, and one that only looks like one.
+        await client.app.update({
+            where: { id: web.id },
+            data: {
+                encryptedVariables: EnvVarUtils.encrypt({
+                    DATABASE_URL: `postgres://shop:private@svc-${db.id}:5432/shop`,
+                    POOL_HOST: `svc-pgb-${db.id}`,
+                    OTHER: `svc-${db.id}-replica`,
+                }),
+            },
+        });
         const stack = await client.stack.create({
             data: {
                 organizationId: organization.id,
@@ -72,7 +103,10 @@ describe("duplicating an Environment", () => {
             },
         });
         await client.environmentVariables.create({
-            data: { environmentId: environment.id, encryptedVariables: "encrypted-shared" },
+            data: {
+                environmentId: environment.id,
+                encryptedVariables: EnvVarUtils.encrypt({ WEB_URL: `http://svc-${web.id}:3000` }),
+            },
         });
         return { organization, compute, project, environment, db, web, stack };
     }
@@ -112,9 +146,9 @@ describe("duplicating an Environment", () => {
         expect(apps.map(({ name }) => name)).toEqual(["db", "web"]);
         const [db, web] = apps;
         if (!db || !web) throw new Error("Both Apps are copied.");
+        expect(EnvVarUtils.decrypt(db.encryptedVariables)).toEqual({ POSTGRES_PASSWORD: "private" });
         expect(db).toMatchObject({
             appType: "POSTGRES",
-            encryptedVariables: "encrypted-db-variables",
             publicDomain: null,
             deployHookIdHash: null,
             liveReplicas: null,
@@ -130,8 +164,14 @@ describe("duplicating an Environment", () => {
         ]);
         expect(db.appVolumes[0]?.handle).not.toBe(source.db.appVolumes[0]?.handle);
 
+        expect(EnvVarUtils.decrypt(web.encryptedVariables)).toEqual({
+            DATABASE_URL: `postgres://shop:private@svc-${db.id}:5432/shop`,
+            POOL_HOST: `svc-pgb-${db.id}`,
+            OTHER: `svc-${source.db.id}-replica`,
+        });
         expect(web).toMatchObject({
-            encryptedVariables: "encrypted-web-variables",
+            // A push to main deploys the source only.
+            autoDeploy: false,
             gitBranch: "main",
             replicas: 3,
             protection: "PASSWORD",
@@ -152,17 +192,72 @@ describe("duplicating an Environment", () => {
             where: { environmentId: copy.id },
             include: { members: true },
         });
-        expect(stack).toMatchObject({ name: "shop", configurationMode: "IMPORTED" });
+        expect(stack).toMatchObject({ name: "shop", configurationMode: "IMPORTED", autoDeploy: false });
         expect(stack.members).toEqual([
             expect.objectContaining({ appId: web.id, serviceName: "web", managedFields: '["replicas"]' }),
         ]);
-        await expect(client.environmentVariables.findUnique({ where: { environmentId: copy.id } })).resolves.toEqual(
-            expect.objectContaining({ encryptedVariables: "encrypted-shared" }),
-        );
+        const shared = await client.environmentVariables.findUniqueOrThrow({ where: { environmentId: copy.id } });
+        expect(EnvVarUtils.decrypt(shared.encryptedVariables)).toEqual({ WEB_URL: `http://svc-${web.id}:3000` });
 
         // The source is untouched.
         await expect(client.app.count({ where: { environmentId: source.environment.id } })).resolves.toBe(2);
         await expect(client.appDomain.count({ where: { appId: source.web.id } })).resolves.toBe(1);
+    });
+
+    it("copies an imported Stack with its Compose file, so the copy reads its dependencies and deploys", async () => {
+        const client = ctx.getDataAccess().client;
+        const { organization, compute } = await createTestOrganizationAndCompute("environment-copy-stack");
+        const { project, environment } = await createTestProjectAndEnvironment("stack", organization.id, compute.id);
+        const imported = await stackService.importCompose(
+            organization.id,
+            {
+                projectId: project.id,
+                environmentId: environment.id,
+                name: "Storefront",
+                source: { sourceType: "INLINE", sourceYaml: compose },
+                envFile: "",
+            },
+            randomUUID(),
+        );
+
+        const copy = await environmentCopyService.duplicate(organization.id, project.id, environment.id, {
+            name: "Staging",
+            type: "STAGING",
+            computeId: compute.id,
+        });
+
+        const stack = await client.stack.findFirstOrThrow({
+            where: { environmentId: copy.id },
+            include: { drafts: true, members: true },
+        });
+        const [sourceDraft] = await client.stackDraft.findMany({ where: { stackId: imported.stackId } });
+        expect(stack.drafts).toEqual([
+            expect.objectContaining({
+                status: sourceDraft?.status,
+                encryptedSourceYaml: sourceDraft?.encryptedSourceYaml,
+                encryptedSpec: sourceDraft?.encryptedSpec,
+            }),
+        ]);
+        const web = await client.app.findFirstOrThrow({ where: { environmentId: copy.id, name: "web" } });
+        const db = await client.app.findFirstOrThrow({ where: { environmentId: copy.id, name: "db" } });
+        const appIds = stack.members.map(({ appId }) => appId);
+        // The dependency comes from the copied draft's depends_on.
+        expect(await stackService.getImportedConnections(organization.id, copy.id, appIds)).toEqual([
+            { source: web.id, target: db.id },
+        ]);
+
+        const deployment = await stackService.createReleaseAndDeploy(organization.id, stack.id);
+        const child = await client.stackDeploymentApp.findFirstOrThrow({
+            where: { stackDeploymentId: deployment.id, appId: web.id },
+        });
+        await appDeploymentService.run(web.id, child.deploymentId, async (snapshot) => {
+            expect(snapshot.containerImageSource).toBe("acme/whoami:v1.11.0");
+            return "DEPLOYING";
+        });
+        // The source Stack's Apps were not deployed.
+        await expect(client.appDeployment.count({ where: { app: { environmentId: environment.id } } })).resolves.toBe(
+            0,
+        );
     });
 
     it("refuses an Environment of another Project or Organization, and a name the Project already has", async () => {

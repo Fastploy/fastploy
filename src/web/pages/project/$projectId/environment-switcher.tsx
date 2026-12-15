@@ -380,7 +380,7 @@ function CreateEnvironmentDialog({
                     {source && (
                         <DialogDescription>
                             Copies its Apps with their settings and variables, empty Volumes and its shared variables.
-                            Data, domains and Deployments stay behind.
+                            Data, domains and Deployments stay behind. Auto-deploy is off on the copies.
                         </DialogDescription>
                     )}
                 </DialogHeader>

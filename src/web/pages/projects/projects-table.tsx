@@ -434,16 +434,11 @@ function ProtectedEnvironmentList({
     );
 }
 
-/** Whether deleting it loses something that ran: an App deployed successfully in one of its Environments. */
-function holdsData(project: ProjectSummaryModel) {
-    return project.apps.length > 0 && project.environments.some((environment) => environment.deployedAt !== null);
-}
-
 /** What deleting it removes, in the dialog's own words. */
 function deletionDescription(project: ProjectSummaryModel, withoutLastBackup: boolean) {
     if (withoutLastBackup)
         return "Its Apps go without the last Backup that failed. Whatever they stored since their latest Backup is gone for good. This can't be undone.";
-    if (holdsData(project)) return "Deletes all its Apps and their data. This can't be undone.";
+    if (project.holdsData) return "Deletes all its Apps and their data. This can't be undone.";
     return "Nothing has deployed in it yet, so no data is lost.";
 }
 
@@ -464,7 +459,7 @@ function DeleteProjectDialog({
     onClose: () => void;
 }) {
     // A deletion without a last Backup is only offered for Apps that hold data.
-    const askName = withoutLastBackup || holdsData(project);
+    const askName = withoutLastBackup || project.holdsData;
     const [typedName, setConfirmationName] = useState("");
     const confirmationName = askName ? typedName : project.name;
     const [pending, setPending] = useState(false);

@@ -18,7 +18,7 @@ import projectDeploymentService from "@/server/deployments/project-deployment.se
 import appDomainService from "@/server/domains/app-domain.service";
 import environmentService from "@/server/projects/environment.service";
 import projectService from "@/server/projects/project.service";
-import { projectDeletionProgress } from "@/server/projects/project-deletion.utils";
+import { projectDeletionProgress, projectHoldsData } from "@/server/projects/project-deletion.utils";
 import { getProjectNetworkDependencies } from "@/server/projects/project-network-dependencies.utils";
 import { exposedPort, looksLikeWebService } from "@/server/projects/quick-source.utils";
 import stackService from "@/server/stacks/stack.service";
@@ -218,6 +218,7 @@ export const projectsRoutes = [
                         .filter((app) => UserGroupUtils.sessionHasReadAccessForApp(session, app.id))
                         .map(({ id }) => ({ id })),
                     deletion: projectDeletionProgress(project),
+                    holdsData: projectHoldsData(project),
                 })),
             computes: computes.map(toComputeOption),
         };

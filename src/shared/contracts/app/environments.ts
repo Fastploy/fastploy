@@ -30,6 +30,20 @@ export const environmentsContracts = {
         body: createEnvironmentModel.extend({ projectId: z.string() }),
         response: EnvironmentModel,
         access: { kind: "organization", role: "admin" },
+        // A duplicate copies the source's variables and credentials, so who made it is recorded.
+        activity: {
+            action: "environment.create",
+            target: (_input, output) => ({
+                type: "environment",
+                id: (output as { id?: string } | undefined)?.id ?? "",
+            }),
+            summary: (input) => {
+                const body = input.body as { name?: string; copyFromEnvironmentId?: string } | undefined;
+                return body?.copyFromEnvironmentId
+                    ? `Duplicated the Environment ${body.copyFromEnvironmentId} as ${String(body.name)}`
+                    : `Created the Environment ${String(body?.name)}`;
+            },
+        },
         invalidates: () => [projectsKey()],
     }),
     setEnvironmentProtection: defineContract({

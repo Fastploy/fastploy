@@ -346,7 +346,8 @@ describe("Deployment execution", () => {
             data: { status: "ERROR", errorMessage: reason, failedStage: "IMAGE" },
         });
         expect(alerts.openForApp).toHaveBeenCalledExactlyOnceWith("app-a", "DEPLOYMENT_FAILED", reason, "deployments");
-        expect(environments.markDeployed).toHaveBeenCalledTimes(1);
+        // A failed rollout may have run the App or placed its Volumes: the Environment decides whether it holds data.
+        expect(environments.markDeployed).toHaveBeenCalledTimes(2);
         expect(notifications.deploymentFinished.mock.calls).toEqual([
             [{ appId: "app-a", deploymentId: "deploy-4", succeeded: true, detail: undefined }],
             [{ appId: "app-a", deploymentId: "deploy-5", succeeded: false, detail: reason }],

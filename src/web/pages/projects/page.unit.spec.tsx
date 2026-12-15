@@ -19,6 +19,7 @@ const project = (id: string, name: string, deletion: object | null = null) => ({
     apps: [],
     environments: [],
     deletion,
+    holdsData: false,
 });
 
 beforeEach(() => {

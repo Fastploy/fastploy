@@ -31,7 +31,7 @@ vi.mock("../adapters/db.client", () => ({
 
 import { Prisma } from "@prisma/client";
 import { appDeletionSignal } from "../signals/app-deletion.signal";
-import environmentService from "./environment.service";
+import environmentService, { APP_HOLDS_DATA } from "./environment.service";
 
 describe("EnvironmentService.create", () => {
     const input = { name: "Staging EU", computeId: "compute-1", type: "STAGING" } as const;
@@ -236,14 +236,14 @@ describe("EnvironmentService.continueDeletions", () => {
 describe("EnvironmentService.markDeployed", () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it("turns protection on at the first successful Deployment in the Environment", async () => {
+    it("turns protection on the first time an App of the Environment holds data", async () => {
         mocks.findEnvironment.mockResolvedValue({ id: "env-1", organizationId: "org-1" });
         mocks.updateEnvironments.mockResolvedValue({ count: 1 });
 
         await environmentService.markDeployed("app-1");
 
         expect(mocks.findEnvironment).toHaveBeenCalledWith({
-            where: { apps: { some: { id: "app-1" } }, deployedAt: null, type: { not: "PREVIEW" } },
+            where: { apps: { some: { id: "app-1", ...APP_HOLDS_DATA } }, deployedAt: null, type: { not: "PREVIEW" } },
             select: { id: true, organizationId: true },
         });
         expect(mocks.updateEnvironments).toHaveBeenCalledWith({
@@ -253,7 +253,7 @@ describe("EnvironmentService.markDeployed", () => {
         expect(mocks.publish).toHaveBeenCalledWith({ topic: "organization", id: "org-1", kind: "projects" });
     });
 
-    it("changes nothing once the Environment has deployed, or for an Environment Preview", async () => {
+    it("changes nothing while the App holds no data, once the Environment has, or for an Environment Preview", async () => {
         mocks.findEnvironment.mockResolvedValue(null);
 
         await environmentService.markDeployed("app-1");

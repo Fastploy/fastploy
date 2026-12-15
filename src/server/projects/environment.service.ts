@@ -8,6 +8,24 @@ import { appDeletionSignal } from "../signals/app-deletion.signal";
 import { EnvVarUtils } from "../utils/env-var.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 
+/**
+ * When an App holds data: a Deployment of it reached its Servers (running, rolling out, or failed while rolling out,
+ * which a failed restart leaves too) or one of its Volumes was placed on a Server. The migration
+ * 20270124130000_environment_deployed_at applies the same rule to Environments that existed before.
+ */
+export const APP_HOLDS_DATA = {
+    OR: [
+        {
+            deployments: {
+                some: {
+                    OR: [{ status: { in: ["APPLIED", "DEPLOYING"] } }, { status: "ERROR", failedStage: "ROLLOUT" }],
+                },
+            },
+        },
+        { appVolumes: { some: { serverId: { not: null } } } },
+    ],
+} satisfies Prisma.AppWhereInput;
+
 class EnvironmentService {
     async getAllForProject(organizationId: string, projectId: string) {
         return dataAccess.client.environment.findMany({
@@ -182,13 +200,13 @@ class EnvironmentService {
     }
 
     /**
-     * Run after each successful rollout of the App. The first one in its Environment turns deletion protection on,
-     * once: from then on the Environment holds data, and someone who turns protection off keeps it off. Environment
+     * Run whenever a rollout of the App ends, however it ended. The first time an App of the Environment holds data
+     * (APP_HOLDS_DATA), deletion protection turns on, once: someone who turns it off later keeps it off. Environment
      * Previews are deleted with their pull request, so they never take it.
      */
     async markDeployed(appId: string) {
         const environment = await dataAccess.client.environment.findFirst({
-            where: { apps: { some: { id: appId } }, deployedAt: null, type: { not: "PREVIEW" } },
+            where: { apps: { some: { id: appId, ...APP_HOLDS_DATA } }, deployedAt: null, type: { not: "PREVIEW" } },
             select: { id: true, organizationId: true },
         });
         if (!environment) return;

@@ -5,6 +5,7 @@ import {
 } from "@/__tests__/prisma-test.utils";
 import appService from "@/server/apps/app.service";
 import githubWebhookService from "@/server/connections/github-webhook.service";
+import environmentCopyService from "@/server/projects/environment-copy.service";
 
 const sha = "c".repeat(40);
 const push = {
@@ -101,5 +102,25 @@ describe("GitHub webhook redelivery", () => {
 
         expect(results.filter(({ duplicate }) => !duplicate)).toHaveLength(1);
         expect(deploy).toHaveBeenCalledTimes(2);
+    });
+
+    it("deploys only the source Environment's Apps after it was duplicated, since the copies don't auto-deploy", async () => {
+        const db = await appsOnTheBranch();
+        const deploy = vi.spyOn(appService, "buildAndDeploy").mockResolvedValue("deployment");
+        const source = await db.environment.findFirstOrThrow({ where: { apps: { some: { id: "web" } } } });
+        const copy = await environmentCopyService.duplicate(source.organizationId, source.projectId, source.id, {
+            name: "Staging",
+            type: "STAGING",
+            computeId: source.computeId,
+        });
+        await expect(
+            db.app.findMany({ where: { environmentId: copy.id }, select: { autoDeploy: true } }),
+        ).resolves.toEqual([{ autoDeploy: false }, { autoDeploy: false }]);
+
+        await expect(
+            githubWebhookService.handle({ deliveryId: "guid-3", event: "push", payload: push }),
+        ).resolves.toEqual({ duplicate: false, deployments: 2 });
+
+        expect(deploy.mock.calls.map(([appId]) => appId).sort()).toEqual(["api", "web"]);
     });
 });

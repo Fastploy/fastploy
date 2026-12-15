@@ -336,10 +336,9 @@ export class AppDeploymentService {
         appChanged(appId);
         announce({ appId, deploymentId: id, succeeded: !failure, detail: failure });
         if (failure) await alertService.openForApp(appId, "DEPLOYMENT_FAILED", failure, "deployments");
-        else {
-            await alertService.resolveForApp(appId, "DEPLOYMENT_FAILED");
-            await environmentService.markDeployed(appId);
-        }
+        else await alertService.resolveForApp(appId, "DEPLOYMENT_FAILED");
+        // A rollout that failed may still have run the App or placed its Volumes.
+        await environmentService.markDeployed(appId);
         return true;
     }
 
@@ -361,6 +360,7 @@ export class AppDeploymentService {
             data: { status: "SUPERSEDED", errorMessage: null },
         });
         appChanged(appId);
+        await environmentService.markDeployed(appId);
     }
 
     /** False when it has moved on meanwhile. */

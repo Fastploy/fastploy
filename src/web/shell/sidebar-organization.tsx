@@ -15,12 +15,6 @@ import { useSingleFlightCallback } from "@/web/lib/hooks/use-single-flight-callb
 
 type OrganizationOption = { id: string; name: string };
 
-/**
- * The switcher opens over the sidebar's rows, so it is opaque from its first frame: a fade from transparent that a
- * background or throttled tab never finishes left its rows showing through it.
- */
-const OPAQUE_AT_ONCE = { animation: "none" } as const;
-
 export function SidebarOrganization({
     organizations,
     activeId,
@@ -68,7 +62,7 @@ export function SidebarOrganization({
                 </span>
                 <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-60 shadow-lg" style={OPAQUE_AT_ONCE}>
+            <DropdownMenuContent align="start" className="w-60">
                 {organizations.map((organization) => (
                     <DropdownMenuItem
                         key={organization.id}
