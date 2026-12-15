@@ -54,7 +54,8 @@ environments:
 | `image` | An image to run instead of building the repository, such as ghcr.io/acme/web, or ghcr.io/acme/web:1.2 for a default tag (latest without one). fastploy deploy --image web=TAG deploys the tag CI pushed, and the service keeps it until this value changes. |
 | `registry` | The Registry connection, by name, that pulls image. Without it, the connection whose host and owner match the image most closely pulls it, the oldest first. |
 | `database` | A database from Fastploy's template with generated credentials: postgres, mysql, mariadb, mongodb, clickhouse or redis, optionally with its version, such as postgres@18 or mysql@8. Without one, the recommended version. |
-| `command` | The start command, which runs in place of the image's entrypoint and command: a line split like a shell splits it (sh -c "yarn migrate && yarn start"), or an exec array ([sh, -c, ...]) kept as that line. |
+| `command` | The start command, as a line split like a shell splits it (sh -c "yarn migrate && yarn start") or an exec array ([sh, -c, ...]). |
+| `args` | Arguments for the start command. |
 | `port` | The port the service listens on. |
 | `ports` | Several ports, as numbers or { port, protocol: udp }. |
 | `domains` | Custom domains and path prefixes that reach the first TCP port, such as shop.example.com/api. The domain must be one of the Organization's, pointing at the Environment's Compute; https://app.fastploy.com/docs/domains lists its DNS records. |

@@ -272,6 +272,7 @@ function checkResourceLimits(limits: AppResourceLimitsModel) {
 function containerConfigChange(existingApp: App, data: z.output<typeof appContainerConfigZodModel>) {
     return {
         ...existingApp,
+        entrypoint: data.entrypoint || null,
         startCommand: data.startCommand || null,
         securityContextRunAsUser: data.securityContextRunAsUser ?? null,
         securityContextRunAsGroup: data.securityContextRunAsGroup ?? null,

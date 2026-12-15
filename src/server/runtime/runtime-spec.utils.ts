@@ -24,6 +24,7 @@ type RuntimeSpecApp = Pick<
     AppExtendedModel,
     | "appType"
     | "appPorts"
+    | "entrypoint"
     | "startCommand"
     | "cpuLimit"
     | "cpuReservation"
@@ -77,15 +78,17 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 export const runtimeSpecHash = (spec: RuntimeSpec) => sha256(JSON.stringify(spec));
 
 /**
- * An App runs its start command in place of its image's entrypoint and command. A database's image entrypoint prepares
- * its data before the server starts, so a database's command runs through it. `$(NAME)` stays as written for
- * fastploy-init to expand from the Deployment's variables.
+ * As Compose's entrypoint and command: the entrypoint runs in place of the image's, and the start command in place of
+ * the image's command. An entrypoint alone runs without the image's command, and an empty start command replaces it
+ * with none. `$(NAME)` stays as written for fastploy-init to expand from the Deployment's variables.
  */
-function commandOf(app: RuntimeSpecApp): Pick<RuntimeSpec, "command" | "args"> {
+function commandOf(app: Pick<RuntimeSpecApp, "entrypoint" | "startCommand">): Pick<RuntimeSpec, "command" | "args"> {
     // "sleep infinity" is the program and its first argument; sh -c "a && b" keeps its script as one word.
-    const command = commandWords(app.startCommand ?? "");
-    if (command.length === 0) return { command: null, args: null };
-    return app.appType === "APP" ? { command, args: null } : { command: null, args: command };
+    const entrypoint = commandWords(app.entrypoint ?? "");
+    return {
+        command: entrypoint.length ? entrypoint : null,
+        args: app.startCommand == null ? null : commandWords(app.startCommand),
+    };
 }
 
 function hostnamePort(app: RuntimeSpecApp) {

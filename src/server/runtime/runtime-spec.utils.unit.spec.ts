@@ -86,8 +86,8 @@ describe("the runtime spec of every App type", () => {
 
     it("keeps $(NAME) in the commands of the Redis and PostgreSQL templates for fastploy-init", () => {
         expect(appRuntimeSpec(fromTemplate(redisAppTemplate), IMAGE)).toMatchObject({
-            command: null,
-            args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes"],
+            command: ["redis-server"],
+            args: ["--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes"],
         });
         const postgres = appRuntimeSpec(fromTemplate(postgreAppTemplate), IMAGE);
         expect(postgres.command).toBeNull();
@@ -124,20 +124,18 @@ describe("an App's runtime spec", () => {
     });
 
     it.each([
-        [{ startCommand: "sleep infinity" }, { command: ["sleep", "infinity"], args: null }],
-        [{ startCommand: 'sh -c "a && b"' }, { command: ["sh", "-c", "a && b"], args: null }],
-        [{ startCommand: "  " }, { command: null, args: null }],
+        [{ startCommand: "serve --port 80" }, { command: null, args: ["serve", "--port", "80"] }],
+        [{ startCommand: 'sh -c "a && b"' }, { command: null, args: ["sh", "-c", "a && b"] }],
+        [{ startCommand: "" }, { command: null, args: [] }],
+        [{ entrypoint: "sleep infinity" }, { command: ["sleep", "infinity"], args: null }],
+        [{ entrypoint: "  " }, { command: null, args: null }],
+        [
+            { entrypoint: "tini --", startCommand: "node server.js" },
+            { command: ["tini", "--"], args: ["node", "server.js"] },
+        ],
         [{}, { command: null, args: null }],
-    ])("runs an App's start command in place of its image's: %j", (settings, expected) => {
+    ])("runs the entrypoint and start command as Compose does: %j", (settings, expected) => {
         expect(appRuntimeSpec(createTestApp(settings), IMAGE)).toMatchObject(expected);
-    });
-
-    it("runs a database's start command through its image's entrypoint", () => {
-        const redis = createTestApp({ appType: "REDIS", startCommand: "redis-server --requirepass $(REDIS_PASSWORD)" });
-        expect(appRuntimeSpec(redis, IMAGE)).toMatchObject({
-            command: null,
-            args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)"],
-        });
     });
 
     it("runs as the App's user and group, root's for the one it does not name", () => {

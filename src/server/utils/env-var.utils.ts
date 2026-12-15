@@ -1,6 +1,6 @@
 import { parseEnv } from "node:util";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { dotenvValue as quote } from "@/shared/utils/dotenv.utils";
+import { dotenvValue as quote, UNKEPT_VALUE } from "@/shared/utils/dotenv.utils";
 import { CryptoUtils } from "./crypto.utils";
 
 /** Parsed text comes back sorted by name, as `parseEnv` returns it. */
@@ -34,6 +34,7 @@ export const EnvVarUtils = {
     problem(name: string, value: string): string | undefined {
         if (!NAME.test(name))
             return `${JSON.stringify(name)} is not a valid variable name. Use letters, digits and underscores, starting with a letter or underscore.`;
+        if (value === UNKEPT_VALUE) return unwritable(name);
         if (value.includes("\0")) return `${name} contains a NUL character, which a variable cannot hold.`;
         if (quote(value) === undefined) return unwritable(name);
         return undefined;

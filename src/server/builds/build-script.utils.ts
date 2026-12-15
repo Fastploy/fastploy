@@ -43,6 +43,7 @@ export type BuildScriptApp = {
     dockerBuildContext?: string | null;
     dockerBuildTarget?: string | null;
     dockerBuildArgs?: string | null;
+    entrypoint?: string | null;
     startCommand?: string | null;
 };
 
@@ -247,7 +248,7 @@ function railpackSteps(ctx: BuildScriptContext) {
     // The root directory is user input: it reaches the script as one quoted word, never as script text.
     const settings = [
         `RAILPACK_SOURCE_PATH=${quote(sourcePath)}`,
-        `FP_HAS_START_COMMAND=${quote(String(!!ctx.app.startCommand?.trim()))}`,
+        `FP_HAS_START_COMMAND=${quote(String(!!(ctx.app.entrypoint?.trim() || ctx.app.startCommand?.trim())))}`,
         // Railpack resolves --config-file against the source directory.
         `RAILPACK_PNPM_CONFIG=${quote(path.posix.relative(sourcePath, `${RAILPACK_PLAN_PATH}/railpack-pnpm.json`))}`,
         `FP_BUILD_VARIABLES=${quote(ctx.variableNames.join(" "))}`,

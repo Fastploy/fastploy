@@ -10,6 +10,7 @@ import {
 } from "@/shared/model/fastploy-file.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { fileVersionText } from "@/shared/templates/database-versions";
+import { commandWords } from "@/shared/utils/command-words.utils";
 import { mapConcurrent } from "@/shared/utils/concurrency.utils";
 import { isCredentialLiteral } from "@/shared/utils/fastploy-file.utils";
 import dataAccess from "../../adapters/db.client";
@@ -187,8 +188,13 @@ function sourceOf(settings: Required<ManagedSettings>, fileImage: string | null)
     return Object.keys(build).length ? { build } : {};
 }
 
+/** The file's `command` is the entrypoint and its `args` the start command's words, as `commandSettings` reads them. */
 function commandOf(settings: Required<ManagedSettings>): Partial<FastployService> {
-    return settings.startCommand ? { command: settings.startCommand } : {};
+    return {
+        ...(settings.entrypoint ? { command: settings.entrypoint } : {}),
+        // An empty start command still runs none of the image's command.
+        ...(settings.startCommand == null ? {} : { args: commandWords(settings.startCommand) }),
+    };
 }
 
 /** The dashboard lets an exposure publish a port the App does not list; the file must list it. */

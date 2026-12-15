@@ -266,8 +266,9 @@ const serviceShape = {
         ])
         .optional()
         .describe(
-            'The start command, which runs in place of the image\'s entrypoint and command: a line split like a shell splits it (sh -c "yarn migrate && yarn start"), or an exec array ([sh, -c, ...]) kept as that line.',
+            'The start command, as a line split like a shell splits it (sh -c "yarn migrate && yarn start") or an exec array ([sh, -c, ...]).',
         ),
+    args: z.array(z.string()).optional().describe("Arguments for the start command."),
     port: port.optional().describe("The port the service listens on."),
     ports: z
         .array(z.union([port, z.strictObject({ port, protocol: z.enum(["tcp", "udp"]).optional() })]))
@@ -396,6 +397,7 @@ const serviceShape = {
 const appOnlyKeys = [
     "build",
     "command",
+    "args",
     "domains",
     "protection",
     "replicas",

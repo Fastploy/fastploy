@@ -4,7 +4,7 @@ import { type DotenvEntry, parseDotenv, serializeDotenv } from "@/shared/utils/d
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/web/components/ui/table";
-import { nameProblems } from "./environment-variable-table.utils";
+import { nameProblems, valueProblem } from "./environment-variable-table.utils";
 import type { ReferenceOption } from "./reference-suggestions.utils";
 import { ReferenceValueInput } from "./reference-value-input";
 
@@ -136,6 +136,7 @@ function VariableRow({
     onRemove: () => void;
 }) {
     const label = row.name || `variable ${position}`;
+    const unkept = editable ? valueProblem(row.value) : undefined;
     return (
         <TableRow className="h-auto align-top hover:bg-transparent">
             <TableCell className="align-top">
@@ -160,7 +161,7 @@ function VariableRow({
                     {lock && <LockMark label={lock} />}
                 </div>
             </TableCell>
-            <TableCell className="align-top">
+            <TableCell className="space-y-1 align-top">
                 <ValueCell
                     row={row}
                     label={label}
@@ -170,6 +171,7 @@ function VariableRow({
                     references={references}
                     onChange={onChange}
                 />
+                {unkept && <p className="text-label-12 text-danger">{unkept}</p>}
             </TableCell>
             {editable && (
                 <TableCell className="align-top">
@@ -232,7 +234,7 @@ function LockMark({ label }: { label: string }) {
             role="img"
             aria-label={label}
             title={label}
-            className="flex h-[var(--control-height)] shrink-0 items-center text-muted-foreground"
+            className="flex h-control shrink-0 items-center text-muted-foreground"
         >
             <IconLock className="size-3.5" />
         </span>

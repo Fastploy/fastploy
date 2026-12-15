@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type AppDeployment, Prisma } from "@prisma/client";
-import * as z from "zod";
 import { type AppExecutionModel, AppExecutionZodModel } from "@/shared/model/app-extended.model";
 import {
     type DeploymentOrigin,
@@ -15,7 +14,6 @@ import {
     DeploymentRetryingError,
     ServiceException,
 } from "@/shared/model/service.exception.model";
-import { commandLine } from "@/shared/utils/command-words.utils";
 import { gitCommitUrl } from "@/shared/utils/git-source.utils";
 import dataAccess from "../adapters/db.client";
 import alertService from "../alerts/alert.service";
@@ -29,6 +27,7 @@ import { withDeadline } from "../utils/deadline.utils";
 import { withLease } from "../utils/lease.utils";
 import { liveChanges } from "../utils/live-changes.utils";
 import { serviceBlock } from "./file-source.utils";
+import { SNAPSHOT_COMMAND_KEYS, snapshotCommands } from "./snapshot-command.utils";
 
 /**
  * One change to an App at a time, in any process. The queue keeps this process to one waiting holder per App; a lease
@@ -822,26 +821,11 @@ function withCurrentNames(value: unknown): unknown {
             snapshot[after] = snapshot[before];
             delete snapshot[before];
         }
-    if (COMMAND_KEYS.some((key) => key in snapshot)) {
-        snapshot.startCommand = snapshotStartCommand(snapshot);
-        for (const key of COMMAND_KEYS) delete snapshot[key];
+    if (SNAPSHOT_COMMAND_KEYS.some((key) => key in snapshot)) {
+        Object.assign(snapshot, snapshotCommands(snapshot));
+        for (const key of SNAPSHOT_COMMAND_KEYS) delete snapshot[key];
     }
     return snapshot;
-}
-
-const commandList = z.array(z.string());
-const COMMAND_KEYS = ["containerCommand", "containerEntrypointJson", "containerArgs"];
-
-/**
- * A snapshot that kept its command as an entrypoint, a typed command and arguments runs them as one line, as the
- * migration `20270124090000_app_start_command` joins them.
- */
-function snapshotStartCommand(snapshot: Record<string, unknown>) {
-    const list = (value: unknown) =>
-        typeof value === "string" ? commandLine(commandList.parse(JSON.parse(value))) : "";
-    const typed = typeof snapshot.containerCommand === "string" ? snapshot.containerCommand.trim() : "";
-    const command = snapshot.containerEntrypointJson == null ? typed : list(snapshot.containerEntrypointJson);
-    return [command, list(snapshot.containerArgs)].filter(Boolean).join(" ") || null;
 }
 
 const appDeploymentService = new AppDeploymentService();

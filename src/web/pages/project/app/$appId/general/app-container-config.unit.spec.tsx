@@ -58,6 +58,36 @@ it("saves the start command as one line and the Run as settings in one form, sho
     );
 });
 
+it("keeps Entrypoint with the rare settings until it is set, and saves it beside the start command", async () => {
+    saveGeneralAppContainerConfig.mockResolvedValue({ status: "success" });
+    const { unmount } = renderFolded(<GeneralAppContainerConfig app={createTestApp()} readonly={false} />);
+    expect(screen.queryByLabelText("Entrypoint")).toBeNull();
+    unmount();
+    renderFolded(
+        <GeneralAppContainerConfig
+            app={createTestApp({ entrypoint: "tini --", startCommand: "node server.js" })}
+            readonly={false}
+        />,
+    );
+    fireEvent.change(screen.getByLabelText("Entrypoint"), { target: { value: "/bin/entry" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+        expect(saveGeneralAppContainerConfig).toHaveBeenCalledWith(
+            expect.objectContaining({ entrypoint: "/bin/entry", startCommand: "node server.js" }),
+            "demo-app",
+        ),
+    );
+});
+
+it.each([
+    ["an App", "APP", /run a script through a shell/],
+    ["a database", "POSTGRES", /prepares the database's data first/],
+] as const)("tells %s how its start command runs", async (_kind, appType, hint) => {
+    renderCard(<GeneralAppContainerConfig app={createTestApp({ appType })} readonly={false} />);
+    fireEvent.focus(screen.getAllByRole("button", { name: "More information" })[0]);
+    expect((await screen.findAllByText(hint)).length).toBeGreaterThan(0);
+});
+
 it("refuses a start command with an open quote", async () => {
     renderCard(<GeneralAppContainerConfig app={createTestApp()} readonly={false} />);
     fireEvent.change(screen.getByLabelText("Command"), { target: { value: 'sh -c "npm start' } });

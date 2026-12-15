@@ -1,8 +1,71 @@
 import { parseEnv } from "node:util";
 import fc from "fast-check";
 import { ServiceException } from "@/shared/model/service.exception.model";
-import { parseDotenv } from "@/shared/utils/dotenv.utils";
+import { parseDotenv, serializeDotenv, UNKEPT_VALUE } from "@/shared/utils/dotenv.utils";
 import { EnvVarUtils } from "./env-var.utils";
+
+/** Texts where readers of dotenv tend to differ: the dashboard reads with `parseDotenv`, the server with `parseEnv`. */
+const CORPUS = [
+    "A='ab#c",
+    'A="ab#c',
+    "A=`ab#c",
+    "A='ab #c  \nB=1",
+    'A="unclosed # c',
+    "A=ab #c",
+    "A=ab#c",
+    "A= 'x' ",
+    "A='x'y",
+    'A="a\\nb"',
+    'A="a\nb"\nB=2',
+    "A='unclosed\nB=2'",
+    'A="x\r\ny"',
+    "A=a\\nb",
+    'A=""',
+    "A= # c",
+    'A="x#y"',
+    'A="x" # c',
+    "export A=1",
+    " export  A=1",
+    " A = 1 ",
+    "#A=1",
+    "A",
+    "A=1\nA=2",
+    "A==b",
+    "A=b=c",
+    "A=  spaced  ",
+    "A=1 \t# c",
+    "A='x' # c\nB='y",
+    "A='ab \t\nB=1",
+    "A='ab  \n",
+    "A=x\\\nB=1",
+    "A=`a'b\"c`",
+    "\nA=1\n\n",
+    "A= \nB=1",
+    "A=\t\n\n x # c",
+    "A= \n#c\nB=1",
+    "A=\nB=1",
+    "A=\u00a0x\u00a0",
+    "A=\ufeffx\ufeff",
+    "A=\fx\v",
+    "A=x\u2028",
+    " A\u00a0=1",
+    "export\tA=1",
+    "export  A=1",
+    "=a=1",
+    "\t=A=\r",
+    "'1\n=A='",
+    "A=x\t \n\u00a0\n",
+];
+
+it.each(CORPUS)("reads %j in the dashboard as the server does", (text) => {
+    expect(Object.fromEntries(parseDotenv(text).map(({ name, value }) => [name, value]))).toEqual({
+        ...parseEnv(text),
+    });
+});
+
+it("reads the mark the dashboard writes for a value no quoting keeps", () => {
+    expect(parseEnv(serializeDotenv([{ name: "A", value: "'\"`#" }]))).toEqual({ A: UNKEPT_VALUE });
+});
 
 /** `${NAME}`, spelled out so it isn't mistaken for a template placeholder. */
 const braced = (inner: string) => ["$", "{", inner, "}"].join("");
@@ -144,7 +207,9 @@ describe("EnvVarUtils.problem", () => {
     it("accepts a storable variable and names the problem otherwise", () => {
         expect(EnvVarUtils.problem("_OK_1", "anything\nat all")).toBeUndefined();
         expect(EnvVarUtils.problem("bad name", "x")).toContain("not a valid variable name");
-        expect(EnvVarUtils.problem("NUL", "\0")).toContain("NUL character");
+        expect(EnvVarUtils.problem("NUL", "a\0b")).toContain("NUL character");
+        // What the dashboard's table writes for a value no quoting keeps.
+        expect(EnvVarUtils.problem("UNKEPT", "\0")).toContain("cannot be written as variables text");
         expect(EnvVarUtils.problem("CR", "\r")).toContain("carriage returns");
     });
 });

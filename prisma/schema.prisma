@@ -1316,7 +1316,8 @@ model App {
   containerRegistryConnection   ContainerRegistryConnection? @relation(fields: [containerRegistryConnectionId], references: [id], onDelete: SetNull)
   containerRegistryUsername     String?
   containerRegistryPassword     String?                      @map("encryptedContainerRegistryPassword")
-  startCommand                  String? // A command line split like a shell splits it; an App runs it in place of its image's, a database through its image's entrypoint
+  entrypoint                    String? // A command line split like a shell splits it, run in place of the image's entrypoint, as Compose's entrypoint
+  startCommand                  String? // A command line split like a shell splits it, run in place of the image's command, as Compose's command
   preDeployCommand              String? // Runs to completion in the new image before each rollout, e.g. database migrations
   preDeployBackup               Boolean                      @default(false) // Backs up the databases the App references before the pre-deploy command
   securityContextRunAsUser      Int?

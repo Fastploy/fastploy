@@ -44,6 +44,7 @@ const COPIED = [
     "projectId",
     "sourceType",
     "buildMethod",
+    "entrypoint",
     "startCommand",
     "preDeployCommand",
     "preDeployBackup",

@@ -122,7 +122,7 @@ Services and Credentials), and Notifications (`/settings/notifications`) for adm
 
 App navigation uses Overview, Deployments, Logs, Variables, Connect (database Apps only),
 Extensions (PostgreSQL only), and Settings. An App's Settings is one scrolling page of sections:
-Source, Build, Deploy (start command, pre-deploy command, push and watch paths, Deploy hook),
+Source, Build, Deploy (start command, with the rare entrypoint, pre-deploy command, push and watch paths, Deploy hook),
 Scale (Replicas, and CPU and memory per Replica), Networking, Access, Health check, Storage,
 Cron jobs, Previews, and Danger zone; a database has the ones that apply to it. **Filter settings**
 at the top finds a setting by its words; settings few Apps change (Run as, Stopping, health check

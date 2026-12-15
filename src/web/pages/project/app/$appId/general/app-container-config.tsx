@@ -11,6 +11,7 @@ import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
+import { Textarea } from "@/web/components/ui/textarea";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import type { AppSettingsProps } from "../app-settings.types";
 import { deployNowAction } from "../deploy-now";
@@ -23,6 +24,7 @@ import { FieldLabel, Subsection, SwitchField } from "./setting-fields";
 function savedContainerConfig(app: AppExtendedModel) {
     return {
         startCommand: app.startCommand ?? "",
+        entrypoint: app.entrypoint ?? "",
         securityContextRunAsUser: app.securityContextRunAsUser ?? null,
         securityContextRunAsGroup: app.securityContextRunAsGroup ?? null,
         securityContextFsGroup: app.securityContextFsGroup ?? null,
@@ -39,7 +41,8 @@ type ContainerConfigForm = UseFormReturn<
 >;
 
 /**
- * The command the App starts with, when it differs from the image's, and the rare "Run as" and stopping settings. One
+ * The command the App starts with, when it differs from the image's, and the rare entrypoint, "Run as" and stopping
+ * settings. One
  * form, so one save never sends another card's stale values.
  */
 export default function GeneralAppContainerConfig({
@@ -69,33 +72,26 @@ export default function GeneralAppContainerConfig({
             savedAction={deployNowAction(app.id)}
             editable={!readonly}
         >
-            <Setting terms="Start command, entrypoint, CMD, run">
-                <FormField
-                    control={form.control}
+            <Setting terms="Start command, command, CMD, run, arguments">
+                <CommandField
+                    form={form}
                     name="startCommand"
-                    render={({ field }) => (
-                        <FormItem>
-                            <FieldLabel
-                                file={["startCommand"]}
-                                hint={
-                                    'Runs in place of the image\'s command. Quote a word with spaces, and run a script through a shell: sh -c "yarn migrate && yarn start".'
-                                }
-                            >
-                                Command
-                            </FieldLabel>
-                            <FormControl>
-                                <Input
-                                    {...field}
-                                    value={field.value ?? ""}
-                                    placeholder="Image default"
-                                    className="font-mono"
-                                />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                    )}
+                    label="Command"
+                    hint={
+                        app.appType === "APP"
+                            ? "Runs in place of the image's command, through its entrypoint, as Compose's command. Quote a word with spaces, and run a script through a shell: sh -c \"yarn migrate && yarn start\"."
+                            : "Runs in place of the image's command, through its entrypoint, which prepares the database's data first. Quote a word with spaces."
+                    }
                 />
             </Setting>
+            <RareSetting terms="Entrypoint, ENTRYPOINT" set={!!app.entrypoint}>
+                <CommandField
+                    form={form}
+                    name="entrypoint"
+                    label="Entrypoint"
+                    hint="Runs in place of the image's entrypoint, as Compose's entrypoint, with the command after it. Without a command, it runs alone."
+                />
+            </RareSetting>
             <RareSetting terms="Run as user, group, volume group, UID, GID, privileged" set={hasRunAsOverrides(app)}>
                 <Subsection title="Run as">
                     <RunAsFields form={form} privileged={privilegedState(app, privilegedAllowed)} />
@@ -110,6 +106,44 @@ export default function GeneralAppContainerConfig({
                 </Subsection>
             </RareSetting>
         </SettingsFormCard>
+    );
+}
+
+/** A command line, on several lines when a shell script needs them. */
+function CommandField({
+    form,
+    name,
+    label,
+    hint,
+}: {
+    form: ContainerConfigForm;
+    name: "startCommand" | "entrypoint";
+    label: string;
+    hint: string;
+}) {
+    return (
+        <FormField
+            control={form.control}
+            name={name}
+            render={({ field }) => (
+                <FormItem>
+                    <FieldLabel file={[name]} hint={hint}>
+                        {label}
+                    </FieldLabel>
+                    <FormControl>
+                        <Textarea
+                            {...field}
+                            value={field.value ?? ""}
+                            rows={1}
+                            spellCheck={false}
+                            placeholder="Image default"
+                            className="min-h-0 resize-none py-field-y font-mono [field-sizing:content]"
+                        />
+                    </FormControl>
+                    <FormMessage />
+                </FormItem>
+            )}
+        />
     );
 }
 

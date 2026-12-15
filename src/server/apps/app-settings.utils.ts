@@ -18,6 +18,7 @@ export type AppSettings = Partial<
         | "autoscalingMinReplicas"
         | "autoscalingMaxReplicas"
         | "cpuReservation"
+        | "entrypoint"
         | "startCommand"
         | "dockerfilePath"
         | "rootDirectory"
@@ -55,6 +56,7 @@ const rules: ((app: AppSettings) => string | false | undefined)[] = [
         maximumReplicas(app) > 1 &&
         app.appVolumes?.some((volume) => !volume.sharedAccess) &&
         "Several replicas need every Volume to be shared. Share the Volumes or run one replica.",
+    (app) => !!app.entrypoint && !isCommandLine(app.entrypoint) && START_COMMAND_UNCLOSED,
     (app) => !!app.startCommand && !isCommandLine(app.startCommand) && START_COMMAND_UNCLOSED,
     (app) => isDatabase(app) && isGitSource(app) && "Only application workloads can use Git sources.",
     (app) =>

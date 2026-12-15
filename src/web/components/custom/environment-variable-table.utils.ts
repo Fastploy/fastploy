@@ -1,3 +1,5 @@
+import { dotenvValue, UNKEPT_VALUE } from "@/shared/utils/dotenv.utils";
+
 /** As a process reads environment variables, and as the server stores them. */
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -13,4 +15,10 @@ export function nameProblems(names: string[]): (string | undefined)[] {
         seen.add(trimmed);
         return undefined;
     });
+}
+
+/** Why the value cannot be saved: no quoting in variables text keeps it, so saving would cut it short. */
+export function valueProblem(value: string): string | undefined {
+    if (value !== UNKEPT_VALUE && dotenvValue(value) !== undefined) return undefined;
+    return "No quoting keeps this value: remove its carriage returns, or one kind of quote. It can't be saved as it is.";
 }

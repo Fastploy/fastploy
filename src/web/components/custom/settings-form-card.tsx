@@ -43,12 +43,14 @@ type CardProps<TValues extends FieldValues, TOutput, TSaved> = {
     editable?: boolean;
     contentClassName?: string;
     children: ReactNode;
+    /** The card's place in the settings filter (`useSetting`). */
+    setting: ReturnType<typeof useSetting>;
 };
 
 /** A `save` function, or a save through the API (`useApiForm`) as `mutation`. */
 type SettingsFormCardProps<TValues extends FieldValues, TOutput, TSaved> = Omit<
     CardProps<TValues, TOutput, TSaved>,
-    "save"
+    "save" | "setting"
 > &
     ({ save: Save<TOutput, TSaved>; mutation?: never } | { mutation: FormMutation<TOutput, TSaved>; save?: never });
 
@@ -68,7 +70,7 @@ export function SettingsFormCard<TValues extends FieldValues, TOutput, TSaved = 
 }: SettingsFormCardProps<TValues, TOutput, TSaved>) {
     // A mutation answers as a `save` result does, so both kinds of save share the card's behaviour.
     const send = save ?? (saveThrough(mutation as FormMutation<TOutput, TSaved>) as Save<TOutput, TSaved>);
-    const props = { ...rest, savedDescription };
+    const props = { ...rest, savedDescription, setting: useSetting(rest.title) };
     return useSettingsFormGroup() ? <GroupedCard {...props} save={send} /> : <StandaloneCard {...props} save={send} />;
 }
 
@@ -95,8 +97,8 @@ function StandaloneCard<TValues extends FieldValues, TOutput, TSaved>({
     editable = true,
     contentClassName = "space-y-4",
     children,
+    setting,
 }: CardProps<TValues, TOutput, TSaved>) {
-    const setting = useSetting(title);
     // Each save carries the form values it sent, so its answer applies to those and not to later edits.
     const [outcome, formAction] = useActionState<
         SaveOutcome<TValues, TSaved>,
@@ -166,8 +168,8 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     editable = true,
     contentClassName = "space-y-4",
     children,
+    setting,
 }: CardProps<TValues, TOutput, TSaved>) {
-    const setting = useSetting(title);
     const group = useSettingsFormGroup();
     const id = useId();
     const [error, setError] = useState<string>();

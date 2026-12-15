@@ -3009,6 +3009,10 @@ paths:
                       type:
                         - string
                         - "null"
+                    entrypoint:
+                      type:
+                        - string
+                        - "null"
                     startCommand:
                       type:
                         - string
@@ -4003,6 +4007,10 @@ paths:
                   type:
                     - string
                     - "null"
+                entrypoint:
+                  type:
+                    - string
+                    - "null"
                 startCommand:
                   type:
                     - string
@@ -4436,6 +4444,10 @@ paths:
                       - string
                       - "null"
                   containerRegistryUsername:
+                    type:
+                      - string
+                      - "null"
+                  entrypoint:
                     type:
                       - string
                       - "null"
@@ -5433,6 +5445,10 @@ paths:
                       - string
                       - "null"
                   containerRegistryUsername:
+                    type:
+                      - string
+                      - "null"
+                  entrypoint:
                     type:
                       - string
                       - "null"

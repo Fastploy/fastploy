@@ -1,4 +1,4 @@
-import { dotenvValue, mergeDotenv, parseDotenv, serializeDotenv } from "./dotenv.utils";
+import { dotenvValue, mergeDotenv, parseDotenv, serializeDotenv, UNKEPT_VALUE } from "./dotenv.utils";
 
 it("reads comments, export, quotes and a later line for the same name", () => {
     expect(parseDotenv("# note\nexport A=1 # trailing\nB=\"x\\ny\"\nC='#kept'\nA=2")).toEqual([
@@ -41,4 +41,9 @@ it("merges entries into text: a name it has is replaced, the rest are added at t
             { name: "C", value: "3" },
         ]),
     ).toBe("A=1\nB=20\nC=3");
+});
+
+it("writes a value no quoting keeps as one the server refuses, never cut short", () => {
+    const value = "'\"`#";
+    expect(serializeDotenv([{ name: "A", value }])).toBe(`A=${UNKEPT_VALUE}`);
 });

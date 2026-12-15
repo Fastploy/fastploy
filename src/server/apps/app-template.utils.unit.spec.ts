@@ -199,8 +199,8 @@ describe("AppTemplateService", () => {
 
             it.each([
                 [null, "", ""],
-                ["redis-server --appendonly yes", "", ""],
-                ["redis-server --requirepass secret", "secret", "default:secret@"],
+                ["--appendonly yes", "", ""],
+                ["--requirepass secret --appendonly yes", "secret", "default:secret@"],
             ])("reads Redis password from the start command %s", (startCommand, password, credentials) => {
                 const app = createTestApp({
                     id: "redis-app",
@@ -235,7 +235,7 @@ describe("AppTemplateService", () => {
                 const app = createTestApp({
                     id: "redis-app",
                     appType: "REDIS",
-                    startCommand: "redis-server --requirepass $(REDIS_PASSWORD)",
+                    startCommand: "--requirepass $(REDIS_PASSWORD) --appendonly yes",
                     variables,
                     appPorts: [{ id: "port-1", appId: "redis-app", port: 6379, protocol: "TCP" }] as never,
                 });
@@ -246,7 +246,7 @@ describe("AppTemplateService", () => {
                 const app = createTestApp({
                     id: "redis-app",
                     appType: "REDIS",
-                    startCommand: "redis-server --requirepass a%b/c@d",
+                    startCommand: "--requirepass a%b/c@d",
                     appPorts: [{ id: "port-1", appId: "redis-app", port: 6379, protocol: "TCP" }] as never,
                 });
                 expect(AppTemplateUtils.getDatabaseModelFromApp(app, "cache")).toMatchObject({
@@ -261,7 +261,7 @@ describe("AppTemplateService", () => {
                     id: "redis-app",
                     name: "Redis",
                     appType: "REDIS",
-                    startCommand: "redis-server --requirepass",
+                    startCommand: "--requirepass",
                     appPorts: [
                         {
                             id: "port-1",

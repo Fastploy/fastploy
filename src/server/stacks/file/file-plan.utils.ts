@@ -4,6 +4,7 @@ import type { ServicePlan } from "@/shared/model/fastploy-plan.model";
 import { publicPortConflict } from "@/shared/model/public-port-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
 import { fileVersionText, findDatabaseVersion } from "@/shared/templates/database-versions";
+import { commandWords } from "@/shared/utils/command-words.utils";
 import { sameImageRepository, shortDigest, withImageOverride } from "@/shared/utils/image-reference.utils";
 import { listChangeText } from "@/shared/utils/list-change.utils";
 import type { ImageCheck } from "../../deployments/image-pull.service";
@@ -62,7 +63,8 @@ const settingLabels: [keyof ManagedSettings, string][] = [
     ["dockerBuildTarget", "build target"],
     ["dockerBuildArgs", "build args"],
     ["buildVariableNames", "build env"],
-    ["startCommand", "command"],
+    ["entrypoint", "command"],
+    ["startCommand", "args"],
     ["replicas", "replicas"],
     ["autoscalingEnabled", "autoscale"],
     ["autoscalingMinReplicas", "autoscale min"],
@@ -123,6 +125,23 @@ const quiet = new Set<keyof ManagedSettings>([
 /** As the dashboard stores them. */
 const nothing = (value: unknown) => (value === undefined || value === "" ? null : value);
 const same = (a: unknown, b: unknown) => JSON.stringify(nothing(a)) === JSON.stringify(nothing(b));
+/**
+ * What a command runs, so lines quoted differently that split into the same words are the same. An empty start
+ * command (`args: []`) still runs none of the image's command, where none runs the image's; an empty entrypoint is none.
+ */
+function commandRun(key: "entrypoint" | "startCommand", value: unknown) {
+    if (typeof value !== "string") return key === "entrypoint" ? [] : null;
+    try {
+        return commandWords(value);
+    } catch {
+        return value;
+    }
+}
+
+const sameSetting = (key: keyof ManagedSettings, a: unknown, b: unknown) =>
+    key === "entrypoint" || key === "startCommand"
+        ? JSON.stringify(commandRun(key, a)) === JSON.stringify(commandRun(key, b))
+        : same(a, b);
 const show = (value: unknown, unit: (value: unknown) => string = String) =>
     value === null || value === undefined || value === "" ? "none" : unit(value);
 const domainKey = ({ hostname, pathPrefix }: Pick<DomainSpec, "hostname" | "pathPrefix">) =>
@@ -403,7 +422,7 @@ function settingChanges(
 ): string[] {
     const changed = new Map<string, string>();
     for (const [key, label] of labels) {
-        if (!(key in desired) || same(desired[key], current[key])) continue;
+        if (!(key in desired) || sameSetting(key, desired[key], current[key])) continue;
         const text = settingText(key, label, current[key], desired[key]);
         if (text) changed.set(label, text);
     }
@@ -413,7 +432,13 @@ function settingChanges(
 function settingText(key: keyof ManagedSettings, label: string, before: unknown, after: unknown) {
     if (quiet.has(key)) return `${label} changes`;
     if (Array.isArray(before) || Array.isArray(after)) return listChange(label, before, after);
+    if (key === "startCommand" && (before === "" || after === ""))
+        return `${label}: ${argsText(before)} → ${argsText(after)}`;
     return `${label}: ${show(before, units[key])} → ${show(after, units[key])}`;
+}
+
+function argsText(value: unknown) {
+    return value === "" ? "[]" : show(value);
 }
 
 /** Only a new order is no change. */

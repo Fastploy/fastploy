@@ -7,6 +7,7 @@ export const START_COMMAND_UNCLOSED = "Close every quote in the command, and esc
 
 export const appContainerConfigZodModel = z.object({
     startCommand: z.string().trim().refine(isCommandLine, START_COMMAND_UNCLOSED).nullish(),
+    entrypoint: z.string().trim().refine(isCommandLine, START_COMMAND_UNCLOSED).nullish(),
     securityContextRunAsUser: stringToOptionalNumber,
     securityContextRunAsGroup: stringToOptionalNumber,
     securityContextFsGroup: stringToOptionalNumber,

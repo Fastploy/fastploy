@@ -77,6 +77,15 @@ it("says what is wrong with a name", () => {
     expect(screen.getByText(/starting with a letter or underscore/)).toBeTruthy();
 });
 
+it("says when no quoting keeps a value, and writes a mark the server refuses instead of a shortened value", () => {
+    const changed = vi.fn();
+    render(<Editable initial="A=1" onChange={changed} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reveal values" }));
+    fireEvent.change(screen.getByLabelText("Value of A"), { target: { value: "a'b\"c`d #e" } });
+    expect(changed).toHaveBeenLastCalledWith("A=\0");
+    expect(screen.getByText(/No quoting keeps this value/)).toBeTruthy();
+});
+
 it("reads the rows again when the text changes elsewhere, such as in the Raw view or an import", () => {
     const { rerender } = render(<EnvironmentVariableEditor value="A=1" onChange={vi.fn()} />);
     rerender(<EnvironmentVariableEditor value={"A=1\nIMPORTED=x"} onChange={vi.fn()} />);

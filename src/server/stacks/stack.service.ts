@@ -10,7 +10,6 @@ import type {
     StackSpec,
     StackVolume,
 } from "@/shared/model/stack.model";
-import { commandLine } from "@/shared/utils/command-words.utils";
 import dataAccess from "../adapters/db.client";
 import appService from "../apps/app.service";
 import backupPolicyService from "../backups/backup-policy.service";
@@ -18,6 +17,7 @@ import githubAppService from "../connections/github-app.service";
 import appDeploymentService, { RESERVATION_TRANSACTION } from "../deployments/app-deployment.service";
 import deploymentService from "../deployments/deployment.service";
 import { stackOrigin } from "../deployments/deployment-origin.utils";
+import { snapshotCommands } from "../deployments/snapshot-command.utils";
 import appDomainService from "../domains/app-domain.service";
 import { stackDeploymentSignal } from "../signals/stack-deployment.signal";
 import { CryptoUtils } from "../utils/crypto.utils";
@@ -44,13 +44,14 @@ type MaterializationStack = Pick<
 const BUSY_LIFECYCLE_STATUSES = ["DEPLOYING", "STARTING", "STOPPING", "RESTARTING", "DELETING"];
 
 /**
- * A Compose service's entrypoint and command as one start command. A database's command runs through its image's
- * entrypoint (`runtime-spec.utils.ts` `commandOf`), so only its command counts.
+ * A Compose service's entrypoint and command, for every service, a database's too. An empty entrypoint runs the command
+ * alone, so the command becomes the entrypoint; an entrypoint without a command runs without the image's command.
  */
-function memberStartCommand(service: StackServiceModel) {
-    const command = service.arguments ?? (service.command.length ? service.command : null);
-    const words = service.configuration ? (command ?? []) : [...(service.entrypoint ?? []), ...(command ?? [])];
-    return words.length ? commandLine(words) : null;
+function memberCommands({ entrypoint, arguments: args }: StackServiceModel) {
+    return snapshotCommands({
+        containerEntrypointJson: entrypoint == null ? null : JSON.stringify(entrypoint),
+        containerArgs: args == null ? null : JSON.stringify(args),
+    });
 }
 
 class StackService {
@@ -668,7 +669,7 @@ class StackService {
             ...(service.configuration ?? { appType: "APP", replicas: service.replicas }),
             ...this.memberSourceData(stack, service),
             variables: service.environment,
-            startCommand: memberStartCommand(service),
+            ...memberCommands(service),
         };
     }
 

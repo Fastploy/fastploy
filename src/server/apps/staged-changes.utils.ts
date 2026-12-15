@@ -69,6 +69,7 @@ const SETTINGS: Record<string, [label: string, format?: Format]> = {
     autoscalingCpuUtilization: ["Target CPU use", percent],
     availabilityMode: ["Availability", enumLabel],
     appType: ["App type", enumLabel],
+    entrypoint: ["Entrypoint"],
     startCommand: ["Start command"],
     preDeployCommand: ["Pre-deploy command"],
     preDeployBackup: ["Back up before pre-deploy"],

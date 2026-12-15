@@ -702,19 +702,40 @@ describe("decodeAppDeploymentSnapshot", () => {
     });
 
     it.each([
-        [{ containerCommand: "node server.js", containerEntrypointJson: null, containerArgs: null }, "node server.js"],
+        [
+            { containerCommand: "node server.js", containerEntrypointJson: null, containerArgs: null },
+            { entrypoint: "node server.js", startCommand: null },
+        ],
         [
             { containerCommand: "redis-server", containerArgs: '["--requirepass","a b"]' },
-            'redis-server --requirepass "a b"',
+            { entrypoint: "redis-server", startCommand: '--requirepass "a b"' },
         ],
-        [{ containerEntrypointJson: '["sh","-c","a && b"]', containerArgs: '["x"]' }, 'sh -c "a && b" x'],
-        [{ containerEntrypointJson: "[]", containerArgs: '["/app"]' }, "/app"],
-        [{ containerCommand: " ", containerArgs: null }, null],
-    ])("runs a snapshot's entrypoint, command and arguments as one start command: %j", (command, startCommand) => {
-        const snapshot = decodeAppDeploymentSnapshot(JSON.stringify({ id: "app-a", ...command }));
-        expect(snapshot.startCommand).toBe(startCommand);
-        expect(snapshot).not.toHaveProperty("containerArgs");
-    });
+        [
+            { containerEntrypointJson: '["sh","-c","a && b"]', containerArgs: '["x"]' },
+            { entrypoint: 'sh -c "a && b"', startCommand: "x" },
+        ],
+        [
+            { containerEntrypointJson: "[]", containerArgs: '["/app"]' },
+            { entrypoint: "/app", startCommand: "" },
+        ],
+        [{ containerArgs: '["-c","wal_level=replica"]' }, { entrypoint: null, startCommand: "-c wal_level=replica" }],
+        [
+            { containerEntrypointJson: "", containerArgs: "not json" },
+            { entrypoint: null, startCommand: null },
+        ],
+        [
+            { containerCommand: " ", containerArgs: null },
+            { entrypoint: null, startCommand: null },
+        ],
+    ])(
+        "runs a snapshot's entrypoint, command and arguments as an entrypoint and a start command: %j",
+        (old, commands) => {
+            const snapshot = decodeAppDeploymentSnapshot(JSON.stringify({ id: "app-a", ...old }));
+            expect(snapshot).toMatchObject(commands);
+            expect(snapshot).not.toHaveProperty("containerArgs");
+            expect(snapshot).not.toHaveProperty("containerCommand");
+        },
+    );
 
     it("refuses a Deployment whose snapshot was forgotten", () => {
         expect(() => decodeAppDeploymentSnapshot(null)).toThrow("That Deployment is too old to run again");

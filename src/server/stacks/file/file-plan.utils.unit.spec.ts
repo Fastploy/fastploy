@@ -48,6 +48,32 @@ const current = (patch: Partial<CurrentService> = {}): CurrentService => ({
 });
 
 describe("planService", () => {
+    it("tells empty args from none, since only none runs the image's command", () => {
+        const plan = (wanted: string | null, saved: string | null) =>
+            planService(
+                desired({ settings: { entrypoint: null, startCommand: wanted } }),
+                current({ settings: { ...current().settings, entrypoint: null, startCommand: saved } }),
+                "stack-1",
+            ).changes;
+        expect(plan("", null)).toEqual(["args: none → []"]);
+        expect(plan(null, "")).toEqual(["args: [] → none"]);
+        expect(plan("", "")).toEqual([]);
+        expect(plan("--port 3000", "--port 3000")).toEqual([]);
+    });
+
+    it("compares commands by the words they run, however they are quoted", () => {
+        const plan = (wanted: ManagedSettings, saved: ManagedSettings) =>
+            planService(
+                desired({ settings: wanted }),
+                current({ settings: { ...current().settings, ...saved } }),
+                "stack-1",
+            ).changes;
+        expect(plan({ startCommand: "--name 'a b'" }, { startCommand: '--name "a b"' })).toEqual([]);
+        expect(plan({ entrypoint: "sh  -c run" }, { entrypoint: '"sh" -c run' })).toEqual([]);
+        expect(plan({ entrypoint: "" }, { entrypoint: null })).toEqual([]);
+        expect(plan({ entrypoint: "sh -c 'a b'" }, { entrypoint: "sh -c a b" })).toHaveLength(1);
+    });
+
     it("summarizes a new service", () => {
         expect(
             planService(

@@ -98,7 +98,8 @@ describe("fileExportService", () => {
                     rootDirectory: "web",
                     dockerBuildContext: ".",
                     dockerBuildTarget: "prod",
-                    startCommand: "yarn start --port 3000",
+                    entrypoint: "yarn start",
+                    startCommand: "--port 3000",
                     autoscalingEnabled: true,
                     autoscalingMinReplicas: 2,
                     autoscalingMaxReplicas: 4,
@@ -137,7 +138,8 @@ describe("fileExportService", () => {
         expect(yaml.split("\n")[0]).toBe("# yaml-language-server: $schema=https://app.fastploy.com/schema/v1.json");
         expect(file.services.web).toEqual({
             build: { method: "dockerfile", dockerfile: "web/Dockerfile", context: ".", target: "prod" },
-            command: "yarn start --port 3000",
+            command: "yarn start",
+            args: ["--port", "3000"],
             port: 3000,
             domains: ["shop.test", "shop.test/api"],
             autoscale: { min: 2, max: 4, cpu: 60 },
@@ -151,13 +153,37 @@ describe("fileExportService", () => {
         });
     });
 
-    it("writes images, entrypoint commands, several ports, fixed replicas and other health checks", async () => {
+    it.each([
+        [null, null, {}],
+        ["yarn start", null, { command: "yarn start" }],
+        [null, "--port 3000", { args: ["--port", "3000"] }],
+        [null, "", { args: [] }],
+        ['sh -c "run && wait"', '--name "a b" ""', { command: 'sh -c "run && wait"', args: ["--name", "a b", ""] }],
+        ["/entry", "", { command: "/entry", args: [] }],
+    ])(
+        "writes entrypoint %j and start command %j as command and args that apply back unchanged",
+        async (entrypoint, startCommand, keys) => {
+            const current = app("web", {
+                settings: settings({
+                    sourceType: "CONTAINER",
+                    containerImageSource: "nginx:1",
+                    entrypoint,
+                    startCommand,
+                }),
+            });
+            const { file } = await exported(current);
+            expect(file.services.web).toEqual({ image: "nginx:1", ...keys });
+            expect(roundTrip(file, [current])).toEqual({ web: [] });
+        },
+    );
+
+    it("writes images, commands, several ports, fixed replicas and other health checks", async () => {
         const { file } = await exported(
             app("worker", {
                 settings: settings({
                     sourceType: "CONTAINER",
                     containerImageSource: "ghcr.io/acme/worker:1",
-                    startCommand: 'sh -c "run && wait"',
+                    entrypoint: 'sh -c "run && wait"',
                     replicas: 3,
                     healthCheckTcpPort: 9000,
                 }),

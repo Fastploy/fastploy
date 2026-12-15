@@ -167,7 +167,7 @@ describe("serviceVariablesService.forReferences", () => {
                 alias: "cache",
                 ports: [6379],
                 variables: { REDIS_PASSWORD: "a%b/c" },
-                startCommand: "redis-server --requirepass $(REDIS_PASSWORD)",
+                startCommand: "--requirepass $(REDIS_PASSWORD) --appendonly yes",
             },
         });
 

@@ -9,7 +9,8 @@ const PLAIN_VALUE = /^[^\s'"`#\\]+$/;
  * The browser has no `parseEnv`, so the dashboard reads with this.
  */
 export function parseDotenv(input: string): DotenvEntry[] {
-    const text = input.replaceAll("\r", "");
+    // parseEnv trims the text's end, which an unclosed quote's value otherwise keeps.
+    const text = input.replaceAll("\r", "").replace(/[ \t\n]+$/, "");
     const entries = new Map<string, string>();
     let index = 0;
     while (index < text.length) {
@@ -19,10 +20,12 @@ export function parseDotenv(input: string): DotenvEntry[] {
             index = end + 1;
             continue;
         }
-        const name = text
-            .slice(index, equal)
-            .trim()
-            .replace(/^export\s+/, "");
+        const name = blankTrimmed(blankTrimmed(text.slice(index, equal)).replace(/^export /, ""));
+        // Without a name, parseEnv drops only the `=` and reads on from there, on the same line.
+        if (!name) {
+            index = equal + 1;
+            continue;
+        }
         const value = readValue(text, equal + 1);
         if (name && !name.startsWith("#")) entries.set(name, value.value);
         index = value.nextIndex;
@@ -35,10 +38,19 @@ function lineEnd(text: string, from: number) {
     return end === -1 ? text.length : end;
 }
 
+/** Without the spaces and tabs around it: parseEnv trims only those, keeping other whitespace such as U+00A0. */
+function blankTrimmed(text: string) {
+    return text.replace(/^[ \t]+|[ \t]+$/g, "");
+}
+
 function readValue(text: string, start: number): { value: string; nextIndex: number } {
+    if (start >= text.length || text[start] === "\n") return { value: "", nextIndex: start + 1 };
+    // Past a space or tab, parseEnv skips line breaks too, so the value may start on a later line.
     let from = start;
-    while (text[from] === " " || text[from] === "\t") from++;
+    while (text[from] === " " || text[from] === "\t" || text[from] === "\n") from++;
     const quote = text[from];
+    const end = lineEnd(text, from);
+    const line = text.slice(from, end);
     if (quote === '"' || quote === "'" || quote === "`") {
         const closing = text.indexOf(quote, from + 1);
         if (closing !== -1) {
@@ -48,11 +60,11 @@ function readValue(text: string, start: number): { value: string; nextIndex: num
                 nextIndex: lineEnd(text, closing + 1) + 1,
             };
         }
+        // An unclosed quote is part of the value, and so is the rest of its line, a # and spaces too.
+        return { value: line, nextIndex: end + 1 };
     }
-    const end = lineEnd(text, from);
-    const line = text.slice(from, end);
     const comment = line.indexOf("#");
-    return { value: (comment === -1 ? line : line.slice(0, comment)).trim(), nextIndex: end + 1 };
+    return { value: blankTrimmed(comment === -1 ? line : line.slice(0, comment)), nextIndex: end + 1 };
 }
 
 /** The shortest quoting `parseEnv` reads back unchanged; undefined when no quoting can. */
@@ -65,17 +77,20 @@ export function dotenvValue(value: string): string | undefined {
     if (!value.includes('"') && !value.includes("\\n")) return `"${value}"`;
     if (!value.includes("`")) return `\`${value}\``;
     // Unquoted text is read as is up to a comment or the line's end, minus surrounding whitespace.
-    return /^\s|\s$|^['"`]|[#\n]/.test(value) ? undefined : value;
+    return /^[ \t]|[ \t]$|^['"`]|[#\n]/.test(value) ? undefined : value;
 }
 
 /**
- * Entries as dotenv text, one line each. A value no quoting keeps is written in double quotes, so the save names the
- * problem instead of the text losing it.
+ * Written for a value no quoting keeps. The server refuses a value holding it (`EnvVarUtils.problem`), so the text is
+ * never saved with the value cut short.
  */
+export const UNKEPT_VALUE = "\0";
+
+/** Entries as dotenv text, one line each. */
 export function serializeDotenv(entries: DotenvEntry[]): string {
     return entries
         .filter(({ name }) => name.trim())
-        .map(({ name, value }) => `${name.trim()}=${dotenvValue(value) ?? `"${value}"`}`)
+        .map(({ name, value }) => `${name.trim()}=${dotenvValue(value) ?? UNKEPT_VALUE}`)
         .join("\n");
 }
 

@@ -19,6 +19,7 @@ export const AppModel = z.object({
     containerRegistryConnectionId: z.string().nullish(),
     containerRegistryUsername: z.string().nullish(),
     containerRegistryPassword: z.string().nullish(),
+    entrypoint: z.string().nullish(),
     startCommand: z.string().nullish(),
     preDeployCommand: z.string().nullish(),
     preDeployBackup: z.boolean().default(false),

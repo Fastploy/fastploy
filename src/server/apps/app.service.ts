@@ -1549,6 +1549,7 @@ const appSettingsSelect = {
     autoscalingMinReplicas: true,
     autoscalingMaxReplicas: true,
     cpuReservation: true,
+    entrypoint: true,
     startCommand: true,
     dockerfilePath: true,
     rootDirectory: true,
