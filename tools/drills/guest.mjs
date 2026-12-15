@@ -150,9 +150,19 @@ async function create(args) {
     if (guest.device) await attachDevice(guest);
     await run("incus", ["start", guest.name]);
     // A virtual machine boots its kernel and starts its Incus agent first, slower again under nested virtualization.
-    const address = await waitFor(`${guest.name}'s address`, () => guestAddress(guest.name), {
-        timeoutMs: guest.vm ? 600_000 : 120_000,
-    });
+    const timeoutMs = guest.vm ? 600_000 : 120_000;
+    const address = await waitFor(`${guest.name}'s address`, () => guestAddress(guest.name), { timeoutMs });
+    // A virtual machine's address can come from its DHCP lease before its Incus agent runs exec.
+    if (guest.vm)
+        await waitFor(
+            `${guest.name}'s Incus agent`,
+            () =>
+                run("incus", ["exec", guest.name, "--", "true"]).then(
+                    () => true,
+                    () => undefined,
+                ),
+            { timeoutMs },
+        );
     console.log(
         JSON.stringify({ name: guest.name, bridge: guest.bridge.name, address, seconds: (Date.now() - start) / 1000 }),
     );

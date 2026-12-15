@@ -45,6 +45,10 @@ node "$here/guest.mjs" create "$guest" --bridge br-pub --image "$image" --vm --r
   --memory 8GiB --job "${GITHUB_RUN_ID:-manual}"
 incus file push --quiet --mode 0755 "$work/fastploy-agent" "$guest/usr/local/bin/fastploy-agent"
 in_guest sh -c '. /etc/os-release && echo "$PRETTY_NAME, kernel $(uname -r)"'
+# As on a Server someone just rented: booted, its root grown by cloud-init, and its clock synchronized.
+in_guest sh -c 'cloud-init status --wait >/dev/null 2>&1; systemctl is-system-running --wait >/dev/null; for _ in $(seq 1 60); do [ "$(timedatectl show -P NTPSynchronized)" = yes ] && exit 0; sleep 5; done; echo "the clock did not synchronize" >&2; exit 1' ||
+  true
+in_guest df -h /
 
 log "preflight"
 code=0
