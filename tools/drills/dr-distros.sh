@@ -46,7 +46,7 @@ node "$here/guest.mjs" create "$guest" --bridge br-pub --image "$image" --vm --r
 incus file push --quiet --mode 0755 "$work/fastploy-agent" "$guest/usr/local/bin/fastploy-agent"
 in_guest sh -c '. /etc/os-release && echo "$PRETTY_NAME, kernel $(uname -r)"'
 # As on a Server someone just rented: booted, its root grown by cloud-init, and its clock synchronized.
-in_guest sh -c 'cloud-init status --wait >/dev/null 2>&1; systemctl is-system-running --wait >/dev/null; for _ in $(seq 1 60); do [ "$(timedatectl show -P NTPSynchronized)" = yes ] && exit 0; sleep 5; done; echo "the clock did not synchronize" >&2; exit 1' ||
+in_guest sh -c 'cloud-init status --wait >/dev/null 2>&1; systemctl is-system-running --wait >/dev/null; for _ in $(seq 1 60); do [ "$(timedatectl show --property=NTPSynchronized --value)" = yes ] && exit 0; sleep 5; done; echo "the clock did not synchronize" >&2; exit 1' ||
   true
 in_guest df -h /
 
@@ -64,7 +64,11 @@ fi
 [ "$os_check" = "True ubuntu $version" ] || fail "the OS check did not pass on Ubuntu $version"
 [ "$code" = 0 ] || fail "the preflight refused this Server"
 
-log "the firewall table with a Standard lockdown, then a reboot"
+log "install step 3's packages, then the firewall table with a Standard lockdown, then a reboot"
+packages="$(sed -n 's/^var packages = \[\]string{\(.*\)}$/\1/p' "$here/../../agent/internal/install/steps.go" | tr -d '",')"
+[ -n "$packages" ] || fail "install step 3's packages were not found in agent/internal/install/steps.go"
+# shellcheck disable=SC2086 # the package names are one word each
+in_guest env DEBIAN_FRONTEND=noninteractive sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends "$@" >/dev/null' sh $packages
 in_guest sh -c 'fastploy-agent firewall install && fastploy-agent --apply-security >/dev/null' <<'JSON'
 {"revision":"distros","lockdown":"STANDARD","trustedInterfaces":[],"automaticUpdates":null,
  "rules":[{"protocol":"tcp","portStart":80,"portEnd":80,"source":""}],
