@@ -77,6 +77,8 @@ export function appVariablesFixtures(ids: OrganizationIds) {
         saveAppVariables: { ...app, body: variables },
         saveAppBuildVariableNames: { ...app, body: { buildVariableNames: ["API_URL"] } },
         listAppZeeliVaultKeys: app,
+        readAppEnvFiles: app,
+        listAppReferenceVariables: app,
         connectAppToDatabase: { ...app, body: { databaseAppId: ids.appId } },
         saveAppZeeliVaultSelection: { ...app, body: { vaultSelection: "ALL", vaultKeys: [] } },
     } satisfies Record<keyof typeof appVariablesContracts, Fixture> as Record<string, Fixture>;

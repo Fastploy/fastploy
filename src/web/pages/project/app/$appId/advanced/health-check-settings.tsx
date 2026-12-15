@@ -3,12 +3,13 @@ import type { z } from "zod";
 import { appContracts } from "@/shared/contracts/app";
 import { healthCheckZodModel } from "@/shared/model/health-check.model";
 import { deployToApply } from "@/shared/settings/field-behaviour";
+import { RareSetting } from "@/web/components/custom/settings-filter";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import type { AppSettingsProps } from "../app-settings.types";
 import { deployNowAction } from "../deploy-now";
-import { Disclosure, SwitchField } from "../general/setting-fields";
+import { Subsection, SwitchField } from "../general/setting-fields";
 import { useFileGuardedSave } from "../managed-by-file";
 import { changedFields } from "../managed-by-file.utils";
 import { useAppSettingSave } from "../use-app-setting-save";
@@ -80,9 +81,14 @@ export default function HealthCheckSettings({ app, readonly }: AppSettingsProps)
                         </TabsContent>
                     </Tabs>
 
-                    <Disclosure title="Timing" defaultOpen={hasCustomTiming(app)}>
-                        <HealthTimingFields form={form} readonly={readonly} />
-                    </Disclosure>
+                    <RareSetting
+                        terms="Health check timing, interval, timeout, retries, start period"
+                        set={hasCustomTiming(app)}
+                    >
+                        <Subsection title="Timing">
+                            <HealthTimingFields form={form} readonly={readonly} />
+                        </Subsection>
+                    </RareSetting>
                 </>
             )}
         </SettingsFormCard>

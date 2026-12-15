@@ -3009,15 +3009,11 @@ paths:
                       type:
                         - string
                         - "null"
-                    containerCommand:
+                    entrypoint:
                       type:
                         - string
                         - "null"
-                    containerEntrypointJson:
-                      type:
-                        - string
-                        - "null"
-                    containerArgs:
+                    startCommand:
                       type:
                         - string
                         - "null"
@@ -4011,15 +4007,11 @@ paths:
                   type:
                     - string
                     - "null"
-                containerCommand:
+                entrypoint:
                   type:
                     - string
                     - "null"
-                containerEntrypointJson:
-                  type:
-                    - string
-                    - "null"
-                containerArgs:
+                startCommand:
                   type:
                     - string
                     - "null"
@@ -4455,15 +4447,11 @@ paths:
                     type:
                       - string
                       - "null"
-                  containerCommand:
+                  entrypoint:
                     type:
                       - string
                       - "null"
-                  containerEntrypointJson:
-                    type:
-                      - string
-                      - "null"
-                  containerArgs:
+                  startCommand:
                     type:
                       - string
                       - "null"
@@ -5460,15 +5448,11 @@ paths:
                     type:
                       - string
                       - "null"
-                  containerCommand:
+                  entrypoint:
                     type:
                       - string
                       - "null"
-                  containerEntrypointJson:
-                    type:
-                      - string
-                      - "null"
-                  containerArgs:
+                  startCommand:
                     type:
                       - string
                       - "null"

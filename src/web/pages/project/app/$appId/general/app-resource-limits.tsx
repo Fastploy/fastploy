@@ -15,6 +15,7 @@ import {
     shortMegabytes,
     sliderMarks,
 } from "@/web/components/custom/resource-slider.utils";
+import { RareSetting, Setting } from "@/web/components/custom/settings-filter";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
@@ -27,7 +28,7 @@ import { deployNowAction } from "../deploy-now";
 import { FileMark, useFileGuardedSave } from "../managed-by-file";
 import { changedFields } from "../managed-by-file.utils";
 import { useAppSettingSave } from "../use-app-setting-save";
-import { Disclosure, FieldLabel } from "./setting-fields";
+import { FieldLabel } from "./setting-fields";
 import { useResourceSuggestions } from "./use-resource-suggestions";
 
 type ResourceForm = UseFormReturn<
@@ -53,7 +54,14 @@ const RESOURCE_FIELDS = (Object.keys(appResourceLimitsZodModel.shape) as FieldId
  * One App's Scale: its Replicas (a fixed count or autoscaling, and placement), then the CPU and memory each Replica
  * gets. A database runs one Replica, so its Scale is CPU and memory only.
  */
-export default function GeneralAppResourceLimits({ app, readonly }: AppSettingsProps) {
+export default function GeneralAppResourceLimits({
+    app,
+    readonly,
+    serverCount,
+}: AppSettingsProps & {
+    /** The Servers of the App's Compute. */
+    serverCount: number;
+}) {
     const guarded = useFileGuardedSave(app.id);
     const saveResourceLimits = useAppSettingSave(appContracts.saveAppResourceLimits, app.id);
     const form: ResourceForm = useSavedValuesForm(
@@ -86,7 +94,13 @@ export default function GeneralAppResourceLimits({ app, readonly }: AppSettingsP
             editable={!readonly}
             contentClassName="space-y-6"
         >
-            {replicas && <ReplicaFields form={form} readonly={readonly} />}
+            {replicas && (
+                <ReplicaFields
+                    form={form}
+                    readonly={readonly}
+                    placement={serverCount > 1 || app.availabilityMode === "REQUIRE_SPREADING"}
+                />
+            )}
             <ResourceFields app={app} form={form} readonly={readonly} />
         </SettingsFormCard>
     );
@@ -105,97 +119,108 @@ function ResourceFields({
     const { suggestedMemoryMb, suggestedCpuMillicores } = useResourceSuggestions(app.id);
     return (
         <>
-            <ResourceSliderField
-                form={form}
-                name="cpuReservation"
-                label="CPU"
-                hint="Cores reserved for each replica."
-                base={CPU_MARKS}
-                saved={app.cpuReservation}
-                suggestion={suggestedCpuMillicores}
-                format={(value) => (value === null ? "None" : `${formatCores(value)} CPU`)}
-                tick={shortCores}
-                readonly={readonly}
-            />
-            <ResourceSliderField
-                form={form}
-                name="memoryReservation"
-                label="Memory"
-                hint="Memory reserved for each replica."
-                base={MEMORY_MARKS}
-                saved={app.memoryReservation}
-                suggestion={suggestedMemoryMb}
-                format={(value) => (value === null ? "None" : formatMegabytes(value))}
-                tick={shortMegabytes}
-                readonly={readonly}
-            />
-            <Disclosure title="Cap" defaultOpen={app.cpuLimit != null || app.memoryLimit != null}>
+            <Setting terms="CPU">
+                <ResourceSliderField
+                    form={form}
+                    name="cpuReservation"
+                    label="CPU"
+                    hint="Cores reserved for each replica."
+                    base={CPU_MARKS}
+                    saved={app.cpuReservation}
+                    suggestion={suggestedCpuMillicores}
+                    format={(value) => (value === null ? "None" : `${formatCores(value)} CPU`)}
+                    tick={shortCores}
+                    readonly={readonly}
+                />
+            </Setting>
+            <Setting terms="Memory, RAM">
+                <ResourceSliderField
+                    form={form}
+                    name="memoryReservation"
+                    label="Memory"
+                    hint="Memory reserved for each replica."
+                    base={MEMORY_MARKS}
+                    saved={app.memoryReservation}
+                    suggestion={suggestedMemoryMb}
+                    format={(value) => (value === null ? "None" : formatMegabytes(value))}
+                    tick={shortMegabytes}
+                    readonly={readonly}
+                />
+            </Setting>
+            <RareSetting terms="CPU cap, memory cap, limit" set={app.cpuLimit != null || app.memoryLimit != null}>
                 <CapFields form={form} />
-            </Disclosure>
+            </RareSetting>
         </>
     );
 }
 
-/** A fixed number of replicas, or a range autoscaling moves within. */
-function ReplicaFields({ form, readonly }: { form: ResourceForm; readonly: boolean }) {
+/**
+ * A fixed number of replicas, or a range autoscaling moves within. Placement shows where there are Servers to spread
+ * over, or where it requires them, so a lone Server's App can drop the requirement.
+ */
+function ReplicaFields({ form, readonly, placement }: { form: ResourceForm; readonly: boolean; placement: boolean }) {
     const autoscaling = form.watch("autoscalingEnabled");
     return (
-        <div className="space-y-4">
-            <div className="flex items-center gap-2">
-                <SegmentedControl
-                    aria-label="Replica mode"
-                    value={autoscaling ? "autoscale" : "fixed"}
-                    onValueChange={(mode) =>
-                        form.setValue("autoscalingEnabled", mode === "autoscale", { shouldDirty: true })
-                    }
-                >
-                    <SegmentedControlItem value="fixed" disabled={readonly}>
-                        Fixed
-                    </SegmentedControlItem>
-                    <SegmentedControlItem value="autoscale" disabled={readonly}>
-                        Autoscale
-                    </SegmentedControlItem>
-                </SegmentedControl>
-                <FileMark fields={["autoscalingEnabled"]} />
-            </div>
-            {autoscaling ? (
-                <div className="grid items-start gap-4 md:grid-cols-3">
-                    <NumberField form={form} name="autoscalingMinReplicas" label="Min replicas" />
-                    <NumberField form={form} name="autoscalingMaxReplicas" label="Max replicas" />
-                    <NumberField
-                        form={form}
-                        name="autoscalingCpuUtilization"
-                        label="CPU target (%)"
-                        hint="Every 15 seconds, adds replicas when average CPU use passes this share of the CPU reserved, and removes them after 5 minutes below it."
-                    />
+        <Setting terms="Replicas, autoscale, autoscaling, replica placement">
+            <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                    <SegmentedControl
+                        aria-label="Replica mode"
+                        value={autoscaling ? "autoscale" : "fixed"}
+                        onValueChange={(mode) =>
+                            form.setValue("autoscalingEnabled", mode === "autoscale", { shouldDirty: true })
+                        }
+                    >
+                        <SegmentedControlItem value="fixed" disabled={readonly}>
+                            Fixed
+                        </SegmentedControlItem>
+                        <SegmentedControlItem value="autoscale" disabled={readonly}>
+                            Autoscale
+                        </SegmentedControlItem>
+                    </SegmentedControl>
+                    <FileMark fields={["autoscalingEnabled"]} />
                 </div>
-            ) : (
-                <div className="grid items-start gap-4 md:grid-cols-3">
-                    <NumberField form={form} name="replicas" label="Replicas" />
-                </div>
-            )}
-            <FormField
-                control={form.control}
-                name="availabilityMode"
-                render={({ field }) => (
-                    <FormItem>
-                        <FieldLabel>Replica placement</FieldLabel>
-                        <Select value={field.value} onValueChange={field.onChange} disabled={field.disabled}>
-                            <FormControl>
-                                <SelectTrigger className="md:w-72">
-                                    <SelectValue />
-                                </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                                <SelectItem value="STANDARD">Standard</SelectItem>
-                                <SelectItem value="PREFER_SPREADING">Prefer separate Servers</SelectItem>
-                                <SelectItem value="REQUIRE_SPREADING">Require separate Servers</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </FormItem>
+                {autoscaling ? (
+                    <div className="grid items-start gap-4 md:grid-cols-3">
+                        <NumberField form={form} name="autoscalingMinReplicas" label="Min replicas" />
+                        <NumberField form={form} name="autoscalingMaxReplicas" label="Max replicas" />
+                        <NumberField
+                            form={form}
+                            name="autoscalingCpuUtilization"
+                            label="CPU target (%)"
+                            hint="Every 15 seconds, adds replicas when average CPU use passes this share of the CPU reserved, and removes them after 5 minutes below it."
+                        />
+                    </div>
+                ) : (
+                    <div className="grid items-start gap-4 md:grid-cols-3">
+                        <NumberField form={form} name="replicas" label="Replicas" />
+                    </div>
                 )}
-            />
-        </div>
+                {placement && (
+                    <FormField
+                        control={form.control}
+                        name="availabilityMode"
+                        render={({ field }) => (
+                            <FormItem>
+                                <FieldLabel>Replica placement</FieldLabel>
+                                <Select value={field.value} onValueChange={field.onChange} disabled={field.disabled}>
+                                    <FormControl>
+                                        <SelectTrigger className="md:w-72">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                        <SelectItem value="STANDARD">Standard</SelectItem>
+                                        <SelectItem value="PREFER_SPREADING">Prefer separate Servers</SelectItem>
+                                        <SelectItem value="REQUIRE_SPREADING">Require separate Servers</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </FormItem>
+                        )}
+                    />
+                )}
+            </div>
+        </Setting>
     );
 }
 

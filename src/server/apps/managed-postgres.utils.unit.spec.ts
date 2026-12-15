@@ -10,19 +10,11 @@ import {
 } from "./managed-postgres.utils";
 
 const IMAGE = `ghcr.io/fastploy/postgres:18.7@sha256:${"a".repeat(64)}`;
-const OLD_TEMPLATE_ARGS = JSON.stringify([
-    "-c",
-    "hba_file=/etc/fastploy/pg_hba.conf",
-    "-c",
-    "shared_preload_libraries=pg_stat_statements,pg_cron,pgaudit",
-    "-c",
-    "cron.database_name=$(POSTGRES_DB)",
-    "-c",
-    "cron.host=/var/run/postgresql",
-]);
+const OLD_TEMPLATE_ARGS =
+    "-c hba_file=/etc/fastploy/pg_hba.conf -c shared_preload_libraries=pg_stat_statements,pg_cron,pgaudit -c cron.database_name=$(POSTGRES_DB) -c cron.host=/var/run/postgresql";
 
-function postgresSpec(containerArgs = getPostgresAppTemplate().appModel.containerArgs) {
-    return appRuntimeSpec(createTestApp({ appType: "POSTGRES", containerArgs, appPorts: [] }), IMAGE);
+function postgresSpec(startCommand = getPostgresAppTemplate().appModel.startCommand) {
+    return appRuntimeSpec(createTestApp({ appType: "POSTGRES", startCommand, appPorts: [] }), IMAGE);
 }
 
 describe("a PostgreSQL App on its major", () => {

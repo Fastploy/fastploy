@@ -63,8 +63,8 @@ describe("the workloads documents", () => {
             const spec = appRuntimeSpec(
                 createTestApp({
                     appType: "REDIS",
-                    containerCommand: "redis-server",
-                    containerArgs: '["--requirepass", "$(REDIS_PASSWORD)"]',
+                    entrypoint: "redis-server",
+                    startCommand: "--requirepass $(REDIS_PASSWORD)",
                     appPorts: [{ port: 6379 }],
                 } as never),
                 IMAGE,
@@ -88,10 +88,10 @@ describe("the workloads documents", () => {
         const rows = await db().runtimeSpec.findMany({ where: { specHash: first.specHash } });
         expect(rows).toHaveLength(1);
         expect(rows[0]?.encryptedSpec).not.toContain("REDIS_PASSWORD");
-        expect((await workloadDesiredService.specOf(second.deploymentId))?.args).toEqual([
-            "--requirepass",
-            "$(REDIS_PASSWORD)",
-        ]);
+        expect(await workloadDesiredService.specOf(second.deploymentId)).toMatchObject({
+            command: ["redis-server"],
+            args: ["--requirepass", "$(REDIS_PASSWORD)"],
+        });
     });
 
     it("sends a Server a new revision only when its document changed, and wakes it only then", async () => {
@@ -122,7 +122,12 @@ describe("the workloads documents", () => {
                 priority: "PRODUCTION",
                 state: "RUN",
                 // The App names Docker Hub's short name; the Server is sent the full one containerd pulls.
-                spec: { image: `docker.io/library/${IMAGE}`, sealed: sealed.hash, command: ["redis-server"] },
+                spec: {
+                    image: `docker.io/library/${IMAGE}`,
+                    sealed: sealed.hash,
+                    command: ["redis-server"],
+                    args: ["--requirepass", "$(REDIS_PASSWORD)"],
+                },
             },
         ]);
         expect(await workloadsItems(serverId)).toEqual([]);

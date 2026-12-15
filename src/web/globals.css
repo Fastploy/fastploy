@@ -352,6 +352,11 @@
     --spacing-row-sm: 2rem;
     --spacing-row-md: 2.5rem;
     --spacing-row-lg: 3rem;
+    /* A field's height, for what sits beside one on its line. */
+    --spacing-control: var(--control-height);
+    /* A text area's padding above and below its text, so on one line it is a field's height, its text where a
+       field's sits. */
+    --spacing-field-y: calc((var(--control-height) - 1lh - 2px) / 2);
 
     /* Widths: the content column's maximum and the side column beside it. */
     --container-content: 75rem;

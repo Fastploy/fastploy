@@ -1,4 +1,5 @@
 const mocks = vi.hoisted(() => ({
+    serverCount: vi.fn(() => 2),
     resolve: vi.fn(),
     extended: vi.fn(),
     stored: vi.fn(),
@@ -99,13 +100,15 @@ vi.mock("@/server/metrics/metrics-history.service", () => ({
     appLivePoint: (usage: { points: Record<string, object> }, appId: string) => usage.points[appId],
 }));
 vi.mock("@/server/metrics/usage-sampler.service", () => ({ default: { live: mocks.live } }));
+/** A Compute with this many Servers, as the Environments of the App's Project carry it. */
+const servers = (nodes: number) => ({ _count: { nodes } });
 vi.mock("@/server/projects/environment.service", () => ({
     default: {
-        getAllForProject: async () => [
-            { id: "demo-environment", name: "Production", type: "PRODUCTION" },
-            { id: "eu", name: "Production EU", type: "PRODUCTION" },
-            { id: "staging", name: "Staging", type: "STAGING" },
-            { id: "pr-7", name: "PR 7", type: "PREVIEW" },
+        getAllForProjectWithServers: async () => [
+            { id: "demo-environment", name: "Production", type: "PRODUCTION", compute: servers(mocks.serverCount()) },
+            { id: "eu", name: "Production EU", type: "PRODUCTION", compute: servers(1) },
+            { id: "staging", name: "Staging", type: "STAGING", compute: servers(1) },
+            { id: "pr-7", name: "PR 7", type: "PREVIEW", compute: servers(1) },
         ],
     },
 }));
@@ -283,6 +286,12 @@ describe("the App page", () => {
         const { body } = await call("GET", `/apps/${APP}/settings`);
         expect((body as { runningCommit?: unknown }).runningCommit).toEqual(running);
         expect(mocks.runningCommit).toHaveBeenCalledWith(APP);
+    });
+
+    it("counts the Servers of the App's Compute, which Replica placement needs two of", async () => {
+        mocks.serverCount.mockReturnValueOnce(3);
+        const { body } = await call("GET", `/apps/${APP}/settings`);
+        expect((body as { serverCount?: unknown }).serverCount).toBe(3);
     });
 
     it("names each Backup schedule's Storage Connection, and Fastploy Backups once this installation no longer offers it", async () => {

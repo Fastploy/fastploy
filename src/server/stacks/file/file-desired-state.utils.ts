@@ -14,6 +14,7 @@ import { normalizeBuildVariableNames } from "@/shared/utils/build-variables.util
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
 import { DEFAULT_DATABASE_BACKUP } from "../../backups/backup-policy.utils";
 import { referenceVariables } from "../../deployments/deployment-variables.utils";
+import { snapshotCommands } from "../../deployments/snapshot-command.utils";
 
 /** Only those a service's keys mention are managed for it; the plan compares them all. */
 export const MANAGED_COLUMNS = [
@@ -34,9 +35,8 @@ export const MANAGED_COLUMNS = [
     "dockerBuildTarget",
     "dockerBuildArgs",
     "buildVariableNames",
-    "containerCommand",
-    "containerEntrypointJson",
-    "containerArgs",
+    "entrypoint",
+    "startCommand",
     "replicas",
     "autoscalingEnabled",
     "autoscalingMinReplicas",
@@ -267,13 +267,17 @@ function sourceSettings(name: string, service: FastployService, context: FileSou
     };
 }
 
+/**
+ * `command` runs in place of the image's entrypoint and command, `args` after it, or through the image's entrypoint
+ * without one. They are read as the columns they once filled, so a file applied again runs what it ran before.
+ */
 function commandSettings(service: FastployService): ManagedSettings {
     if (service.command === undefined && service.args === undefined) return {};
-    return {
+    return snapshotCommands({
         containerCommand: typeof service.command === "string" ? service.command : null,
         containerEntrypointJson: Array.isArray(service.command) ? JSON.stringify(service.command) : null,
         containerArgs: service.args ? JSON.stringify(service.args) : null,
-    };
+    });
 }
 
 function scaleSettings(service: FastployService): ManagedSettings {

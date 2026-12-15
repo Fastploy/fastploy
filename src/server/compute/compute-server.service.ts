@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { LEAVING_SERVER_STATUSES } from "@/shared/model/compute-management.model";
 import { type ServerInfoModel, type ServerRole, serverRolesOf } from "@/shared/model/server-info.model";
 import type { ServerResourceModel } from "@/shared/model/server-resource.model";
@@ -11,7 +12,11 @@ import { liveChanges } from "../utils/live-changes.utils";
 import { computeOutage, serverConnected, serverForgettable } from "./server-connection.utils";
 import { FIREWALL_EVIDENCE, firewallWorks } from "./server-firewall.utils";
 
-const MEMBER = { status: { notIn: ["ENROLLING", "CLEANED"] }, cleanupTask: null };
+/** A Server that has joined its Compute and is not being cleaned up. */
+export const SERVER_MEMBER = {
+    status: { notIn: ["ENROLLING", "CLEANED"] },
+    cleanupTask: null,
+} satisfies Prisma.ComputeNodeWhereInput;
 
 const SERVER_FACTS = {
     id: true,
@@ -50,12 +55,12 @@ const KEPT_ROLES: [ServerRole, string][] = [
 /** Every fact comes from the Server's row, its latest hello and its latest heartbeat; nothing asks the Server. */
 class ComputeService {
     async countServers(computeId: string) {
-        return dataAccess.client.computeNode.count({ where: { computeId, ...MEMBER } });
+        return dataAccess.client.computeNode.count({ where: { computeId, ...SERVER_MEMBER } });
     }
 
     async getServerInfo(computeId: string, now = new Date()): Promise<ServerInfoModel[]> {
         const rows = await dataAccess.client.computeNode.findMany({
-            where: { computeId, ...MEMBER },
+            where: { computeId, ...SERVER_MEMBER },
             select: SERVER_FACTS,
             orderBy: { name: "asc" },
         });

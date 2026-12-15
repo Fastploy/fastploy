@@ -3,8 +3,10 @@ import { syntaxHighlighting } from "@codemirror/language";
 import { EditorView, GutterMarker, gutter } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
 import { useMemo } from "react";
+import { referenceVariable } from "@/shared/utils/reference-variable.utils";
 import { fastployEditorTheme, fastployHighlightStyle } from "./code-editor-theme";
 import { environmentFileLanguage } from "./environment-file-language";
+import { matchingReferences, type ReferenceOption, referenceQuery } from "./reference-suggestions.utils";
 
 const baseExtensions = [
     environmentFileLanguage,
@@ -55,22 +57,53 @@ function lockGutter(lines: LockedLine[]) {
     ];
 }
 
+const NO_REFERENCES: ReferenceOption[] = [];
+
+/** The part of CodeMirror's completion context a source reads; typed here so the editor needs no other package. */
+type CompletionContext = { pos: number; state: { doc: { lineAt: (pos: number) => { from: number; text: string } } } };
+
+/** Suggests reference variables once `${{` is typed, through the completion basicSetup turns on. */
+function referenceCompletion(references: ReferenceOption[]) {
+    return environmentFileLanguage.data.of({
+        autocomplete: ({ pos, state }: CompletionContext) => {
+            const line = state.doc.lineAt(pos);
+            const typed = referenceQuery(line.text, pos - line.from);
+            if (!typed) return null;
+            return {
+                from: line.from + typed.start,
+                filter: false,
+                options: matchingReferences(references, typed.query, 50).map((option) => ({
+                    label: referenceVariable(option.service, option.name),
+                    detail: option.detail,
+                    type: "variable",
+                })),
+            };
+        },
+    });
+}
+
 export function EnvironmentCodeEditor({
     value,
     onChange,
     readOnly = false,
     lockedLines = [],
+    references = NO_REFERENCES,
 }: {
     value: string;
     onChange?: (value: string) => void;
     readOnly?: boolean;
     lockedLines?: LockedLine[];
+    references?: ReferenceOption[];
 }) {
     // Keyed by the locks themselves, so typing that moves no lock keeps the editor's configuration.
     const lockKey = lockedLines.length ? JSON.stringify(lockedLines) : "";
     const extensions = useMemo(
-        () => (lockKey ? [...baseExtensions, lockGutter(JSON.parse(lockKey) as LockedLine[])] : baseExtensions),
-        [lockKey],
+        () => [
+            ...baseExtensions,
+            ...(lockKey ? [lockGutter(JSON.parse(lockKey) as LockedLine[])] : []),
+            ...(references.length ? [referenceCompletion(references)] : []),
+        ],
+        [lockKey, references],
     );
     return (
         <CodeMirror

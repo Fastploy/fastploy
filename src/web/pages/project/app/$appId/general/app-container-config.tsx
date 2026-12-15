@@ -1,40 +1,30 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { IconPlus as Plus, IconTrash as Trash2 } from "@tabler/icons-react";
-import { type UseFormReturn, useFieldArray } from "react-hook-form";
+import type { UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import { appContracts } from "@/shared/contracts/app";
-import { appContainerConfigZodModel, containerCommandText } from "@/shared/model/app-container-config.model";
+import { appContainerConfigZodModel } from "@/shared/model/app-container-config.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { stopSignalZodModel } from "@/shared/model/stop-signal.model";
 import { deployToApply } from "@/shared/settings/field-behaviour";
+import { RareSetting, Setting } from "@/web/components/custom/settings-filter";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
-import { Button } from "@/web/components/ui/button";
 import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
 import { Input } from "@/web/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
+import { Textarea } from "@/web/components/ui/textarea";
 import { useSavedValuesForm } from "@/web/lib/hooks/use-saved-values-form";
 import type { AppSettingsProps } from "../app-settings.types";
 import { deployNowAction } from "../deploy-now";
-import { FileMark, useFileGuardedSave } from "../managed-by-file";
+import { useFileGuardedSave } from "../managed-by-file";
 import { changedFields } from "../managed-by-file.utils";
 import { useAppSettingSave } from "../use-app-setting-save";
-import { Disclosure, FieldLabel, SwitchField } from "./setting-fields";
-
-/** The saved arguments, a JSON list of words; anything else, which only a broken write leaves, shows none. */
-function savedArgs(json: string | null | undefined): string[] {
-    try {
-        const args: unknown = JSON.parse(json || "[]");
-        return Array.isArray(args) && args.every((arg) => typeof arg === "string") ? args : [];
-    } catch {
-        return [];
-    }
-}
+import { FieldLabel, Subsection, SwitchField } from "./setting-fields";
 
 /** The values the form starts from: what the App has saved. */
 function savedContainerConfig(app: AppExtendedModel) {
     return {
-        containerCommand: containerCommandText(app),
-        containerArgs: savedArgs(app.containerArgs).map((value) => ({ value })),
+        startCommand: app.startCommand ?? "",
+        entrypoint: app.entrypoint ?? "",
         securityContextRunAsUser: app.securityContextRunAsUser ?? null,
         securityContextRunAsGroup: app.securityContextRunAsGroup ?? null,
         securityContextFsGroup: app.securityContextFsGroup ?? null,
@@ -44,9 +34,6 @@ function savedContainerConfig(app: AppExtendedModel) {
     };
 }
 
-/** The App fields fastploy.yaml's `command` sets, which the form edits as one Command. */
-const COMMAND_FIELDS = { containerCommand: ["containerCommand", "containerEntrypointJson"] };
-
 type ContainerConfigForm = UseFormReturn<
     z.input<typeof appContainerConfigZodModel>,
     unknown,
@@ -54,8 +41,9 @@ type ContainerConfigForm = UseFormReturn<
 >;
 
 /**
- * The command and arguments the App starts with, when they differ from the image's, and the folded "Run as"
- * settings. One form, so one save never sends another card's stale values.
+ * The command the App starts with, when it differs from the image's, and the rare entrypoint, "Run as" and stopping
+ * settings. One
+ * form, so one save never sends another card's stale values.
  */
 export default function GeneralAppContainerConfig({
     app,
@@ -77,100 +65,85 @@ export default function GeneralAppContainerConfig({
             title="Start command"
             form={form}
             save={(_state, values) =>
-                guarded(changedFields(form.formState.dirtyFields, COMMAND_FIELDS), () => saveContainerConfig(values))
+                guarded(changedFields(form.formState.dirtyFields), () => saveContainerConfig(values))
             }
             saved="Start command saved"
             savedDescription={deployToApply}
             savedAction={deployNowAction(app.id)}
             editable={!readonly}
         >
-            <FormField
-                control={form.control}
-                name="containerCommand"
-                render={({ field }) => (
-                    <FormItem>
-                        <FieldLabel
-                            file={COMMAND_FIELDS.containerCommand}
-                            hint={'Replaces the image\'s start command. Quote a word with spaces: sh -c "npm start".'}
-                        >
-                            Command
-                        </FieldLabel>
-                        <FormControl>
-                            <Input
-                                {...field}
-                                value={field.value ?? ""}
-                                placeholder="Image default"
-                                className="font-mono"
-                            />
-                        </FormControl>
-                        <FormMessage />
-                    </FormItem>
-                )}
-            />
-            <ArgumentFields form={form} readonly={readonly} />
-            <Disclosure title="Run as (advanced)" defaultOpen={hasRunAsOverrides(app)}>
-                <RunAsFields form={form} privileged={privilegedState(app, privilegedAllowed)} />
-            </Disclosure>
-            <Disclosure
-                title="Stopping (advanced)"
-                defaultOpen={app.stopSignal != null || app.stopGracePeriodSeconds != null}
+            <Setting terms="Start command, command, CMD, run, arguments">
+                <CommandField
+                    form={form}
+                    name="startCommand"
+                    label="Command"
+                    hint={
+                        app.appType === "APP"
+                            ? "Runs in place of the image's command, through its entrypoint, as Compose's command. Quote a word with spaces, and run a script through a shell: sh -c \"yarn migrate && yarn start\"."
+                            : "Runs in place of the image's command, through its entrypoint, which prepares the database's data first. Quote a word with spaces."
+                    }
+                />
+            </Setting>
+            <RareSetting terms="Entrypoint, ENTRYPOINT" set={!!app.entrypoint}>
+                <CommandField
+                    form={form}
+                    name="entrypoint"
+                    label="Entrypoint"
+                    hint="Runs in place of the image's entrypoint, as Compose's entrypoint, with the command after it. Without a command, it runs alone."
+                />
+            </RareSetting>
+            <RareSetting terms="Run as user, group, volume group, UID, GID, privileged" set={hasRunAsOverrides(app)}>
+                <Subsection title="Run as">
+                    <RunAsFields form={form} privileged={privilegedState(app, privilegedAllowed)} />
+                </Subsection>
+            </RareSetting>
+            <RareSetting
+                terms="Stopping, stop signal, time to stop, grace period, SIGTERM"
+                set={app.stopSignal != null || app.stopGracePeriodSeconds != null}
             >
-                <StopFields form={form} />
-            </Disclosure>
+                <Subsection title="Stopping">
+                    <StopFields form={form} />
+                </Subsection>
+            </RareSetting>
         </SettingsFormCard>
     );
 }
 
-function ArgumentFields({ form, readonly }: { form: ContainerConfigForm; readonly: boolean }) {
-    const { fields, append, remove } = useFieldArray({ control: form.control, name: "containerArgs" });
+/** A command line, on several lines when a shell script needs them. */
+function CommandField({
+    form,
+    name,
+    label,
+    hint,
+}: {
+    form: ContainerConfigForm;
+    name: "startCommand" | "entrypoint";
+    label: string;
+    hint: string;
+}) {
     return (
-        <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2 text-label-14">
-                Arguments
-                <FileMark fields={["containerArgs"]} />
-            </div>
-            {fields.length === 0 && readonly && <p className="text-copy-13 text-muted-foreground">Image default</p>}
-            {fields.map((item, index) => (
-                <div key={item.id} className="flex items-start gap-2">
-                    <FormField
-                        control={form.control}
-                        name={`containerArgs.${index}.value`}
-                        render={({ field }) => (
-                            <FormItem className="flex-1">
-                                <FormControl>
-                                    <Input
-                                        {...field}
-                                        aria-label={`Argument ${index + 1}`}
-                                        placeholder={`Argument ${index + 1}`}
-                                        className="font-mono"
-                                        disabled={readonly}
-                                    />
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        )}
-                    />
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove argument ${index + 1}`}
-                        onClick={() => remove(index)}
-                        disabled={readonly}
-                    >
-                        <Trash2 className="size-4" />
-                    </Button>
-                </div>
-            ))}
-            {!readonly && (
-                <div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => append({ value: "" })}>
-                        <Plus className="size-4" />
-                        Add argument
-                    </Button>
-                </div>
+        <FormField
+            control={form.control}
+            name={name}
+            render={({ field }) => (
+                <FormItem>
+                    <FieldLabel file={[name]} hint={hint}>
+                        {label}
+                    </FieldLabel>
+                    <FormControl>
+                        <Textarea
+                            {...field}
+                            value={field.value ?? ""}
+                            rows={1}
+                            spellCheck={false}
+                            placeholder="Image default"
+                            className="min-h-0 resize-none py-field-y font-mono [field-sizing:content]"
+                        />
+                    </FormControl>
+                    <FormMessage />
+                </FormItem>
             )}
-        </div>
+        />
     );
 }
 

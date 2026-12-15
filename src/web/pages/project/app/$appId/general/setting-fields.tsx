@@ -1,11 +1,8 @@
-import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { Control, FieldPath, FieldValues } from "react-hook-form";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/web/components/ui/collapsible";
 import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/web/components/ui/form";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Switch } from "@/web/components/ui/switch";
-import { cn } from "@/web/lib/utils/utils";
 import { FileMark } from "../managed-by-file";
 
 /**
@@ -66,56 +63,6 @@ export function SwitchField<TValues extends FieldValues, TName extends FieldPath
     );
 }
 
-/** A folded group of rarely changed fields, such as timing or limits. */
-export function Disclosure({
-    title,
-    defaultOpen = false,
-    children,
-}: {
-    title: string;
-    defaultOpen?: boolean;
-    children: ReactNode;
-}) {
-    return (
-        <Collapsible defaultOpen={defaultOpen} className="group/disclosure space-y-4">
-            <CollapsibleTrigger type="button" className={disclosureButtonClass}>
-                {title}
-                <IconChevronDown
-                    aria-hidden="true"
-                    className={cn(chevronClass, "group-data-[state=open]/disclosure:rotate-180")}
-                />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="space-y-4">{children}</CollapsibleContent>
-        </Collapsible>
-    );
-}
-
-/** A settings section's own Advanced: what few Apps need, named in its summary, folded until it is opened or already holds something. */
-export function Advanced({
-    summary,
-    defaultOpen = false,
-    children,
-}: {
-    summary: string;
-    defaultOpen?: boolean;
-    children: ReactNode;
-}) {
-    return (
-        <Collapsible defaultOpen={defaultOpen} className="group/disclosure space-y-6">
-            <CollapsibleTrigger type="button" className={disclosureButtonClass}>
-                <IconChevronRight
-                    aria-hidden="true"
-                    className={cn(chevronClass, "group-data-[state=open]/disclosure:rotate-90")}
-                />
-                <span>
-                    Advanced <span className="text-tertiary">· {summary}</span>
-                </span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="space-y-8">{children}</CollapsibleContent>
-        </Collapsible>
-    );
-}
-
 /** One part of a settings section with a heading of its own, such as Public networking under Networking. */
 export function Subsection({
     title,
@@ -136,7 +83,3 @@ export function Subsection({
         </div>
     );
 }
-
-const disclosureButtonClass =
-    "flex items-center gap-2 rounded-sm text-label-14 text-muted-foreground outline-none transition-colors duration-fast hover:text-foreground focus-visible:focus-ring";
-const chevronClass = "size-4 shrink-0 transition-transform duration-fast";

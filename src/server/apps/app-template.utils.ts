@@ -28,6 +28,7 @@ import { ServiceException } from "@/shared/model/service.exception.model";
 import { isPostgresMajor } from "@/shared/postgres/postgres-catalog";
 import { findDatabaseVersion, minimumVolumeSizeOf, versionRefusal } from "@/shared/templates/database-versions";
 import { postgresTemplateImage } from "@/shared/templates/databases/postgres.template";
+import { commandWords } from "@/shared/utils/command-words.utils";
 import { referenceName, referenceVariable, SELF_SERVICE } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
@@ -49,7 +50,7 @@ type TemplateChanges = {
     children: { [Key in ChildKey]: z.output<(typeof childModels)[Key]> };
 };
 
-type DatabaseApp = Pick<AppExecutionModel, "id" | "appType" | "variables" | "containerArgs"> & {
+type DatabaseApp = Pick<AppExecutionModel, "id" | "appType" | "variables" | "startCommand"> & {
     appPorts: { port: number; protocol?: string | null }[];
 };
 
@@ -375,22 +376,20 @@ function defaultDatabase(appType: string, username: string | undefined) {
 const VARIABLE_REFERENCE = /^\$\(([A-Za-z_][A-Za-z0-9_]*)\)$/;
 
 function redisFromArguments(
-    { containerArgs, variables }: Pick<AppExecutionModel, "containerArgs" | "variables">,
+    { startCommand, variables }: Pick<AppExecutionModel, "startCommand" | "variables">,
     hostname: string,
     port: number,
 ) {
-    let password: unknown = "";
-    if (containerArgs) {
-        try {
-            const args: unknown = JSON.parse(containerArgs);
-            if (!Array.isArray(args)) throw new TypeError("Redis container arguments must be an array.");
-            const index = args.indexOf("--requirepass");
-            password = index < 0 ? "" : args[index + 1];
-        } catch {
-            console.error("Could not parse Redis container arguments.");
-        }
+    // A --requirepass without a value leaves none, which the database model refuses.
+    let password: string | undefined = "";
+    try {
+        const args = commandWords(startCommand ?? "");
+        const index = args.indexOf("--requirepass");
+        password = index < 0 ? "" : args[index + 1];
+    } catch {
+        console.error("Could not read the Redis start command.");
     }
-    const reference = typeof password === "string" ? VARIABLE_REFERENCE.exec(password) : null;
+    const reference = password === undefined ? null : VARIABLE_REFERENCE.exec(password);
     if (reference) password = variables[reference[1]] ?? "";
     return {
         databaseName: "",
@@ -399,9 +398,8 @@ function redisFromArguments(
         port,
         hostname,
         // An empty user makes some clients, such as redis-cli before 8, send AUTH "" <password>, which Redis refuses.
-        internalConnectionUrl:
-            typeof password === "string" && password
-                ? `redis://default:${encodeURIComponent(password)}@${hostname}:${port}`
-                : `redis://${hostname}:${port}`,
+        internalConnectionUrl: password
+            ? `redis://default:${encodeURIComponent(password)}@${hostname}:${port}`
+            : `redis://${hostname}:${port}`,
     };
 }

@@ -97,15 +97,19 @@ describe("desiredServices", () => {
             sourceType: "CONTAINER",
             containerImageSource: "nginx:1",
             gitUrl: null,
-            containerCommand: null,
-            containerEntrypointJson: '["sh","-c","run"]',
-            containerArgs: '["--x"]',
+            entrypoint: "sh -c run",
+            startCommand: "--x",
         });
         expect(one({ image: "a", command: "yarn worker" }).settings).toMatchObject({
-            containerCommand: "yarn worker",
-            containerEntrypointJson: null,
-            containerArgs: null,
+            entrypoint: "yarn worker",
+            startCommand: null,
         });
+        expect(one({ image: "a", args: ["serve", "a b"] }).settings).toMatchObject({
+            entrypoint: null,
+            startCommand: 'serve "a b"',
+        });
+        expect(one({ image: "a" }).settings).not.toHaveProperty("startCommand");
+        expect(one({ image: "a" }).settings).not.toHaveProperty("entrypoint");
         expect(one({ autoscale: { min: 2, max: 5 } }).settings).toMatchObject({
             replicas: 2,
             autoscalingEnabled: true,

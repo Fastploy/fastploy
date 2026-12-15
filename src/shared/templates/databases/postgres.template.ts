@@ -66,8 +66,8 @@ export function getPostgresAppTemplate(config?: {
             variables: {
                 PGDATA: "/var/lib/fp-postgres/data",
             },
-            containerArgs:
-                '["-c","hba_file=/etc/fastploy/pg_hba.conf","-c","wal_level=replica","-c","summarize_wal=on","-c","max_wal_senders=10","-c","max_replication_slots=10","-c","wal_keep_size=512MB","-c","max_slot_wal_keep_size=2048MB"]',
+            startCommand:
+                "-c hba_file=/etc/fastploy/pg_hba.conf -c wal_level=replica -c summarize_wal=on -c max_wal_senders=10 -c max_replication_slots=10 -c wal_keep_size=512MB -c max_slot_wal_keep_size=2048MB",
             securityContextRunAsUser: 70,
             securityContextRunAsGroup: 70,
             securityContextFsGroup: 70,

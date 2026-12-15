@@ -1,7 +1,10 @@
 import { IconSearch } from "@tabler/icons-react";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import EmptyState from "@/web/components/custom/empty-state";
 import { SearchInput } from "@/web/components/custom/search-input";
+import { SettingsFilterProvider } from "@/web/components/custom/settings-filter";
+import { hiddenSections, hiddenSettings } from "@/web/components/custom/settings-filter.utils";
+import { Button } from "@/web/components/ui/button";
 import { cn } from "@/web/lib/utils/utils";
 
 export interface SettingsSectionItem {
@@ -24,6 +27,8 @@ const sectionElementId = (id: string) => `settings-section-${id}`;
 /**
  * A long settings page as one flat, filterable list: each section hangs off a vertical rail with its
  * icon, cards inside a section lose their box, and wide containers get a section index on the right.
+ * The filter hides the sections and settings (`Setting`) that do not mention it; settings few change
+ * (`RareSetting`) wait behind "Show all settings" until the filter names them.
  */
 export function SettingsSections({
     sections,
@@ -38,55 +43,118 @@ export function SettingsSections({
 }) {
     const listRef = useRef<HTMLDivElement>(null);
     useOpenSection(openSection);
-    const [{ query, hidden }, setQuery] = useSectionFilter(listRef);
+    const [{ query, hidden, hiddenSettings }, setQuery] = useSectionFilter(listRef);
+    const [showAll, setShowAll] = useState(!filterable);
+    const [rareHidden, reportHidden] = useHiddenCount();
     const visible = sections.filter(({ id }) => !hidden.has(id));
     const [active, pickSection] = useActiveSection(listRef, visible.map(({ id }) => id).join(","));
 
     return (
-        <div className="@container/settings">
-            {filterable && <SettingsFilter query={query} onChange={setQuery} />}
-            <div className="grid gap-8 @3xl:grid-cols-[minmax(0,1fr)_9rem]">
-                <div className="min-w-0">
-                    <div ref={listRef}>
-                        {sections.map((section) => (
-                            <SettingsSection key={section.id} section={section} hidden={hidden.has(section.id)} />
-                        ))}
+        <SettingsFilterProvider value={{ query, showAll, hidden: hiddenSettings, reportHidden }}>
+            <div className="@container/settings">
+                {filterable && (
+                    <SettingsFilter
+                        query={query}
+                        onChange={setQuery}
+                        more={rareHidden}
+                        showAll={showAll}
+                        onShowAll={setShowAll}
+                    />
+                )}
+                <div className="grid gap-8 @3xl:grid-cols-[minmax(0,1fr)_9rem]">
+                    <div className="min-w-0">
+                        <div ref={listRef}>
+                            {sections.map((section) => (
+                                <SettingsSection key={section.id} section={section} hidden={hidden.has(section.id)} />
+                            ))}
+                        </div>
+                        {visible.length === 0 && (
+                            <EmptyState
+                                size="sm"
+                                icon={IconSearch}
+                                title="No settings match"
+                                description={`Nothing here mentions “${query.trim()}”.`}
+                            />
+                        )}
                     </div>
-                    {visible.length === 0 && (
-                        <EmptyState
-                            size="sm"
-                            icon={IconSearch}
-                            title="No settings match"
-                            description={`Nothing here mentions “${query.trim()}”.`}
+                    {/* A short page reads without an index; a long or filterable one needs it. */}
+                    {(filterable || sections.length > 2) && (
+                        <SectionIndex
+                            sections={visible}
+                            active={active}
+                            stickyOffset={filterable}
+                            onPick={pickSection}
                         />
                     )}
                 </div>
-                {/* A short page reads without an index; a long or filterable one needs it. */}
-                {(filterable || sections.length > 2) && (
-                    <SectionIndex sections={visible} active={active} stickyOffset={filterable} onPick={pickSection} />
-                )}
             </div>
-        </div>
+        </SettingsFilterProvider>
     );
 }
 
-function SettingsFilter({ query, onChange }: { query: string; onChange: (query: string) => void }) {
+function SettingsFilter({
+    query,
+    onChange,
+    more,
+    showAll,
+    onShowAll,
+}: {
+    query: string;
+    onChange: (query: string) => void;
+    /** How many rare settings are out of sight. */
+    more: number;
+    showAll: boolean;
+    onShowAll: (showAll: boolean) => void;
+}) {
     const inputRef = useRef<HTMLInputElement>(null);
     useSlashToFocus(inputRef);
     return (
         <div
             data-settings-filter
-            className="sticky top-[var(--settings-sticky-top,0px)] z-sticky -mt-4 bg-background pb-6 pt-4"
+            className="sticky top-[var(--settings-sticky-top,0px)] z-sticky -mt-4 flex flex-wrap items-center gap-2 bg-background pb-6 pt-4"
         >
             <SearchInput
                 ref={inputRef}
+                containerClassName="min-w-56 flex-1"
                 value={query}
                 onChange={(event) => onChange(event.target.value)}
                 placeholder="Filter settings…"
                 aria-label="Filter settings"
             />
+            {showAll ? (
+                <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => onShowAll(false)}>
+                    Show fewer settings
+                </Button>
+            ) : (
+                more > 0 && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() => onShowAll(true)}
+                    >
+                        Show all settings ({more} more)
+                    </Button>
+                )
+            )}
         </div>
     );
+}
+
+/** How many settings report themselves out of sight, each until it shows again or leaves the page. */
+function useHiddenCount() {
+    const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set());
+    const report = useCallback((id: string) => {
+        setIds((current) => new Set(current).add(id));
+        return () =>
+            setIds((current) => {
+                const next = new Set(current);
+                next.delete(id);
+                return next;
+            });
+    }, []);
+    return [ids.size, report] as const;
 }
 
 function SettingsSection({ section, hidden }: { section: SettingsSectionItem; hidden: boolean }) {
@@ -94,6 +162,7 @@ function SettingsSection({ section, hidden }: { section: SettingsSectionItem; hi
         <section
             id={sectionElementId(section.id)}
             data-settings-section={section.id}
+            data-section-title={section.title}
             data-merge-heading={section.mergeHeading || undefined}
             hidden={hidden}
             aria-labelledby={`${sectionElementId(section.id)}-title`}
@@ -215,25 +284,20 @@ function scrollParent(element: HTMLElement): Element {
     return document.scrollingElement ?? document.documentElement;
 }
 
-/** The filter's text and the sections it hides, worked out as the person types. */
+/** The filter's text and the sections and settings it hides, worked out as the person types. */
 function useSectionFilter(listRef: RefObject<HTMLDivElement | null>) {
-    const [filter, setFilter] = useState<{ query: string; hidden: ReadonlySet<string> }>(() => ({
-        query: "",
-        hidden: new Set(),
-    }));
-    const change = (query: string) => setFilter({ query, hidden: hiddenSections(listRef.current, query) });
+    const [filter, setFilter] = useState<{
+        query: string;
+        hidden: ReadonlySet<string>;
+        hiddenSettings: ReadonlySet<string>;
+    }>(() => ({ query: "", hidden: new Set(), hiddenSettings: new Set() }));
+    const change = (query: string) =>
+        setFilter({
+            query,
+            hidden: hiddenSections(listRef.current, query),
+            hiddenSettings: hiddenSettings(listRef.current, query),
+        });
     return [filter, change] as const;
-}
-
-/** Sections whose text doesn't mention the query, matched against what is rendered, so labels and help count. */
-function hiddenSections(list: HTMLElement | null, query: string) {
-    const needle = query.trim().toLowerCase();
-    const hidden = new Set<string>();
-    for (const element of list?.querySelectorAll<HTMLElement>("[data-settings-section]") ?? []) {
-        const matches = !needle || (element.textContent ?? "").toLowerCase().includes(needle);
-        if (!matches && element.dataset.settingsSection) hidden.add(element.dataset.settingsSection);
-    }
-    return hidden;
 }
 
 /**

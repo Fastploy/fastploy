@@ -114,7 +114,7 @@ describe("values other Apps supply", () => {
                 name,
                 appType: peer.appType ?? "APP",
                 connectionPooling: false,
-                containerArgs: null,
+                startCommand: null,
                 encryptedVariables: EnvVarUtils.encrypt(peer.variables),
                 appPorts: (peer.ports ?? []).map((port) => ({ port, protocol: "TCP" })),
                 domains: [],

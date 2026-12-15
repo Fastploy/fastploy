@@ -1,6 +1,7 @@
 import type { AppTemplateContentModel, AppTemplateModel } from "@/shared/model/app-template.model";
 import { defaultPostgresMajor, POSTGRES_MAJORS } from "@/shared/postgres/postgres-catalog";
 import { allTemplates, databaseTemplates, templateOptions } from "@/shared/templates/all.templates";
+import { isCommandLine } from "@/shared/utils/command-words.utils";
 
 /**
  * What every template must satisfy for its first deploy to work without questions. A new or changed template
@@ -87,10 +88,9 @@ describe("every template", () => {
 
     it.each(contents)("%s passes its container only variables it has", (_name, content) => {
         const names = variableNames(content);
-        const argumentsText = `${content.appModel.containerCommand ?? ""} ${content.appModel.containerArgs ?? ""}`;
-        for (const [, name] of argumentsText.matchAll(ARGUMENT_VARIABLE)) expect(names).toContain(name);
-        if (content.appModel.containerArgs)
-            expect(() => JSON.parse(content.appModel.containerArgs ?? "")).not.toThrow();
+        const command = content.appModel.startCommand ?? "";
+        for (const [, name] of command.matchAll(ARGUMENT_VARIABLE)) expect(names).toContain(name);
+        expect(isCommandLine(command)).toBe(true);
     });
 
     it.each(contents)(

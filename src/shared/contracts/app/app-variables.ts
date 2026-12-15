@@ -42,6 +42,31 @@ export const appVariablesContracts = {
         access: writeApp,
         invalidates: appSettingsChanged,
     }),
+    readAppEnvFiles: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/env-files",
+        summary:
+            "The .env files on the branch of the App's repository, in its root and in the folder the App builds from, with their text",
+        params: appParams,
+        response: z.array(z.object({ path: z.string(), content: z.string() })),
+        access: writeApp,
+        // A committed .env file may hold credentials.
+        cache: false,
+    }),
+    listAppReferenceVariables: defineContract({
+        surface: "app",
+        method: "GET",
+        path: "/apps/:appId/reference-variables",
+        summary:
+            "What the App's variables can reference, names only: the Environment's shared variables and each other App's variables",
+        params: appParams,
+        response: z.object({
+            shared: z.array(z.string()),
+            services: z.array(z.object({ service: z.string(), appName: z.string(), names: z.array(z.string()) })),
+        }),
+        access: writeApp,
+    }),
     listAppZeeliVaultKeys: defineContract({
         surface: "app",
         method: "GET",

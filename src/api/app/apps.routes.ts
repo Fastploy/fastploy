@@ -7,6 +7,7 @@ import { appForViewer } from "@/server/apps/app-view.utils";
 import monitoringService from "@/server/apps/monitoring.service";
 import backupPolicyService from "@/server/backups/backup-policy.service";
 import computeEntityService from "@/server/compute/compute.service";
+import { SERVER_MEMBER } from "@/server/compute/compute-server.service";
 import containerRegistryConnectionService from "@/server/connections/container-registry-connection.service";
 import { FASTPLOY_BACKUPS_NAME } from "@/server/connections/fastploy-backups.service";
 import gitConnectionService from "@/server/connections/git-connection.service";
@@ -89,7 +90,7 @@ async function settingsOf(session: UserSession, app: StoredApp) {
         appService.countPushDeploySiblings(organizationId, app),
         appVariablesService.getViews(appId, canWrite),
         zeeliVaultLinkService.getView(organizationId, app.environmentId),
-        environmentService.getAllForProject(organizationId, app.projectId),
+        environmentService.getAllForProjectWithServers(organizationId, app.projectId, SERVER_MEMBER),
         canWrite ? projectDeploymentService.getPending(organizationId, app.environmentId, [appId]) : [],
         runningCommitOf(app),
     ]);
@@ -121,6 +122,7 @@ async function settingsOf(session: UserSession, app: StoredApp) {
         undeployedNeedsBuild: pending[0]?.needsBuild,
         runningCommit,
         privilegedAllowed: process.env.FP_ENABLE_PRIVILEGED_APPS === "true",
+        serverCount: environments.find(({ id }) => id === app.environmentId)?.compute._count.nodes ?? 0,
     };
 }
 
