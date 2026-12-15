@@ -110,8 +110,10 @@ class BackupVerificationReconcilerService {
             await this.completeWith(verification, outcome.result);
             return ended;
         }
+        // Stopping it closes it before its task ends, so one still open here was stopped by something that did not
+        // record it, such as its App's deletion.
         if (outcome.errorCode === "CANCELLED_BY_USER") {
-            await this.cancelled(verification.id);
+            await backupVerificationLifecycleService.cancel(verification.id);
             return ended;
         }
         const unavailable = unavailableExtensions(outcome.detail);
@@ -167,23 +169,6 @@ class BackupVerificationReconcilerService {
             return true;
         }
         return (await backupVerificationService.place(verification.id)) !== undefined;
-    }
-
-    /**
-     * Stopping it records the cancellation before its task ends, so one still open was stopped by something else, such
-     * as its App's deletion. Closing it lets its throwaway Volume go.
-     */
-    private async cancelled(verificationId: string) {
-        await dataAccess.client.backupVerification.updateMany({
-            where: { id: verificationId, status: { in: ["PENDING", "RUNNING"] } },
-            data: {
-                activeKey: null,
-                errorCode: "CANCELLED_BY_USER",
-                errorMessage: "Cancelled.",
-                finishedAt: new Date(),
-                status: "CANCELLED",
-            },
-        });
     }
 
     private failMissing(verificationId: string, missing: string[]) {
