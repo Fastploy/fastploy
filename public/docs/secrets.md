@@ -68,6 +68,8 @@ fastploy env import .env.production --service web
 
 Values apply with the service's next Deployment. The dashboard's Variables tab on each App does the same, and the App's page lists saved changes that are not deployed yet until you deploy. Variables `fastploy.yaml` sets in `env` are marked there. Changing one saves it and offers a pull request that writes it into the file, or a temporary override until the file applies again.
 
+In the dashboard, an App's **Variables** tab shows its variables as a **Table** of names and values, or as **Raw** `.env` text; both edit the same variables, and the dashboard remembers the one you picked. Values stay masked until you click one or **Reveal values**. Typing `${{` in a value suggests the references the App can use: the Environment's shared variables and the variables each other App of the Environment offers. An App built from a repository has **Import .env**, which lists the `.env` files (such as `.env.example`) in the repository's root and in the App's root directory on its branch: the variables of the file you pick join the unsaved changes, replacing those of the same name, and you save and deploy them as any other change.
+
 ## Shared variables
 
 Without `--service`, `env` commands act on the Environment's shared variables. An App receives a shared variable only when it references one, so each App states what it reads:

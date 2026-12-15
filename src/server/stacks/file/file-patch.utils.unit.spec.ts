@@ -144,13 +144,7 @@ describe("writePatches", () => {
         expect(variable.path).toEqual(["environments", "production", "services", "web", "env", "MODE"]);
         const [replicas] = writePatches(text, { ...web, shared: true }, ["replicas"], { replicas: 4 }, {});
         expect(replicas.path).toEqual(["environments", "production", "services", "web", "replicas"]);
-        const [command] = writePatches(
-            text,
-            { ...web, shared: true },
-            ["containerCommand"],
-            { command: "yarn start" },
-            {},
-        );
+        const [command] = writePatches(text, { ...web, shared: true }, ["startCommand"], { command: "yarn start" }, {});
         expect(command.path).toEqual(["services", "web", "command"]);
     });
 

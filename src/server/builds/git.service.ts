@@ -20,6 +20,12 @@ type GitDockerfileDetectionInfo = GitConnectionInfo & Pick<AppExecutionModel, "g
 
 const FRESH_TOKEN_ATTEMPTS = 3;
 const FRESH_TOKEN_RETRY_MS = 3_000;
+/** `.env`, `.env.example`, `.env.production` and the like; not `.envrc`, which direnv runs as a script. */
+const ENV_FILE = /^\.env(\..+)?$/;
+/** A variables file is a few kilobytes; anything larger is not one to import. */
+const ENV_FILE_MAX_BYTES = 64 * 1024;
+const ENV_FILE_LIMIT = 20;
+
 const IGNORED_DIRECTORIES = new Set([".git", "node_modules", ".next", "dist", "build", "coverage"]);
 /** A shallow clone of even a large repository ends well within this; a remote that stops answering ends here. */
 const GIT_TIMEOUT_MS = 10 * 60_000;
@@ -173,6 +179,11 @@ class GitService {
 
     async readFile(input: GitDockerfileDetectionInfo, filePath: string): Promise<string | undefined> {
         return await this.openGitContext(input as AppExecutionModel, async (ctx) => ctx.readFile(filePath));
+    }
+
+    /** The `.env` files at the latest commit, in the repository's root and in `folder`, with their text. */
+    async readEnvFiles(app: AppExecutionModel, folder: string | null) {
+        return await this.openGitContext(app, async (ctx) => ctx.envFiles(folder));
     }
 
     /**
@@ -376,6 +387,28 @@ export class InternalGitService {
         // Git answers `symlink <length>` and then the target for a link that leaves the repository.
         if (answer.startsWith("symlink ")) return "outside";
         return answer === "blob\0" ? "blob" : undefined;
+    }
+
+    async envFiles(folder: string | null): Promise<{ path: string; content: string }[]> {
+        const folders = new Set(["", folder ?? ""]);
+        const paths = (await this.git(["ls-tree", "-r", "-z", "-l", "HEAD"]))
+            .split("\0")
+            .flatMap((entry) => {
+                const [info = "", file = ""] = entry.split("\t");
+                const [mode, , , size] = info.split(/\s+/);
+                const name = file.split("/").pop() ?? "";
+                const inFolder = folders.has(file.slice(0, -name.length - 1));
+                return mode?.startsWith("100") && inFolder && ENV_FILE.test(name) && Number(size) <= ENV_FILE_MAX_BYTES
+                    ? [file]
+                    : [];
+            })
+            .sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))
+            .slice(0, ENV_FILE_LIMIT);
+        const contents = await Promise.all(paths.map((file) => this.readFile(file)));
+        return paths.flatMap((file, index) => {
+            const content = contents[index];
+            return content === undefined ? [] : [{ path: file, content }];
+        });
     }
 
     private async sortedDockerfiles() {

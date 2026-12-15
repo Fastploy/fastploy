@@ -98,8 +98,7 @@ describe("fileExportService", () => {
                     rootDirectory: "web",
                     dockerBuildContext: ".",
                     dockerBuildTarget: "prod",
-                    containerCommand: "yarn start",
-                    containerArgs: '["--port","3000"]',
+                    startCommand: "yarn start --port 3000",
                     autoscalingEnabled: true,
                     autoscalingMinReplicas: 2,
                     autoscalingMaxReplicas: 4,
@@ -138,8 +137,7 @@ describe("fileExportService", () => {
         expect(yaml.split("\n")[0]).toBe("# yaml-language-server: $schema=https://app.fastploy.com/schema/v1.json");
         expect(file.services.web).toEqual({
             build: { method: "dockerfile", dockerfile: "web/Dockerfile", context: ".", target: "prod" },
-            command: "yarn start",
-            args: ["--port", "3000"],
+            command: "yarn start --port 3000",
             port: 3000,
             domains: ["shop.test", "shop.test/api"],
             autoscale: { min: 2, max: 4, cpu: 60 },
@@ -159,7 +157,7 @@ describe("fileExportService", () => {
                 settings: settings({
                     sourceType: "CONTAINER",
                     containerImageSource: "ghcr.io/acme/worker:1",
-                    containerEntrypointJson: '["sh","-c","run"]',
+                    startCommand: 'sh -c "run && wait"',
                     replicas: 3,
                     healthCheckTcpPort: 9000,
                 }),
@@ -185,7 +183,7 @@ describe("fileExportService", () => {
         expect(file.services.worker).toEqual({
             image: "ghcr.io/acme/worker:1",
             registry: "GHCR acme",
-            command: ["sh", "-c", "run"],
+            command: 'sh -c "run && wait"',
             ports: [9000, { port: 53, protocol: "udp" }],
             public: false,
             replicas: 3,

@@ -188,11 +188,7 @@ function sourceOf(settings: Required<ManagedSettings>, fileImage: string | null)
 }
 
 function commandOf(settings: Required<ManagedSettings>): Partial<FastployService> {
-    const command = settings.containerEntrypointJson
-        ? (JSON.parse(settings.containerEntrypointJson) as string[])
-        : settings.containerCommand || undefined;
-    const args = settings.containerArgs ? (JSON.parse(settings.containerArgs) as string[]) : undefined;
-    return { ...(command ? { command } : {}), ...(args?.length ? { args } : {}) };
+    return settings.startCommand ? { command: settings.startCommand } : {};
 }
 
 /** The dashboard lets an exposure publish a port the App does not list; the file must list it. */

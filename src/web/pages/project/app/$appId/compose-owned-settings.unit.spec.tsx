@@ -43,7 +43,11 @@ afterEach(() => {
 
 it("saves another resource field without asking about the ones fastploy.yaml sets, keeping their values", async () => {
     renderManaged(
-        <GeneralAppResourceLimits app={createTestApp({ memoryLimit: 512, replicas: 2 })} readonly={false} />,
+        <GeneralAppResourceLimits
+            app={createTestApp({ memoryLimit: 512, replicas: 2 })}
+            readonly={false}
+            serverCount={2}
+        />,
         ["memoryLimit", "replicas"],
     );
     expect(screen.getByLabelText("Memory cap").hasAttribute("disabled")).toBe(false);
@@ -64,25 +68,16 @@ it("saves another resource field without asking about the ones fastploy.yaml set
 });
 
 it("keeps the start command fastploy.yaml sets editable, and Run as saves without asking", async () => {
-    const app = createTestApp({ containerCommand: "/bin/server", containerArgs: '["--serve"]' });
-    const fields = ["containerCommand", "containerArgs"];
-    renderManaged(<GeneralAppContainerConfig app={app} readonly={false} />, fields);
+    const app = createTestApp({ startCommand: "/bin/server --serve" });
+    renderManaged(<GeneralAppContainerConfig app={app} readonly={false} />, ["startCommand"]);
     expect(screen.getByLabelText("Command").hasAttribute("disabled")).toBe(false);
-    expect(screen.getByPlaceholderText("Argument 1").hasAttribute("disabled")).toBe(false);
-    expect(screen.getByRole("button", { name: "Remove argument 1" }).hasAttribute("disabled")).toBe(false);
-    expect(screen.getByRole("button", { name: "Add argument" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Run as/ }));
     fireEvent.change(screen.getByLabelText("User ID"), { target: { value: "1001" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
     await waitFor(() =>
         expect(savedWith(appContracts.saveAppContainerConfig)).toEqual([
             {
                 params: { appId: "demo-app" },
-                body: expect.objectContaining({
-                    containerCommand: "/bin/server",
-                    containerArgs: [{ value: "--serve" }],
-                    securityContextRunAsUser: 1001,
-                }),
+                body: expect.objectContaining({ startCommand: "/bin/server --serve", securityContextRunAsUser: 1001 }),
             },
         ]),
     );
@@ -99,7 +94,6 @@ it("keeps the health probe fastploy.yaml sets editable, and saves timing the fil
     expect(screen.getByLabelText("Check health").hasAttribute("disabled")).toBe(false);
     expect(screen.getByLabelText("Path").hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("tab", { name: "TCP" }).hasAttribute("disabled")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: /Timing/ }));
     fireEvent.change(screen.getByLabelText("Every"), { target: { value: "30" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
     await waitFor(() =>
@@ -119,7 +113,6 @@ it("shows exec probes and preserves the command while saving startup delay", asy
     );
     expect(screen.getByRole("tab", { name: "Command" }).getAttribute("data-state")).toBe("active");
     expect(screen.getByPlaceholderText("pg_isready -U postgres").hasAttribute("disabled")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: /Timing/ }));
     fireEvent.change(screen.getByLabelText("Start period"), { target: { value: "20" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
     await waitFor(() =>
@@ -158,13 +151,10 @@ it("retains edited HTTP headers across probe tab changes", async () => {
     );
 });
 
-it("shows the list command fastploy.yaml sets in the Command field, editable and marked", () => {
+it("shows the start command fastploy.yaml sets in the Command field, editable and marked", () => {
     renderManaged(
-        <GeneralAppContainerConfig
-            app={createTestApp({ containerCommand: null, containerEntrypointJson: '["sh","-c","yarn worker"]' })}
-            readonly={false}
-        />,
-        ["containerCommand", "containerEntrypointJson", "containerArgs"],
+        <GeneralAppContainerConfig app={createTestApp({ startCommand: 'sh -c "yarn worker"' })} readonly={false} />,
+        ["startCommand"],
     );
     const command = screen.getByLabelText("Command") as HTMLInputElement;
     expect(command.value).toBe('sh -c "yarn worker"');

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
+import { FoldedSettings } from "@/__tests__/app-settings-test.utils";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { renderManaged } from "@/__tests__/managed-file-test.utils";
 import { appContracts } from "@/shared/contracts/app";
@@ -58,18 +59,26 @@ it("names an unclosed quote instead of saving", async () => {
     expect(saves()).toHaveLength(0);
 });
 
-it("folds timing away until the App changes it, with plain labels", () => {
-    const { unmount } = renderCheck(createTestApp({ healthChechHttpGetPath: "/ready", healthCheckHttpPort: 8080 }));
+it("keeps timing among the rare settings until the App changes it, with plain labels", () => {
+    const folded = (app: ReturnType<typeof createTestApp>) =>
+        render(
+            <FoldedSettings>
+                <HealthCheckSettings app={app} readonly={false} />
+            </FoldedSettings>,
+            { wrapper },
+        );
+    const { unmount } = folded(createTestApp({ healthChechHttpGetPath: "/ready", healthCheckHttpPort: 8080 }));
     expect(screen.queryByLabelText("Every")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Timing" }));
+    unmount();
+    renderCheck(createTestApp({ healthChechHttpGetPath: "/ready", healthCheckHttpPort: 8080 }));
     for (const label of ["Every", "Timeout", "Retries", "Start period", "Every, while starting"])
         expect(screen.getByLabelText(label)).toBeTruthy();
-    unmount();
-    renderCheck(createTestApp({ healthChechHttpGetPath: "/ready", healthCheckPeriodSeconds: 30 }));
+    cleanup();
+    folded(createTestApp({ healthChechHttpGetPath: "/ready", healthCheckPeriodSeconds: 30 }));
     expect(screen.getByLabelText("Every")).toBeTruthy();
     cleanup();
-    // A start interval Compose set opens the timing too.
-    renderCheck(createTestApp({ healthChechHttpGetPath: "/ready", healthCheckStartIntervalSeconds: 2 }));
+    // A start interval Compose set shows the timing too.
+    folded(createTestApp({ healthChechHttpGetPath: "/ready", healthCheckStartIntervalSeconds: 2 }));
     expect((screen.getByLabelText("Every, while starting") as HTMLInputElement).value).toBe("2");
 });
 

@@ -43,8 +43,7 @@ function getRedisAppTemplate(config?: { appName?: string }): AppTemplateContentM
             healthCheckPeriodSeconds: Constants.DEFAULT_HEALTH_CHECK_PERIOD_SECONDS,
             healthCheckTimeoutSeconds: 5,
             healthCheckFailureThreshold: Constants.DEFAULT_HEALTH_CHECK_FAILURE_THRESHOLD,
-            containerCommand: "redis-server",
-            containerArgs: '["--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes"]',
+            startCommand: "redis-server --requirepass $(REDIS_PASSWORD) --appendonly yes",
         },
         appVolumes: [
             {

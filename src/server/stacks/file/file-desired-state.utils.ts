@@ -11,6 +11,7 @@ import {
 } from "@/shared/model/fastploy-file.model";
 import { findFileVersion } from "@/shared/templates/database-versions";
 import { normalizeBuildVariableNames } from "@/shared/utils/build-variables.utils";
+import { commandLine } from "@/shared/utils/command-words.utils";
 import { registryConnectionCovers } from "@/shared/utils/registry-host.utils";
 import { DEFAULT_DATABASE_BACKUP } from "../../backups/backup-policy.utils";
 import { referenceVariables } from "../../deployments/deployment-variables.utils";
@@ -34,9 +35,7 @@ export const MANAGED_COLUMNS = [
     "dockerBuildTarget",
     "dockerBuildArgs",
     "buildVariableNames",
-    "containerCommand",
-    "containerEntrypointJson",
-    "containerArgs",
+    "startCommand",
     "replicas",
     "autoscalingEnabled",
     "autoscalingMinReplicas",
@@ -267,13 +266,10 @@ function sourceSettings(name: string, service: FastployService, context: FileSou
     };
 }
 
+/** A list command is written as the line that splits back into its words. */
 function commandSettings(service: FastployService): ManagedSettings {
-    if (service.command === undefined && service.args === undefined) return {};
-    return {
-        containerCommand: typeof service.command === "string" ? service.command : null,
-        containerEntrypointJson: Array.isArray(service.command) ? JSON.stringify(service.command) : null,
-        containerArgs: service.args ? JSON.stringify(service.args) : null,
-    };
+    if (service.command === undefined) return {};
+    return { startCommand: Array.isArray(service.command) ? commandLine(service.command) : service.command };
 }
 
 function scaleSettings(service: FastployService): ManagedSettings {

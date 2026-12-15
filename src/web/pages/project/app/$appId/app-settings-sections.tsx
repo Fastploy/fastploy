@@ -11,6 +11,7 @@ import {
 } from "@tabler/icons-react";
 import { isConfiguredSource, isGitSource } from "@/shared/utils/git-source.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { RareSetting } from "@/web/components/custom/settings-filter";
 import type { SettingsSectionItem } from "@/web/components/custom/settings-sections";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import HealthCheckSettings from "./advanced/health-check-settings";
@@ -26,7 +27,7 @@ import GeneralAppSource from "./general/app-source";
 import GitAutomation from "./general/git-automation";
 import PreDeployStep from "./general/pre-deploy-step";
 import Previews, { PreviewVariables } from "./general/previews";
-import { Advanced, Subsection } from "./general/setting-fields";
+import { Subsection } from "./general/setting-fields";
 import JobsTab from "./jobs/jobs-tab";
 import { FileMark } from "./managed-by-file";
 import AppDomainsList from "./networking/domains";
@@ -48,7 +49,7 @@ type Section = SettingsSectionItem | false | undefined;
 const ownPreviews = ({ app, stackMembership }: Pick<AppTabProps, "app" | "stackMembership">) =>
     app.sourceType === "GITHUB" && !stackMembership && !app.previewSourceAppId;
 
-/** App settings as one scrolling page: Source, Build, Deploy, Scale, Networking, Access, Health check, Storage, Cron jobs, Previews and Danger zone, each with what most Apps need and the rest under its own Advanced. A database has the sections that apply to it. */
+/** App settings as one scrolling page: Source, Build, Deploy, Scale, Networking, Access, Health check, Storage, Cron jobs, Previews and Danger zone, each with what most Apps need; the rest waits behind "Show all settings". A database has the sections that apply to it. */
 export function appSettingsSections(props: AppTabProps): SettingsSectionItem[] {
     const sections = props.app.appType === "APP" ? appSections(props) : databaseSections(props);
     return sections.filter((section): section is SettingsSectionItem => Boolean(section));
@@ -121,7 +122,7 @@ function Source({ app, readonly, ...props }: AppTabProps) {
     );
 }
 
-/** How the App is built; the variables a build reads besides the automatic ones under Advanced. */
+/** How the App is built; the variables a build reads besides the automatic ones are rare. */
 function buildSection({ app, readonly, variables, zeeliVaultLink }: AppTabProps): SettingsSectionItem {
     // A preview builds with its App's list.
     const ownBuildVariables = isGitSource(app.sourceType) && !app.previewSourceAppId;
@@ -134,7 +135,7 @@ function buildSection({ app, readonly, variables, zeeliVaultLink }: AppTabProps)
             <>
                 <GeneralAppBuildConfig readonly={readonly} app={app} />
                 {ownBuildVariables && (
-                    <Advanced summary="variables used at build" defaultOpen={app.buildVariableNames.length > 0}>
+                    <RareSetting terms="Used at build, build variables" set={app.buildVariableNames.length > 0}>
                         <Subsection title="Used at build" accessory={<FileMark fields={["buildVariableNames"]} />}>
                             <BuildVariables
                                 app={app}
@@ -143,7 +144,7 @@ function buildSection({ app, readonly, variables, zeeliVaultLink }: AppTabProps)
                                 readonly={readonly}
                             />
                         </Subsection>
-                    </Advanced>
+                    </RareSetting>
                 )}
             </>
         ),
@@ -170,11 +171,11 @@ function deploySection(props: AppTabProps): SettingsSectionItem {
                     <GitAutomation readonly={readonly} app={app} pushDeploySiblings={pushDeploySiblings} />
                 )}
                 {triggers && !readonly && (
-                    <Advanced summary="Deploy hook" defaultOpen={writable?.hasDeployHook}>
+                    <RareSetting terms="Deploy hook, webhook" set={writable?.hasDeployHook}>
                         <Subsection title="Deploy hook">
                             <DeployHookInfo role={role} app={app} hasDeployHook={writable?.hasDeployHook ?? false} />
                         </Subsection>
-                    </Advanced>
+                    </RareSetting>
                 )}
             </>
         ),
@@ -182,19 +183,19 @@ function deploySection(props: AppTabProps): SettingsSectionItem {
 }
 
 /** Replicas, then the CPU and memory each one gets. */
-function scaleSection({ app, readonly }: AppTabProps): SettingsSectionItem {
+function scaleSection({ app, readonly, serverCount }: AppTabProps): SettingsSectionItem {
     return {
         id: "scale",
         title: "Scale",
         mergeHeading: true,
         icon: <IconArrowsMaximize />,
-        content: <GeneralAppResourceLimits readonly={readonly} app={app} />,
+        content: <GeneralAppResourceLimits readonly={readonly} app={app} serverCount={serverCount} />,
     };
 }
 
 /**
- * How the App is reached. Public networking: its domains, and TCP/UDP ports under Advanced. Private networking: its
- * private domain and the ports other Apps of the Environment reach.
+ * How the App is reached. Public networking: its domains, and the rare TCP/UDP ports. Private networking: its private
+ * domain and the ports other Apps of the Environment reach.
  */
 function networkingSection({ app, readonly, stackMembership }: AppTabProps): SettingsSectionItem {
     return {
@@ -205,14 +206,14 @@ function networkingSection({ app, readonly, stackMembership }: AppTabProps): Set
             <>
                 <Subsection title="Public networking">
                     <AppDomainsList readonly={readonly} app={app} />
-                    <Advanced summary="TCP/UDP ports" defaultOpen={app.publicPorts.length > 0}>
+                    <RareSetting terms="TCP/UDP ports, public ports" set={app.publicPorts.length > 0}>
                         <Subsection
                             title="TCP/UDP ports"
                             accessory={<HelpHint>For non-HTTP traffic like SFTP or game servers.</HelpHint>}
                         >
                             <PublicPortsCard readonly={readonly} app={app} />
                         </Subsection>
-                    </Advanced>
+                    </RareSetting>
                 </Subsection>
                 <Subsection title="Private networking">
                     <PrivateNetworking readonly={readonly} app={app} serviceName={stackMembership?.serviceName} />
@@ -222,7 +223,7 @@ function networkingSection({ app, readonly, stackMembership }: AppTabProps): Set
     };
 }
 
-/** A database: public access, with connection pooling for PostgreSQL under Advanced, then its private domain. */
+/** A database: public access, with the rare connection pooling for PostgreSQL, then its private domain. */
 function databaseNetworkingSection({ app, readonly, stackMembership }: AppTabProps): SettingsSectionItem {
     return {
         id: "networking",
@@ -233,11 +234,11 @@ function databaseNetworkingSection({ app, readonly, stackMembership }: AppTabPro
                 <Subsection title="Public networking">
                     <PublicAccess readonly={readonly} app={app} />
                     {app.appType === "POSTGRES" && (
-                        <Advanced summary="connection pooling" defaultOpen={app.connectionPooling}>
+                        <RareSetting terms="Connection pooling, PgBouncer, pooler" set={app.connectionPooling}>
                             <Subsection title="Connection pooling">
                                 <ConnectionPooling readonly={readonly} app={app} />
                             </Subsection>
-                        </Advanced>
+                        </RareSetting>
                     )}
                 </Subsection>
                 <Subsection title="Private networking">
@@ -248,13 +249,15 @@ function databaseNetworkingSection({ app, readonly, stackMembership }: AppTabPro
     };
 }
 
-/** Who reaches the App: its protection, then traffic protection and traffic rules under Advanced. */
+/** Who reaches the App: its protection, then the rare traffic protection and traffic rules. */
 function accessSection({ app, readonly }: AppTabProps): SettingsSectionItem {
     const isApp = app.appType === "APP";
     const rules = (
-        <Subsection title="Traffic rules">
-            <TrafficRules readonly={readonly} app={app} />
-        </Subsection>
+        <RareSetting terms="Traffic rules, allowed addresses, block">
+            <Subsection title="Traffic rules">
+                <TrafficRules readonly={readonly} app={app} />
+            </Subsection>
+        </RareSetting>
     );
     const trafficProtection = <TrafficProtectionSettings readonly={readonly} app={app} />;
     return {
@@ -265,15 +268,15 @@ function accessSection({ app, readonly }: AppTabProps): SettingsSectionItem {
         content: isApp ? (
             <>
                 <ProtectionSettings readonly={readonly} app={app} />
-                <Advanced summary="traffic protection, traffic rules">
+                <RareSetting terms="Traffic protection, rate limit">
                     <Subsection title="Traffic protection">{trafficProtection}</Subsection>
-                    {rules}
-                </Advanced>
+                </RareSetting>
+                {rules}
             </>
         ) : (
             <>
                 {trafficProtection}
-                <Advanced summary="traffic rules">{rules}</Advanced>
+                {rules}
             </>
         ),
     };
@@ -289,7 +292,7 @@ function healthSection({ app, readonly }: AppTabProps): SettingsSectionItem {
     };
 }
 
-/** Volumes and their Backups; an App's file mounts under Advanced. */
+/** Volumes and their Backups; an App's rare file mounts. */
 function storageSection({
     app,
     readonly,
@@ -314,11 +317,11 @@ function storageSection({
                     volumeBackups={volumeBackups}
                 />
                 {app.appType === "APP" && (
-                    <Advanced summary="file mounts" defaultOpen={(fileMounts?.length ?? 0) > 0}>
+                    <RareSetting terms="File mounts, config file" set={(fileMounts?.length ?? 0) > 0}>
                         <Subsection title="File mounts">
                             <FileMount app={app} fileMounts={fileMounts} />
                         </Subsection>
-                    </Advanced>
+                    </RareSetting>
                 )}
             </>
         ),
@@ -350,9 +353,9 @@ function previewsSection(props: AppTabProps): SettingsSectionItem | undefined {
         content: own ? (
             <>
                 <Previews app={app} readonly={readonly} {...previews} />
-                <Advanced summary="preview variables" defaultOpen={previews.variables.names.length > 0}>
+                <RareSetting terms="Preview variables" set={previews.variables.names.length > 0}>
                     <Subsection title="Preview variables">{variables}</Subsection>
-                </Advanced>
+                </RareSetting>
             </>
         ) : (
             variables

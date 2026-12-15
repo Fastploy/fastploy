@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { ServerActionResult } from "@/shared/model/server-action-error-return.model";
 import { describeSaved, type FieldId, type SavedDescription, savedNoticeOf } from "@/shared/settings/field-behaviour";
 import { ActionForm } from "@/web/components/custom/action-form";
+import { useSetting } from "@/web/components/custom/settings-filter.context";
 import { type SavedNotice, useSettingsFormGroup } from "@/web/components/custom/settings-form-group";
 import { UnsavedChangesFooter } from "@/web/components/custom/unsaved-changes-footer";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/web/components/ui/card";
@@ -95,6 +96,7 @@ function StandaloneCard<TValues extends FieldValues, TOutput, TSaved>({
     contentClassName = "space-y-4",
     children,
 }: CardProps<TValues, TOutput, TSaved>) {
+    const setting = useSetting(title);
     // Each save carries the form values it sent, so its answer applies to those and not to later edits.
     const [outcome, formAction] = useActionState<
         SaveOutcome<TValues, TSaved>,
@@ -113,7 +115,7 @@ function StandaloneCard<TValues extends FieldValues, TOutput, TSaved>({
     });
 
     return (
-        <Card>
+        <Card {...setting}>
             <CardTop title={title} description={description} />
             <ActionForm
                 form={form}
@@ -165,6 +167,7 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     contentClassName = "space-y-4",
     children,
 }: CardProps<TValues, TOutput, TSaved>) {
+    const setting = useSetting(title);
     const group = useSettingsFormGroup();
     const id = useId();
     const [error, setError] = useState<string>();
@@ -203,26 +206,44 @@ function GroupedCard<TValues extends FieldValues, TOutput, TSaved>({
     useEffect(() => () => group?.set(id, undefined), [group, id]);
 
     return (
-        <Card>
+        <Card {...setting}>
             <CardTop title={title} description={description} />
             <Form {...form}>
-                {/* react-doctor-disable-next-line react-doctor/no-prevent-default -- Enter saves the whole settings group client-side: each card validates with react-hook-form and Zod before its save runs */}
-                <form
-                    onSubmit={(event) => {
-                        // A dialog's form inside the card bubbles its submit here through the React tree.
-                        if (event.target !== event.currentTarget) return;
-                        event.preventDefault();
-                        group?.save();
-                    }}
-                >
-                    <CardContent className={contentClassName}>{children}</CardContent>
-                    {error && (
-                        <CardFooter data-settings-error className="text-copy-13 text-danger">
-                            {error}
-                        </CardFooter>
-                    )}
-                </form>
+                <GroupedForm save={() => group?.save()} contentClassName={contentClassName} error={error}>
+                    {children}
+                </GroupedForm>
             </Form>
         </Card>
+    );
+}
+
+function GroupedForm({
+    save,
+    contentClassName,
+    error,
+    children,
+}: {
+    save: () => void;
+    contentClassName: string;
+    error: string | undefined;
+    children: ReactNode;
+}) {
+    return (
+        // react-doctor-disable-next-line react-doctor/no-prevent-default -- Enter saves the whole settings group client-side: each card validates with react-hook-form and Zod before its save runs
+        <form
+            onSubmit={(event) => {
+                // A dialog's form inside the card bubbles its submit here through the React tree.
+                if (event.target !== event.currentTarget) return;
+                event.preventDefault();
+                save();
+            }}
+        >
+            <CardContent className={contentClassName}>{children}</CardContent>
+            {error && (
+                <CardFooter data-settings-error className="text-copy-13 text-danger">
+                    {error}
+                </CardFooter>
+            )}
+        </form>
     );
 }

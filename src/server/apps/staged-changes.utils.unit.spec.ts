@@ -82,12 +82,12 @@ describe("stagedChanges", () => {
             preDeployBackup: true,
             healthCheckPeriodSeconds: 30,
             autoscalingCpuUtilization: 80,
-            containerCommand: "",
+            startCommand: "",
         };
         const entries = stagedChanges(after, {
             ...before,
             availabilityMode: "PREFER_SPREADING",
-            containerCommand: "node a",
+            startCommand: "node a",
         });
         expect(entries.map(({ change }) => [change.label, change.before, change.after])).toEqual([
             ["Replicas", "1", "3"],

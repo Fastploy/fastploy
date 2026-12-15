@@ -43,6 +43,16 @@ type MaterializationStack = Pick<
 
 const BUSY_LIFECYCLE_STATUSES = ["DEPLOYING", "STARTING", "STOPPING", "RESTARTING", "DELETING"];
 
+/**
+ * A Compose service's entrypoint and command as one start command. A database's command runs through its image's
+ * entrypoint (`runtime-spec.utils.ts` `commandOf`), so only its command counts.
+ */
+function memberStartCommand(service: StackServiceModel) {
+    const command = service.arguments ?? (service.command.length ? service.command : null);
+    const words = service.configuration ? (command ?? []) : [...(service.entrypoint ?? []), ...(command ?? [])];
+    return words.length ? commandLine(words) : null;
+}
+
 class StackService {
     async assertProject(organizationId: string, projectId: string, targetId: string, deployment = false) {
         const target = deployment
@@ -650,7 +660,6 @@ class StackService {
         service: StackServiceModel,
         existing?: Pick<StackMember, "appId"> & { app: Pick<App, "name"> },
     ) {
-        const command = service.command;
         return {
             ...(existing ? { id: existing.appId } : {}),
             name: existing?.app.name ?? service.name,
@@ -659,15 +668,7 @@ class StackService {
             ...(service.configuration ?? { appType: "APP", replicas: service.replicas }),
             ...this.memberSourceData(stack, service),
             variables: service.environment,
-            containerCommand: service.configuration || command[0] === undefined ? null : commandLine([command[0]]),
-            containerEntrypointJson: service.entrypoint == null ? null : JSON.stringify(service.entrypoint),
-            containerArgs: service.configuration
-                ? service.arguments == null
-                    ? null
-                    : JSON.stringify(service.arguments)
-                : command.length > 1
-                  ? JSON.stringify(command.slice(1))
-                  : null,
+            startCommand: memberStartCommand(service),
         };
     }
 

@@ -93,19 +93,14 @@ describe("desiredServices", () => {
             rootDirectory: "web",
             dockerfilePath: "./Dockerfile",
         });
-        expect(one({ image: "nginx:1", command: ["sh", "-c", "run"], args: ["--x"] }).settings).toMatchObject({
+        expect(one({ image: "nginx:1", command: ["sh", "-c", "run && wait"] }).settings).toMatchObject({
             sourceType: "CONTAINER",
             containerImageSource: "nginx:1",
             gitUrl: null,
-            containerCommand: null,
-            containerEntrypointJson: '["sh","-c","run"]',
-            containerArgs: '["--x"]',
+            startCommand: 'sh -c "run && wait"',
         });
-        expect(one({ image: "a", command: "yarn worker" }).settings).toMatchObject({
-            containerCommand: "yarn worker",
-            containerEntrypointJson: null,
-            containerArgs: null,
-        });
+        expect(one({ image: "a", command: "yarn worker" }).settings).toMatchObject({ startCommand: "yarn worker" });
+        expect(one({ image: "a" }).settings).not.toHaveProperty("startCommand");
         expect(one({ autoscale: { min: 2, max: 5 } }).settings).toMatchObject({
             replicas: 2,
             autoscalingEnabled: true,

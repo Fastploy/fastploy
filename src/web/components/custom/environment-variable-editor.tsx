@@ -1,6 +1,7 @@
 import { IconPencil as Edit2, IconEye as Eye, IconEyeOff as EyeOff, IconLock } from "@tabler/icons-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { Button } from "@/web/components/ui/button";
+import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { cn } from "@/web/lib/utils/utils";
 import {
@@ -8,6 +9,8 @@ import {
     maskEnvironmentFile,
     parseEnvironmentVariableNames,
 } from "./environment-variable-editor.utils";
+import { EnvironmentVariableTable } from "./environment-variable-table";
+import type { ReferenceOption } from "./reference-suggestions.utils";
 
 // CodeMirror is large, so it loads only when an editor renders. The placeholder has the read-only editor's height.
 const EnvironmentCodeEditor = lazy(() =>
@@ -16,6 +19,31 @@ const EnvironmentCodeEditor = lazy(() =>
 
 export type VariableLock = { names: string[]; label: string };
 
+type View = "table" | "raw";
+
+/** The view last picked in this browser, so a save, which remounts the editor, or another App keeps it. */
+const VIEW_KEY = "fp-variables-view";
+
+function storedView(): View {
+    try {
+        return window.localStorage.getItem(VIEW_KEY) === "raw" ? "raw" : "table";
+    } catch {
+        return "table";
+    }
+}
+
+function storeView(view: View) {
+    try {
+        window.localStorage.setItem(VIEW_KEY, view);
+    } catch {
+        // A browser that keeps no storage starts at Table next time.
+    }
+}
+
+/**
+ * Variables as dotenv text, shown as a table of names and values or as the text itself (Raw). Both views edit the same
+ * text, so switching never loses an edit.
+ */
 export function EnvironmentVariableEditor({
     value,
     onChange,
@@ -24,6 +52,8 @@ export function EnvironmentVariableEditor({
     emptyMessage = "No variables yet.",
     valuesHidden = false,
     locks = [],
+    references,
+    actions,
 }: {
     value: string;
     onChange?: (value: string) => void;
@@ -37,14 +67,17 @@ export function EnvironmentVariableEditor({
      * the lock, and the header says what the lock means without naming them again.
      */
     locks?: VariableLock[];
+    /** What `${{` suggests in a value. */
+    references?: ReferenceOption[];
+    /** More controls in the header, such as importing a file. */
+    actions?: ReactNode;
 }) {
+    const [view, setView] = useState<View>(storedView);
     const [revealed, setRevealed] = useState(false);
     const [editing, setEditing] = useState(false);
     const names = parseEnvironmentVariableNames(value);
     const canEdit = Boolean(onChange) && !readOnly;
-    const mode = viewMode(editing, revealed);
-    const displayedValue = mode === "masked" ? maskEnvironmentFile(value) : value;
-    const canReveal = !editing && !valuesHidden && Boolean(value.trim());
+    const canReveal = (view === "table" || !editing) && !valuesHidden && Boolean(value.trim());
     const present = new Set(names);
     const shown = locks
         .map(({ names: locked, label }) => ({ label, names: locked.filter((name) => present.has(name)) }))
@@ -60,33 +93,103 @@ export function EnvironmentVariableEditor({
                     ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
+                    {actions}
                     <RevealButton
                         shown={canReveal}
                         revealed={revealed}
                         onToggle={() => setRevealed((visible) => !visible)}
                     />
-                    <EditButton shown={canEdit} editing={editing} onToggle={() => setEditing((active) => !active)} />
+                    <EditButton
+                        shown={canEdit && view === "raw"}
+                        editing={editing}
+                        onToggle={() => setEditing((active) => !active)}
+                    />
+                    <ViewSwitch
+                        view={view}
+                        onChange={(next) => {
+                            setView(next);
+                            storeView(next);
+                        }}
+                    />
                 </div>
             </div>
-            {editing || value.trim() ? (
-                <div className={cn("min-w-0", className)}>
-                    <Suspense fallback={<Skeleton className="h-32 rounded-none" />}>
-                        <EnvironmentCodeEditor
-                            key={mode}
-                            value={displayedValue}
-                            onChange={onChange}
-                            readOnly={!editing}
-                            lockedLines={shown.flatMap(({ names: locked, label }) =>
-                                lockedLineNumbers(value, locked).map((line) => ({ line, label })),
-                            )}
-                        />
-                    </Suspense>
-                </div>
+            {view === "table" ? (
+                <EnvironmentVariableTable
+                    value={value}
+                    onChange={onChange}
+                    editable={canEdit}
+                    revealed={revealed}
+                    valuesHidden={valuesHidden}
+                    lockLabel={(name) => shown.find(({ names: locked }) => locked.includes(name))?.label}
+                    references={references}
+                    emptyMessage={emptyMessage}
+                />
             ) : (
-                <div className="flex min-h-32 items-center justify-center p-6 text-center text-sm text-muted-foreground">
-                    {emptyMessage}
-                </div>
+                <RawView
+                    value={value}
+                    onChange={onChange}
+                    editing={editing}
+                    revealed={revealed}
+                    className={className}
+                    emptyMessage={emptyMessage}
+                    references={references}
+                    locks={shown}
+                />
             )}
+        </div>
+    );
+}
+
+function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+    return (
+        <SegmentedControl value={view} onValueChange={(next) => onChange(next as View)} aria-label="Show variables as">
+            <SegmentedControlItem value="table">Table</SegmentedControlItem>
+            <SegmentedControlItem value="raw">Raw</SegmentedControlItem>
+        </SegmentedControl>
+    );
+}
+
+/** The text itself: masked or revealed to read, and in full while it is edited. */
+function RawView({
+    value,
+    onChange,
+    editing,
+    revealed,
+    className,
+    emptyMessage,
+    references,
+    locks,
+}: {
+    value: string;
+    onChange?: (value: string) => void;
+    editing: boolean;
+    revealed: boolean;
+    className?: string;
+    emptyMessage: string;
+    references?: ReferenceOption[];
+    locks: VariableLock[];
+}) {
+    if (!editing && !value.trim())
+        return (
+            <div className="flex min-h-32 items-center justify-center p-6 text-center text-sm text-muted-foreground">
+                {emptyMessage}
+            </div>
+        );
+    const mode = viewMode(editing, revealed);
+    return (
+        <div className={cn("min-w-0", className)}>
+            <Suspense fallback={<Skeleton className="h-32 rounded-none" />}>
+                <EnvironmentCodeEditor
+                    key={mode}
+                    value={mode === "masked" ? maskEnvironmentFile(value) : value}
+                    onChange={onChange}
+                    readOnly={!editing}
+                    references={references}
+                    lockedLines={locks.flatMap(({ names: locked, label }) =>
+                        lockedLineNumbers(value, locked).map((line) => ({ line, label })),
+                    )}
+                />
+            </Suspense>
         </div>
     );
 }

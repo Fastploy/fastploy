@@ -24,9 +24,7 @@ type RuntimeSpecApp = Pick<
     AppExtendedModel,
     | "appType"
     | "appPorts"
-    | "containerCommand"
-    | "containerArgs"
-    | "containerEntrypointJson"
+    | "startCommand"
     | "cpuLimit"
     | "cpuReservation"
     | "memoryLimit"
@@ -78,20 +76,16 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 /** The SHA-256 of a spec's JSON: identical specs, whichever Deployment made them, have one hash. */
 export const runtimeSpecHash = (spec: RuntimeSpec) => sha256(JSON.stringify(spec));
 
-/** `$(NAME)` stays as written for fastploy-init to expand from the Deployment's variables. */
+/**
+ * An App runs its start command in place of its image's entrypoint and command. A database's image entrypoint prepares
+ * its data before the server starts, so a database's command runs through it. `$(NAME)` stays as written for
+ * fastploy-init to expand from the Deployment's variables.
+ */
 function commandOf(app: RuntimeSpecApp): Pick<RuntimeSpec, "command" | "args"> {
-    const args = app.containerArgs ? words.parse(JSON.parse(app.containerArgs)) : null;
-    if (app.containerEntrypointJson == null) {
-        // "sleep infinity" is the program and its first argument; sh -c "a && b" keeps its script as one word.
-        const command = commandWords(app.containerCommand ?? "");
-        return { command: command.length ? command : null, args };
-    }
-    const command = words.parse(JSON.parse(app.containerEntrypointJson));
-    if (command.length > 0) return { command, args };
-    // An empty command means the image's entrypoint, so a cleared one runs the App's command in its place.
-    if (!args?.length)
-        throw new ServiceException("Clearing the image entrypoint requires a nonempty container command.");
-    return { command: args, args: [] };
+    // "sleep infinity" is the program and its first argument; sh -c "a && b" keeps its script as one word.
+    const command = commandWords(app.startCommand ?? "");
+    if (command.length === 0) return { command: null, args: null };
+    return app.appType === "APP" ? { command, args: null } : { command: null, args: command };
 }
 
 function hostnamePort(app: RuntimeSpecApp) {

@@ -138,7 +138,11 @@ function appTabs(props: TabProps, openSection?: string): AppTab[] {
             label: "Extensions",
             content: <PostgresExtensions app={app} readonly={props.readonly} />,
         },
-        { id: "settings", label: "Settings", content: rail(appSettingsSections(props), openSection) },
+        {
+            id: "settings",
+            label: "Settings",
+            content: <SettingsSections sections={appSettingsSections(props)} openSection={openSection} />,
+        },
     ];
     return tabs.filter((tab): tab is AppTab => Boolean(tab));
 }

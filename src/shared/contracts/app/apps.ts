@@ -175,6 +175,8 @@ const getAppSettings = defineContract({
             .object({ hash: z.string(), branch: z.string().optional(), url: z.string().optional() })
             .optional(),
         privilegedAllowed: z.boolean(),
+        /** The Servers of the App's Compute: placing Replicas apart needs two. */
+        serverCount: z.number().int(),
     }),
     // File contents may be credentials.
     cache: false,

@@ -59,11 +59,9 @@ export function appPendingChanges(current: AppExecutionModel, previous?: AppExec
         ],
         Container: [
             app.appType,
-            app.containerCommand,
-            app.containerArgs,
+            app.startCommand,
             app.preDeployCommand,
             app.preDeployBackup,
-            app.containerEntrypointJson,
             app.securityContextRunAsUser,
             app.securityContextRunAsGroup,
             app.securityContextFsGroup,

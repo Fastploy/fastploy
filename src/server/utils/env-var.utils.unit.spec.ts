@@ -1,6 +1,7 @@
 import { parseEnv } from "node:util";
 import fc from "fast-check";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { parseDotenv } from "@/shared/utils/dotenv.utils";
 import { EnvVarUtils } from "./env-var.utils";
 
 /** `${NAME}`, spelled out so it isn't mistaken for a template placeholder. */
@@ -214,6 +215,38 @@ describe("EnvVarUtils properties", () => {
                 }
                 for (const [key, text] of Object.entries(parsed ?? {}))
                     expect(EnvVarUtils.problem(key, text)).toBeUndefined();
+            }),
+        );
+    });
+});
+
+const asRecord = (text: string) => Object.fromEntries(parseDotenv(text).map(({ name, value }) => [name, value]));
+
+describe("the dashboard's dotenv reader", () => {
+    it.each([
+        ["A=1\nB=two words", "plain values"],
+        ["# a comment\n\nexport TOKEN=abc # trailing\n", "comments and export"],
+        ["KEY='single # kept'\nOTHER=\"line\\nbreak\"", "quotes"],
+        ['MULTI="first\nsecond"\nNEXT=3', "a quoted value over two lines"],
+        ["A=1\nA=2", "a repeated name"],
+        ["EMPTY=\nAFTER=x", "an empty value"],
+        [`URL=${"$"}{{db.DATABASE_URL}}`, "a reference variable"],
+        ["no equals here\nB=1", "a line without ="],
+        ["A=1\r\nB=2\r\n", "carriage returns"],
+    ])("reads %j as parseEnv does (%s)", (text) => {
+        expect(asRecord(text)).toEqual({ ...parseEnv(text) });
+    });
+
+    it("reads back what the server writes", () => {
+        fc.assert(
+            fc.property(fc.dictionary(fc.stringMatching(/^[A-Z_][A-Z0-9_]{0,8}$/), fc.string()), (variables) => {
+                let text: string;
+                try {
+                    text = EnvVarUtils.serialize(variables);
+                } catch {
+                    return;
+                }
+                expect(asRecord(text)).toEqual({ ...parseEnv(text) });
             }),
         );
     });

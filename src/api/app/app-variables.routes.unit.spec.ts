@@ -6,8 +6,19 @@ const mocks = vi.hoisted(() => ({
     keyNames: vi.fn(),
     connect: vi.fn(),
     getApp: vi.fn(),
+    executionApp: vi.fn(),
+    readEnvFiles: vi.fn(),
+    sharedNames: vi.fn(),
+    referenceNames: vi.fn(),
 }));
-vi.mock("@/server/apps/app.service", () => ({ default: { getByIdOrUndefined: mocks.getApp } }));
+vi.mock("@/server/apps/app.service", () => ({
+    default: { getByIdOrUndefined: mocks.getApp, getExtendedForExecution: mocks.executionApp },
+}));
+vi.mock("@/server/builds/git.service", () => ({ default: { readEnvFiles: mocks.readEnvFiles } }));
+vi.mock("@/server/projects/environment.service", () => ({ default: { getSharedVariableNames: mocks.sharedNames } }));
+vi.mock("@/server/deployments/service-variables.service", () => ({
+    default: { referenceNames: mocks.referenceNames },
+}));
 vi.mock("@/api/resolvers", () => ({ resolve: mocks.resolve }));
 vi.mock("@/api/authorize", () => ({ authorize: vi.fn(), requireOperator: vi.fn() }));
 vi.mock("@/server/apps/app-variables.service", () => ({
@@ -20,7 +31,7 @@ vi.mock("@/server/apps/app-variables.service", () => ({
 }));
 vi.mock("@/server/connections/zeeli-vault-link.service", () => ({ default: { keyNames: mocks.keyNames } }));
 
-import { appRoutesUnderTest } from "./app-routes-test.utils";
+import { appRoutesUnderTest, TEST_SESSION } from "./app-routes-test.utils";
 import { appVariablesRoutes } from "./app-variables.routes";
 
 const APP = "demo-app";
@@ -74,4 +85,50 @@ it("connects the App to a database of its Environment, and refuses any other App
         expect((await connect()).status).toBe(400);
         expect(mocks.connect).not.toHaveBeenCalled();
     }
+});
+
+it("reads the .env files of the App's repository in the folder it builds from, and refuses an App from an image", async () => {
+    const files = [{ path: ".env.example", content: "A=1" }];
+    mocks.executionApp.mockResolvedValue({ id: APP, gitToken: "token" });
+    mocks.readEnvFiles.mockResolvedValue(files);
+    const app = {
+        id: APP,
+        environmentId: "production",
+        sourceType: "GITHUB",
+        gitUrl: "https://github.com/acme/shop.git",
+        gitBranch: "main",
+        rootDirectory: "apps/web",
+    };
+    mocks.resolve.mockResolvedValue({ rows: { app }, subject: {} });
+    expect((await call("GET", `/apps/${APP}/env-files`)).body).toEqual(files);
+    expect(mocks.readEnvFiles).toHaveBeenCalledWith({ id: APP, gitToken: "token" }, "apps/web");
+
+    for (const other of [
+        { ...app, sourceType: "CONTAINER" },
+        { ...app, gitUrl: null },
+    ]) {
+        mocks.resolve.mockResolvedValue({ rows: { app: other }, subject: {} });
+        expect((await call("GET", `/apps/${APP}/env-files`)).status).toBe(400);
+    }
+    expect(mocks.readEnvFiles).toHaveBeenCalledTimes(1);
+});
+
+it("lists what the App's variables can reference, leaving out Apps the person may not read", async () => {
+    mocks.sharedNames.mockResolvedValue(["API_KEY"]);
+    mocks.referenceNames.mockResolvedValue([
+        { appId: "db", service: "postgres", appName: "Postgres", names: ["DATABASE_URL"] },
+    ]);
+    const expected = {
+        shared: ["API_KEY"],
+        services: [{ service: "postgres", appName: "Postgres", names: ["DATABASE_URL"] }],
+    };
+    expect((await call("GET", `/apps/${APP}/reference-variables`)).body).toEqual(expected);
+    expect(mocks.sharedNames).toHaveBeenCalledWith("org-1", "production");
+    expect(mocks.referenceNames).toHaveBeenCalledWith("production", APP);
+
+    const member = appRoutesUnderTest(appVariablesRoutes, { ...TEST_SESSION, organizationRole: "member" });
+    expect((await member("GET", `/apps/${APP}/reference-variables`)).body).toEqual({
+        shared: ["API_KEY"],
+        services: [],
+    });
 });

@@ -1,5 +1,4 @@
-import { EditorView } from "@codemirror/view";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { settingRoute, settingsWrapper } from "@/__tests__/app-settings-test.utils";
 import { createTestApp } from "@/__tests__/app-test.utils";
@@ -37,9 +36,6 @@ afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
 });
-
-/** The code editor names itself after what it edits. */
-const EDITOR_NAME = "Variables";
 
 const renderPreviews = (previewEnvironmentId: string | null, environmentList = environments) =>
     render(<Previews app={{ ...app, previewEnvironmentId }} readonly={false} environments={environmentList} />, {
@@ -92,14 +88,10 @@ it("saves Preview variables with the revision they were loaded at", async () => 
     const { container } = render(<PreviewVariables app={app} readonly={false} variables={editable} />, {
         wrapper: settingsWrapper(api),
     });
-    fireEvent.click(screen.getByRole("button", { name: "Edit variables" }));
-    const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: EDITOR_NAME }));
-    if (!view) throw new Error("Editor did not mount");
-    act(() =>
-        view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: "API_URL=https://preview.example.com" },
-        }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Show the value of API_URL" }));
+    fireEvent.change(screen.getByLabelText("Value of API_URL"), {
+        target: { value: "https://preview.example.com" },
+    });
     fireEvent.submit(container.querySelector("form") as HTMLFormElement);
     await waitFor(() => expect(mocks.saveVariables).toHaveBeenCalledTimes(1));
     expect(mocks.saveVariables).toHaveBeenCalledWith(
@@ -113,8 +105,10 @@ it("shows people who cannot change the App the names of its Preview variables on
     render(<PreviewVariables app={app} readonly variables={{ names: ["API_URL"] }} />, {
         wrapper: settingsWrapper(api),
     });
-    expect((await screen.findByRole("textbox", { name: EDITOR_NAME })).textContent).toBe("API_URL=••••••••");
-    expect(screen.queryByRole("button", { name: "Edit variables" })).toBeNull();
+    expect(screen.getByText("API_URL")).toBeTruthy();
+    expect(screen.getByText("••••••••")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show the value/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add variable" })).toBeNull();
 });
 
 it("keeps previews from people who cannot change the App", () => {

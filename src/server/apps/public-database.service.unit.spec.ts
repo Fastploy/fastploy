@@ -236,7 +236,7 @@ describe("addresses and connection strings", () => {
         const redis = database({
             appType: "REDIS",
             appPorts: [{ port: 6379 }],
-            containerArgs: '["--requirepass","secret"]',
+            startCommand: "redis-server --requirepass secret",
             variables: {},
         });
         expect(publicDatabaseService.connection(redis)).toEqual({

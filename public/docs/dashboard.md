@@ -68,6 +68,12 @@ If the upgrade fails, nothing changed: the database runs PostgreSQL 18 again on 
 
 For 7 days after an upgrade, **Undo upgrade** brings the database back to PostgreSQL 18 with its data as it was right before the upgrade. Everything written since the upgrade is lost. A database that follows a `fastploy.yaml` with `postgres@18` needs `postgres@19` in the file once it upgraded. With continuous PostgreSQL backups, the next backup after an upgrade or its Undo is a full one.
 
+## App settings
+
+An App's **Settings** tab is one page: Source, Build, Deploy, Scale, Networking, Access, Health check, Storage, Cron jobs, Previews and Danger zone. Type in **Filter settings** at the top, or press `/`, to find a setting by its name or a word for it, such as `uid` or `webhook`. Settings few Apps change, such as the user an App runs as, its stop signal, health check timing, CPU and memory caps, TCP/UDP ports and file mounts, wait behind **Show all settings (N more)**; the filter finds them too, and one that already holds a value always shows.
+
+The **Start command** under **Deploy** is one line, split like a shell splits it: quote a word with spaces, and run a script through a shell, such as `sh -c "yarn migrate && yarn start"`. It runs in place of the image's own command; leave it empty to run the image's. **Replica placement** under **Scale** shows once the App's Compute has two or more Servers.
+
 ## Connecting Apps
 
 Other Apps read a database's connection string with a reference variable, never a copied value. A reference names the App in lowercase, with a dash for spaces and other characters:

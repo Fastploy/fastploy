@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { DATABASE_BACKUP_APP_TYPES } from "@/shared/model/backup-policy-edit.model";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { referenceName } from "@/shared/utils/reference-variable.utils";
 import { ResourceNameUtils } from "@/shared/utils/resource-name.utils";
 import dataAccess from "../adapters/db.client";
 import { AppTemplateUtils } from "../apps/app-template.utils";
@@ -19,7 +20,7 @@ const serviceQuery = {
         name: true,
         appType: true,
         connectionPooling: true,
-        containerArgs: true,
+        startCommand: true,
         encryptedVariables: true,
         appPorts: { select: { port: true, protocol: true }, orderBy: [{ createdAt: "asc" }, { port: "asc" }] },
         domains: { select: { hostname: true, pathPrefix: true }, orderBy: { createdAt: "asc" } },
@@ -52,6 +53,24 @@ class ServiceVariablesService {
             }
             return services.get(name);
         };
+    }
+
+    /**
+     * What a variable of `appId` can reference in each other App of its Environment: the App's own variable names and
+     * the built-in ones it offers, never a value.
+     */
+    async referenceNames(environmentId: string, appId: string) {
+        const apps = await dataAccess.client.app.findMany({
+            where: { environmentId, id: { not: appId } },
+            ...serviceQuery,
+            orderBy: { name: "asc" },
+        });
+        return apps.map((app) => ({
+            appId: app.id,
+            service: referenceName(app),
+            appName: app.name,
+            names: [...new Set([...Object.keys(EnvVarUtils.decrypt(app.encryptedVariables)), ...builtInNames(app)])],
+        }));
     }
 
     /** A reference to a missing service or name is left out, so the Deployment reports it. */
@@ -115,6 +134,15 @@ async function referencedServices(directory: ServiceDirectory, variables: EnvVar
 
 function group(values: Record<string, EnvVariables>, { service, name }: ReferenceVariable, value?: string) {
     if (value !== undefined) values[service] = { ...values[service], [name]: value };
+}
+
+/** The names `builtIn` answers for the App. */
+function builtInNames(app: ServiceApp): string[] {
+    const general = ["HOST", ...(app.appPorts[0] ? ["PORT"] : []), ...(app.domains[0] ? ["URL", "PUBLIC_HOST"] : [])];
+    if (app.appType === "APP") return general;
+    if (app.appType === "REDIS") return [...general, "PORT", "PASSWORD", "URL"];
+    const pooled = app.appType === "POSTGRES" && app.connectionPooling ? ["POOLED_URL"] : [];
+    return [...general, "PORT", "PASSWORD", "DATABASE_URL", ...pooled, "USER", "DATABASE"];
 }
 
 /**

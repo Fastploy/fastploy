@@ -701,6 +701,21 @@ describe("decodeAppDeploymentSnapshot", () => {
         expect(decodeAppDeploymentSnapshot(current)).toEqual(JSON.parse(current));
     });
 
+    it.each([
+        [{ containerCommand: "node server.js", containerEntrypointJson: null, containerArgs: null }, "node server.js"],
+        [
+            { containerCommand: "redis-server", containerArgs: '["--requirepass","a b"]' },
+            'redis-server --requirepass "a b"',
+        ],
+        [{ containerEntrypointJson: '["sh","-c","a && b"]', containerArgs: '["x"]' }, 'sh -c "a && b" x'],
+        [{ containerEntrypointJson: "[]", containerArgs: '["/app"]' }, "/app"],
+        [{ containerCommand: " ", containerArgs: null }, null],
+    ])("runs a snapshot's entrypoint, command and arguments as one start command: %j", (command, startCommand) => {
+        const snapshot = decodeAppDeploymentSnapshot(JSON.stringify({ id: "app-a", ...command }));
+        expect(snapshot.startCommand).toBe(startCommand);
+        expect(snapshot).not.toHaveProperty("containerArgs");
+    });
+
     it("refuses a Deployment whose snapshot was forgotten", () => {
         expect(() => decodeAppDeploymentSnapshot(null)).toThrow("That Deployment is too old to run again");
     });

@@ -5,6 +5,10 @@ import { EnvironmentVariableEditor } from "./environment-variable-editor";
 // editor still renders its placeholder first.
 import "./environment-code-editor";
 
+// These read and edit the text itself; environment-variable-table.unit.spec.tsx covers the Table view.
+beforeEach(() => localStorage.setItem("fp-variables-view", "raw"));
+afterEach(() => localStorage.clear());
+
 afterEach(cleanup);
 
 it("retains preview visibility across editing and leaves value ownership with the caller", async () => {

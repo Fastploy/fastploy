@@ -1,5 +1,6 @@
 import { parseEnv } from "node:util";
 import { ServiceException } from "@/shared/model/service.exception.model";
+import { dotenvValue as quote } from "@/shared/utils/dotenv.utils";
 import { CryptoUtils } from "./crypto.utils";
 
 /** Parsed text comes back sorted by name, as `parseEnv` returns it. */
@@ -7,7 +8,6 @@ export type EnvVariables = Record<string, string>;
 
 /** A shell identifier: what every process can read as an environment variable. */
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const PLAIN_VALUE = /^[^\s'"`#\\]+$/;
 
 /**
  * dotenv as `node:util` `parseEnv` reads it: quoted values may span lines, `$` and `=` are plain text, nothing is
@@ -115,19 +115,6 @@ function unreadLines(input: string): string[] {
     const problems: string[] = [];
     for (let index = skipBlank(text, 0); index < text.length; ) index = readEntry(text, index, problems);
     return problems;
-}
-
-/** The shortest quoting `parseEnv` reads back unchanged; undefined when no quoting can. */
-function quote(value: string): string | undefined {
-    if (value === "" || PLAIN_VALUE.test(value)) return value;
-    // parseEnv drops every carriage return, so no quoting keeps one.
-    if (value.includes("\r")) return undefined;
-    // Single quotes and backticks are literal; double quotes turn `\n` into a line break.
-    if (!value.includes("'")) return `'${value}'`;
-    if (!value.includes('"') && !value.includes("\\n")) return `"${value}"`;
-    if (!value.includes("`")) return `\`${value}\``;
-    // Unquoted text is read as is up to a comment or the line's end, minus surrounding whitespace.
-    return /^\s|\s$|^['"`]|[#\n]/.test(value) ? undefined : value;
 }
 
 function unwritable(name: string) {

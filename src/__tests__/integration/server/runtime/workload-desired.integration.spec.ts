@@ -63,8 +63,7 @@ describe("the workloads documents", () => {
             const spec = appRuntimeSpec(
                 createTestApp({
                     appType: "REDIS",
-                    containerCommand: "redis-server",
-                    containerArgs: '["--requirepass", "$(REDIS_PASSWORD)"]',
+                    startCommand: "redis-server --requirepass $(REDIS_PASSWORD)",
                     appPorts: [{ port: 6379 }],
                 } as never),
                 IMAGE,
@@ -89,6 +88,7 @@ describe("the workloads documents", () => {
         expect(rows).toHaveLength(1);
         expect(rows[0]?.encryptedSpec).not.toContain("REDIS_PASSWORD");
         expect((await workloadDesiredService.specOf(second.deploymentId))?.args).toEqual([
+            "redis-server",
             "--requirepass",
             "$(REDIS_PASSWORD)",
         ]);
@@ -122,7 +122,12 @@ describe("the workloads documents", () => {
                 priority: "PRODUCTION",
                 state: "RUN",
                 // The App names Docker Hub's short name; the Server is sent the full one containerd pulls.
-                spec: { image: `docker.io/library/${IMAGE}`, sealed: sealed.hash, command: ["redis-server"] },
+                spec: {
+                    image: `docker.io/library/${IMAGE}`,
+                    sealed: sealed.hash,
+                    command: null,
+                    args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)"],
+                },
             },
         ]);
         expect(await workloadsItems(serverId)).toEqual([]);
