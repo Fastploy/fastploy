@@ -2,6 +2,7 @@ import * as z from "zod";
 import { defineContract } from "@/shared/api/contract";
 import { keys } from "@/shared/api/keys";
 import { githubInstallation } from "@/shared/contracts/app/projects";
+import { CLOUDFLARE_OPTIONAL_SCOPES, type CloudflareOptionalScope } from "@/shared/model/cloudflare.model";
 
 const admin = { kind: "organization", role: "admin" } as const;
 
@@ -92,6 +93,8 @@ const getCloudflare = defineContract({
                 connectedAt: z.string(),
                 problem: z.string().nullable(),
                 reconnect: z.boolean(),
+                missingScopes: z.array(z.enum(CLOUDFLARE_OPTIONAL_SCOPES as [CloudflareOptionalScope])),
+                scopesUnknown: z.boolean(),
             }),
         ),
     }),

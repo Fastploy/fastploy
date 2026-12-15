@@ -46,6 +46,8 @@ const connection = {
     connectedAt: "2026-09-29T10:00:00.000Z",
     problem: null,
     reconnect: false,
+    missingScopes: [],
+    scopesUnknown: false,
 };
 
 /** Renders with every service answered, unless `overrides` says otherwise. */

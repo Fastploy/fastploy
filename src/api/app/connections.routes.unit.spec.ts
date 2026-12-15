@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     testConnection: vi.fn(),
     createBucket: vi.fn(),
     saveR2: vi.fn(),
+    deleteCreatedToken: vi.fn(),
     safeHostname: vi.fn(),
     resolve: vi.fn(),
     checkScoping: vi.fn(),
@@ -35,13 +36,18 @@ vi.mock("@/server/deployments/image-pull.service", () => ({
     default: { listTags: mocks.tags, inspect: mocks.inspect },
 }));
 vi.mock("@/server/connections/object-storage-connection.service", () => ({
-    default: { getCredentials: mocks.storageCredentials, save: mocks.saveStorage, deleteById: mocks.deleteStorage },
+    default: { getCredentials: mocks.storageCredentials, save: mocks.saveStorage },
 }));
 vi.mock("@/server/connections/aws-s3.service", () => ({ default: { testConnection: mocks.testConnection } }));
 vi.mock("@/server/compute/compute-storage.service", () => ({ default: { checkScoping: mocks.checkScoping } }));
 vi.mock("@/server/compute/compute-credentials.service", () => ({ default: { renew: mocks.renewCredentials } }));
 vi.mock("@/server/connections/r2-storage.service", () => ({
-    default: { createBucket: mocks.createBucket, saveConnection: mocks.saveR2 },
+    default: {
+        createBucket: mocks.createBucket,
+        saveConnection: mocks.saveR2,
+        deleteConnection: mocks.deleteStorage,
+        deleteCreatedToken: mocks.deleteCreatedToken,
+    },
 }));
 vi.mock("@/server/utils/outbound-hostname.utils", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/server/utils/outbound-hostname.utils")>()),
@@ -156,16 +162,60 @@ describe("Credentials on /api/app", () => {
         mocks.saveStorage.mockClear();
         await call("POST", "/storage-connections", { body: { ...storage, accessKeyId: "a", secretKey: "s" } });
         expect(mocks.saveStorage).not.toHaveBeenCalled();
-        await call("DELETE", `/storage-connections/${connectionId}`);
+        mocks.deleteStorage.mockResolvedValueOnce({ warning: "Delete the API token in Cloudflare yourself." });
+        const deleted = await call("DELETE", `/storage-connections/${connectionId}`);
         expect(mocks.deleteStorage).toHaveBeenCalledWith("org-1", connectionId);
+        expect(deleted.json).toEqual({ warning: "Delete the API token in Cloudflare yourself." });
+    });
+
+    it("deletes the R2 API token Fastploy created once keys pasted in its place are saved", async () => {
+        const call = appApi(connectionRoutes);
+        mocks.saveStorage.mockResolvedValue({ id: connectionId });
+        const created = {
+            ...storage,
+            endpoint: "https://a1.r2.cloudflarestorage.com",
+            accessKeyId: "created-token",
+            secretKey: "secret",
+            cloudflareTokenAccountId: "a1",
+        };
+        mocks.storageCredentials.mockResolvedValue(created);
+        const edit = (accessKeyId: string) =>
+            call("POST", "/storage-connections", {
+                body: { ...storage, id: connectionId, endpoint: created.endpoint, accessKeyId, secretKey: "" },
+            });
+        // A rename keeps the keys, and so the token.
+        expect((await edit("")).json).toEqual({});
+        expect(mocks.deleteCreatedToken).not.toHaveBeenCalled();
+
+        mocks.deleteCreatedToken.mockResolvedValueOnce(null);
+        expect((await edit("pasted-key")).json).toEqual({});
+        expect(mocks.deleteCreatedToken).toHaveBeenCalledWith("org-1", "backups", {
+            accountId: "a1",
+            tokenId: "created-token",
+        });
+        mocks.deleteCreatedToken.mockResolvedValueOnce("Delete the API token “Fastploy – backups” yourself.");
+        expect((await edit("pasted-key")).json).toEqual({
+            message: "Storage Connection saved. Delete the API token “Fastploy – backups” yourself.",
+        });
     });
 
     it("creates an R2 bucket and saves its connection", async () => {
         const call = appApi(connectionRoutes);
-        await call("POST", "/storage-connections/r2-bucket", { body: { accountId: "a1", bucketName: "acme-backups" } });
+        mocks.createBucket.mockResolvedValueOnce({ keys: "create" });
+        const created = await call("POST", "/storage-connections/r2-bucket", {
+            body: { accountId: "a1", bucketName: "acme-backups" },
+        });
         expect(mocks.createBucket).toHaveBeenCalledWith("org-1", "a1", "acme-backups");
+        expect(created.json).toEqual({ keys: "create" });
         const r2 = { accountId: "a1", bucketName: "acme-backups", name: "R2", token: "t".repeat(40) };
         await call("POST", "/storage-connections/r2", { body: r2 });
         expect(mocks.saveR2).toHaveBeenCalledWith("org-1", r2);
+        // Without a token Fastploy creates the bucket's own.
+        await call("POST", "/storage-connections/r2", { body: { ...r2, token: undefined } });
+        expect(mocks.saveR2).toHaveBeenLastCalledWith("org-1", {
+            accountId: "a1",
+            bucketName: "acme-backups",
+            name: "R2",
+        });
     });
 });

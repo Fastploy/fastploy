@@ -86,3 +86,24 @@ export type MetricMarker = z.infer<typeof metricMarkerZodModel>;
 
 /** A chart's points, oldest first, and the events drawn over them. */
 export type MetricSeries<P> = { points: P[]; markers: MetricMarker[] };
+
+/**
+ * Cloudflare's view of an App's proxied hostnames over a range: `none` when it has none in a connected zone,
+ * `reconnect` when a connection's grant lacks Analytics Read, `error` with Cloudflare's answer. `from` is later than
+ * the range's start when the zone's plan keeps less; `mitigatedRequests` is null when Cloudflare would not say.
+ */
+export const cloudflareTrafficZodModel = z.discriminatedUnion("state", [
+    z.object({ state: z.literal("none") }),
+    z.object({ state: z.literal("reconnect"), message: z.string() }),
+    z.object({ state: z.literal("error"), message: z.string() }),
+    z.object({
+        state: z.literal("ready"),
+        hostnames: z.array(z.string()),
+        from: z.number(),
+        requests: z.number(),
+        cachedRequests: z.number(),
+        mitigatedRequests: z.number().nullable(),
+        points: z.array(z.object({ at: z.number(), requests: z.number(), cachedRequests: z.number() })),
+    }),
+]);
+export type CloudflareTraffic = z.infer<typeof cloudflareTrafficZodModel>;

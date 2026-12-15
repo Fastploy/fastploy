@@ -31,6 +31,7 @@ import deploymentCancelService from "@/server/deployments/deployment-cancel.serv
 import deploymentLiveStatusService from "@/server/deployments/deployment-live-status.service";
 import { dlog } from "@/server/deployments/deployment-logs.service";
 import appDomainService from "@/server/domains/app-domain.service";
+import cloudflareCacheService from "@/server/domains/cloudflare-cache.service";
 import endpointsPort from "@/server/runtime/endpoints.port";
 import placementService from "@/server/runtime/placement.service";
 import rolloutService from "@/server/runtime/rollout.service";
@@ -96,6 +97,16 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
     const db = () => ctx.getDataAccess().client;
     let registryServer: Server;
     let fake: Awaited<ReturnType<typeof startFakeAgent>> | undefined;
+    // The rollout decides whether to purge; the purge itself is Cloudflare's and has its own spec.
+    const afterRollout = vi.spyOn(cloudflareCacheService, "afterRollout");
+    const purgeApp = vi.spyOn(cloudflareCacheService, "purgeApp").mockResolvedValue(undefined);
+
+    /** The Deployments whose cache was purged once `rollouts` finished rollouts asked, in order. */
+    async function purgedAfter(rollouts: number) {
+        await vi.waitFor(() => expect(afterRollout).toHaveBeenCalledTimes(rollouts));
+        await Promise.all(afterRollout.mock.results.map(({ value }) => value));
+        return purgeApp.mock.calls.map(([, deploymentId]) => deploymentId);
+    }
 
     beforeAll(async () => {
         registryServer = await startFakeRegistry(registry(v1));
@@ -244,6 +255,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         expect(new Set(running.map(({ serverId }) => serverId)).size).toBe(2);
         expect(servers.every((server) => server.latest("workloads.desired"))).toBe(true);
         expect(dlog).toHaveBeenCalledWith(first, "Rollout finished: every Replica runs this Deployment.");
+        expect(await purgedAfter(1)).toEqual([first]);
 
         setFakeRegistry(registry(v2));
         const second = await appService.buildAndDeploy(appId);
@@ -267,6 +279,7 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             [second, "DEPLOYED"],
             [first, "SHUTDOWN"],
         ]);
+        expect(await purgedAfter(2)).toEqual([first, second]);
     });
 
     it("puts a new App's domains live as its first Deployment becomes available, not at the next reconcile", async () => {
@@ -464,6 +477,8 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
             imageDigest: (await deployment(first)).imageDigest,
         });
         expect((await liveReplicas(appId)).every(({ deploymentId }) => deploymentId === rollback.id)).toBe(true);
+        // The failed rollout purged nothing; the rollback put another image live and did.
+        expect(await purgedAfter(2)).toEqual([first, rollback.id]);
     });
 
     it("lists and counts the Replicas that serve on after a rollout to another count failed", async () => {
@@ -747,6 +762,8 @@ describe("rollouts on the runtime", { timeout: 60_000 }, () => {
         const [after] = await liveReplicas(appId);
         expect(after?.id).not.toBe(before?.id);
         expect(await deployment(id)).toMatchObject({ status: "APPLIED" });
+        // The restart serves what the Deployment served: Cloudflare's cache stays.
+        expect(await purgedAfter(2)).toEqual([id]);
 
         await deploymentService.stopApp(app);
         expect(await liveReplicas(appId)).toEqual([]);

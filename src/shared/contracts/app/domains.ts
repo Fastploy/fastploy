@@ -40,10 +40,17 @@ const domainRowZodModel = z.object({
     checking: z.boolean().optional(),
     /**
      * `retrying` when the last sync failed once for a reason that usually passes; `refused` while Cloudflare refuses
-     * the connection, so Fastploy can't change the records until it is reconnected.
+     * the connection, so Fastploy can't change the records until it is reconnected; `sslWritable` when its grant may
+     * set the zone's SSL/TLS mode.
      */
     cloudflare: z
-        .object({ proxied: z.boolean(), sslMode: z.string().nullable(), retrying: z.boolean(), refused: z.boolean() })
+        .object({
+            proxied: z.boolean(),
+            sslMode: z.string().nullable(),
+            retrying: z.boolean(),
+            refused: z.boolean(),
+            sslWritable: z.boolean(),
+        })
         .nullable(),
     appDomains: z.array(appDomainRowZodModel),
 });

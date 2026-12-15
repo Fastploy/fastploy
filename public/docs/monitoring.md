@@ -11,6 +11,8 @@ Fastploy records the usage of every Server and App once a minute and keeps it fo
 | Each App people reach through a domain | Requests per minute by status (2xx, 3xx, 4xx, 5xx), and response times: the average and the 95th percentile |
 | Each App with [traffic protection](domains.md#traffic-protection) | Requests it refused before they reached the App: rate limited (429) and from an address not allowed (403). The App's own 429 and 403 answers count as 4xx requests, not here |
 
+An App with App domains [through Cloudflare](domains.md#with-cloudflare) also shows **Cloudflare traffic** beside its charts: the requests Cloudflare answered for those hostnames over the range, how many came from Cloudflare's cache, and how many Cloudflare blocked or challenged. Fastploy reads them from Cloudflare's analytics, at most once a minute. Cloudflare's plan for the zone decides how far back they reach; on the Free plan a long range shows the most recent part the plan keeps, and the chart says how many hours that is. Reading them needs the Cloudflare connection's Analytics permission; without it the card offers to reconnect Cloudflare.
+
 An App's figures are all its Replicas together. Its CPU and memory limits apply to each Replica, so with three Replicas the chart's limit line is three times the limit, and Fastploy compares each Replica's share with the limit.
 
 ## Charts

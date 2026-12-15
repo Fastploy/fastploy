@@ -17,6 +17,7 @@ import { useApiContext } from "@/web/lib/api/api-provider";
 import { useMetricSeries } from "@/web/lib/hooks/use-metric-series";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { RefreshNote } from "@/web/pages/monitoring/use-monitoring-refresh";
+import { CloudflareTrafficCard } from "./cloudflare-traffic-card";
 
 const PRIMARY = "hsl(var(--chart-2))";
 const SECONDARY = "hsl(var(--chart-1))";
@@ -88,6 +89,7 @@ function AppUsageCharts({ app, range }: { app: AppExtendedModel; range: MetricRa
                 <ResourceCharts {...charts} app={app} />
                 {app.appType === "APP" && <TrafficCharts {...charts} />}
                 {app.appType === "APP" && <RefusedChart {...charts} app={app} />}
+                {app.appType === "APP" && <CloudflareTrafficCard appId={app.id} range={range} />}
                 <ReplicaCharts {...charts} appId={app.id} />
             </div>
         </div>

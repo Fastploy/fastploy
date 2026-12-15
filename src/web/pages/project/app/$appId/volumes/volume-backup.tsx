@@ -1,4 +1,4 @@
-import type { AppVolume, ObjectStorageConnection } from "@prisma/client";
+import type { AppVolume } from "@prisma/client";
 import {
     IconPencil as EditIcon,
     IconPlayerPlay as Play,
@@ -6,6 +6,7 @@ import {
     IconTrash as TrashIcon,
 } from "@tabler/icons-react";
 import React from "react";
+import type { StorageChoice } from "@/shared/contracts/app/backups";
 import { backupsContracts } from "@/shared/contracts/app/backups";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { VolumeBackupExtendedModel } from "@/shared/model/volume-backup-extended.model";
@@ -36,7 +37,7 @@ export default function VolumeBackupList({
     isAdmin = false,
 }: {
     app: AppExtendedModel;
-    storageConnections: ObjectStorageConnection[];
+    storageConnections: StorageChoice[];
     volumeBackups: VolumeBackupExtendedModel[];
     readonly: boolean;
     /** Only admins can add storage, so only they get a link to Integrations. */

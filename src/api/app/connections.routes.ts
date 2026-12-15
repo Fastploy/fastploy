@@ -64,7 +64,14 @@ async function saveStorageConnection(organizationId: string, input: ObjectStorag
     });
     // A registry and a WAL stream read their credential from a file, so each takes the new one without restarting.
     CatchUtils.detach(computeCredentialsService.renew({ organizationId }), "[Credentials] Renewal after a save failed");
-    return {};
+    // Keys pasted in place of an R2 API token Fastploy created leave that token unused, so it goes.
+    if (!existing?.cloudflareTokenAccountId || !input.accessKeyId || input.accessKeyId === existing.accessKeyId)
+        return {};
+    const warning = await r2StorageService.deleteCreatedToken(organizationId, existing.bucketName, {
+        accountId: existing.cloudflareTokenAccountId,
+        tokenId: existing.accessKeyId,
+    });
+    return warning ? { message: `Storage Connection saved. ${warning}` } : {};
 }
 
 export const connectionRoutes = [
@@ -113,14 +120,12 @@ export const connectionRoutes = [
     bind(connectionContracts.saveStorageConnection, ({ identity: { session }, body }) =>
         saveStorageConnection(session.organizationId, body),
     ),
-    bind(connectionContracts.deleteStorageConnection, async ({ identity: { session }, params }) => {
-        await objectStorageConnectionService.deleteById(session.organizationId, params.connectionId);
-        return undefined;
-    }),
-    bind(connectionContracts.createR2Bucket, async ({ identity: { session }, body }) => {
-        await r2StorageService.createBucket(session.organizationId, body.accountId, body.bucketName);
-        return undefined;
-    }),
+    bind(connectionContracts.deleteStorageConnection, ({ identity: { session }, params }) =>
+        r2StorageService.deleteConnection(session.organizationId, params.connectionId),
+    ),
+    bind(connectionContracts.createR2Bucket, ({ identity: { session }, body }) =>
+        r2StorageService.createBucket(session.organizationId, body.accountId, body.bucketName),
+    ),
     bind(connectionContracts.saveR2StorageConnection, async ({ identity: { session }, body }) => {
         await r2StorageService.saveConnection(session.organizationId, body);
         return undefined;

@@ -29,6 +29,7 @@ function uncheckedRow(domain: ListedDomain, refusedOnRead = false): DomainRow {
                   sslMode: null,
                   retrying: domain.cloudflareRetrying,
                   refused: Boolean(domain.cloudflareConnection?.lastError) || refusedOnRead,
+                  sslWritable: Boolean(domain.cloudflareConnection?.scopes.includes("zone-settings.write")),
               }
             : null,
         appDomains: domain.appDomains.map(toAppDomainRow),

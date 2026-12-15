@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
@@ -35,13 +36,16 @@ type DeleteContract =
     | typeof appContracts.deleteRegistryConnection
     | typeof appContracts.deleteStorageConnection;
 
-/** Deletes a saved credential once the person confirms what deleting it changes. */
-export function useDeleteCredential(
-    contract: DeleteContract,
+/**
+ * Deletes a saved credential once the person confirms what deleting it changes. `deleted` may read the answer, such
+ * as a token Cloudflare kept.
+ */
+export function useDeleteCredential<C extends DeleteContract>(
+    contract: C,
     connection: { id: string; name: string },
-    { description, deleted }: { description: string; deleted: string },
+    { description, deleted }: { description: string; deleted: string | ((result: OutputOf<C>) => string) },
 ) {
-    const deleteConnection = useApiMutation(contract, { problems: "caller" });
+    const deleteConnection = useApiMutation<DeleteContract>(contract, { problems: "caller" });
     return async () => {
         const confirmed = await useConfirmDialog.getState().openConfirmDialog({
             title: `Delete ${connection.name}?`,
@@ -50,7 +54,7 @@ export function useDeleteCredential(
         });
         if (confirmed)
             await Toast.fromMutation(
-                () => deleteConnection.mutateAsync({ params: { connectionId: connection.id } }),
+                () => deleteConnection.mutateAsync({ params: { connectionId: connection.id } }) as Promise<OutputOf<C>>,
                 deleted,
             );
     };

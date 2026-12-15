@@ -174,7 +174,7 @@ class CloudflareDomainService {
     /**
      * Undefined for an unmanaged domain or when it cannot be read, such as without the optional Zone Settings scope.
      * `refused` says Cloudflare refused the connection itself. Remembered for 30 seconds, until another zone or
-     * connection asks or `forgetSslMode` drops it.
+     * connection asks or `forgetSslMode` or `forgetZoneSsl` drops it.
      */
     async sslReading(domain: Domain): Promise<SslReading> {
         const { cloudflareZoneId: zoneId, cloudflareConnectionId: connectionId } = domain;
@@ -193,6 +193,31 @@ class CloudflareDomainService {
 
     forgetSslMode(domainId: string): void {
         this.sslReadings.delete(domainId);
+    }
+
+    /** Drops the reading of every domain in the zone, since they share its mode. */
+    private forgetZoneSsl(zoneId: string): void {
+        for (const [domainId, { key }] of this.sslReadings)
+            if (key.endsWith(`/${zoneId}`)) this.sslReadings.delete(domainId);
+    }
+
+    /**
+     * Sets the zone's SSL/TLS mode to Full (strict), which every proxied hostname of the zone then uses. A zone on
+     * Automatic SSL/TLS ignores a mode set by hand, so it moves to custom first, as Cloudflare's documentation asks.
+     */
+    async setStrictSsl(domain: Domain): Promise<void> {
+        const { cloudflareZoneId: zoneId, cloudflareConnectionId: connectionId } = domain;
+        if (!zoneId || !connectionId)
+            throw new ServiceException("Fastploy does not manage this domain's records in Cloudflare.");
+        const token = await cloudflareConnectionService.scopedToken(connectionId, "zone-settings.write");
+        try {
+            // A zone whose setting cannot be read has none to move; setting the mode then answers for itself.
+            const automatic = await cloudflareApiAdapter.sslAutomaticMode(token, zoneId).catch(() => undefined);
+            if (automatic === "auto") await cloudflareApiAdapter.setSslAutomaticMode(token, zoneId, "custom");
+            await cloudflareApiAdapter.setSslMode(token, zoneId, "strict");
+        } finally {
+            this.forgetZoneSsl(zoneId);
+        }
     }
 
     /**

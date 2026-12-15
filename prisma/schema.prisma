@@ -2259,23 +2259,26 @@ model Parameter {
 }
 
 model ObjectStorageConnection {
-  id                   String         @id @default(uuid())
-  name                 String
-  organizationId       String
-  organization         Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  bucketName           String
-  endpoint             String
-  region               String
-  usePathStyle         Boolean        @default(true)
-  storageClass         String?
+  id                       String         @id @default(uuid())
+  name                     String
+  organizationId           String
+  organization             Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  bucketName               String
+  endpoint                 String
+  region                   String
+  usePathStyle             Boolean        @default(true)
+  storageClass             String?
   /// Fastploy Backups: the platform's bucket. It holds no keys; jobs get short-lived credentials instead.
-  managed              Boolean        @default(false)
-  encryptedAccessKeyId String
-  encryptedSecretKey   String
+  managed                  Boolean        @default(false)
+  encryptedAccessKeyId     String
+  encryptedSecretKey       String
   /// An IAM role Fastploy assumes with a session policy to scope each credential to one prefix; without it, an
   /// Amazon S3 key gets federation tokens, and other S3 storage gets the key itself.
-  roleArn              String?
-  backupPolicies       BackupPolicy[]
+  roleArn                  String?
+  /// The Cloudflare account in which Fastploy created the bucket's R2 API token, whose ID is the access key; the
+  /// token is deleted with the connection.
+  cloudflareTokenAccountId String?
+  backupPolicies           BackupPolicy[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
