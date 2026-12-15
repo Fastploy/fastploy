@@ -51,8 +51,10 @@ The invariants in [runtime-ux-invariants.md](../runtime-ux-invariants.md) name t
 containerd in a privileged guest, T3 multi-Server drills, T4 the bare Servers.
 
 T1 runs in pull request CI (`go-integration`, on a GitHub-hosted VM that `tools/drills/test-bed.sh ci` makes a test
-bed). The T3 and T4 drills run by hand on the test bed, which `tools/drills/test-bed.sh setup` prepares: no workflow
-runs them and no CI runner lives on the test bed.
+bed). The distro matrix (`distros.yml`, `tools/drills/dr-distros.sh`) runs T1 again every night in a virtual machine of
+each supported Ubuntu release, on its own kernel, with the preflight and the firewall across a reboot. The T3 and T4
+drills run by hand on the test bed, which `tools/drills/test-bed.sh setup` prepares: no workflow runs them and no CI
+runner lives on the test bed.
 
 | # | Drill | Tier | Passes when |
 | --- | --- | --- | --- |

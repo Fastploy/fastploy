@@ -353,11 +353,12 @@ Go structs and Zod schemas are checked against the same JSON fixtures in both su
 
 - [ADR 0031](0031-compute-layer.md), **superseded in part.** Kept: one Agent per Server, the protocol rules (hello,
   capabilities, fixtures, freezing), Ed25519 and X25519 identity, the signed Server release with its expiry, the Go
-  installer, Ubuntu 26.04 and the kernel canary, the Agent-owned firewall table, the volume filesystem and image files,
-  the `wg0` mesh and its paths, entrances by outside probe, Rebuild, and the product changes (no Replicated volumes,
-  older Longhorn and physical backups not restorable). Superseded: the Kubernetes proxy, the sealed k3s token and
-  escrow, the CSI driver, pod routing and k3s's network policy controller, high availability by Control Server count,
-  the database operators and Barman, the cluster and its add-ons, the "fixed at install" list and the order.
+  installer, Ubuntu 24.04 and 26.04 (24.04 since 2026-12-15) and the kernel canary, the Agent-owned firewall table, the
+  volume filesystem and image files, the `wg0` mesh and its paths, entrances by outside probe, Rebuild, and the product
+  changes (no Replicated volumes, older Longhorn and physical backups not restorable). Superseded: the Kubernetes proxy,
+  the sealed k3s token and escrow, the CSI driver, pod routing and k3s's network policy controller, high availability by
+  Control Server count, the database operators and Barman, the cluster and its add-ons, the "fixed at install" list and
+  the order.
 - [ADR 0033](0033-database-branching.md), **amended:** a branch is a clone of a volume snapshot on the same Server,
   started as a plain database App; hibernation is stopping that App.
 - **Amended**, each by the section above that changes it: [0002](0002-compute-credential-custody.md) (no k3s token to

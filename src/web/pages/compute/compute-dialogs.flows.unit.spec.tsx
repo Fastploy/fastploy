@@ -86,7 +86,7 @@ describe("ConnectComputeDialog", () => {
         fireEvent.click(screen.getByRole("button", { name: "Add Compute" }));
         // Requirements are folded on the same screen as the fields: what the installer's preflight checks.
         expect(screen.getByText("Requirements")).toBeTruthy();
-        expect(screen.getByText("Ubuntu 26.04 on amd64 or arm64, root access")).toBeTruthy();
+        expect(screen.getByText("Ubuntu 24.04 or 26.04 on amd64 or arm64, root access")).toBeTruthy();
         expect(
             screen.getByText(
                 "2 CPUs, 4 GB memory, at least 40 GiB free on an ext4 or XFS root disk, more on a larger disk",

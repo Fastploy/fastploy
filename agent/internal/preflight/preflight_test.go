@@ -177,9 +177,13 @@ func TestEachRefusalNamesItsRuleAndItsValue(t *testing.T) {
 		options Options
 		want    string
 	}{
-		"OS": {
-			change: func(h *fakeHost) { h.facts.OS.Version = "24.04" },
-			want:   "OS: ubuntu 24.04, only Ubuntu 26.04 is supported.",
+		"an older Ubuntu": {
+			change: func(h *fakeHost) { h.facts.OS.Version = "22.04" },
+			want:   "OS: ubuntu 22.04, only Ubuntu 24.04 and 26.04 are supported.",
+		},
+		"another distribution": {
+			change: func(h *fakeHost) { h.facts.OS = v1.OSFacts{ID: "debian", Version: "13"} },
+			want:   "OS: debian 13, only Ubuntu 24.04 and 26.04 are supported.",
 		},
 		"Architecture": {
 			change: func(h *fakeHost) { h.facts.Arch = "riscv64" },
@@ -715,5 +719,14 @@ func TestALoopDeviceTheKernelAlreadyReleasedCountsAsDetached(t *testing.T) {
 	busy := errors.New("losetup: /dev/loop4: detach failed: Device or resource busy")
 	if err := detachLoop(context.Background(), answer(busy), "/dev/loop4"); err == nil {
 		t.Fatal("a busy loop device counted as detached")
+	}
+}
+
+// Both supported LTS releases pass the OS check; point releases share their VERSION_ID.
+func TestEverySupportedUbuntuPasses(t *testing.T) {
+	for _, version := range []string{"24.04", "26.04"} {
+		if check := checkOS(v1.Facts{OS: v1.OSFacts{ID: "ubuntu", Version: version}}); !check.Passed {
+			t.Errorf("Ubuntu %s is refused: %s", version, check.Message())
+		}
 	}
 }

@@ -1,6 +1,6 @@
 /**
  * The installer's preflight (agent/internal/preflight) is the one rule for what a Server needs. Every place a customer
- * reads the requirements says what it checks: its one Ubuntu release, its CPUs, and loop mode's free disk, and none
+ * reads the requirements says what it checks: its Ubuntu releases, its CPUs, and loop mode's free disk, and none
  * asks for Docker or names a system the preflight refuses.
  */
 import { readFileSync } from "node:fs";
@@ -12,7 +12,8 @@ const read = (file) => readFileSync(path.join(ROOT, file), "utf8");
 
 const checks = read("agent/internal/preflight/checks.go");
 const plan = read("agent/internal/volumes/plan.go");
-const ubuntu = checks.match(/facts\.OS\.ID != "ubuntu" \|\| facts\.OS\.Version != "([\d.]+)"/)?.[1];
+/** The releases the preflight accepts, oldest first: ["24.04", "26.04"]. */
+const ubuntu = checks.match(/var ubuntuVersions = \[\]string\{([^}]*)\}/)?.[1].match(/\d\d\.04/g) ?? [];
 const cpus = checks.match(/minCPUs = (\d+)/)?.[1];
 /** "4 GB": the preflight counts a little under 4 GiB, as a 4 GB machine reports. */
 const memoryGB = Math.ceil((Number(checks.match(/minMemoryKiB = ([\d_]+)/)?.[1].replaceAll("_", "")) * 1024) / 1e9);
@@ -33,7 +34,7 @@ const PLACES = [
 
 describe("Server requirements", () => {
     it("reads the rule from the preflight", () => {
-        expect(ubuntu).toMatch(/^\d\d\.04$/);
+        expect(ubuntu.length).toBeGreaterThan(0);
         expect(cpus).toMatch(/^\d+$/);
         expect(volumeGiB).toBeGreaterThan(0);
         expect(reserveGiB).toBeGreaterThan(0);
@@ -48,12 +49,15 @@ describe("Server requirements", () => {
         expect(dialog).toContain("more on a larger disk");
     });
 
-    it.each(PLACES)("%s names only the Ubuntu release the preflight accepts", (file) => {
-        const text = read(file);
-        expect(text).toContain(`Ubuntu ${ubuntu}`);
+    it.each(PLACES)("%s names only the Ubuntu releases the preflight accepts", (file) => {
+        // Markdown wraps a sentence anywhere, so line breaks count as spaces.
+        const text = read(file).replaceAll(/\s+/g, " ");
+        expect(text).toContain(`Ubuntu ${ubuntu.join(" or ")}`);
         expect(text).not.toMatch(/Debian/);
-        const others = [...text.matchAll(/Ubuntu (\d\d\.04)/g)].map(([, version]) => version);
-        expect(others.filter((version) => version !== ubuntu)).toEqual([]);
+        const named = [...text.matchAll(/Ubuntu \d\d\.04(?: or \d\d\.04)*/g)].flatMap(([list]) =>
+            list.match(/\d\d\.04/g),
+        );
+        expect(named.filter((version) => !ubuntu.includes(version))).toEqual([]);
     });
 
     it.each(PLACES.filter((file) => file !== "CONTRIBUTING.md" && file !== "public/docs/concepts.md"))(

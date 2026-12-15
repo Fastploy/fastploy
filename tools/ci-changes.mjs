@@ -20,9 +20,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Documentation alone runs no test. */
 export const DOCS_PATHS = /^(docs\/|\.agents\/|deploy\/README\.md$|[^/]+\.md$)/;
-/** The Agent's tests also replay the runtime's rollout scenario corpus, so a change to the corpus runs them. */
+/**
+ * The Agent's tests also replay the runtime's rollout scenario corpus, and go-integration runs them with the drill
+ * tools (test-bed.sh, guest.mjs, agent-tests.sh), so a change to either runs them.
+ */
 export const GO_PATHS =
-    /^(agent|backup-runner|proxy)\/|^go\.work(\.sum)?$|^src\/__tests__\/fixtures\/runtime-rollouts\//;
+    /^(agent|backup-runner|proxy)\/|^go\.work(\.sum)?$|^src\/__tests__\/fixtures\/runtime-rollouts\/|^tools\/drills\/(test-bed\.sh|guest\.mjs|agent-tests\.sh)$/;
 /** The dashboard's smoke suite runs the production build, so whatever that build or its server reads selects it. */
 export const E2E_PATHS =
     /^(src|prisma|e2e|public|\.yarn\/patches)\/|^(package\.json|yarn\.lock|vite\.config\.mts|postcss\.config\.mjs|tsconfig\.json|prisma\.config\.ts|playwright\.config\.ts)$/;

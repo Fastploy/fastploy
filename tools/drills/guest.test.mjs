@@ -64,6 +64,28 @@ describe("guest.mjs create", () => {
         ]);
     });
 
+    it("boots a virtual machine of another release from its image, with the drill-vm profile", () => {
+        const guest = parseCreate(["vm-noble", "--bridge", "br-pub", "--image", "ubuntu/24.04", "--vm"]);
+        expect(guest).toMatchObject({ image: "ubuntu/24.04", vm: true });
+        expect(initArguments(guest, new Date("2026-12-15T12:00:00Z")).slice(0, 6)).toEqual([
+            "init",
+            "images:ubuntu/24.04",
+            "vm-noble",
+            "--vm",
+            "--profile",
+            "drill-vm",
+        ]);
+        expect(parseCreate(["h1", "--bridge", "br-pub"])).toMatchObject({ image: "ubuntu/26.04", vm: false });
+    });
+
+    it.each([
+        [["--image", "debian/13"], "--image is one of"],
+        [["--vm", "--root-fs", "xfs"], "--vm takes neither"],
+        [["--vm", "--device", "20GiB"], "--vm takes neither"],
+    ])("refuses %j", (extra, message) => {
+        expect(() => parseCreate(["g1", "--bridge", "br-pub", ...extra])).toThrow(message);
+    });
+
     it("attaches managed bridges by network and br-cgnat by parent at its MTU", () => {
         expect(nicArguments(parseCreate(["a1", "--bridge", "br-sym"]))).toEqual([
             "config",

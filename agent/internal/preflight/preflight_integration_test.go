@@ -39,7 +39,7 @@ func TestThePreflightReadsThisServer(t *testing.T) {
 		}
 	}
 	if !byName[CheckOS].Passed || !byName[CheckArchitecture].Passed {
-		t.Fatalf("the guest is not Ubuntu 26.04 on amd64 or arm64: %+v %+v", byName[CheckOS], byName[CheckArchitecture])
+		t.Fatalf("the guest is not a supported Ubuntu on amd64 or arm64: %+v %+v", byName[CheckOS], byName[CheckArchitecture])
 	}
 	if report.Fsync == nil || report.Fsync.RootP99Micros <= 0 {
 		t.Fatalf("fsync on the root was not measured: %+v", byName[CheckFsync])

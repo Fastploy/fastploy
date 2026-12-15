@@ -109,8 +109,9 @@ jobs:
         run: go vet ./... && go test -race ./...
   # Tier T1 (docs/runtime-ux-invariants.md): the Agent's tests as root in a throwaway privileged Incus container (Ubuntu 26.04), where kernel WireGuard, nftables, loop devices and XFS work. The
   # GitHub-hosted VM is made a test bed for the job by tools/drills/test-bed.sh ci (docs/release-workflow.md#runners).
-  # The test binaries build on the runner and run in the container through go test -exec; tests behind the
-  # integration build tag run there only.
+  # tools/drills/agent-tests.sh builds the test binaries on the runner and runs them in the container through go test
+  # -exec; tests behind the integration build tag run there only. distros.yml runs the same tests in a virtual machine
+  # of each supported Ubuntu release.
   go-integration:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -128,30 +129,10 @@ jobs:
         run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tools/drills/test-bed.sh ci
       - name: Use the test bed's Node
         run: echo /opt/fastploy-drill/node/bin >> "$GITHUB_PATH"
-      # The runtime's tests replay the rollout corpus from the source tree, at the same path as on the runner.
       - name: Create the container
-        run: |
-          node tools/drills/guest.mjs create "$GUEST" --bridge br-pub --job "$GUEST"
-          node tools/drills/guest.mjs push "$GUEST" agent "$GITHUB_WORKSPACE/agent"
-          node tools/drills/guest.mjs push "$GUEST" src/__tests__/fixtures/runtime-rollouts \
-            "$GITHUB_WORKSPACE/src/__tests__/fixtures/runtime-rollouts"
-      # The Ubuntu image is minimal: the Volumes' tests make and grow XFS file systems, and the firewall's and the
-      # mesh's and the container network's build network namespaces with ip and load their rules with nft.
-      - name: Install the tests' tools in the container
-        run: >-
-          node tools/drills/guest.mjs exec "$GUEST" -- sh -c
-          'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xfsprogs nftables iproute2 apparmor >/dev/null'
-      # The runtime's tests run Fastploy's containerd from the programs install step 8 puts in place, fastploy-init
-      # (built as the release builds it) among them.
-      - name: Put the runtime's programs in the container
-        run: |
-          node tools/server-bundle.mjs runtime "$RUNNER_TEMP/runtime-bin"
-          (cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/runtime-bin/fastploy-init" ./cmd/fastploy-init)
-          node tools/drills/guest.mjs push "$GUEST" "$RUNNER_TEMP/runtime-bin" /usr/local/lib/fastploy/bin
-      # One package at a time: the packages share the guest's systemd and mounts (install and volumes both write
-      # fastploy-volumes.service), so parallel packages race.
-      - working-directory: agent
-        run: go test -p 1 -tags integration -exec "node $GITHUB_WORKSPACE/tools/drills/guest.mjs exec-test $GUEST" ./...
+        run: node tools/drills/guest.mjs create "$GUEST" --bridge br-pub --job "$GUEST"
+      - name: Run the Agent's tests in the container
+        run: bash tools/drills/agent-tests.sh "$GUEST"
   # The static checks (about 13 seconds together) and the selected unit, DOM and tools specs. Tests run without
   # coverage: the whole-project coverage and CRAP report runs nightly (nightly.yml).
   check:

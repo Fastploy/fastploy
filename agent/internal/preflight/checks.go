@@ -37,10 +37,14 @@ var requiredPorts = []Port{
 	{27017, "tcp", false}, {443, "udp", false}, {51820, "udp", false}, {53, "tcp", true}, {53, "udp", true},
 }
 
+// ubuntuVersions are the Ubuntu LTS releases a Server may run, each proven by the distro matrix
+// (tools/drills/dr-distros.sh) on its own kernel.
+var ubuntuVersions = []string{"24.04", "26.04"}
+
 func checkOS(facts v1.Facts) Check {
 	value := facts.OS.ID + " " + facts.OS.Version
-	if facts.OS.ID != "ubuntu" || facts.OS.Version != "26.04" {
-		return refused(CheckOS, value, "only Ubuntu 26.04 is supported.")
+	if facts.OS.ID != "ubuntu" || !slices.Contains(ubuntuVersions, facts.OS.Version) {
+		return refused(CheckOS, value, "only Ubuntu 24.04 and 26.04 are supported.")
 	}
 	return passed(CheckOS, value)
 }

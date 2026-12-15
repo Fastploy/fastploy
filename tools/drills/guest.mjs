@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Drill guests: privileged Incus system containers with nesting, from the Ubuntu 26.04 image, created and
-// destroyed per job on the test bed that tools/drills/test-bed.sh sets up. Containers, kernel WireGuard, nftables with
-// NFLOG, loop devices, XFS reflink, FIFREEZE and FICLONE all work inside them.
+// Drill guests: privileged Incus system containers with nesting, or virtual machines that boot their release's own
+// kernel (--vm, where the test bed has /dev/kvm), from an Ubuntu image (26.04 unless --image says another), created
+// and destroyed per job on the test bed that tools/drills/test-bed.sh sets up. Containers, kernel WireGuard, nftables
+// with NFLOG, loop devices, XFS reflink, FIFREEZE and FICLONE all work inside them.
 //
-//   guest.mjs create <name> --bridge <bridge> [--root-size 10GiB] [--root-fs ext4|xfs] [--cpus 2] [--memory 2GiB]
-//                    [--device <size>] [--job <id>]
+//   guest.mjs create <name> --bridge <bridge> [--image ubuntu/26.04] [--vm] [--root-size 10GiB] [--root-fs ext4|xfs]
+//                    [--cpus 2] [--memory 2GiB] [--device <size>] [--job <id>]
 //   guest.mjs exec <name> [--cwd <dir>] [--env KEY=VALUE]... -- <command> [args...]
 //   guest.mjs exec-test <name> <binary> [args...]   for go test -exec: runs a test binary as root in the guest
 //   guest.mjs push <name> <directory> <guest directory>
@@ -26,8 +27,8 @@ import { incusQuery, run, runInteractive, runMain, UsageError, waitFor } from ".
 import { bridges } from "./net.mjs";
 
 const usage = `Usage:
-  guest.mjs create <name> --bridge <${bridges.map((bridge) => bridge.name).join("|")}> [--root-size 10GiB]
-                   [--root-fs ext4|xfs] [--cpus 2] [--memory 2GiB] [--device <size>] [--job <id>]
+  guest.mjs create <name> --bridge <${bridges.map((bridge) => bridge.name).join("|")}> [--image ubuntu/26.04] [--vm]
+                   [--root-size 10GiB] [--root-fs ext4|xfs] [--cpus 2] [--memory 2GiB] [--device <size>] [--job <id>]
   guest.mjs exec <name> [--cwd <dir>] [--env KEY=VALUE]... -- <command> [args...]
   guest.mjs exec-test <name> <binary> [args...]
   guest.mjs push <name> <directory> <guest directory>
@@ -35,7 +36,8 @@ const usage = `Usage:
   guest.mjs reap [--keep-job <id>]
   guest.mjs list`;
 
-export const image = "images:ubuntu/26.04";
+/** The releases a guest may run: the supported ones, and 22.04 to prove the preflight refuses it. */
+export const images = ["ubuntu/22.04", "ubuntu/24.04", "ubuntu/26.04"];
 // The storage pool and its LVM volume group share the name; test-bed.sh creates both.
 const pool = "drill";
 const deviceInGuest = "/dev/disk/by-id/fastploy-drill-dev";
@@ -69,6 +71,8 @@ export function parseCreate(args) {
         allowPositionals: true,
         options: {
             bridge: { type: "string" },
+            image: { type: "string", default: "ubuntu/26.04" },
+            vm: { type: "boolean", default: false },
             "root-size": { type: "string", default: "10GiB" },
             "root-fs": { type: "string", default: "ext4" },
             cpus: { type: "string", default: "2" },
@@ -82,9 +86,15 @@ export function parseCreate(args) {
     if (!bridge)
         throw new UsageError(`--bridge must be one of the drill bridges, not ${values.bridge ?? "(none)"}.`, usage);
     if (!["ext4", "xfs"].includes(values["root-fs"])) throw new UsageError("--root-fs is ext4 or xfs.", usage);
+    if (!images.includes(values.image)) throw new UsageError(`--image is one of ${images.join(", ")}.`, usage);
+    // A virtual machine's root is its image's own disk, and a named device would need a path of its own.
+    if (values.vm && (values["root-fs"] !== "ext4" || values.device))
+        throw new UsageError("--vm takes neither --root-fs nor --device.", usage);
     return {
         name: guestName(positionals[0]),
         bridge,
+        image: values.image,
+        vm: values.vm,
         rootSize: option(values["root-size"], sizePattern, "--root-size is a size like 10GiB."),
         rootFs: values["root-fs"],
         cpus: option(values.cpus, /^([1-9]|1[0-6])$/, "--cpus is 1 to 16."),
@@ -98,10 +108,9 @@ export function parseCreate(args) {
 export function initArguments(guest, now = new Date()) {
     return [
         "init",
-        image,
+        `images:${guest.image}`,
         guest.name,
-        "--profile",
-        "drill",
+        ...(guest.vm ? ["--vm", "--profile", "drill-vm"] : ["--profile", "drill"]),
         "--config",
         "user.fastploy.drill=true",
         "--config",
@@ -140,7 +149,20 @@ async function create(args) {
     await run("incus", nicArguments(guest));
     if (guest.device) await attachDevice(guest);
     await run("incus", ["start", guest.name]);
-    const address = await waitFor(`${guest.name}'s address`, () => guestAddress(guest.name));
+    // A virtual machine boots its kernel and starts its Incus agent first, slower again under nested virtualization.
+    const timeoutMs = guest.vm ? 600_000 : 120_000;
+    const address = await waitFor(`${guest.name}'s address`, () => guestAddress(guest.name), { timeoutMs });
+    // A virtual machine's address can come from its DHCP lease before its Incus agent runs exec.
+    if (guest.vm)
+        await waitFor(
+            `${guest.name}'s Incus agent`,
+            () =>
+                run("incus", ["exec", guest.name, "--", "true"]).then(
+                    () => true,
+                    () => undefined,
+                ),
+            { timeoutMs },
+        );
     console.log(
         JSON.stringify({ name: guest.name, bridge: guest.bridge.name, address, seconds: (Date.now() - start) / 1000 }),
     );
@@ -175,10 +197,17 @@ async function attachDevice(guest) {
     ]);
 }
 
+/** A container's eth0 address; a virtual machine names its card itself, and reports it once its Incus agent runs. */
 async function guestAddress(name) {
     const state = await incusQuery(`/1.0/instances/${name}/state`);
-    return state.network?.eth0?.addresses?.find((entry) => entry.family === "inet" && entry.scope === "global")
-        ?.address;
+    const cards = Object.entries(state.network ?? {})
+        .filter(([card]) => card !== "lo")
+        .sort(([a], [b]) => (a === "eth0" ? -1 : b === "eth0" ? 1 : 0));
+    for (const [, card] of cards) {
+        const found = card.addresses?.find((entry) => entry.family === "inet" && entry.scope === "global");
+        if (found) return found.address;
+    }
+    return undefined;
 }
 
 /** Parses `exec`'s arguments: options, then `--`, then the command as given. */
