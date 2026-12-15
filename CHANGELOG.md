@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.71.0](https://github.com/Fastploy/fastploy/compare/v0.70.9...v0.71.0) (2026-12-15)
+
+### Features
+
+* **dashboard:** group the sidebar, protect Environments once they hold data, duplicate an Environment ([#147](https://github.com/Fastploy/fastploy/issues/147)) ([4dbb75a](https://github.com/Fastploy/fastploy/commit/4dbb75a542f435b7a422a2a2d427e0a8485f3125))
+
 ## [0.70.9](https://github.com/Fastploy/fastploy/compare/v0.70.8...v0.70.9) (2026-12-15)
 
 ### Bug Fixes
