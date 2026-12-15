@@ -45,9 +45,13 @@ node "$here/guest.mjs" create "$guest" --bridge br-pub --image "$image" --vm --r
   --memory 8GiB --job "${GITHUB_RUN_ID:-manual}"
 incus file push --quiet --mode 0755 "$work/fastploy-agent" "$guest/usr/local/bin/fastploy-agent"
 in_guest sh -c '. /etc/os-release && echo "$PRETTY_NAME, kernel $(uname -r)"'
-# As on a Server someone just rented: booted, its root grown by cloud-init, and its clock synchronized.
-in_guest sh -c 'cloud-init status --wait >/dev/null 2>&1; systemctl is-system-running --wait >/dev/null; for _ in $(seq 1 60); do [ "$(timedatectl show --property=NTPSynchronized --value)" = yes ] && exit 0; sleep 5; done; echo "the clock did not synchronize" >&2; exit 1' ||
-  true
+# As on a Server someone just rented: cloud-init done (2 is done with a recoverable error) and the root grown, every
+# unit started, and the clock synchronized.
+in_guest sh -c 'cloud-init status --wait >/dev/null 2>&1 || [ $? = 2 ]' || fail "cloud-init did not finish"
+state="$(in_guest systemctl is-system-running --wait || true)"
+[ "$state" = running ] || fail "the guest booted $state: $(in_guest systemctl list-units --state=failed --no-legend --plain)"
+in_guest sh -c 'for _ in $(seq 1 60); do [ "$(timedatectl show --property=NTPSynchronized --value)" = yes ] && exit 0; sleep 5; done; exit 1' ||
+  fail "the clock did not synchronize"
 in_guest df -h /
 
 log "preflight"
@@ -69,11 +73,16 @@ packages="$(sed -n 's/^var packages = \[\]string{\(.*\)}$/\1/p' "$here/../../age
 [ -n "$packages" ] || fail "install step 3's packages were not found in agent/internal/install/steps.go"
 # shellcheck disable=SC2086 # the package names are one word each
 in_guest env DEBIAN_FRONTEND=noninteractive sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends "$@" >/dev/null' sh $packages
-in_guest sh -c 'fastploy-agent firewall install && fastploy-agent --apply-security >/dev/null' <<'JSON'
+in_guest fastploy-agent firewall install
+# --apply-security exits 0 when only part of the state applied; what did not is the result's error.
+applied="$(in_guest fastploy-agent --apply-security <<'JSON'
 {"revision":"distros","lockdown":"STANDARD","trustedInterfaces":[],"automaticUpdates":null,
  "rules":[{"protocol":"tcp","portStart":80,"portEnd":80,"source":""}],
  "blocking":{"addresses":[],"countries":[],"countryRangesHash":"","exempt":[]}}
 JSON
+)"
+python3 -c 'import json,sys; r=json.loads(sys.argv[1]); sys.exit(r.get("error") or None)' "$applied" ||
+  fail "the Standard lockdown did not apply"
 boot_before="$(in_guest cat /proc/sys/kernel/random/boot_id)"
 incus restart "$guest" --timeout 300
 # Incus's agent in the guest answers once the guest has booted far enough to start it.
@@ -85,7 +94,9 @@ done
 [ -n "$boot_after" ] && [ "$boot_after" != "$boot_before" ] || fail "the guest did not come back from the reboot"
 in_guest systemctl is-system-running --wait >/dev/null || true
 in_guest systemctl is-active --quiet fastploy-firewall.service || fail "fastploy-firewall.service is not active after the reboot"
-grep -q 'chain protect_ports' <<<"$(in_guest nft list table inet fastploy)" || fail "the firewall table is not loaded after the reboot"
+# The lockdown's inbound chain with its one rule, which only the security state puts in the table.
+inbound="$(in_guest nft list chain inet fastploy inbound)" || fail "the lockdown is not loaded after the reboot"
+grep -qE 'tcp dport 80 .*accept' <<<"$inbound" || fail "the lockdown lost its tcp 80 rule across the reboot: $inbound"
 failed="$(in_guest systemctl list-units --state=failed --no-legend --plain)"
 [ -z "$failed" ] || fail "units failed during the boot: $failed"
 in_guest fastploy-agent firewall uninstall

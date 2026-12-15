@@ -8,8 +8,8 @@
 #   test-bed.sh clean [--reboot]  remove everything setup added, leaving the bare OS; --reboot restarts afterwards
 #   test-bed.sh check             after clean and a reboot: only Tailscale listens, no unit failed, nothing left
 #   test-bed.sh ci [--vms]        make the hosted CI VM a job runs on a test bed for that job (tests.yml's
-#                                 go-integration): only on GitHub Actions, never on a Server; --vms adds QEMU and
-#                                 the drill-vm profile for virtual machine guests (distros.yml)
+#                                 go-integration, distros.yml): only on GitHub Actions, never on a Server; --vms
+#                                 adds QEMU and the drill-vm profile for virtual machine guests (distros.yml)
 #
 # Never touches tailscaled, /etc/ssh or the hosting provider's agents: Tailscale is the only way in. Incus's bridges
 # and the drill NAT live in their own nftables tables (inet incus, ip fastploy_drill); the ruleset is never flushed.
@@ -56,7 +56,7 @@ fail() {
 }
 
 if [ "$(id -u)" -ne 0 ]; then fail 'run as root.'; fi
-# A GitHub-hosted VM lives for one job: its host OS may be older, since the guests bring Ubuntu 26.04.
+# A GitHub-hosted VM lives for one job: its host OS may be older, since the guests bring their own Ubuntu.
 if [ "$mode" = ci ] && { [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; }; then
   fail 'ci runs only on a GitHub-hosted Actions VM (sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT).'
 fi

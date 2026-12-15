@@ -2,22 +2,29 @@ name: Distros
 # The distro matrix (tools/drills/dr-distros.sh): each Ubuntu release in a virtual machine that boots its own kernel,
 # on a GitHub-hosted VM made a test bed with virtual machine guests (test-bed.sh ci --vms). The supported releases run
 # the preflight, the firewall across a real reboot and the Agent's T1 tests; 22.04 proves the preflight refuses it. It
-# runs every night, by hand, and on a pull request labelled run:distros (docs/release-workflow.md).
+# runs every night, by hand, and on a ready pull request labelled run:distros (docs/release-workflow.md); a nightly
+# failure opens the rolling issue "Nightly distro matrix".
 on:
   schedule:
     - cron: "53 3 * * *"
   workflow_dispatch:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 permissions:
   contents: read
+# Another label on the pull request gets a group of its own, so it neither cancels a run nor starts one.
 concurrency:
-  group: distros-${{ github.event.pull_request.number || github.ref }}
+  group: >-
+    distros-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled'
+    && github.event.label.name != 'run:distros' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   distro:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run:distros')
+    if: >-
+      github.event_name != 'pull_request' || (!github.event.pull_request.draft
+      && contains(github.event.pull_request.labels.*.name, 'run:distros')
+      && (github.event.action != 'labeled' || github.event.label.name == 'run:distros'))
     strategy:
       fail-fast: false
       matrix:
@@ -37,3 +44,36 @@ jobs:
         run: echo /opt/fastploy-drill/node/bin >> "$GITHUB_PATH"
       - name: Run the distro drill
         run: bash tools/drills/dr-distros.sh "${{ matrix.image }}"
+  # Keeps the rolling issue of the nightly run: open while a release failed, closed once every one passes.
+  report:
+    needs: [distro]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: tools
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Update the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.distro.result }}
+        run: |
+          set -euo pipefail
+          title='Nightly distro matrix'
+          if [ "$RESULT" = success ]; then
+            node tools/rolling-issue.mjs close "$title" "Green again in $RUN_URL."
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          printf 'The nightly distro matrix of `main` at %s did not pass (%s): %s\n' "$GITHUB_SHA" "$RESULT" "$RUN_URL" >"$body"
+          node tools/rolling-issue.mjs open "$title" "$body"
+          exit 1
