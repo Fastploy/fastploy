@@ -1,7 +1,7 @@
 import {
     IconArrowUpRight as ExternalIcon,
     IconBrandGithub as GithubIcon,
-    IconPlus as PlusIcon,
+    IconCirclePlusFilled as PlusIcon,
     IconRefresh as RefreshIcon,
     IconUnlink as UnlinkIcon,
 } from "@tabler/icons-react";
@@ -11,17 +11,10 @@ import type { GitHubInstallationHealthModel } from "@/shared/model/github-app.mo
 import { LearnMore } from "@/web/components/custom/learn-more";
 import { Button } from "@/web/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
-import IntegrationCard, {
-    ConnectedCount,
-    IntegrationMenu,
-    IntegrationRow,
-    IntegrationRows,
-    RowMark,
-} from "./integration-card";
+import IntegrationCard, { IntegrationMenu, IntegrationRow, RowMark, ServiceState } from "./integration-card";
 import { useGitHubInstallations } from "./use-github-installations";
 
 const connectionLabels = {
@@ -53,13 +46,26 @@ export default function GitHubInstallationsCard({
             /* The mutation showed the problem. */
         }
     };
+    const problems = installations.filter(
+        (item) => item.connectionStatus !== "connected" && item.connectionStatus !== "checking",
+    ).length;
     return (
         <IntegrationCard
             icon={<GithubIcon />}
             title="GitHub"
-            // Until GitHub answers, "0 connected" beside three listed installations would be wrong.
             status={
-                !checking && installations.length > 0 && <ConnectedCount count={connected} emptyLabel="0 connected" />
+                !configured ? (
+                    "Isn't available on this Fastploy yet."
+                ) : installations.length === 0 ? undefined : checking ? (
+                    <ServiceState tone="off">Checking…</ServiceState>
+                ) : (
+                    <ServiceState
+                        tone={connected === 0 ? "warn" : problems > 0 ? "warn" : "ok"}
+                        facts={installations.map(({ accountLogin }) => accountLogin)}
+                    >
+                        {connected === 0 ? "Needs attention" : problems > 0 ? `${connected} connected` : "Connected"}
+                    </ServiceState>
+                )
             }
             description={
                 <>
@@ -70,27 +76,26 @@ export default function GitHubInstallationsCard({
             actions={
                 configured && (
                     <Button variant="outline" size="sm" onClick={Actions.handler(connect)}>
-                        <PlusIcon /> Add GitHub account
+                        {installations.length > 0 ? (
+                            <>
+                                <PlusIcon /> Add GitHub account
+                            </>
+                        ) : (
+                            "Connect"
+                        )}
                     </Button>
                 )
             }
         >
-            {installations.length ? (
-                <IntegrationRows>
-                    {installations.map((installation) => (
-                        <InstallationRow
-                            key={installation.id}
-                            installation={installation}
-                            refreshing={refreshing}
-                            onRefresh={refresh}
-                        />
-                    ))}
-                </IntegrationRows>
-            ) : (
-                <p className="px-6 py-4 text-copy-13 text-muted-foreground">
-                    {configured ? "No GitHub accounts connected" : "GitHub isn't available on this Fastploy yet."}
-                </p>
-            )}
+            {installations.length > 0 &&
+                installations.map((installation) => (
+                    <InstallationRow
+                        key={installation.id}
+                        installation={installation}
+                        refreshing={refreshing}
+                        onRefresh={refresh}
+                    />
+                ))}
         </IntegrationCard>
     );
 }
@@ -101,14 +106,14 @@ function AccountAvatar({ login }: { login: string }) {
     return (
         <RowMark shape="round">
             {failed ? (
-                <span className="text-label-13 text-foreground">{Array.from(login)[0]?.toUpperCase() ?? "G"}</span>
+                <span>{Array.from(login)[0]?.toUpperCase() ?? "G"}</span>
             ) : (
                 <img
                     src={`https://avatars.githubusercontent.com/${encodeURIComponent(login)}?size=64`}
                     alt=""
                     width={32}
                     height={32}
-                    className="size-full object-cover"
+                    className="size-full rounded-full object-cover"
                     onError={() => setFailed(true)}
                 />
             )}
@@ -150,13 +155,9 @@ function InstallationRow({
                 selectionLabels[installation.repositorySelection] ?? installation.repositorySelection
             }`}
             status={
-                <StatusBadge
-                    size="sm"
-                    tone={status === "connected" ? "success" : status === "checking" ? "neutral" : "warning"}
-                    busy={status === "checking"}
-                >
+                <ServiceState tone={status === "connected" ? "ok" : status === "checking" ? "off" : "warn"}>
                     {connectionLabels[status]}
-                </StatusBadge>
+                </ServiceState>
             }
             menu={
                 <IntegrationMenu label={`${installation.accountLogin} connection`}>

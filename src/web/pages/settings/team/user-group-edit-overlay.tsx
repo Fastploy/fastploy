@@ -57,12 +57,19 @@ export default function RoleEditOverlay({
     children,
     userGroup,
     projects,
+    open,
+    onOpenChange,
 }: {
-    children: React.ReactNode;
+    /** The button that opens it; leave it out and control `open` to open it from a menu. */
+    children?: React.ReactNode;
     userGroup?: TeamGroup;
     projects: TeamProject[];
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
 }) {
-    const [isOpen, setIsOpen] = useState<boolean>(false);
+    const [ownOpen, setOwnOpen] = useState<boolean>(false);
+    const isOpen = open ?? ownOpen;
+    const setIsOpen = onOpenChange ?? setOwnOpen;
 
     const [projectPermissions, setProjectPermissions] = useState<UiProjectPermission[]>([]);
 

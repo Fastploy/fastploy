@@ -125,7 +125,7 @@ test.describe("Account", () => {
         await page.goto("/settings/account");
         const zones = page.getByRole("radiogroup", { name: "Time zone" });
         await expect(zones.getByRole("radio", { name: "Your time zone", checked: true })).toBeVisible();
-        await expect(page.getByText(`This browser is in Europe/Berlin.`)).toBeVisible();
+        await expect(page.getByText("This browser is in Europe/Berlin")).toBeVisible();
         const utc = zones.getByRole("radio", { name: "UTC", checked: true });
         await untilVisible(() => zones.getByRole("radio", { name: "UTC" }).click(), utc);
         await page.reload();
@@ -134,18 +134,18 @@ test.describe("Account", () => {
 });
 
 test("an API key is created, works, and stops working once deleted", async ({ page, freshOwner, request }) => {
-    await page.goto("/settings/account");
-    await page.getByRole("link", { name: "API keys" }).click();
-    await expect(page).toHaveURL("/settings/api-keys");
+    await page.goto("/settings/cli");
+    await page.getByRole("link", { name: "Manage API keys" }).click();
+    await expect(page).toHaveURL("/settings/account#api-keys");
     const create = await openDialog(page, "Create API key");
     await create.getByLabel("Name").fill("CI deploys");
     await create.getByRole("button", { name: "Create key" }).click();
-    const reveal = page.getByRole("dialog", { name: "Copy your API key" });
+    const reveal = page.getByRole("dialog", { name: "CI deploys" });
     const rawKey = (await reveal.getByText(/^[\w-]{64}$/).textContent()) ?? "";
     const whoami = () => request.get("/api/v1/whoami", { headers: { authorization: `Bearer ${rawKey}` } });
     expect((await whoami()).status()).toBe(200);
     expect(await (await whoami()).text()).toContain(freshOwner.email);
-    await reveal.getByRole("button", { name: "Close" }).last().click();
+    await reveal.getByRole("button", { name: "Done" }).click();
     await expect(page.getByText("CI deploys")).toBeVisible();
 
     await page.getByRole("button", { name: "Delete API key CI deploys" }).click();

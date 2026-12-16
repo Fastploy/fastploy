@@ -1,26 +1,38 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import type { ReactNode } from "react";
+import { type Control, useForm } from "react-hook-form";
+import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import { type AlertEmailSettingsModel, alertEmailSettingsZodModel } from "@/shared/model/alert.model";
-import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
-import { SwitchFormField } from "@/web/components/custom/switch-form-field";
+import { FormControl, FormField, FormItem } from "@/web/components/ui/form";
+import { Switch } from "@/web/components/ui/switch";
 import { useApiForm } from "@/web/lib/api/use-api-form";
+import { SetFormSection, SetRow } from "../settings-parts";
 
+/** Whether Alert emails go to the owners and admins at all, and to the signed-in person. */
 export default function AlertEmailSettings({
     settings,
     emailAvailable,
+    email,
 }: {
     settings: AlertEmailSettingsModel;
     emailAvailable: boolean;
+    /** The signed-in person's address, where "Email me" sends. */
+    email?: string;
 }) {
     const form = useForm<AlertEmailSettingsModel>({
         resolver: zodResolver(alertEmailSettingsZodModel),
         defaultValues: settings,
     });
-    const save = useApiForm(appContracts.saveAlertEmailSettings, { form, input: (values) => ({ body: values }) });
+    const save = useApiForm(appContracts.saveAlertEmailSettings, {
+        form,
+        input: (values) => ({ body: values }),
+        onSuccess: () => toast.success("Alert emails saved"),
+    });
 
     return (
-        <SettingsFormCard
+        <SetFormSection
+            id="alert-emails"
             title="Alert emails"
             description={
                 emailAvailable
@@ -28,16 +40,43 @@ export default function AlertEmailSettings({
                     : "Email isn't set up yet. Alerts show on the Alerts page and Webhooks."
             }
             form={form}
-            mutation={save}
-            saved="Alert emails saved"
+            save={save}
         >
-            <SwitchFormField
+            <SwitchRow
                 control={form.control}
                 name="organization"
                 label="Email owners and admins"
-                description="Off stops Alert emails for everyone."
+                hint="Off stops Alert emails for everyone."
             />
-            <SwitchFormField control={form.control} name="me" label="Email me" />
-        </SettingsFormCard>
+            <SwitchRow control={form.control} name="me" label="Email me" hint={email} />
+        </SetFormSection>
+    );
+}
+
+function SwitchRow({
+    control,
+    name,
+    label,
+    hint,
+}: {
+    control: Control<AlertEmailSettingsModel>;
+    name: keyof AlertEmailSettingsModel;
+    label: string;
+    hint?: ReactNode;
+}) {
+    return (
+        <FormField
+            control={control}
+            name={name}
+            render={({ field }) => (
+                <FormItem className="block">
+                    <SetRow label={label} hint={hint}>
+                        <FormControl>
+                            <Switch aria-label={label} checked={field.value} onCheckedChange={field.onChange} />
+                        </FormControl>
+                    </SetRow>
+                </FormItem>
+            )}
+        />
     );
 }

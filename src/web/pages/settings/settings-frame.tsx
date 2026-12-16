@@ -11,7 +11,7 @@ export function SettingsFrame({ children }: { children: ReactNode }) {
     const isAdmin = permissions?.can.manageOrganization === true;
     return (
         // One column under 1024px that never outgrows the screen; the section links scroll sideways instead.
-        <div className="settings-layout">
+        <div className="settings settings-layout">
             <SettingsNavigation isAdmin={isAdmin} />
             <div className="min-w-0">{children}</div>
         </div>

@@ -61,7 +61,7 @@ const settingsPages: Destination[] = [
     {
         id: "settings:api-keys",
         label: "API keys",
-        href: "/settings/api-keys",
+        href: "/settings/account#api-keys",
         icon: ProductIcon.settings,
         keywords: ["token", "access key", "CLI", "CI"],
     },
