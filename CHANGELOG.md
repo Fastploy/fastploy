@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.88.0](https://github.com/Fastploy/fastploy/compare/v0.87.1...v0.88.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's Backups ([#168](https://github.com/Fastploy/fastploy/issues/168)) ([1371fcf](https://github.com/Fastploy/fastploy/commit/1371fcf640a2442380a1a158bdbbe730ea596ca4))
+
+### Bug Fixes
+
+* **auth:** drop the session cookie cache so an Organization switch always sticks ([#167](https://github.com/Fastploy/fastploy/issues/167)) ([0cadee2](https://github.com/Fastploy/fastploy/commit/0cadee25593c9d9ecf67f77e1df9396a3fd1599c))
+
 ## [0.87.1](https://github.com/Fastploy/fastploy/compare/v0.87.0...v0.87.1) (2026-12-16)
 
 ### Bug Fixes
