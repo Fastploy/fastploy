@@ -12,8 +12,8 @@ import { environmentLabel } from "@/shared/format/environment";
 import { alertKindLabels } from "@/shared/model/alert.model";
 import { type DeploymentRecordStatus, describeStatus } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
-import { DISK_USAGE_THRESHOLDS } from "@/shared/utils/disk-usage.utils";
 import type { AppState } from "@/web/lib/utils/app-state.utils";
+import { USAGE_LEVELS } from "@/web/lib/utils/usage-tone.utils";
 
 export type OverviewApp = z.output<typeof overviewAppSchema>;
 export type OverviewProject = OverviewData["projects"][number];
@@ -95,6 +95,14 @@ const REASON_RANK: Reason[] = [
     "CERTIFICATE_FAILED",
     "VOLUME_FULL",
     "SERVER_VOLUME_SPACE_LOW",
+    // Usage past its level: worth a look, nothing is down.
+    "SERVER_DISK_HIGH",
+    "SERVER_MEMORY_HIGH",
+    "APP_SERVER_ERRORS",
+    "APP_MEMORY_HIGH",
+    "SERVER_CPU_HIGH",
+    "APP_SLOW_RESPONSES",
+    "APP_CPU_HIGH",
     "BACKUP_FAILED",
     "CRON_JOB_FAILED",
     "BACKUP_STUCK",
@@ -116,6 +124,8 @@ export const alertRank = (reason: Reason) => REASON_RANK.indexOf(reason);
 const FIRST_WARNING = alertRank("VOLUME_FULL");
 const attentionTone = (reason: Reason): AttentionItem["tone"] =>
     alertRank(reason) < FIRST_WARNING ? "danger" : "warning";
+/** An Alert's colour wherever it shows: the Overview's Needs attention and the Alerts page. */
+export const alertTone = (kind: AlertKind) => attentionTone(kind);
 const REPLICA_PROBLEMS: Reason[] = ["REPLICA_CRASH_LOOP", "REPLICA_OUT_OF_MEMORY"];
 /** Alerts about a part of an App, named by its mount path, not about the App as a whole. */
 const VOLUME_PROBLEMS: AlertKind[] = ["VOLUME_FULL", "VOLUME_UNHEALTHY"];
@@ -359,13 +369,6 @@ function sameChange([first, ...rest]: OverviewDeployment[], next: OverviewDeploy
         Math.abs(Date.parse(first.createdAt) - Date.parse(next.createdAt)) <= SAME_CHANGE_MS
     );
 }
-
-/** Where a Server's use turns amber and red: CPU and memory as the Compute page's meters, a disk at its own levels. */
-export const USAGE_LEVELS = {
-    cpuPercent: { warn: 70, critical: 90 },
-    ramPercent: { warn: 70, critical: 90 },
-    diskPercent: DISK_USAGE_THRESHOLDS,
-} as const;
 
 const USAGE_WORDS = { cpuPercent: "CPU", ramPercent: "memory", diskPercent: "disk" } as const;
 

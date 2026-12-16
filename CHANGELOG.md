@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.87.1](https://github.com/Fastploy/fastploy/compare/v0.87.0...v0.87.1) (2026-12-16)
+
+### Bug Fixes
+
+* **ui:** name the Server on every Server Alert, old and new ([#169](https://github.com/Fastploy/fastploy/issues/169)) ([4682159](https://github.com/Fastploy/fastploy/commit/4682159f4887e784a7e1987784756b4e85c8eb1e))
+
+## [0.87.0](https://github.com/Fastploy/fastploy/compare/v0.86.0...v0.87.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's Monitoring ([#165](https://github.com/Fastploy/fastploy/issues/165)) ([cfc61ff](https://github.com/Fastploy/fastploy/commit/cfc61ff5c6bc5649d7d34da54a84b3ea07e2beb6))
+
+## [0.86.0](https://github.com/Fastploy/fastploy/compare/v0.85.0...v0.86.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's Alerts ([#166](https://github.com/Fastploy/fastploy/issues/166)) ([a9a1ebc](https://github.com/Fastploy/fastploy/commit/a9a1ebca086af4bc67fd863d1ef1b4e01acf73d9))
+
+## [0.85.0](https://github.com/Fastploy/fastploy/compare/v0.84.0...v0.85.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's App panel tabs ([#164](https://github.com/Fastploy/fastploy/issues/164)) ([a0f98a9](https://github.com/Fastploy/fastploy/commit/a0f98a9de09be821b2ea803f6ffede4cb4a24179))
+
 ## [0.84.0](https://github.com/Fastploy/fastploy/compare/v0.83.1...v0.84.0) (2026-12-16)
 
 ### Features

@@ -93,7 +93,7 @@ const screens: Screen[] = [
         name: "monitoring",
         role: "owner",
         path: () => "/monitoring",
-        ready: (page) => [page.getByText("No Volumes yet")],
+        ready: (page) => [page.getByRole("heading", { name: "Nothing to monitor yet" })],
     },
     {
         name: "settings-team",

@@ -1,24 +1,37 @@
 import {
+    IconAdjustments as Adjustments,
+    IconApi as Api,
     IconCheck as Check,
-    IconChevronDown as ChevronDown,
     IconArrowsMinimize as Collapse,
+    IconGitCommit as Commit,
     IconCopy as Copy,
     IconX as Cross,
+    IconCircleCheck as DoneMark,
     IconArrowsMaximize as Expand,
+    IconCircleXFilled as FailedMark,
     IconFileCode as FileCode,
+    IconHistory as History,
+    IconKey as Key,
+    IconCircleCheckFilled as LiveMark,
     IconDots as More,
+    IconRefresh as Redeploy,
+    IconRocket as Rocket,
     IconArrowBackUp as RollBack,
+    IconPlayerStop as Stop,
+    IconTerminal2 as Terminal,
+    IconWebhook as Webhook,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
-import { formatRelativeTime, formatTimeSince } from "@/shared/format/date";
+import { dateParts, formatRelativeTime, formatTimeSince } from "@/shared/format/date";
 import { splitDetail } from "@/shared/model/alert.model";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import {
     type DeploymentInfoModel,
     type DeploymentStatus as DeploymentStatusName,
+    type DeploymentTrigger,
     isDeploymentInProgress,
 } from "@/shared/model/deployment-info.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
@@ -37,8 +50,9 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
+import { Loader } from "@/web/components/ui/loader";
+import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
@@ -53,6 +67,8 @@ import { confirmingNote } from "@/web/lib/utils/app-replicas.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
+import { dayLabel, groupByDay } from "@/web/pages/deployments/deployment-history.utils";
+import { type AppDeploy, useAppDeploy } from "../app-action-buttons";
 import {
     ACTIVE,
     BUILD_METHOD_IN_ROW,
@@ -92,14 +108,17 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
     const linkedAt = useMemo(() => new Date(), [logsParam]);
     const deployments = withLinkedDeployment(history.deployments, logsParam, linkedAt);
     const quietBuild = canWrite ? findQuietBuild(history.deployments) : undefined;
+    const redeploy = useAppDeploy(app);
+    const [filter, setFilter] = useState<Filter>("all");
 
     return (
-        <section aria-label="Deployments" className="space-y-4">
-            {panel && (
-                <div className="flex justify-end">
-                    <PanelWidthToggle panel={panel} />
-                </div>
-            )}
+        <section aria-label="Deployments">
+            <DeploymentsToolbar
+                app={app}
+                panel={panel}
+                filter={history.deployments?.length ? filter : undefined}
+                onFilter={setFilter}
+            />
 
             {quietBuild && (
                 <QuietBuildAlert
@@ -112,18 +131,67 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
             <DeploymentHistory
                 app={app}
                 error={history.error}
-                deployments={deployments}
+                deployments={filtered(deployments, filter)}
                 history={history.deployments}
                 onRetry={Actions.handler(history.refresh)}
                 expandedId={expandedId}
                 logHeight={panel?.expanded ? "h-[calc(100dvh-22rem)]" : "h-[420px]"}
                 onToggle={toggle}
                 onRollBack={canWrite ? Actions.handler(rollBackTo) : undefined}
+                onRedeploy={canWrite ? redeploy : undefined}
             />
         </section>
     );
 }
 
+type Filter = "all" | "failed";
+
+function filtered<T extends { status: string }>(deployments: T[] | undefined, filter: Filter) {
+    return filter === "failed" ? deployments?.filter(({ status }) => status === "ERROR") : deployments;
+}
+
+/** The filter, what a rollback or redeploy does here, and the panel width. */
+function DeploymentsToolbar({
+    app,
+    panel,
+    filter,
+    onFilter,
+}: {
+    app: AppExtendedModel;
+    panel: ReturnType<typeof useCanvasPanel>;
+    filter?: Filter;
+    onFilter: (filter: Filter) => void;
+}) {
+    return (
+        <div className="toolbar">
+            {filter && <DeploymentFilter value={filter} onChange={onFilter} />}
+            <span className="end flex items-center gap-2">
+                <span className="text-copy-12 text-muted-foreground">
+                    {app.appType === "APP"
+                        ? "Roll back reuses the image; nothing is rebuilt"
+                        : "A settings change deploys it again"}
+                </span>
+                {panel && <PanelWidthToggle panel={panel} />}
+            </span>
+        </div>
+    );
+}
+
+/** All of the App's Deployments, or only the ones that failed. */
+function DeploymentFilter({ value, onChange }: { value: Filter; onChange: (filter: Filter) => void }) {
+    return (
+        <SegmentedControl
+            aria-label="Show Deployments"
+            value={value}
+            onValueChange={(filter) => onChange(filter as Filter)}
+        >
+            <SegmentedControlItem value="all">All</SegmentedControlItem>
+            <SegmentedControlItem value="failed">Failed</SegmentedControlItem>
+        </SegmentedControl>
+    );
+}
+
+/** Deploys the App again, as its header's Deploy does. */
 /** The live deploy's ID and status, as the App's live status reports it. */
 const liveDeploy = (liveDeploymentId?: string, liveDeploymentStatus?: DeploymentStatusName) =>
     liveDeploymentStatus ? { deploymentId: liveDeploymentId, deploymentStatus: liveDeploymentStatus } : undefined;
@@ -273,6 +341,7 @@ function DeploymentHistory({
     logHeight,
     onToggle,
     onRollBack,
+    onRedeploy,
 }: {
     app: AppExtendedModel;
     error?: string;
@@ -284,7 +353,9 @@ function DeploymentHistory({
     logHeight: string;
     onToggle: (deploymentId: string) => void;
     onRollBack?: (item: DeploymentInfoModel) => void;
+    onRedeploy?: AppDeploy;
 }) {
+    const { formatDate } = useDateFormat();
     // A Deployment opened by its link shows on whichever page it is.
     const paged = usePagedItems(deployments ?? [], { reveal: (item) => item.deploymentId === expandedId });
     if (error) {
@@ -302,6 +373,7 @@ function DeploymentHistory({
     }
     if (!deployments) return <SkeletonRows label="Loading deployments" />;
     if (deployments.length === 0) {
+        if (history?.length) return <p className="text-copy-13 text-muted-foreground">No failed Deployments.</p>;
         return (
             <EmptyState
                 size="sm"
@@ -311,28 +383,38 @@ function DeploymentHistory({
             />
         );
     }
-    const runningId = deployments.find(({ status }) => status === "DEPLOYED")?.deploymentId;
+    const listed = history ?? deployments;
+    const runningId = listed.find(({ status }) => status === "DEPLOYED")?.deploymentId;
+    const latestId = listed[0]?.deploymentId;
+    const now = new Date();
+    const days = groupByDay(paged.items, (date) => dayLabel(date, now, formatDate));
     return (
-        <div>
-            <ol className="divide-y overflow-hidden rounded-lg border">
-                {paged.items.map((item) => (
-                    <DeploymentItem
-                        key={item.deploymentId}
-                        app={app}
-                        item={item}
-                        expanded={item.deploymentId === expandedId}
-                        isRunning={item.deploymentId === runningId}
-                        logHeight={logHeight}
-                        onToggle={() => onToggle(item.deploymentId)}
-                        rollBack={
-                            onRollBack && {
-                                unavailable: rollbackUnavailable(item, history ?? deployments),
-                                run: () => onRollBack(item),
-                            }
-                        }
-                    />
-                ))}
-            </ol>
+        <div className="pdep-days">
+            {days.map(({ day, rows }) => (
+                <Fragment key={day}>
+                    <h4 className="day-label">{day}</h4>
+                    <ol className="list-group" aria-label={`Deployments of ${day}`}>
+                        {rows.map((item) => (
+                            <DeploymentItem
+                                key={item.deploymentId}
+                                app={app}
+                                item={item}
+                                expanded={item.deploymentId === expandedId}
+                                isRunning={item.deploymentId === runningId}
+                                logHeight={logHeight}
+                                onToggle={() => onToggle(item.deploymentId)}
+                                rollBack={
+                                    onRollBack && {
+                                        unavailable: rollbackUnavailable(item, listed),
+                                        run: () => onRollBack(item),
+                                    }
+                                }
+                                onRedeploy={item.deploymentId === latestId ? onRedeploy : undefined}
+                            />
+                        ))}
+                    </ol>
+                </Fragment>
+            ))}
             {paged.pager}
         </div>
     );
@@ -347,40 +429,63 @@ type DeploymentItemProps = {
     onToggle: () => void;
     /** Only for someone who may deploy the App. */
     rollBack?: RollBackAction;
+    /** The latest Deployment's: deploying the App again. */
+    onRedeploy?: AppDeploy;
 };
 
-function DeploymentItem({ app, item, expanded, isRunning, logHeight, onToggle, rollBack }: DeploymentItemProps) {
+/**
+ * One Deployment on one line: its mark, what it ran and why it failed, its commit, what started it, how long its
+ * Build took and when. The whole row opens its steps and log in place; its actions show on hover.
+ */
+function DeploymentItem({
+    app,
+    item,
+    expanded,
+    isRunning,
+    logHeight,
+    onToggle,
+    rollBack,
+    onRedeploy,
+}: DeploymentItemProps) {
     const active = ACTIVE.has(item.status);
     const elapsed = useElapsedSeconds(item.createdAt, active);
-    // An open deploy shows its clock and Build time on its steps; the row's would say it again.
-    const timing = expanded ? "" : deploymentTiming(item, active, elapsed);
-
+    const title = deploymentTitle(item, app);
+    const origin = deploymentOrigin(item, app.gitBranch);
     return (
-        <li
-            className={cn(
-                "transition-colors duration-base",
-                expanded ? "bg-surface-input" : "hover:bg-surface-hover/60",
-                active && "bg-info/5",
-            )}
-        >
-            <div className="flex items-center gap-1 pr-2">
+        <li className="pdep-item" data-open={expanded || undefined}>
+            <div className="pdep">
+                <DeploymentGlyph item={item} live={isRunning} />
                 <button
                     type="button"
+                    className="msg"
                     onClick={onToggle}
                     aria-expanded={expanded}
                     aria-label={deploymentLabel(item, app)}
-                    className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left outline-none focus-visible:focus-ring-inset"
                 >
-                    <DeploymentSummary app={app} item={item} isRunning={isRunning} timing={timing} />
-                    <ChevronDown
-                        className={cn(
-                            "size-4 shrink-0 text-muted-foreground transition-transform duration-base",
-                            expanded && "rotate-180",
-                        )}
-                        aria-hidden="true"
-                    />
+                    <span title={item.image ?? title}>{title}</span>
+                    <FailureReason item={item} />
                 </button>
-                <DeploymentMenu deploymentId={item.deploymentId} rollBack={rollBack} />
+                <span className="sha">{deploymentSourceId(item)}</span>
+                <span className="trig" title={origin}>
+                    {origin && <TriggerIcon trigger={item.trigger} />}
+                    <span>{origin}</span>
+                </span>
+                {/* An open deploy shows its clock and Build time on its steps; the row's would say it again. */}
+                <DeploymentDuration item={item} active={active} elapsed={expanded ? undefined : elapsed} />
+                <span className="when">
+                    <DeploymentTime at={item.createdAt} />
+                </span>
+                <RowActions
+                    item={item}
+                    active={active}
+                    expanded={expanded}
+                    onToggle={onToggle}
+                    rollBack={rollBack}
+                    onRedeploy={onRedeploy}
+                />
+                <span className="row-end">
+                    <DeploymentMenu deploymentId={item.deploymentId} rollBack={rollBack} />
+                </span>
             </div>
 
             {expanded && (
@@ -396,62 +501,127 @@ function deploymentLabel(item: DeploymentInfoModel, app: AppExtendedModel) {
     return `Deploy ${source}, ${describeStatus("deployment", item.status).label}, ${formatRelativeTime(new Date(item.createdAt))}`;
 }
 
-/** One line per deploy: title, commit and build method, age, then its status and timing. */
-function DeploymentSummary({
-    app,
-    item,
-    isRunning,
-    timing,
-}: {
-    app: AppExtendedModel;
-    item: DeploymentInfoModel;
-    isRunning: boolean;
-    timing: string;
-}) {
+/**
+ * The row's mark: the loader while it runs, a green check for the one serving, a quiet one for one since replaced,
+ * a red cross for a failure, a stop for a cancel. Its word is the mark's tooltip and what a screen reader reads.
+ */
+function DeploymentGlyph({ item, live }: { item: DeploymentInfoModel; live: boolean }) {
+    const word = live ? "Live" : describeStatus("deployment", item.status).label;
     return (
-        <>
-            <span className="min-w-0 flex-1">
-                <span className="block truncate text-heading-14" title={item.image ?? deploymentTitle(item, app)}>
-                    {deploymentTitle(item, app)}
-                </span>
-                <span className="flex min-w-0 items-center gap-2 text-copy-13 text-muted-foreground">
-                    <DeploymentSource item={item} />
-                    <span className="truncate">
-                        <OriginText item={item} gitBranch={app.gitBranch} />
-                        <RelativeTime at={item.createdAt} />
-                    </span>
-                </span>
-                <FailureReason item={item} />
-            </span>
-            <DeploymentStatus item={item} timing={timing} live={isRunning} />
-        </>
-    );
-}
-
-/** Status on the right, Live for the one serving, with the timing under it only when there is one. */
-function DeploymentStatus({ item, timing, live }: { item: DeploymentInfoModel; timing: string; live: boolean }) {
-    return (
-        <span className="flex shrink-0 flex-col items-end gap-1">
-            <StatusBadge object="deployment" status={live ? "LIVE" : item.status} />
-            {timing && <span className="text-label-12 tabular-nums text-muted-foreground">{timing}</span>}
+        <span className="glyph" title={word}>
+            <DeploymentMark status={item.status} live={live} />
+            <span className="sr-only">{word}</span>
         </span>
     );
 }
 
-/** "Redeploy by Alex · ", ahead of the age: what tells otherwise identical deploys apart. */
-function OriginText({ item, gitBranch }: { item: DeploymentInfoModel; gitBranch?: string | null }) {
-    const origin = deploymentOrigin(item, gitBranch);
-    return origin ? `${origin} · ` : null;
+function DeploymentMark({ status, live }: { status: DeploymentStatusName; live: boolean }) {
+    if (ACTIVE.has(status)) return <Loader size="sm" />;
+    if (live) return <LiveMark aria-hidden="true" className="text-success" />;
+    if (status === "ERROR") return <FailedMark aria-hidden="true" className="text-danger" />;
+    if (status === "CANCELLED") return <Stop aria-hidden="true" className="text-tertiary" />;
+    return <DoneMark aria-hidden="true" className="text-tertiary" />;
+}
+
+const TRIGGER_ICONS: Record<DeploymentTrigger, typeof Check> = {
+    deploy: Rocket,
+    redeploy: Redeploy,
+    rollback: History,
+    cancel: History,
+    push: Commit,
+    file: FileCode,
+    cli: Terminal,
+    api: Api,
+    "deploy-hook": Webhook,
+    vault: Key,
+    settings: Adjustments,
+};
+
+function TriggerIcon({ trigger }: { trigger?: DeploymentTrigger }) {
+    const Icon = trigger ? TRIGGER_ICONS[trigger] : undefined;
+    return Icon ? <Icon aria-hidden="true" /> : null;
+}
+
+/** How long it has run, in the warning colour while it deploys, or how long its Build took, as its title says. */
+function DeploymentDuration({
+    item,
+    active,
+    elapsed,
+}: {
+    item: DeploymentInfoModel;
+    active: boolean;
+    elapsed?: number;
+}) {
+    const timing = deploymentTiming(item, active, elapsed);
+    return (
+        <span className={cn("dur", active && "warn-text")} title={!active && timing ? `Built in ${timing}` : undefined}>
+            {timing}
+        </span>
+    );
+}
+
+/** Today's as an age ("26m"), an earlier day's as its time, since the day's label above says which day. */
+function DeploymentTime({ at }: { at: Date }) {
+    const { formatDate, formatDateTime, timeZone } = useDateFormat();
+    const date = new Date(at);
+    if (formatDate(date) === formatDate(new Date())) return <RelativeTime at={date} short />;
+    const parts = dateParts(date, timeZone);
+    return (
+        <time dateTime={date.toISOString()} title={formatDateTime(date)}>
+            {parts ? `${parts.hour}:${parts.minute}` : ""}
+        </time>
+    );
+}
+
+/**
+ * On hover: the log, and deploying again. The latest Deployment redeploys; an earlier one rolls back to it, which
+ * reuses its image. Cancelling one under way is the header's.
+ */
+function RowActions({
+    item,
+    active,
+    expanded,
+    onToggle,
+    rollBack,
+    onRedeploy,
+}: {
+    item: DeploymentInfoModel;
+    active: boolean;
+    expanded: boolean;
+    onToggle: () => void;
+    rollBack?: RollBackAction;
+    onRedeploy?: AppDeploy;
+}) {
+    const again = !active && (onRedeploy || (rollBack && !rollBack.unavailable));
+    return (
+        <span className="row-actions">
+            <Button type="button" variant="outline" size="xs" onClick={onToggle}>
+                {expanded ? "Hide log" : "Logs"}
+            </Button>
+            {again && onRedeploy && (
+                <Button type="button" variant="outline" size="xs" onClick={onRedeploy.run}>
+                    <Redeploy /> {onRedeploy.label}
+                </Button>
+            )}
+            {again && !onRedeploy && rollBack && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={rollBack.run}
+                    title={`Roll back to ${deploymentSourceId(item) ?? "this Deployment"}`}
+                >
+                    <RollBack /> Roll back
+                </Button>
+            )}
+        </span>
+    );
 }
 
 /** Why a failed deploy failed, or who cancelled it: one line in the list, all of it once the deploy is open. */
 function FailureReason({ item, full = false }: { item: DeploymentInfoModel; full?: boolean }) {
     if (item.status === "CANCELLED")
-        return (
-            <span className="block truncate text-copy-13 text-muted-foreground">
-                {item.cancelledBy ? `Cancelled by ${item.cancelledBy}` : "Cancelled"}
-            </span>
-        );
+        return <span className="why">{item.cancelledBy ? `Cancelled by ${item.cancelledBy}` : "Cancelled"}</span>;
     if (item.status !== "ERROR" || !item.errorMessage) return null;
     // Later lines hold what the Compute said, folded under "Technical details".
     const { summary, technical } = splitDetail(item.errorMessage);
@@ -463,22 +633,9 @@ function FailureReason({ item, full = false }: { item: DeploymentInfoModel; full
             </div>
         );
     return (
-        <span className="block truncate text-copy-13 text-danger" title={summary}>
+        <span className="why danger-text" title={summary}>
             {summary}
         </span>
-    );
-}
-
-/** The short commit, or an image's short digest, and the build method, each followed by a separator. */
-function DeploymentSource({ item }: { item: DeploymentInfoModel }) {
-    const source = deploymentSourceId(item);
-    return (
-        <>
-            {source && <span className="font-mono">{source}</span>}
-            {source && item.buildMethod && <span aria-hidden="true">·</span>}
-            {item.buildMethod && <span>{BUILD_METHOD_IN_ROW[item.buildMethod]}</span>}
-            {(source || item.buildMethod) && <span aria-hidden="true">·</span>}
-        </>
     );
 }
 
@@ -535,10 +692,11 @@ function DeploymentDetails({
         return live?.deploymentId === item.deploymentId ? confirmingNote(live) : undefined;
     });
     return (
-        <div className="space-y-4 border-t px-3 py-4 animate-in fade-in-0 duration-base">
+        <div className="pdep-detail animate-in fade-in-0 duration-base">
             <DeploySteps steps={getDeploySteps(item, builds, elapsed, note)} />
             <FailureReason item={item} full />
             {rollBack && <RollBackButton rollBack={rollBack} />}
+            <DeploymentFacts item={item} />
             {item.vault && (
                 <p className="text-copy-13 text-muted-foreground">
                     Zeeli Vault version {item.vault.version} ({item.vault.projectName} / {item.vault.environmentName})
@@ -553,6 +711,14 @@ function DeploymentDetails({
             </div>
         </div>
     );
+}
+
+/** An open Deployment's commit or digest, how it was built and what started it, which its row only shortens. */
+function DeploymentFacts({ item }: { item: DeploymentInfoModel }) {
+    const source = deploymentSourceId(item);
+    const facts = [source, item.buildMethod && BUILD_METHOD_IN_ROW[item.buildMethod]].filter(Boolean);
+    if (facts.length === 0) return null;
+    return <p className="text-copy-13 text-muted-foreground">{facts.join(" · ")}</p>;
 }
 
 /** An open Deployment's Roll back, with the reason beside it when it can't be. */

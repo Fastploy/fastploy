@@ -20,7 +20,8 @@ vi.mock("sonner", () => ({ toast: { success: mocks.saved } }));
 const overrideFileFields = vi.fn(async () => ({ status: "success" }));
 const proposeFileChanges = vi.fn();
 
-import EnvEdit, { VariableReferencesHint } from "./env-edit";
+import { referenceVariable } from "@/shared/utils/reference-variable.utils";
+import EnvEdit from "./env-edit";
 
 let routing = createTestRouter();
 /** Renders inside a test router, as links and navigation hooks need, around the spec's own wrapper if it gives one. */
@@ -316,11 +317,89 @@ describe("EnvEdit", () => {
         expect(mocks.save.mock.lastCall?.[1]).toEqual({ variables: "A=2", revision: "r2" });
     });
 
-    it("explains reference variables in the hint beside the section's title", async () => {
-        renderEdit(<VariableReferencesHint />);
-        fireEvent.focus(screen.getByRole("button", { name: "More information" }));
-        const hint = (await screen.findAllByText(/reference variables/)).map((node) => node.textContent).join(" ");
-        expect(hint).toContain("environment.");
+    it("lists the variables to read, masked, with references as what they read, and edits them on request", async () => {
+        const text = [
+            `DATABASE_URL=${referenceVariable("postgres", "DATABASE_URL")}`,
+            `NODE_ENV=${referenceVariable("environment", "NODE_ENV")}`,
+            "SESSION_SECRET=s3cret",
+            "EMPTY=",
+        ].join("\n");
+        renderEdit(
+            <EnvEdit
+                app={app}
+                variables={{ names: [], form: { variables: text, revision: "r" } }}
+                readonly={false}
+                browse
+            />,
+        );
+        const rows = () => within(screen.getByRole("list", { name: "Variables" })).getAllByRole("listitem");
+        expect(rows().map((row) => row.textContent)).toEqual([
+            "DATABASE_URLpostgres.DATABASE_URL",
+            "NODE_ENVenvironment.NODE_ENV",
+            "SESSION_SECRET••••••••••••",
+            "EMPTYEmpty",
+        ]);
+        expect(screen.getByText("4 variables")).toBeTruthy();
+        expect(screen.getByText(/Use reference variables like/).textContent).toContain("environment.NAME");
+        expect(screen.getByText("environment.NODE_ENV").closest("[title]")?.getAttribute("title")).toBe(
+            "A shared variable of the Environment",
+        );
+
+        // One value at a time, or all of them.
+        fireEvent.click(screen.getByRole("button", { name: "Reveal SESSION_SECRET" }));
+        expect(rows()[2].textContent).toBe("SESSION_SECRETs3cret");
+        fireEvent.click(screen.getByRole("button", { name: "Hide SESSION_SECRET" }));
+        fireEvent.click(screen.getByRole("button", { name: "Reveal values" }));
+        expect(rows()[2].textContent).toBe("SESSION_SECRETs3cret");
+
+        fireEvent.change(screen.getByRole("searchbox", { name: "Filter variables" }), { target: { value: "env" } });
+        expect(rows().map((row) => row.textContent)).toEqual(["NODE_ENVenvironment.NODE_ENV"]);
+        fireEvent.change(screen.getByRole("searchbox", { name: "Filter variables" }), { target: { value: "nope" } });
+        expect(screen.getByText("No variable matches “nope”.")).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: "Edit variables" }));
+        await editor();
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        expect(screen.getByRole("list", { name: "Variables" })).toBeTruthy();
+    });
+
+    it("keeps the editor open while it holds unsaved changes", async () => {
+        renderEdit(
+            <EnvEdit
+                app={app}
+                variables={{ names: [], form: { variables: "A=1", revision: "r" } }}
+                readonly={false}
+                browse
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Edit variables" }));
+        await replaceText("A=2");
+        await waitFor(() => expect(screen.getByRole("button", { name: "Done" }).hasAttribute("disabled")).toBe(true));
+    });
+
+    it("shows a reader the names alone, with nothing to reveal or edit", () => {
+        renderEdit(<EnvEdit app={app} variables={{ names: ["TOKEN", "MODE"] }} readonly browse />);
+        expect(
+            within(screen.getByRole("list", { name: "Variables" }))
+                .getAllByRole("listitem")
+                .map((row) => row.textContent),
+        ).toEqual(["TOKENHidden", "MODEHidden"]);
+        expect(screen.queryByRole("button", { name: "Reveal values" })).toBeNull();
+        expect(screen.queryByRole("button", { name: /^Reveal / })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Edit variables" })).toBeNull();
+    });
+
+    it("marks the variables Fastploy generates for a database in the list", () => {
+        renderEdit(
+            <EnvEdit
+                app={createTestApp({ appType: "POSTGRES" })}
+                variables={{ names: [], form: { variables: "POSTGRES_USER=app", revision: "r" } }}
+                readonly={false}
+                browse
+            />,
+        );
+        expect(screen.getByLabelText("Generated by Fastploy")).toBeTruthy();
+        expect(screen.queryByText(/Use reference variables like/)).toBeNull();
     });
 
     it("drops the card's title when it is the tab's only card, keeping the editor's name", async () => {

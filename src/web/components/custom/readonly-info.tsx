@@ -24,8 +24,8 @@ export function ReadonlyInfo({
     mono?: boolean;
 }) {
     return (
-        <div className="flex min-w-0 items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
                 {Icon && <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
                 <div className="min-w-0">
                     <p className="flex min-w-0 items-center gap-2">

@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
     search: { value: "" },
     activities: [] as { appId: string; deploymentId: string }[],
     appStatus: new Map<string, unknown>(),
+    deploy: vi.fn(),
+}));
+vi.mock("../app-action-buttons", () => ({
+    useAppDeploy: () => ({ label: "Deploy changes", run: mocks.deploy }),
 }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
@@ -77,6 +81,7 @@ const openMenu = (row: HTMLElement) =>
     });
 
 beforeEach(() => {
+    mocks.deploy.mockClear();
     api = createTestApi();
     api.answer(appContracts.listAppDeployments, () => mocks.history());
     api.answer(appContracts.rollBackApp, ({ params }) => mocks.rollBack(params.appId, params.deploymentId));
@@ -130,10 +135,10 @@ describe("Deployments timeline", () => {
         ]);
         renderTab({ app: { ...image, gitBranch: null } });
 
-        expect(await screen.findByText(/Redeploy by Alex ·/)).toBeTruthy();
-        expect(screen.getByText(/Rollback by Alex ·/)).toBeTruthy();
-        expect(screen.getByText(/Deploy hook ·/)).toBeTruthy();
-        expect(screen.getByText(/Rollback after cancel by Ana ·/)).toBeTruthy();
+        expect(await screen.findByText("Redeploy by Alex")).toBeTruthy();
+        expect(screen.getByText("Rollback by Alex")).toBeTruthy();
+        expect(screen.getByText("Deploy hook")).toBeTruthy();
+        expect(screen.getByText("Rollback after cancel by Ana")).toBeTruthy();
         expect(screen.getByText("Cancelled by Alex")).toBeTruthy();
         expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
         // An ended Deployment has nothing to cancel.
@@ -248,8 +253,8 @@ describe("Deployments timeline", () => {
         const steps = screen.getByRole("list", { name: "Deploy steps" });
         expect(within(steps).getByText(/Queued/).textContent).toContain("done");
         expect(within(steps).getByText(/Build/).textContent).toContain("current");
-        expect(screen.getByText("Built in 1m 20s")).toBeTruthy();
-        expect(screen.getByText("Live", { selector: "span.chip" })).toBeTruthy();
+        expect(screen.getByTitle("Built in 1m 20s").textContent).toBe("1m 20s");
+        expect(screen.getByText("Live", { selector: ".sr-only" })).toBeTruthy();
         // The Live badge speaks for the running deploy; no second "Running" beside it.
         expect(screen.queryByText("Running")).toBeNull();
 
@@ -283,10 +288,10 @@ describe("Deployments timeline", () => {
         renderTab();
 
         const line = await screen.findByText(reason);
-        expect(line.className).toContain("truncate");
+        expect(line.className).toContain("why");
         expect(line.getAttribute("title")).toBe(reason);
         // The previous deploy still serves while the failed one never became ready.
-        expect(screen.getByText("Live", { selector: "span.chip" })).toBeTruthy();
+        expect(screen.getByText("Live", { selector: ".sr-only" })).toBeTruthy();
 
         fireEvent.click(screen.getByRole("button", { name: /abcdef1/ }));
         expect(screen.getAllByText(reason).map((node) => node.tagName)).toEqual(["SPAN", "P"]);
@@ -334,9 +339,10 @@ describe("Deployments timeline", () => {
             { deploymentId: "d1", status: "ERROR", createdAt: minutesAgo(90) },
         ]);
         renderTab({ app: createTestApp({ sourceType: "CONTAINER", containerImageSource: "nginx:1" }) });
-        expect(await screen.findByText("Replaced")).toBeTruthy();
-        expect(screen.getByText("Failed")).toBeTruthy();
-        // Named as a build, so it does not read as what started the deploy.
+        expect(await screen.findByText("Replaced", { selector: ".sr-only" })).toBeTruthy();
+        expect(screen.getByText("Failed", { selector: ".sr-only" })).toBeTruthy();
+        // Named as a build, so it does not read as what started the deploy; an open deploy says how it was built.
+        fireEvent.click(screen.getAllByRole("button", { name: /nginx:1/ })[0]);
         expect(screen.getByText("Dockerfile build")).toBeTruthy();
         fireEvent.click(screen.getAllByRole("button", { name: /nginx:1/ })[1]);
         expect(screen.getByText("Deploy log")).toBeTruthy();
@@ -611,6 +617,77 @@ describe("Deployments timeline", () => {
         renderTab();
         expect(await screen.findByText("Page 1 of 2")).toBeTruthy();
         expect(screen.getAllByRole("button", { name: /^Deployment options/ })).toHaveLength(10);
+    });
+
+    it("groups the Deployments by day, and shows only the failed ones on request", async () => {
+        // Noon in UTC, the time zone dates show in by default, so a day and two hours ago is yesterday.
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
+        onTestFinished(() => {
+            vi.useRealTimers();
+        });
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d3", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "abcdef1234" },
+            { deploymentId: "d2", status: "ERROR", createdAt: minutesAgo(26 * 60), gitCommit: "7654321bbb" },
+            { deploymentId: "d1", status: "SHUTDOWN", createdAt: minutesAgo(27 * 60), gitCommit: "1234567aaa" },
+        ]);
+        renderTab();
+        expect(await screen.findByRole("list", { name: "Deployments of Today" })).toBeTruthy();
+        const yesterday = screen.getByRole("list", { name: "Deployments of Yesterday" });
+        expect(within(yesterday).getAllByRole("listitem")).toHaveLength(2);
+        // Today's reads as an age, an earlier day's as its time under the day's label.
+        expect(within(yesterday).getAllByText(/^\d{2}:\d{2}$/)).toHaveLength(2);
+
+        fireEvent.click(screen.getByRole("radio", { name: "Failed" }));
+        expect(screen.queryByRole("list", { name: "Deployments of Today" })).toBeNull();
+        expect(screen.getAllByRole("listitem")).toHaveLength(1);
+        expect(screen.getByRole("button", { name: /7654321/ })).toBeTruthy();
+        cleanup();
+
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d3", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "abcdef1234" },
+        ]);
+        renderTab();
+        fireEvent.click(await screen.findByRole("radio", { name: "Failed" }));
+        expect(screen.getByText("No failed Deployments.")).toBeTruthy();
+    });
+
+    it("redeploys from the latest Deployment's row and rolls back from an earlier one's", async () => {
+        mocks.confirm.mockResolvedValue(false);
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+            { deploymentId: "d3", status: "SHUTDOWN", createdAt: minutesAgo(60), gitCommit: "abcdef1234" },
+            { deploymentId: "d2", status: "ERROR", createdAt: minutesAgo(90), gitCommit: "7654321bbb" },
+        ]);
+        renderTab();
+        const row = async (sha: string) =>
+            (await screen.findByRole("button", { name: new RegExp(sha) })).closest("li") as HTMLElement;
+        // The latest row's deploy is the header's, named for what it deploys.
+        fireEvent.click(within(await row("9999999")).getByRole("button", { name: "Deploy changes" }));
+        expect(mocks.deploy).toHaveBeenCalledOnce();
+
+        const earlier = await row("abcdef1");
+        expect(within(earlier).queryByRole("button", { name: "Deploy changes" })).toBeNull();
+        fireEvent.click(within(earlier).getByRole("button", { name: "Roll back" }));
+        await waitFor(() =>
+            expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Roll back to abcdef1?" })),
+        );
+        // One that never ran has nothing to roll back to, so its row offers only its log.
+        const failed = await row("7654321");
+        expect(within(failed).queryByRole("button", { name: "Roll back" })).toBeNull();
+        fireEvent.click(within(failed).getByRole("button", { name: "Logs" }));
+        expect(screen.getByText("build log d2")).toBeTruthy();
+        expect(within(failed).getByRole("button", { name: "Hide log" })).toBeTruthy();
+    });
+
+    it("names the readers' rows' log only, with no deploy action", async () => {
+        mocks.history.mockResolvedValue([
+            { deploymentId: "d4", status: "DEPLOYED", createdAt: minutesAgo(5), gitCommit: "9999999aaa" },
+        ]);
+        renderTab({ role: RolePermissionEnum.READ });
+        const current = (await screen.findByRole("button", { name: /9999999/ })).closest("li") as HTMLElement;
+        expect(within(current).getByRole("button", { name: "Logs" })).toBeTruthy();
+        expect(within(current).queryByRole("button", { name: "Redeploy" })).toBeNull();
     });
 
     it("widens the canvas panel for logs and narrows it when leaving", async () => {

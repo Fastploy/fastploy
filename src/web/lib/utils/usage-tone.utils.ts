@@ -1,4 +1,12 @@
+import { DISK_USAGE_THRESHOLDS } from "@/shared/utils/disk-usage.utils";
 import type { ProgressTone } from "@/web/components/ui/progress";
+
+/** Where a Server's use turns amber and red: CPU and memory as the Compute page's meters, a disk at its own levels. */
+export const USAGE_LEVELS = {
+    cpuPercent: { warn: 70, critical: 90 },
+    ramPercent: { warn: 70, critical: 90 },
+    diskPercent: DISK_USAGE_THRESHOLDS,
+} as const;
 
 /**
  * Usage in the design's terms: plain ink while healthy, amber from the warn threshold, red when critical. A meter
@@ -11,19 +19,6 @@ export function usageTone(
     if (percent >= thresholds.critical) return "danger";
     if (percent >= thresholds.warn) return "warning";
     return "neutral";
-}
-
-const TONE_COLOR: Record<ProgressTone, string> = {
-    neutral: "var(--ink-2)",
-    success: "var(--ok)",
-    warning: "var(--warn)",
-    danger: "var(--danger)",
-    info: "var(--accent)",
-};
-
-/** The same traffic light as a chart colour. */
-export function usageColor(percentage: number, thresholds?: { warn: number; critical: number }) {
-    return TONE_COLOR[usageTone(percentage, thresholds)];
 }
 
 const TONE_TEXT = {

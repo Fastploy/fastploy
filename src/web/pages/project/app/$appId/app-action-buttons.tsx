@@ -308,6 +308,20 @@ function DeleteItem({ actions }: { actions: AppActions }) {
  * On the Project canvas the orange Deploy belongs to the Project's pending changes, so there the
  * App's own deploy is `secondary`: outlined, and named for its scope.
  */
+/** A deploy offered outside the header: what its button says, and the deploy itself. */
+export type AppDeploy = { label: string; run: () => void };
+
+/**
+ * The header's deploy for another place to offer it, with the same guards (a configured source, nothing running or
+ * being deleted, the stopped-App prompt) and the label that says what it deploys. Undefined when it can't run now.
+ */
+export function useAppDeploy(app: AppExtendedModel): AppDeploy | undefined {
+    const actions = useAppActions(app);
+    const deployState = useDeployState(app);
+    if (!actions.hasWriteAccess || !actions.canDeploy) return undefined;
+    return { label: deployButton(app, actions.hasDeployment, deployState).label, run: () => void actions.deploy() };
+}
+
 export default function AppActionButtons({
     app,
     emphasis = "primary",

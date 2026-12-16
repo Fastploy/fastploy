@@ -1,0 +1,492 @@
+/* The App panel's tabs, as canvas.html draws them: sections with a small heading, the Replicas on their Servers, the
+   panel's Deployment rows, variable rows and a database's credentials. Settings keep the shared settings rail, in its
+   compact form. */
+
+/* Sections: a 13px heading with its context beside it, 28px apart */
+.sp-section + .sp-section {
+    margin-top: 28px;
+}
+.sp-section > h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    margin-bottom: 10px;
+    font-size: var(--t-13);
+    font-weight: 600;
+    color: var(--ink);
+}
+.sp-section > h3 > .muted {
+    font-size: var(--t-12);
+    font-weight: 400;
+    color: var(--ink-3);
+}
+.sp-section > h3 > .truncate {
+    min-width: 0;
+}
+/* A heading with its hint and actions beside it, outside the heading so its name stays the words alone */
+.sp-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    margin-bottom: 10px;
+}
+.sp-heading > :is(h3, h4) {
+    font-size: var(--t-13);
+    font-weight: 600;
+    color: var(--ink);
+}
+.sp-heading > .muted {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.sp-heading > .actions,
+.sp-section > h3 .actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Replicas placed on Servers */
+.replicas {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.replica {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.replica .top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.replica .top b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    font-weight: 500;
+    color: var(--ink);
+}
+.replica .top .end {
+    margin-left: auto;
+    flex: none;
+}
+.replica .sub {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.replica-more {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 2px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.replica-more b {
+    font-size: var(--t-16);
+    font-weight: 600;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Facts: a label column and its value, one hairline between rows */
+.facts {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+}
+.facts > dt,
+.facts > dd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 40px;
+    margin: 0;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+}
+.facts > dt {
+    color: var(--ink-3);
+}
+.facts > dt:last-of-type,
+.facts > dd:last-of-type {
+    border-bottom: 0;
+}
+.facts > dd {
+    flex-wrap: wrap;
+}
+
+/* Under a chart: what its marks mean */
+.sp-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 18px;
+    margin-top: 8px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.sp-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* The panel's Deployments: the Deployments page's row order with fewer columns */
+/* Day labels are the Deployments page's; the first one starts the tab. */
+.pdep-days > .day-label:first-child {
+    margin-top: 0;
+}
+.pdep-item + .pdep-item {
+    border-top: 1px solid var(--line);
+}
+.pdep {
+    position: relative;
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 58px minmax(0, 108px) 48px 44px 28px;
+    gap: 10px;
+    align-items: center;
+    min-height: 48px;
+    padding: 6px 8px 6px 12px;
+}
+.pdep-item:hover > .pdep,
+.pdep-item[data-open] > .pdep {
+    background: var(--hover);
+}
+.pdep .glyph {
+    display: grid;
+    place-items: center;
+}
+.pdep .glyph > svg {
+    width: 15px;
+    height: 15px;
+}
+.pdep .msg {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    text-align: left;
+    border-radius: var(--r-xs);
+    outline: none;
+}
+.pdep .msg::after {
+    /* The whole row opens the Deployment, not only its words */
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+.pdep .msg:focus-visible::after {
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 2px var(--focus);
+}
+.pdep .msg > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+}
+.pdep .why {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.pdep .why.danger-text {
+    color: var(--danger-text);
+}
+.pdep .sha {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.pdep .trig {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    white-space: nowrap;
+}
+.pdep .trig > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--ink-4);
+}
+.pdep .trig > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pdep .dur,
+.pdep .when {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.pdep .dur.warn-text {
+    color: var(--warn-text);
+}
+.pdep .row-end {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: flex-end;
+}
+.pdep .row-actions {
+    position: absolute;
+    right: 40px;
+    top: 50%;
+    z-index: 1;
+    display: flex;
+    gap: 4px;
+    padding-left: 24px;
+    transform: translateY(-50%);
+    background: linear-gradient(90deg, transparent, var(--surface) 22px);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+        opacity var(--fast),
+        visibility 0s linear var(--fast);
+}
+.pdep-item:hover .row-actions,
+.pdep-item:focus-within .row-actions {
+    opacity: 1;
+    visibility: visible;
+    transition:
+        opacity var(--fast),
+        visibility 0s;
+}
+.pdep-detail {
+    display: grid;
+    gap: 16px;
+    padding: 12px 12px 16px 40px;
+    border-top: 1px solid var(--line);
+}
+
+/* Logs: the console fills the panel below its tabs. Every box between the panel's scroller and the console becomes
+   a column that passes the height down; the console keeps a floor, and the panel scrolls below it. */
+.sp-body:has([data-logs-console]),
+.sp-body:has([data-logs-console]) :has([data-logs-console]) {
+    display: flex;
+    flex-direction: column;
+}
+.sp-body:has([data-logs-console]) :has([data-logs-console]) {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* Variables: key, value or the reference it reads, then the row's tools */
+.var-row {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) auto;
+    gap: 12px;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 8px 6px 14px;
+}
+.var-row + .var-row {
+    border-top: 1px solid var(--line);
+}
+.var-row:hover {
+    background: var(--hover);
+}
+.var-key {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink);
+}
+.var-val {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.var-ref {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    height: 24px;
+    padding: 0 8px 0 4px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-2);
+}
+.var-ref > svg,
+.var-ref > img {
+    width: 14px;
+    height: 14px;
+    flex: none;
+}
+.var-ref > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.var-tools {
+    display: flex;
+    justify-content: flex-end;
+    gap: 2px;
+}
+
+/* A database's Connect: the label beside each copy field */
+.creds {
+    display: grid;
+    gap: 12px;
+}
+.cred {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+}
+.cred-k {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+
+@media (max-width: 767px) {
+    /* A variable's name over its value, its tools beside both; names wrap rather than cut */
+    .var-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 2px;
+    }
+    .var-key {
+        grid-column: 1;
+        grid-row: 1;
+        white-space: normal;
+    }
+    .var-row > .var-key + * {
+        grid-column: 1;
+        grid-row: 2;
+    }
+    .var-tools {
+        grid-column: 2;
+        grid-row: 1 / 3;
+    }
+    .replicas {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .facts {
+        grid-template-columns: 110px minmax(0, 1fr);
+    }
+    .pdep {
+        grid-template-columns: 18px minmax(0, 1fr) 40px 28px;
+    }
+    /* The row's menu stays on its first line; the actions take the second. */
+    .pdep .row-end {
+        grid-row: 1;
+        grid-column: 4;
+    }
+    .pdep :is(.sha, .trig, .dur) {
+        display: none;
+    }
+    .pdep .row-actions {
+        position: static;
+        grid-column: 2 / -1;
+        padding: 0;
+        transform: none;
+        background: none;
+        opacity: 1;
+        visibility: visible;
+    }
+    .pdep-detail {
+        padding-left: 12px;
+    }
+    .cred {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+    }
+}
+
+/* The Usage strip: each tile is a measure, the one picked is raised and is the chart under the strip. Rows of up to
+   four tiles; every tile draws the line on its left and top, which the strip's edge clips on the outer ones. */
+.stats.usage {
+    grid-template-columns: repeat(var(--usage-columns, 4), minmax(0, 1fr));
+}
+.stats.usage[data-columns="1"] {
+    --usage-columns: 1;
+}
+.stats.usage[data-columns="2"] {
+    --usage-columns: 2;
+}
+.stats.usage[data-columns="3"] {
+    --usage-columns: 3;
+}
+.stats.usage > .stat {
+    box-shadow:
+        -1px 0 0 var(--line),
+        0 -1px 0 var(--line);
+}
+button.stat {
+    cursor: pointer;
+    transition: background var(--fast);
+}
+button.stat:hover {
+    background: color-mix(in srgb, var(--raised) 50%, var(--surface));
+}
+button.stat[aria-pressed="true"] {
+    background: var(--raised);
+}
+button.stat[aria-pressed="true"] .stat-label {
+    color: var(--ink-2);
+}
+.stats:has(> button.stat[aria-pressed="true"]) > button.stat:not([aria-pressed="true"]) .stat-value {
+    color: var(--ink-2);
+}
+.stats.usage .stat-value,
+.stats.usage .stat-ctx {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (max-width: 767px) {
+    .stats.usage[data-columns] {
+        --usage-columns: 2;
+    }
+}
+
+/* A settings card the panel shows as one of its sections: no box. Its insets are utilities, so FlatSection drops them. */
+.sp-flat > [data-slot="card"] {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}

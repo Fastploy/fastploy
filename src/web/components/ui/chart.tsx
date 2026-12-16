@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { TooltipValueType } from "recharts";
-// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- only src/web/pages/monitoring/disk-chart.tsx imports this, and server-resources-table.tsx loads it with React.lazy, so recharts is already an on-demand chunk
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- only the chart modules import this, metric-chart.tsx and pages/monitoring/monitoring-chart.tsx, and each loads with React.lazy, so recharts is already an on-demand chunk
 import * as RechartsPrimitive from "recharts";
 import { formatNumber } from "@/shared/format/number";
 import { cn } from "@/web/lib/utils/utils";
@@ -86,8 +86,6 @@ ${colorConfig
 
     return <style>{stylesheet}</style>;
 };
-
-const ChartTooltip = RechartsPrimitive.Tooltip;
 
 type TooltipItem = NonNullable<
     RechartsPrimitive.DefaultTooltipContentProps<TooltipValueType, TooltipNameType>["payload"]
@@ -193,4 +191,4 @@ function stringAt(value: unknown, key: string) {
     return typeof property === "string" ? property : undefined;
 }
 
-export { ChartContainer, ChartTooltip, ChartTooltipContent };
+export { ChartContainer, ChartTooltipContent };

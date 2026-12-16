@@ -1,6 +1,7 @@
 import { IconAlertTriangle, IconGitPullRequest, IconInfoCircle } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { ZeeliVaultLinkViewModel } from "@/shared/model/zeeli-vault.model";
 import { type AppRef, appPath } from "@/shared/utils/dashboard-paths.utils";
@@ -132,11 +133,12 @@ function MetaRow({
                 {resources}
             </span>,
         ]);
-    return (
+    const head = useCanvasPanel()?.head;
+    const row = (
         <div
             className={cn(
                 inPanel
-                    ? "sp-sub -mt-1"
+                    ? "sp-sub"
                     : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-copy-13 text-muted-foreground",
             )}
         >
@@ -152,6 +154,8 @@ function MetaRow({
             </span>
         </div>
     );
+    // In the panel the line is the head's second line, so it stays with the name while the tabs scroll.
+    return inPanel && head ? createPortal(row, head) : row;
 }
 
 /** What the App runs, linked to the running Deployment's commit where its repository's host has a page for it. */

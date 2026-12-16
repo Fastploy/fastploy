@@ -4,6 +4,7 @@ import {
     createRouter,
     lazyRouteComponent,
     Outlet,
+    type StaticDataRouteOption,
     useParams,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -86,17 +87,26 @@ function loads<P>(reads: PageReads<P> = () => [], code?: () => Promise<unknown> 
     };
 }
 
+declare module "@tanstack/react-router" {
+    interface StaticDataRouteOption {
+        /** The page fills the whole panel, like a Project's canvas, instead of sitting in the page column. */
+        fullPanel?: boolean;
+    }
+}
+
 /** A page, loaded with its route; its default export receives the route's path parameters as props. */
 function pageRoute<P extends Record<string, string>>(
     parent: Parameters<typeof createRoute>[0]["getParentRoute"],
     path: string,
     importer: () => Promise<Module<P>>,
     reads?: PageReads<P>,
+    staticData: StaticDataRouteOption = {},
 ) {
     const Page = lazyRouteComponent(importer);
     return createRoute({
         getParentRoute: parent,
         path,
+        staticData,
         ...loads(reads, Page.preload),
         ...notFoundHere,
         component: function RoutePage() {
@@ -176,6 +186,7 @@ const routeTree = rootRoute.addChildren([
         "alerts",
         () => import("./pages/alerts/page"),
         () => [read(api.listAlerts)],
+        { fullPanel: true },
     ),
     pageRoute(root, "auth", () => import("./pages/auth/page")),
     pageRoute(root, "auth/forgot-password", () => import("./pages/auth/forgot-password/page")),
@@ -230,7 +241,14 @@ const routeTree = rootRoute.addChildren([
         root,
         "monitoring",
         () => import("./pages/monitoring/page"),
-        () => [read(api.listMonitoringComputes)],
+        // The board's first range and every Compute, as the page opens: the Servers, the summed series and the lists.
+        () => [
+            read(api.listMonitoringComputes),
+            read(api.getServerUsage),
+            read(api.getServerSeries, { query: { range: "1h" } }),
+            read(api.getAppUsage),
+            read(api.getVolumeUsage),
+        ],
     ),
     operatorConsoleRoute.addChildren([
         pageRoute(operator, "accept-invitation", () => import("./pages/operator/accept-invitation/page")),

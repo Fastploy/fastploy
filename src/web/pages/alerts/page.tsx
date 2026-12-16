@@ -1,45 +1,65 @@
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
-import PageHeader, { PageShell } from "@/web/components/custom/page-header";
-import { Button } from "@/web/components/ui/button";
-import { HelpHint } from "@/web/components/ui/help-hint";
-import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useAlerts } from "@/web/lib/hooks/use-alerts";
-import { usePermissions } from "@/web/lib/permissions/use-permissions";
-import AlertsList from "./alerts-list";
+import { AlertsWorkspace } from "./alerts-workspace";
 
-/** The Alerts the person sees; a live `alert` change reads them again. */
+/**
+ * The Alerts the person sees, as a queue and the chosen Alert beside it: Open and Resolved (the last 7 days). A live
+ * `alert` change reads them again.
+ */
 export default function AlertsPage() {
-    const { permissions } = usePermissions();
+    const alerts = useAlerts();
     return (
-        <PageShell>
-            <PageHeader
-                title="Alerts"
-                description={
-                    <span className="inline-flex items-center gap-2">
-                        Problems Fastploy found in your Apps, Servers and Backups.
-                        <HelpHint label="How long Alerts stay">Resolved Alerts stay here for 7 days.</HelpHint>
-                    </span>
-                }
-                actions={
-                    permissions?.can.manageOrganization && (
-                        <Button asChild variant="outline">
-                            <Link href="/settings/notifications">Notification settings</Link>
-                        </Button>
-                    )
-                }
-            />
+        <>
             <BreadcrumbSetter items={[{ name: "Alerts", url: "/alerts" }]} />
-            <Alerts />
-        </PageShell>
+            {alerts.data ? (
+                <AlertsWorkspace alerts={alerts.data} />
+            ) : alerts.error ? (
+                <div className="page">
+                    <h1 className="sr-only">Alerts</h1>
+                    <ErrorBlock presentation={presentFailure(alerts.error)} />
+                </div>
+            ) : (
+                <AlertsSkeleton />
+            )}
+        </>
     );
 }
 
-function Alerts() {
-    const alerts = useAlerts();
-    if (alerts.data) return <AlertsList alerts={alerts.data} />;
-    if (alerts.error) return <ErrorBlock presentation={presentFailure(alerts.error)} />;
-    return <Skeleton className="h-40 w-full" />;
+const SKELETON_ROWS = ["one", "two", "three", "four", "five", "six"];
+
+/** The queue's head and rows and the Alert's head while the Alerts load, in their places. */
+function AlertsSkeleton() {
+    return (
+        <div className="alerts" role="status" aria-label="Loading Alerts">
+            <section className="a-list">
+                <div className="a-list-head">
+                    <h1>Alerts</h1>
+                </div>
+                <div className="a-sub">
+                    <Skeleton className="h-3 w-24" />
+                </div>
+                <div className="a-items">
+                    {SKELETON_ROWS.map((key) => (
+                        <div key={key} className="a-item a-skel">
+                            <Skeleton className="size-4 rounded-full" />
+                            <Skeleton className="h-3.5 w-3/4" />
+                            <Skeleton className="h-3 w-8" />
+                            <Skeleton className="a-m h-3 w-1/2" />
+                        </div>
+                    ))}
+                </div>
+            </section>
+            <section className="a-detail">
+                <div className="a-detail-in">
+                    <Skeleton className="h-6 w-2/3" />
+                    <Skeleton className="mt-3 h-5 w-40" />
+                    <Skeleton className="a-skel-what mt-7 h-4" />
+                    <Skeleton className="mt-2 h-4 w-1/2" />
+                </div>
+            </section>
+        </div>
+    );
 }

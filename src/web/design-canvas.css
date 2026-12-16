@@ -792,6 +792,13 @@
     font-size: var(--t-12);
     color: var(--ink-3);
 }
+/* In the head the summary line keeps one line's room while the panel's content loads, so nothing moves when it lands */
+[data-panel-sub] > .sp-sub {
+    min-height: 18px;
+}
+[data-panel-sub]:empty {
+    height: 40px;
+}
 .sp-sub > :is(a, span) {
     display: inline-flex;
     align-items: center;
@@ -1103,7 +1110,8 @@ nav.crumbs + .crumbs-slot {
     .topbar:has([data-deploy-changes]:not(:empty)) .topbar-end > .activity {
         display: none;
     }
-    .page-frame:has(.side-panel) .topbar-actions [data-deploy-changes] {
+    /* With a panel open its Deploy is the orange one; the bar keeps the review of the changes. */
+    .page-frame:has(.side-panel) .topbar-actions [data-deploy-changes] .btn-deploy {
         display: none;
     }
 }

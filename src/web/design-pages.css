@@ -1203,3 +1203,1146 @@ section:first-child > .day-label {
         animation: none;
     }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Alerts: the queue on the left, the chosen Alert on the right (alerts.html). Both scroll on their own under the top
+   bar; on a phone the queue and the Alert take turns and the page scrolls.
+   --------------------------------------------------------------------------------------------------------------- */
+.alerts {
+    display: grid;
+    grid-template-columns: 380px minmax(0, 1fr);
+    height: calc(100dvh - var(--topbar) - 16px);
+}
+.a-list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--line);
+}
+.a-list-head {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) calc(var(--spacing) * 2);
+}
+.a-list-head h1 {
+    margin-right: auto;
+    font-size: var(--t-20);
+    font-weight: 600;
+    line-height: 1.2;
+}
+.a-list-head .seg.sm > button {
+    height: 22px;
+    padding: 0 calc(var(--spacing) * 2);
+    font-size: var(--t-12);
+}
+.a-list-head .seg .count {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.a-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0;
+}
+.a-panel[hidden] {
+    display: none;
+}
+.a-sub {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    min-height: 28px;
+    padding: 0 calc(var(--spacing) * 3) calc(var(--spacing) * 2) 18px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.a-sub .btn {
+    margin-left: auto;
+}
+.a-items {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+}
+.a-rows {
+    display: grid;
+    gap: 2px;
+    align-content: start;
+}
+/* The chosen Alert */
+.a-detail {
+    min-height: 0;
+    overflow: auto;
+}
+.a-detail-in {
+    max-width: 760px;
+    padding: 28px calc(var(--spacing) * 10) 64px;
+}
+.a-back {
+    display: none;
+    margin: -4px 0 calc(var(--spacing) * 4) -8px;
+}
+/* The actions wrap beneath the title when both don't fit, rather than squeezing it */
+.a-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+}
+.a-head .a-title {
+    font-size: var(--t-20);
+    font-weight: 600;
+    line-height: 1.25;
+}
+/* A subject's name never breaks inside ("rack-" / "01"); one too long for the line ends in an ellipsis */
+.a-head .a-title .subj {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    color: var(--ink-3);
+    font-weight: 400;
+}
+.a-head .actions {
+    display: flex;
+    flex: none;
+    gap: calc(var(--spacing) * 2);
+}
+.a-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+}
+.a-sec {
+    margin-top: 28px;
+}
+.a-sec > h3 {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    margin-bottom: 10px;
+    font-size: var(--t-13);
+    font-weight: 600;
+}
+.a-what {
+    max-width: 620px;
+    font-size: var(--t-14);
+    line-height: 1.55;
+    color: var(--ink-2);
+}
+.a-also {
+    margin-top: calc(var(--spacing) * 2);
+    font-size: var(--t-13);
+    color: var(--ink-3);
+}
+.alerts .tech summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: calc(var(--spacing) * 1) 0;
+    list-style: none;
+    cursor: pointer;
+    font-size: var(--t-13);
+    font-weight: 600;
+    color: var(--ink);
+}
+.alerts .tech summary::-webkit-details-marker {
+    display: none;
+}
+.alerts .tech summary .i {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-3);
+    transition: transform var(--normal) var(--ease);
+}
+.alerts .tech[open] summary .i {
+    transform: rotate(90deg);
+}
+.alerts .code-wrap {
+    position: relative;
+    margin-top: 10px;
+}
+.alerts .code-wrap .code {
+    max-height: 320px;
+    overflow: auto;
+    padding-right: 44px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.alerts .code-wrap .icon-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+}
+
+/* The bell beside who hears of the Alert, the settings link after it on the same line or beneath the sentence */
+.a-foot {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: calc(var(--spacing) * 2);
+    row-gap: calc(var(--spacing) * 1);
+    margin-top: calc(var(--spacing) * 8);
+    padding-top: calc(var(--spacing) * 4);
+    border-top: 1px solid var(--line);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.a-foot .i-14 {
+    width: 14px;
+    height: 14px;
+    align-self: start;
+    margin-top: 1px;
+}
+.a-foot a {
+    grid-column: 2;
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-2);
+}
+.a-foot a:hover {
+    color: var(--ink);
+}
+.a-foot .i-12 {
+    width: 12px;
+    height: 12px;
+}
+
+/* The facts list is the shared one (design-panel.css); here only its width */
+.a-facts {
+    max-width: 620px;
+}
+.a-facts .muted {
+    color: var(--ink-3);
+}
+.a-facts .tnum {
+    font-variant-numeric: tabular-nums;
+}
+.a-subj-link {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    min-width: 0;
+    color: var(--ink);
+}
+.a-subj-link:hover .truncate {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+}
+/* Nothing open: a quiet rack under a moon */
+.a-empty {
+    display: grid;
+    place-items: center;
+    min-height: calc(100dvh - 220px);
+    padding: calc(var(--spacing) * 8) calc(var(--spacing) * 6);
+}
+.a-empty .empty {
+    width: min(440px, 100%);
+}
+.a-empty .art-ok {
+    fill: var(--ok);
+}
+.a-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: calc(var(--spacing) * 2);
+    margin-top: calc(var(--spacing) * 3);
+}
+
+/* While the Alerts load: rows and the Alert's head in their places */
+.a-skel {
+    align-items: center;
+}
+.a-skel-what {
+    width: 100%;
+    max-width: 620px;
+}
+
+/* The queue's rows */
+.a-item {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+    align-items: start;
+    width: 100%;
+    padding: 10px;
+    border-radius: var(--r-md);
+    text-align: left;
+    transition: background var(--fast);
+}
+.a-item:hover {
+    background: var(--hover);
+}
+.a-item[aria-current="true"] {
+    background: var(--selected);
+}
+.a-item .a-i {
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+}
+.a-item .a-t {
+    font-weight: 500;
+    color: var(--ink);
+}
+.a-item .a-t .subj {
+    font-weight: 400;
+    color: var(--ink-2);
+}
+.a-item .a-m {
+    grid-column: 2;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.a-item .time {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.a-item .unread {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.a-item.read .a-t,
+.a-item.resolved .a-t {
+    font-weight: 400;
+    color: var(--ink-2);
+}
+.a-item.read .a-t .subj,
+.a-item.resolved .a-t .subj {
+    color: var(--ink-3);
+}
+.a-list-note {
+    padding: 10px 10px 0;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.a-items .list-foot {
+    padding: 10px 10px calc(var(--spacing) * 1);
+}
+
+/* An Alert's short history */
+.alerts .timeline {
+    position: relative;
+    display: grid;
+}
+.alerts .tl-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: calc(var(--spacing) * 3);
+    align-items: start;
+    padding: 10px 0;
+}
+.alerts .tl-item::before {
+    content: "";
+    position: absolute;
+    left: 9.5px;
+    top: 30px;
+    bottom: -10px;
+    width: 1px;
+    background: var(--line-strong);
+}
+.alerts .tl-item:last-child::before {
+    display: none;
+}
+.alerts .tl-glyph {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--frame);
+    color: var(--ink-3);
+}
+.alerts .tl-glyph .a-i {
+    width: 16px;
+    height: 16px;
+}
+.alerts .tl-main {
+    min-width: 0;
+}
+.alerts .tl-main .t {
+    font-size: var(--t-13);
+    font-weight: 500;
+}
+.alerts .tl-main .d {
+    margin-top: 2px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.alerts .tl-end {
+    padding-top: 1px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.a-timeline {
+    max-width: 620px;
+}
+.a-timeline .tl-item.pending .t {
+    font-weight: 400;
+    color: var(--ink-4);
+}
+.a-timeline .tl-item.pending .ring {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--ink-4);
+}
+
+@media (max-width: 1000px) {
+    .alerts {
+        grid-template-columns: 320px minmax(0, 1fr);
+    }
+    .a-detail-in {
+        padding: calc(var(--spacing) * 6) calc(var(--spacing) * 6) 56px;
+    }
+    .a-head .actions {
+        width: 100%;
+    }
+}
+@media (max-width: 767px) {
+    .alerts {
+        grid-template-columns: minmax(0, 1fr);
+        height: auto;
+    }
+    .a-list {
+        border-right: 0;
+    }
+    .a-items,
+    .a-detail {
+        overflow: visible;
+    }
+    .a-detail {
+        display: none;
+    }
+    .alerts.show-detail .a-list {
+        display: none;
+    }
+    .alerts.show-detail .a-detail,
+    .alerts.is-empty .a-detail {
+        display: block;
+    }
+    .alerts.is-empty .a-panel {
+        display: none;
+    }
+    .a-back {
+        display: inline-flex;
+    }
+    .a-empty {
+        min-height: 0;
+        padding: calc(var(--spacing) * 4) 0 0;
+    }
+    .a-detail-in {
+        padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) 48px;
+    }
+    .a-head .actions {
+        flex-wrap: wrap;
+    }
+    .a-head .actions .btn {
+        flex: 1;
+        justify-content: center;
+    }
+    .alerts .tl-item {
+        grid-template-columns: 20px minmax(0, 1fr);
+    }
+    .alerts .tl-end {
+        grid-column: 2;
+        padding-top: 0;
+    }
+    .a-item {
+        padding: calc(var(--spacing) * 3) 10px;
+    }
+    .a-list-head .seg.sm > button {
+        height: 36px;
+        padding: 0 calc(var(--spacing) * 3);
+    }
+}
+
+/* ==========================================================================
+   Monitoring (monitoring.html): the board of stat tabs over one chart, then the Servers, Apps and Volumes
+   ========================================================================== */
+.stats.four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+button.stat {
+    cursor: pointer;
+    transition: background var(--fast);
+}
+/* Half of the selected tile's raise, so the selected tile always reads as more raised */
+button.stat:hover {
+    background: color-mix(in srgb, var(--raised) 50%, var(--surface));
+}
+/* The tile the chart shows is raised and keeps full-strength text; the others step back one shade */
+button.stat[aria-selected="true"] {
+    background: var(--raised);
+}
+.stats:has(> button.stat[aria-selected="true"])
+    > button.stat:not([aria-selected="true"])
+    .stat-value
+    > span:first-child:not(.warn-text, .danger-text) {
+    color: var(--ink-2);
+}
+button.stat[aria-selected="true"] .stat-label {
+    color: var(--ink-2);
+}
+.usage-board {
+    background: var(--surface);
+    border-radius: var(--r-lg);
+    box-shadow: 0 0 0 1px var(--line);
+    overflow: hidden;
+}
+.usage-board .stats {
+    box-shadow: none;
+    border-radius: 0;
+    background: none;
+    border-bottom: 1px solid var(--line);
+}
+/* A tile leads with the worst Server and names it; the average is the line under it */
+.usage-board .stat .stat-value {
+    font-size: var(--t-24);
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+.usage-board .stat .stat-value > span:first-child {
+    white-space: nowrap;
+}
+.usage-board .stat .stat-value small {
+    font-size: var(--t-13);
+    color: var(--ink-3);
+    font-weight: 400;
+}
+.usage-board .stat .stat-value .who {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--ink-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.usage-board .stat .stat-ctx {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.usage-board .stat .stat-skel {
+    display: inline-block;
+    width: 64px;
+    height: 1.2em;
+}
+.chart-wrap {
+    padding: 16px 16px 12px;
+}
+.chart-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 10px;
+    min-height: 24px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.chart-head .end {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+.chart-head .picker {
+    height: 24px;
+    font-size: var(--t-12);
+}
+.chart-plot {
+    height: 260px;
+}
+.monitoring-chart {
+    height: 100%;
+}
+/* The Alert level's label, at the chart axes' size */
+.monitoring-chart .threshold-label {
+    font-size: var(--t-11);
+}
+.chart-empty {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    text-align: center;
+}
+.disk-view .chart-empty {
+    height: 260px;
+}
+/* Live is its own state: the range's dot breathes while it is chosen */
+.range-seg .dot.live {
+    animation: breathe var(--motion-loop) var(--ease-standard) infinite;
+}
+.range-seg .dot.off {
+    background: var(--ink-4);
+}
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    min-width: 0;
+}
+.legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.legend i {
+    width: 10px;
+    height: 2px;
+    border-radius: 2px;
+    display: inline-block;
+    flex: none;
+}
+.legend i.thr {
+    width: 12px;
+    height: 0;
+    border-top: 1px dashed var(--ink-3);
+    border-radius: 0;
+}
+/* The rule's level as the disk bars draw it: a tick across */
+.legend i.thr-v {
+    width: 1px;
+    height: 10px;
+    background: var(--ink-3);
+    border-radius: 0;
+}
+.spark {
+    display: block;
+    width: 100%;
+    height: 28px;
+    overflow: visible;
+}
+.spark path.line {
+    fill: none;
+    stroke: var(--ink-3);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+}
+.spark.warn path.line {
+    stroke: var(--warn);
+}
+.spark.danger path.line {
+    stroke: var(--danger);
+}
+.spark-skel {
+    display: block;
+    width: 120px;
+    height: 28px;
+}
+
+/* Disk: Servers ranked by how full they are, with growth over the range and where that leads */
+.disk-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px 10px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    border-bottom: 1px solid var(--line);
+}
+.disk-head .end {
+    margin-left: auto;
+    white-space: nowrap;
+}
+.disk-rank {
+    display: grid;
+}
+.disk-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.5fr) 150px minmax(0, 1.3fr) 14px;
+    gap: 20px;
+    align-items: center;
+    min-height: 60px;
+    padding: 8px 16px;
+    color: inherit;
+}
+.disk-row + .disk-row {
+    border-top: 1px solid var(--line);
+}
+.disk-row:hover {
+    background: var(--hover);
+}
+.disk-row .stack-2 {
+    min-width: 0;
+}
+.disk-row .stack-2 > :first-child {
+    font-family: var(--mono);
+    font-size: var(--t-13);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.disk-row .use {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+.disk-row .use .nums {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.disk-row .use .nums b {
+    font-weight: 600;
+    color: var(--ink);
+}
+.disk-row .bar {
+    position: relative;
+}
+.disk-row .bar .meter {
+    display: block;
+    height: 6px;
+}
+.disk-row .bar .rule {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 1px;
+    background: var(--ink-3);
+}
+.disk-row .trend {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.disk-row .trend .spark {
+    height: 22px;
+}
+.disk-row .proj {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.disk-row .proj b {
+    font-weight: 500;
+    color: var(--ink-2);
+}
+.disk-row > svg {
+    color: var(--ink-4);
+}
+.disk-row .proj.short {
+    visibility: hidden;
+}
+
+/* The tables; a Compute column only when the rows come from more than one Compute */
+.one-compute .c-compute {
+    display: none;
+}
+.m-table .nodata {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.m-table .c-name .stack-2 {
+    min-width: 0;
+}
+.m-table .c-name .stack-2 > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.srv .c-name .stack-2 {
+    max-width: 240px;
+}
+.srv .c-name .stack-2 > :first-child {
+    font-family: var(--mono);
+    font-size: var(--t-13);
+}
+.srv .c-compute,
+.busy .c-compute,
+.vols .c-compute {
+    max-width: 200px;
+}
+.srv .meter-cell {
+    display: grid;
+    grid-template-columns: 64px 34px;
+    align-items: center;
+    gap: 8px;
+}
+.srv .meter-cell .tnum,
+.busy .bar .tnum {
+    text-align: right;
+    font-size: var(--t-12);
+    color: var(--ink-2);
+}
+.srv .spark-cell {
+    width: 120px;
+}
+.srv .meter-cell .nodata {
+    grid-column: 1 / -1;
+}
+/* An admin's Status column keeps its width while the Compute pages answer */
+.srv .c-status {
+    width: 96px;
+    white-space: nowrap;
+}
+.status-skel {
+    display: block;
+    width: 56px;
+    height: 12px;
+}
+.busy th,
+.busy td {
+    padding: 0 10px;
+}
+.busy th:first-child,
+.busy td:first-child {
+    padding-left: 14px;
+}
+.busy th:last-child,
+.busy td:last-child {
+    padding-right: 14px;
+}
+.busy .c-name .stack-2 {
+    max-width: 260px;
+}
+.busy .bar {
+    display: grid;
+    grid-template-columns: 44px 40px;
+    gap: 8px;
+    align-items: center;
+}
+.busy td.num,
+.vols .tnum {
+    font-variant-numeric: tabular-nums;
+}
+.busy td.num {
+    font-size: var(--t-12);
+    color: var(--ink-2);
+}
+.busy .m-line {
+    display: none;
+}
+.vols .c-project,
+.vols .c-app {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vols .c-path {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.vols .cap {
+    display: grid;
+    grid-template-columns: minmax(80px, 160px) 36px minmax(84px, auto);
+    gap: 10px;
+    align-items: center;
+}
+.vols .cap .tnum {
+    font-size: var(--t-12);
+    color: var(--ink-2);
+    text-align: right;
+    white-space: nowrap;
+}
+.vols .cap .tnum + .tnum {
+    color: var(--ink-3);
+    text-align: left;
+}
+.vols .c-open {
+    width: 44px;
+    text-align: right;
+}
+.monitoring-empty {
+    padding: 64px 24px;
+}
+.monitoring-empty .art {
+    color: var(--ink-4);
+}
+
+@media (max-width: 1100px) {
+    .busy .c-replicas {
+        display: none;
+    }
+    .disk-row {
+        grid-template-columns: minmax(100px, 0.8fr) minmax(0, 1.4fr) minmax(0, 1.2fr) 14px;
+    }
+    .disk-row .trend {
+        display: none;
+    }
+    .disk-row .proj.short {
+        visibility: visible;
+    }
+}
+@media (max-width: 1000px) {
+    .usage-board .stats.four {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .usage-board .stat:nth-child(3) {
+        box-shadow: none;
+    }
+    .usage-board .stat:nth-child(n + 3) {
+        border-top: 1px solid var(--line);
+    }
+    .srv .c-compute,
+    .srv .c-spark,
+    .vols .c-compute,
+    .vols .c-path,
+    .busy .c-compute {
+        display: none;
+    }
+    .srv .meter-cell {
+        grid-template-columns: 44px 32px;
+        gap: 6px;
+    }
+    .vols .cap {
+        grid-template-columns: minmax(56px, 90px) 34px auto;
+        gap: 6px;
+    }
+    .m-table th,
+    .m-table td {
+        padding: 0 10px;
+    }
+}
+@media (max-width: 767px) {
+    .page-head .actions {
+        flex-wrap: wrap;
+    }
+    .page-head .actions .range-seg {
+        width: 100%;
+        overflow-x: auto;
+    }
+    .page-head .actions .picker {
+        max-width: 100%;
+    }
+    /* The Lines picker and the legend share one line that scrolls, the note takes the next: each line keeps its
+       height whatever arrives, so the chart never moves down as the Servers load. */
+    .chart-head {
+        flex-wrap: wrap;
+        row-gap: 6px;
+    }
+    .chart-head .legend {
+        flex: 1 1 0;
+        flex-wrap: nowrap;
+        min-height: 24px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        white-space: nowrap;
+    }
+    .chart-head .end {
+        flex-basis: 100%;
+        justify-content: flex-end;
+        margin-left: 0;
+    }
+    /* A tile's context may take two lines on a phone, and always holds the room for two */
+    .usage-board .stat .stat-ctx {
+        display: -webkit-box;
+        min-height: 2lh;
+        white-space: normal;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+    .usage-board .stat .stat-value {
+        font-size: var(--t-20);
+        flex-wrap: wrap;
+        gap: 0 6px;
+    }
+    .chart-wrap {
+        padding: 12px 10px 8px;
+    }
+    .disk-row {
+        grid-template-columns: minmax(0, 1fr) 14px;
+        gap: 8px 12px;
+        padding: 12px 14px;
+    }
+    .disk-row > svg {
+        grid-row: 1;
+        grid-column: 2;
+    }
+    .disk-row .use,
+    .disk-row .proj {
+        grid-column: 1 / -1;
+    }
+    /* The projection keeps its line while a new range's history loads, so the rows below don't move */
+    .disk-row .proj {
+        min-height: 1lh;
+        white-space: normal;
+    }
+    .disk-head {
+        flex-wrap: wrap;
+        gap: 4px 14px;
+    }
+    .disk-head .end {
+        margin-left: 0;
+    }
+    /* The tables become two-line rows */
+    .m-table thead {
+        display: none;
+    }
+    .m-table,
+    .m-table tbody {
+        display: block;
+    }
+    .m-table tr {
+        display: grid;
+        gap: 8px 12px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--line);
+    }
+    .m-table tr:last-child {
+        border-bottom: 0;
+    }
+    .m-table td {
+        display: block;
+        height: auto;
+        border: 0;
+        white-space: normal;
+    }
+    .m-table td,
+    .m-table td:first-child,
+    .m-table td:last-child {
+        padding: 0;
+    }
+    .m-table .c-name .stack-2 {
+        max-width: none;
+    }
+    .m-table tr.more-row {
+        display: block;
+        padding: 0;
+    }
+    .srv tr {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .srv td:not(.c-name, .c-status) {
+        grid-column: 1 / -1;
+    }
+    .srv td.c-status {
+        grid-column: 2;
+        grid-row: 1;
+        width: auto;
+    }
+    .srv td .meter-cell {
+        grid-template-columns: 52px minmax(0, 1fr) 34px;
+    }
+    .srv td .meter-cell .nodata {
+        grid-column: 2 / -1;
+    }
+    .srv td .meter-cell::before,
+    .busy td .bar::before {
+        content: attr(data-k);
+        font-size: var(--t-12);
+        color: var(--ink-3);
+    }
+    .busy tr {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .busy .c-name {
+        grid-column: 1;
+        grid-row: 1;
+    }
+    .busy .st-cell {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: end;
+        text-align: right;
+    }
+    .busy .c-replicas,
+    .busy .c-mem {
+        display: none;
+    }
+    .busy .c-cpu {
+        grid-column: 1 / -1;
+    }
+    .busy td .bar {
+        grid-template-columns: 52px minmax(0, 1fr) 34px;
+    }
+    .busy td.m-line {
+        display: block;
+        grid-column: 1 / -1;
+        font-size: var(--t-12);
+        color: var(--ink-3);
+        font-variant-numeric: tabular-nums;
+    }
+    .busy td.m-line b {
+        font-weight: 500;
+        color: var(--ink-2);
+    }
+    .vols tr {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .vols .c-project {
+        display: none;
+    }
+    .vols .c-app {
+        grid-column: 1;
+        grid-row: 1;
+        max-width: none;
+    }
+    .vols .c-path {
+        display: block;
+        grid-column: 1;
+        grid-row: 2;
+        max-width: none;
+    }
+    .vols .c-cap {
+        grid-column: 1 / span 2;
+        grid-row: 3;
+    }
+    .vols .c-open {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: center;
+        width: auto;
+    }
+    .vols .cap {
+        grid-template-columns: minmax(0, 1fr) 36px auto;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .range-seg .dot.live {
+        animation: none;
+    }
+}

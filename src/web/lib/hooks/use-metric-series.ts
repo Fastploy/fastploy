@@ -82,11 +82,29 @@ export function useMetricSeries<P extends Point>(
     return { series, stale, now };
 }
 
+type LivePoints = { scope: string; seen: number; points: ServerMetricPoint[] };
+
+/**
+ * The live points once the latest answer counts: afresh for another scope, and each answer once, when it arrives, so
+ * the points it adds outlive the query's next answer. Undefined when nothing changes.
+ */
+function livePointsAfter(
+    shown: LivePoints,
+    scope: string,
+    answer: { data?: { point?: ServerMetricPoint | null }; dataUpdatedAt: number } | undefined,
+): LivePoints | undefined {
+    if (shown.scope !== scope) return { scope, seen: 0, points: [] };
+    if (!answer?.data || answer.dataUpdatedAt === shown.seen) return undefined;
+    const { point } = answer.data;
+    const points = point ? appendLivePoint(shown.points, point, answer.dataUpdatedAt) : shown.points;
+    return { scope, seen: answer.dataUpdatedAt, points };
+}
+
 /**
  * Servers' usage over one range, kept fresh: one Server's when `serverName` names it, otherwise the Servers of the
  * Compute named, or of every Compute, summed. Stored history is read again every minute, and the Live range adds a
  * point read from the Compute every ten seconds. A failed refresh keeps the points on screen and marks them stale.
- * Render the user of this hook with `key={range}` so a new range starts empty.
+ * A new range or scope starts its live points empty.
  */
 export function useServerMetricSeries(range: MetricRange, computeId?: string, serverName?: string) {
     const filters = { computeId, serverName };
@@ -100,14 +118,12 @@ export function useServerMetricSeries(range: MetricRange, computeId?: string, se
         { query: filters },
         { refetchInterval: LIVE_REFRESH_MS, enabled: range === "live" },
     );
-    const [livePoints, setLivePoints] = useState<ServerMetricPoint[]>([]);
-    // Each live answer once, when it arrives: the points it adds outlive the query's next answer.
-    const [seenLive, setSeenLive] = useState(0);
-    if (range === "live" && live.data && live.dataUpdatedAt !== seenLive) {
-        setSeenLive(live.dataUpdatedAt);
-        const point = live.data.point;
-        if (point) setLivePoints((shown) => appendLivePoint(shown, point, live.dataUpdatedAt));
-    }
+    // Another range or scope starts its live points afresh, so a page needn't remount to switch.
+    const scope = `${range}:${computeId ?? ""}:${serverName ?? ""}`;
+    const [shown, setShown] = useState<LivePoints>({ scope, seen: 0, points: [] });
+    const next = livePointsAfter(shown, scope, range === "live" ? live : undefined);
+    if (next) setShown(next);
+    const livePoints = next?.points ?? shown.points;
 
     const series = history.data && {
         markers: history.data.markers,

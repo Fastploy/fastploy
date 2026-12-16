@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import type { AppState } from "@/web/lib/utils/app-state.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
-import { usageTextClass, usageTone } from "@/web/lib/utils/usage-tone.utils";
+import { USAGE_LEVELS, usageTextClass, usageTone } from "@/web/lib/utils/usage-tone.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
     computeRollup,
@@ -27,7 +27,6 @@ import {
     type OverviewAppUsage,
     type OverviewCompute,
     type OverviewDeployment,
-    USAGE_LEVELS,
 } from "./overview.utils";
 
 /** A section's head as the design draws it: its title, a count or fact, and a link to the whole list. */

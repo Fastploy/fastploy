@@ -12,7 +12,12 @@ import { appLiveStatusService } from "@/web/lib/services/app-live-status.service
 import { useAppStatus, useConfirmDialog, useDeploymentActivity, useInputDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { entryState } from "../../$projectId/project-deploy-bar.utils";
-import AppActionButtons, { AppContextMenu, AppDangerZone, DELETE_APP_CONSEQUENCE } from "./app-action-buttons";
+import AppActionButtons, {
+    AppContextMenu,
+    AppDangerZone,
+    DELETE_APP_CONSEQUENCE,
+    useAppDeploy,
+} from "./app-action-buttons";
 
 const access = vi.hoisted(() => ({ write: true, remove: false }));
 vi.mock("@/web/lib/utils/toast.utils", () => ({
@@ -52,6 +57,16 @@ const renderButtons = (ui: React.ReactElement) =>
 function openActionsMenu() {
     const trigger = screen.getByRole("button", { name: "App actions" });
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
+}
+
+/** A place other than the header that offers the App's deploy, as the Deployments tab's rows do. */
+function RowDeploy({ target }: { target: typeof app }) {
+    const deploy = useAppDeploy(target);
+    return deploy ? (
+        <button type="button" onClick={deploy.run}>
+            {deploy.label}
+        </button>
+    ) : null;
 }
 
 describe("App lifecycle controls", () => {
@@ -138,6 +153,24 @@ describe("App lifecycle controls", () => {
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Redeploy" })));
         await act(async () => useConfirmDialog.getState().closeDialog(true));
         expect(callsTo(appContracts.deployApp)).toHaveLength(1);
+    });
+    it("offers the header's deploy elsewhere with its label and guards, and none while it can't run", async () => {
+        useAppStatus.getState().setAppStatus([{ ...status, deploymentStatus: "DEPLOYED", hasDeployment: true }]);
+        api.answer(appContracts.getDeployState, { changes: ["Variables"] });
+        renderButtons(<RowDeploy target={{ ...app, desiredState: "STOPPED" }} />);
+        await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Deploy changes" })));
+        expect(useConfirmDialog.getState().data).toMatchObject({ okButton: "Deploy and keep stopped" });
+        await act(async () => useConfirmDialog.getState().closeDialog(true));
+        expect(callsTo(appContracts.deployApp)).toHaveLength(1);
+        cleanup();
+
+        // Nothing to deploy from, or a Deployment already running: no deploy to offer.
+        renderButtons(<RowDeploy target={{ ...app, containerImageSource: null }} />);
+        expect(screen.queryByRole("button")).toBeNull();
+        cleanup();
+        useAppStatus.getState().setAppStatus([{ ...status, deploymentStatus: "DEPLOYING", hasDeployment: true }]);
+        renderButtons(<RowDeploy target={app} />);
+        expect(screen.queryByRole("button")).toBeNull();
     });
     it("treats a stopped App as stopped while its live status still reads otherwise, and keeps Start", async () => {
         useAppStatus.getState().setAppStatus([{ ...status, deploymentStatus: "ERROR", hasDeployment: true }]);

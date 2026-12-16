@@ -22,7 +22,13 @@ vi.mock("@/web/lib/states/zustand.states", () => ({
     },
 }));
 vi.mock("@/web/components/custom/logs-streamed", () => ({
-    default: ({ replicaId }: { replicaId: string }) => <div data-testid="live-logs">{replicaId}</div>,
+    default: ({ replicaId, lead, tools }: { replicaId?: string; lead?: ReactNode; tools?: ReactNode }) => (
+        <>
+            {lead}
+            {replicaId && <div data-testid="live-logs">{replicaId}</div>}
+            {tools}
+        </>
+    ),
 }));
 vi.mock("@/web/components/custom/logs-overlay", () => ({
     LogsDialog: ({ children, onOpenChange }: { children: ReactNode; onOpenChange: (open: boolean) => void }) => (
