@@ -4,8 +4,8 @@ import { createTestApi } from "@/__tests__/api-test-client";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { RestApiKeyMetadata } from "@/shared/model/rest-api-key.model";
-import { CreateApiKeyDialog } from "./create-api-key-dialog";
 import { keyExpiresSoon, keySummary } from "./api-keys.utils";
+import { CreateApiKeyDialog } from "./create-api-key-dialog";
 
 function renderDialog(projects: { id: string; name: string }[], onOpenChange = vi.fn(), api = createTestApi()) {
     render(
