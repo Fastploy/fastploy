@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.80.0](https://github.com/Fastploy/fastploy/compare/v0.79.0...v0.80.0) (2026-12-16)
+
+### Features
+
+* **ui:** switch pages once, with their data ([#158](https://github.com/Fastploy/fastploy/issues/158)) ([9430022](https://github.com/Fastploy/fastploy/commit/94300226a607605e8246045305aa0bd3d71ba938))
+
 ## [0.79.0](https://github.com/Fastploy/fastploy/compare/v0.78.0...v0.79.0) (2026-12-16)
 
 ### Features
