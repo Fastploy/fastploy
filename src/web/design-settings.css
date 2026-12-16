@@ -126,12 +126,6 @@
     }
 }
 
-/* While a page loads: its head, then sections in their places */
-.settings .st-loading {
-    display: grid;
-    gap: 16px;
-}
-
 /* General: the Organization's tile beside its name */
 .settings .st-org-tile {
     width: 40px;
@@ -718,6 +712,9 @@
     border-radius: var(--r-md);
     background: var(--control);
     box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.settings .st-num-in.changed {
+    box-shadow: inset 0 0 0 1px var(--accent);
 }
 .settings .st-num-in:focus-within {
     box-shadow:

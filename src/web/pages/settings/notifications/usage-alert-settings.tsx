@@ -119,9 +119,9 @@ function UsageAlertRow({
                 <FormField
                     control={control}
                     name={`rules.${index}.threshold`}
-                    render={({ field }) => (
+                    render={({ field, fieldState }) => (
                         <FormItem className="gap-0">
-                            <span className="st-num-in">
+                            <span className={cn("st-num-in", fieldState.isDirty && "changed")}>
                                 <FormControl>
                                     <input
                                         {...field}
@@ -145,9 +145,9 @@ function UsageAlertRow({
                 <FormField
                     control={control}
                     name={`rules.${index}.minutes`}
-                    render={({ field }) => (
+                    render={({ field, fieldState }) => (
                         <FormItem className="gap-0">
-                            <span className="st-num-in">
+                            <span className={cn("st-num-in", fieldState.isDirty && "changed")}>
                                 <FormControl>
                                     <input
                                         {...field}
