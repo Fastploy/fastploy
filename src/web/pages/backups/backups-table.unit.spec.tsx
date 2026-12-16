@@ -742,11 +742,16 @@ describe("Backup schedules", () => {
             />,
         );
         const card = (name: string) => screen.getByRole("button", { name: `${name}, Database` });
-        const badge = (name: string) => within(card(name)).getByText(/^(Database|Continuous PostgreSQL)$/).textContent;
+        // The kind leads the facts under the App's name.
+        const badge = (name: string) => card(name).querySelector(".bk-facts > span")?.textContent;
         expect(badge("Daily")).toBe("Database");
         expect(badge("Streamed")).toBe("Continuous PostgreSQL");
         expect(card("Daily").closest("li")?.textContent).toContain("Every day at 02:00 UTC · Keeps 14 Backups");
         expect(card("Streamed").closest("li")?.textContent).toContain(
+            "Full Backup every day at 02:00 UTC · Keeps 14 Backups",
+        );
+        // The whole schedule, restoring to any second included, on hover.
+        expect(card("Streamed").querySelector(".bk-facts")?.getAttribute("title")).toBe(
             "Restores to any second · Full Backup every day at 02:00 UTC · Keeps 14 Backups",
         );
     });
@@ -788,6 +793,20 @@ describe("Backup schedules", () => {
             />,
         );
         expect(screen.getAllByText("Saved before restore")).toHaveLength(1);
+        cleanup();
+        // Activity marks it too.
+        mocks.tab = "activity";
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, runs: [completedRun, safetyRun] }]}
+            />,
+        );
+        const lines = [...screen.getByLabelText("Backup activity").querySelectorAll(".bk-tl-desc")];
+        expect(lines.filter(({ textContent }) => textContent?.includes("Saved before restore"))).toHaveLength(1);
+        mocks.tab = "schedules";
     });
 
     it("takes a Backup right away and exports the recovery package from the schedule menu", async () => {
@@ -815,7 +834,7 @@ describe("Backup schedules", () => {
             />,
         );
         expect(screen.getByText(/^Only people who can change Database can restore, test or stop/)).toBeTruthy();
-        const schedules = within(screen.getByRole("list", { name: "Backup schedules" }));
+        const schedules = within(screen.getByRole("region", { name: "Backup schedules" }));
         expect(schedules.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
             "Production, Database",
         ]);
@@ -836,6 +855,87 @@ describe("Backup schedules", () => {
             <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
         );
         expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
+    });
+
+    it("restores a schedule's newest Backup from its menu, and offers it only once one is done", async () => {
+        Element.prototype.scrollIntoView = vi.fn();
+        const done = withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) });
+        render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={[done]} />);
+        openMenu(`More actions for ${done.name}`);
+        fireEvent.click(menuItem("Restore latest Backup"));
+        const dialog = await screen.findByRole("dialog");
+        expect(within(dialog).getByRole("combobox", { name: "Restore into" })).toBeTruthy();
+        cleanup();
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, runs: [] }]}
+            />,
+        );
+        openMenu("More actions for Production");
+        expect(screen.queryByRole("menuitem", { name: "Restore latest Backup" })).toBeNull();
+    });
+
+    it("keeps Back up now and Restore on another Server in the menu, for the phone width that hides the buttons", async () => {
+        mocks.runPolicy.mockResolvedValue({ status: "success" });
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, serverLost: true }]}
+            />,
+        );
+        openMenu("More actions for Production");
+        expect(menuItem("Restore on another Server")).toBeTruthy();
+        fireEvent.click(menuItem("Back up now"));
+        await waitFor(() => expect(mocks.runPolicy).toHaveBeenCalledWith("policy-1"));
+        openMenu("More actions for Production");
+        fireEvent.click(menuItem("Restore on another Server"));
+        expect(await screen.findByRole("dialog", { name: "Restore Database on another Server" })).toBeTruthy();
+    });
+
+    it("counts only live schedules, the way the page's summary does", () => {
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[policy, { ...policy, id: "gone", keptUntil: "2026-12-30T00:00:00Z" }]}
+            />,
+        );
+        expect(screen.getByRole("tab", { name: /Schedules/ }).textContent).toBe("Schedules 1");
+    });
+
+    it("lists a schedule that needs someone first and open, so an Alert's link lands on it", () => {
+        const many = Array.from({ length: 12 }, (_, index) => ({
+            ...policy,
+            id: `policy-${index}`,
+            name: `Schedule ${index}`,
+            runs: index === 11 ? [{ ...completedRun, id: "bad", status: "FAILED" }] : [],
+        }));
+        render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={many} />);
+        const first = within(screen.getByLabelText("Backup schedules")).getAllByRole("button", { expanded: true });
+        expect(first[0]?.getAttribute("aria-label")).toBe("Schedule 11, Database");
+    });
+
+    it("says what each tick stands for to a screen reader, in the status words the product uses", () => {
+        const runs = ["PENDING", "COMPLETED", "COMPLETED", "FAILED"].map((status, index) => ({
+            ...completedRun,
+            id: `t-${index}`,
+            status,
+        }));
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, runs }]}
+            />,
+        );
+        expect(screen.getByText("Latest 4 Backups: 1 Failed, 2 Done, 1 Queued.")).toBeTruthy();
     });
 
     it("deletes a schedule from its menu after confirmation", async () => {
@@ -907,7 +1007,7 @@ describe("Backup schedules", () => {
 
     it("lists every Backup under Activity, newest first across schedules", () => {
         mocks.tab = "activity";
-        const run = policy.runs[0];
+        const run = { ...completedRun, artifact: artifact({}) };
         const nightly = {
             ...policy,
             id: "policy-2",
@@ -922,26 +1022,70 @@ describe("Backup schedules", () => {
                 canChange={() => true}
                 databases={databases}
                 environments={environments}
-                data={[policy, nightly]}
+                data={[{ ...policy, runs: [run] }, nightly]}
             />,
         );
         const activity = screen.getByLabelText("Backup activity");
-        expect(
-            within(activity)
-                .getAllByRole("columnheader")
-                .map(({ textContent }) => textContent),
-        ).toEqual(expect.arrayContaining([expect.stringContaining("Schedule"), expect.stringContaining("Status")]));
-        expect([...activity.querySelectorAll("p.text-heading-14")].map((name) => name.textContent)).toEqual([
-            "Nightly",
-            "Production",
-            "Nightly",
+        // Under its day, newest first; each names its App and schedule.
+        expect([...activity.querySelectorAll(".day-label")].map(({ textContent }) => textContent)).toEqual([
+            "12 Sep 2026",
+            "11 Sep 2026",
+            "10 Sep 2026",
+        ]);
+        expect([...activity.querySelectorAll(".bk-tl-desc")].map(({ textContent }) => textContent)).toEqual([
+            expect.stringContaining("Nightly"),
+            expect.stringContaining("Production"),
+            expect.stringContaining("Nightly"),
         ]);
         expect(within(activity).getAllByText("Done")).toHaveLength(3);
-        // When each started, as a relative time with the full time on hover.
+        // When each started, with the full time on hover.
         expect([...activity.querySelectorAll("time")].map((time) => time.getAttribute("title"))).toEqual([
             "12 Sep 2026, 10:00 UTC",
             "11 Sep 2026, 10:00 UTC",
             "10 Sep 2026, 10:00 UTC",
+        ]);
+        mocks.tab = "schedules";
+    });
+
+    it("lists each restore under Activity beside its Backup, saying where it went and why one failed", () => {
+        mocks.tab = "activity";
+        const restore = (id: string, status: string, rest: object) => ({
+            id,
+            status,
+            createdAt: "2026-09-12T12:00:00.000Z",
+            undoable: false,
+            ...rest,
+        });
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[
+                    withRun(
+                        {},
+                        {
+                            artifact: artifact({
+                                restores: [
+                                    restore("r-new", "COMPLETED", { newDatabaseName: "orders-copy" }),
+                                    restore("r-other", "FAILED", { targetAppId: "app-2", errorMessage: "Disk full." }),
+                                    restore("r-same", "COMPLETED", { targetAppId: "app-1" }),
+                                ],
+                            }),
+                        },
+                    ),
+                ]}
+            />,
+        );
+        const lines = [...screen.getByLabelText("Backup activity").querySelectorAll(".bk-tl-item")].map(
+            ({ textContent }) => textContent,
+        );
+        expect(lines).toHaveLength(4);
+        expect(screen.getByText(/^Activity holds each schedule's latest 50 Backups/)).toBeTruthy();
+        expect(lines.slice(0, 3)).toEqual([
+            expect.stringMatching(/Restored · into orders-copy · from the Backup of /),
+            expect.stringMatching(/Restore failed · into Replacement · from the Backup of .*Disk full\./),
+            expect.stringMatching(/Restored · from the Backup of /),
         ]);
         mocks.tab = "schedules";
     });
@@ -954,7 +1098,11 @@ describe("Backup schedules", () => {
         cleanup();
 
         mocks.tab = "activity";
-        const runs = Array.from({ length: 11 }, (_, index) => ({ ...policy.runs[0], id: `run-${index}` }));
+        const runs = Array.from({ length: 11 }, (_, index) => ({
+            ...completedRun,
+            id: `run-${index}`,
+            artifact: artifact({}),
+        }));
         render(
             <BackupsTable
                 canChange={() => true}
@@ -963,8 +1111,28 @@ describe("Backup schedules", () => {
                 data={[{ ...policy, runs }]}
             />,
         );
-        expect(screen.getByLabelText("Backup activity").querySelectorAll("p.text-heading-14")).toHaveLength(10);
+        expect(screen.getByLabelText("Backup activity").querySelectorAll(".bk-tl-item")).toHaveLength(10);
         expect(screen.getByText("Page 1 of 2")).toBeTruthy();
         mocks.tab = "schedules";
+    });
+
+    it("searches and filters many schedules by Project, under each Project's name", () => {
+        const many = Array.from({ length: 9 }, (_, index) => ({
+            ...policy,
+            id: `policy-${index}`,
+            appName: index < 3 ? `orders-${index}` : `web-${index}`,
+            projectName: index < 3 ? "Shop" : "Project",
+            projectId: index < 3 ? "shop" : "project",
+            runs: [],
+        }));
+        render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={many} />);
+        expect(screen.getByLabelText("Backup schedules of Shop")).toBeTruthy();
+        // Each Project's label counts its schedules across pages.
+        expect(screen.getByText("Shop").closest("p")?.querySelector(".bk-count")?.textContent).toBe("3");
+        fireEvent.change(screen.getByLabelText("Search schedules"), { target: { value: "orders-1" } });
+        const shown = within(screen.getByLabelText("Backup schedules")).getAllByRole("listitem");
+        expect(shown).toHaveLength(1);
+        fireEvent.change(screen.getByLabelText("Search schedules"), { target: { value: "nothing like it" } });
+        expect(screen.getByText("No schedule matches.")).toBeTruthy();
     });
 });

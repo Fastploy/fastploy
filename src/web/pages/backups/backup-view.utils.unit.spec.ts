@@ -1,11 +1,16 @@
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import {
+    backupsHeadline,
     describeLastRun,
+    needsAttention,
+    nextRunLabel,
+    recentFailures,
     recoveryPointFacts,
     recoveryPointWait,
     retentionLabel,
+    rowSchedule,
+    runTicks,
     scheduleSummary,
-    schedulesNeedingAttention,
 } from "./backup-view.utils";
 
 describe("describeLastRun", () => {
@@ -58,18 +63,6 @@ describe("scheduleSummary", () => {
         expect(scheduleSummary({ ...schedule, kind: "VOLUME", retentionMode: "TIME", retentionDays: 7 })).toBe(
             "Every day at 03:00 UTC · Keeps 7 days",
         );
-    });
-});
-
-describe("statuses", () => {
-    it("flags schedules whose latest Backup failed", () => {
-        const run = (status: string) => ({ status }) as BackupPolicyRow["runs"][number];
-        const rows = [
-            { name: "a", runs: [run("FAILED"), run("COMPLETED")] },
-            { name: "b", runs: [run("COMPLETED"), run("FAILED")] },
-            { name: "c", runs: [] },
-        ] as unknown as BackupPolicyRow[];
-        expect(schedulesNeedingAttention(rows).map(({ name }) => name)).toEqual(["a"]);
     });
 });
 
@@ -154,5 +147,140 @@ describe("recoveryPointWait", () => {
         expect(
             recoveryPointWait(run([{ status: "FAILED", errorMessage: "The test restore failed." }])),
         ).toBeUndefined();
+    });
+});
+
+describe("a schedule's row", () => {
+    const facts = {
+        retentionMode: "COUNT",
+        retentionCount: 7,
+        retentionDays: null,
+        keepHourly: null,
+        keepDaily: null,
+        keepWeekly: null,
+        keepMonthly: null,
+        keepYearly: null,
+    };
+    it("says when it runs and what it keeps, a Continuous PostgreSQL's full Backup included", () => {
+        expect(rowSchedule({ ...facts, kind: "DATABASE_LOGICAL", schedule: "0 3 * * *" })).toBe(
+            "Every day at 03:00 UTC · Keeps 7 Backups",
+        );
+        expect(rowSchedule({ ...facts, kind: "POSTGRES_PHYSICAL", schedule: "0 3 * * *" })).toBe(
+            "Full Backup every day at 03:00 UTC · Keeps 7 Backups",
+        );
+    });
+    it("names the next run's time within a day, its weekday within a week, else its date, in the zone picked", () => {
+        const now = Date.parse("2026-12-16T10:00:00Z");
+        expect(nextRunLabel("2026-12-16T22:30:00Z", "UTC", now)).toBe("22:30 UTC");
+        expect(nextRunLabel("2026-12-16T22:30:00Z", "Europe/Paris", now)).toBe("23:30 GMT+1");
+        expect(nextRunLabel("2026-12-20T03:00:00Z", "UTC", now)).toBe("Sun 03:00 UTC");
+        expect(nextRunLabel("2026-12-30T03:00:00Z", "UTC", now)).toBe("30 Dec");
+    });
+});
+
+describe("the Backups page's summary", () => {
+    const run = (status: string, createdAt = "2026-09-10T10:00:00Z") =>
+        ({
+            id: createdAt + status,
+            status,
+            createdAt,
+            trigger: "SCHEDULE",
+            errorMessage: null,
+            attemptCount: 1,
+        }) as BackupPolicyRow["runs"][number];
+    const schedule = (overrides: Partial<BackupPolicyRow>) =>
+        ({
+            id: "p",
+            kind: "DATABASE_LOGICAL",
+            schedule: "0 3 * * *",
+            enabled: true,
+            appId: "db",
+            runs: [run("COMPLETED")],
+            ...overrides,
+        }) as BackupPolicyRow;
+    const postgres = { id: "db", appType: "POSTGRES" };
+
+    it("draws the latest 14 Backups oldest first, by how each went", () => {
+        expect(runTicks([run("RUNNING"), run("FAILED"), run("COMPLETED"), run("CANCELLED")])).toEqual([
+            "none",
+            "ok",
+            "fail",
+            "busy",
+        ]);
+        expect(runTicks(Array.from({ length: 20 }, () => run("COMPLETED")))).toHaveLength(14);
+    });
+
+    const NOW = Date.parse("2026-09-10T12:00:00Z");
+    const title = (rows: BackupPolicyRow[], apps = [postgres], seesEveryApp = true) =>
+        backupsHeadline(rows, apps, { seesEveryApp, now: NOW });
+
+    it("titles the page by the first thing that needs someone, else says how many schedules it checked", () => {
+        expect(title([schedule({ runs: [run("FAILED")] })])).toBe("1 schedule needs attention");
+        expect(title([schedule({ enabled: false })])).toBe("1 schedule is paused");
+        expect(title([schedule({})], [postgres, { id: "db2", appType: "MYSQL" }])).toBe(
+            "1 database has no Backup schedule",
+        );
+        expect(title([schedule({ runs: [] })])).toBe("1 schedule has no Backup yet");
+        expect(title([schedule({}), schedule({ id: "q" })], [postgres, { id: "web", appType: "DOCKER" }])).toBe(
+            "All 2 schedules backed up",
+        );
+        expect(title([schedule({})])).toBe("The schedule backed up");
+        // A deleted schedule's failure is not one to act on.
+        expect(title([schedule({}), schedule({ id: "old", keptUntil: "x", runs: [run("FAILED")] })])).toBe(
+            "The schedule backed up",
+        );
+    });
+
+    it("counts a database a Volume schedule backs up as covered", () => {
+        expect(title([schedule({ kind: "VOLUME", volumeId: "v" })])).toBe("The schedule backed up");
+    });
+
+    it("treats a cancelled latest Backup, or a last Backup older than two intervals, as needing attention", () => {
+        expect(title([schedule({ runs: [run("CANCELLED"), run("COMPLETED")] })])).toBe("1 schedule needs attention");
+        const daily = { schedule: "0 3 * * *" };
+        expect(needsAttention(schedule({ ...daily, runs: [run("COMPLETED", "2026-09-07T03:00:00Z")] }), NOW)).toBe(
+            true,
+        );
+        expect(needsAttention(schedule({ ...daily, runs: [run("COMPLETED", "2026-09-10T03:00:00Z")] }), NOW)).toBe(
+            false,
+        );
+        // A paused schedule takes none, so it is paused rather than late.
+        expect(
+            needsAttention(
+                schedule({ ...daily, enabled: false, runs: [run("COMPLETED", "2026-08-01T03:00:00Z")] }),
+                NOW,
+            ),
+        ).toBe(false);
+    });
+
+    it("says it checked only what someone sees when they can't see every App", () => {
+        expect(title([schedule({}), schedule({ id: "q" })], [postgres], false)).toBe(
+            "All 2 schedules you can see backed up",
+        );
+    });
+
+    it("counts the failed Backups among the finished ones listed, newest first", () => {
+        const { failed, total } = recentFailures([
+            schedule({
+                runs: [run("RUNNING", "2026-09-12T00:00:00Z"), run("FAILED", "2026-09-11T00:00:00Z"), run("COMPLETED")],
+            }),
+            schedule({ id: "q", runs: [run("FAILED", "2026-09-12T01:00:00Z")] }),
+        ]);
+        expect(total).toBe(3);
+        // A copy saved before a restore, and a cancelled Backup, count in neither.
+        const safety = { ...run("COMPLETED", "2026-09-13T00:00:00Z"), artifact: { id: "safe", restores: [] } };
+        const restored = {
+            ...run("COMPLETED"),
+            id: "r",
+            artifact: { id: "a", restores: [{ preRestoreArtifactId: "safe" }] },
+        };
+        const withSafety = recentFailures([
+            schedule({ runs: [safety, restored, run("CANCELLED")] as unknown as BackupPolicyRow["runs"] }),
+        ]);
+        expect([withSafety.failed.length, withSafety.total]).toEqual([0, 1]);
+        expect(failed.map(({ run: { createdAt } }) => createdAt)).toEqual([
+            "2026-09-12T01:00:00Z",
+            "2026-09-11T00:00:00Z",
+        ]);
     });
 });

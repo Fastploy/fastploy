@@ -97,6 +97,7 @@ function RestoreChoices({
             description={replaced ? replacesDescription(replaced.name) : NEW_DESCRIPTION}
             canRestore={canRestore}
             replaces={Boolean(replaced)}
+            backup={target}
             onClose={onClose}
             onRestore={() =>
                 replaced

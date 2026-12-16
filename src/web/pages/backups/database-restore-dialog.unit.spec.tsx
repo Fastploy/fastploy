@@ -2,7 +2,13 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { DatabaseRestoreDialog } from "./database-restore-dialog";
 
-const policy = { id: "policy-1", appId: "app-1", appName: "orders", databaseEngine: "POSTGRESQL" } as BackupPolicyRow;
+const policy = {
+    id: "policy-1",
+    appId: "app-1",
+    appName: "orders",
+    databaseEngine: "POSTGRESQL",
+    runs: [],
+} as unknown as BackupPolicyRow;
 const databases = [{ id: "app-1", name: "orders", place: "Shop / Production", engine: "POSTGRESQL" }];
 const backups = [
     { artifactId: "artifact-new", label: "Today" },
