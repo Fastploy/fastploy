@@ -57,6 +57,19 @@ describe("splitSubject", () => {
             "Falkenstein",
         ],
         ["a Compute's", alert("COMPUTE_CREDENTIALS_EXPIRING", "Compute Office (rack 2)"), "Office (rack 2)", "Compute"],
+        [
+            "a Server's unknown Volume image",
+            alert("VOLUME_UNHEALTHY", "Server fsn-3 on Compute Falkenstein"),
+            "fsn-3",
+            "Falkenstein",
+        ],
+        ["a Server's stored the older way", alert("SERVER_OFFLINE", "fsn-3 (Falkenstein)"), "fsn-3", "Falkenstein"],
+        [
+            "a Server's stored the older way, brackets in the Compute",
+            alert("VOLUME_UNHEALTHY", "fsn-3 (Hetzner (EU))"),
+            "fsn-3",
+            "Hetzner (EU)",
+        ],
     ])("splits %s subject", (_, row, name, where) => {
         expect(splitSubject(row)).toEqual({ name, where });
     });

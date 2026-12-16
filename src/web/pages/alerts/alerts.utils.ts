@@ -33,9 +33,15 @@ export function unreadLine(open: AlertRow[][]) {
     return unread === open.length ? `${unread} unread` : `${unread} unread · ${open.length - unread} read`;
 }
 
-/** Kinds about a Server or a Compute, whose subject the server names "Server … on Compute …" or "Compute …". */
+/**
+ * Kinds about a Server or a Compute, whose subject the server names "Server … on Compute …" or "Compute …". A Volume
+ * image a Server keeps but Fastploy does not know is the Server's Alert (runtime-alerts.utils.ts `serverAlert`).
+ */
 const onCompute = (kind: AlertKind) =>
-    kind.startsWith("SERVER_") || kind === "SYSTEM_UPDATE_FAILED" || kind === "COMPUTE_CREDENTIALS_EXPIRING";
+    kind.startsWith("SERVER_") ||
+    kind === "VOLUME_UNHEALTHY" ||
+    kind === "SYSTEM_UPDATE_FAILED" ||
+    kind === "COMPUTE_CREDENTIALS_EXPIRING";
 
 /**
  * An Alert's subject as its name and where it lives, split from the one name the server writes (alert.service.ts):
@@ -55,6 +61,9 @@ export function splitSubject({ kind, appId, subjectName }: Pick<AlertRow, "kind"
         if (server) return { name: server[1] ?? server[2], where: server[3] };
         const compute = /^Compute (.+)$/.exec(subjectName);
         if (compute) return { name: compute[1], where: "Compute" };
+        // Alerts stored before the server named Servers that way read "fsn-3 (Falkenstein)".
+        const stored = /^([^()]+) \((.+)\)$/.exec(subjectName);
+        if (stored) return { name: stored[1], where: stored[2] };
     }
     return { name: subjectName };
 }
