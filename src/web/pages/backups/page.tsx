@@ -1,4 +1,5 @@
-import { IconArchive as ArchiveIcon } from "@tabler/icons-react";
+import { IconArchive as ArchiveIcon, IconChevronRight } from "@tabler/icons-react";
+import { useMemo } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import { backupsContracts } from "@/shared/contracts/app/backups";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
@@ -6,12 +7,17 @@ import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageShell } from "@/web/components/custom/page-header";
+import { ProductIcon } from "@/web/components/custom/product-icons";
+import { RelativeTime } from "@/web/components/custom/relative-time";
+import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
+import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { NoAccess } from "@/web/lib/permissions/can";
 import { type Permissions, usePermissions } from "@/web/lib/permissions/use-permissions";
-import { restoreDatabasesOf } from "./backup-view.utils";
+import { backupsHeadline, recentFailures, restoreDatabasesOf } from "./backup-view.utils";
 import BackupsTable from "./backups-table";
 import NewBackupSchedule from "./new-backup-schedule";
 
@@ -32,7 +38,7 @@ function Backups({ permissions }: { permissions?: Permissions }) {
     if (list.data) return <BackupsContent data={list.data} permissions={permissions} />;
     return (
         <>
-            <PageHeader title="Backups" />
+            <PageHeader title="Backups" description={"\u00a0"} />
             {list.error ? (
                 <ErrorBlock presentation={presentFailure(list.error)} />
             ) : (
@@ -54,25 +60,95 @@ function BackupsContent({
     const canChange = ({ appId, projectId }: BackupPolicyRow) =>
         appId ? (permissions?.canWriteApp(appId, projectId) ?? false) : isAdmin;
     const newSchedule = <NewBackupSchedule apps={apps} storageConnections={storageConnections} isAdmin={isAdmin} />;
-    return (
-        <>
-            <PageHeader title="Backups" actions={rows.length > 0 && newSchedule} />
-            {rows.length === 0 ? (
+    const appsById = useMemo(() => Object.fromEntries(apps.map((app) => [app.id, app])), [apps]);
+    if (rows.length === 0)
+        return (
+            <>
+                <PageHeader title="Backups" />
                 <EmptyState
                     icon={ArchiveIcon}
                     title="No Backup schedules"
                     description={emptyRequirement(storageConnections.length > 0, apps.length > 0, isAdmin)}
                     action={apps.length > 0 || storageConnections.length === 0 ? newSchedule : undefined}
                 />
-            ) : (
-                <BackupsTable
-                    data={rows}
-                    databases={restoreDatabasesOf(apps)}
-                    environments={environments}
-                    canChange={canChange}
-                />
+            </>
+        );
+    return (
+        <div className="backups">
+            <PageHeader
+                title={backupsHeadline(rows, apps, { seesEveryApp: isAdmin })}
+                description={<BackupsSummary rows={rows} />}
+                actions={newSchedule}
+            />
+            <BackupsTable
+                data={rows}
+                databases={restoreDatabasesOf(apps)}
+                environments={environments}
+                canChange={canChange}
+                apps={appsById}
+            />
+            <StorageFoot storage={storageConnections} isAdmin={isAdmin} />
+        </div>
+    );
+}
+
+/** The line under the title: when the last Backup was, how many schedules, and the failures among those listed. */
+function BackupsSummary({ rows }: { rows: BackupPolicyRow[] }) {
+    const { formatDateTime } = useDateFormat();
+    const latest = rows
+        .flatMap(({ runs }) => runs.filter(({ status }) => status === "COMPLETED"))
+        .map(({ finishedAt, createdAt }) => finishedAt ?? createdAt)
+        .sort()
+        .at(-1);
+    const live = rows.filter(({ keptUntil }) => !keptUntil).length;
+    const { failed, total } = recentFailures(rows);
+    const newest = failed[0];
+    return (
+        <span className="bk-sub">
+            <span>
+                {latest ? (
+                    <>
+                        Last Backup <RelativeTime at={latest} />
+                    </>
+                ) : (
+                    "No Backup yet"
+                )}
+            </span>
+            <span>{live === 1 ? "1 schedule" : `${live} schedules`}</span>
+            {newest && (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <button type="button" className="bk-dotted">
+                            {failed.length} of the {total} Backups listed failed
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        {newest.policy.appName} · {formatDateTime(newest.run.createdAt)}
+                        {newest.run.errorMessage && (
+                            <span className="block">{newest.run.errorMessage.split("\n")[0]}</span>
+                        )}
+                    </TooltipContent>
+                </Tooltip>
             )}
-        </>
+        </span>
+    );
+}
+
+/** Where the Backups are stored. How full each storage is isn't something the page is told. */
+function StorageFoot({ storage, isAdmin }: { storage: { id: string; name: string }[]; isAdmin: boolean }) {
+    if (storage.length === 0) return null;
+    return (
+        <div className="bk-foot">
+            <span>
+                Stored on <b>{storage.map(({ name }) => name).join(", ")}</b>
+            </span>
+            {isAdmin && (
+                <Link href="/settings/integrations" className="bk-foot-link">
+                    <ProductIcon.storageConnection aria-hidden="true" /> Storage Connections
+                    <IconChevronRight aria-hidden="true" />
+                </Link>
+            )}
+        </div>
     );
 }
 

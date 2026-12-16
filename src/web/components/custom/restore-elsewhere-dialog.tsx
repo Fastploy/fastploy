@@ -36,12 +36,22 @@ export function RestoreElsewhereDialog({
     appId,
     appName,
     children,
+    open: openAs,
+    onOpenChange,
 }: {
     appId: string;
     appName: string;
-    children: React.ReactNode;
+    /** The button that opens it; none when something else opens it through `open`. */
+    children?: React.ReactNode;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
 }) {
-    const [open, setOpen] = React.useState(false);
+    const [ownOpen, setOwnOpen] = React.useState(false);
+    const open = openAs ?? ownOpen;
+    const setOpen = (next: boolean) => {
+        setOwnOpen(next);
+        onOpenChange?.(next);
+    };
     const form = useForm<ServerTargetValues>({
         resolver: zodResolver(serverTargetFormZodModel),
         defaultValues: { serverId: "" },

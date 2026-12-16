@@ -2346,3 +2346,415 @@ button.stat[aria-selected="true"] .stat-label {
         animation: none;
     }
 }
+
+/* ── Backups (backups.html) ────────────────────────────────────────────────────────────────────────────
+   Scoped under .backups: the schedules by Project, each a row that opens to its Backups; the Activity
+   timeline; where the Backups are stored. */
+.backups {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 6);
+}
+.backups .bk-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 calc(var(--spacing) * 2);
+}
+.backups .bk-sub > * + *::before {
+    content: "·";
+    margin-right: calc(var(--spacing) * 2);
+    color: var(--ink-4);
+}
+.backups .bk-dotted {
+    cursor: help;
+    color: inherit;
+    text-decoration: underline dotted var(--ink-4);
+    text-underline-offset: 3px;
+}
+.backups .bk-count {
+    margin-left: calc(var(--spacing) * 1);
+    color: var(--ink-4);
+    font-variant-numeric: tabular-nums;
+}
+.backups .bk-muted {
+    color: var(--ink-3);
+    font-weight: 400;
+}
+.backups .bk-empty {
+    padding: calc(var(--spacing) * 6) calc(var(--spacing) * 3.5);
+    color: var(--ink-3);
+    font-size: var(--t-13);
+}
+.backups .bk-tools {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    margin-bottom: calc(var(--spacing) * 5);
+}
+.backups .bk-search {
+    height: var(--h-sm);
+}
+.backups .bk-group + .bk-group {
+    margin-top: calc(var(--spacing) * 6);
+}
+.backups .bk-group-label {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    margin-bottom: calc(var(--spacing) * 2);
+    font-size: var(--t-12);
+    font-weight: 500;
+    color: var(--ink-3);
+}
+.backups .bk-group-label a {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.backups .bk-group-label a:hover {
+    color: var(--ink);
+}
+.backups .bk-list {
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--line);
+    overflow: hidden;
+}
+.backups .bk-item + .bk-item {
+    border-top: 1px solid var(--line);
+}
+.backups .bk-sched {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(calc(var(--spacing) * 49), auto);
+    align-items: center;
+}
+.backups .bk-sched:hover {
+    background: var(--hover);
+}
+.backups .bk-toggle {
+    display: grid;
+    grid-template-columns: var(--h-sm) minmax(0, 1fr) auto calc(var(--spacing) * 18);
+    gap: calc(var(--spacing) * 3.5);
+    align-items: center;
+    min-height: calc(var(--spacing) * 14);
+    padding: calc(var(--spacing) * 2.5) 0 calc(var(--spacing) * 2.5) calc(var(--spacing) * 3.5);
+    text-align: left;
+    outline: none;
+}
+.backups .bk-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.backups .bk-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--h-sm);
+    height: var(--h-sm);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line);
+    color: var(--ink-3);
+}
+.backups .bk-mark svg,
+.backups .bk-mark img {
+    width: calc(var(--spacing) * 4);
+    height: calc(var(--spacing) * 4);
+}
+.backups .bk-what {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--spacing) * 0.5);
+    min-width: 0;
+}
+.backups .bk-name-line {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1.5);
+    min-width: 0;
+    font-size: var(--t-13);
+    font-weight: 500;
+}
+.backups .bk-name,
+.backups .bk-schedule-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* The schedule's own name gives way first, then the Environment, so the App's name stays whole. */
+.backups .bk-name-line .bk-name {
+    flex: none;
+    max-width: 60%;
+}
+.backups .bk-name-line .bk-muted {
+    flex: 0 100 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.backups .bk-name-line .bk-schedule-name {
+    flex: 0 10000 auto;
+}
+.backups .bk-chev {
+    flex: none;
+    width: calc(var(--spacing) * 3);
+    height: calc(var(--spacing) * 3);
+    color: var(--ink-4);
+    transition: transform var(--normal) var(--ease);
+}
+.backups .bk-toggle[aria-expanded="true"] .bk-chev {
+    transform: rotate(180deg);
+}
+.backups .bk-facts {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.backups .bk-next-narrow {
+    display: none;
+}
+.backups .bk-ticks {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: calc(var(--spacing) * 5);
+}
+.backups .bk-tick {
+    width: 5px;
+    height: calc(var(--spacing) * 4);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.backups .bk-tick.fail {
+    background: var(--danger);
+}
+.backups .bk-tick.busy {
+    background: var(--info);
+}
+.backups .bk-tick.none {
+    background: var(--selected);
+}
+.backups .bk-item.deleted .bk-ticks {
+    opacity: 0.45;
+}
+.backups .bk-last {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.backups .bk-last.bad {
+    color: var(--danger-text);
+}
+.backups .bk-end {
+    display: grid;
+    justify-items: end;
+    align-items: center;
+    padding-right: calc(var(--spacing) * 2.5);
+}
+.backups .bk-end > * {
+    grid-area: 1 / 1;
+    transition: opacity var(--fast);
+}
+.backups .bk-rest {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.backups .bk-acts {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1);
+    opacity: 0;
+}
+.backups .bk-sched:hover .bk-acts,
+.backups .bk-sched:focus-within .bk-acts,
+.backups .bk-sched:has([data-state="open"]) .bk-acts {
+    opacity: 1;
+}
+.backups .bk-sched:hover .bk-rest:has(~ .bk-acts),
+.backups .bk-sched:focus-within .bk-rest:has(~ .bk-acts),
+.backups .bk-sched:has([data-state="open"]) .bk-rest:has(~ .bk-acts) {
+    opacity: 0;
+}
+.backups .bk-runs {
+    padding: 0 calc(var(--spacing) * 2.5) calc(var(--spacing) * 3) calc(var(--spacing) * 14);
+}
+.backups .bk-runs-head {
+    padding: calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 2);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.backups .bk-run-list {
+    border-radius: var(--r-md);
+    box-shadow: 0 0 0 1px var(--line);
+    overflow: hidden;
+}
+.backups .bk-activity-note {
+    margin-top: calc(var(--spacing) * 4);
+    font-size: var(--t-12);
+    color: var(--ink-4);
+}
+.backups .bk-tl {
+    display: flex;
+    flex-direction: column;
+}
+.backups .bk-tl-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: calc(var(--spacing) * 4) minmax(0, 1fr) auto;
+    gap: calc(var(--spacing) * 3);
+    padding: calc(var(--spacing) * 2) 0;
+}
+.backups .bk-tl-glyph {
+    width: calc(var(--spacing) * 4);
+    height: calc(var(--spacing) * 4);
+    margin-top: 1px;
+    color: var(--ink-4);
+}
+.backups .bk-tl-glyph.ok {
+    color: var(--ok);
+}
+.backups .bk-tl-glyph.fail {
+    color: var(--danger);
+}
+.backups .bk-tl-glyph.busy {
+    color: var(--info);
+}
+.backups .bk-tl-main {
+    min-width: 0;
+}
+.backups .bk-tl-title {
+    font-size: var(--t-13);
+}
+.backups .bk-tl-desc {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.backups .bk-tl-problem {
+    font-size: var(--t-12);
+    color: var(--danger-text);
+    overflow-wrap: anywhere;
+}
+.backups .bk-tl-end {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.backups .bk-foot {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 4);
+    margin-top: calc(var(--spacing) * 3);
+    padding-top: calc(var(--spacing) * 4);
+    border-top: 1px solid var(--line);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.backups .bk-foot b {
+    color: var(--ink-2);
+    font-weight: 500;
+}
+.backups .bk-foot-link {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--spacing) * 1.5);
+    margin-left: auto;
+    color: var(--ink-2);
+    white-space: nowrap;
+}
+.backups .bk-foot-link:hover {
+    color: var(--ink);
+}
+.backups .bk-foot-link svg {
+    width: calc(var(--spacing) * 3.5);
+    height: calc(var(--spacing) * 3.5);
+}
+@media (hover: none) {
+    .backups .bk-acts {
+        opacity: 1;
+    }
+    .backups .bk-rest:has(~ .bk-acts) {
+        display: none;
+    }
+}
+@media (max-width: 1000px) {
+    .backups .bk-sched {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .backups .bk-acts {
+        opacity: 1;
+    }
+    .backups .bk-rest:has(~ .bk-acts) {
+        display: none;
+    }
+    .backups .bk-act-label {
+        display: none;
+    }
+}
+@media (max-width: 760px) {
+    .backups .bk-toggle {
+        grid-template-columns: var(--h-sm) minmax(0, 1fr) auto;
+        grid-template-areas: "m n l" "m t t";
+        row-gap: calc(var(--spacing) * 2);
+        padding-right: calc(var(--spacing) * 1);
+    }
+    .backups .bk-toggle > .bk-mark {
+        grid-area: m;
+        align-self: start;
+    }
+    .backups .bk-toggle > .bk-what {
+        grid-area: n;
+    }
+    .backups .bk-toggle > .bk-ticks {
+        grid-area: t;
+    }
+    .backups .bk-toggle > .bk-last {
+        grid-area: l;
+        align-self: start;
+    }
+    .backups .bk-facts {
+        white-space: normal;
+    }
+    .backups .bk-sched {
+        align-items: start;
+    }
+    .backups .bk-end {
+        padding-top: calc(var(--spacing) * 2.5);
+    }
+    .backups .bk-rest {
+        display: none;
+    }
+    .backups .bk-next-narrow {
+        display: inline;
+    }
+    .backups .bk-acts > :not(:last-child) {
+        display: none;
+    }
+    .backups .bk-runs {
+        padding-left: calc(var(--spacing) * 2.5);
+    }
+    .backups .bk-tools {
+        flex-wrap: wrap;
+    }
+    .backups .bk-search {
+        height: var(--h-md);
+    }
+    .backups .bk-foot {
+        flex-wrap: wrap;
+    }
+    .backups .bk-foot-link {
+        margin-left: 0;
+    }
+}
