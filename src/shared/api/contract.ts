@@ -117,11 +117,6 @@ export type ContractInput = {
     /** A `v1` route the dashboard calls with its session says `["apiKey", "session"]`. */
     auth?: readonly AuthMode[];
     /**
-     * `false` when even a `GET` must read the session and the person's group from the database, such as one that
-     * answers a secret. Changes always do.
-     */
-    cache?: false;
-    /**
      * Required on `public` routes, whose buckets PostgreSQL holds so every API instance shares them. Others default to
      * 120 requests a minute per identity.
      */

@@ -178,8 +178,6 @@ const getAppSettings = defineContract({
         /** The Servers of the App's Compute: placing Replicas apart needs two. */
         serverCount: z.number().int(),
     }),
-    // File contents may be credentials.
-    cache: false,
     access: readApp,
 });
 

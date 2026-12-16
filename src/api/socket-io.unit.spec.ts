@@ -89,7 +89,7 @@ describe("Socket.IO handshake", () => {
         }).finally(() => socket.disconnect());
     }
 
-    it("reads the session from the database, never the cookie cache", async () => {
+    it("reads the session from its cookie on the handshake, extending it as any read may", async () => {
         const url = await listening();
         vi.mocked(userSessionService.getFromHeaders).mockResolvedValue({ userId: "u", organizationId: "o" } as never);
         await expect(handshake(url, url)).resolves.toBe("connected");

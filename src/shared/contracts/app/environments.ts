@@ -81,8 +81,6 @@ export const environmentsContracts = {
         params: environmentParams,
         response: z.object({ variables: z.string() }),
         access: manageEnvironment,
-        // Shared variables often hold the credentials every App in the Environment uses.
-        cache: false,
     }),
     saveSharedVariables: defineContract({
         surface: "app",

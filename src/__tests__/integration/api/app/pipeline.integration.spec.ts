@@ -69,7 +69,7 @@ describe("/api/app on PostgreSQL with a Better Auth session", () => {
                 body: JSON.stringify({ email, password }),
             }),
         );
-        // The session token and, with the cookie cache on, the signed copy of the session a GET may read instead.
+        // Only the session token: there is no cookie cache of the session.
         const cookies = response.headers.getSetCookie().map((value) => value.split(";")[0] ?? "");
         const token = cookies.find((value) => value.includes("session_token=")) ?? "";
         return { user, organization, cookie: cookies.join("; "), token };
@@ -104,7 +104,7 @@ describe("/api/app on PostgreSQL with a Better Auth session", () => {
         });
     });
 
-    it("answers 401 without a session, and once the session is revoked when no cached copy came along", async () => {
+    it("answers 401 without a session, and once the session is revoked", async () => {
         const owner = await signedIn("revoked@example.com");
         expect((await get("/whoami")).status).toBe(401);
         expect((await get("/whoami", { cookie: owner.token })).status).toBe(200);
@@ -158,13 +158,8 @@ describe("/api/app on PostgreSQL with a Better Auth session", () => {
         expect(fromDashboard.status).toBe(200);
     });
 
-    it("lets a revoked session read for at most the 300 s cookie cache, and change nothing at once", async () => {
+    it("refuses a revoked session on its very next read and change", async () => {
         const db = ctx.getDataAccess().client;
-        // The clock stops before sign-in, so the cookie's age below is exact however slowly the steps before run.
-        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-        onTestFinished(() => {
-            vi.useRealTimers();
-        });
         const owner = await signedIn("revoke-changes@example.com");
         const { handleAppApiRequest } = await import("@/api/app");
         const stepUpRequest = () =>
@@ -182,14 +177,57 @@ describe("/api/app on PostgreSQL with a Better Auth session", () => {
 
         await db.session.deleteMany({ where: { userId: owner.user.id } });
 
-        // A new change and the operator step-up both read the database.
+        expect((await get("/whoami", { cookie: owner.cookie })).status).toBe(401);
         expect((await renameOrganization(owner.cookie)).status).toBe(401);
         expect((await stepUpRequest()).status).toBe(401);
-        // A read may come from the signed cookie until it is 300 s old, then reads the database too.
-        vi.advanceTimersByTime(299_000);
-        expect((await get("/whoami", { cookie: owner.cookie })).status).toBe(200);
-        vi.advanceTimersByTime(2_000);
-        expect((await get("/whoami", { cookie: owner.cookie })).status).toBe(401);
+    });
+
+    it("keeps no cookie cache of the session, and clears one a browser still holds from before", async () => {
+        const owner = await signedIn("no-cache@example.com");
+        const sets = (response: Response) =>
+            response.headers
+                .getSetCookie()
+                .filter((cookie) => /session_data(?:\.\d+)?=[^;]/.test(cookie) && !/max-age=0/i.test(cookie));
+        expect(owner.cookie).not.toContain("session_data");
+        expect(sets(await get("/whoami", { cookie: owner.cookie }))).toEqual([]);
+        expect(sets(await renameOrganization(owner.cookie))).toEqual([]);
+
+        // A copy signed before the switch to no cache, naming another Organization: ignored, and cleared.
+        const stale = `${owner.cookie}; better-auth.session_data=eyJzZXNzaW9uIjp7fX0.c2lnbmF0dXJl`;
+        const answer = await get("/whoami", { cookie: stale });
+        expect(answer.status).toBe(200);
+        await expect(answer.json()).resolves.toMatchObject({ organizationId: owner.organization.id });
+        expect(sets(answer)).toEqual([]);
+        expect(answer.headers.getSetCookie().join("\n")).toMatch(/session_data=;[^\n]*Max-Age=0/i);
+    });
+
+    it("moves a session whose membership was removed to the Organization the person still has, on the next read", async () => {
+        const db = ctx.getDataAccess().client;
+        const owner = await signedIn("removal-owner@example.com");
+        const member = await signedIn("removal-member@example.com");
+        const memberGroup = await db.userGroup.findFirstOrThrow({
+            where: { organizationId: owner.organization.id, everyProject: true },
+        });
+        const membership = await db.member.create({
+            data: {
+                id: crypto.randomUUID(),
+                createdAt: new Date(),
+                organizationId: owner.organization.id,
+                userId: member.user.id,
+                role: "member",
+                userGroupId: memberGroup.id,
+            },
+        });
+        await db.session.updateMany({
+            where: { userId: member.user.id },
+            data: { activeOrganizationId: owner.organization.id },
+        });
+        const read = async () => (await (await get("/whoami", { cookie: member.cookie })).json()).organizationId;
+        expect(await read()).toBe(owner.organization.id);
+
+        await db.member.delete({ where: { id: membership.id } });
+
+        expect(await read()).toBe(member.organization.id);
     });
 
     it("carries the refreshed session cookie Better Auth sends when a read of the database finds it near its end", async () => {
@@ -234,7 +272,7 @@ describe("/api/app on PostgreSQL with a Better Auth session", () => {
         });
 
         const response = await api.handleAppApiRequest(
-            // The session's Organization changed in the database, which the signed copy a GET may read cannot know.
+            // The session's Organization changed in the database, and every read asks the database.
             new Request(`${base}/api/app/me`, { headers: { cookie: member.token } }),
         );
 
