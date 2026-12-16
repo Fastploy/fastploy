@@ -1,10 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { TimeZoneContext } from "@/web/lib/hooks/use-date-format";
 import { PhysicalRestoreDialog } from "./physical-restore-dialog";
 
 const target = {
-    policy: { id: "policy-1", appId: "app-1", appName: "orders" } as BackupPolicyRow,
+    policy: { id: "policy-1", appId: "app-1", appName: "orders", runs: [] } as unknown as BackupPolicyRow,
     artifactId: "artifact-1",
 };
 
@@ -24,8 +24,11 @@ async function pick(timeZone: string, time: string) {
 }
 
 async function restoreTo(option: string) {
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "Restore to" }), { key: "ArrowDown" });
-    fireEvent.keyDown(await screen.findByRole("option", { name: option }), { key: "Enter" });
+    fireEvent.click(
+        within(screen.getByRole("group", { name: "Restore to" })).getByRole("radio", {
+            name: new RegExp(`^${option}`),
+        }),
+    );
 }
 
 const restoreButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Replace data" });
@@ -95,9 +98,12 @@ it("offers no latest data where the Backup can't restore it, and says why", asyn
     render(<PhysicalRestoreDialog target={blocked} busy={false} onClose={vi.fn()} onRestore={vi.fn()} />);
 
     expect(screen.getByText(/^Continuous backups of this database are paused\. Choose a specific time/)).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "Restore to" }), { key: "ArrowDown" });
-    const latest = await screen.findByRole("option", { name: "Latest backed-up data" });
-    expect(latest.getAttribute("aria-disabled")).toBe("true");
+    const latest = screen.getByRole<HTMLInputElement>("radio", { name: /^Latest backed-up data/ });
+    expect(latest.disabled).toBe(true);
+    // Neither the latest data nor every second can be offered while it is blocked.
+    expect(screen.queryByText(/^Restorable up to/)).toBeNull();
+    expect(screen.getByText("Not available now")).toBeTruthy();
+    expect(screen.getByText("A time after this Backup that its archived changes reach")).toBeTruthy();
 });
 
 it("refuses a time the clocks skipped", async () => {
