@@ -45,6 +45,14 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
 });
 
 /**
+ * A page that finds nothing, such as an unknown Project or Environment, throws `notFound()`, and its own route shows
+ * that in the page area, inside the frame. TanStack catches a not-found thrown while a page renders only at the route
+ * that threw it: a route without its own not-found page passes it past the root to TanStack's bare fallback, which
+ * replaces the whole app.
+ */
+const notFoundHere = { notFoundComponent: NotFound };
+
+/**
  * A loader that loads a page's code and starts its first reads together. A switch to the page waits for both (the
  * reads at most `page-data.ts`'s wait), so the page renders once, rather than suspending on its code; the first load
  * shows the frame and the page's own loading state at once.
@@ -90,6 +98,7 @@ function pageRoute<P extends Record<string, string>>(
         getParentRoute: parent,
         path,
         ...loads(reads, Page.preload),
+        ...notFoundHere,
         component: function RoutePage() {
             // The route's path names these parameters, so each is there.
             const params = useParams({ strict: false }) as P;
@@ -104,6 +113,7 @@ const settingsRoute = createRoute({
     getParentRoute: root,
     path: "settings",
     component: layout(() => import("./pages/settings/layout")),
+    ...notFoundHere,
 });
 const settings = () => settingsRoute;
 
@@ -111,6 +121,7 @@ const docsRoute = createRoute({
     getParentRoute: root,
     path: "docs",
     component: layout(() => import("./pages/docs/layout")),
+    ...notFoundHere,
 });
 const docs = () => docsRoute;
 
@@ -118,11 +129,13 @@ const operatorConsoleRoute = createRoute({
     getParentRoute: root,
     path: "operator",
     component: Outlet,
+    ...notFoundHere,
 });
 const operatorConsoleLayout = createRoute({
     getParentRoute: () => operatorConsoleRoute,
     id: "console",
     component: layout(() => import("./pages/operator/console/layout")),
+    ...notFoundHere,
 });
 const operator = () => operatorConsoleRoute;
 const console_ = () => operatorConsoleLayout;
@@ -137,12 +150,15 @@ const canvasReads: PageReads<{ projectId: string; environmentId?: string }> = ({
         params: { projectId: params.projectId },
         query: params.environmentId ? { environmentId: params.environmentId } : {},
     }),
+    // The trail's Project switcher.
+    read(api.listProjects),
 ];
 const environmentRoute = createRoute({
     getParentRoute: root,
     path: "$projectId/$environmentId",
     component: environmentPage,
     ...loads(canvasReads),
+    ...notFoundHere,
 });
 const environment = () => environmentRoute;
 const stackPage = () => import("./pages/project/stack/$stackId/page");
@@ -331,7 +347,13 @@ const routeTree = rootRoute.addChildren([
     ]),
     pageRoute(root, "unauthorized", () => import("./pages/unauthorized/page")),
     pageRoute(root, "variable-requests/$requestId", () => import("./pages/variable-requests/$requestId/page")),
-    createRoute({ getParentRoute: root, path: "$projectId", component: environmentPage, ...loads(canvasReads) }),
+    createRoute({
+        getParentRoute: root,
+        path: "$projectId",
+        component: environmentPage,
+        ...loads(canvasReads),
+        ...notFoundHere,
+    }),
     environmentRoute.addChildren([
         createRoute({ getParentRoute: environment, path: "$appId" }),
         createRoute({ getParentRoute: environment, path: "$appId/$tab" }),

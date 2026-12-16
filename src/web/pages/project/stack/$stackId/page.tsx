@@ -1,10 +1,13 @@
-import { IconFileCode as FileCode } from "@tabler/icons-react";
+import { IconArrowLeft, IconBrandGithubFilled, IconGitBranch } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { FileStackWorkspaceModel } from "@/shared/model/file-stack.model";
 import { environmentPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import PageHeader, { PageShell } from "@/web/components/custom/page-header";
+import { RelativeTime } from "@/web/components/custom/relative-time";
+import { Button } from "@/web/components/ui/button";
+import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { presentFailure } from "@/web/lib/api/problem-ui";
@@ -63,43 +66,38 @@ function StackPageContent({
     canWrite: boolean;
     canDelete: boolean;
 }) {
-    const { repository, plan } = stack;
+    const { plan, repository } = stack;
     const appCount = stack.members.length;
     const title = `${stack.environmentName} · fastploy.yaml`;
     return (
         <>
             <PageHeader
-                leading={
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-card">
-                        <FileCode className="size-5 text-muted-foreground" />
-                    </div>
-                }
                 title={title}
                 status={<StatusBadge object="stack" status={stack.lifecycleStatus} />}
-                description={
-                    <>
-                        {repository.owner}/{repository.name} · {repository.branch} · {repository.path} ·{" "}
-                        <span className="whitespace-nowrap">
-                            {appCount} {appCount === 1 ? "App" : "Apps"}
-                        </span>
-                    </>
-                }
+                description={<StackMeta stack={stack} appCount={appCount} />}
                 actions={
-                    <StackActionButtons
-                        stack={{
-                            id: stack.id,
-                            name: stack.name,
-                            projectId: stack.projectId,
-                            environmentId: stack.environmentId,
-                            desiredState: stack.desiredState,
-                            lifecycleStatus: stack.lifecycleStatus,
-                            plan,
-                            members: stack.members.map(({ id }) => ({ id })),
-                            deployments: stack.deployments.map(({ status }) => ({ status })),
-                        }}
-                        canWrite={canWrite}
-                        canDelete={canDelete}
-                    />
+                    <>
+                        <Button variant="outline" asChild>
+                            <Link href={environmentPath(stack)}>
+                                <IconArrowLeft aria-hidden="true" /> Open canvas
+                            </Link>
+                        </Button>
+                        <StackActionButtons
+                            stack={{
+                                id: stack.id,
+                                name: stack.name,
+                                projectId: stack.projectId,
+                                environmentId: stack.environmentId,
+                                desiredState: stack.desiredState,
+                                lifecycleStatus: stack.lifecycleStatus,
+                                plan,
+                                members: stack.members.map(({ id }) => ({ id })),
+                                deployments: stack.deployments.map(({ status }) => ({ status })),
+                            }}
+                            canWrite={canWrite}
+                            canDelete={canDelete}
+                        />
+                    </>
                 }
             />
             <StackAlerts stack={stack} />
@@ -112,9 +110,39 @@ function StackPageContent({
                         projectName,
                         environmentName: stack.environmentName,
                     }),
-                    { name: title },
+                    { name: repository.path },
                 ]}
             />
         </>
+    );
+}
+
+/** Where the file lives and what it last planned: the repository, branch and path, the Apps, the plan's commit. */
+function StackMeta({ stack, appCount }: { stack: FileStackWorkspaceModel; appCount: number }) {
+    const { repository, plan } = stack;
+    return (
+        <span className="stack-meta">
+            <span>
+                <IconBrandGithubFilled aria-hidden="true" />
+                <span className="mono truncate">
+                    {repository.owner}/{repository.name}
+                </span>
+            </span>
+            <span>
+                <IconGitBranch aria-hidden="true" />
+                <span className="mono">{repository.branch}</span>
+            </span>
+            <span className="mono">{repository.path}</span>
+            <span className="whitespace-nowrap">
+                {appCount} {appCount === 1 ? "App" : "Apps"}
+            </span>
+            {plan && (
+                <span className="whitespace-nowrap">
+                    Planned
+                    {plan.commitSha && <span className="mono">{plan.commitSha.slice(0, 7)}</span>}·
+                    <RelativeTime at={plan.createdAt} />
+                </span>
+            )}
+        </span>
     );
 }

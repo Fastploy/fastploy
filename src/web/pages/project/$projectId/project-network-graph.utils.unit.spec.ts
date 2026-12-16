@@ -109,7 +109,7 @@ describe("internetCard", () => {
 
     it("sits left of the canvas, centred on the public Apps, with their rows in the order they sit", () => {
         const card = internetCard([app("api", 400, 165), app("web", 0)], 0, 100);
-        const height = INTERNET_HEADER + 2 * INTERNET_ROW + 8;
+        const height = INTERNET_HEADER + 2 * INTERNET_ROW + 4;
         expect(card).toEqual({
             x: -100 - INTERNET_WIDTH,
             y: (NODE_HEIGHT / 2 + 400 + NODE_HEIGHT / 2) / 2 - height / 2,

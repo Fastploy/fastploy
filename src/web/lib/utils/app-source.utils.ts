@@ -1,6 +1,5 @@
-import type { AppExtendedModel } from "@/shared/model/app-extended.model";
-import { databaseEngineLabel } from "@/shared/model/database-engine.model";
 import { shortTag } from "@/shared/utils/image-reference.utils";
+
 /** A container image as people read it: the name and tag, without a pinned `@sha256:` digest. */
 export function imageReferenceLabel(reference: string) {
     const digestStart = reference.lastIndexOf("@sha256:");
@@ -16,17 +15,4 @@ export function shortImageLabel(reference: string) {
     const tagStart = name.indexOf(":");
     if (tagStart < 0) return name;
     return name.slice(0, tagStart + 1) + shortTag(name.slice(tagStart + 1));
-}
-
-const SOURCE_LABELS: Record<string, string> = {
-    GITHUB: "GitHub",
-    GIT: "Git HTTPS",
-    GIT_SSH: "Git SSH",
-    CONTAINER: "Container image",
-};
-
-/** What an App is, in words: its database engine, or where its code comes from. */
-export function appKindLabel(app: Pick<AppExtendedModel, "appType" | "sourceType">): string {
-    if (app.appType !== "APP") return databaseEngineLabel(app.appType);
-    return SOURCE_LABELS[app.sourceType] ?? "App";
 }

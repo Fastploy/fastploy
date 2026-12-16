@@ -1,11 +1,12 @@
-import { IconLock, IconStack2, IconWorld } from "@tabler/icons-react";
+import { IconLockFilled, IconStack2Filled, IconWorld } from "@tabler/icons-react";
 import {
     Background,
     BackgroundVariant,
     BaseEdge,
     type Edge,
     type EdgeProps,
-    getBezierPath,
+    getSmoothStepPath,
+    MiniMap,
     type Node,
     Position,
     ReactFlow,
@@ -16,6 +17,7 @@ import {
 } from "@xyflow/react";
 import {
     memo,
+    type KeyboardEvent as ReactKeyboardEvent,
     type MouseEvent as ReactMouseEvent,
     type ReactNode,
     useCallback,
@@ -33,8 +35,9 @@ import "@xyflow/react/dist/style.css";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type EnvironmentRef, stackPath } from "@/shared/utils/dashboard-paths.utils";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { cn } from "@/web/lib/utils/utils";
+import { NodeHint } from "./node-hint";
 import { AppNode, type AppNodeData } from "./project-network-app-node";
 import {
     type CanvasStack,
@@ -73,6 +76,8 @@ interface ProjectNetworkGraphProps {
     onAppContextMenu?: (appId: string, position: { x: number; y: number }) => void;
     /** Opens the App panel on its Deployments, at one deploy when given. */
     onOpenDeployment: (appId: string, deploymentId?: string) => void;
+    /** The page's own items in the canvas dock, such as New. */
+    dock?: ReactNode;
     children?: ReactNode;
 }
 
@@ -107,25 +112,17 @@ function publicAddresses(app: AppExtendedModel): string[] {
 }
 
 /**
- * Where the Internet reaches the Environment: every public domain, one row per App, each row the
- * start of that App's line. It follows the public Apps, so it is never dragged on its own.
+ * Where the Internet reaches the Environment: its label above, then every public address, one row per App, each row
+ * the start of that App's line. It follows the public Apps, so it is never dragged on its own.
  */
 const InternetNode = memo(function InternetNode({ data }: { data: InternetData }) {
     return (
-        <div
-            className="overflow-hidden rounded-xl border bg-card shadow-md"
-            style={{ width: data.width, height: data.height }}
-        >
-            <div className="flex items-center gap-3 px-4" style={{ height: INTERNET_HEADER }}>
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-surface-input">
-                    <IconWorld className="size-4 text-info" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                    <p className="text-heading-14">Internet</p>
-                    <p className="text-label-12 tabular-nums text-muted-foreground">{internetSummary(data)}</p>
-                </div>
+        <div className={cn("node", "internet")} style={{ height: data.height }}>
+            <div className="node-label">
+                <IconWorld aria-hidden="true" />
+                Internet<span className="kind">{internetSummary(data)}</span>
             </div>
-            <ul className="border-t" aria-label="Public domains">
+            <ul className="node-card" aria-label="Public domains">
                 {data.rows.map((row) => (
                     <InternetRowItem key={row.appId} row={row} />
                 ))}
@@ -136,30 +133,13 @@ const InternetNode = memo(function InternetNode({ data }: { data: InternetData }
 
 function InternetRowItem({ row }: { row: InternetRow }) {
     return (
-        <li
-            className={cn("flex items-center gap-2 px-4 transition-opacity duration-base", row.dimmed && "opacity-40")}
-            style={{ height: INTERNET_ROW }}
-        >
-            <IconLock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <span className="min-w-0 flex-1 truncate font-mono text-label-12 text-muted-foreground">
-                        {row.addresses[0]}
-                    </span>
-                </TooltipTrigger>
-                <TooltipContent side="left">
-                    {row.addresses.map((address) => (
-                        <p key={address}>{address}</p>
-                    ))}
-                    <p className="text-muted-foreground">Reaches {row.appName}</p>
-                </TooltipContent>
-            </Tooltip>
-            {row.addresses.length > 1 && (
-                <span className="shrink-0 text-label-12 tabular-nums text-muted-foreground">
-                    +{row.addresses.length - 1}
-                </span>
-            )}
-        </li>
+        <NodeHint side="left" label={row.addresses.join(", ")} sub={`Reaches ${row.appName}`}>
+            <li className={cn("dom-row", row.dimmed && "dimmed")}>
+                <IconLockFilled aria-hidden="true" />
+                <span>{row.addresses[0]}</span>
+                {row.addresses.length > 1 && <span className="more tabular-nums">+{row.addresses.length - 1}</span>}
+            </li>
+        </NodeHint>
     );
 }
 
@@ -172,13 +152,15 @@ function TrafficEdge({ id, source, target, markerEnd, data }: EdgeProps<Edge<Tra
     const targetNode = useInternalNode(target);
     if (!sourceNode || !targetNode) return null;
     const { sx, sy, sp, tx, ty, tp } = trafficEnds(rectOf(sourceNode), rectOf(targetNode), data?.row);
-    const [path] = getBezierPath({
+    // Square runs with rounded corners, as the design draws traffic.
+    const [path] = getSmoothStepPath({
         sourceX: sx,
         sourceY: sy,
         sourcePosition: sp,
         targetX: tx,
         targetY: ty,
         targetPosition: tp,
+        borderRadius: 10,
     });
     return (
         <>
@@ -203,17 +185,14 @@ type StackFrameData = EnvironmentRef & {
 /** A Stack's frame: its name and a way to the Stack, behind the Apps it groups. */
 const StackFrameNode = memo(function StackFrameNode({ data }: { data: StackFrameData }) {
     return (
-        <div
-            className="pointer-events-none rounded-2xl border border-dashed border-stroke-strong bg-surface-hover/30"
-            style={{ width: data.width, height: data.height }}
-        >
-            <div className="pointer-events-auto absolute right-3 top-2.5 flex items-center gap-2 rounded-md border bg-card px-2 py-1 text-label-13 shadow-sm">
-                <IconStack2 className="size-4 text-muted-foreground" aria-hidden="true" />
+        <div className="stack-frame" style={{ width: data.width, height: data.height }}>
+            <div className="stack-frame-head">
+                <IconStack2Filled aria-hidden="true" />
                 <span className="text-foreground">{data.name}</span>
                 {data.imported ? (
                     <StackFrameActions stack={data} />
                 ) : (
-                    <Link href={stackPath(data)} className="text-muted-foreground hover:text-foreground">
+                    <Link href={stackPath(data)} className="link">
                         Open Stack
                     </Link>
                 )}
@@ -230,10 +209,17 @@ const nodeTypes = { appNode: AppNode, internetNode: InternetNode, stackFrame: St
 const FIT_VIEW_OPTIONS = { padding: "8.33%", maxZoom: 1 } as const;
 const MULTI_SELECTION_KEYS = ["Meta", "Control", "Shift"];
 const PRO_OPTIONS = { hideAttribution: true };
+const MINIMAP_SIZE = { width: 152, height: 96 };
+/** The map draws Apps as quiet blocks; a Stack's frame is only its outline and the Internet is left out. */
+const minimapNodeClass = (node: Node) =>
+    node.type === "stackFrame" ? "frame" : node.type === "internetNode" ? "internet" : "";
 
 /** Room between columns for a line to curve and its pulses to read. */
 const COLUMN_GAP = 120;
-const ROW_GAP = 44;
+/** Room under each card for a failed deploy's line, so the next App's name never touches it. */
+const ROW_GAP = 72;
+/** A database's Volume hangs under its card as a row this tall. */
+const ATTACHED_ROW = 30;
 const INTERNET_GAP = 136;
 
 /** One empty list, so a canvas without Stacks does not lay itself out again on every render. */
@@ -251,9 +237,10 @@ export default function ProjectNetworkGraph({
     onSelectApp,
     onAppContextMenu,
     onOpenDeployment,
+    dock,
     children,
 }: ProjectNetworkGraphProps) {
-    const { flowRef, handlers } = useCanvasHandlers(onSelectApp, onAppContextMenu);
+    const { flowRef, handlers, openOnEnter } = useCanvasHandlers(onSelectApp, onAppContextMenu);
     const [fitted, setFitted] = useState(false);
     const markFitted = useCallback(() => setFitted(true), []);
     const fitPadding = useMemo(
@@ -266,7 +253,7 @@ export default function ProjectNetworkGraph({
     );
 
     return (
-        <div className="relative size-full min-h-0 overflow-hidden bg-background">
+        <div className="relative size-full min-h-0 overflow-hidden" onKeyDownCapture={openOnEnter}>
             <TooltipProvider delayDuration={300}>
                 <ReactFlow<Node, Edge>
                     nodes={canvasNodes}
@@ -295,8 +282,17 @@ export default function ProjectNetworkGraph({
                 >
                     <CanvasFocus appId={selectedAppId} rightInset={rightInset} shown={fitted} />
                     <FirstFit onFitted={markFitted} />
-                    <Background variant={BackgroundVariant.Dots} gap={22} size={1.25} color="var(--stroke-strong)" />
-                    <GraphControls fitPadding={fitPadding} onTidy={tidyLayout} legend={<CanvasLegend />} />
+                    <Background variant={BackgroundVariant.Dots} gap={20} size={2} color="var(--canvas-dot)" />
+                    <MiniMap
+                        className="hud hud-map"
+                        position="bottom-left"
+                        style={MINIMAP_SIZE}
+                        nodeClassName={minimapNodeClass}
+                        nodeBorderRadius={10}
+                        ariaLabel="Map of the canvas"
+                        pannable
+                    />
+                    <GraphControls fitPadding={fitPadding} onTidy={tidyLayout} dock={dock} />
                 </ReactFlow>
             </TooltipProvider>
             {children}
@@ -377,7 +373,19 @@ function useCanvasHandlers(
         },
         [onAppContextMenu],
     );
-    return { flowRef, handlers: { onInit, onNodeClick, onPaneClick, onNodeContextMenu } };
+    // React Flow's Enter only selects a focused node; here it opens the App, as a click does. Arrows still move it.
+    const openOnEnter = useCallback(
+        (event: ReactKeyboardEvent) => {
+            const target = event.target as HTMLElement;
+            if (event.key !== "Enter" || !target.classList.contains("react-flow__node-appNode")) return;
+            const appId = target.dataset.id;
+            if (!appId) return;
+            event.preventDefault();
+            onSelectApp(appId);
+        },
+        [onSelectApp],
+    );
+    return { flowRef, handlers: { onInit, onNodeClick, onPaneClick, onNodeContextMenu }, openOnEnter };
 }
 
 /**
@@ -439,7 +447,7 @@ function canvasLayout(
     const looseIds = apps.map(({ id }) => id).filter((id) => !stacked.has(id));
     const links = [...new Map(connections.map((link) => [`${link.source}:${link.target}`, link])).values()];
     const options = {
-        sizeOf: () => ({ width: NODE_WIDTH, height: NODE_HEIGHT }),
+        sizeOf: (appId: string) => ({ width: NODE_WIDTH, height: nodeHeight(appsById.get(appId)) }),
         isPublic: (appId: string) => {
             const app = appsById.get(appId);
             return app ? publicAddresses(app).length > 0 : false;
@@ -464,7 +472,7 @@ function canvasLayout(
             ariaLabel: `Open ${app.name}`,
         };
     });
-    const sizes = new Map(apps.map((app) => [app.id, { width: NODE_WIDTH, height: NODE_HEIGHT }]));
+    const sizes = new Map(apps.map((app) => [app.id, { width: NODE_WIDTH, height: nodeHeight(app) }]));
     return { nodes, links, sizes, canvasStacks };
 }
 
@@ -585,6 +593,12 @@ function internetNode(
     };
 }
 
+/** A card's height with the Volumes a database hangs under it. */
+function nodeHeight(app: AppExtendedModel | undefined) {
+    const volumes = app && app.appType !== "APP" ? app.appVolumes.length : 0;
+    return NODE_HEIGHT + volumes * ATTACHED_ROW;
+}
+
 /** Stacks with at least one App on this canvas, as the layout helpers take them. */
 function toCanvasStacks(
     stacks: NonNullable<ProjectNetworkGraphProps["stacks"]>,
@@ -649,28 +663,4 @@ function readSavedPositions(storageKey: string): SavedPositions {
         window.localStorage.removeItem(storageKey);
         return {};
     }
-}
-
-function CanvasLegend() {
-    return (
-        <div className="space-y-3 text-copy-13">
-            <p className="text-heading-14">Canvas</p>
-            <ul className="space-y-1 text-muted-foreground">
-                <li>Drag the canvas or scroll to move around</li>
-                <li>Pinch, or hold ⌘ and scroll, to zoom</li>
-                <li>Click an App to open it and see only its traffic. Esc closes it</li>
-                <li>+ and - zoom, 0 fits every App on screen</li>
-            </ul>
-            <p className="text-heading-14">Traffic</p>
-            <ul className="space-y-1 text-muted-foreground">
-                <li className="flex items-center gap-2">
-                    <span className="h-0.5 w-5 rounded-full bg-info" aria-hidden="true" /> From the Internet
-                </li>
-                <li className="flex items-center gap-2">
-                    <span className="h-0.5 w-5 rounded-full bg-muted-foreground" aria-hidden="true" /> Connections an
-                    App's variables configure
-                </li>
-            </ul>
-        </div>
-    );
 }

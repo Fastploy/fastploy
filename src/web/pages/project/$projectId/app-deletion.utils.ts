@@ -6,7 +6,7 @@ type DeletingApp = Pick<AppExtendedModel, "deletionStatus" | "deletionRequestedA
  * Whether a deletion waits for its last Backups: it started after it was requested, then went back to PENDING,
  * which only waiting for those Backups does. The reconciler checks them each minute and RUNNING shows meanwhile.
  */
-export function isTakingLastBackup({ deletionStatus, deletionRequestedAt, deletionStartedAt }: DeletingApp) {
+function isTakingLastBackup({ deletionStatus, deletionRequestedAt, deletionStartedAt }: DeletingApp) {
     if (deletionStatus !== "PENDING" || !deletionRequestedAt || !deletionStartedAt) return false;
     return new Date(deletionStartedAt) >= new Date(deletionRequestedAt);
 }

@@ -143,7 +143,7 @@ describe("Project deploy bar", () => {
         });
         const { onOpenDeployment } = renderBar();
         expect(screen.getByText((_, element) => element?.textContent === "2 Apps to deploy")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "Review" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ }));
         expect(screen.getByRole("dialog", { name: "Deploy changes" })).toBeTruthy();
         expect(screen.getByText("Replicas · Port")).toBeTruthy();
         fireEvent.click(screen.getByRole("checkbox", { name: /API/ }));
@@ -200,7 +200,7 @@ describe("Project deploy bar", () => {
         const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         useConfirmDialog.setState({ openConfirmDialog: confirm });
         renderBar();
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: /Deploy all 2/ })));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Deploy 2 Apps" })));
         act(() => useAppStatus.getState().updateAppStatus(liveStatus("web", "DEPLOYED", "web-release")));
 
         await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })));
@@ -226,7 +226,7 @@ describe("Project deploy bar", () => {
     it("stays on the bar when the deploy request fails", async () => {
         mocks.deploy.mockResolvedValue({ status: "error", message: "No" });
         renderBar();
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: /Deploy all 2/ })));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Deploy 2 Apps" })));
         expect(screen.getByText((_, element) => element?.textContent === "2 Apps to deploy")).toBeTruthy();
     });
 });
@@ -257,14 +257,14 @@ describe("Review", () => {
             { appId: "api", name: "API", changes: ["Scale", "Variables"], isNew: false },
             { appId: "web", name: "Web", changes: ["New App"], isNew: true },
         ]);
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Review" })));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ })));
     };
 
     it("shows each App's changes old → new, variables by name only, and new Apps as new", async () => {
         const loading = Promise.withResolvers<unknown>();
         mocks.staged.mockReturnValue(loading.promise);
         renderBar([{ appId: "api", name: "API", changes: ["Scale"], isNew: false }]);
-        fireEvent.click(screen.getByRole("button", { name: "Review" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ }));
         expect(screen.getByText("Loading changes…")).toBeTruthy();
         expect(mocks.staged).toHaveBeenCalledWith("project", "env", ["api"]);
         await act(async () => loading.resolve({ status: "success", data: { api: [cpu, variable, shared] } }));
@@ -323,7 +323,7 @@ describe("Review", () => {
         cleanup();
         mocks.staged.mockRejectedValue(new Error("offline"));
         renderBar([{ appId: "api", name: "API", changes: ["Scale"], isNew: false }]);
-        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Review" })));
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Review \d+ changes?$/ })));
         expect(screen.getByText("Scale")).toBeTruthy();
         expect(screen.queryByText("Loading changes…")).toBeNull();
     });

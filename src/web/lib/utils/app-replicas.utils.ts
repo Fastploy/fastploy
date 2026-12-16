@@ -50,3 +50,14 @@ export function statusSince(
     const stopped = live?.deploymentStatus === "SHUTDOWN" || live?.deploymentStatus === "SHUTTING_DOWN";
     return (stopped && live?.stoppedAt) || live?.deploymentStartedAt;
 }
+
+/** A rollout's progress once it is rolling out: how many of the Replicas it asks for are ready; empty otherwise. */
+export function rolloutProgress(
+    live: Pick<AppLiveStatusModel, "deploymentStatus" | "replicas" | "readyReplicas"> | undefined,
+) {
+    const replicas = live?.replicas ?? 0;
+    const ready = live?.readyReplicas ?? 0;
+    return live?.deploymentStatus === "DEPLOYING" && replicas > 1 && ready < replicas
+        ? ` · ${ready} of ${replicas} Replicas`
+        : "";
+}

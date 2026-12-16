@@ -61,6 +61,16 @@ describe("the dashboard's routes", () => {
         expect(router.routesById.__root__.options.pendingComponent).toBeUndefined();
     });
 
+    it("shows a page's not-found inside the frame: every route that renders a page catches its own", () => {
+        // TanStack catches a not-found thrown while a page renders only at that page's route; anywhere else it falls
+        // past the root to TanStack's bare fallback, which replaces the whole app.
+        const pages = Object.values(router.routesById).filter((route) => !route.isRoot && route.options.component);
+        expect(pages.length).toBeGreaterThan(20);
+        for (const route of pages) expect(route.options.notFoundComponent, route.id).toBeDefined();
+        expect(router.routesById["/$projectId"].options.notFoundComponent).toBeDefined();
+        expect(router.routesById.__root__.options.errorComponent).toBeDefined();
+    });
+
     it("waits for a page only on a switch to it, never on the first load or a change on the page", async () => {
         // The page's code, as a hover would have loaded it already.
         await import("./pages/alerts/page");

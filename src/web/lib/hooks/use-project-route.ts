@@ -43,8 +43,15 @@ export const usePhoneScreen = () =>
         () => false,
     );
 
-/** Whether the route shows an Environment's canvas: an App opens in the canvas's panel, never on a page of its own. */
+/** A Project's id is a UUID; any other lone path segment is a page that does not exist, not a Project. */
+const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether the route shows an Environment's canvas: an App opens in the canvas's panel, never on a page of its own. A
+ * bare Project path is its canvas too, before it moves to the Environment it opens, so the shell never changes under it.
+ */
 export function useIsCanvasRoute() {
-    const route = useProjectRoute();
-    return !!route.environmentId && !route.stackId;
+    const { projectId, environmentId, stackId } = useProjectRoute();
+    if (!projectId || stackId) return false;
+    return !!environmentId || PROJECT_ID.test(projectId);
 }

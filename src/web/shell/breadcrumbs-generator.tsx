@@ -13,6 +13,7 @@ import { type Breadcrumb, useBreadcrumbs } from "@/web/lib/states/zustand.states
 import { useAppFrame } from "./app-frame";
 
 export const BREADCRUMB_SLOT_ID = "breadcrumb-slot";
+export const TOPBAR_ACTIONS_SLOT_ID = "topbar-actions-slot";
 
 /** A crumb with siblings to switch to, such as the Project's Environments: its name and a selector. */
 function DropdownCrumb({ crumb, here }: { crumb: Breadcrumb; here: boolean }) {
@@ -91,9 +92,11 @@ export function BreadcrumbsGenerator() {
                 ))}
             </nav>
             {/* Pages put a control that belongs to the trail here, like the Project's Environment switcher. */}
-            <div id={BREADCRUMB_SLOT_ID} className="flex min-w-0 items-center empty:hidden" />
+            <div id={BREADCRUMB_SLOT_ID} className="crumbs crumbs-slot empty:hidden" />
             <div className="topbar-end">
                 <DeploymentActivityButton />
+                {/* And their own actions here, like a canvas's staged changes and Deploy. */}
+                <div id={TOPBAR_ACTIONS_SLOT_ID} className="topbar-actions" />
             </div>
         </header>
     );

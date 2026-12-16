@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.83.1](https://github.com/Fastploy/fastploy/compare/v0.83.0...v0.83.1) (2026-12-16)
+
+### Bug Fixes
+
+* **ui:** keep an unknown Project inside the shell ([#163](https://github.com/Fastploy/fastploy/issues/163)) ([c02995d](https://github.com/Fastploy/fastploy/commit/c02995d73023103f9d1ee0407ae8623257066bd0))
+
+## [0.83.0](https://github.com/Fastploy/fastploy/compare/v0.82.0...v0.83.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's Project canvas, App panel shell, Environment crumb and Stack page ([#161](https://github.com/Fastploy/fastploy/issues/161)) ([cdb1d15](https://github.com/Fastploy/fastploy/commit/cdb1d15b04e1e16e1d6f622ad2edfd19fddfc10e))
+
 ## [0.82.0](https://github.com/Fastploy/fastploy/compare/v0.81.0...v0.82.0) (2026-12-16)
 
 ### Features
