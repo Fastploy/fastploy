@@ -6,8 +6,22 @@ import { cn } from "@/web/lib/utils/utils";
  * A list's first rows, and the design's `.more-row` for the rest: "Show all 7 Servers", then "Show fewer". Folding
  * away a single row saves nothing, so the list folds only when two or more would hide.
  */
-export function MoreRows({ rows, limit, noun }: { rows: ReactNode[]; limit: number; noun?: string }) {
-    const [open, setOpen] = useState(false);
+export function MoreRows({
+    rows,
+    limit,
+    noun,
+    open: kept,
+    onToggle,
+}: {
+    rows: ReactNode[];
+    limit: number;
+    noun?: string;
+    /** Set with `onToggle` when the page keeps whether the list is open, so it outlives the list. */
+    open?: boolean;
+    onToggle?: () => void;
+}) {
+    const [own, setOwn] = useState(false);
+    const open = kept ?? own;
     if (rows.length <= limit + 1) return rows;
     return (
         <>
@@ -17,7 +31,7 @@ export function MoreRows({ rows, limit, noun }: { rows: ReactNode[]; limit: numb
                     type="button"
                     className="focus-visible:focus-ring-inset"
                     aria-expanded={open}
-                    onClick={() => setOpen(!open)}
+                    onClick={onToggle ?? (() => setOwn(!own))}
                 >
                     <IconChevronDown aria-hidden="true" />
                     <span>{open ? "Show fewer" : `Show all ${rows.length}${noun ? ` ${noun}` : ""}`}</span>

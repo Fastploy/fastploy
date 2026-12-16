@@ -241,7 +241,14 @@ const routeTree = rootRoute.addChildren([
         root,
         "monitoring",
         () => import("./pages/monitoring/page"),
-        () => [read(api.listMonitoringComputes)],
+        // The board's first range and every Compute, as the page opens: the Servers, the summed series and the lists.
+        () => [
+            read(api.listMonitoringComputes),
+            read(api.getServerUsage),
+            read(api.getServerSeries, { query: { range: "1h" } }),
+            read(api.getAppUsage),
+            read(api.getVolumeUsage),
+        ],
     ),
     operatorConsoleRoute.addChildren([
         pageRoute(operator, "accept-invitation", () => import("./pages/operator/accept-invitation/page")),

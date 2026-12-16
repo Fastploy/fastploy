@@ -12,8 +12,8 @@ import { environmentLabel } from "@/shared/format/environment";
 import { alertKindLabels } from "@/shared/model/alert.model";
 import { type DeploymentRecordStatus, describeStatus } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
-import { DISK_USAGE_THRESHOLDS } from "@/shared/utils/disk-usage.utils";
 import type { AppState } from "@/web/lib/utils/app-state.utils";
+import { USAGE_LEVELS } from "@/web/lib/utils/usage-tone.utils";
 
 export type OverviewApp = z.output<typeof overviewAppSchema>;
 export type OverviewProject = OverviewData["projects"][number];
@@ -369,13 +369,6 @@ function sameChange([first, ...rest]: OverviewDeployment[], next: OverviewDeploy
         Math.abs(Date.parse(first.createdAt) - Date.parse(next.createdAt)) <= SAME_CHANGE_MS
     );
 }
-
-/** Where a Server's use turns amber and red: CPU and memory as the Compute page's meters, a disk at its own levels. */
-export const USAGE_LEVELS = {
-    cpuPercent: { warn: 70, critical: 90 },
-    ramPercent: { warn: 70, critical: 90 },
-    diskPercent: DISK_USAGE_THRESHOLDS,
-} as const;
 
 const USAGE_WORDS = { cpuPercent: "CPU", ramPercent: "memory", diskPercent: "disk" } as const;
 
