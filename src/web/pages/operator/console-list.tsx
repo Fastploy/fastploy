@@ -1,6 +1,6 @@
 import { IconAdjustmentsHorizontal, IconChevronDown, IconSearch } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType, ReactNode, RefObject } from "react";
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -53,10 +53,363 @@ const NO_FILTERS: readonly never[] = [];
 
 const PAGE = 25;
 
+type Sort = { key: string; dir: 1 | -1 } | null;
+
+/** The rows a list shows: those holding the search term and passing every chosen filter, in the chosen order. */
+function useListView<T>(
+    rows: T[],
+    text: (row: T) => string,
+    filters: readonly ConsoleFilter<T>[],
+    columns: ConsoleColumn<T>[],
+    term: string,
+    sort: Sort,
+) {
+    const params = useSearchParams();
+    const picked = useMemo(
+        () =>
+            Object.fromEntries(
+                filters.map((f) => {
+                    const value = params.get(f.id) ?? "";
+                    return [f.id, f.options.some((o) => o.value === value) ? value : ""];
+                }),
+            ),
+        [filters, params],
+    );
+    const texts = useMemo(() => new Map(rows.map((row) => [row, text(row).toLowerCase()])), [rows, text]);
+    const needle = term.trim().toLowerCase();
+    const view = useMemo(() => {
+        const active = filters.filter((f) => picked[f.id]);
+        const list = rows.filter(
+            (row) => (!needle || hasTerm(texts.get(row), needle)) && active.every((f) => f.test(row, picked[f.id])),
+        );
+        const by = sort && columns.find((c) => c.key === sort.key)?.sort;
+        if (!sort || !by) return list;
+        return [...list].sort((a, b) => compare(by(a), by(b)) * sort.dir);
+    }, [rows, texts, needle, picked, filters, sort, columns]);
+    const filtered = Boolean(needle) || Object.values(picked).some(Boolean);
+    return { view, picked, filtered };
+}
+
+const compare = (x: number | string, y: number | string) => (x < y ? -1 : x > y ? 1 : 0);
+
+/** Sets a filter's query parameter, or drops it for "All", in place of the current history entry. */
+function useSetFilter() {
+    const params = useSearchParams();
+    const pathname = usePageLocation((location) => location.pathname);
+    const navigate = useNavigate();
+    return (id: string, value: string) => {
+        const next = new URLSearchParams(params);
+        if (value === ALL) next.delete(id);
+        else next.set(id, value);
+        const query = next.toString();
+        CatchUtils.detach(
+            navigate({ href: query ? `${pathname}?${query}` : pathname, replace: true, resetScroll: false }),
+            `filter ${id}`,
+        );
+    };
+}
+
+/** The View menu: which optional columns show. */
+function ColumnsMenu<T>({
+    columns,
+    hidden,
+    onToggle,
+}: {
+    columns: ConsoleColumn<T>[];
+    hidden: Set<string>;
+    onToggle: (key: string, on: boolean) => void;
+}) {
+    const optional = columns.filter((c) => c.optional);
+    if (!optional.length) return null;
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <button type="button" className="btn btn-sm focus-visible:focus-ring">
+                    <IconAdjustmentsHorizontal aria-hidden />
+                    View
+                </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuLabel>Columns</DropdownMenuLabel>
+                {optional.map((c) => (
+                    <DropdownMenuCheckboxItem
+                        key={c.key}
+                        checked={!hidden.has(c.key)}
+                        onSelect={(event) => event.preventDefault()}
+                        onCheckedChange={(on) => onToggle(c.key, on)}
+                    >
+                        {c.head}
+                    </DropdownMenuCheckboxItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+const sortWord = (sort: Sort, key: string) =>
+    sort?.key === key ? (sort.dir > 0 ? ("ascending" as const) : ("descending" as const)) : undefined;
+
+/** A column's header: its name, a button that sorts by it when it may. */
+function ColumnHead<T>({ column, sort, onSort }: { column: ConsoleColumn<T>; sort: Sort; onSort: () => void }) {
+    return (
+        <th
+            scope="col"
+            className={cn(column.num && "op-num", column.grow && "op-grow")}
+            aria-sort={sortWord(sort, column.key)}
+        >
+            {column.sort ? (
+                <button type="button" className="op-sort focus-visible:focus-ring" onClick={onSort}>
+                    {column.head}
+                    <IconChevronDown aria-hidden />
+                </button>
+            ) : (
+                column.head
+            )}
+        </th>
+    );
+}
+
+/** One row: its cells, the line under them on a narrow page, and its ⋯ menu. */
+function ListRow<T>({
+    row,
+    columns,
+    line,
+    menu,
+}: {
+    row: T;
+    columns: ConsoleColumn<T>[];
+    line?: (row: T) => ReactNode;
+    menu?: (row: T) => ReactNode;
+}) {
+    return (
+        <tr>
+            {columns.map((c) => (
+                <td key={c.key} className={cn(c.num && "op-num", c.grow && "op-grow", c.phone && `c-${c.phone}`)}>
+                    {c.cell(row)}
+                </td>
+            ))}
+            {line && <td className="c-line">{line(row)}</td>}
+            {menu && <td className="op-menu">{menu(row)}</td>}
+        </tr>
+    );
+}
+
+const nextSort = (current: Sort, key: string): Sort =>
+    current?.key !== key ? { key, dir: 1 } : current.dir > 0 ? { key, dir: -1 } : null;
+
+const toggled = (current: Set<string>, key: string, on: boolean) => {
+    const next = new Set(current);
+    if (on) next.delete(key);
+    else next.add(key);
+    return next;
+};
+
+/** A filter's choices for its picker: "All" first, then each with its count. */
+const choicesOf = <T,>(filter: ConsoleFilter<T>) =>
+    filter.options.map((o, index) => ({
+        value: index === 0 ? ALL : o.value,
+        label: o.count !== undefined ? `${o.label} · ${fmt(o.count)}` : o.label,
+    }));
+
+/** The table: its sortable header and the rows shown. */
+type ListTableProps<T> = {
+    rows: T[];
+    rowKey: (row: T) => string;
+    columns: ConsoleColumn<T>[];
+    line?: (row: T) => ReactNode;
+    menu?: (row: T) => ReactNode;
+    dense?: boolean;
+    sort: Sort;
+    onSort: (key: string) => void;
+};
+
+function ListTable<T>({ rows, rowKey, columns, line, menu, dense, sort, onSort }: ListTableProps<T>) {
+    return (
+        <table className={cn("op-table", dense && "op-dense")}>
+            <thead>
+                <tr>
+                    {columns.map((c) => (
+                        <ColumnHead key={c.key} column={c} sort={sort} onSort={() => onSort(c.key)} />
+                    ))}
+                    {menu && (
+                        <th className="op-menu">
+                            <span className="sr-only">Actions</span>
+                        </th>
+                    )}
+                </tr>
+            </thead>
+            <tbody>
+                {rows.map((row) => (
+                    <ListRow key={rowKey(row)} row={row} columns={columns} line={line} menu={menu} />
+                ))}
+            </tbody>
+        </table>
+    );
+}
+
+/** The tools above a list: search, the filters, how many match, and the View menu. */
+function ListTools<T>({
+    search,
+    term,
+    onTerm,
+    filters,
+    picked,
+    onFilter,
+    shown,
+    columns,
+    hidden,
+    onToggle,
+}: {
+    search: string;
+    term: string;
+    onTerm: (term: string) => void;
+    filters: readonly ConsoleFilter<T>[];
+    picked: Record<string, string>;
+    onFilter: (id: string, value: string) => void;
+    shown: string;
+    columns: ConsoleColumn<T>[];
+    hidden: Set<string>;
+    onToggle: (key: string, on: boolean) => void;
+}) {
+    return (
+        <>
+            <SearchInput
+                containerClassName="op-search"
+                placeholder={search}
+                aria-label={search}
+                value={term}
+                onChange={(event) => onTerm(event.target.value)}
+            />
+            {filters.map((f) => (
+                <FilterPicker
+                    key={f.id}
+                    label={f.label}
+                    value={picked[f.id] || ALL}
+                    choices={choicesOf(f)}
+                    onChange={(value) => onFilter(f.id, value)}
+                />
+            ))}
+            <div className="op-end">
+                <span className="op-shown" aria-live="polite">
+                    {shown}
+                </span>
+                <ColumnsMenu columns={columns} hidden={hidden} onToggle={onToggle} />
+            </div>
+        </>
+    );
+}
+
+/** What the reader set on a list: the search term, the sort, the hidden columns and how many rows show. */
+function useListState<T>(columns: ConsoleColumn<T>[]) {
+    const params = useSearchParams();
+    const [term, setTerm] = useState(() => params.get("q") ?? "");
+    const [sort, setSort] = useState<Sort>(null);
+    const [hidden, setHidden] = useState(() => new Set(columns.filter((c) => c.hidden).map((c) => c.key)));
+    const [shown, setShown] = useState(PAGE);
+    const deferredTerm = useDeferredValue(term);
+    return {
+        term,
+        deferredTerm,
+        sort,
+        hidden,
+        shown,
+        /** A new search or filter starts again from the first rows. */
+        restart: () => setShown(PAGE),
+        search: (value: string) => {
+            setTerm(value);
+            setShown(PAGE);
+        },
+        sortBy: (key: string) => setSort((current) => nextSort(current, key)),
+        toggleColumn: (key: string, on: boolean) => setHidden((current) => toggled(current, key, on)),
+        more: () => setShown((count) => count + PAGE),
+    };
+}
+
+/** The header sticks under the tools, whose height changes as they wrap. */
+function useStickyHeader() {
+    const tools = useRef<HTMLDivElement>(null);
+    const wrap = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        const element = tools.current;
+        // Without ResizeObserver (a test DOM) the header keeps its first offset; it only matters once rows scroll.
+        if (!element || typeof ResizeObserver === "undefined") return;
+        const place = () => wrap.current?.style.setProperty("--tools-h", `${element.offsetHeight}px`);
+        place();
+        const observer = new ResizeObserver(place);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
+    return { tools, wrap };
+}
+
+/** What the foot says, and Load more (or the server's own pager). */
+function ListFoot({
+    pager,
+    count,
+    total,
+    hidden,
+    onMore,
+}: {
+    pager?: { text: string; actions?: ReactNode };
+    count: number;
+    total: number;
+    hidden?: boolean;
+    onMore: () => void;
+}) {
+    return (
+        <div className="op-foot" hidden={hidden}>
+            <span>{pager ? pager.text : `Showing ${fmt(count)} of ${fmt(total)}`}</span>
+            <span className="op-grow" />
+            {pager
+                ? pager.actions
+                : count < total && (
+                      <button type="button" className="btn btn-sm focus-visible:focus-ring" onClick={onMore}>
+                          Load more
+                      </button>
+                  )}
+        </div>
+    );
+}
+
+/** The rows `search` and the filters leave, as many as show, and the foot; or the empty result. */
+function ListBody<T>({
+    view,
+    shown,
+    wrap,
+    label,
+    pager,
+    bare,
+    onMore,
+    ...table
+}: Omit<ListTableProps<T>, "rows"> & {
+    view: T[];
+    shown: number;
+    wrap: RefObject<HTMLElement | null>;
+    label: string;
+    pager?: { text: string; actions?: ReactNode };
+    bare?: boolean;
+    onMore: () => void;
+}) {
+    if (view.length === 0) return <EmptyState icon={IconSearch} title="No results match your search." />;
+    const count = pager || bare ? view.length : Math.min(shown, view.length);
+    return (
+        <>
+            <section ref={wrap} className="op-table-wrap" aria-label={label}>
+                <ListTable rows={view.slice(0, count)} {...table} />
+            </section>
+            <ListFoot pager={pager} count={count} total={view.length} hidden={bare} onMore={onMore} />
+        </>
+    );
+}
+
+/** The "3 of 40" next to the filters, once a search or filter narrows the list. */
+const shownOf = (filtered: boolean, count: number, total: number) =>
+    filtered && count > 0 ? `${fmt(count)} of ${fmt(total)}` : "";
+
 /**
  * A console list that uses the page (the design's `fpConsole.list`): search and picker filters in sticky tools, a
- * sticky header, sortable number columns, a View menu for the optional columns, 25 rows and Load more. A row opens
- * its detail page. On a narrow page a row is two lines with its ⋯ menu at the end. Filters read the URL.
+ * sticky header, sortable number columns, a View menu for the optional columns, 25 rows and Load more. A row's name
+ * opens its detail page. On a narrow page a row is two lines with its ⋯ menu at the end. Filters read the URL.
  */
 export function ConsoleList<T>({
     rows,
@@ -96,222 +449,48 @@ export function ConsoleList<T>({
     /** A short list on a page of its own sections: no tools and no foot, every row shown. */
     bare?: boolean;
 }) {
-    const params = useSearchParams();
-    const pathname = usePageLocation((location) => location.pathname);
-    const navigate = useNavigate();
-    const [term, setTerm] = useState(() => params.get("q") ?? "");
-    const deferredTerm = useDeferredValue(term);
-    const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
-    const [hidden, setHidden] = useState(() => new Set(columns.filter((c) => c.hidden).map((c) => c.key)));
-    const [shown, setShown] = useState(PAGE);
-    const picked = useMemo(
-        () =>
-            Object.fromEntries(
-                filters.map((f) => {
-                    const value = params.get(f.id) ?? "";
-                    return [f.id, f.options.some((o) => o.value === value) ? value : ""];
-                }),
-            ),
-        [filters, params],
-    );
-
-    const texts = useMemo(() => new Map(rows.map((row) => [row, text(row).toLowerCase()])), [rows, text]);
-    const needle = deferredTerm.trim().toLowerCase();
-    const view = useMemo(() => {
-        const active = filters.filter((f) => picked[f.id]);
-        const list = rows.filter(
-            (row) => (!needle || hasTerm(texts.get(row), needle)) && active.every((f) => f.test(row, picked[f.id])),
-        );
-        const column = sort && columns.find((c) => c.key === sort.key);
-        if (!sort || !column?.sort) return list;
-        const by = column.sort;
-        return [...list].sort((a, b) => {
-            const x = by(a);
-            const y = by(b);
-            return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
-        });
-    }, [rows, texts, needle, picked, filters, sort, columns]);
-
-    const tools = useRef<HTMLDivElement>(null);
-    const wrap = useRef<HTMLElement>(null);
-    // The header sticks under the tools, whose height changes as they wrap.
-    useLayoutEffect(() => {
-        const element = tools.current;
-        // Without ResizeObserver (a test DOM) the header keeps its first offset; it only matters once rows scroll.
-        if (!element || typeof ResizeObserver === "undefined") return;
-        wrap.current?.style.setProperty("--tools-h", `${element.offsetHeight}px`);
-        const observer = new ResizeObserver(() =>
-            wrap.current?.style.setProperty("--tools-h", `${element.offsetHeight}px`),
-        );
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, []);
+    const state = useListState(columns);
+    const { view, picked, filtered } = useListView(rows, text, filters, columns, state.deferredTerm, state.sort);
+    const setFilter = useSetFilter();
+    const { tools, wrap } = useStickyHeader();
 
     if (rows.length === 0) return <EmptyState icon={emptyIcon} title={empty} />;
-
-    const visible = columns.filter((c) => !hidden.has(c.key));
-    const filtered = Boolean(needle) || Object.values(picked).some(Boolean);
-    const count = pager || bare ? view.length : Math.min(shown, view.length);
-    const setFilter = (id: string, value: string) => {
-        const next = new URLSearchParams(params);
-        if (value === ALL) next.delete(id);
-        else next.set(id, value);
-        setShown(PAGE);
-        const query = next.toString();
-        CatchUtils.detach(
-            navigate({ href: query ? `${pathname}?${query}` : pathname, replace: true, resetScroll: false }),
-            `filter ${id}`,
-        );
-    };
-    const toggleSort = (key: string) =>
-        setSort((current) => (current?.key !== key ? { key, dir: 1 } : current.dir > 0 ? { key, dir: -1 } : null));
 
     return (
         <div>
             <div ref={tools} className="op-tools" hidden={bare}>
-                <SearchInput
-                    containerClassName="op-search"
-                    placeholder={search}
-                    aria-label={search}
-                    value={term}
-                    onChange={(event) => {
-                        setTerm(event.target.value);
-                        setShown(PAGE);
+                <ListTools
+                    search={search}
+                    term={state.term}
+                    onTerm={state.search}
+                    filters={filters}
+                    picked={picked}
+                    onFilter={(id, value) => {
+                        state.restart();
+                        setFilter(id, value);
                     }}
+                    shown={shownOf(filtered, view.length, rows.length)}
+                    columns={columns}
+                    hidden={state.hidden}
+                    onToggle={state.toggleColumn}
                 />
-                {filters.map((f) => (
-                    <FilterPicker
-                        key={f.id}
-                        label={f.label}
-                        value={picked[f.id] || ALL}
-                        choices={f.options.map((o, index) => ({
-                            value: index === 0 ? ALL : o.value,
-                            label: o.count !== undefined ? `${o.label} · ${fmt(o.count)}` : o.label,
-                        }))}
-                        onChange={(value) => setFilter(f.id, value)}
-                    />
-                ))}
-                <div className="op-end">
-                    <span className="op-shown" aria-live="polite">
-                        {filtered && view.length > 0 ? `${fmt(view.length)} of ${fmt(rows.length)}` : ""}
-                    </span>
-                    {columns.some((c) => c.optional) && (
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <button type="button" className="btn btn-sm focus-visible:focus-ring">
-                                    <IconAdjustmentsHorizontal aria-hidden />
-                                    View
-                                </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-48">
-                                <DropdownMenuLabel>Columns</DropdownMenuLabel>
-                                {columns
-                                    .filter((c) => c.optional)
-                                    .map((c) => (
-                                        <DropdownMenuCheckboxItem
-                                            key={c.key}
-                                            checked={!hidden.has(c.key)}
-                                            onSelect={(event) => event.preventDefault()}
-                                            onCheckedChange={(on) =>
-                                                setHidden((current) => {
-                                                    const next = new Set(current);
-                                                    if (on) next.delete(c.key);
-                                                    else next.add(c.key);
-                                                    return next;
-                                                })
-                                            }
-                                        >
-                                            {c.head}
-                                        </DropdownMenuCheckboxItem>
-                                    ))}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    )}
-                </div>
             </div>
-            {view.length === 0 ? (
-                <EmptyState icon={IconSearch} title="No results match your search." />
-            ) : (
-                <>
-                    <section ref={wrap} className="op-table-wrap" aria-label={label}>
-                        <table className={cn("op-table", dense && "op-dense")}>
-                            <thead>
-                                <tr>
-                                    {visible.map((c) => (
-                                        <th
-                                            key={c.key}
-                                            scope="col"
-                                            className={cn(c.num && "op-num", c.grow && "op-grow")}
-                                            aria-sort={
-                                                sort?.key === c.key
-                                                    ? sort.dir > 0
-                                                        ? "ascending"
-                                                        : "descending"
-                                                    : undefined
-                                            }
-                                        >
-                                            {c.sort ? (
-                                                <button
-                                                    type="button"
-                                                    className="op-sort focus-visible:focus-ring"
-                                                    onClick={() => toggleSort(c.key)}
-                                                >
-                                                    {c.head}
-                                                    <IconChevronDown aria-hidden />
-                                                </button>
-                                            ) : (
-                                                c.head
-                                            )}
-                                        </th>
-                                    ))}
-                                    {menu && (
-                                        <th className="op-menu">
-                                            <span className="sr-only">Actions</span>
-                                        </th>
-                                    )}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {view.slice(0, count).map((row) => {
-                                    return (
-                                        <tr key={rowKey(row)}>
-                                            {visible.map((c) => (
-                                                <td
-                                                    key={c.key}
-                                                    className={cn(
-                                                        c.num && "op-num",
-                                                        c.grow && "op-grow",
-                                                        c.phone && `c-${c.phone}`,
-                                                    )}
-                                                >
-                                                    {c.cell(row)}
-                                                </td>
-                                            ))}
-                                            {line && <td className="c-line">{line(row)}</td>}
-                                            {menu && <td className="op-menu">{menu(row)}</td>}
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </section>
-                    <div className="op-foot" hidden={bare}>
-                        <span>{pager ? pager.text : `Showing ${fmt(count)} of ${fmt(view.length)}`}</span>
-                        <span className="op-grow" />
-                        {pager
-                            ? pager.actions
-                            : count < view.length && (
-                                  <button
-                                      type="button"
-                                      className="btn btn-sm focus-visible:focus-ring"
-                                      onClick={() => setShown((n) => n + PAGE)}
-                                  >
-                                      Load more
-                                  </button>
-                              )}
-                    </div>
-                </>
-            )}
+            <ListBody
+                view={view}
+                shown={state.shown}
+                rowKey={rowKey}
+                columns={columns.filter((c) => !state.hidden.has(c.key))}
+                label={label}
+                wrap={wrap}
+                line={line}
+                menu={menu}
+                dense={dense}
+                sort={state.sort}
+                onSort={state.sortBy}
+                pager={pager}
+                bare={bare}
+                onMore={state.more}
+            />
         </div>
     );
 }
