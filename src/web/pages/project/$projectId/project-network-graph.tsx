@@ -287,7 +287,6 @@ export default function ProjectNetworkGraph({
                     panOnScroll
                     zoomOnDoubleClick={false}
                     multiSelectionKeyCode={MULTI_SELECTION_KEYS}
-                    forceColorMode="dark"
                     className={cn("fastploy-canvas", !fitted && "fastploy-canvas-prefit")}
                     proOptions={PRO_OPTIONS}
                     onNodeDragStop={persistLayout}
@@ -296,12 +295,7 @@ export default function ProjectNetworkGraph({
                 >
                     <CanvasFocus appId={selectedAppId} rightInset={rightInset} shown={fitted} />
                     <FirstFit onFitted={markFitted} />
-                    <Background
-                        variant={BackgroundVariant.Dots}
-                        gap={22}
-                        size={1.25}
-                        color="hsl(var(--stroke-strong))"
-                    />
+                    <Background variant={BackgroundVariant.Dots} gap={22} size={1.25} color="var(--stroke-strong)" />
                     <GraphControls fitPadding={fitPadding} onTidy={tidyLayout} legend={<CanvasLegend />} />
                 </ReactFlow>
             </TooltipProvider>

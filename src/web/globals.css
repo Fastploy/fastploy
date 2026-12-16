@@ -7,53 +7,218 @@
 @import "tailwindcss" source("../");
 @plugin "tailwindcss-animate";
 
+/* Light is chosen by `data-theme="light"` on <html> (index.html sets it before the first paint, from the
+   person's choice in the `fp-theme` cookie); dark is the default and keeps the `dark` class for the `dark:` variant. */
 @custom-variant dark (&:is(.dark *));
 
+/* Geist and Geist Mono, preloaded in index.html. `block` waits the moment a preloaded font takes instead of
+   painting in a fallback and repainting, so no text moves when the font arrives. */
+@font-face {
+    font-family: "Geist";
+    src: url("./fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+    font-weight: 100 900;
+    font-display: block;
+}
+@font-face {
+    font-family: "Geist Mono";
+    src: url("./fonts/geist-mono-latin-wght-normal.woff2") format("woff2-variations");
+    font-weight: 100 900;
+    font-display: block;
+}
+
 /* ============================================================================
-   Layer 1 — Primitives.
-   Raw measured values: surfaces, text, lines, sizes, and durations. The
-   brand, status, chart, and sidebar colours are set directly in Layer 2, so
-   reskinning the product means editing both blocks.
+   Layer 1 — The design's tokens.
+   Copied from the redesign's assets/tokens.css (DESIGN.md, "Tokens"), dark first and light as its own palette.
+   Grounds back to front: --frame, --panel, --sheet, --surface, --raised; --line for every edge; --ink to --ink-4;
+   --action for the one primary button; --deploy only for deploying; --ok, --warn, --danger, --accent with their
+   -text and -soft forms. Change a value here, never in a component.
    ========================================================================= */
 :root {
     color-scheme: dark;
 
-    /* Reviewcanvas dark palette, converted from OKLCH to preserve HSL consumers. */
-    --surface-canvas: 217.038616 13.506619% 4.962363%;
-    --surface-raised: 217.038423 10.801674% 7.814577%;
-    --surface-floating: 217.039755 10.753382% 9.355042%;
-    --surface-input: 217.038789 9.932485% 10.252067%;
-    --surface-hover: 217.037988 9.231360% 11.159369%;
-    --surface-active: 217.038844 9.215745% 13.046868%;
+    /* Grounds, back to front (softened neutral black ramp — deep black without harsh glare) */
+    --frame: #090909; /* window chrome, sidebar, canvas viewport */
+    --panel: #101010; /* the main content panel */
+    --sheet: #101010; /* side panels and drawers over the panel */
+    --surface: #151515; /* grouped blocks, cards, inputs at rest */
+    --raised: #1d1d1d; /* fields inside cards, menu hover */
+    --control: #181818;
+    --control-hover: #1e1e1e;
+    --control-active: #252525;
 
-    --scrim: 0 0% 0%;
+    /* Lines */
+    --line: rgba(255, 255, 255, 0.06);
+    --line-strong: rgba(255, 255, 255, 0.095);
+    --ring: rgba(255, 255, 255, 0.12);
+    --hover: rgba(255, 255, 255, 0.04);
+    --selected: rgba(255, 255, 255, 0.07);
 
-    /* Text. */
-    --text-primary: 214.017053 12.999276% 94.914934%;
-    --text-secondary: 215.787016 4.967359% 60.201276%;
-    --text-tertiary: 215.787016 4.967359% 60.201276%;
-    --text-disabled: 0 0% 33.3%;
+    /* Ink, measured on --panel */
+    --ink: #e5e5e5; /* 14.8:1 — crisp without halation */
+    --ink-2: #b5b5b5; /* 9.1:1 */
+    --ink-3: #858585; /* 5.1:1, calm readable meta */
+    --ink-4: #565656; /* icons at rest, disabled, never body text */
 
-    /* Strokes carry surface separation on the dark canvas. */
-    --stroke-subtle: 217.037353 8.085418% 15.214988%;
-    --stroke-strong: 217.037947 8.121222% 17.377514%;
-    --focus: var(--brand);
+    /* Actions */
+    --action: #e6e6e6; /* the one primary button per view: a soft light pill */
+    --action-hover: #f5f5f5;
+    --action-ink: #0f0f0f;
+    --deploy: #c9380b; /* the Deploy family only (5.18:1 on #fff) */
+    --deploy-hover: #d84010; /* 4.56:1 on #fff */
+    --deploy-ink: #ffffff;
+    --deploy-soft: rgba(201, 56, 11, 0.16);
 
-    /* Control heights. */
-    /* One 32px row for buttons and fields alike; `sm` is the 28px toolbar size. */
-    --control-height: 2rem;
-    --control-height-compact: 1.75rem;
-    --button-height: 2rem;
-    --button-height-sm: 1.75rem;
-    --button-height-lg: 2.25rem;
+    /* Meaning */
+    --accent: #2f86ff; /* selection, focus of a path, public traffic */
+    --accent-text: #63a6ff;
+    --accent-soft: rgba(47, 134, 255, 0.14);
+    --ok: #34d17c;
+    --ok-text: #4ade8a;
+    --ok-soft: rgba(52, 209, 124, 0.12);
+    --warn: #ffa53a;
+    --warn-text: #ffb557;
+    --warn-soft: rgba(255, 165, 58, 0.13);
+    --danger: #ff4d57;
+    --danger-fill: #c81e2b; /* 5.71:1 on #fff for solid destructive buttons */
+    --danger-fill-hover: #b41824;
+    --danger-ink: #ffffff; /* .btn-danger-solid text in the design's ui.css */
+    --danger-text: #ff737b;
+    --danger-soft: rgba(255, 77, 87, 0.14);
 
-    /* Corner radii. Consumed by the --radius-* theme keys below. */
-    --shape-control: 0.375rem;
-    --shape-field: var(--shape-control);
+    /* Chart series: blue, magenta, teal, violet. Chosen to stay clear of the warn, danger and deploy hues and to
+     stay apart for colour-blind readers (every pair, checked on --surface). Warn and danger appear in a chart
+     only on a line that is past its rule, and on Deployment markers. */
+    --chart-1: #2d6fdc;
+    --chart-2: #b1409c;
+    --chart-3: #17b6a8;
+    --chart-4: #b484e8;
+    --chart-grid: rgba(255, 255, 255, 0.06);
 
-    /* Motion. Consumed by the duration-* utilities below. */
-    --motion-fast: 150ms;
-    --motion-base: 200ms;
+    /* Glass for menus, tooltips and the canvas HUD */
+    --glass: rgba(18, 18, 18, 0.84);
+    --glass-blur: blur(32px) saturate(1.25);
+    --shadow-menu:
+        inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 0 0 1px rgba(255, 255, 255, 0.09),
+        0 12px 32px -8px rgba(0, 0, 0, 0.72);
+    --shadow-node: 0 0 0 1px rgba(255, 255, 255, 0.075), 0 1px 2px rgba(0, 0, 0, 0.45);
+    --shadow-node-hover: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 6px 18px -4px rgba(0, 0, 0, 0.65);
+    --scrim: rgba(0, 0, 0, 0.5);
+
+    /* Canvas */
+    --canvas: #090909;
+    --canvas-dot: rgba(255, 255, 255, 0.09);
+    --edge: rgba(255, 255, 255, 0.22);
+
+    /* Type */
+    --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --t-11: 11px; /* chart axes and kbd only */
+    --t-12: 12px; /* meta */
+    --t-13: 13px; /* body */
+    --t-14: 14px; /* emphasized body, inputs */
+    --t-16: 16px; /* section titles */
+    --t-20: 20px; /* panel titles */
+    --t-24: 24px; /* page titles */
+    --t-32: 32px; /* the one big figure */
+
+    /* Shape */
+    --r-xs: 4px; /* kbd, tiny marks */
+    --r-sm: 6px; /* tooltips, segmented pills, icon buttons */
+    --r-md: 8px; /* buttons, inputs, rows */
+    --r-lg: 12px; /* HUD bars, rail buttons, inner cards */
+    --r-card: 14px; /* cards, menus, dialogs, the content panel */
+    --r-node: 16px; /* canvas nodes, the dock */
+    --r-pill: 999px;
+
+    /* Size */
+    --h-xs: 24px;
+    --h-sm: 28px;
+    --h-md: 32px;
+    --h-lg: 36px;
+    --sidebar: 244px;
+    --rail: 56px;
+    --topbar: 48px;
+
+    /* Motion */
+    --ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --slide: cubic-bezier(0.22, 1, 0.36, 1);
+    --fast: 120ms;
+    --normal: 180ms;
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+    --frame: #f2f2f3;
+    --panel: #fafafa;
+    --sheet: #ffffff;
+    --surface: #ffffff;
+    --raised: #f4f4f5;
+    --control: #ffffff;
+    --control-hover: #f3f3f4;
+    --control-active: #eaeaea;
+
+    --line: rgba(0, 0, 0, 0.07);
+    --line-strong: rgba(0, 0, 0, 0.11);
+    --ring: rgba(0, 0, 0, 0.12);
+    --hover: rgba(0, 0, 0, 0.04);
+    --selected: rgba(0, 0, 0, 0.065);
+
+    --ink: #171717; /* 17.0:1 on panel */
+    --ink-2: #444444; /* 9.3:1 */
+    --ink-3: #6b6b6b; /* 5.1:1 */
+    --ink-4: #a1a1a1;
+
+    --action: #171717;
+    --action-hover: #2c2c2c;
+    --action-ink: #ffffff;
+    --deploy: #d03c0e; /* 4.84:1 on #fff */
+    --deploy-hover: #b53008; /* 6.19:1 on #fff */
+    --deploy-soft: rgba(208, 60, 14, 0.11);
+
+    --accent: #0a6cf0;
+    --accent-text: #0a5fd1;
+    --accent-soft: rgba(10, 108, 240, 0.1);
+    --ok: #1fa85a;
+    --ok-text: #157a3f;
+    --ok-soft: rgba(31, 168, 90, 0.11);
+    --warn: #f08a00;
+    --warn-text: #945000;
+    --warn-soft: rgba(240, 138, 0, 0.12);
+    --danger: #e8222d;
+    --danger-fill: #c81e2b; /* 5.71:1 on #fff */
+    --danger-fill-hover: #ad1723;
+    --danger-text: #bd1520;
+    --danger-soft: rgba(232, 34, 45, 0.09);
+
+    --chart-1: #2d6fdc;
+    --chart-2: #9d2c89;
+    --chart-3: #00a396;
+    --chart-4: #b98af5;
+    --chart-grid: rgba(20, 20, 25, 0.07);
+
+    --glass: rgba(255, 255, 255, 0.86);
+    --shadow-menu: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 12px 32px -10px rgba(0, 0, 0, 0.16);
+    --shadow-node: 0 0 0 1px rgba(0, 0, 0, 0.075), 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-node-hover: 0 0 0 1px rgba(0, 0, 0, 0.13), 0 6px 18px -6px rgba(0, 0, 0, 0.14);
+    --scrim: rgba(0, 0, 0, 0.22);
+
+    --canvas: #f5f5f6;
+    --canvas-dot: rgba(0, 0, 0, 0.12);
+    --edge: rgba(0, 0, 0, 0.22);
+}
+
+/* What the design leaves to the product: touch sizes, stacking, the page gutter and the longer durations. */
+:root {
+    /* Control heights: the design's 24 / 28 / 32 / 36. */
+    --control-height: var(--h-md);
+    --control-height-compact: var(--h-sm);
+    --button-height: var(--h-md);
+    --button-height-sm: var(--h-sm);
+    --button-height-lg: var(--h-lg);
+
+    /* Motion: the design's two steps, and two longer ones for what travels further. */
+    --motion-fast: var(--fast);
+    --motion-base: var(--normal);
     --motion-slow: 300ms;
     --motion-slower: 500ms;
 
@@ -109,133 +274,195 @@
 }
 
 /* ============================================================================
-   Layer 2 — Semantic tokens.
-   Named by role, never by value. Components reference these, not Layer 1.
+   Layer 2 — The product's names for the design's tokens.
+   Screens written before the redesign read these; each is one design token, so they follow the theme. New code
+   uses the design's own names (Layer 3 makes them utilities: bg-panel, text-ink-3, bg-deploy …).
    ========================================================================= */
 :root {
-    --background: var(--surface-canvas);
-    --foreground: var(--text-primary);
-    --card: var(--surface-raised);
-    --card-foreground: var(--text-primary);
-    --popover: var(--surface-floating);
-    --popover-foreground: var(--text-primary);
-    --primary: var(--text-primary);
-    --primary-foreground: var(--surface-canvas);
-    /* Reviewcanvas #f45120, expressed as HSL for existing consumers. */
-    --brand: 13.86792453 90.59829060% 54.11764706%;
-    --brand-strong: 13.86792453 78.76080567% 42.44286013%;
-    /* The Deploy button's fill: the brand hue deep enough for white text at 4.6:1. */
-    --brand-fill: 13.86792453 78.76080567% 46%;
-    --brand-foreground: 0 0% 100%;
-    --secondary: var(--surface-active);
-    --secondary-foreground: 214.013331 9.786268% 91.066438%;
-    --muted: var(--surface-hover);
-    --muted-foreground: var(--text-secondary);
-    --accent: var(--surface-active);
-    --accent-foreground: 214.013616 13.873475% 93.664635%;
-    --destructive: 0 72.2% 50.6%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 158 64% 52%;
-    --warning: 45 93% 58%;
-    --danger: 5 89% 69%;
-    --info: 213 94% 68%;
-    --border: var(--stroke-subtle);
-    --input: var(--stroke-subtle);
-    --input-surface: var(--surface-input);
-    --console: var(--surface-canvas);
-    --brand-mark-surface: 0 0% 96.5%;
-    --ring: var(--focus);
+    --surface-canvas: var(--panel);
+    --surface-raised: var(--surface);
+    --surface-floating: var(--sheet);
+    --surface-input: var(--control);
+    --surface-hover: var(--control-hover);
+    --surface-active: var(--control-active);
 
-    /* Categorical chart ramp. Use in order; do not hand-pick chart colours. */
-    --chart-1: var(--brand);
-    --chart-2: 213 94% 68%;
-    --chart-3: 158 64% 52%;
-    --chart-4: 45 93% 58%;
-    --chart-5: 220 6% 63%;
+    --text-primary: var(--ink);
+    --text-secondary: var(--ink-2);
+    --text-tertiary: var(--ink-3);
+    --text-disabled: var(--ink-4);
 
-    --sidebar-background: 218.49203 17.443688% 3.382951%;
-    --sidebar-foreground: 215.797206 4.883338% 74.671837%;
-    --sidebar-primary: var(--brand);
-    --sidebar-primary-foreground: var(--brand-foreground);
-    --sidebar-accent: 217.039755 10.753382% 9.355042%;
-    --sidebar-accent-foreground: var(--text-primary);
-    --sidebar-border: 217.037988 9.231360% 11.159369%;
-    --sidebar-active: 217.039689 9.816067% 12.119389%;
-    --border-subtle: 217.038844 9.215745% 13.046868%;
-    --sidebar-ring: var(--focus);
+    --stroke-subtle: var(--line);
+    --stroke-strong: var(--line-strong);
+    --focus: var(--accent);
+
+    --background: var(--panel);
+    --foreground: var(--ink);
+    --card: var(--surface);
+    --card-foreground: var(--ink);
+    --popover: var(--glass);
+    --popover-foreground: var(--ink);
+    --primary: var(--action);
+    --primary-foreground: var(--action-ink);
+    --brand: var(--deploy);
+    --brand-strong: var(--deploy-hover);
+    --brand-fill: var(--deploy);
+    --brand-foreground: var(--deploy-ink);
+    --secondary: var(--control);
+    --secondary-foreground: var(--ink);
+    --muted: var(--raised);
+    --muted-foreground: var(--ink-3);
+    --destructive: var(--danger-fill);
+    --destructive-foreground: var(--danger-ink);
+    --border: var(--line);
+    --input: var(--line-strong);
+    --input-surface: var(--control);
+    --console: var(--frame);
+    --brand-mark-surface: var(--raised);
+
+    --sidebar-background: var(--frame);
+    --sidebar-foreground: var(--ink-2);
+    --sidebar-primary: var(--action);
+    --sidebar-primary-foreground: var(--action-ink);
+    --sidebar-accent: var(--hover);
+    --sidebar-accent-foreground: var(--ink);
+    --sidebar-border: var(--line);
+    --sidebar-active: var(--selected);
+    --border-subtle: var(--line);
+    --sidebar-ring: var(--accent);
+
+    /* State glyphs and chart lines in the product's words; --danger is the design's own. */
+    --success: var(--ok);
+    --warning: var(--warn);
+    --info: var(--accent);
+    /* A fifth series, past the design's four: quiet ink, never a state colour. */
+    --chart-5: var(--ink-4);
 
     /* The one scrollbar thumb; see "Scrollbars" below. */
-    --scrollbar-thumb: var(--text-disabled);
+    --scrollbar-thumb: var(--line-strong);
 }
 
 /* ============================================================================
    Layer 3 — Tailwind theme.
-   Projects the semantic tokens onto utility classes. Adding a token here is
-   what makes it reachable as `bg-*`, `text-*`, `rounded-*`, `shadow-*`.
+   Projects the tokens onto utility classes. Adding a token here is what makes it reachable as `bg-*`, `text-*`,
+   `rounded-*`, `shadow-*`. Status colours as text (`text-success`) are the design's -text forms, which keep 4.5:1
+   on every ground; the glyph forms are `ok`, `warn` and `danger-glyph`.
    ========================================================================= */
 @theme inline {
-    --color-surface-canvas: hsl(var(--surface-canvas));
-    --color-surface-raised: hsl(var(--surface-raised));
-    --color-surface-floating: hsl(var(--surface-floating));
-    --color-surface-input: hsl(var(--surface-input));
-    --color-surface-hover: hsl(var(--surface-hover));
-    --color-surface-active: hsl(var(--surface-active));
-    --color-scrim: hsl(var(--scrim));
+    /* The design's grounds, lines, ink and actions, by their own names. */
+    --color-frame: var(--frame);
+    --color-panel: var(--panel);
+    --color-sheet: var(--sheet);
+    --color-surface: var(--surface);
+    --color-raised: var(--raised);
+    --color-control: var(--control);
+    --color-control-hover: var(--control-hover);
+    --color-control-active: var(--control-active);
+    --color-line: var(--line);
+    --color-line-strong: var(--line-strong);
+    --color-float-ring: var(--ring);
+    --color-hover: var(--hover);
+    --color-selected: var(--selected);
+    --color-ink: var(--ink);
+    --color-ink-2: var(--ink-2);
+    --color-ink-3: var(--ink-3);
+    --color-ink-4: var(--ink-4);
+    --color-action: var(--action);
+    --color-action-hover: var(--action-hover);
+    --color-action-ink: var(--action-ink);
+    --color-deploy: var(--deploy);
+    --color-deploy-hover: var(--deploy-hover);
+    --color-deploy-ink: var(--deploy-ink);
+    --color-deploy-soft: var(--deploy-soft);
+    --color-accent-glyph: var(--accent);
+    --color-accent-text: var(--accent-text);
+    --color-accent-soft: var(--accent-soft);
+    --color-ok: var(--ok);
+    --color-ok-text: var(--ok-text);
+    --color-ok-soft: var(--ok-soft);
+    --color-warn: var(--warn);
+    --color-warn-text: var(--warn-text);
+    --color-warn-soft: var(--warn-soft);
+    --color-danger-glyph: var(--danger);
+    --color-danger-fill: var(--danger-fill);
+    --color-danger-fill-hover: var(--danger-fill-hover);
+    --color-danger-ink: var(--danger-ink);
+    --color-danger-text: var(--danger-text);
+    --color-danger-soft: var(--danger-soft);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-grid: var(--chart-grid);
+    --color-glass: var(--glass);
+    --color-canvas: var(--canvas);
+    --color-canvas-dot: var(--canvas-dot);
+    --color-edge: var(--edge);
 
-    --color-tertiary: hsl(var(--text-tertiary));
-    --color-scrollbar-thumb: hsl(var(--scrollbar-thumb));
-    --color-disabled: hsl(var(--text-disabled));
+    /* The product's names. */
+    --color-surface-canvas: var(--surface-canvas);
+    --color-surface-raised: var(--surface-raised);
+    --color-surface-floating: var(--surface-floating);
+    --color-surface-input: var(--surface-input);
+    --color-surface-hover: var(--surface-hover);
+    --color-surface-active: var(--surface-active);
+    --color-scrim: var(--scrim);
 
-    --color-border: hsl(var(--border));
-    --color-input: hsl(var(--input));
-    --color-ring: hsl(var(--ring));
-    --color-background: hsl(var(--background));
-    --color-foreground: hsl(var(--foreground));
-    --color-brand-mark: hsl(var(--brand-mark-surface));
-    --color-input-surface: hsl(var(--input-surface));
-    --color-console: hsl(var(--console));
+    --color-tertiary: var(--text-tertiary);
+    --color-scrollbar-thumb: var(--scrollbar-thumb);
+    --color-disabled: var(--text-disabled);
 
-    --color-brand: hsl(var(--brand));
-    --color-brand-strong: hsl(var(--brand-strong));
-    --color-brand-fill: hsl(var(--brand-fill));
-    --color-brand-foreground: hsl(var(--brand-foreground));
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--focus);
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-brand-mark: var(--brand-mark-surface);
+    --color-input-surface: var(--input-surface);
+    --color-console: var(--console);
 
-    --color-success: hsl(var(--success));
-    --color-warning: hsl(var(--warning));
-    --color-danger: hsl(var(--danger));
-    --color-info: hsl(var(--info));
+    --color-brand: var(--brand);
+    --color-brand-strong: var(--brand-strong);
+    --color-brand-fill: var(--brand-fill);
+    --color-brand-foreground: var(--brand-foreground);
 
-    --color-primary: hsl(var(--primary));
-    --color-primary-foreground: hsl(var(--primary-foreground));
-    --color-secondary: hsl(var(--secondary));
-    --color-secondary-foreground: hsl(var(--secondary-foreground));
-    --color-destructive: hsl(var(--destructive));
-    --color-destructive-foreground: hsl(var(--destructive-foreground));
-    --color-muted: hsl(var(--muted));
-    --color-muted-foreground: hsl(var(--muted-foreground));
-    --color-accent: hsl(var(--accent));
-    --color-accent-foreground: hsl(var(--accent-foreground));
-    --color-popover: hsl(var(--popover));
-    --color-popover-foreground: hsl(var(--popover-foreground));
-    --color-card: hsl(var(--card));
-    --color-card-foreground: hsl(var(--card-foreground));
+    --color-success: var(--ok-text);
+    --color-warning: var(--warn-text);
+    --color-danger: var(--danger-text);
+    --color-info: var(--accent-text);
 
-    --color-sidebar: hsl(var(--sidebar-background));
-    --color-sidebar-foreground: hsl(var(--sidebar-foreground));
-    --color-sidebar-primary: hsl(var(--sidebar-primary));
-    --color-sidebar-primary-foreground: hsl(var(--sidebar-primary-foreground));
-    --color-sidebar-accent: hsl(var(--sidebar-accent));
-    --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
-    --color-sidebar-border: hsl(var(--sidebar-border));
-    --color-sidebar-active: hsl(var(--sidebar-active));
-    --color-border-subtle: hsl(var(--border-subtle));
-    --color-stroke-strong: hsl(var(--stroke-strong));
-    --color-sidebar-ring: hsl(var(--sidebar-ring));
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    /* shadcn's "accent" is the fill of a hovered menu item: the design's --raised. The design's own --accent
+       (selection, public traffic) is accent-glyph, accent-text and accent-soft. */
+    --color-accent: var(--raised);
+    --color-accent-foreground: var(--ink);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+
+    --color-sidebar: var(--sidebar-background);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-active: var(--sidebar-active);
+    --color-border-subtle: var(--border-subtle);
+    --color-stroke-strong: var(--stroke-strong);
+    --color-sidebar-ring: var(--sidebar-ring);
 }
 
 @theme {
-    --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
     /* ------------------------------------------------------------------
        Type scale. Named by role and size, so `text-heading-16` is a 16px
@@ -293,6 +520,10 @@
     --text-copy-16--line-height: 1.5rem;
     --text-copy-16--font-weight: 400;
 
+    /* Keycaps and chart axes only (the design's --t-11). */
+    --text-label-11: 0.6875rem;
+    --text-label-11--line-height: 1;
+
     --text-label-12: 0.75rem;
     --text-label-12--line-height: 1rem;
     --text-label-12--font-weight: 400;
@@ -313,36 +544,39 @@
     --text-button-13--line-height: 1.25rem;
     --text-button-13--font-weight: 500;
 
-    /* Corner radii. Buttons and other controls use `rounded-control`; inputs,
-       selects, and textareas use `rounded-field`. Floating surfaces and
-       one-off containers use the t-shirt scale: small corners everywhere, 10px
-       for cards and panels, 14px for the inset canvas. */
-    --radius-control: var(--shape-control);
-    --radius-field: var(--shape-field);
-    /* Keep nested controls concentric with a 3px-padded rounded-lg track. */
-    --radius-inner: 0.25rem;
-    /* Chips, badges and keycaps: square enough to read as a label, not a pill. */
-    --radius-chip: 0.3125rem;
-    --radius-xs: 0.1875rem;
-    --radius-sm: 0.25rem;
-    --radius-md: 0.3125rem;
-    --radius-lg: var(--shape-field);
-    --radius-xl: 0.625rem;
-    --radius-2xl: 0.875rem;
+    /* Corner radii, the design's: 4 kbd and tiny marks, 6 tooltips, segmented pills and icon buttons, 8 buttons,
+       inputs and rows, 12 HUD bars and inner cards, 14 cards, menus, dialogs and the content panel, 16 canvas
+       nodes and the dock, and the pill for chips. Controls use `rounded-control`, fields `rounded-field`. */
+    --radius-control: var(--r-md);
+    --radius-field: var(--r-md);
+    --radius-inner: var(--r-xs);
+    --radius-chip: var(--r-pill);
+    --radius-xs: var(--r-xs);
+    --radius-sm: var(--r-xs);
+    --radius-md: var(--r-sm);
+    --radius-lg: var(--r-md);
+    --radius-xl: var(--r-lg);
+    --radius-2xl: var(--r-card);
+    --radius-card: var(--r-card);
+    --radius-node: var(--r-node);
+    --radius-pill: var(--r-pill);
 
-    /* Reviewcanvas dark elevation; the inset shell uses its shallow surface shadow. */
-    --shadow-sm: 0 1px 2px 0 hsl(var(--scrim) / 0.24);
-    --shadow-inset: 0 1px 3px 0 hsl(var(--scrim) / 0.3);
-    --shadow-md: 0 4px 14px -3px hsl(var(--scrim) / 0.42);
-    --shadow-lg: 0 16px 40px -12px hsl(var(--scrim) / 0.55);
-    --shadow-xl: var(--shadow-lg);
+    /* Elevation, the design's: a node's hairline and lift, and the menu's ring and shadow for what floats. */
+    --shadow-sm: var(--shadow-node);
+    --shadow-inset: var(--shadow-node);
+    --shadow-md: var(--shadow-menu);
+    --shadow-lg: var(--shadow-menu);
+    --shadow-xl: var(--shadow-menu);
+    --shadow-lift: var(--shadow-node-hover);
 
-    /* Ring and hairline shadows. */
-    --shadow-ring-selected: 0 0 0 3px hsl(var(--brand) / 0.16);
-    --shadow-ring-hover: 0 0 0 3px hsl(var(--brand) / 0.12);
-    --shadow-ring-node: 0 0 0 4px hsl(var(--text-primary) / 0.07), 0 16px 40px -12px hsl(var(--scrim) / 0.55);
-    --shadow-hairline: 0 0 0 1px hsl(var(--sidebar-border));
-    --shadow-hairline-accent: 0 0 0 1px hsl(var(--sidebar-accent));
+    /* Ring and hairline shadows: selection in the design's accent, edges in its lines. */
+    --shadow-ring-selected: 0 0 0 3px var(--accent-soft);
+    --shadow-ring-hover: 0 0 0 3px var(--accent-soft);
+    --shadow-ring-node: var(--shadow-node-hover);
+    --shadow-hairline: 0 0 0 1px var(--line);
+    --shadow-hairline-accent: 0 0 0 1px var(--line-strong);
+    /* A keycap's edge and its one-pixel foot (the design's .kbd). */
+    --shadow-kbd: inset 0 0 0 1px var(--line-strong), 0 1px 0 var(--line);
 
     /* Spacing. Tailwind's 4px step stays the unit, and only the steps 1, 2, 3, 4, 6, 8 and 12
        (4, 8, 12, 16, 24, 32 and 48px) are used for padding, margins and gaps; yarn lint:design
@@ -369,11 +603,11 @@
     --breakpoint-lg: 64rem;
     --breakpoint-desktop: 90rem;
 
-    /* Easing, beside the four durations: standard for a change in place, enter for something
-       arriving, exit for something leaving. Tailwind's ease-in/out/in-out are removed. */
-    --ease-*: initial;
-    --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-    --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+    /* Easing, beside the four durations: standard for a change in place (the design's --ease), enter for
+       something arriving (its --slide), exit for something leaving. yarn lint:design refuses Tailwind's
+       ease-in/out/in-out. */
+    --ease-standard: var(--ease);
+    --ease-enter: var(--slide);
     --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
@@ -407,11 +641,11 @@
    (`focus-visible:focus-ring`). Rows that fill their container use the inset one, which the
    container's overflow cannot clip. Fields keep their own one-line outline (see Control heights). */
 @utility focus-ring {
-    outline: 2px solid hsl(var(--focus));
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
 }
 @utility focus-ring-inset {
-    outline: 2px solid hsl(var(--focus));
+    outline: 2px solid var(--focus);
     outline-offset: -2px;
 }
 
@@ -445,11 +679,22 @@
     }
     :hover:not(:root),
     [data-scrolling] {
-        scrollbar-color: hsl(var(--scrollbar-thumb)) transparent;
+        scrollbar-color: var(--scrollbar-thumb) transparent;
     }
+    /* The design's body (ui.css): Geist 13px, ink on the frame, its stylistic sets, no faux bold. */
     body {
-        @apply bg-background text-copy-14 text-foreground;
-        background-image: none;
+        font-family: var(--font);
+        font-size: var(--t-13);
+        line-height: 1.45;
+        color: var(--ink);
+        background: var(--frame);
+        -webkit-font-smoothing: antialiased;
+        font-synthesis: none;
+        text-rendering: geometricPrecision;
+        font-feature-settings: "ss01", "cv11";
+    }
+    ::selection {
+        background: var(--accent-soft);
     }
     /* No rubber band past either end: the frame is an app, so the rail, sidebar and breadcrumb bar
        stay put instead of the whole window bouncing away from the screen edge. */
@@ -464,6 +709,12 @@
 }
 
 @layer components {
+    /* What floats (menus, tooltips, popovers) is the design's glass: --glass over a blur of what is behind it. */
+    .bg-popover {
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+    }
+
     .console-surface {
         @apply rounded-lg;
     }
@@ -493,9 +744,9 @@
         display: flex;
         flex-direction: column;
         overflow: hidden;
-        border: 1px solid hsl(var(--border));
+        border: 1px solid var(--border);
         border-radius: var(--radius-lg);
-        background: hsl(var(--popover) / 0.92);
+        background: color-mix(in srgb, var(--popover) 92%, transparent);
         box-shadow: var(--shadow-md);
         backdrop-filter: blur(8px);
     }
@@ -506,7 +757,7 @@
         padding: 0;
         border: 0;
         background: transparent;
-        color: hsl(var(--text-secondary));
+        color: var(--text-secondary);
         transition:
             background-color var(--motion-fast),
             color var(--motion-fast);
@@ -526,12 +777,12 @@
 
     .fastploy-flow-controls .react-flow__controls-button:hover:not(:disabled),
     .fastploy-flow-controls .react-flow__controls-button[aria-pressed="true"] {
-        background: hsl(var(--surface-active));
-        color: hsl(var(--text-primary));
+        background: var(--surface-active);
+        color: var(--text-primary);
     }
 
     .fastploy-flow-controls .react-flow__controls-button:focus-visible {
-        outline: 2px solid hsl(var(--ring) / 0.5);
+        outline: 2px solid var(--focus);
         outline-offset: -2px;
     }
 
@@ -541,24 +792,24 @@
 
     /* Docs code blocks: YAML keys, strings and comments in the product's state colours, never orange. */
     .docs-code .tok-propertyName {
-        color: hsl(var(--info));
+        color: var(--info);
     }
 
     .docs-code .tok-string {
-        color: hsl(var(--success));
+        color: var(--success);
     }
 
     .docs-code .tok-comment {
-        color: hsl(var(--text-tertiary));
+        color: var(--text-tertiary);
     }
 
     .docs-code .tok-punctuation {
-        color: hsl(var(--muted-foreground));
+        color: var(--muted-foreground);
     }
 
     /* The canvas: a quiet dotted field, with edges that read as flowing traffic. */
     .fastploy-canvas {
-        --xy-background-color: hsl(var(--background));
+        --xy-background-color: var(--background);
         --xy-node-boxshadow-selected: none;
         --xy-edge-stroke-width: 1.5;
     }
@@ -568,7 +819,7 @@
     }
 
     .fastploy-canvas .react-flow__node:focus-visible > div {
-        box-shadow: 0 0 0 2px hsl(var(--ring) / 0.5);
+        box-shadow: 0 0 0 2px var(--focus);
     }
 
     /*
@@ -585,11 +836,11 @@
     }
 
     .fastploy-canvas .fastploy-edge-public .fastploy-traffic-line {
-        stroke: hsl(var(--info) / 0.45);
+        stroke: color-mix(in srgb, var(--info) 45%, transparent);
     }
 
     .fastploy-canvas .fastploy-edge-private .fastploy-traffic-line {
-        stroke: hsl(var(--text-secondary) / 0.4);
+        stroke: color-mix(in srgb, var(--text-secondary) 40%, transparent);
     }
 
     .fastploy-canvas .fastploy-traffic-pulse {
@@ -600,11 +851,11 @@
     }
 
     .fastploy-canvas .fastploy-edge-public .fastploy-traffic-pulse {
-        stroke: hsl(var(--info));
+        stroke: var(--info);
     }
 
     .fastploy-canvas .fastploy-edge-private .fastploy-traffic-pulse {
-        stroke: hsl(var(--foreground) / 0.75);
+        stroke: color-mix(in srgb, var(--foreground) 75%, transparent);
     }
 
     /* An open App keeps its own traffic and quiets the rest of the canvas. */
@@ -663,7 +914,12 @@
 }
 
 @utility bg-staged {
-    background: linear-gradient(hsl(var(--success) / 0.05), hsl(var(--success) / 0.05)), hsl(var(--card));
+    background:
+        linear-gradient(
+            color-mix(in srgb, var(--success) 5%, transparent),
+            color-mix(in srgb, var(--success) 5%, transparent)
+        ),
+        var(--card);
 }
 
 @keyframes canvas-progress {
@@ -728,7 +984,7 @@
     margin-inline: -1.25rem;
     padding-inline: 1.25rem;
     padding-top: 0.25rem;
-    background: hsl(var(--background));
+    background: var(--background);
 }
 
 /* Inside a settings section, cards read as flat subsections under the section's rail. */
@@ -740,7 +996,7 @@
 }
 
 [data-settings-section] [data-slot="card"] + [data-slot="card"] {
-    border-top: 1px solid hsl(var(--border));
+    border-top: 1px solid var(--border);
     padding-top: 1.5rem;
 }
 
@@ -864,7 +1120,7 @@
         flex-shrink: 0;
         font-size: var(--text-copy-13);
         line-height: var(--text-copy-13--line-height);
-        color: hsl(var(--muted-foreground));
+        color: var(--muted-foreground);
         text-align: left;
     }
 

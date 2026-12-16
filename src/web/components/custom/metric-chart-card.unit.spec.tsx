@@ -8,7 +8,7 @@ import { MetricChartCard, MetricRangePicker } from "./metric-chart-card";
 afterEach(cleanup);
 
 const NOW = Date.parse("2026-10-23T10:00:00Z");
-const series = [{ key: "used", label: "Used", color: "hsl(var(--chart-2))" }];
+const series = [{ key: "used", label: "Used", color: "var(--chart-2)" }];
 const format = (value: number) => `${value}`;
 
 it("offers every range and reports the one picked", () => {
@@ -63,7 +63,7 @@ it("keeps its shape while loading, says when there is nothing to draw, and lists
             range="1h"
             now={NOW}
             points={[]}
-            series={[...series, { key: "out", label: "Out", color: "hsl(var(--chart-1))" }]}
+            series={[...series, { key: "out", label: "Out", color: "var(--chart-1)" }]}
             format={format}
             emptyText="Nothing yet."
         />,

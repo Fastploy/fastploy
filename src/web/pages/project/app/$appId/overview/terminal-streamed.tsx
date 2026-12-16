@@ -6,7 +6,7 @@ import type { TerminalSetupInfoModel } from "@/shared/model/terminal-setup-info.
 import "@xterm/xterm/css/xterm.css";
 import { StreamUtils } from "@/shared/utils/stream.utils";
 import { CONSOLE_SURFACE_STYLE } from "@/web/components/custom/console-surface";
-import { consoleTerminalOptions } from "@/web/components/custom/console-terminal";
+import { consoleTerminalOptions, followTheme } from "@/web/components/custom/console-terminal";
 import { Button } from "@/web/components/ui/button";
 import { replicaTerminalSocket } from "@/web/lib/sockets/sockets";
 import { cn } from "@/web/lib/utils/utils";
@@ -22,6 +22,7 @@ export default function TerminalStreamed({ terminalInfo }: { terminalInfo: Termi
         resizeObserver?: ResizeObserver;
         input?: { dispose: () => void };
         resize?: { dispose: () => void };
+        unfollowTheme?: () => void;
     }>({});
     const connection = useRef<{
         output?: { event: string; listener: (data: string) => void };
@@ -57,6 +58,8 @@ export default function TerminalStreamed({ terminalInfo }: { terminalInfo: Termi
         terminalResources.current.input = undefined;
         terminalResources.current.resize?.dispose();
         terminalResources.current.resize = undefined;
+        terminalResources.current.unfollowTheme?.();
+        terminalResources.current.unfollowTheme = undefined;
         terminalResources.current.terminal?.dispose();
         terminalResources.current.terminal = undefined;
         terminalResources.current.fitAddon = undefined;
@@ -77,6 +80,7 @@ export default function TerminalStreamed({ terminalInfo }: { terminalInfo: Termi
         const terminalInputKey = StreamUtils.getInputStreamName(sized);
         const terminalOutputKey = StreamUtils.getOutputStreamName(sized);
         const term = new Terminal({ ...consoleTerminalOptions(), convertEol: true });
+        terminalResources.current.unfollowTheme = followTheme(term);
         const fitAddon = new FitAddon();
         term.loadAddon(fitAddon);
         term.open(terminalWindow.current);

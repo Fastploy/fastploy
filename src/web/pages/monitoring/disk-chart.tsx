@@ -33,7 +33,7 @@ export default function ChartDiskResources({ nodeResource }: { nodeResource: Ser
         },
         diskFree: {
             label: "Free",
-            color: "hsl(var(--muted))",
+            color: "var(--muted)",
         },
     } satisfies ChartConfig;
 

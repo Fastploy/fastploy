@@ -30,6 +30,6 @@ describe("StatusBadge with a tone", () => {
         render(<StatusBadge tone="neutral">Built in</StatusBadge>);
         const badge = screen.getByText("Built in");
         expect(badge.querySelector("svg")).toBeNull();
-        expect(badge.className).toContain("text-muted-foreground");
+        expect(badge.className).toContain("text-ink-2");
     });
 });

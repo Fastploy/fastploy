@@ -115,7 +115,7 @@ export default function MetricChart({
         );
     const ticks = valueTicks(top);
     const axes = [
-        <CartesianGrid key="grid" vertical={false} stroke="hsl(var(--border))" />,
+        <CartesianGrid key="grid" vertical={false} stroke="var(--border)" />,
         <XAxis
             key="x"
             dataKey="at"
@@ -140,7 +140,7 @@ export default function MetricChart({
         />,
         <Tooltip
             key="tooltip"
-            cursor={{ stroke: "hsl(var(--muted-foreground))", strokeWidth: 1 }}
+            cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
             isAnimationActive={false}
             content={<MetricTooltip format={format} series={series} markers={markers} stepMs={stepMs} />}
         />,
@@ -148,7 +148,7 @@ export default function MetricChart({
             <ReferenceLine
                 key={`marker-${marker.at}`}
                 x={marker.at}
-                stroke={marker.failed ? "hsl(var(--danger))" : "hsl(var(--muted-foreground))"}
+                stroke={marker.failed ? "var(--danger)" : "var(--muted-foreground)"}
                 strokeOpacity={0.6}
                 ifOverflow="hidden"
             />
@@ -157,12 +157,12 @@ export default function MetricChart({
             <ReferenceLine
                 key="limit"
                 y={limit.value}
-                stroke="hsl(var(--warning))"
+                stroke="var(--warning)"
                 strokeOpacity={0.8}
                 label={{
                     value: limit.label,
                     position: "insideTopRight",
-                    fill: "hsl(var(--muted-foreground))",
+                    fill: "var(--muted-foreground)",
                     fontSize: 12,
                 }}
             />
@@ -198,7 +198,7 @@ export default function MetricChart({
                             fill={color}
                             fillOpacity={0.1}
                             dot={false}
-                            activeDot={{ r: 4, strokeWidth: 2, stroke: "hsl(var(--card))" }}
+                            activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--card)" }}
                             connectNulls={false}
                             isAnimationActive={false}
                         />

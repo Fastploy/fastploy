@@ -19,17 +19,17 @@ import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { RefreshNote } from "@/web/pages/monitoring/use-monitoring-refresh";
 import { CloudflareTrafficCard } from "./cloudflare-traffic-card";
 
-const PRIMARY = "hsl(var(--chart-2))";
-const SECONDARY = "hsl(var(--chart-1))";
+const PRIMARY = "var(--chart-2)";
+const SECONDARY = "var(--chart-1)";
 const STATUS_SERIES = [
-    { key: "responses2xxPerSecond", label: "2xx", color: "hsl(var(--success))" },
-    { key: "responses3xxPerSecond", label: "3xx", color: "hsl(var(--chart-5))" },
-    { key: "responses4xxPerSecond", label: "4xx", color: "hsl(var(--warning))" },
-    { key: "responses5xxPerSecond", label: "5xx", color: "hsl(var(--danger))" },
+    { key: "responses2xxPerSecond", label: "2xx", color: "var(--success)" },
+    { key: "responses3xxPerSecond", label: "3xx", color: "var(--chart-5)" },
+    { key: "responses4xxPerSecond", label: "4xx", color: "var(--warning)" },
+    { key: "responses5xxPerSecond", label: "5xx", color: "var(--danger)" },
 ];
 const REFUSED_SERIES = [
-    { key: "rateLimitedPerSecond", label: "Rate limited (429)", color: "hsl(var(--warning))" },
-    { key: "blockedPerSecond", label: "Address not allowed (403)", color: "hsl(var(--danger))" },
+    { key: "rateLimitedPerSecond", label: "Rate limited (429)", color: "var(--warning)" },
+    { key: "blockedPerSecond", label: "Address not allowed (403)", color: "var(--danger)" },
 ] as const;
 
 /** The App's usage over the range picked here, summed over its Replicas. */

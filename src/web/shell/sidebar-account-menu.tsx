@@ -1,6 +1,7 @@
 import {
     IconApi as Api,
     IconChevronDown as ChevronDown,
+    IconMoon as Moon,
     IconShield as Shield,
     IconUserShield as UserShield,
 } from "@tabler/icons-react";
@@ -12,7 +13,9 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
+import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
+import { toggleTheme } from "@/web/lib/theme";
 import { SidebarLogoutButton } from "./sidebar-logout-button";
 
 /** The foot of the sidebar: who is signed in, their account, and the way out. */
@@ -69,6 +72,11 @@ export function SidebarAccountMenu({
                         </Link>
                     </DropdownMenuItem>
                 )}
+                <DropdownMenuItem onSelect={toggleTheme}>
+                    <Moon />
+                    <span>Switch theme</span>
+                    <Kbd className="ml-auto">⇧T</Kbd>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <SidebarLogoutButton />
             </DropdownMenuContent>

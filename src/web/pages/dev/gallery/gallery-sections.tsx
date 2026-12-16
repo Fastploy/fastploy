@@ -24,7 +24,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/ta
 import { Textarea } from "@/web/components/ui/textarea";
 
 const BUTTON_VARIANTS = ["default", "brand", "destructive", "outline", "secondary", "ghost", "link"] as const;
-const BADGE_TONES = ["neutral", "outline", "info", "warning", "success", "destructive", "brand"] as const;
+const BADGE_TONES = ["neutral", "outline", "info", "warning", "success", "destructive"] as const;
 const PROGRESS: { tone: ProgressTone; value: number }[] = [
     { tone: "brand", value: 64 },
     { tone: "success", value: 100 },

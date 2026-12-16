@@ -20,8 +20,8 @@ const points = [
     { at: AT + 2 * MINUTE, used: 1.5, peak: 2 },
 ];
 const series = [
-    { key: "used", label: "Used", color: "hsl(var(--chart-2))" },
-    { key: "peak", label: "Peak", color: "hsl(var(--chart-1))" },
+    { key: "used", label: "Used", color: "var(--chart-2)" },
+    { key: "peak", label: "Peak", color: "var(--chart-1)" },
 ];
 const format = (value: number) => `${value} u`;
 

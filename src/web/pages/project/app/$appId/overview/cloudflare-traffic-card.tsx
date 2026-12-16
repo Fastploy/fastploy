@@ -7,8 +7,8 @@ import { useApiQuery } from "@/web/lib/api/use-api";
 import { ReconnectCloudflare } from "@/web/pages/settings/integrations/reconnect-cloudflare";
 
 const SERIES = [
-    { key: "cachedRequests", label: "Cached", color: "hsl(var(--success))" },
-    { key: "uncachedRequests", label: "Not cached", color: "hsl(var(--chart-2))" },
+    { key: "cachedRequests", label: "Cached", color: "var(--success)" },
+    { key: "uncachedRequests", label: "Not cached", color: "var(--chart-2)" },
 ];
 const HOUR = 60 * 60_000;
 

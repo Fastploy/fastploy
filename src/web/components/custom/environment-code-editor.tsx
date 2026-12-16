@@ -39,7 +39,7 @@ class LockMarker extends GutterMarker {
 
 const lockTheme = EditorView.theme({
     ".cm-lock-gutter .cm-gutterElement": { display: "flex", alignItems: "center", padding: "0 0.25rem" },
-    ".cm-lock": { display: "inline-flex", color: "hsl(var(--muted-foreground))" },
+    ".cm-lock": { display: "inline-flex", color: "var(--muted-foreground)" },
 });
 
 /** A line (1-based) that carries a lock in the gutter, and the lock's label. */

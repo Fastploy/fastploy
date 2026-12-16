@@ -16,7 +16,7 @@ export function usageTone(
 
 /** The same traffic light as a chart colour. */
 export function usageColor(percentage: number, thresholds?: { warn: number; critical: number }) {
-    return `hsl(var(--${usageTone(percentage, thresholds)}))`;
+    return `var(--${usageTone(percentage, thresholds)})`;
 }
 
 const TONE_TEXT = {
