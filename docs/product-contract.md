@@ -38,8 +38,8 @@ Platform console    (platform admins only)
 ```
 
 - Project, Environment, App, Compute, and Server names never expand in the sidebar.
-- Settings opens Account and security (name, email, password, two-factor authentication) and API
-  keys (`/settings/api-keys`, the person's keys for the CLI, CI and scripts) and CLI (`/settings/cli`, how to install the CLI, log in and the main commands) for everyone. Its page navigation lists General (the Organization name), Team, Integrations
+- Settings opens Account and security (name, email, preferences, password, two-factor authentication and
+  API keys, the person's keys for the CLI, CI and scripts, at `/settings/account#api-keys`) and CLI (`/settings/cli`, how to install the CLI, log in and the main commands) for everyone. Its page navigation lists General (the Organization name), Team, Integrations
   (GitHub App, Cloudflare, Zeeli Vault, Git Connections, Container Registries, Storage Connections),
   and Notifications.
 - Unauthorized destinations are omitted, not shown disabled.

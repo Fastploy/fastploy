@@ -19,7 +19,7 @@ A service's `secrets:` need values on that service, or in a Zeeli Vault-linked E
 
 ## Keys and Deploy hook URLs for CI
 
-A pipeline's `FASTPLOY_TOKEN` and a service's Deploy hook URL are secrets of the CI, not of the App, and both are supported ways to deploy. The person creates a Deploy-role key in Settings > API keys and stores it in the CI's secrets themselves. `fastploy deploy-hook web --print | gh secret set FASTPLOY_DEPLOY_HOOK_WEB` stores a Deploy hook URL without it passing through you; run `--print` without `--json`.
+A pipeline's `FASTPLOY_TOKEN` and a service's Deploy hook URL are secrets of the CI, not of the App, and both are supported ways to deploy. The person creates a Deploy-role key in Settings > Account and security and stores it in the CI's secrets themselves. `fastploy deploy-hook web --print | gh secret set FASTPLOY_DEPLOY_HOOK_WEB` stores a Deploy hook URL without it passing through you; run `--print` without `--json`.
 
 ## What is not a secret to request
 

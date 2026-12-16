@@ -116,8 +116,8 @@ The sidebar has seven destinations, in this order, with Docs and the account at 
 A row that holds pages links to the first one it shows and lists them under it while one of them is open.
 
 Builds are a view inside Deployments (`/deployments?view=builds`). Settings (`/settings`, which opens General for admins and Account for
-others) holds Account and security (`/settings/account`), API keys (`/settings/api-keys`, also in
-the account menu) and CLI (`/settings/cli`: installing the `fastploy` CLI, logging in and its main
+others) holds Account and security (`/settings/account`, with the person's API keys at `#api-keys`; the account
+menu opens it) and CLI (`/settings/cli`: installing the `fastploy` CLI, logging in and its main
 commands), plus General (`/settings/general`, the
 Organization name), Team (`/settings/team`), Integrations (`/settings/integrations`, grouped as
 Services and Credentials), and Notifications (`/settings/notifications`) for admins.
