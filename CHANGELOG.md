@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.83.0](https://github.com/Fastploy/fastploy/compare/v0.82.0...v0.83.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's Project canvas, App panel shell, Environment crumb and Stack page ([#161](https://github.com/Fastploy/fastploy/issues/161)) ([cdb1d15](https://github.com/Fastploy/fastploy/commit/cdb1d15b04e1e16e1d6f622ad2edfd19fddfc10e))
+
 ## [0.82.0](https://github.com/Fastploy/fastploy/compare/v0.81.0...v0.82.0) (2026-12-16)
 
 ### Features
