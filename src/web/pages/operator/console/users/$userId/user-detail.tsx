@@ -1,15 +1,14 @@
+import { IconUser } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import EmptyState from "@/web/components/custom/empty-state";
-import PageHeader, { PageSection } from "@/web/components/custom/page-header";
+import { Avatar } from "@/web/components/ui/avatar";
 import { Link } from "@/web/components/ui/link";
-import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { cn } from "@/web/lib/utils/utils";
-import { AccountStatusBadge, UserSessionsTable } from "../../../operator-tables";
-import { Detail, DetailList, IdValue, StateBadge } from "../../../operator-ui";
+import { AccountState, ConsoleHead, ConsoleSection, IdKv, Kv, OnOff } from "../../../console-ui";
+import { UserSessionsTable } from "../../../operator-tables";
+import { ConsoleNotice } from "../../../operator-ui";
 import { UserManagement } from "./user-management";
 
 type OperatorUser = OutputOf<typeof appContracts.getOperatorUser>;
@@ -19,14 +18,6 @@ const PROVIDER_WORDS: Record<string, string> = { credential: "Email and password
 function signInMethods(accounts: OperatorUser["accounts"]) {
     if (!accounts.length) return "None";
     return accounts.map(({ providerId }) => PROVIDER_WORDS[providerId] ?? enumLabel(providerId)).join(", ");
-}
-
-function Flag({ on, onLabel, offLabel }: { on: boolean; onLabel: string; offLabel: string }) {
-    return on ? (
-        <StatusBadge tone="success">{onLabel}</StatusBadge>
-    ) : (
-        <span className="text-muted-foreground">{offLabel}</span>
-    );
 }
 
 /** One account: who they are, where they belong, their sessions, and what an operator may do about it. */
@@ -44,83 +35,96 @@ export function UserDetail({
     const { formatDate } = useDateFormat();
     const deleted = Boolean(user.deletedAt);
     const named = Boolean(user.name) && user.name !== user.email;
+    const label = deleted ? "Deleted account" : named ? user.name : user.email;
     return (
         <>
-            <PageHeader
-                title={deleted ? "Deleted account" : named ? user.name : user.email}
-                status={<AccountStatusBadge banned={user.banned} deleted={deleted} />}
-                description={deleted ? "Only an anonymous record remains for the audit log." : named && user.email}
+            <ConsoleHead
+                lead={
+                    deleted ? (
+                        <span className="avatar xl">
+                            <IconUser aria-hidden />
+                        </span>
+                    ) : (
+                        <Avatar name={label} className="xl" />
+                    )
+                }
+                title={
+                    <>
+                        <span className="truncate">{label}</span>
+                        <AccountState banned={user.banned} deleted={deleted} />
+                    </>
+                }
+                sub={deleted ? "Only an anonymous record remains for the audit log." : named && user.email}
             />
-            <PageSection title="Details">
-                <DetailList>
-                    <Detail label="User ID" value={<IdValue id={user.id} label="User ID" />} />
-                    <Detail label="Platform role" value={user.role === "user" ? "None" : enumLabel(user.role)} />
-                    <Detail
-                        label="Email"
-                        value={<Flag on={user.emailVerified} onLabel="Verified" offLabel="Not verified" />}
-                    />
-                    <Detail
-                        label="Two-factor"
-                        value={<Flag on={Boolean(user.twoFactorEnabled)} onLabel="On" offLabel="Off" />}
-                    />
-                    <Detail label="Sign-in methods" value={signInMethods(user.accounts)} />
-                    <Detail label="Joined" value={formatDate(user.createdAt)} />
-                </DetailList>
-            </PageSection>
-            <PageSection title="Organizations">
-                {user.members.length ? (
-                    <ListRowGroup>
-                        {user.members.map(({ id, role, organization }) => (
-                            <ListRow key={id} interactive className="relative">
-                                <div className="min-w-0 flex-1">
-                                    <Link
-                                        href={`/operator/organizations/${organization.id}`}
-                                        className={cn("block truncate text-label-14", LIST_ROW_LINK)}
-                                    >
-                                        {organization.name}
-                                    </Link>
-                                    <p className="truncate font-mono text-copy-13 text-muted-foreground">
-                                        {organization.slug}
-                                    </p>
-                                </div>
-                                {organization.platformStatus !== "ACTIVE" && (
-                                    <StateBadge status={organization.platformStatus} />
-                                )}
-                                <StatusBadge tone="neutral" className="shrink-0">
-                                    {enumLabel(role)}
-                                </StatusBadge>
-                            </ListRow>
-                        ))}
-                    </ListRowGroup>
-                ) : (
-                    <EmptyState size="sm" title="Not in any Organization" />
-                )}
-            </PageSection>
-            {/* The service returns only sessions that haven't expired, as every session count does. */}
-            <PageSection title="Active sessions">
-                {user.sessions.length ? (
-                    <UserSessionsTable data={user.sessions} />
-                ) : (
-                    <EmptyState size="sm" title="No active sessions" />
-                )}
-            </PageSection>
-            {!deleted && (canManage || isOwner) && (
-                <PageSection title="Manage">
-                    <UserManagement
-                        user={{
-                            id: user.id,
-                            email: user.email,
-                            banned: user.banned,
-                            emailVerified: user.emailVerified,
-                            twoFactorEnabled: Boolean(user.twoFactorEnabled),
-                            sessions: user.sessions.length,
-                        }}
-                        canManage={canManage}
-                        isOwner={isOwner}
-                        isSelf={isSelf}
-                    />
-                </PageSection>
-            )}
+            {user.banned && !deleted && <ConsoleNotice>Suspended: they can't sign in.</ConsoleNotice>}
+            <div className="op-cols">
+                <div className="op-col">
+                    <ConsoleSection title="Organizations" count={user.members.length || ""}>
+                        {user.members.length ? (
+                            <div className="list-group">
+                                {user.members.map(({ id, role, organization }) => (
+                                    <div key={id} className="op-person">
+                                        <Avatar name={organization.name} className="op-org" />
+                                        <div className="stack-2">
+                                            <Link href={`/operator/organizations/${organization.id}`}>
+                                                {organization.name}
+                                            </Link>
+                                            <span className="mono">{organization.slug}</span>
+                                        </div>
+                                        {organization.platformStatus === "SUSPENDED" && (
+                                            <span className="chip chip-warn">Suspended</span>
+                                        )}
+                                        <span className="chip">{enumLabel(role)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <EmptyState size="sm" title="Not in any Organization" />
+                        )}
+                    </ConsoleSection>
+                    {/* The service returns only sessions that haven't expired, as every session count does. */}
+                    <ConsoleSection title="Active sessions" count={user.sessions.length || ""}>
+                        {user.sessions.length ? (
+                            <UserSessionsTable data={user.sessions} />
+                        ) : (
+                            <EmptyState size="sm" title="No active sessions" />
+                        )}
+                    </ConsoleSection>
+                    {!deleted && (canManage || isOwner) && (
+                        <ConsoleSection title="Manage">
+                            <UserManagement
+                                user={{
+                                    id: user.id,
+                                    email: user.email,
+                                    banned: user.banned,
+                                    emailVerified: user.emailVerified,
+                                    twoFactorEnabled: Boolean(user.twoFactorEnabled),
+                                    sessions: user.sessions.length,
+                                }}
+                                canManage={canManage}
+                                isOwner={isOwner}
+                                isSelf={isSelf}
+                            />
+                        </ConsoleSection>
+                    )}
+                </div>
+                <aside className="op-col">
+                    <ConsoleSection title="Details">
+                        <div className="list-group">
+                            <IdKv label="User ID" id={user.id} />
+                            <Kv plain label="Platform role" value={user.role === "user" ? "None" : enumLabel(user.role)} />
+                            <Kv
+                                plain
+                                label="Email"
+                                value={<OnOff on={user.emailVerified} onLabel="Verified" offLabel="Not verified" />}
+                            />
+                            <Kv plain label="Two-factor" value={<OnOff on={Boolean(user.twoFactorEnabled)} />} />
+                            <Kv plain label="Sign-in methods" value={signInMethods(user.accounts)} />
+                            <Kv plain label="Joined" value={formatDate(user.createdAt)} />
+                        </div>
+                    </ConsoleSection>
+                </aside>
+            </div>
         </>
     );
 }

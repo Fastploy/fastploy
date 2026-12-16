@@ -68,6 +68,7 @@ export function ConsoleHead({
     sub,
     actions,
     loading,
+    lead,
 }: {
     title?: ReactNode;
     /** A page that answers "is it fine?" (Overview, Platform health): the filled mark before its words. */
@@ -77,10 +78,14 @@ export function ConsoleHead({
     sub?: ReactNode;
     actions?: ReactNode;
     loading?: boolean;
+    /** One record's picture (a person or an Organization) before its name, the design's `.head-id`. */
+    lead?: ReactNode;
 }) {
     return (
         <div className="page-head">
-            <div>
+            <div className={cn(lead && "op-head-id")}>
+                {!loading && lead}
+                <div>
                 {loading ? (
                     <div className="op-head-skeleton" role="status" aria-label="Loading">
                         <Skeleton className="h-7 w-72 max-w-full" />
@@ -97,6 +102,7 @@ export function ConsoleHead({
                         {sub && <div className="sub">{sub}</div>}
                     </>
                 )}
+                </div>
             </div>
             {actions && <div className="actions">{actions}</div>}
         </div>
@@ -208,7 +214,7 @@ export function When({ at, className }: { at: Date | string | null | undefined; 
 }
 
 /** A state as a word with its mark (the design's `.status`). */
-function Word({ mark, tone, children }: { mark: ReactNode; tone?: "danger" | "warn"; children: ReactNode }) {
+export function Word({ mark, tone, children }: { mark: ReactNode; tone?: "danger" | "warn"; children: ReactNode }) {
     return (
         <span className={cn("status", tone && `${tone}-text`)}>
             {mark}
@@ -220,6 +226,14 @@ function Word({ mark, tone, children }: { mark: ReactNode; tone?: "danger" | "wa
 const dot = (tone: "ok" | "danger" | "off") => <span className={cn("dot", tone)} aria-hidden />;
 const check = <IconCheck className="ok-text" aria-hidden />;
 const cross = <IconX aria-hidden />;
+
+/** The marks a state word leads with, for pages with states of their own (an update's run and its steps). */
+export const MARKS = {
+    off: dot("off"),
+    check,
+    cross,
+    busy: <Loader size="sm" />,
+};
 
 /** A Compute's state in the registry's words: Connected, Setup pending, Needs attention, Removing. */
 export function ComputeState({ status }: { status: string }) {

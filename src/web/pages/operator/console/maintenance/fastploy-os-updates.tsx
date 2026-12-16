@@ -1,117 +1,120 @@
+import { IconChevronRight, IconRefresh } from "@tabler/icons-react";
+import type { ReactNode } from "react";
 import {
     type MaintenanceRunView,
     maintenanceComponentLabels,
     type OperatorMaintenanceView,
 } from "@/shared/model/maintenance.model";
 import EmptyState from "@/web/components/custom/empty-state";
-import { RelativeTime } from "@/web/components/custom/relative-time";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge } from "@/web/components/ui/status-badge";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
+import { MoreRows } from "@/web/components/custom/more-rows";
+import { ConsoleSection, HelpDot, MARKS, Tip, When, Word } from "../../console-ui";
 
-type Tone = "success" | "neutral" | "destructive" | "warning";
+type Mark = keyof typeof MARKS;
+type State = { label: string; mark: Mark; tone?: "danger" | "warn" };
 
-const stateBadges: Record<string, { label: string; tone: Tone }> = {
-    RUNNING: { label: "Running", tone: "neutral" },
-    COMPLETED: { label: "Done", tone: "success" },
-    FAILED: { label: "Failed", tone: "destructive" },
-    SUPERSEDED: { label: "Replaced by a newer version", tone: "neutral" },
-    PENDING: { label: "Waiting", tone: "neutral" },
-    DRAINING: { label: "Moving Apps", tone: "neutral" },
-    UPDATING: { label: "Updating", tone: "neutral" },
-    DONE: { label: "Done", tone: "success" },
-    SKIPPED: { label: "Not needed", tone: "neutral" },
+const RUN_STATES: Record<MaintenanceRunView["state"], State> = {
+    RUNNING: { label: "Running", mark: "busy", tone: "warn" },
+    COMPLETED: { label: "Done", mark: "check" },
+    FAILED: { label: "Failed", mark: "cross", tone: "danger" },
+    SUPERSEDED: { label: "Replaced by a newer version", mark: "off" },
+};
+
+const STEP_STATES: Record<MaintenanceRunView["steps"][number]["state"], State> = {
+    PENDING: { label: "Waiting", mark: "off" },
+    DRAINING: { label: "Moving Apps", mark: "busy", tone: "warn" },
+    UPDATING: { label: "Updating", mark: "busy", tone: "warn" },
+    DONE: { label: "Done", mark: "check" },
+    SKIPPED: { label: "Not needed", mark: "off" },
+    FAILED: { label: "Failed", mark: "cross", tone: "danger" },
 };
 /** A step still waiting when its run ended never ran: a step before it failed. */
-const notRun = { label: "Did not run", tone: "neutral" } as const;
-const busyStates = new Set(["DRAINING", "UPDATING"]);
+const NOT_RUN: State = { label: "Did not run", mark: "off" };
+
+function StateWord({ state }: { state: State }) {
+    return (
+        <Word mark={MARKS[state.mark]} tone={state.tone}>
+            {state.label}
+        </Word>
+    );
+}
 
 /**
- * Fastploy OS updates across the fleet: the version the control plane runs, why the fleet waits for the
- * canary, and each Compute's run, one Server at a time.
+ * Fastploy OS updates across the fleet: the version every Server moves to, why the fleet waits for the canary, and
+ * each Compute's run with its Servers, one at a time.
  */
 export default function FastployOsUpdates({ view }: { view: OperatorMaintenanceView }) {
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle>Fastploy OS updates</CardTitle>
-                <CardDescription>
-                    {view.target
-                        ? `Every Server moves to Fastploy OS ${view.target.version}, the canary Compute first.`
-                        : "This release pins no Fastploy OS, so no Server updates."}
-                </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-                {view.fleetWaitingFor && <p className="text-copy-13 text-muted-foreground">{view.fleetWaitingFor}</p>}
-                <UpdateHistory runs={view.runs} />
-            </CardContent>
-        </Card>
-    );
-}
-
-function UpdateHistory({ runs }: { runs: MaintenanceRunView[] }) {
-    const paged = usePagedItems(runs);
-    if (runs.length === 0) {
-        return (
-            <EmptyState
-                size="sm"
-                title="No updates yet"
-                description="Each Compute's run appears here when a release ships a newer Fastploy OS."
-            />
-        );
-    }
-    return (
-        <div>
-            <ListRowGroup>
-                {paged.items.map((run) => (
-                    <RunRow key={run.id} run={run} />
-                ))}
-            </ListRowGroup>
-            {paged.pager}
-        </div>
-    );
-}
-
-function RunRow({ run }: { run: MaintenanceRunView }) {
-    const badge = stateBadges[run.state];
-    return (
-        <ListRow density="comfortable" className="flex-col items-stretch gap-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-label-14 text-foreground">{run.computeName}</span>
-                <span className="font-mono text-copy-13 text-muted-foreground">{run.bundleVersion}</span>
-                {run.canary && <StatusBadge tone="warning">Canary</StatusBadge>}
-                <StatusBadge tone={badge.tone} busy={run.state === "RUNNING"}>
-                    {badge.label}
-                </StatusBadge>
-                <RelativeTime at={run.createdAt} className="ml-auto text-copy-13 text-muted-foreground" />
-            </div>
-            {run.lastError && !run.steps.some((step) => step.error) && (
-                <p className="text-copy-13 text-danger">{run.lastError}</p>
+        <ConsoleSection
+            title="Fastploy OS updates"
+            count={view.target ? <span className="mono">{view.target.version}</span> : ""}
+            help={
+                view.target ? (
+                    <HelpDot tip="Every Server moves to this Fastploy OS version" sub="The canary Compute goes first." />
+                ) : (
+                    <HelpDot tip="This release pins no Fastploy OS, so no Server updates" />
+                )
+            }
+        >
+            {view.fleetWaitingFor && <p className="op-note">{view.fleetWaitingFor}</p>}
+            {view.runs.length ? (
+                <div className="list-group">
+                    <MoreRows
+                        limit={8}
+                        noun="runs"
+                        rows={view.runs.map((run, index) => (
+                            <RunRow key={run.id} run={run} open={index === 0 || run.state === "FAILED"} />
+                        ))}
+                    />
+                </div>
+            ) : (
+                <EmptyState
+                    size="sm"
+                    icon={IconRefresh}
+                    title="No updates yet"
+                    description="Each Compute's run appears here when a release ships a newer Fastploy OS."
+                />
             )}
-            <ul className="space-y-2">
-                {run.steps.map((step) => {
-                    const stepBadge =
-                        run.state !== "RUNNING" && step.state === "PENDING" ? notRun : stateBadges[step.state];
-                    return (
-                        <li key={step.id} className="text-copy-13">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className="font-mono text-foreground">{step.serverName}</span>
-                                {step.component && (
-                                    <span className="text-muted-foreground">
-                                        {maintenanceComponentLabels[step.component]}
-                                    </span>
-                                )}
-                                <StatusBadge size="sm" tone={stepBadge.tone} busy={busyStates.has(step.state)}>
-                                    {stepBadge.label}
-                                </StatusBadge>
-                            </div>
-                            {step.waitingFor && <p className="text-muted-foreground">{step.waitingFor}</p>}
-                            {step.error && <p className="text-danger">{step.error}</p>}
-                        </li>
-                    );
-                })}
-            </ul>
-        </ListRow>
+        </ConsoleSection>
+    );
+}
+
+function RunRow({ run, open }: { run: MaintenanceRunView; open: boolean }) {
+    let canary: ReactNode = null;
+    if (run.canary)
+        canary = (
+            <Tip tip="The canary Compute updates first" sub="The rest of the fleet follows when it is done">
+                <span className="chip chip-warn">Canary</span>
+            </Tip>
+        );
+    return (
+        <details className="op-run" open={open}>
+            <summary className="focus-visible:focus-ring-inset">
+                <IconChevronRight aria-hidden />
+                <span className="op-name">{run.computeName}</span>
+                <span className="op-org" />
+                <span className="op-ver">{run.bundleVersion}</span>
+                <span className="op-st">
+                    {canary}
+                    <StateWord state={RUN_STATES[run.state]} />
+                </span>
+                <When at={run.createdAt} className="op-when" />
+            </summary>
+            {run.lastError && !run.steps.some((step) => step.error) && <div className="op-err">{run.lastError}</div>}
+            <div className="op-run-steps">
+                {run.steps.map((step) => (
+                    <div key={step.id} className="op-run-step">
+                        <span className="op-srv">{step.serverName}</span>
+                        <span className="op-part">{step.component ? maintenanceComponentLabels[step.component] : ""}</span>
+                        <span className="op-state">
+                            <StateWord
+                                state={run.state !== "RUNNING" && step.state === "PENDING" ? NOT_RUN : STEP_STATES[step.state]}
+                            />
+                            {step.waitingFor && <span className="op-subline">{step.waitingFor}</span>}
+                            {step.error && <span className="op-err">{step.error}</span>}
+                        </span>
+                    </div>
+                ))}
+            </div>
+        </details>
     );
 }

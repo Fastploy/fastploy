@@ -1,6 +1,5 @@
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
-import { PageShell } from "@/web/components/custom/page-header";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { OperatorQuery } from "../../../operator-query";
 import { useOperatorAccess } from "../../../use-operator-access";
@@ -10,8 +9,8 @@ export default function OperatorOrganizationDetailPage({ organizationId }: { org
     const { canManage } = useOperatorAccess();
     const organization = useApiQuery(appContracts.getOperatorOrganization, { params: { organizationId } });
     return (
-        <PageShell>
-            <OperatorQuery query={organization}>
+        <>
+            <OperatorQuery answer query={organization}>
                 {(data) => (
                     <>
                         <BreadcrumbSetter
@@ -25,6 +24,6 @@ export default function OperatorOrganizationDetailPage({ organizationId }: { org
                     </>
                 )}
             </OperatorQuery>
-        </PageShell>
+        </>
     );
 }

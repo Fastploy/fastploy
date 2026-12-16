@@ -1,8 +1,9 @@
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
-import PageHeader, { PageSection } from "@/web/components/custom/page-header";
+import { Avatar } from "@/web/components/ui/avatar";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { ConsoleNotice, Detail, DetailList, IdValue, StateBadge } from "../../../operator-ui";
+import { ConsoleHead, ConsoleSection, IdKv, Kv, OrganizationState } from "../../../console-ui";
+import { ConsoleNotice } from "../../../operator-ui";
 import { OrganizationMembers, OrganizationStateAction } from "./organization-members";
 
 type Organization = OutputOf<typeof appContracts.getOperatorOrganization>;
@@ -11,15 +12,21 @@ type Organization = OutputOf<typeof appContracts.getOperatorOrganization>;
 export function OrganizationDetail({ organization, canManage }: { organization: Organization; canManage: boolean }) {
     const { formatDate, formatDateTime } = useDateFormat();
     const counts = organization.counts;
+    const suspended = organization.platformStatus === "SUSPENDED";
     return (
         <>
-            <PageHeader
-                title={organization.name}
-                status={<StateBadge status={organization.platformStatus} />}
-                description={
+            <ConsoleHead
+                lead={<Avatar name={organization.name} className="xl op-org" />}
+                title={
                     <>
-                        <span className="font-mono">{organization.slug}</span> · Created{" "}
-                        {formatDate(organization.createdAt)}
+                        <span className="truncate">{organization.name}</span>
+                        <OrganizationState status={organization.platformStatus} reason={organization.suspendedReason} />
+                    </>
+                }
+                sub={
+                    <>
+                        <span className="mono">{organization.slug}</span>
+                        <span className="op-sep">·</span>Created {formatDate(organization.createdAt)}
                     </>
                 }
                 actions={
@@ -34,25 +41,34 @@ export function OrganizationDetail({ organization, canManage }: { organization: 
                     )
                 }
             />
-            {organization.platformStatus === "SUSPENDED" && (
+            {suspended && (
                 <ConsoleNotice>
-                    Suspended{organization.suspendedAt ? ` since ${formatDateTime(organization.suspendedAt)}` : ""}:{" "}
-                    {organization.suspendedReason || "no reason recorded"}
+                    {organization.suspendedAt
+                        ? `Suspended since ${formatDateTime(organization.suspendedAt)}: ${organization.suspendedReason || "no reason recorded"}`
+                        : `Suspended: ${organization.suspendedReason || "no reason recorded"}`}
                 </ConsoleNotice>
             )}
-            <PageSection title="Details">
-                <DetailList>
-                    <Detail label="Organization ID" value={<IdValue id={organization.id} label="Organization ID" />} />
-                    <Detail label="Members" value={counts.members} />
-                    <Detail label="Compute" value={counts.compute} />
-                    <Detail label="Projects" value={counts.projects} />
-                    <Detail label="Environments" value={counts.environments} />
-                    <Detail label="API keys" value={counts.restApiKeys} />
-                </DetailList>
-            </PageSection>
-            <PageSection title="Members">
-                <OrganizationMembers data={organization.members} canManage={canManage} />
-            </PageSection>
+            <div className="op-cols">
+                <ConsoleSection title="Members" count={organization.members.length}>
+                    <OrganizationMembers data={organization.members} canManage={canManage} />
+                </ConsoleSection>
+                <aside className="op-col">
+                    <ConsoleSection title="Details">
+                        <div className="list-group">
+                            <IdKv label="Organization ID" id={organization.id} />
+                            <Kv label="Members" value={counts.members} />
+                            <Kv
+                                label="Compute"
+                                value={counts.compute}
+                                href={`/operator/computes?q=${encodeURIComponent(organization.name)}`}
+                            />
+                            <Kv label="Projects" value={counts.projects} />
+                            <Kv label="Environments" value={counts.environments} />
+                            <Kv label="API keys" value={counts.restApiKeys} />
+                        </div>
+                    </ConsoleSection>
+                </aside>
+            </div>
         </>
     );
 }

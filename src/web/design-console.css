@@ -86,6 +86,11 @@
     padding: 4px 0;
 }
 
+.operator .page-head .sub .op-sep {
+    padding: 0 7px;
+    color: var(--ink-4);
+}
+
 /* Read-only notice: why nothing here can be changed, once, above the page. */
 .operator .op-notice {
     display: flex;
@@ -133,6 +138,9 @@
     align-content: start;
 }
 .operator .op-cols .section,
+fieldset.op-col {
+    min-width: 0;
+}
 .operator .op-col .section {
     margin-top: 0;
     min-width: 0;
@@ -555,6 +563,17 @@
     flex: none;
     min-width: 64px;
 }
+/* A line above a section's card: why the actions below are off, or what a list waits for. */
+.operator .op-note {
+    margin-bottom: 12px;
+    color: var(--ink-3);
+    font-size: var(--t-13);
+}
+.operator .op-note a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
 .operator .op-task-pick {
     display: flex;
     align-items: center;
@@ -664,6 +683,12 @@
     font-size: var(--t-12);
     white-space: nowrap;
     text-align: right;
+}
+.operator .op-run > .op-err {
+    display: block;
+    max-width: none;
+    padding: 0 14px 6px 40px;
+    white-space: normal;
 }
 .operator .op-run-steps {
     display: grid;
