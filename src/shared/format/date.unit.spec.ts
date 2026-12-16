@@ -1,5 +1,6 @@
 import {
     dateFormat,
+    formatAge,
     formatMonthYear,
     formatRelativeTime,
     formatTimeSince,
@@ -57,6 +58,21 @@ describe("date formatting", () => {
         expect(formatRelativeTime("2026-09-18T12:00:00Z")).toBe("in 2 days");
         expect(formatTimeSince("2026-09-16T11:48:00Z")).toBe("12 minutes");
         expect(formatTimeSince("2026-09-16T08:00:00Z", "2026-09-16T11:00:00Z")).toBe("3 hours");
+    });
+
+    it("shortens an age to its largest whole unit for dense lists", () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-09-16T12:00:00Z"));
+        expect(formatAge("2026-09-16T11:59:30Z")).toBe("now");
+        expect(formatAge("2026-09-16T11:48:00Z")).toBe("12m");
+        expect(formatAge("2026-09-16T09:30:00Z")).toBe("2h");
+        expect(formatAge("2026-09-13T12:00:00Z")).toBe("3d");
+        expect(formatAge("2026-08-26T12:00:00Z")).toBe("3w");
+        expect(formatAge("2026-05-16T12:00:00Z")).toBe("4mo");
+        expect(formatAge("2024-09-16T12:00:00Z")).toBe("2y");
+        // A clock a little ahead of the server's reads as now, not as a negative age.
+        expect(formatAge("2026-09-16T12:00:05Z")).toBe("now");
+        expect(formatAge("not a date")).toBe("");
     });
 
     it("shows lowercase Environment names capitalised", () => {

@@ -1,0 +1,595 @@
+/*
+ * The redesign's page parts (its assets/ui.css page rules, assets/pages.css and each page's own <style>), ported on
+ * the tokens in globals.css: the page column, its head and sections, then each page's parts under that page's name.
+ * Imported into Tailwind's components layer after design-shell.css, so utilities still win. The phone breakpoint is
+ * the product's 767px, where the shell turns into a drawer, in place of the mockup's 760px.
+ */
+
+/* The page column every page but a Project's canvas sits in */
+.page {
+    width: 100%;
+    max-width: var(--container-content);
+    margin: 0 auto;
+    padding: 28px var(--page-gutter) 64px;
+}
+.page-head {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 24px;
+    min-height: 36px;
+}
+.page-head h1 {
+    font-size: var(--t-24);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+}
+.page-head .sub {
+    margin-top: 6px;
+    color: var(--ink-3);
+    font-size: var(--t-13);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.page-head .actions {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.section {
+    margin-top: 36px;
+}
+/* The first section sits on the head's own margin, as does the first in a column */
+.page-head + .section,
+.split-side > .section:first-child {
+    margin-top: 0;
+}
+.section-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    min-height: 28px;
+}
+.section-head h2 {
+    font-size: var(--t-14);
+    font-weight: 600;
+}
+.section-head .count {
+    color: var(--ink-3);
+    font-size: var(--t-13);
+    font-variant-numeric: tabular-nums;
+}
+.section-head .actions {
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+}
+.sep-dot::before {
+    content: "·";
+    margin: 0 6px;
+    color: var(--ink-4);
+}
+/* Two columns, the wider first, once the page's own width holds both (see the container rules below) */
+.split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+}
+
+/* A list's first rows and a button for the rest */
+.more-row button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 36px;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-weight: 500;
+    border-radius: inherit;
+}
+.more-row button:hover {
+    color: var(--ink);
+    background: var(--hover);
+}
+.more-row svg {
+    width: 14px;
+    height: 14px;
+    transition: transform var(--normal) var(--ease);
+}
+.more-row.open svg {
+    transform: rotate(180deg);
+}
+
+/* App cells: one App each, its state on the bottom edge (pages.css) */
+.cells {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.cell {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--r-md);
+    display: grid;
+    place-items: center;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink-3);
+    transition:
+        transform var(--fast) var(--ease),
+        box-shadow var(--fast);
+}
+.cell > svg {
+    width: 15px;
+    height: 15px;
+}
+.cell > .loader {
+    --size: 15px;
+}
+.cell::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ok);
+}
+.cell:hover {
+    transform: translateY(-1px);
+    box-shadow: inset 0 0 0 1px var(--ring);
+    color: var(--ink);
+}
+.cell.failed {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent);
+    color: var(--danger-text);
+    background: var(--danger-soft);
+}
+.cell.failed::after {
+    background: var(--danger);
+}
+/* Running, but its last deploy failed: still serving, so no red fill; a red corner dot asks for a look */
+.cell.attn::before {
+    content: "";
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+    box-shadow: 0 0 0 2px var(--panel);
+}
+.cell.deploying::after {
+    background: var(--warn);
+    animation: breathe var(--motion-loop) var(--ease-standard) infinite;
+}
+.cell.stopped::after {
+    background: var(--ink-4);
+}
+.cell.stopped {
+    opacity: 0.6;
+}
+/* Not known yet, or its Servers can't be reached: no state to claim, so no coloured edge */
+.cell.checking::after,
+.cell.unknown::after {
+    background: var(--ink-4);
+}
+.cell.checking::after {
+    animation: breathe var(--motion-loop) var(--ease-standard) infinite;
+}
+.cell.more {
+    width: auto;
+    min-width: 30px;
+    padding: 0 7px;
+    font-size: var(--t-12);
+    font-weight: 500;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+}
+.cell.more::after {
+    display: none;
+}
+@keyframes breathe {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+/* Needs attention: what is wrong, where, what to do next (pages.css) */
+.attn-row {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 14px;
+}
+.attn-row > svg {
+    width: 18px;
+    height: 18px;
+}
+.attn-row .what {
+    font-weight: 500;
+}
+.attn-row .what,
+.attn-row .next,
+.dep .msg {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.attn-row .what-line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+.attn-row .more-reasons {
+    flex: none;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    border-radius: var(--r-xs);
+}
+.attn-row .muted {
+    font-weight: 400;
+    color: var(--ink-3);
+}
+.attn-row .next {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    margin-top: 2px;
+}
+.attn-row .end {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.attn-row .actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.attn-row .time {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Overview: the Projects board */
+.board {
+    display: grid;
+}
+.board-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr) auto;
+    gap: 20px;
+    align-items: center;
+    padding: 14px 16px;
+}
+.board-row + .board-row {
+    border-top: 1px solid var(--line);
+}
+.board-row:hover {
+    background: var(--hover);
+}
+.board-row > :first-child {
+    min-width: 0;
+}
+.board-row .envs {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+.board-row .env {
+    display: grid;
+    grid-template-columns: 82px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+}
+.board-row .env-name {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.board-row .env-more {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    cursor: help;
+    width: fit-content;
+}
+.board-row .side {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    white-space: nowrap;
+}
+/* A row shows ten cells, a phone six; past that the last one counts the rest */
+.cells > .phone-more {
+    display: none;
+}
+.board-foot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 40px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-weight: 500;
+}
+.board-foot:hover {
+    color: var(--ink);
+    background: var(--hover);
+}
+.read-open {
+    color: inherit;
+    text-decoration: underline dotted var(--ink-4);
+    text-underline-offset: 3px;
+}
+.read-open:hover {
+    color: var(--ink);
+}
+
+/* Overview: Recent Deployments, the Deployments list's row with fewer columns */
+.dep {
+    position: relative;
+    display: grid;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 14px;
+    grid-template-columns: 20px 168px minmax(0, 1fr) 58px 36px;
+}
+.dep + .dep {
+    border-top: 1px solid var(--line);
+}
+.dep:hover {
+    background: var(--hover);
+}
+.dep .glyph {
+    width: 20px;
+    display: grid;
+    place-items: center;
+}
+.dep .who-app {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.dep .sha {
+    color: var(--ink-3);
+    font-family: var(--mono);
+    font-size: 0.93em;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dep .when {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Overview: Compute, each Server's use. The line under the head is the group's own, between its children. */
+.compute-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+}
+.compute-head:hover {
+    background: var(--hover);
+}
+.server-line {
+    display: grid;
+    /* The meters give up width before the name does, down to what "Memory 58%" needs. */
+    grid-template-columns: minmax(48px, 1fr) repeat(3, minmax(64px, 72px));
+    gap: 14px;
+    align-items: center;
+    padding: 10px 14px;
+}
+.server-line + .server-line,
+.server-lines > .more-row {
+    border-top: 1px solid var(--line);
+}
+.server-line .name {
+    font-family: var(--mono);
+    font-size: 0.93em;
+    letter-spacing: -0.01em;
+}
+.server-line .meter {
+    margin-top: 5px;
+}
+.mlabel {
+    font-size: var(--t-11);
+    color: var(--ink-3);
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+}
+.mlabel b {
+    font-weight: 500;
+    color: var(--ink-2);
+}
+
+/* Overview: Busiest Apps, the Monitoring table's figures */
+.busy-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 56px 56px;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+}
+.busy-row + .busy-row {
+    border-top: 1px solid var(--line);
+}
+.busy-row:hover {
+    background: var(--hover);
+}
+.busy-row .num {
+    text-align: right;
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-2);
+    white-space: nowrap;
+}
+.busy-row .mem {
+    color: var(--ink-3);
+}
+.busy-row .who {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+.busy-row .st {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    white-space: nowrap;
+    min-width: 0;
+}
+/* Deploying is the warn colour here as everywhere */
+.busy-row .st.warn-text {
+    color: var(--warn-text);
+}
+.busy-row .st.danger-text {
+    color: var(--danger-text);
+}
+
+/* The Overview lays out on its own width, not the window's: the sidebar can take 200–360px of it. */
+.overview {
+    container: overview / inline-size;
+}
+@container overview (min-width: 820px) {
+    .split {
+        grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    }
+}
+@container overview (max-width: 1000px) {
+    .dep {
+        grid-template-columns: 20px 150px minmax(0, 1fr) 58px 36px;
+    }
+}
+@container overview (max-width: 640px) {
+    .attn-row {
+        grid-template-columns: 20px minmax(0, 1fr);
+        align-items: start;
+    }
+    .attn-row > svg {
+        margin-top: 1px;
+    }
+    .attn-row .what,
+    .attn-row .next {
+        white-space: normal;
+        overflow: visible;
+    }
+    .attn-row .end {
+        grid-column: 2;
+        justify-content: space-between;
+        margin-top: 4px;
+    }
+    .attn-row .time {
+        order: 2;
+    }
+    .board-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+    }
+    .board-row .side.no-time {
+        display: none;
+    }
+    .dep {
+        grid-template-columns: 20px minmax(0, 1fr) auto;
+        grid-template-areas:
+            "g app when"
+            "g msg msg";
+        row-gap: 4px;
+        align-items: start;
+        padding: 12px 14px;
+    }
+    .dep .glyph {
+        grid-area: g;
+        padding-top: 2px;
+    }
+    .dep .who-app {
+        grid-area: app;
+    }
+    .dep .mark {
+        display: none;
+    }
+    .dep .stack-2 {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+    }
+    .dep .msg {
+        grid-area: msg;
+        white-space: normal;
+    }
+    .dep .when {
+        grid-area: when;
+    }
+    .dep .sha {
+        display: none;
+    }
+    /* All three meters stay on a phone: a card that says "fsn-3 disk 86%" has to show that Disk meter. */
+    .server-line {
+        gap: 12px;
+    }
+}
+@media (max-width: 767px) {
+    .page {
+        padding: 20px var(--page-gutter) 48px;
+    }
+    .page-head {
+        flex-wrap: wrap;
+        align-items: flex-start;
+    }
+    .page-head .actions {
+        margin-left: 0;
+        width: 100%;
+    }
+    .page-head h1 {
+        font-size: var(--t-20);
+    }
+    .more-row button {
+        height: 42px;
+    }
+    .cells > .wide-only,
+    .cells > .wide-more {
+        display: none;
+    }
+    .cells > .phone-more {
+        display: block;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cell.deploying::after,
+    .cell.checking::after {
+        animation: none;
+    }
+}

@@ -16,9 +16,10 @@ const NO_TEMPLATES: TemplateOption[] = [];
  * New Project: the New menu without a Project, whose first App creates one named after it, on the Organization's only
  * Compute or the one chosen in the menu. For admins, once the Organization has a Compute. One per page, in its header,
  * so it stays put while the first Project appears; empty states open it with `?new=project`, as the ⌘K palette's New
- * Project does. What the menu offers beyond the Computes is read once it opens.
+ * Project does. What the menu offers beyond the Computes is read once it opens. The plain button where another action
+ * on the page is its primary, as on the Overview.
  */
-export function NewProjectButton() {
+export function NewProjectButton({ variant = "default" }: { variant?: "default" | "secondary" }) {
     const { data } = useApiQuery(appContracts.listProjects, {});
     const searchParams = useSearchParams();
     const navigate = useNavigate();
@@ -26,7 +27,14 @@ export function NewProjectButton() {
     const linked = searchParams.get("new") === "project";
     const [asked, setAsked] = useState(false);
     const menu = useApiQuery(appContracts.getNewProjectMenu, {}, { enabled: asked || linked });
-    if (!data || data.computes.length === 0) return null;
+    // Held in place, disabled, until the Computes are read, so the header never moves when it appears.
+    if (!data)
+        return (
+            <Button variant={variant} disabled>
+                <IconPlus /> New Project
+            </Button>
+        );
+    if (data.computes.length === 0) return null;
     const forgetLink = () => {
         const params = new URLSearchParams(searchParams.toString());
         params.delete("new");
@@ -46,7 +54,7 @@ export function NewProjectButton() {
                 failure: menu.error ? presentFailure(menu.error).summary : undefined,
             }}
             canConnectGitHub
-            trigger={{ label: "New Project" }}
+            trigger={{ label: "New Project", variant }}
             opened={linked}
             onOpen={() => setAsked(true)}
             onClose={linked ? forgetLink : undefined}

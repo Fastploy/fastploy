@@ -166,6 +166,24 @@ export function formatRelativeTime(date: Date | string | number): string {
     return relativeTime.format(value, unit);
 }
 
+/** The short ages a dense list shows beside each row: "now", "12m", "3h", "2d", "5w", "4mo", "1y". */
+const AGE_UNITS: [string, number][] = [
+    ["y", 31_536_000],
+    ["mo", 2_592_000],
+    ["w", 604_800],
+    ["d", 86_400],
+    ["h", 3_600],
+    ["m", 60],
+];
+
+/** How long ago a moment was, in a list's short form: "now" under a minute, "12m", "3h"; nothing for no date. */
+export function formatAge(date: Date | string | number): string {
+    const seconds = (Date.now() - new Date(date).getTime()) / 1000;
+    if (!Number.isFinite(seconds)) return "";
+    const unit = AGE_UNITS.find(([, size]) => seconds >= size);
+    return unit ? `${Math.floor(seconds / unit[1])}${unit[0]}` : "now";
+}
+
 /** How long since a moment, until now or `until`, without a suffix: "12 minutes". */
 export function formatTimeSince(date: Date | string | number, until: Date | string | number = Date.now()): string {
     const { unit, value } = largestUnit(Math.max(0, (new Date(until).getTime() - new Date(date).getTime()) / 1000));

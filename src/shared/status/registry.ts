@@ -25,7 +25,14 @@ const entry = (label: string, tone: StatusTone, description: string, busy?: true
     busy ? { label, tone, description, busy } : { label, tone, description };
 
 /** A Deployment as an event in a history: AppDeployment.status. */
-type DeploymentRecordStatus = "PENDING" | "BUILDING" | "DEPLOYING" | "APPLIED" | "SUPERSEDED" | "ERROR" | "CANCELLED";
+export type DeploymentRecordStatus =
+    | "PENDING"
+    | "BUILDING"
+    | "DEPLOYING"
+    | "APPLIED"
+    | "SUPERSEDED"
+    | "ERROR"
+    | "CANCELLED";
 const deployment = {
     PENDING: entry("Queued", "info", "Waiting for its turn to build or roll out.", true),
     BUILDING: entry("Building", "info", "Its image is being built.", true),
