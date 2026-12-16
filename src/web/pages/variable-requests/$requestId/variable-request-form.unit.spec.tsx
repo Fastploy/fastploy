@@ -45,6 +45,18 @@ describe("VariableRequestForm", () => {
         });
     });
 
+    it("says which names are saved and reveals a value on request", () => {
+        render(<VariableRequestForm requestId="r-1" status={status()} />);
+        expect(screen.getByText("Saved")).toBeTruthy();
+        expect(screen.getByText("Required")).toBeTruthy();
+
+        const resend = screen.getByLabelText("RESEND_API_KEY") as HTMLInputElement;
+        fireEvent.click(screen.getByRole("button", { name: "Show RESEND_API_KEY" }));
+        expect(resend.type).toBe("text");
+        fireEvent.click(screen.getByRole("button", { name: "Hide RESEND_API_KEY" }));
+        expect(resend.type).toBe("password");
+    });
+
     it("shows why saving failed and keeps the form", async () => {
         const answers = [
             new ApiProblem(400, { detail: "This request expired. Ask for a new link." }),

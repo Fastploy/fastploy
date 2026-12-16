@@ -184,8 +184,9 @@ describe("deployment line", () => {
 
     it("shows the clock while active, else the Build time", () => {
         expect(deploymentTiming(deployment({ buildSeconds: 80 }), true, 65)).toBe("1:05");
-        expect(deploymentTiming(deployment({ buildSeconds: 80 }), true)).toBe("Built in 1m 20s");
-        expect(deploymentTiming(deployment({ buildSeconds: 80 }), false, 65)).toBe("Built in 1m 20s");
+        // An open deploy's steps carry its clock, so its row says nothing.
+        expect(deploymentTiming(deployment({ buildSeconds: 80 }), true)).toBe("");
+        expect(deploymentTiming(deployment({ buildSeconds: 80 }), false, 65)).toBe("1m 20s");
         expect(deploymentTiming(deployment({}), false)).toBe("");
     });
 

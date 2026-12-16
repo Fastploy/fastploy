@@ -34,12 +34,15 @@ export function SettingsSections({
     sections,
     filterable = true,
     openSection,
+    compact = false,
 }: {
     sections: SettingsSectionItem[];
     /** Long pages get a filter; short ones like a tab of two sections read fine without. */
     filterable?: boolean;
     /** The section to scroll to when it shows, such as the one a link names in its fragment. */
     openSection?: string;
+    /** The App panel's denser rail: smaller marks and headings, sections closer together. */
+    compact?: boolean;
 }) {
     const listRef = useRef<HTMLDivElement>(null);
     useOpenSection(openSection);
@@ -65,7 +68,12 @@ export function SettingsSections({
                     <div className="min-w-0">
                         <div ref={listRef}>
                             {sections.map((section) => (
-                                <SettingsSection key={section.id} section={section} hidden={hidden.has(section.id)} />
+                                <SettingsSection
+                                    key={section.id}
+                                    section={section}
+                                    hidden={hidden.has(section.id)}
+                                    compact={compact}
+                                />
                             ))}
                         </div>
                         {visible.length === 0 && (
@@ -157,7 +165,15 @@ function useHiddenCount() {
     return [ids.size, report] as const;
 }
 
-function SettingsSection({ section, hidden }: { section: SettingsSectionItem; hidden: boolean }) {
+function SettingsSection({
+    section,
+    hidden,
+    compact,
+}: {
+    section: SettingsSectionItem;
+    hidden: boolean;
+    compact: boolean;
+}) {
     return (
         <section
             id={sectionElementId(section.id)}
@@ -166,19 +182,30 @@ function SettingsSection({ section, hidden }: { section: SettingsSectionItem; hi
             data-merge-heading={section.mergeHeading || undefined}
             hidden={hidden}
             aria-labelledby={`${sectionElementId(section.id)}-title`}
-            className="group/section grid scroll-mt-[calc(var(--settings-sticky-top,0px)+5.5rem)] grid-cols-[2rem_minmax(0,1fr)] gap-x-4"
+            className={cn(
+                "group/section grid scroll-mt-[calc(var(--settings-sticky-top,0px)+5.5rem)] gap-x-4",
+                compact ? "grid-cols-[1.5rem_minmax(0,1fr)]" : "grid-cols-[2rem_minmax(0,1fr)]",
+            )}
         >
             <div className="flex flex-col items-center" aria-hidden="true">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground [&_svg]:size-4">
+                <span
+                    className={cn(
+                        "flex shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground",
+                        compact ? "size-6 [&_svg]:size-3.5" : "size-8 [&_svg]:size-4",
+                    )}
+                >
                     {section.icon}
                 </span>
-                <span className="w-px flex-1 bg-border group-last/section:bg-transparent" />
+                <span className={cn("w-px flex-1 bg-border group-last/section:bg-transparent", compact && "mt-1")} />
             </div>
-            <div className="relative min-w-0 space-y-6 pb-12">
-                <div data-settings-heading className="flex min-h-8 flex-col justify-center gap-1">
+            <div className={cn("relative min-w-0", compact ? "space-y-3.5 pb-7" : "space-y-6 pb-12")}>
+                <div
+                    data-settings-heading
+                    className={cn("flex flex-col justify-center gap-1", compact ? "min-h-6" : "min-h-8")}
+                >
                     <h2
                         id={`${sectionElementId(section.id)}-title`}
-                        className="flex items-center gap-2 text-heading-16"
+                        className={cn("flex items-center gap-2", compact ? "text-heading-14" : "text-heading-16")}
                     >
                         {section.title}
                         {section.accessory}

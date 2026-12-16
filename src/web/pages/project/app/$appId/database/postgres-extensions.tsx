@@ -132,19 +132,19 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
 
     return (
         // The tab is named Extensions and holds this list alone, so the list carries no heading of its own.
-        <section aria-label="Extensions" className="space-y-3">
-            <MajorLine major={app.postgresMajor} />
-            <div className="flex items-center gap-2">
-                <div className="relative">
-                    <IconSearch className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-2.5 size-4 text-muted-foreground" />
+        <section aria-label="Extensions" className="space-y-4">
+            <div className="toolbar">
+                <div className="relative w-60 max-w-full shrink-0">
+                    <IconSearch className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-2 size-4 text-muted-foreground" />
                     <Input
                         aria-label="Search extensions"
                         placeholder="Search extensions"
-                        className="w-52 pl-8"
+                        className="w-full pl-8"
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                     />
                 </div>
+                <MajorLine major={app.postgresMajor} />
                 <Button
                     variant="ghost"
                     size="icon"
@@ -181,7 +181,7 @@ export default function PostgresExtensions({ app, readonly }: { app: AppExtended
 function MajorLine({ major }: { major?: number | null }) {
     if (!isPostgresMajor(major)) return null;
     return (
-        <p className="text-copy-13 text-muted-foreground">
+        <p className="ms-auto text-copy-13 text-muted-foreground">
             PostgreSQL {major}: each deploy runs its newest release, {postgresVersion(major)}.
         </p>
     );
@@ -237,28 +237,25 @@ function ExtensionRow({
     const installed = Boolean(extension.installedVersion);
     const Icon = ICONS[extension.name] ?? IconPuzzle;
     return (
-        <ListRow density="comfortable" className="gap-3">
-            <span
-                className={cn(
-                    "flex size-9 shrink-0 items-center justify-center rounded-lg border bg-surface-input",
-                    installed ? "text-foreground" : "text-muted-foreground",
-                )}
-            >
-                <Icon className="size-4" aria-hidden="true" />
-            </span>
+        <ListRow className="gap-3">
+            <Icon
+                className={cn("size-4 shrink-0", installed ? "text-success" : "text-muted-foreground")}
+                aria-hidden="true"
+            />
             <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2">
                     <span className="text-heading-14">{label}</span>
                     <FileMark fields={[`extensions.${extension.name}`]} />
                     {label !== extension.name && (
-                        <code className="text-copy-13 text-muted-foreground">{extension.name}</code>
+                        <code className="text-label-12 text-muted-foreground">{extension.name}</code>
                     )}
                 </div>
-                <p className="text-copy-13 text-muted-foreground">{details?.description ?? extension.comment}</p>
-                <p className="text-label-12 text-tertiary">{versionLine(extension)}</p>
+                <p className="truncate text-copy-13 text-muted-foreground">
+                    <span>{details?.description ?? extension.comment}</span> · <span>{versionLine(extension)}</span>
+                </p>
             </div>
             {details?.docs && (
-                <Button variant="ghost" size="sm" asChild>
+                <Button variant="ghost" size="sm" className="shrink-0" asChild>
                     <a href={details.docs} target="_blank" rel="noreferrer" aria-label={`${label} documentation`}>
                         Docs <IconExternalLink />
                     </a>

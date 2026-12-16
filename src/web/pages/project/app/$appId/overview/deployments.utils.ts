@@ -167,10 +167,13 @@ export function rollbackUnavailable(item: DeploymentInfoModel, history: Deployme
     return blocker && ROLLBACK_BLOCKED[blocker];
 }
 
-/** The running clock while a deploy is active, else how long its Build took. */
+/**
+ * A row's duration: the running clock while a deploy is active, else how long its Build took, or nothing for a
+ * Deployment that built nothing.
+ */
 export function deploymentTiming(item: DeploymentInfoModel, active: boolean, elapsed?: number) {
-    if (active && elapsed !== undefined) return formatClock(elapsed);
-    return item.buildSeconds === undefined ? "" : `Built in ${formatDuration(item.buildSeconds)}`;
+    if (active) return elapsed === undefined ? "" : formatClock(elapsed);
+    return item.buildSeconds === undefined ? "" : formatDuration(item.buildSeconds);
 }
 
 export function findQuietBuild(deployments: DeploymentInfoModel[] | undefined, now = Date.now()) {

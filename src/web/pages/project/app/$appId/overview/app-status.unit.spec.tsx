@@ -1,12 +1,35 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+    cleanup,
+    fireEvent,
+    type RenderOptions,
+    render as renderUi,
+    screen,
+    waitFor,
+    within,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ReplicaPlacement } from "@/shared/model/replica-info.model";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { notReadyNote, replicaSummary } from "@/web/lib/utils/app-replicas.utils";
 import AppStatusSummary from "./app-status";
+
+/** Renders inside the tooltip provider the dashboard's shell gives every page, for the private domain's hint. */
+const render = (ui: ReactElement, options: RenderOptions = {}) => {
+    const Outer = options.wrapper ?? (({ children }) => children);
+    return renderUi(ui, {
+        ...options,
+        wrapper: ({ children }) => (
+            <TooltipProvider>
+                <Outer>{children}</Outer>
+            </TooltipProvider>
+        ),
+    });
+};
 
 const mocks = vi.hoisted(() => ({
     appStatus: new Map<string, unknown>(),
@@ -144,8 +167,11 @@ describe("AppStatusSummary", () => {
         );
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         const summary = screen.getByText("Running · 2 of 3 Replicas ready");
-        expect(summary.className).toContain("text-warning");
-        expect(summary.nextElementSibling?.textContent).toBe("The App runs on the ready ones. Logs below say why.");
+        expect(summary.className).toContain("warn-text");
+        // The note sits right under the heading that counts them.
+        expect(summary.closest("h3")?.nextElementSibling?.firstElementChild?.textContent).toBe(
+            "The App runs on the ready ones. Logs below say why.",
+        );
         const details = screen.getByText("Technical details").closest("details") as HTMLDetailsElement;
         expect(details.open).toBe(false);
         expect(details.textContent).toContain("Deployment does not have minimum availability.");
@@ -158,7 +184,7 @@ describe("AppStatusSummary", () => {
             live({ deploymentStatus: "UNKNOWN", replicas: 1, readyReplicas: 0, serverReason: reason }),
         );
         render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
-        expect(screen.getByText(reason).previousElementSibling?.textContent).toBe("Unknown");
+        expect(screen.getByText(reason).closest("section")?.querySelector("h3")?.textContent).toBe("Unknown");
         expect(screen.queryByText("Technical details")).toBeNull();
         expect(screen.queryByText(/replicas running/)).toBeNull();
     });
@@ -199,7 +225,7 @@ describe("AppStatusSummary", () => {
             live({ deploymentStatus: "DEPLOYING", replicas: 2, readyReplicas: 2, confirming: true }),
         );
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
-        expect(screen.getByText("2/2 replicas running").nextElementSibling?.textContent).toBe(
+        expect(screen.getByText("2/2 replicas running").closest("h3")?.nextElementSibling?.textContent).toBe(
             "Every Replica is ready. Fastploy checks they stay up before the deploy is done.",
         );
         cleanup();
@@ -228,10 +254,10 @@ describe("AppStatusSummary", () => {
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         const rows = within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem");
         expect(rows.map((row) => row.textContent)).toEqual([
-            "Replica 1on server-aReady",
-            "Replica 2on server-bNot ready",
-            "Replica 3on server-cStarting",
-            "Replica 4on server-dServer lost",
+            "server-aReadyReplica 1",
+            "server-bNot readyReplica 2",
+            "server-cStartingReplica 3",
+            "server-dServer lostReplica 4",
         ]);
         cleanup();
 
@@ -249,6 +275,51 @@ describe("AppStatusSummary", () => {
         mocks.appStatus.set("demo-app", live({ replicas: 0, deploymentStatus: "SHUTDOWN", placement: [] }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
         expect(screen.queryByRole("list", { name: "Replica placement" })).toBeNull();
+    });
+
+    it("says a failed deploy still serves the previous Deployment, and opens its log", () => {
+        mocks.appStatus.set(
+            "demo-app",
+            live({ deploymentStatus: "ERROR", replicas: 2, readyReplicas: 2, errorMessage: "Build failed\nstep 4" }),
+        );
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        const banner = screen.getByRole("status");
+        expect(banner.textContent).toContain("Last deploy failed");
+        expect(banner.textContent).toContain("Build failed · Still serving the previous Deployment");
+        fireEvent.click(within(banner).getByRole("button", { name: "View Deployment" }));
+        expect(mocks.openTab).toHaveBeenCalledWith("deployments");
+        cleanup();
+
+        // Nothing serving: the panel's header says it failed, so no banner repeats it.
+        mocks.appStatus.set("demo-app", live({ deploymentStatus: "ERROR", replicas: 1, readyReplicas: 0 }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        expect(screen.queryByText("Last deploy failed")).toBeNull();
+    });
+
+    it("gives the private domain to copy: the fastploy.yaml service name, or the App's own", () => {
+        const app = createTestApp({ appType: "APP" });
+        render(<AppStatusSummary app={app} everDeployed connectsTo={[]} serviceName="web" />);
+        expect(screen.getByText("Private domain").nextElementSibling?.textContent).toBe("web");
+        cleanup();
+        render(<AppStatusSummary app={app} everDeployed connectsTo={[]} />);
+        expect(screen.getByText("Private domain").nextElementSibling?.textContent).toBe(`svc-${app.id}`);
+    });
+
+    it("counts the Replicas past six in one card, with the Servers they run on", () => {
+        const placement = Array.from({ length: 8 }, (_, index) => ({
+            replicaId: `r-${index}`,
+            serverName: `server-${index % 3}`,
+            phase: "RUNNING" as const,
+            ready: true,
+            draining: false,
+            serverReach: "CONNECTED" as const,
+        }));
+        mocks.appStatus.set("demo-app", live({ replicas: 8, readyReplicas: 8, placement }));
+        render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
+        const cards = within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem");
+        expect(cards).toHaveLength(6);
+        expect(cards.at(-1)?.textContent).toBe("+3more on 3 Servers");
+        expect(screen.getByText("on 3 Servers")).toBeTruthy();
     });
 
     it("says an App that never deployed has no Deployment yet", () => {

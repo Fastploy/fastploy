@@ -26,17 +26,20 @@ vi.mock("@/web/lib/hooks/use-tab-navigation", () => ({
     },
 }));
 
-/** Each child renders its name, its readonly prop and the fields fastploy.yaml sets that it can see. */
+/** Each child renders its name, its readonly prop and the fields fastploy.yaml sets that it can see, then its usage slot. */
 function stub(name: string) {
     return {
-        default: function Stub({ readonly }: { readonly?: boolean }) {
+        default: function Stub({ readonly, usage }: { readonly?: boolean; usage?: ReactNode }) {
             const managedFields = useManagedFields();
             return (
-                <p>
-                    {name}
-                    {readonly === undefined ? "" : readonly ? " (read-only)" : " (editable)"}
-                    {managedFields.size ? ` managing ${[...managedFields].join(",")}` : ""}
-                </p>
+                <>
+                    <p>
+                        {name}
+                        {readonly === undefined ? "" : readonly ? " (read-only)" : " (editable)"}
+                        {managedFields.size ? ` managing ${[...managedFields].join(",")}` : ""}
+                    </p>
+                    {usage}
+                </>
             );
         },
     };
@@ -53,7 +56,6 @@ vi.mock("./database/connection-pooling", () => stub("Connection pooling"));
 vi.mock("./database/postgres-extensions", () => stub("Extensions list"));
 vi.mock("./variables/env-edit", () => ({
     ...stub("Variables"),
-    VariableReferencesHint: () => null,
 }));
 vi.mock("./variables/build-variables", () => stub("Build variables"));
 // A real settings card, so the tab's one form sees its changes.
@@ -182,12 +184,20 @@ it("shows the facts and usage on the overview, and the logs on their own tab", (
     expect(text("Status summary (editable)")).toBeTruthy();
     expect(text("Monitoring")).toBeTruthy();
     expect(text("Summary")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Usage" })).toBeTruthy();
     expect(screen.getAllByText("Logs")).toHaveLength(1);
     cleanup();
     renderTabs("logs", createTestApp());
     expect(screen.getByRole("tab", { name: "Logs" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getAllByText("Logs").length).toBeGreaterThan(1);
+});
+
+it("gives a database's overview its Backups, with what restores them, and an App's none", () => {
+    const volume = { id: "v", containerMountPath: "/data" } as AppExtendedModel["appVolumes"][number];
+    renderTabs("overview", createTestApp({ appType: "POSTGRES", appVolumes: [volume] }));
+    expect(screen.getByRole("region", { name: "Backups" }).textContent).toBe("Backups (editable)");
+    cleanup();
+    renderTabs("overview", createTestApp({ appType: "APP", appVolumes: [volume] }));
+    expect(screen.queryByRole("region", { name: "Backups" })).toBeNull();
 });
 
 it("opens an App that never deployed on its settings, and a deployed one on its overview", () => {
@@ -221,7 +231,6 @@ it("has Overview, Deployments, Logs, Variables and Settings, and opens the overv
 it("connects to databases with credentials only for writers", () => {
     renderTabs("connect", createTestApp({ appType: "POSTGRES" }));
     expect(text("Credentials")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Connection" })).toBeTruthy();
     cleanup();
     renderTabs("connect", createTestApp({ appType: "POSTGRES" }), { role: RolePermissionEnum.READ });
     expect(text("Credentials")).toBeNull();
@@ -374,12 +383,13 @@ it.each([
 
 it("shows variables and Zeeli Vault on the Variables tab, and a database only its variables", () => {
     renderTabs("variables", createTestApp());
-    expect(sectionTitles()).toEqual(["Variables", "Zeeli Vault"]);
+    expect(text("Variables (editable)")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Zeeli Vault" })).toBeTruthy();
     cleanup();
     renderTabs("variables", createTestApp({ appType: "POSTGRES" }), { zeeliVaultLink: { id: "link" } as never });
     expect(text("Variables (editable)")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Variables" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Zeeli Vault" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Zeeli Vault" })).toBeNull();
 });
 
 it("marks the collections fastploy.yaml sets beside their titles", () => {

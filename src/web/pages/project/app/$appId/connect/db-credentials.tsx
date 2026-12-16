@@ -7,38 +7,53 @@ import { referenceName, referenceVariable } from "@/shared/utils/reference-varia
 import { CopyButton } from "@/web/components/custom/copy-button";
 import RetryNotice from "@/web/components/custom/retry-notice";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { HelpHint } from "@/web/components/ui/help-hint";
-import { ListRow } from "@/web/components/ui/list-row";
 import { SkeletonRows } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { tunnelCommand } from "./db-credentials.utils";
 
-/** How to reach the database: the reference other Apps use, its credentials and its URLs, one row each. */
+/**
+ * How to reach the database: the reference other Apps use and its credentials and URLs, one copy field each, then the
+ * tunnel the CLI opens to it.
+ */
 export default function DbCredentials({ app }: { app: AppExtendedModel }) {
     const { credentials, error, refresh } = useDatabaseCredentials(app.id);
     const reference = referenceVariable(referenceName(app), app.appType === "REDIS" ? "URL" : "DATABASE_URL");
+    const tunnel = tunnelCommand(app.name);
 
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle>Connection</CardTitle>
-                <CardDescription className="flex flex-wrap items-center gap-1">
-                    Other Apps: use <code className="font-mono text-foreground">{reference}</code>
+        <>
+            <section className="sp-section" aria-labelledby="db-connection-title">
+                <h3 id="db-connection-title" className="flex-wrap">
+                    Connection
+                    <span className="muted min-w-0">
+                        Other Apps: use <code className="font-mono">{reference}</code>
+                    </span>
                     <CopyButton value={reference} label="Reference" />
-                </CardDescription>
-            </CardHeader>
-            <CardContent>
+                </h3>
                 {error ? (
                     <RetryNotice message={error} onRetry={refresh} />
                 ) : !credentials ? (
                     <SkeletonRows label="Loading connection details" />
                 ) : (
-                    <ConnectionRows credentials={credentials} tunnel={tunnelCommand(app.name)} />
+                    <ConnectionRows credentials={credentials} />
                 )}
-            </CardContent>
-        </Card>
+            </section>
+            <section className="sp-section" aria-labelledby="db-tunnel-title">
+                <h3 id="db-tunnel-title">
+                    Database tunnel
+                    <HelpHint label="About Database tunnel">
+                        Run it with the fastploy CLI in a folder linked to this Project. It opens a local port to the
+                        database.
+                    </HelpHint>
+                </h3>
+                <div className="copy-field">
+                    <span title={tunnel}>{tunnel}</span>
+                    <CopyButton value={tunnel} label="Database tunnel" />
+                </div>
+            </section>
+        </>
     );
 }
 
@@ -63,9 +78,9 @@ export function useDatabaseCredentials(appId: string) {
     };
 }
 
-function ConnectionRows({ credentials, tunnel }: { credentials: Credentials; tunnel: string }) {
+function ConnectionRows({ credentials }: { credentials: Credentials }) {
     return (
-        <div className="divide-y">
+        <div className="creds">
             {credentials.databaseName && <ConnectionRow label="Database name" value={credentials.databaseName} />}
             {credentials.username && <ConnectionRow label="Username" value={credentials.username} />}
             {credentials.password && <ConnectionRow label="Password" value={credentials.password} secret />}
@@ -86,11 +101,6 @@ function ConnectionRows({ credentials, tunnel }: { credentials: Credentials; tun
                     hint="From outside Fastploy, over TLS."
                 />
             )}
-            <ConnectionRow
-                label="Database tunnel"
-                value={tunnel}
-                hint="Run it with the fastploy CLI in a folder linked to this Project. It opens a local port to the database."
-            />
         </div>
     );
 }
@@ -120,7 +130,7 @@ function PooledRows({ pooled }: { pooled: { transaction: string; session: string
     );
 }
 
-/** A label, its value in mono (masked until revealed for a secret) and a copy button, on one hairline row. */
+/** A label, then its value in a copy field: masked until revealed for a secret. */
 function ConnectionRow({
     label,
     value,
@@ -134,30 +144,29 @@ function ConnectionRow({
 }) {
     const [revealed, setRevealed] = useState(false);
     return (
-        <ListRow className="px-0">
-            <span className="flex w-40 shrink-0 items-center gap-2 text-copy-13 text-muted-foreground">
+        <div className="cred">
+            <span className="cred-k">
                 {label}
                 {hint && <HelpHint label={`About ${label}`}>{hint}</HelpHint>}
             </span>
-            <span
-                className="min-w-0 flex-1 truncate font-mono text-copy-13"
-                title={secret && !revealed ? undefined : value}
-            >
-                {secret && !revealed ? "••••••••••••" : value}
-            </span>
-            {secret && (
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-                    aria-label={`${revealed ? "Hide" : "Reveal"} ${label}`}
-                    onClick={() => setRevealed((shown) => !shown)}
-                >
-                    {revealed ? <IconEyeOff /> : <IconEye />}
-                </Button>
-            )}
-            <CopyButton value={value} label={label} />
-        </ListRow>
+            <div className="copy-field">
+                <span title={secret && !revealed ? undefined : value}>
+                    {secret && !revealed ? "••••••••••••" : value}
+                </span>
+                {secret && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                        aria-label={`${revealed ? "Hide" : "Reveal"} ${label}`}
+                        onClick={() => setRevealed((shown) => !shown)}
+                    >
+                        {revealed ? <IconEyeOff /> : <IconEye />}
+                    </Button>
+                )}
+                <CopyButton value={value} label={label} />
+            </div>
+        </div>
     );
 }
