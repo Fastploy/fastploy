@@ -20,25 +20,16 @@ class UserSessionService {
     }
 
     /**
-     * Never from the cookie cache. A read Better Auth may refresh also writes the cookie cache, so this reads without
-     * refreshing and reads again to extend only once `updateAge` passed. `extend: false` never extends, as an idle
-     * stream's recheck must not.
+     * The session as the database holds it, with the `Set-Cookie` of an extension. Better Auth extends a session only
+     * once `updateAge` passed; `extend: false` never does, as an idle stream's recheck must not.
      */
     async readFromDatabase(headers: Headers, { extend = true }: { extend?: boolean } = {}) {
-        const quiet = await auth.api.getSession({
+        const read = await auth.api.getSession({
             headers,
             returnHeaders: true,
-            query: { disableCookieCache: true, disableRefresh: true },
+            ...(extend ? {} : { query: { disableRefresh: true } }),
         });
-        if (!extend || !quiet.response || !(await isDueForExtension(quiet.response.session.expiresAt))) {
-            return { session: quiet.response, setCookie: quiet.headers.getSetCookie() };
-        }
-        const extended = await auth.api.getSession({
-            headers,
-            returnHeaders: true,
-            query: { disableCookieCache: true },
-        });
-        return { session: extended.response, setCookie: extended.headers.getSetCookie() };
+        return { session: read.response, setCookie: read.headers.getSetCookie() };
     }
 
     toIdentity(session: AuthSession | null): AuthenticatedIdentity | null {
@@ -58,34 +49,21 @@ class UserSessionService {
      * a session alive.
      */
     async getFromHeaders(headers: Headers, options: SessionOptions = {}): Promise<UserSession | null> {
-        // Never the cookie cache: these are the raw routes, streams and sockets, which act on what they read.
         const { session } = await this.readFromDatabase(headers, { extend: options.recheck !== true });
         return this.getFromSession(session, options);
     }
 
-    /**
-     * `Set-Cookie` values from the read, such as a refreshed session, must go on the answer. Only `cache` reads may
-     * come from the signed session cookie.
-     */
-    async readWithHeaders(headers: Headers, { cache }: { cache: boolean }) {
-        const { headers: answered, response } = await auth.api.getSession({
-            headers,
-            returnHeaders: true,
-            query: { disableCookieCache: !cache },
-        });
-        return { session: await this.getFromSession(response), setCookie: answered.getSetCookie() };
+    /** `Set-Cookie` values from the read, such as an extended session, must go on the answer. */
+    async readWithHeaders(headers: Headers) {
+        const { session, setCookie } = await this.readFromDatabase(headers);
+        return { session: await this.getFromSession(session), setCookie };
     }
 
-    /** From the database, without the cookie cache. Needs no membership: operators work across Organizations. */
+    /** Needs no membership: operators work across Organizations. */
     async readOperatorWithHeaders(
         headers: Headers,
     ): Promise<{ session: UserSession | null; person?: AuthenticatedIdentity; setCookie: string[] }> {
-        const { headers: answered, response } = await auth.api.getSession({
-            headers,
-            returnHeaders: true,
-            query: { disableCookieCache: true },
-        });
-        const setCookie = answered.getSetCookie();
+        const { session: response, setCookie } = await this.readFromDatabase(headers);
         if (!response || response.user.banned) return { session: null, setCookie };
         const role = platformRoleOf(response);
         return {
@@ -148,8 +126,7 @@ class UserSessionService {
 }
 
 /**
- * Only while the session still names what this read saw: a cookie-cache read made at sign-in sees none, and a switch
- * that landed meanwhile must not be overwritten.
+ * Only while the session still names what this read saw: a switch that landed meanwhile must not be overwritten.
  */
 async function switchToOldestMembership(session: AuthSession) {
     const active = { organization: { platformStatus: "ACTIVE" as const }, user: { banned: false } };
@@ -172,12 +149,6 @@ async function switchToOldestMembership(session: AuthSession) {
         where: { organizationId: current.activeOrganizationId, userId: session.user.id, ...active },
     });
     return switched ?? member;
-}
-
-/** Whether Better Auth would extend a session expiring then: once less than `expiresIn - updateAge` is left. */
-async function isDueForExtension(expiresAt: Date) {
-    const { expiresIn, updateAge } = (await auth.$context).sessionConfig;
-    return expiresAt.getTime() - expiresIn * 1000 + updateAge * 1000 <= Date.now();
 }
 
 function platformRoleOf(session: AuthSession) {

@@ -120,20 +120,14 @@ is slowed by the CI VM and the pipeline, which [ADR 0029](0029-engineering-workf
 - **CSRF:** cookie-authenticated routes accept only JSON bodies, check `Origin` and `Sec-Fetch-Site`, and rely on
   `SameSite` cookies. Socket.IO and every WebSocket upgrade check the `Origin`, as Socket.IO's `allowRequest` does
   today. The terminal is a root shell on a customer Server.
-- **Sessions:** Better Auth keeps them in PostgreSQL. Its cookie cache is on with a 5-minute `maxAge`
-  (`better-auth.ts`), and only a `GET` on the API pipeline reads it (unless its contract says `cache: false`): a
-  revoked session can keep reading for up to 5 minutes, a trade-off accepted for speed. Every write, every operator
-  request, every stream and socket handshake, the operator step-up, and every legacy Server Action, server component
-  and route read the database (`disableCookieCache`). Amended on 2026-11-24 after the step 2 plan's review: caching
-  writes would let a revoked session act. The legacy reads also skip Better Auth's refresh unless the session is due
-  to be extended (`readFromDatabase`), since the cookie that refresh sets would make Next re-render the page on every
-  Server Action. A cached read still finds no membership for a suspended person, which the database query checks.
-  One exception stays: Better Auth's own routes under `/api/auth` that change only the signed-in person's own state
-  (`update-user`, `organization/set-active`, `organization/accept-invitation`) authenticate with its
-  `sessionMiddleware`, which may read the cookie cache, so a session revoked in the last 5 minutes can still make
-  them. Each checks what it changes against the database (the membership, the invitation), and its sensitive routes
-  (changing the password or email, two-factor, revoking sessions) use `sensitiveSessionMiddleware`, which reads the
-  database.
+- **Sessions:** Better Auth keeps them in PostgreSQL, and every request reads its session from there: the cookie
+  cache is off (`better-auth.ts`), so a revoked session or a suspension is refused, and an Organization switch counts,
+  on the very next request, Better Auth's own `/api/auth` routes included. Amended on 2026-12-16: the cache had been
+  on for `GET` requests with a 5-minute `maxAge`, and a stream that read the session before an Organization switch
+  and answered after it re-signed the cached copy with the old Organization, undoing the switch. The lookup it saved
+  is one indexed read beside the membership queries every request runs anyway. Better Auth clears a `session_data`
+  cookie a browser still holds. Better Auth extends a session only once `updateAge` passed; an open connection's
+  recheck never extends it (`readFromDatabase`).
 - **Operator requests** also re-check, inside the action's transaction, that the operator is not suspended or deleted
   and still has two-factor sign-in, as `requireCurrentOperator` does today and `platformSettingsAction` does not.
 - **The operator's two-factor confirmation** is a cookie limited to `Path=/operator` today

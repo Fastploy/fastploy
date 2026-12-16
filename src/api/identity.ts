@@ -15,14 +15,12 @@ export type Identification = {
 const NOBODY: Identification = { identity: null, setCookie: [] };
 
 /**
- * A Bearer key ignores cookies. Only a `GET` may read the session from the cookie cache: a change reads the database,
- * so a revoked session cannot act. Operators need no membership: they work across Organizations.
+ * A Bearer key ignores cookies. Every session is read from the database, so a revoked one is refused on its next
+ * request. Operators need no membership: they work across Organizations.
  */
 export async function identify(request: Request, contract: Contract): Promise<Identification> {
     const modes = authModes(contract);
     const operator = contract.access.kind === "platform";
-    // Streams and downloads read the database: a revoked session must not keep reading them.
-    const cache = contract.method === "GET" && contract.cache !== false && (contract.kind ?? "json") === "json";
     const authorization = request.headers.get("authorization");
     if (authorization !== null) {
         if (!modes.includes("apiKey") || operator) return NOBODY;
@@ -31,7 +29,7 @@ export async function identify(request: Request, contract: Contract): Promise<Id
     }
     if (!modes.includes("session")) return NOBODY;
     const operatorRead = operator ? await userSessionService.readOperatorWithHeaders(request.headers) : undefined;
-    const read = operatorRead ?? (await userSessionService.readWithHeaders(request.headers, { cache }));
+    const read = operatorRead ?? (await userSessionService.readWithHeaders(request.headers));
     // Someone with no ACTIVE membership, such as an operator, may still ask who they are.
     const person =
         !read.session && contract.access.kind === "signedIn" && contract.access.withoutOrganization

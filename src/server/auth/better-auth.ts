@@ -57,9 +57,11 @@ export const auth = betterAuth({
             void emailService.sendPasswordChanged(user.email).catch(() => undefined);
         },
     },
-    // Only GET requests on the API pipeline read it; changes, operator requests, streams and raw routes read the
-    // database, so a revoked session can still read for up to 5 minutes but can no longer act.
-    session: { cookieCache: { enabled: true, maxAge: 300 } },
+    // No cookie cache: every request reads the session from the database, so a revoked session or an Organization
+    // switch counts on the very next request. A cached copy could also be rewritten by an older answer that arrived
+    // late, such as a stream's, undoing a switch; the lookup it saved is one indexed read beside the membership ones.
+    // Better Auth clears a `session_data` cookie a browser still holds from before.
+    session: { cookieCache: { enabled: false } },
     user: {
         // A verified address changes only after the current inbox approves and the new one verifies.
         changeEmail: {

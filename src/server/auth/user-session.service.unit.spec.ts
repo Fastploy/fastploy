@@ -17,7 +17,6 @@ vi.mock("./better-auth", () => ({
                 return request.returnHeaders ? { headers: new Headers(), response } : response;
             },
         },
-        $context: Promise.resolve({ sessionConfig: { expiresIn: 7 * 86_400, updateAge: 86_400 } }),
     },
 }));
 vi.mock("./user-group.service", () => ({ default: { getRoleByUserMail: mocks.getRole } }));
@@ -34,8 +33,10 @@ import userSessionService from "./user-session.service";
 
 const DAY = 24 * 60 * 60;
 const headers = new Headers({ cookie: "session=1" });
-/** How the raw routes, streams and sockets ask: the database, without the refresh that would set the cookie cache's copy. */
-const quietRead = { headers, returnHeaders: true, query: { disableCookieCache: true, disableRefresh: true } };
+/** Every read asks the database; Better Auth extends the session itself once it is due. */
+const read = { headers, returnHeaders: true };
+/** An open connection's recheck never extends the session. */
+const recheckRead = { ...read, query: { disableRefresh: true } };
 const authSession = (
     activeOrganizationId: string | null,
     user: { role?: string | null; banned?: boolean; twoFactorEnabled?: boolean | null } = {},
@@ -76,13 +77,13 @@ describe("UserSessionService.getFromHeaders", () => {
             platformRole: undefined,
             userGroup: undefined,
         });
-        expect(mocks.getSession).toHaveBeenCalledWith(quietRead);
+        expect(mocks.getSession).toHaveBeenCalledWith(read);
         expect(mocks.getSession).toHaveBeenCalledOnce();
         expect(mocks.findMember).toHaveBeenCalledOnce();
         expect(mocks.getRole).toHaveBeenCalledWith("member@example.com", "organization-1");
     });
 
-    it("finds no membership for a suspended person, so a suspension cuts off even a read of the cached session", async () => {
+    it("finds no membership for a suspended person, so a suspension cuts off the next read", async () => {
         await userSessionService.getFromHeaders(headers);
         expect(mocks.findMember).toHaveBeenCalledWith({
             where: expect.objectContaining({ userId: "user-1", user: { banned: false } }),
@@ -138,7 +139,7 @@ describe("UserSessionService.getFromHeaders", () => {
     });
 
     it("keeps an Organization chosen while it read, as right after sign-in, rather than the oldest membership", async () => {
-        // The read saw no Organization (a cookie cache from sign-in); a switch to organization-3 landed meanwhile.
+        // The read saw no Organization, as right after sign-in; a switch to organization-3 landed meanwhile.
         mocks.getSession.mockResolvedValue(authSession(null));
         mocks.findMember
             .mockResolvedValueOnce({ organizationId: "organization-2", role: "owner" })
@@ -186,7 +187,7 @@ describe("UserSessionService.getFromHeaders", () => {
         mocks.findMember.mockResolvedValue(null);
 
         await expect(userSessionService.getFromHeaders(headers, { recheck: true })).resolves.toBeNull();
-        expect(mocks.getSession).toHaveBeenCalledWith(quietRead);
+        expect(mocks.getSession).toHaveBeenCalledWith(recheckRead);
         expect(mocks.findMember).toHaveBeenCalledOnce();
         expect(mocks.updateSessions).not.toHaveBeenCalled();
     });
@@ -201,34 +202,18 @@ describe("UserSessionService.getFromHeaders", () => {
 
 describe("UserSessionService.readFromDatabase", () => {
     beforeEach(() => vi.clearAllMocks());
-    const dueSession = () => {
-        const due = authSession("organization-1");
-        // Better Auth extends a session once less than its expiry minus its update age is left.
-        due.session.expiresAt = new Date(Date.now() + 6 * DAY * 1000 - 1_000);
-        return due;
-    };
 
-    it("reads once and refreshes nothing while the session is not due, so it sets no cookie", async () => {
+    it("reads the database once, letting Better Auth extend a due session, and never on a recheck", async () => {
         mocks.getSession.mockResolvedValue(authSession("organization-1"));
         await expect(userSessionService.readFromDatabase(headers)).resolves.toMatchObject({ setCookie: [] });
-        expect(mocks.getSession).toHaveBeenCalledOnce();
-        expect(mocks.getSession).toHaveBeenCalledWith(quietRead);
-    });
+        expect(mocks.getSession).toHaveBeenCalledExactlyOnceWith(read);
 
-    it("reads again to extend a session that is due, and never on a recheck", async () => {
-        mocks.getSession.mockResolvedValue(dueSession());
-        await userSessionService.readFromDatabase(headers);
-        expect(mocks.getSession).toHaveBeenLastCalledWith({
-            headers,
-            returnHeaders: true,
-            query: { disableCookieCache: true },
-        });
         mocks.getSession.mockClear();
         await userSessionService.readFromDatabase(headers, { extend: false });
-        expect(mocks.getSession).toHaveBeenCalledOnce();
+        expect(mocks.getSession).toHaveBeenCalledExactlyOnceWith(recheckRead);
     });
 
-    it("does not read again without a session", async () => {
+    it("answers no session without one", async () => {
         mocks.getSession.mockResolvedValue(null);
         await expect(userSessionService.readFromDatabase(headers)).resolves.toMatchObject({ session: null });
         expect(mocks.getSession).toHaveBeenCalledOnce();
@@ -249,7 +234,7 @@ describe("UserSessionService.getIdentityFromHeaders", () => {
             twoFactorEnabled: false,
             sessionId: "session-1",
         });
-        expect(mocks.getSession).toHaveBeenCalledWith(quietRead);
+        expect(mocks.getSession).toHaveBeenCalledWith(read);
     });
 
     it("reports two-factor sign-in and platform roles", async () => {

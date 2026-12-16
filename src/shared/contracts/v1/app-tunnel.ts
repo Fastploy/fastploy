@@ -19,7 +19,5 @@ export const tunnelContracts = {
         }),
         // Reaching a database's data needs what deploying it needs, as in the dashboard's Connect tab.
         access: { kind: "resource", resource: "app", param: "appId", level: "deploy" },
-        // It answers the database's password, so it reads the key's group fresh.
-        cache: false,
     }),
 };

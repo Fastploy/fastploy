@@ -23,8 +23,6 @@ export const deviceContracts = {
                 })
                 .nullable(),
         }),
-        // A code is a one-time secret: never answered from the session cookie's cache.
-        cache: false,
         access: { kind: "signedIn" },
     }),
     approveDeviceLogin: defineContract({

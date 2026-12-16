@@ -51,8 +51,6 @@ export const appVariablesContracts = {
         params: appParams,
         response: z.array(z.object({ path: z.string(), content: z.string() })),
         access: writeApp,
-        // A committed .env file may hold credentials.
-        cache: false,
     }),
     listAppReferenceVariables: defineContract({
         surface: "app",

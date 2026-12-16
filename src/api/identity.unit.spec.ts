@@ -32,19 +32,7 @@ describe("identify", () => {
         mocks.apiKey.mockReset().mockResolvedValue(keyIdentity);
     });
 
-    it("reads the session of /api/app, from the cookie cache only for a GET, with its Set-Cookie", async () => {
-        const read = request({ cookie: "session=1" });
-
-        expect(await identify(read, contract("app", "GET"))).toEqual({
-            identity: { type: "session", session },
-            setCookie: ["session=fresh"],
-        });
-        expect(mocks.session).toHaveBeenLastCalledWith(read.headers, { cache: true });
-        await identify(read, contract("app", "POST"));
-        expect(mocks.session).toHaveBeenLastCalledWith(read.headers, { cache: false });
-    });
-
-    it("reads a stream's session from the database, so a revoked session cannot keep reading it", async () => {
+    it("reads the session of /api/app for a GET, a change and a stream alike, with its Set-Cookie", async () => {
         const read = request({ cookie: "session=1" });
         const stream = defineContract({
             surface: "raw",
@@ -55,8 +43,14 @@ describe("identify", () => {
             response: rawResponse,
             access: { kind: "signedIn" },
         });
-        await identify(read, stream);
-        expect(mocks.session).toHaveBeenLastCalledWith(read.headers, { cache: false });
+
+        for (const asked of [contract("app", "GET"), contract("app", "POST"), stream]) {
+            expect(await identify(read, asked)).toEqual({
+                identity: { type: "session", session },
+                setCookie: ["session=fresh"],
+            });
+            expect(mocks.session).toHaveBeenLastCalledWith(read.headers);
+        }
     });
 
     it("refuses an API key on /api/app, even beside a session cookie, without reading the session", async () => {
@@ -122,21 +116,6 @@ describe("identify", () => {
         expect(mocks.operator).toHaveBeenCalledWith(read.headers);
         expect(mocks.session).not.toHaveBeenCalled();
         expect(await identify(request({ authorization: "Bearer fp_key" }), platform)).toEqual(NOBODY);
-    });
-
-    it("reads fresh for a contract that answers a secret, even on a GET", async () => {
-        const secret = defineContract({
-            surface: "app",
-            method: "GET",
-            path: "/apps/:appId/tunnel/connection",
-            summary: "Connection",
-            params: z.object({ appId: z.string() }),
-            response: z.object({}),
-            access: { kind: "resource", resource: "app", param: "appId", level: "deploy" },
-            cache: false,
-        });
-        await identify(request({}), secret);
-        expect(mocks.session).toHaveBeenLastCalledWith(expect.anything(), { cache: false });
     });
 
     it("lets someone with no ACTIVE membership ask who they are, and nothing else", async () => {
