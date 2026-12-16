@@ -136,7 +136,7 @@ function MetaRow({
         <div
             className={cn(
                 inPanel
-                    ? "sp-sub -mt-1"
+                    ? "sp-sub mt-0"
                     : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-copy-13 text-muted-foreground",
             )}
         >

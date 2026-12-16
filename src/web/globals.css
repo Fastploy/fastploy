@@ -852,6 +852,7 @@
 .canvas-panel-scroll [data-settings-filter] {
     margin-inline: -1.25rem;
     padding-inline: 1.25rem;
+    background: var(--sheet);
 }
 
 .canvas-panel-scroll [data-app-tabs-nav] {

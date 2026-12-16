@@ -55,7 +55,7 @@ export function VariablesBrowse({
                     onChange={(event) => setFilter(event.target.value)}
                     placeholder="Filter variables"
                     aria-label="Filter variables"
-                    containerClassName="h-8 min-w-0 max-w-60 flex-1"
+                    containerClassName="h-8 min-w-0 max-w-60 flex-1 max-md:max-w-none max-md:basis-full"
                     className="text-xs"
                 />
                 <span className="ml-auto flex items-center gap-2">
@@ -132,7 +132,7 @@ function VariableRow({
         <li className="var-row">
             <span className="var-key flex items-center gap-2" title={lock}>
                 {lock && <Lock aria-label={lock} className="size-3.5 shrink-0 text-tertiary" />}
-                <span className="truncate">{name}</span>
+                <span className="truncate max-md:whitespace-normal max-md:wrap-anywhere">{name}</span>
             </span>
             <VariableValue value={value} reference={reference} shown={revealed || open} />
             <span className="var-tools">
@@ -183,5 +183,7 @@ function VariableValue({
         );
     }
     if (value === "") return <span className="var-val italic">Empty</span>;
-    return <span className="var-val">{shown && value !== undefined ? value : MASK}</span>;
+    // A value the page was not sent has nothing to mask.
+    if (value === undefined) return <span className="var-val italic">Hidden</span>;
+    return <span className="var-val">{shown ? value : MASK}</span>;
 }

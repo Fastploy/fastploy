@@ -24,6 +24,24 @@
 .sp-section > h3 > .truncate {
     min-width: 0;
 }
+/* A heading with its hint and actions beside it, outside the heading so its name stays the words alone */
+.sp-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    margin-bottom: 10px;
+}
+.sp-heading > :is(h3, h4) {
+    font-size: var(--t-13);
+    font-weight: 600;
+    color: var(--ink);
+}
+.sp-heading > .muted {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.sp-heading > .actions,
 .sp-section > h3 .actions {
     margin-left: auto;
     display: flex;
@@ -79,12 +97,6 @@
     gap: 2px;
     font-size: var(--t-12);
     color: var(--ink-3);
-    outline: none;
-}
-.replica-more:focus-visible {
-    box-shadow:
-        inset 0 0 0 1px var(--line),
-        0 0 0 2px var(--focus);
 }
 .replica-more b {
     font-size: var(--t-16);
@@ -275,6 +287,18 @@
     border-top: 1px solid var(--line);
 }
 
+/* Logs: the console fills the panel below its tabs. Every box between the panel's scroller and the console becomes
+   a column that passes the height down; the console keeps a floor, and the panel scrolls below it. */
+.sp-body:has([data-logs-console]),
+.sp-body:has([data-logs-console]) :has([data-logs-console]) {
+    display: flex;
+    flex-direction: column;
+}
+.sp-body:has([data-logs-console]) :has([data-logs-console]) {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
 /* Variables: key, value or the reference it reads, then the row's tools */
 .var-row {
     display: grid;
@@ -331,10 +355,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.var-row.staged {
-    background: color-mix(in srgb, var(--deploy) 6%, transparent);
-    box-shadow: inset 2px 0 0 var(--deploy);
-}
 .var-tools {
     display: flex;
     justify-content: flex-end;
@@ -361,6 +381,24 @@
 }
 
 @media (max-width: 767px) {
+    /* A variable's name over its value, its tools beside both; names wrap rather than cut */
+    .var-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 2px;
+    }
+    .var-key {
+        grid-column: 1;
+        grid-row: 1;
+        white-space: normal;
+    }
+    .var-row > .var-key + * {
+        grid-column: 1;
+        grid-row: 2;
+    }
+    .var-tools {
+        grid-column: 2;
+        grid-row: 1 / 3;
+    }
     .replicas {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }

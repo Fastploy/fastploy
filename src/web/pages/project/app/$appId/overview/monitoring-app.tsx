@@ -12,12 +12,7 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { AppMetricPoint, MetricMarker, MetricRange } from "@/shared/model/metrics.model";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
-import {
-    MetricChartBody,
-    MetricChartCard,
-    MetricLegend,
-    MetricRangePicker,
-} from "@/web/components/custom/metric-chart-card";
+import { MetricChartBody, MetricLegend, MetricRangePicker } from "@/web/components/custom/metric-chart-card";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { useApiContext } from "@/web/lib/api/api-provider";
@@ -26,8 +21,8 @@ import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { RefreshNote } from "@/web/pages/monitoring/use-monitoring-refresh";
 import { CloudflareTrafficCard } from "./cloudflare-traffic-card";
 
-const PRIMARY = "var(--chart-2)";
-const SECONDARY = "var(--chart-1)";
+const PRIMARY = "var(--chart-1)";
+const SECONDARY = "var(--chart-2)";
 const STATUS_SERIES = [
     { key: "responses2xxPerSecond", label: "2xx", color: "var(--success)" },
     { key: "responses3xxPerSecond", label: "3xx", color: "var(--chart-5)" },
@@ -48,15 +43,15 @@ export default function MonitoringTab({ app }: { app: AppExtendedModel }) {
     const [measure, setMeasure] = useState("cpu");
     return (
         <section className="sp-section" aria-labelledby="app-usage-title">
-            <h3 id="app-usage-title">
-                Usage
+            <div className="sp-heading">
+                <h3 id="app-usage-title">Usage</h3>
                 <HelpHint label="About usage">
                     Every Replica together. Lines mark Deployments; hover one to see it.
                 </HelpHint>
                 <span className="actions">
                     <MetricRangePicker value={range} onChange={setRange} />
                 </span>
-            </h3>
+            </div>
             <AppUsageCharts key={range} app={app} range={range} measure={measure} onMeasure={setMeasure} />
         </section>
     );
@@ -100,7 +95,7 @@ function AppUsageCharts({
     onMeasure: (id: string) => void;
 }) {
     const { client } = useApiContext();
-    const live = useAppStatus((state) => state.appStatus.get(app.id));
+    const ready = useAppStatus((state) => readyNow(state.appStatus.get(app.id)));
     const loadSeries = useCallback(
         (selected: MetricRange) =>
             client.call(appContracts.getAppMetrics, { params: { appId: app.id }, query: { range: selected } }),
@@ -121,7 +116,7 @@ function AppUsageCharts({
         memory,
         ...(app.appType === "APP" ? trafficMeasures(points, latest) : []),
         network,
-        ...replicaMeasures(points, latest, live),
+        ...replicaMeasures(app, points, latest, ready),
     ];
     const picked = measures.find(({ id }) => id === measure) ?? measures[0];
     return (
@@ -180,12 +175,31 @@ function UsageChart({ shared, measure }: { shared: Shared; measure: Measure }) {
     return (
         <section id="app-usage-chart" aria-label={`${label} chart`} data-measure={id}>
             <MetricChartBody {...shared} points={points ?? shared.points} {...chart} />
-            {chart.series.length > 1 && (
+            {(chart.series.length > 1 || shared.markers.length > 0) && (
                 <div className="sp-legend">
-                    <MetricLegend series={chart.series} />
+                    {chart.series.length > 1 && <MetricLegend series={chart.series} />}
+                    {shared.markers.length > 0 && <MarkerLegend />}
                 </div>
             )}
         </section>
+    );
+}
+
+/** What the chart's upright lines mean: a Deployment, red when it failed. */
+function MarkerLegend() {
+    return (
+        <ul className="flex flex-wrap gap-x-3 gap-y-1 text-copy-13 text-muted-foreground">
+            <li>Deployments</li>
+            {[
+                { label: "Succeeded", color: "var(--muted-foreground)" },
+                { label: "Failed", color: "var(--danger)" },
+            ].map(({ label, color }) => (
+                <li key={label} className="flex items-center gap-2">
+                    <span className="h-3 w-0.5 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+                    {label}
+                </li>
+            ))}
+        </ul>
     );
 }
 
@@ -296,17 +310,34 @@ function RefusedChart({ shared, app }: { shared: Shared; app: AppExtendedModel }
         : 0;
     const on = app.rateLimit !== "OFF" || app.allowedAddresses.length > 0;
     if (!on && refused === 0) return null;
+    const totals = points
+        ? REFUSED_SERIES.map(({ key, label, color }) => ({
+              key,
+              color,
+              label: `${label} ${formatNumber(Math.round(sumOf(points, (point) => point[key]) * pointSeconds(points)))}`,
+          }))
+        : [...REFUSED_SERIES];
     return (
-        <MetricChartCard
-            {...shared}
-            title="Refused requests"
-            headline={points ? `${formatNumber(refused)} in this range` : undefined}
-            detail="Answered by traffic protection before they reached the App"
-            series={[...REFUSED_SERIES]}
-            kind="stacked-bar"
-            format={formatRequestRate}
-            emptyText="No requests measured yet."
-        />
+        <section className="min-w-0" aria-labelledby="app-refused-title">
+            <div className="sp-heading">
+                <h4 id="app-refused-title">Refused requests</h4>
+                <HelpHint label="About refused requests">
+                    Answered by traffic protection before they reached the App, so the Requests chart leaves them out.
+                </HelpHint>
+                <span className="actions text-copy-12 text-muted-foreground">
+                    {points ? `${formatNumber(refused)} in this range` : undefined}
+                </span>
+            </div>
+            <MetricChartBody
+                {...shared}
+                series={[...REFUSED_SERIES]}
+                format={formatRequestRate}
+                emptyText="No requests measured yet."
+            />
+            <div className="sp-legend">
+                <MetricLegend series={totals} />
+            </div>
+        </section>
     );
 }
 
@@ -334,18 +365,20 @@ function readyNow(live: AppLiveStatusModel | undefined) {
 
 /** Ready Replicas with the range's restarts, and the space the App's Volumes use when it has any. */
 function replicaMeasures(
+    app: AppExtendedModel,
     points: AppMetricPoint[] | undefined,
     latest: AppMetricPoint | undefined,
-    live: AppLiveStatusModel | undefined,
+    ready: string | undefined,
 ): Measure[] {
-    const hasVolume = points?.some((point) => point.volumeUsedBytes !== null) ?? false;
+    // Known before the points load, so the strip keeps its tiles.
+    const hasVolume = app.appVolumes.length > 0;
     // An even top above the most Replicas keeps every axis tick a whole number.
     const mostReplicas = points ? Math.max(0, ...points.map((point) => point.replicas)) : 0;
     const volume = latest?.volumeUsedBytes;
     const replicas: Measure = {
         id: "replicas",
         label: "Replicas",
-        headline: readyNow(live),
+        headline: ready,
         detail: restartsText(points ? sumOf(points, (point) => point.restarts) : 0),
         series: [{ key: "replicas", label: "Ready Replicas", color: PRIMARY }],
         format: (value) => `${Number(value.toFixed(1))}`,

@@ -43,7 +43,7 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
     );
 
     return (
-        <section aria-label="Logs" className="space-y-3">
+        <section aria-label="Logs" className="flex flex-col gap-3">
             {!replicas &&
                 (error ? (
                     <RetryNotice message={presentFailure(error).summary} onRetry={refetch} />
@@ -53,7 +53,7 @@ export default function Logs({ app, role }: { app: AppExtendedModel; role: RoleP
             {replicas && replicas.length === 0 && <EmptyState size="sm" title="No running Replicas" />}
             {/* The console stays mounted under the fullscreen dialog, which its bar opens, but streams nothing then. */}
             {selectedReplica && (
-                <div className="flex h-[calc(100dvh-20rem)] min-h-72 flex-col">
+                <div data-logs-console className="flex min-h-96 flex-1 flex-col">
                     <LogsStreamed
                         replicaId={fullscreen ? undefined : selectedReplica.replicaId}
                         lead={lead}

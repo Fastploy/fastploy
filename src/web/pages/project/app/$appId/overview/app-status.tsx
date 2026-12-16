@@ -87,14 +87,14 @@ export default function AppStatusSummary({
             </section>
             {usage}
             <section className="sp-section" aria-labelledby="app-facts-title">
-                <h3 id="app-facts-title">
-                    {app.appType === "APP" ? "Networking" : "Connection"}
+                <div className="sp-heading">
+                    <h3 id="app-facts-title">{app.appType === "APP" ? "Networking" : "Connection"}</h3>
                     {!readonly && app.appType === "APP" && (
                         <span className="actions">
                             <ConnectDatabase app={app} databases={databases} />
                         </span>
                     )}
-                </h3>
+                </div>
                 <dl className="facts">
                     {app.appType === "APP" && (
                         <StatusRow label="Domains">
@@ -170,13 +170,13 @@ function LastDeployFailed({ live }: { live?: AppLiveStatusModel }) {
     );
 }
 
-/** "on 3 Servers" beside the count, once the Replicas are placed. */
+/** "spread over 3 Servers" beside the count, once the Replicas are placed. */
 function ServerSpread({ replicas }: { replicas?: ReplicaPlacement[] }) {
     if (!replicas?.length) return null;
     const servers = new Set(replicas.map(({ serverName }) => serverName)).size;
     return (
         <span className="muted">
-            on {servers} {servers === 1 ? "Server" : "Servers"}
+            spread over {servers} {servers === 1 ? "Server" : "Servers"}
         </span>
     );
 }

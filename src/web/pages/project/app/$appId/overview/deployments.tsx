@@ -57,7 +57,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { useDeployApp } from "@/web/lib/hooks/use-deploy-app";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
@@ -69,6 +68,7 @@ import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { dayLabel, groupByDay } from "@/web/pages/deployments/deployment-history.utils";
+import { type AppDeploy, useAppDeploy } from "../app-action-buttons";
 import {
     ACTIVE,
     BUILD_METHOD_IN_ROW,
@@ -108,7 +108,7 @@ export default function BuildsTab({ app, role }: { app: AppExtendedModel; role: 
     const linkedAt = useMemo(() => new Date(), [logsParam]);
     const deployments = withLinkedDeployment(history.deployments, logsParam, linkedAt);
     const quietBuild = canWrite ? findQuietBuild(history.deployments) : undefined;
-    const redeploy = useRedeploy(app);
+    const redeploy = useAppDeploy(app);
     const [filter, setFilter] = useState<Filter>("all");
 
     return (
@@ -192,18 +192,6 @@ function DeploymentFilter({ value, onChange }: { value: Filter; onChange: (filte
 }
 
 /** Deploys the App again, as its header's Deploy does. */
-function useRedeploy(app: AppExtendedModel) {
-    const deployApp = useDeployApp();
-    return () =>
-        void deployApp({
-            id: app.id,
-            name: app.name,
-            projectId: app.projectId,
-            projectName: app.project.name,
-            environmentId: app.environmentId,
-        });
-}
-
 /** The live deploy's ID and status, as the App's live status reports it. */
 const liveDeploy = (liveDeploymentId?: string, liveDeploymentStatus?: DeploymentStatusName) =>
     liveDeploymentStatus ? { deploymentId: liveDeploymentId, deploymentStatus: liveDeploymentStatus } : undefined;
@@ -365,7 +353,7 @@ function DeploymentHistory({
     logHeight: string;
     onToggle: (deploymentId: string) => void;
     onRollBack?: (item: DeploymentInfoModel) => void;
-    onRedeploy?: () => void;
+    onRedeploy?: AppDeploy;
 }) {
     const { formatDate } = useDateFormat();
     // A Deployment opened by its link shows on whichever page it is.
@@ -442,7 +430,7 @@ type DeploymentItemProps = {
     /** Only for someone who may deploy the App. */
     rollBack?: RollBackAction;
     /** The latest Deployment's: deploying the App again. */
-    onRedeploy?: () => void;
+    onRedeploy?: AppDeploy;
 };
 
 /**
@@ -602,7 +590,7 @@ function RowActions({
     expanded: boolean;
     onToggle: () => void;
     rollBack?: RollBackAction;
-    onRedeploy?: () => void;
+    onRedeploy?: AppDeploy;
 }) {
     const again = !active && (onRedeploy || (rollBack && !rollBack.unavailable));
     return (
@@ -611,8 +599,8 @@ function RowActions({
                 {expanded ? "Hide log" : "Logs"}
             </Button>
             {again && onRedeploy && (
-                <Button type="button" variant="outline" size="xs" onClick={onRedeploy}>
-                    <Redeploy /> Redeploy
+                <Button type="button" variant="outline" size="xs" onClick={onRedeploy.run}>
+                    <Redeploy /> {onRedeploy.label}
                 </Button>
             )}
             {again && !onRedeploy && rollBack && (

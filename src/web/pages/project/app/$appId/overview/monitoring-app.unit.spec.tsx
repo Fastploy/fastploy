@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render as renderUi, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderUi, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { appContracts } from "@/shared/contracts/app";
@@ -104,6 +104,7 @@ const app = (overrides: Partial<AppExtendedModel> = {}) =>
         appType: "APP",
         cpuLimit: 500,
         memoryLimit: 512,
+        appVolumes: [],
         ...DEFAULT_TRAFFIC_SETTINGS,
         ...overrides,
     }) as AppExtendedModel;
@@ -118,8 +119,8 @@ it("charts the App's usage, limits, traffic and Replicas over the picked range",
         now: 3000,
     });
     act(() => liveStatus(2));
-    render(<MonitoringTab app={app()} />);
-    expect(screen.getByRole("heading", { name: /^Usage/ })).toBeTruthy();
+    render(<MonitoringTab app={app({ appVolumes: [{ id: "v-1" }] as AppExtendedModel["appVolumes"] })} />);
+    expect(screen.getByRole("heading", { name: "Usage" })).toBeTruthy();
     // Usage is both Replicas together, so the line is both Replicas' limits.
     expect(tile("CPU")).toBe("0.25 cores · Limit 0.5 cores per Replica");
     expect(tile("Memory")).toBe("256 MB · Limit 512 MB per Replica");
@@ -202,18 +203,37 @@ it("shows the requests traffic protection refused while it is on, or while the r
     mocks.useMetricSeries.mockReturnValue({ series: { points, markers: [] }, stale: false, now: 120_000 });
     render(<MonitoringTab app={app()} />);
     // Turned off since, but the range still holds what it refused: 30 + 6 + 3 over two minutes.
-    expect(screen.getByLabelText("Refused requests").textContent).toBe(
-        "39 in this range · Answered by traffic protection before they reached the App · 2",
-    );
+    const refused = screen.getByRole("region", { name: "Refused requests" });
+    expect(within(refused).getByText("39 in this range")).toBeTruthy();
+    expect(within(refused).getByText("Rate limited (429) 30")).toBeTruthy();
+    expect(within(refused).getByText("Address not allowed (403) 9")).toBeTruthy();
     cleanup();
 
     mocks.useMetricSeries.mockReturnValue({ series: { points: [point()], markers: [] }, stale: false, now: 3000 });
     render(<MonitoringTab app={app()} />);
-    expect(screen.queryByLabelText("Refused requests")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Refused requests" })).toBeNull();
     cleanup();
 
     render(<MonitoringTab app={app({ allowedAddresses: ["203.0.113.7"] })} />);
-    expect(screen.getByLabelText("Refused requests").textContent).toMatch(/^0 in this range/);
+    expect(within(screen.getByRole("region", { name: "Refused requests" })).getByText("0 in this range")).toBeTruthy();
+});
+
+it("says what the Deployment lines mean once the range has any, and keeps a Volume's tile while points load", () => {
+    mocks.useMetricSeries.mockReturnValue({
+        series: { points: [point()], markers: [{ at: 1000, label: "a3f9c21", failed: true }] },
+        stale: false,
+        now: 3000,
+    });
+    render(<MonitoringTab app={app()} />);
+    const legend = screen.getByRole("region", { name: "CPU chart" });
+    expect(within(legend).getByText("Deployments")).toBeTruthy();
+    expect(within(legend).getByText("Succeeded")).toBeTruthy();
+    expect(within(legend).getByText("Failed")).toBeTruthy();
+    cleanup();
+
+    mocks.useMetricSeries.mockReturnValue({ series: undefined, stale: false, now: 0 });
+    render(<MonitoringTab app={app({ appVolumes: [{ id: "v-1" }] as AppExtendedModel["appVolumes"] })} />);
+    expect(tile("Volume")).toBe(" · Used by the App's Volumes");
 });
 
 it("counts the Replicas ready now from the live status, never from the last point a minute ago", () => {

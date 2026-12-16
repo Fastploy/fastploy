@@ -80,10 +80,11 @@ afterEach(() => {
 describe("replicaSummary", () => {
     it("counts ready Replicas, says Stopped at zero, and waits while unknown", () => {
         expect(replicaSummary(live({ deploymentStatus: "DEPLOYING", replicas: 2, readyReplicas: 1 }), true)).toBe(
-            "1/2 replicas running",
+            "1 of 2 Replicas ready",
         );
-        expect(replicaSummary(live({ replicas: 2, readyReplicas: 2 }), true)).toBe("2/2 replicas running");
-        expect(replicaSummary(live({ replicas: 3, readyReplicas: 2 }), true)).toBe("Running · 2 of 3 Replicas ready");
+        expect(replicaSummary(live({ replicas: 2, readyReplicas: 2 }), true)).toBe("2 Replicas");
+        expect(replicaSummary(live({ replicas: 3, readyReplicas: 2 }), true)).toBe("2 of 3 Replicas ready");
+        expect(replicaSummary(live({ replicas: 1, readyReplicas: 1 }), true)).toBe("1 Replica");
         expect(replicaSummary(live({ replicas: 0 }), true)).toBe("Stopped");
         expect(replicaSummary(live({}), true)).toBeUndefined();
         expect(replicaSummary(undefined, true)).toBeUndefined();
@@ -145,7 +146,7 @@ describe("AppStatusSummary", () => {
                 connectsTo={[]}
             />,
         );
-        expect(screen.getByText("2/2 replicas running")).toBeTruthy();
+        expect(screen.getByText("2 Replicas")).toBeTruthy();
         expect(screen.getByRole("link", { name: /web\.example\.com/ }).getAttribute("href")).toBe(
             "https://web.example.com/",
         );
@@ -166,7 +167,7 @@ describe("AppStatusSummary", () => {
             live({ replicas: 3, readyReplicas: 2, notReadyReason: "Deployment does not have minimum availability." }),
         );
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
-        const summary = screen.getByText("Running · 2 of 3 Replicas ready");
+        const summary = screen.getByText("2 of 3 Replicas ready");
         expect(summary.className).toContain("warn-text");
         // The note sits right under the heading that counts them.
         expect(summary.closest("h3")?.nextElementSibling?.firstElementChild?.textContent).toBe(
@@ -186,7 +187,7 @@ describe("AppStatusSummary", () => {
         render(<AppStatusSummary app={createTestApp({ appType: "POSTGRES" })} everDeployed connectsTo={[]} />);
         expect(screen.getByText(reason).closest("section")?.querySelector("h3")?.textContent).toBe("Unknown");
         expect(screen.queryByText("Technical details")).toBeNull();
-        expect(screen.queryByText(/replicas running/)).toBeNull();
+        expect(screen.queryByText(/^[0-9]+ Replicas?$/)).toBeNull();
     });
 
     it("says a stopped App is stopped since it was stopped, and a database has no domains row", () => {
@@ -225,7 +226,7 @@ describe("AppStatusSummary", () => {
             live({ deploymentStatus: "DEPLOYING", replicas: 2, readyReplicas: 2, confirming: true }),
         );
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
-        expect(screen.getByText("2/2 replicas running").closest("h3")?.nextElementSibling?.textContent).toBe(
+        expect(screen.getByText("2 Replicas").closest("h3")?.nextElementSibling?.textContent).toBe(
             "Every Replica is ready. Fastploy checks they stay up before the deploy is done.",
         );
         cleanup();
@@ -265,7 +266,7 @@ describe("AppStatusSummary", () => {
         const scaled = [replica({}), replica({ replicaId: "r-2", serverName: "server-b" })];
         mocks.appStatus.set("demo-app", live({ replicas: 2, readyReplicas: 2, placement: scaled }));
         render(<AppStatusSummary app={createTestApp({ appType: "APP" })} everDeployed connectsTo={[]} />);
-        expect(screen.getByText("2/2 replicas running")).toBeTruthy();
+        expect(screen.getByText("2 Replicas")).toBeTruthy();
         expect(within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem")).toHaveLength(
             2,
         );
@@ -319,7 +320,7 @@ describe("AppStatusSummary", () => {
         const cards = within(screen.getByRole("list", { name: "Replica placement" })).getAllByRole("listitem");
         expect(cards).toHaveLength(6);
         expect(cards.at(-1)?.textContent).toBe("+3more on 3 Servers");
-        expect(screen.getByText("on 3 Servers")).toBeTruthy();
+        expect(screen.getByText("spread over 3 Servers")).toBeTruthy();
     });
 
     it("says an App that never deployed has no Deployment yet", () => {

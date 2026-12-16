@@ -383,7 +383,7 @@ describe("EnvEdit", () => {
             within(screen.getByRole("list", { name: "Variables" }))
                 .getAllByRole("listitem")
                 .map((row) => row.textContent),
-        ).toEqual(["TOKEN••••••••••••", "MODE••••••••••••"]);
+        ).toEqual(["TOKENHidden", "MODEHidden"]);
         expect(screen.queryByRole("button", { name: "Reveal values" })).toBeNull();
         expect(screen.queryByRole("button", { name: /^Reveal / })).toBeNull();
         expect(screen.queryByRole("button", { name: "Edit variables" })).toBeNull();

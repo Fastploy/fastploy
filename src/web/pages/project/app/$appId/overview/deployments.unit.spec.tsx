@@ -21,7 +21,9 @@ const mocks = vi.hoisted(() => ({
     appStatus: new Map<string, unknown>(),
     deploy: vi.fn(),
 }));
-vi.mock("@/web/lib/hooks/use-deploy-app", () => ({ useDeployApp: () => mocks.deploy }));
+vi.mock("../app-action-buttons", () => ({
+    useAppDeploy: () => ({ label: "Deploy changes", run: mocks.deploy }),
+}));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
         selector({ openConfirmDialog: mocks.confirm }),
@@ -79,6 +81,7 @@ const openMenu = (row: HTMLElement) =>
     });
 
 beforeEach(() => {
+    mocks.deploy.mockClear();
     api = createTestApi();
     api.answer(appContracts.listAppDeployments, () => mocks.history());
     api.answer(appContracts.rollBackApp, ({ params }) => mocks.rollBack(params.appId, params.deploymentId));
@@ -659,11 +662,12 @@ describe("Deployments timeline", () => {
         renderTab();
         const row = async (sha: string) =>
             (await screen.findByRole("button", { name: new RegExp(sha) })).closest("li") as HTMLElement;
-        fireEvent.click(within(await row("9999999")).getByRole("button", { name: "Redeploy" }));
-        expect(mocks.deploy).toHaveBeenCalledWith(expect.objectContaining({ id: gitApp.id, name: gitApp.name }));
+        // The latest row's deploy is the header's, named for what it deploys.
+        fireEvent.click(within(await row("9999999")).getByRole("button", { name: "Deploy changes" }));
+        expect(mocks.deploy).toHaveBeenCalledOnce();
 
         const earlier = await row("abcdef1");
-        expect(within(earlier).queryByRole("button", { name: "Redeploy" })).toBeNull();
+        expect(within(earlier).queryByRole("button", { name: "Deploy changes" })).toBeNull();
         fireEvent.click(within(earlier).getByRole("button", { name: "Roll back" }));
         await waitFor(() =>
             expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Roll back to abcdef1?" })),
