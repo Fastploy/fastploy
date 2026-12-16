@@ -43,7 +43,7 @@ describe("Platform invitation page", () => {
         expect(
             await screen.findByText(
                 (_, node) =>
-                    node?.className === "op-lede" &&
+                    node?.className === "pb-lede" &&
                     node.textContent ===
                         "Signed in as ada@example.com. Only the invited email can accept, and accepting signs out your other sessions.",
             ),

@@ -27,7 +27,7 @@ export default function AcceptButton() {
         );
 
     return (
-        <div className="op-auth-stack">
+        <div className="pb-stack">
             <Button
                 className="w-full"
                 disabled={pending}

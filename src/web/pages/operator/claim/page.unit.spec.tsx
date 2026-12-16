@@ -36,7 +36,7 @@ it("offers the one-time claim while the platform is unclaimed", async () => {
     expect(
         screen.getByText(
             (_, node) =>
-                node?.className === "op-lede" &&
+                node?.className === "pb-lede" &&
                 node.textContent === "Signed in as ada@example.com. This account becomes the first platform owner.",
         ),
     ).toBeTruthy();
