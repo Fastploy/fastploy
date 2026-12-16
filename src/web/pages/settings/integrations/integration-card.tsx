@@ -63,10 +63,15 @@ export default function IntegrationCard({
             <div className="st-end-actions">
                 {children ? (
                     <Dialog open={open} onOpenChange={setOpen}>
-                        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            aria-label={`Configure ${title}`}
+                            onClick={() => setOpen(true)}
+                        >
                             Configure
                         </Button>
-                        <DialogContent size="lg" aria-describedby={undefined}>
+                        <DialogContent size="lg">
                             <DialogHeader leading={<span className="mark">{icon}</span>}>
                                 <DialogTitle>{title}</DialogTitle>
                                 <DialogDescription>{description}</DialogDescription>

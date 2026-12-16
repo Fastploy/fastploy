@@ -48,9 +48,7 @@ export default function GitHubInstallationsCard({
         <IntegrationCard
             icon={<GithubIcon />}
             title="GitHub"
-            status={
-                configured ? <GitHubState installations={installations} /> : "Isn't available on this Fastploy yet."
-            }
+            status={gitHubStatus(configured, installations)}
             description={
                 <>
                     Deploys the repositories you choose on GitHub.{" "}
@@ -84,9 +82,14 @@ export default function GitHubInstallationsCard({
     );
 }
 
-/** How the connected GitHub accounts stand, then their logins; nothing while none is connected. */
+/** Why GitHub can't be connected here, or how its accounts stand; nothing, so the description shows, while none is. */
+function gitHubStatus(configured: boolean, installations: GitHubInstallationHealthModel[]) {
+    if (!configured) return "Isn't available on this Fastploy yet.";
+    return installations.length > 0 ? <GitHubState installations={installations} /> : undefined;
+}
+
+/** How the connected GitHub accounts stand, then their logins. */
 function GitHubState({ installations }: { installations: GitHubInstallationHealthModel[] }) {
-    if (installations.length === 0) return null;
     if (installations.some((item) => item.connectionStatus === "checking")) {
         return <ServiceState tone="off">Checking…</ServiceState>;
     }

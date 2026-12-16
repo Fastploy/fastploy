@@ -52,7 +52,7 @@ describe("StorageConnectionsList", () => {
             { wrapper: api.wrapper },
         );
         expect(screen.getByText("Included. 10 GB per Server.")).toBeTruthy();
-        expect(screen.getByText("2 GB of 10 GB")).toBeTruthy();
+        expect(document.querySelector(".st-usage")?.textContent).toBe("Used2 GB of 10 GB");
         expect(screen.getByRole("progressbar", { name: "Fastploy Backups used" })).toBeTruthy();
         expect(screen.queryByRole("button", { name: "Fastploy Backups options" })).toBeNull();
     });

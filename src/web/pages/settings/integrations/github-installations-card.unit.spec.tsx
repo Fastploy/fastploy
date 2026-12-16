@@ -41,8 +41,16 @@ const render = (ui: ReactElement) => {
     });
     return { ...view, rerender: (next: ReactElement) => view.rerender(<TooltipProvider>{next}</TooltipProvider>) };
 };
-const openRowMenu = () =>
+/** Opens the accounts dialog, unless it is open already. */
+const configure = () => {
+    if (!screen.queryByRole("dialog")) fireEvent.click(screen.getByRole("button", { name: "Configure GitHub" }));
+};
+const openRowMenu = () => {
+    configure();
     fireEvent.keyDown(screen.getByRole("button", { name: "alex connection options" }), { key: "ArrowDown" });
+};
+/** The service row's state line, beside the GitHub mark. */
+const state = () => document.querySelector("[data-service='GitHub'] .stack-2")?.textContent;
 
 describe("GitHub connections card", () => {
     beforeEach(() => {
@@ -62,9 +70,9 @@ describe("GitHub connections card", () => {
             managementUrl: undefined,
         };
         const view = render(<GitHubInstallationsCard configured initialInstallations={[snapshot]} />);
-        await waitFor(() => expect(screen.getByText("1 connected")).toBeTruthy());
+        await waitFor(() => expect(state()).toBe("GitHubConnectedalex"));
         view.rerender(<GitHubInstallationsCard configured initialInstallations={[{ ...snapshot }]} />);
-        expect(screen.getByText("1 connected")).toBeTruthy();
+        expect(state()).toBe("GitHubConnectedalex");
         expect(mocks.refresh).toHaveBeenCalledTimes(1);
     });
 
@@ -76,12 +84,13 @@ describe("GitHub connections card", () => {
                 initialInstallations={[{ ...connected, connectionStatus: "checking", managementUrl: undefined }]}
             />,
         );
-        expect(screen.queryByText(/connected$/)).toBeNull();
+        expect(state()).toBe("GitHubChecking…");
     });
 
     it("does not count or link an uninstalled connection as active", () => {
         render(<GitHubInstallationsCard configured initialInstallations={[removed]} />);
-        expect(screen.getByText("0 connected")).toBeTruthy();
+        expect(state()).toBe("GitHubNeeds attentionalex");
+        configure();
         expect(screen.getByText("Uninstalled")).toBeTruthy();
         openRowMenu();
         expect(screen.queryByRole("menuitem", { name: /Manage on GitHub/ })).toBeNull();
@@ -98,22 +107,25 @@ describe("GitHub connections card", () => {
         fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
         fireEvent.focus(window);
         await waitFor(() => expect(screen.getByText("Uninstalled")).toBeTruthy());
-        expect(screen.getByText("0 connected")).toBeTruthy();
+        expect(state()).toBe("GitHubNeeds attentionalex");
     });
     it("refreshes explicitly and presents verification failures without a false active count", async () => {
         mocks.refresh.mockResolvedValue([{ ...connected, connectionStatus: "unverified", managementUrl: undefined }]);
         render(<GitHubInstallationsCard configured initialInstallations={[connected]} />);
+        configure();
         await waitFor(() => expect(screen.getByText("Couldn’t verify")).toBeTruthy());
-        expect(screen.getByText("0 connected")).toBeTruthy();
+        expect(state()).toBe("GitHubNeeds attentionalex");
     });
     it("removes a local connection only after confirmation and reloads the list", async () => {
         render(<GitHubInstallationsCard configured initialInstallations={[removed]} />);
+        configure();
         await waitFor(() => expect(screen.getByText("Uninstalled")).toBeTruthy());
         await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1));
         mocks.refresh.mockResolvedValue([]);
         openRowMenu();
         fireEvent.click(await screen.findByRole("menuitem", { name: "Remove connection" }));
-        await waitFor(() => expect(screen.getByText("No GitHub accounts connected")).toBeTruthy());
+        // With no account left, the row offers Connect again in place of Configure.
+        await waitFor(() => expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy());
         expect(mocks.confirm).toHaveBeenCalledOnce();
         expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("local");
     });
@@ -131,11 +143,12 @@ describe("GitHub connections card", () => {
         expect(screen.getByRole("link", { name: "What it can access" }).getAttribute("href")).toBe(
             "/docs/dashboard#what-the-github-app-can-access",
         );
-        expect(screen.getByRole("button", { name: /Add GitHub account/ })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Configure GitHub" })).toBeNull();
     });
     it("tells a tenant GitHub is not available and offers no button", () => {
         render(<GitHubInstallationsCard configured={false} initialInstallations={[]} />);
-        expect(screen.getByText("GitHub isn't available on this Fastploy yet.")).toBeTruthy();
-        expect(screen.queryByRole("button", { name: /Add GitHub account/ })).toBeNull();
+        expect(screen.getByText("Isn't available on this Fastploy yet.")).toBeTruthy();
+        expect(screen.queryByRole("button")).toBeNull();
     });
 });
