@@ -1,43 +1,30 @@
 import { useEffect, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { deploymentTriggerZodModel } from "@/shared/model/deployment-info.model";
-import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { ProductIcon } from "@/web/components/custom/product-icons";
-import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
-import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
-import { SkeletonRows } from "@/web/components/ui/skeleton";
+import { Loader } from "@/web/components/ui/loader";
+import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
-import { useApiInfiniteQuery, useApiQuery } from "@/web/lib/api/use-api";
+import { useApiInfiniteQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { deploymentOrigin } from "@/web/pages/project/app/$appId/overview/deployments.utils";
 import { dayLabel, groupByDay, isRequestedRebuild } from "./deployment-history.utils";
 import { DeploymentListItem, type DeploymentListRow } from "./deployment-row";
+import { deploymentsQuery, type Filters, isFiltered } from "./deployments-filters";
 import { DEPLOYMENTS_PAGE_SIZE } from "./deployments-paging";
 
-const ALL = "all";
 /** How long the search waits after the last key before it asks the API. */
 const SEARCH_DELAY_MS = 250;
-
-type StateFilter = "all" | "active" | "failed";
-const STATES: { value: StateFilter; label: string }[] = [
-    { value: "all", label: "All" },
-    { value: "active", label: "In progress" },
-    { value: "failed", label: "Failed" },
-];
+const SKELETON_ROWS = ["a", "b", "c", "d", "e"];
 
 function listRow(entry: Omit<DeploymentListRow, "origin" | "rebuild">): DeploymentListRow {
     return {
         ...entry,
-        origin: deploymentOrigin(
-            {
-                trigger: deploymentTriggerZodModel.safeParse(entry.trigger).data,
-                triggeredBy: entry.triggeredBy ?? undefined,
-            },
-            entry.gitBranch,
-        ),
+        // What started it, without who: the row's avatar says who.
+        origin: deploymentOrigin({ trigger: deploymentTriggerZodModel.safeParse(entry.trigger).data }, entry.gitBranch),
         rebuild: isRequestedRebuild(entry),
     };
 }
@@ -51,105 +38,87 @@ function useDebounced(value: string) {
     return settled;
 }
 
-type Filters = { search: string; projectId: string; environmentId: string; state: StateFilter };
-
-/** The search, the Project and Environment pickers and the status, on one line from a tablet up. */
-function FilterBar({ filters, onChange }: { filters: Filters; onChange: (next: Partial<Filters>) => void }) {
-    const projects = useApiQuery(appContracts.listProjects).data?.projects ?? [];
-    const project = projects.find(({ id }) => id === filters.projectId);
-    const environments = project ? project.environments : projects.flatMap(({ environments }) => environments);
+/** The list's shape while it loads: a day's label over rows with the row's own columns. */
+function DeploymentsSkeleton() {
     return (
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
-            <SearchInput
-                aria-label="Search Deployments"
-                placeholder="App, commit or message"
-                value={filters.search}
-                onChange={(event) => onChange({ search: event.target.value })}
-                containerClassName="md:max-w-80"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-                <ChoiceSelect
-                    value={filters.projectId}
-                    onValueChange={(projectId) => onChange({ projectId, environmentId: ALL })}
-                    options={[
-                        { value: ALL, label: "All Projects" },
-                        ...projects.map(({ id, name }) => ({ value: id, label: name })),
-                    ]}
-                    triggerProps={{ "aria-label": "Project", className: "w-auto min-w-36" }}
-                />
-                <ChoiceSelect
-                    value={filters.environmentId}
-                    onValueChange={(environmentId) => onChange({ environmentId })}
-                    options={[
-                        { value: ALL, label: "All Environments" },
-                        ...environments.map(({ id, name }) => ({ value: id, label: name })),
-                    ]}
-                    triggerProps={{ "aria-label": "Environment", className: "w-auto min-w-36" }}
-                />
-                <SegmentedControl
-                    value={filters.state}
-                    onValueChange={(state) => onChange({ state: state as StateFilter })}
-                    aria-label="Status"
-                >
-                    {STATES.map(({ value, label }) => (
-                        <SegmentedControlItem key={value} value={value}>
-                            {label}
-                        </SegmentedControlItem>
-                    ))}
-                </SegmentedControl>
+        <div role="status" aria-label="Loading Deployments">
+            <Skeleton className="mb-2 h-3 w-13" />
+            <div className="list-group">
+                {SKELETON_ROWS.map((row) => (
+                    <div key={row} className="dep-skel" aria-hidden>
+                        <Skeleton className="size-3.5 rounded-full" />
+                        <span className="flex items-center gap-3">
+                            <Skeleton className="size-5.5" />
+                            <Skeleton className="h-3 w-22" />
+                        </span>
+                        <Skeleton className="h-3 w-3/5" />
+                        <Skeleton className="h-3 w-13" />
+                        <Skeleton className="h-3 w-10" />
+                    </div>
+                ))}
             </div>
         </div>
     );
 }
 
-const filtered = (filters: Filters) =>
-    Boolean(filters.search) || filters.projectId !== ALL || filters.environmentId !== ALL || filters.state !== ALL;
-
 /** The Organization's Deployments, newest first and grouped by day, filtered on the server and paged. */
-export default function DeploymentsList() {
-    const [filters, setFilters] = useState<Filters>({ search: "", projectId: ALL, environmentId: ALL, state: ALL });
+export default function DeploymentsList({ filters, onClear }: { filters: Filters; onClear: () => void }) {
     const search = useDebounced(filters.search.trim());
     const list = useApiInfiniteQuery(appContracts.listDeployments, {
-        query: {
-            limit: DEPLOYMENTS_PAGE_SIZE,
-            ...(search ? { search } : {}),
-            ...(filters.projectId !== ALL ? { projectId: filters.projectId } : {}),
-            ...(filters.environmentId !== ALL ? { environmentId: filters.environmentId } : {}),
-            ...(filters.state !== ALL ? { state: filters.state } : {}),
-        },
+        query: { limit: DEPLOYMENTS_PAGE_SIZE, ...deploymentsQuery(filters, search) },
     });
+    if (list.error) return <ErrorBlock presentation={presentFailure(list.error)} />;
+    if (!list.data) return <DeploymentsSkeleton />;
+    const rows = list.data.pages.flatMap(({ items }) => items.map(listRow));
     return (
-        <div className="flex flex-col gap-section-gap">
-            <FilterBar filters={filters} onChange={(next) => setFilters((current) => ({ ...current, ...next }))} />
-            {list.error ? (
-                <ErrorBlock presentation={presentFailure(list.error)} />
-            ) : list.data ? (
-                <DeploymentDays
-                    rows={list.data.pages.flatMap(({ items }) => items.map(listRow))}
-                    filtered={filtered(filters)}
-                />
-            ) : (
-                <SkeletonRows label="Loading Deployments" />
-            )}
+        <div>
+            <DeploymentDays rows={rows} filtered={isFiltered(filters)} onClear={onClear} />
             {list.hasNextPage && (
-                <Button
-                    variant="outline"
-                    className="self-center"
-                    disabled={list.isFetchingNextPage}
-                    onClick={() => void list.fetchNextPage()}
-                >
-                    {list.isFetchingNextPage ? "Loading…" : "Show more"}
-                </Button>
+                <div className="list-foot">
+                    <span>Showing {rows.length}</span>
+                    <span className="grow" />
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={list.isFetchingNextPage}
+                        onClick={() => void list.fetchNextPage()}
+                    >
+                        {list.isFetchingNextPage ? (
+                            <>
+                                <Loader size="sm" /> Loading
+                            </>
+                        ) : (
+                            "Load more"
+                        )}
+                    </Button>
+                </div>
             )}
         </div>
     );
 }
 
-function DeploymentDays({ rows, filtered }: { rows: DeploymentListRow[]; filtered: boolean }) {
+function DeploymentDays({
+    rows,
+    filtered,
+    onClear,
+}: {
+    rows: DeploymentListRow[];
+    filtered: boolean;
+    onClear: () => void;
+}) {
     const { formatDate } = useDateFormat();
     if (rows.length === 0) {
         return filtered ? (
-            <EmptyState size="sm" icon={ProductIcon.deployment} title="No Deployments match these filters" />
+            <EmptyState
+                icon={ProductIcon.deployment}
+                title="No Deployments match"
+                description="Nothing deployed with those filters."
+                action={
+                    <Button size="sm" variant="outline" onClick={onClear}>
+                        Clear filters
+                    </Button>
+                }
+            />
         ) : (
             <EmptyState
                 icon={ProductIcon.deployment}
@@ -160,9 +129,9 @@ function DeploymentDays({ rows, filtered }: { rows: DeploymentListRow[]; filtere
     }
     const now = new Date();
     return groupByDay(rows, (date) => dayLabel(date, now, formatDate)).map(({ day, rows: dayRows }) => (
-        <section key={day} aria-label={day} className="space-y-2">
-            <h2 className="text-heading-14 text-muted-foreground">{day}</h2>
-            <ul className="divide-y overflow-hidden rounded-lg border">
+        <section key={day} aria-label={day}>
+            <h2 className="day-label">{day}</h2>
+            <ul className="list-group dep-list">
                 {dayRows.map((row) => (
                     <DeploymentListItem key={row.id} row={row} />
                 ))}

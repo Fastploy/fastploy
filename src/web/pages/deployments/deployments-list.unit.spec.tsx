@@ -5,8 +5,15 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import { appContracts } from "@/shared/contracts/app";
 import type { DeploymentRow } from "@/shared/contracts/app/deployments";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
-import { summaryLine } from "./deployment-history.utils";
+import { failureLine } from "./deployment-history.utils";
+import { cliLogsCommand } from "./deployment-row-actions";
+import { deploymentsQuery, type Filters, NO_FILTERS } from "./deployments-filters";
 import DeploymentsList from "./deployments-list";
+
+const onClear = vi.fn();
+vi.mock("@/web/lib/permissions/use-permissions", () => ({
+    usePermissions: () => ({ permissions: { canWriteApp: () => true } }),
+}));
 
 const NOW = new Date("2026-11-24T15:00:00Z");
 const reason = "The image ghcr.io/acme/web:1 does not exist. Check its name and tag.";
@@ -35,12 +42,12 @@ const row = (id: string, overrides: Partial<DeploymentRow> = {}): DeploymentRow 
     ...overrides,
 });
 
-function renderList(rows: DeploymentRow[]) {
+function renderList(rows: DeploymentRow[], filters: Filters = NO_FILTERS) {
     const api = createTestApi();
     api.answer(appContracts.listDeployments, { items: rows, nextCursor: null });
     api.answer(appContracts.listProjects, { projects: [], computes: [] });
     const routing = createTestRouter("/deployments");
-    render(<DeploymentsList />, {
+    render(<DeploymentsList filters={filters} onClear={onClear} />, {
         wrapper: ({ children }: { children: ReactNode }) => (
             <routing.wrapper>
                 <api.wrapper>
@@ -65,7 +72,7 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-it("groups by day and says what shipped, who started it, and where a failure stopped", async () => {
+it("groups by day and says what shipped, who started it and how, and where a failure stopped", async () => {
     renderList([
         row("1", {
             status: "DEPLOYING",
@@ -100,25 +107,35 @@ it("groups by day and says what shipped, who started it, and where a failure sto
     expect(within(today).getByText("a41f9c2")).toBeTruthy();
     expect(within(today).getByText("Push to main")).toBeTruthy();
     expect(within(today).getByRole("list", { name: "Progress" }).textContent).toMatch(/QueuedBuildDeploy2:00Live/);
-    expect(within(today).getByText("Stopped at Pull.")).toBeTruthy();
-    expect(within(today).getByText(reason)).toBeTruthy();
+    expect(within(today).getByText(`Stopped at Pull. ${reason}`)).toBeTruthy();
     expect(
         within(today)
             .getAllByRole("link", { name: "Logs" })
             .map((link) => link.getAttribute("href")),
     ).toEqual(["/project-1/env-1/app-1/deployments?logs=1", "/project-1/env-1/app-2/deployments?logs=2"]);
+    // The row opens its log.
     expect(within(today).getByRole("link", { name: "App 1" }).getAttribute("href")).toBe(
-        "/project-1/env-1/app-1/deployments",
+        "/project-1/env-1/app-1/deployments?logs=1",
     );
+    // Under way it can be cancelled; failed, there is nothing to roll back to.
+    expect(within(today).getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(within(today).queryByRole("button", { name: "Roll back" })).toBeNull();
 
     const yesterday = screen.getByRole("region", { name: "Yesterday" });
     expect(within(yesterday).getByText("Replaced")).toBeTruthy();
-    expect(within(yesterday).getByText("Deploy by alex · Rebuild")).toBeTruthy();
-    expect(within(yesterday).getByRole("button", { name: "Copy commit SHA" })).toBeTruthy();
+    expect(within(yesterday).getByText("Deploy · Rebuild")).toBeTruthy();
+    expect(within(yesterday).getByText("alex")).toBeTruthy();
+    expect(within(yesterday).getByRole("button", { name: "Roll back" })).toBeTruthy();
+    expect(within(yesterday).getByRole("button", { name: "More for App 3" })).toBeTruthy();
 
     expect(screen.getAllByRole("region")).toHaveLength(3);
     expect(screen.getByText("ghcr.io/acme/web:1.29")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy image" })).toBeTruthy();
+    // The live one deploys again.
+    expect(
+        within(screen.getByText("ghcr.io/acme/web:1.29").closest("li") as HTMLElement).getByRole("button", {
+            name: "Redeploy",
+        }),
+    ).toBeTruthy();
 });
 
 it("shows a database's Deployment waiting for image storage, then copying its image, where others are queued", async () => {
@@ -134,29 +151,50 @@ it("shows a database's Deployment waiting for image storage, then copying its im
     ]);
 });
 
-it("asks the API for what the filters choose, and says when nothing matches", async () => {
-    const api = renderList([]);
-    expect(await screen.findByText("No deployments yet")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("radio", { name: "Failed" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search Deployments" }), { target: { value: "cart" } });
+it("asks the API for what the filters choose, and offers to clear them when nothing matches", async () => {
+    const api = renderList([], { ...NO_FILTERS, state: "failed", search: "cart" });
     await vi.advanceTimersByTimeAsync(300);
-
-    expect(await screen.findByText("No Deployments match these filters")).toBeTruthy();
+    expect(await screen.findByText("No Deployments match")).toBeTruthy();
     const queries = api.calls
         .filter(({ contract }) => contract === appContracts.listDeployments)
         .map(({ query }) => query);
     expect(queries.at(-1)).toMatchObject({ state: "failed", search: "cart", limit: "50" });
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(onClear).toHaveBeenCalledOnce();
 });
 
-it("says what is under way and what failed in the last day", () => {
-    expect(summaryLine({ active: 1, failedLastDay: 1, failedLastDayStillRunning: 1 })).toBe(
-        "1 deploying now · 1 failed in the last 24 hours, its previous version still running",
+it("says when there is no Deployment yet", async () => {
+    renderList([]);
+    expect(await screen.findByText("No deployments yet")).toBeTruthy();
+});
+
+it("adds a query key only for a filter that narrows, so the unfiltered list is the one the page's loader read", () => {
+    expect(deploymentsQuery(NO_FILTERS, "")).toEqual({});
+    expect(deploymentsQuery({ ...NO_FILTERS, state: "active" }, "")).toEqual({ state: "active" });
+    expect(deploymentsQuery({ ...NO_FILTERS, state: "SUPERSEDED", projectId: "p" }, "web")).toEqual({
+        status: "SUPERSEDED",
+        projectId: "p",
+        search: "web",
+    });
+});
+
+it("says what failed in the last day", () => {
+    expect(failureLine({ active: 1, failedLastDay: 1, failedLastDayStillRunning: 1 })).toBe(
+        "1 failed in the last 24 hours, its previous version still running",
     );
-    expect(summaryLine({ active: 0, failedLastDay: 3, failedLastDayStillRunning: 1 })).toBe(
+    expect(failureLine({ active: 0, failedLastDay: 3, failedLastDayStillRunning: 1 })).toBe(
         "3 failed in the last 24 hours, 1 with their previous version still running",
     );
-    expect(summaryLine({ active: 0, failedLastDay: 0, failedLastDayStillRunning: 0 })).toBe(
+    expect(failureLine({ active: 0, failedLastDay: 0, failedLastDayStillRunning: 0 })).toBe(
         "No failures in the last 24 hours",
+    );
+});
+
+it("writes the CLI command for a Deployment's log, quoting names a shell would split", () => {
+    expect(cliLogsCommand({ id: "d1", appName: "web", projectName: "Shop", environmentName: "production" })).toBe(
+        "fastploy logs web --deployment-id d1 --project Shop --environment production",
+    );
+    expect(cliLogsCommand({ id: "d1", appName: "web", projectName: "Bob's shop", environmentName: "pr 12" })).toBe(
+        "fastploy logs web --deployment-id d1 --project 'Bob'\\''s shop' --environment 'pr 12'",
     );
 });

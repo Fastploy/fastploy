@@ -76,13 +76,11 @@ export function groupByDay<T extends { createdAt: Date }>(rows: T[], label: (dat
 
 type Summary = { active: number; failedLastDay: number; failedLastDayStillRunning: number };
 
-/** "1 deploying now · 1 failed in the last 24 hours, its previous version still running". */
-export function summaryLine({ active, failedLastDay, failedLastDayStillRunning }: Summary) {
-    const failed =
-        failedLastDay === 0
-            ? "No failures in the last 24 hours"
-            : `${failedLastDay} failed in the last 24 hours${stillRunning(failedLastDay, failedLastDayStillRunning)}`;
-    return [active > 0 && `${active} deploying now`, failed].filter(Boolean).join(" · ");
+/** The failures half of the line under the title: "1 failed in the last 24 hours, its previous version still running". */
+export function failureLine({ failedLastDay, failedLastDayStillRunning }: Summary) {
+    return failedLastDay === 0
+        ? "No failures in the last 24 hours"
+        : `${failedLastDay} failed in the last 24 hours${stillRunning(failedLastDay, failedLastDayStillRunning)}`;
 }
 
 function stillRunning(failed: number, running: number) {

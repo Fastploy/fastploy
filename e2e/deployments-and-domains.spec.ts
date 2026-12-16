@@ -17,11 +17,11 @@ test("Deployments lists the seeded Deployments by day, with their statuses and w
     await expect(page.getByRole("tab", { name: "History", selected: true })).toBeVisible();
     const { appName, projectName, staging } = seed.acme;
     const expected = [
-        [appName, projectName, "Deployed", "1 hour ago"],
-        [staging.appName, staging.projectName, "Deployed", "1 hour ago"],
-        [appName, projectName, "Cancelled", "2 hours ago"],
-        [appName, projectName, "Failed", "3 hours ago"],
-        [appName, projectName, "Replaced", "4 hours ago"],
+        [appName, projectName, "Deployed", "1h"],
+        [staging.appName, staging.projectName, "Deployed", "1h"],
+        [appName, projectName, "Cancelled", "2h"],
+        [appName, projectName, "Failed", "3h"],
+        [appName, projectName, "Replaced", "4h"],
     ];
     const rows = page.getByRole("region", { name: "Today" }).getByRole("listitem");
     await expect(rows).toHaveCount(expected.length);
@@ -32,7 +32,8 @@ test("Deployments lists the seeded Deployments by day, with their statuses and w
     await expect(failed).toContainText("The image couldn't be pulled.");
     await expect(failed.getByRole("link", { name: "Logs" })).toBeVisible();
 
-    await page.getByRole("radio", { name: "Failed" }).click();
+    await page.getByRole("combobox", { name: "Status" }).click();
+    await page.getByRole("option", { name: "Failed" }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText("The image couldn't be pulled.");
 });
