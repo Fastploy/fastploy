@@ -103,7 +103,7 @@ export function ReferenceValueInput({
                     align="start"
                     onOpenAutoFocus={(event) => event.preventDefault()}
                     onCloseAutoFocus={(event) => event.preventDefault()}
-                    className="w-(--radix-popover-trigger-width) p-1"
+                    className="w-(--radix-popover-trigger-width) min-w-0 max-w-none p-1"
                 >
                     {options.map((option, index) => (
                         <div

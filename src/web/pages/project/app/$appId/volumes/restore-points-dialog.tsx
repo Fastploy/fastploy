@@ -60,7 +60,7 @@ export function RestorePointsDialog({
                         survive losing the Server.
                     </DialogDescription>
                 </DialogHeader>
-                <DialogBody className="p-0">
+                <DialogBody className="mt-4 border-t p-0">
                     <RestorePointList volume={volume} readonly={readonly} />
                 </DialogBody>
             </DialogContent>

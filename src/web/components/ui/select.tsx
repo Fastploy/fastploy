@@ -65,8 +65,8 @@ const SelectContent = React.forwardRef<
         <SelectPrimitive.Content
             ref={ref}
             className={cn(
-                // The design's glass `.menu`.
-                "menu relative z-popover max-h-96 overflow-hidden",
+                // The design's glass `.menu`, as wide as its field: a list wider than the menu's 320px cap keeps its ticks.
+                "menu relative z-popover max-h-96 min-w-(--radix-select-trigger-width) max-w-none overflow-hidden",
                 position === "popper" &&
                     "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
                 className,

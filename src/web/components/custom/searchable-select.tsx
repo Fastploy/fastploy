@@ -56,7 +56,7 @@ export function SearchableSelect({
                 </span>
                 <ChevronDown className="size-4 shrink-0 opacity-50" />
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
+            <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-0 max-w-none p-0">
                 <Command>
                     {items.length >= searchThreshold && <CommandInput placeholder={searchPlaceholder} />}
                     <CommandList>
