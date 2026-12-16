@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.85.0](https://github.com/Fastploy/fastploy/compare/v0.84.0...v0.85.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's App panel tabs ([#164](https://github.com/Fastploy/fastploy/issues/164)) ([a0f98a9](https://github.com/Fastploy/fastploy/commit/a0f98a9de09be821b2ea803f6ffede4cb4a24179))
+
 ## [0.84.0](https://github.com/Fastploy/fastploy/compare/v0.83.1...v0.84.0) (2026-12-16)
 
 ### Features
