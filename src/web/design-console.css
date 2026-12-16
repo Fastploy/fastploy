@@ -148,7 +148,7 @@
     align-content: start;
 }
 .operator .op-cols .section,
-fieldset.op-col {
+.operator fieldset.op-col {
     min-width: 0;
 }
 .operator .op-col .section {
