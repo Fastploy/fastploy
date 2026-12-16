@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { deploymentTriggerZodModel } from "@/shared/model/deployment-info.model";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -10,9 +10,11 @@ import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiInfiniteQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
+import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { deploymentOrigin } from "@/web/pages/project/app/$appId/overview/deployments.utils";
 import { dayLabel, groupByDay, isRequestedRebuild } from "./deployment-history.utils";
 import { DeploymentListItem, type DeploymentListRow } from "./deployment-row";
+import { useDeployingApps, useDeploymentCommands } from "./deployment-row-actions";
 import { deploymentsQuery, type Filters, isFiltered } from "./deployments-filters";
 import { DEPLOYMENTS_PAGE_SIZE } from "./deployments-paging";
 
@@ -67,9 +69,9 @@ export default function DeploymentsList({ filters, onClear }: { filters: Filters
     const list = useApiInfiniteQuery(appContracts.listDeployments, {
         query: { limit: DEPLOYMENTS_PAGE_SIZE, ...deploymentsQuery(filters, search) },
     });
+    const rows = useMemo(() => list.data?.pages.flatMap(({ items }) => items.map(listRow)) ?? [], [list.data]);
     if (list.error) return <ErrorBlock presentation={presentFailure(list.error)} />;
     if (!list.data) return <DeploymentsSkeleton />;
-    const rows = list.data.pages.flatMap(({ items }) => items.map(listRow));
     return (
         <div>
             <DeploymentDays rows={rows} filtered={isFiltered(filters)} onClear={onClear} />
@@ -107,6 +109,9 @@ function DeploymentDays({
     onClear: () => void;
 }) {
     const { formatDate } = useDateFormat();
+    const { permissions } = usePermissions();
+    const commands = useDeploymentCommands();
+    const deploying = useDeployingApps(rows);
     if (rows.length === 0) {
         return filtered ? (
             <EmptyState
@@ -133,7 +138,13 @@ function DeploymentDays({
             <h2 className="day-label">{day}</h2>
             <ul className="list-group dep-list">
                 {dayRows.map((row) => (
-                    <DeploymentListItem key={row.id} row={row} />
+                    <DeploymentListItem
+                        key={row.id}
+                        row={row}
+                        canDeploy={permissions?.canWriteApp(row.appId, row.projectId) === true}
+                        deploying={deploying.has(row.appId)}
+                        commands={commands}
+                    />
                 ))}
             </ul>
         </section>

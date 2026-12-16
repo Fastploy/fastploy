@@ -15,7 +15,9 @@ const CRUMBS = [{ name: "Deployments", url: "/deployments" }];
 /** The line under the title: what deploys now, and what failed in the last day; a skeleton holds its place. */
 function Summary() {
     const { data, isPending } = useApiQuery(appContracts.getDeploymentsSummary);
-    if (!data) return isPending ? <Skeleton className="mt-2 h-4 w-72 max-w-full" /> : null;
+    if (isPending) return <Skeleton className="mt-2 h-4 w-72 max-w-full" />;
+    // A summary that could not load keeps its line, so the page below it does not move.
+    if (!data) return <p className="sub">The summary could not load</p>;
     return (
         <p className="sub">
             {data.active > 0 && (

@@ -232,3 +232,34 @@ it("shows 25 Builds, then 25 more on Load more", async () => {
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(30);
 });
+
+it("says when the Builds could not load, and reads them again on Try again", async () => {
+    listed = new ApiProblem(503, { detail: "Compute offline" });
+    const routing = createTestRouter("/builds");
+    render(<BuildsTable filters={NO_FILTERS} onClear={mocks.clear} />, {
+        wrapper: ({ children }: { children: ReactNode }) => (
+            <routing.wrapper>
+                <api.wrapper>
+                    <TooltipProvider>{children}</TooltipProvider>
+                </api.wrapper>
+            </routing.wrapper>
+        ),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    listed = { builds: [build("back")], available: true };
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("App back")).toBeTruthy();
+});
+
+it("counts the metrics over the Project picked, not over the search", async () => {
+    renderBuilds(
+        [
+            build("web", { status: "RUNNING", completionTime: undefined }),
+            build("api", { status: "RUNNING", completionTime: undefined, projectId: "other" }),
+        ],
+        true,
+        { ...NO_FILTERS, projectId: "project", search: "nothing like it" },
+    );
+    await screen.findByText("No builds match");
+    expect(kpi("In progress")).toBe("In progress1Queued or building");
+});

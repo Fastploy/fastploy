@@ -1,4 +1,11 @@
-import { IconCircleCheckFilled, IconCircleXFilled } from "@tabler/icons-react";
+import {
+    IconCircleCheckFilled,
+    IconCircleXFilled,
+    IconDots,
+    IconFileText,
+    IconPlayerStop,
+    IconSitemap,
+} from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { formatDuration } from "@/shared/format/date";
@@ -6,14 +13,22 @@ import { environmentLabel } from "@/shared/format/environment";
 import type { GlobalBuildJobModel } from "@/shared/model/global-build-job.model";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import EmptyState from "@/web/components/custom/empty-state";
+import { ErrorBlock } from "@/web/components/custom/error-block";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/web/components/ui/dropdown-menu";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { Loader } from "@/web/components/ui/loader";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
@@ -59,6 +74,7 @@ function buildKpis(builds: GlobalBuildJobModel[], now = Date.now()) {
     };
 }
 
+/** The three build metrics, over the Builds of the Project and Environment picked; the search narrows only the list. */
 function BuildsSummary({ kpis }: { kpis: ReturnType<typeof buildKpis> }) {
     return (
         <section className="stats three build-stats" aria-label="Build metrics">
@@ -175,16 +191,53 @@ function BuildRow({
             <RelativeTime at={item.startTime} short className="meta" />
             <span className="meta num">{buildDuration(item)}</span>
             <span className="row-actions">
-                {item.deploymentId && (
-                    <Button size="xs" variant="outline" onClick={onLogs}>
-                        Logs
-                    </Button>
-                )}
-                {canStop && (
-                    <Button size="xs" variant="destructive" onClick={Actions.handler(onStop)}>
-                        Stop
-                    </Button>
-                )}
+                <span className="row-inline">
+                    {item.deploymentId && (
+                        <Button size="xs" variant="outline" onClick={onLogs}>
+                            Logs
+                        </Button>
+                    )}
+                    {canStop && (
+                        <Button size="xs" variant="destructive" onClick={Actions.handler(onStop)}>
+                            Stop
+                        </Button>
+                    )}
+                </span>
+                {/* On touch screens and phones the buttons give way to this menu, which holds them all. */}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="xs row-more"
+                            aria-label={`More for ${item.orphaned ? "Deleted App" : item.appName}`}
+                        >
+                            <IconDots />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        {item.deploymentId && (
+                            <DropdownMenuItem onSelect={onLogs}>
+                                <IconFileText />
+                                Logs
+                            </DropdownMenuItem>
+                        )}
+                        {canStop && (
+                            <DropdownMenuItem tone="destructive" onSelect={Actions.handler(onStop)}>
+                                <IconPlayerStop />
+                                Stop build
+                            </DropdownMenuItem>
+                        )}
+                        {!item.orphaned && (
+                            <DropdownMenuItem asChild>
+                                <Link href={appPath(item)}>
+                                    <IconSitemap />
+                                    Open App on canvas
+                                </Link>
+                            </DropdownMenuItem>
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </span>
         </li>
     );
@@ -204,12 +257,16 @@ function BuildsSkeleton() {
             </div>
             <div className="list-group">
                 {SKELETON_ROWS.map((row) => (
-                    <div key={row} className="dep-skel" aria-hidden>
-                        <Skeleton className="size-3.5 rounded-full" />
-                        <Skeleton className="h-3 w-22" />
-                        <Skeleton className="h-3 w-3/5" />
-                        <Skeleton className="h-3 w-13" />
-                        <Skeleton className="h-3 w-10" />
+                    <div key={row} className="bq skel" aria-hidden>
+                        <span className="who-app">
+                            <Skeleton className="size-5.5" />
+                            <Skeleton className="h-3 w-22" />
+                        </span>
+                        <Skeleton className="bstat h-3 w-14" />
+                        <Skeleton className="commit h-3 w-3/5" />
+                        <Skeleton className="meta method h-3 w-16" />
+                        <Skeleton className="meta h-3 w-8" />
+                        <Skeleton className="meta num h-3 w-10 justify-self-end" />
                     </div>
                 ))}
             </div>
@@ -310,15 +367,29 @@ export default function BuildsTable({ filters, onClear }: { filters: Filters; on
     const activityKey = useDeploymentActivity((state) =>
         state.activities.map(({ deploymentId, status }) => `${deploymentId}:${status}`).join(),
     );
-    const { data, refetch } = useApiQuery(appContracts.listBuilds, {}, { refetchInterval: 30_000 });
+    const { data, error, refetch } = useApiQuery(appContracts.listBuilds, {}, { refetchInterval: 30_000 });
     const builds = useMemo(() => data?.builds ?? [], [data]);
-    const kpis = useMemo(() => buildKpis(builds), [builds]);
+    const { projectId, environmentId } = filters;
+    // The metrics follow the Project and Environment picked, as the list does; the search narrows only the list.
+    const kpis = useMemo(
+        () => buildKpis(filterBuilds(builds, { search: "", projectId, environmentId, state: "all" })),
+        [builds, projectId, environmentId],
+    );
     const rows = useMemo(() => filterBuilds(builds, filters), [builds, filters]);
 
     useEffect(() => {
         if (activityKey) void refetch();
     }, [activityKey, refetch]);
 
+    if (!data && error)
+        return (
+            <div className="grid justify-items-start gap-3">
+                <ErrorBlock presentation={presentFailure(error)} className="w-full" />
+                <Button size="sm" variant="outline" onClick={() => void refetch()}>
+                    Try again
+                </Button>
+            </div>
+        );
     if (!data) return <BuildsSkeleton />;
     if (!data.available)
         return (

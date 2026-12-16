@@ -76,16 +76,19 @@ export function groupByDay<T extends { createdAt: Date }>(rows: T[], label: (dat
 
 type Summary = { active: number; failedLastDay: number; failedLastDayStillRunning: number };
 
-/** The failures half of the line under the title: "1 failed in the last 24 hours, its previous version still running". */
+/**
+ * The failures half of the line under the title: "1 failed in the last 24 hours, its App still has a Live Deployment".
+ * The count behind the second half is of failed Deployments whose App has some Live Deployment, so it says no more.
+ */
 export function failureLine({ failedLastDay, failedLastDayStillRunning }: Summary) {
     return failedLastDay === 0
         ? "No failures in the last 24 hours"
-        : `${failedLastDay} failed in the last 24 hours${stillRunning(failedLastDay, failedLastDayStillRunning)}`;
+        : `${failedLastDay} failed in the last 24 hours${stillLive(failedLastDay, failedLastDayStillRunning)}`;
 }
 
-function stillRunning(failed: number, running: number) {
-    if (running === 0) return "";
-    if (running === failed)
-        return failed === 1 ? ", its previous version still running" : ", their previous versions still running";
-    return `, ${running} with their previous version still running`;
+function stillLive(failed: number, live: number) {
+    if (live === 0) return "";
+    if (live === failed)
+        return failed === 1 ? ", its App still has a Live Deployment" : ", their Apps still have a Live Deployment";
+    return `, ${live} of them on an App that still has a Live Deployment`;
 }

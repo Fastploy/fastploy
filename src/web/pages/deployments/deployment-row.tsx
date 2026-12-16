@@ -8,7 +8,9 @@ import {
     IconCopy,
     IconDots,
     IconFileCode,
+    IconFileText,
     IconLock,
+    IconPlayerStop,
     IconPlayerStopFilled,
     IconRefresh,
     IconRocket,
@@ -17,7 +19,7 @@ import {
     IconTerminal2,
     IconWebhook,
 } from "@tabler/icons-react";
-import type { ComponentType } from "react";
+import { type ComponentType, memo, useRef, useState } from "react";
 import type { DeploymentRow as DeploymentRecord } from "@/shared/contracts/app/deployments";
 import { formatClock } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
@@ -41,12 +43,11 @@ import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { Loader } from "@/web/components/ui/loader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
-import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deployStep, deploySteps, stoppedAt } from "./deployment-history.utils";
-import { cliLogsCommand, copyText, useRedeploy, useRollBackTo, useStopDeployment } from "./deployment-row-actions";
+import { cliLogsCommand, copyText, type DeploymentCommands } from "./deployment-row-actions";
 
 /** A Deployment as its row shows it: what started it, and whether someone asked to rebuild. */
 export type DeploymentListRow = DeploymentRecord & {
@@ -60,14 +61,20 @@ export type DeploymentListRow = DeploymentRecord & {
 function shipped(row: DeploymentListRow) {
     if (row.image) {
         const { tag, digest } = imageDeploymentSource(row.image, row.imageDigest);
-        return { title: row.image, source: digest ?? tag, copy: row.image, copied: "Image", image: true };
+        return {
+            title: row.image,
+            source: digest ?? tag,
+            sourceTitle: digest ? "Image digest" : "Image",
+            copy: row.image,
+            copied: "Image",
+        };
     }
     return {
         title: row.gitCommitMessage?.trim().split("\n")[0] || undefined,
         source: row.gitCommitHash?.slice(0, 7),
+        sourceTitle: row.gitCommitHash ?? undefined,
         copy: row.gitCommitHash ?? undefined,
         copied: "Commit SHA",
-        image: false,
     };
 }
 
@@ -79,8 +86,8 @@ function whyLine(row: DeploymentListRow) {
     return undefined;
 }
 
-/** A Deployment's state as the row's glyph, with its word for the keyboard, the screen reader and the pointer. */
-function Glyph({ status, why }: { status: string; why?: string }) {
+/** A Deployment's state as the row's glyph: its word for the screen reader, and in a tooltip for the pointer. */
+function Glyph({ status }: { status: string }) {
     const { label, busy } = describeStatus("deployment", status);
     const glyph = busy ? (
         <Loader />
@@ -96,14 +103,10 @@ function Glyph({ status, why }: { status: string; why?: string }) {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <button
-                    type="button"
-                    className="glyph relative z-raised rounded-sm focus-visible:focus-ring"
-                    aria-label={why ? `${label}: ${why}` : label}
-                >
+                <span className="glyph relative z-raised">
                     {glyph}
                     <span className="sr-only">{label}</span>
-                </button>
+                </span>
             </TooltipTrigger>
             <TooltipContent>{label}</TooltipContent>
         </Tooltip>
@@ -124,31 +127,43 @@ const TRIGGER_ICONS: Record<string, ComponentType<{ className?: string; "aria-hi
     settings: IconSettings,
 };
 
-/** What started it, after its icon; a requested rebuild says so. */
-function Trigger({ row }: { row: DeploymentListRow }) {
-    const text = [row.origin, row.rebuild && "Rebuild"].filter(Boolean).join(" · ");
-    if (!text) return <span className="trig" />;
+/** What started it, such as "Push to main"; a requested rebuild says so. */
+const originText = (row: DeploymentListRow) => [row.origin, row.rebuild && "Rebuild"].filter(Boolean).join(" · ");
+
+/**
+ * What started it, after its icon: its own column on wide pages, and a line under the change where that column folds
+ * away (`trig-line`), so it stays in sight wherever the row has room.
+ */
+function Trigger({ row, className = "trig" }: { row: DeploymentListRow; className?: string }) {
+    const text = originText(row);
+    if (!text) return <span className={className} />;
     const Icon = TRIGGER_ICONS[row.trigger] ?? IconRocket;
     return (
-        <span className="trig" title={text}>
+        <span className={className} title={text}>
             <Icon aria-hidden />
             <span className="truncate">{text}</span>
         </span>
     );
 }
 
-/** Who started it: their face, with the name on hover and for the screen reader. */
-function Who({ name }: { name: string | null }) {
-    if (!name) return <span className="who" />;
+/** Who started it, as their face; its tooltip names them and what started it, and so does the screen reader. */
+function Who({ row }: { row: DeploymentListRow }) {
+    const said = [row.triggeredBy, originText(row)].filter(Boolean).join(" · ");
+    if (!said) return <span className="who" />;
+    const Icon = TRIGGER_ICONS[row.trigger] ?? IconRocket;
     return (
         <Tooltip>
             <TooltipTrigger asChild>
                 <span className="who relative z-raised">
-                    <Avatar name={name} size="sm" />
-                    <span className="sr-only">{name}</span>
+                    {row.triggeredBy ? (
+                        <Avatar name={row.triggeredBy} size="sm" />
+                    ) : (
+                        <Icon className="size-3.5 text-ink-4" aria-hidden />
+                    )}
+                    <span className="sr-only">{said}</span>
                 </span>
             </TooltipTrigger>
-            <TooltipContent>{name}</TooltipContent>
+            <TooltipContent>{said}</TooltipContent>
         </Tooltip>
     );
 }
@@ -173,43 +188,94 @@ function Steps({ at, startedAt, imageCopy }: { at: number; startedAt: Date; imag
     );
 }
 
-/** The row's actions, over its end on hover and focus: the log, the next thing to do, then the rest in a menu. */
-function RowActions({ row }: { row: DeploymentListRow }) {
-    const { permissions } = usePermissions();
-    const canDeploy = permissions?.canWriteApp(row.appId, row.projectId) === true;
-    const stop = useStopDeployment();
-    const redeploy = useRedeploy();
-    const rollBack = useRollBackTo();
+type RowState = {
+    row: DeploymentListRow;
+    /** The person may deploy this App. */
+    canDeploy: boolean;
+    /** Another Deployment of this App is under way, so a Redeploy would replace it. */
+    deploying: boolean;
+    commands: DeploymentCommands;
+};
+
+const DEPLOYING_NOW = "This App is deploying now. Redeploy once it finishes.";
+
+/** The one next step a row offers, beside Logs: cancel what runs, deploy the live one again, or bring a replaced one back. */
+function nextAction({ row, canDeploy, deploying }: Omit<RowState, "commands">) {
+    if (!canDeploy) return undefined;
+    if (describeStatus("deployment", row.status).busy)
+        return { label: "Cancel", run: "stop" as const, held: false, Icon: IconPlayerStop };
+    if (row.status === "APPLIED")
+        return { label: "Redeploy", run: "redeploy" as const, held: deploying, Icon: IconRefresh };
+    if (row.status === "SUPERSEDED")
+        return { label: "Roll back", run: "rollBack" as const, held: false, Icon: IconArrowBackUp };
+    return undefined;
+}
+
+/** The next step as a button: held back with its reason while the App deploys. */
+function NextButton({ next, run }: { next: NonNullable<ReturnType<typeof nextAction>>; run: () => Promise<unknown> }) {
+    if (!next.held)
+        return (
+            <Button size="xs" variant="outline" onClick={Actions.handler(run)}>
+                {next.label}
+            </Button>
+        );
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <Button size="xs" variant="outline" aria-disabled="true">
+                    {next.label}
+                </Button>
+            </TooltipTrigger>
+            <TooltipContent>{DEPLOYING_NOW}</TooltipContent>
+        </Tooltip>
+    );
+}
+
+/**
+ * The row's actions: on hover, the log and the next step over the row's end, then the menu. On touch screens and
+ * phones only the menu shows, in its own column, and it holds every action.
+ */
+function RowActions(state: RowState) {
+    const { row, commands } = state;
+    const inline = useRef<HTMLSpanElement>(null);
+    // Whether the buttons beside the menu are hidden, read as the menu opens: then the menu offers them too.
+    const [compact, setCompact] = useState(false);
     const logs = deploymentLogsHref({ ...row, deploymentId: row.id });
     const { copy, copied } = shipped(row);
-    const busy = describeStatus("deployment", row.status).busy;
+    const next = nextAction(state);
+    const run = () => (next ? commands[next.run](row) : Promise.resolve());
     return (
         <span className="row-actions">
-            <Button asChild size="xs" variant="outline">
-                <Link href={logs}>Logs</Link>
-            </Button>
-            {canDeploy && busy && (
-                <Button size="xs" variant="outline" onClick={Actions.handler(() => stop(row))}>
-                    Cancel
+            <span className="row-inline" ref={inline}>
+                <Button asChild size="xs" variant="outline">
+                    <Link href={logs}>Logs</Link>
                 </Button>
-            )}
-            {canDeploy && row.status === "APPLIED" && (
-                <Button size="xs" variant="outline" onClick={Actions.handler(() => redeploy(row))}>
-                    Redeploy
-                </Button>
-            )}
-            {canDeploy && row.status === "SUPERSEDED" && (
-                <Button size="xs" variant="outline" onClick={Actions.handler(() => rollBack(row))}>
-                    Roll back
-                </Button>
-            )}
-            <DropdownMenu>
+                {next && <NextButton next={next} run={run} />}
+            </span>
+            <DropdownMenu onOpenChange={(open) => open && setCompact(inline.current?.offsetParent === null)}>
                 <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" className="xs" aria-label={`More for ${row.appName}`}>
                         <IconDots />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                    {compact && (
+                        <>
+                            <DropdownMenuItem asChild>
+                                <Link href={logs}>
+                                    <IconFileText />
+                                    Logs
+                                </Link>
+                            </DropdownMenuItem>
+                            {next && (
+                                <DropdownMenuItem disabled={next.held} onSelect={Actions.handler(run)}>
+                                    <next.Icon />
+                                    {next.held ? `${next.label} (deploying now)` : next.label}
+                                </DropdownMenuItem>
+                            )}
+                            <DropdownMenuSeparator />
+                        </>
+                    )}
                     {copy && (
                         <DropdownMenuItem onSelect={() => void copyText(copy, copied)}>
                             <IconCopy />
@@ -235,15 +301,17 @@ function RowActions({ row }: { row: DeploymentListRow }) {
 
 /**
  * One Deployment: its state, the App and where it runs, what it shipped and why it stopped, its SHA, who started it
- * and how, and when. The row opens its log; the actions cover the row's end on hover.
+ * and how, and when. The row opens its log; the actions cover the row's end on hover. The list hands every row the
+ * same commands, so a row draws again only when its own data changes.
  */
-export function DeploymentListItem({ row }: { row: DeploymentListRow }) {
+export const DeploymentListItem = memo(function DeploymentListItem(state: RowState) {
+    const { row } = state;
     const step = deployStep(row.status);
     const why = whyLine(row);
-    const { title, source, image } = shipped(row);
+    const { title, source, sourceTitle } = shipped(row);
     return (
         <li className="dep">
-            <Glyph status={row.status} why={why} />
+            <Glyph status={row.status} />
             <span className="who-app">
                 <span className="mark sm">
                     <ProductIcon.app aria-hidden />
@@ -265,14 +333,15 @@ export function DeploymentListItem({ row }: { row: DeploymentListRow }) {
                     </span>
                 )}
                 {step !== undefined && <Steps at={step} startedAt={row.createdAt} imageCopy={row.imageCopy} />}
+                <Trigger row={row} className="trig-line" />
             </span>
-            <span className="sha" title={image ? "Image digest" : (row.gitCommitHash ?? undefined)}>
+            <span className="sha" title={sourceTitle}>
                 {source}
             </span>
-            <Who name={row.triggeredBy} />
+            <Who row={row} />
             <Trigger row={row} />
             <RelativeTime at={row.createdAt} short className="when" />
-            <RowActions row={row} />
+            <RowActions {...state} />
         </li>
     );
-}
+});

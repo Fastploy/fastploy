@@ -2,7 +2,7 @@ import { IconHistory, IconPackage } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { environmentLabel } from "@/shared/format/environment";
-import { type FilterChoice, FilterPicker } from "@/web/components/custom/filter-picker";
+import { type FilterChoice, type FilterGroup, FilterPicker } from "@/web/components/custom/filter-picker";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useApiQuery } from "@/web/lib/api/use-api";
@@ -36,7 +36,18 @@ function Toolbar({
 }) {
     const projects = useApiQuery(appContracts.listProjects).data?.projects ?? [];
     const project = projects.find(({ id }) => id === filters.projectId);
-    const environments = project ? project.environments : projects.flatMap(({ environments }) => environments);
+    const environmentChoice = ({ id, name }: { id: string; name: string }) => ({
+        value: id,
+        label: environmentLabel(name),
+    });
+    // With every Project in view, each Project's Environments sit under its name: "Production" alone would repeat.
+    const environments: (FilterChoice | FilterGroup)[] = project
+        ? project.environments.map(environmentChoice)
+        : projects.map(({ id, name, environments }) => ({
+              id,
+              group: name,
+              choices: environments.map(environmentChoice),
+          }));
     return (
         <div className="toolbar dep-toolbar">
             <SearchInput
@@ -59,10 +70,7 @@ function Toolbar({
                 label="Environment"
                 value={filters.environmentId}
                 onChange={(environmentId) => onChange({ environmentId })}
-                choices={[
-                    { value: ALL, label: "All" },
-                    ...environments.map(({ id, name }) => ({ value: id, label: environmentLabel(name) })),
-                ]}
+                choices={[{ value: ALL, label: "All" }, ...environments]}
             />
             {/* Builds have no Deployment status of their own, so the Status filter belongs to History. */}
             {view === "history" && (

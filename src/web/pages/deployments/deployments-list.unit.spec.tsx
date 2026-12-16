@@ -105,7 +105,8 @@ it("groups by day and says what shipped, who started it and how, and where a fai
     const today = await screen.findByRole("region", { name: "Today" });
     expect(within(today).getByText("Show delivery dates on the cart")).toBeTruthy();
     expect(within(today).getByText("a41f9c2")).toBeTruthy();
-    expect(within(today).getByText("Push to main")).toBeTruthy();
+    // What started it shows in its column, the line that stands in for it on narrow pages, and the avatar's place.
+    expect(within(today).getAllByText("Push to main").length).toBeGreaterThan(0);
     expect(within(today).getByRole("list", { name: "Progress" }).textContent).toMatch(/QueuedBuildDeploy2:00Live/);
     expect(within(today).getByText(`Stopped at Pull. ${reason}`)).toBeTruthy();
     expect(
@@ -123,8 +124,9 @@ it("groups by day and says what shipped, who started it and how, and where a fai
 
     const yesterday = screen.getByRole("region", { name: "Yesterday" });
     expect(within(yesterday).getByText("Replaced")).toBeTruthy();
-    expect(within(yesterday).getByText("Deploy · Rebuild")).toBeTruthy();
-    expect(within(yesterday).getByText("alex")).toBeTruthy();
+    expect(within(yesterday).getAllByText("Deploy · Rebuild").length).toBeGreaterThan(0);
+    // The avatar names who and what started it, which the narrow page folds into it.
+    expect(within(yesterday).getByText("alex · Deploy · Rebuild")).toBeTruthy();
     expect(within(yesterday).getByRole("button", { name: "Roll back" })).toBeTruthy();
     expect(within(yesterday).getByRole("button", { name: "More for App 3" })).toBeTruthy();
 
@@ -136,6 +138,27 @@ it("groups by day and says what shipped, who started it and how, and where a fai
             name: "Redeploy",
         }),
     ).toBeTruthy();
+});
+
+it("holds back Redeploy on a live row while its App deploys again, and says why", async () => {
+    renderList([
+        row("2", { appId: "app-1", status: "BUILDING", createdAt: new Date("2026-11-24T14:59:00Z") }),
+        row("1", { appId: "app-1", gitCommitMessage: "Live one" }),
+        row("3", { appId: "app-3", gitCommitMessage: "Other live one" }),
+    ]);
+    const held = within((await screen.findByText("Live one")).closest("li") as HTMLElement).getByRole("button", {
+        name: "Redeploy",
+    });
+    expect(held.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.focus(held);
+    expect(
+        (await screen.findAllByText("This App is deploying now. Redeploy once it finishes.")).length,
+    ).toBeGreaterThan(0);
+    // Another App's live row still deploys again.
+    const other = within(screen.getByText("Other live one").closest("li") as HTMLElement).getByRole("button", {
+        name: "Redeploy",
+    });
+    expect(other.getAttribute("aria-disabled")).toBeNull();
 });
 
 it("shows a database's Deployment waiting for image storage, then copying its image, where others are queued", async () => {
@@ -180,10 +203,13 @@ it("adds a query key only for a filter that narrows, so the unfiltered list is t
 
 it("says what failed in the last day", () => {
     expect(failureLine({ active: 1, failedLastDay: 1, failedLastDayStillRunning: 1 })).toBe(
-        "1 failed in the last 24 hours, its previous version still running",
+        "1 failed in the last 24 hours, its App still has a Live Deployment",
+    );
+    expect(failureLine({ active: 0, failedLastDay: 2, failedLastDayStillRunning: 2 })).toBe(
+        "2 failed in the last 24 hours, their Apps still have a Live Deployment",
     );
     expect(failureLine({ active: 0, failedLastDay: 3, failedLastDayStillRunning: 1 })).toBe(
-        "3 failed in the last 24 hours, 1 with their previous version still running",
+        "3 failed in the last 24 hours, 1 of them on an App that still has a Live Deployment",
     );
     expect(failureLine({ active: 0, failedLastDay: 0, failedLastDayStillRunning: 0 })).toBe(
         "No failures in the last 24 hours",
