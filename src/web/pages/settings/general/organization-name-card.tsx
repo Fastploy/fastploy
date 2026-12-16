@@ -37,7 +37,7 @@ export default function OrganizationNameCard({ name }: { name: string }) {
                         <span className="st-org-tile" aria-hidden="true">
                             {initialsOf(field.value || name).slice(0, 1)}
                         </span>
-                        <div className="grid gap-1.5">
+                        <div className="grid gap-2">
                             <FormControl>
                                 <Input
                                     {...field}

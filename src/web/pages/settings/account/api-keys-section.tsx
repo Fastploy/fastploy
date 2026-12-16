@@ -21,7 +21,7 @@ import { useInputDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { SetSection } from "../settings-parts";
+import { SetSection, SetTableHead } from "../settings-parts";
 import { keyExpiresSoon, keySummary } from "./api-keys.utils";
 import { CreateApiKeyDialog, type KeyProject } from "./create-api-key-dialog";
 
@@ -111,16 +111,7 @@ export default function ApiKeysSection({
             ) : (
                 <div className="table-wrap">
                     <table className="data-table st-keys">
-                        <thead>
-                            <tr>
-                                <th>Name</th>
-                                <th>Last used</th>
-                                <th>Expires</th>
-                                <th>
-                                    <span className="sr-only">Actions</span>
-                                </th>
-                            </tr>
-                        </thead>
+                        <SetTableHead columns={["Name", "Last used", "Expires"]} last="Actions" />
                         <tbody>
                             {paged.items.map((key) => {
                                 const Icon = key.source === "CLI" ? TerminalIcon : RocketIcon;

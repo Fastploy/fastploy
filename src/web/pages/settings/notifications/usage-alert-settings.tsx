@@ -24,7 +24,7 @@ import { Switch } from "@/web/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 import { cn } from "@/web/lib/utils/utils";
-import { SetFormSection } from "../settings-parts";
+import { SetFormSection, SetTableHead } from "../settings-parts";
 
 const METRIC_ICON: Record<UsageAlertKind, ComponentType<{ "aria-hidden"?: boolean }>> = {
     SERVER_CPU_HIGH: IconCpu,
@@ -66,16 +66,7 @@ export default function UsageAlertSettings({ rules }: { rules: UsageAlertRuleMod
         >
             <div className="list-group">
                 <table className="st-thr">
-                    <thead>
-                        <tr>
-                            <th>Usage</th>
-                            <th>At or past</th>
-                            <th>For</th>
-                            <th>
-                                <span className="sr-only">On</span>
-                            </th>
-                        </tr>
-                    </thead>
+                    <SetTableHead columns={["Usage", "At or past", "For"]} last="On" />
                     <tbody>
                         {rules.map((rule, index) => (
                             <UsageAlertRow key={rule.kind} rule={rule} index={index} control={form.control} />

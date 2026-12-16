@@ -22,7 +22,7 @@ function displayName(member: TeamMember) {
 }
 
 /** Members whose name or email holds the search. */
-export function matchingMembers(members: TeamMember[], query: string) {
+function matchingMembers(members: TeamMember[], query: string) {
     const words = query.trim().toLowerCase();
     if (!words) return members;
     return members.filter(({ name, email }) => `${name} ${email}`.toLowerCase().includes(words));
@@ -81,7 +81,7 @@ export default function UsersTable({
                     <tr>
                         <th>Member</th>
                         <th>
-                            <span className="inline-flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-2">
                                 Access
                                 <HelpHint label="About access">
                                     Admin can do everything, including Compute, Domains, Integrations and the Team.

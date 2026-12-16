@@ -19,7 +19,7 @@ export function SectionsLoading({ sections = 2, rows = 2 }: { sections?: number;
                     <div className="set-body">
                         {slots(rows).map((row) => (
                             <div key={row} className="set-row">
-                                <div className="grid gap-1.5">
+                                <div className="grid gap-2">
                                     <Skeleton className="h-3.5 w-32" />
                                     <Skeleton className="h-3 w-48" />
                                 </div>
@@ -40,7 +40,7 @@ export function ListLoading({ rows = 3 }: { rows?: number }) {
             {slots(rows).map((row) => (
                 <div key={row} className="row">
                     <Skeleton className="size-8 rounded-full" />
-                    <div className="grid flex-1 gap-1.5">
+                    <div className="grid flex-1 gap-2">
                         <Skeleton className="h-3.5 w-40" />
                         <Skeleton className="h-3 w-56 max-w-full" />
                     </div>

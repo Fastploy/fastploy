@@ -37,8 +37,6 @@ export default function GitHubInstallationsCard({
 }) {
     const { installations, refreshing, refresh } = useGitHubInstallations(initialInstallations);
     const installUrl = useApiMutation(appContracts.getGitHubInstallUrl);
-    const connected = installations.filter((item) => item.connectionStatus === "connected").length;
-    const checking = installations.some((item) => item.connectionStatus === "checking");
     const connect = async () => {
         try {
             window.location.assign((await installUrl.mutateAsync({})).url);
@@ -46,26 +44,12 @@ export default function GitHubInstallationsCard({
             /* The mutation showed the problem. */
         }
     };
-    const problems = installations.filter(
-        (item) => item.connectionStatus !== "connected" && item.connectionStatus !== "checking",
-    ).length;
     return (
         <IntegrationCard
             icon={<GithubIcon />}
             title="GitHub"
             status={
-                !configured ? (
-                    "Isn't available on this Fastploy yet."
-                ) : installations.length === 0 ? undefined : checking ? (
-                    <ServiceState tone="off">Checking…</ServiceState>
-                ) : (
-                    <ServiceState
-                        tone={connected === 0 ? "warn" : problems > 0 ? "warn" : "ok"}
-                        facts={installations.map(({ accountLogin }) => accountLogin)}
-                    >
-                        {connected === 0 ? "Needs attention" : problems > 0 ? `${connected} connected` : "Connected"}
-                    </ServiceState>
-                )
+                configured ? <GitHubState installations={installations} /> : "Isn't available on this Fastploy yet."
             }
             description={
                 <>
@@ -97,6 +81,28 @@ export default function GitHubInstallationsCard({
                     />
                 ))}
         </IntegrationCard>
+    );
+}
+
+/** How the connected GitHub accounts stand, then their logins; nothing while none is connected. */
+function GitHubState({ installations }: { installations: GitHubInstallationHealthModel[] }) {
+    if (installations.length === 0) return null;
+    if (installations.some((item) => item.connectionStatus === "checking")) {
+        return <ServiceState tone="off">Checking…</ServiceState>;
+    }
+    const connected = installations.filter((item) => item.connectionStatus === "connected").length;
+    const facts = installations.map(({ accountLogin }) => accountLogin);
+    if (connected === installations.length) {
+        return (
+            <ServiceState tone="ok" facts={facts}>
+                Connected
+            </ServiceState>
+        );
+    }
+    return (
+        <ServiceState tone="warn" facts={facts}>
+            {connected === 0 ? "Needs attention" : `${connected} connected`}
+        </ServiceState>
     );
 }
 

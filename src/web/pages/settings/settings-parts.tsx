@@ -155,3 +155,19 @@ export function SetHead({ title, sub, actions }: { title: string; sub?: ReactNod
         </div>
     );
 }
+
+/** A settings table's header row; the last column, named only for a screen reader, holds each row's controls. */
+export function SetTableHead({ columns, last }: { columns: string[]; last: string }) {
+    return (
+        <thead>
+            <tr>
+                {columns.map((column) => (
+                    <th key={column}>{column}</th>
+                ))}
+                <th>
+                    <span className="sr-only">{last}</span>
+                </th>
+            </tr>
+        </thead>
+    );
+}

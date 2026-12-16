@@ -42,7 +42,7 @@ export default function ProfileSection({
                 control={form.control}
                 name="name"
                 render={({ field }) => (
-                    <FormItem className="gap-1.5">
+                    <FormItem className="gap-2">
                         <FormLabel>Full name</FormLabel>
                         <div className="st-name-line">
                             <Avatar name={field.value || name} size="xl" />
