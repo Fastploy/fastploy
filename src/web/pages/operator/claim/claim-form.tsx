@@ -17,7 +17,7 @@ export default function ClaimForm() {
     return (
         // react-doctor-disable-next-line react-doctor/no-prevent-default -- a client-side submission on purpose: the token goes to /api/app/platform/bootstrap through the typed client with a progress toast; there is no server function for a form action to call.
         <form
-            className="space-y-4"
+            className="grid gap-4"
             onSubmit={Actions.handler(async (event) => {
                 event.preventDefault();
                 setPending(true);
@@ -33,7 +33,7 @@ export default function ClaimForm() {
                 }
             })}
         >
-            <div className="flex flex-col gap-3">
+            <div className="grid gap-2">
                 <Label htmlFor="bootstrap-token">Bootstrap token</Label>
                 <Input
                     id="bootstrap-token"
@@ -43,6 +43,7 @@ export default function ClaimForm() {
                     value={token}
                     onChange={(event) => setToken(event.target.value)}
                     placeholder="Paste the one-time token"
+                    className="font-mono"
                     minLength={32}
                     required
                 />

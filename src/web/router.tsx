@@ -93,6 +93,8 @@ declare module "@tanstack/react-router" {
         fullPanel?: boolean;
         /** A Platform console page: the console's wider page column (design-console.css). */
         console?: boolean;
+        /** A page that stands alone, with no sidebar or top bar, even when signed in (the console's claim card). */
+        alone?: boolean;
     }
 }
 
@@ -254,8 +256,10 @@ const routeTree = rootRoute.addChildren([
         ],
     ),
     operatorConsoleRoute.addChildren([
-        pageRoute(operator, "accept-invitation", () => import("./pages/operator/accept-invitation/page")),
-        pageRoute(operator, "claim", () => import("./pages/operator/claim/page")),
+        pageRoute(operator, "accept-invitation", () => import("./pages/operator/accept-invitation/page"), undefined, {
+            alone: true,
+        }),
+        pageRoute(operator, "claim", () => import("./pages/operator/claim/page"), undefined, { alone: true }),
         operatorConsoleLayout.addChildren([
             pageRoute(
                 console_,

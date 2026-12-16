@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useRouteContext } from "@tanstack/react-router";
+import { Outlet, useLocation, useMatches, useRouteContext } from "@tanstack/react-router";
 import { Suspense } from "react";
 import AppLiveStatusProvider from "@/web/components/custom/app-live-status-provider";
 import { ConfirmDialog } from "@/web/components/custom/confirm-dialog";
@@ -33,10 +33,20 @@ function Page() {
  */
 const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(\/|$)/;
 
-/** The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. */
+/**
+ * The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs, and so does everyone on
+ * a page that stands alone (the console's claim and invitation cards), which shows its own loading state.
+ */
 function Frame() {
     const signedIn = useSignedIn();
     const pathname = useLocation({ select: (location) => location.pathname });
+    const alone = useMatches({ select: (matches) => matches.some((match) => match.staticData?.alone) });
+    if (alone)
+        return (
+            <Suspense fallback={null}>
+                <Outlet />
+            </Suspense>
+        );
     // While /me answers, a dashboard page already stands in its frame, so nothing moves when it arrives.
     if (signedIn === undefined && !PUBLIC_PAGES.test(pathname))
         return (
