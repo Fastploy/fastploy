@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.83.1](https://github.com/Fastploy/fastploy/compare/v0.83.0...v0.83.1) (2026-12-16)
+
+### Bug Fixes
+
+* **ui:** keep an unknown Project inside the shell ([#163](https://github.com/Fastploy/fastploy/issues/163)) ([c02995d](https://github.com/Fastploy/fastploy/commit/c02995d73023103f9d1ee0407ae8623257066bd0))
+
 ## [0.83.0](https://github.com/Fastploy/fastploy/compare/v0.82.0...v0.83.0) (2026-12-16)
 
 ### Features
