@@ -1,5 +1,5 @@
 import {
-    createRootRoute,
+    createRootRouteWithContext,
     createRoute,
     createRouter,
     lazyRouteComponent,
@@ -7,6 +7,11 @@ import {
     useParams,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { appContracts as api } from "@/shared/contracts/app";
+import { CatchUtils } from "@/shared/utils/catch.utils";
+import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
+import { type PageRead, read, readPages, startPageData } from "./lib/api/page-data";
+import { DEPLOYMENTS_PAGE_SIZE } from "./pages/deployments/deployments-paging";
 import PageError from "./pages/error";
 import Loading from "./pages/loading";
 import NotFound from "./pages/not-found";
@@ -15,7 +20,9 @@ import { parseSearch, stringifySearch } from "./router-search";
 
 /*
  * The dashboard's routes. Each page loads with its route; a layout route wraps the pages below it in its frame.
- * Search parameters stay strings, exactly as the URL has them.
+ * Search parameters stay strings, exactly as the URL has them. A page's loader starts the reads it shows first
+ * (`page-data.ts`), on hover or focus of a link to it and on navigation; while a page loads, the frame stays and only
+ * the page area shows the loading state or, if the page fails, the error.
  */
 
 type Module<P> = { default: (props: P) => ReactNode };
@@ -23,23 +30,66 @@ type Module<P> = { default: (props: P) => ReactNode };
 /** A layout route's frame, loaded with the route. */
 const layout = (importer: () => Promise<Module<Record<string, never>>>) => lazyRouteComponent(importer);
 
-const rootRoute = createRootRoute({
+type RouterContext = { clients: DashboardClients };
+
+/** Where a page is: its path parameters and the search parameters of its URL. */
+type PageMatch<P> = { params: P; search: Record<string, string | undefined> };
+
+/** What a page reads first, so its route's loader can start those reads (`page-data.ts`). */
+type PageReads<P> = (match: PageMatch<P>) => PageRead[];
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: RootLayout,
     notFoundComponent: NotFound,
     errorComponent: PageError,
-    pendingComponent: Loading,
 });
+
+/**
+ * A loader that loads a page's code and starts its first reads together. A switch to the page waits for both (the
+ * reads at most `page-data.ts`'s wait), so the page renders once, rather than suspending on its code; the first load
+ * shows the frame and the page's own loading state at once.
+ */
+function loads<P>(reads: PageReads<P> = () => [], code?: () => Promise<unknown> | undefined) {
+    return {
+        loaderDeps: ({ search }: { search: Record<string, string | undefined> }) => ({ search }),
+        loader: async ({
+            context,
+            params,
+            deps,
+            cause,
+        }: {
+            context: RouterContext;
+            params: unknown;
+            deps: { search: Record<string, string | undefined> };
+            cause: "preload" | "enter" | "stay";
+        }) => {
+            // The first load leaves the page to load itself: starting its reads early only competes with the frame's
+            // and the page's own requests for the browser's connections, and shows the page later.
+            if (cause === "enter" && router.state.resolvedLocation === undefined) return;
+            const ready = Promise.all([
+                code?.(),
+                startPageData(context.clients, reads({ params: params as P, search: deps.search })),
+            ]);
+            // A change on the page on screen (a tab, a search) shows at once; a switch to another page, or a hovered
+            // link to one, waits.
+            if (cause === "stay") CatchUtils.detach(ready, "Loading the page");
+            else await ready;
+        },
+    };
+}
 
 /** A page, loaded with its route; its default export receives the route's path parameters as props. */
 function pageRoute<P extends Record<string, string>>(
     parent: Parameters<typeof createRoute>[0]["getParentRoute"],
     path: string,
     importer: () => Promise<Module<P>>,
+    reads?: PageReads<P>,
 ) {
     const Page = lazyRouteComponent(importer);
     return createRoute({
         getParentRoute: parent,
         path,
+        ...loads(reads, Page.preload),
         component: function RoutePage() {
             // The route's path names these parameters, so each is there.
             const params = useParams({ strict: false }) as P;
@@ -81,25 +131,71 @@ const console_ = () => operatorConsoleLayout;
 // mounted while its child routes open and close an App, in the canvas's panel or as the App's full page. Static
 // top-level routes rank before them.
 const environmentPage = layout(() => import("./pages/project/$projectId/page"));
+/** An Environment's canvas, of the Environment the path names or the Project's default one. */
+const canvasReads: PageReads<{ projectId: string; environmentId?: string }> = ({ params }) => [
+    read(api.getProjectCanvas, {
+        params: { projectId: params.projectId },
+        query: params.environmentId ? { environmentId: params.environmentId } : {},
+    }),
+];
 const environmentRoute = createRoute({
     getParentRoute: root,
     path: "$projectId/$environmentId",
     component: environmentPage,
+    ...loads(canvasReads),
 });
 const environment = () => environmentRoute;
 const stackPage = () => import("./pages/project/stack/$stackId/page");
 
 const routeTree = rootRoute.addChildren([
-    pageRoute(root, "/", () => import("./pages/page")),
+    pageRoute(
+        root,
+        "/",
+        () => import("./pages/page"),
+        () => [read(api.getOverview), read(api.listAlerts)],
+    ),
     pageRoute(root, "accept-invitation", () => import("./pages/accept-invitation/page")),
-    pageRoute(root, "alerts", () => import("./pages/alerts/page")),
+    pageRoute(
+        root,
+        "alerts",
+        () => import("./pages/alerts/page"),
+        () => [read(api.listAlerts)],
+    ),
     pageRoute(root, "auth", () => import("./pages/auth/page")),
     pageRoute(root, "auth/forgot-password", () => import("./pages/auth/forgot-password/page")),
     pageRoute(root, "auth/reset-password", () => import("./pages/auth/reset-password/page")),
-    pageRoute(root, "backups", () => import("./pages/backups/page")),
-    pageRoute(root, "compute", () => import("./pages/compute/page")),
-    pageRoute(root, "compute/$computeId", () => import("./pages/compute/$computeId/page")),
-    pageRoute(root, "deployments", () => import("./pages/deployments/page")),
+    pageRoute(
+        root,
+        "backups",
+        () => import("./pages/backups/page"),
+        () => [read(api.listBackups)],
+    ),
+    pageRoute(
+        root,
+        "compute",
+        () => import("./pages/compute/page"),
+        () => [read(api.listComputes)],
+    ),
+    pageRoute(
+        root,
+        "compute/$computeId",
+        () => import("./pages/compute/$computeId/page"),
+        ({ params }) => [read(api.getCompute, { params })],
+    ),
+    pageRoute(
+        root,
+        "deployments",
+        () => import("./pages/deployments/page"),
+        ({ search }) => [
+            read(api.getDeploymentsSummary),
+            ...(search.view === "builds"
+                ? [read(api.listBuilds)]
+                : [
+                      readPages(api.listDeployments, { query: { limit: DEPLOYMENTS_PAGE_SIZE } }),
+                      read(api.listProjects),
+                  ]),
+        ],
+    ),
     pageRoute(root, "dev/gallery", () => import("./pages/dev/gallery/page")),
     pageRoute(root, "dev/reference/$screen", () => import("./pages/dev/reference/$screen/page")),
     pageRoute(root, "device", () => import("./pages/device/page")),
@@ -107,38 +203,126 @@ const routeTree = rootRoute.addChildren([
         pageRoute(docs, "/", () => import("./pages/docs/page")),
         pageRoute(docs, "$slug", () => import("./pages/docs/$slug/page")),
     ]),
-    pageRoute(root, "domains", () => import("./pages/domains/page")),
+    pageRoute(
+        root,
+        "domains",
+        () => import("./pages/domains/page"),
+        () => [read(api.listDomains)],
+    ),
     pageRoute(root, "error", () => import("./pages/error/page")),
-    pageRoute(root, "monitoring", () => import("./pages/monitoring/page")),
+    pageRoute(
+        root,
+        "monitoring",
+        () => import("./pages/monitoring/page"),
+        () => [read(api.listMonitoringComputes)],
+    ),
     operatorConsoleRoute.addChildren([
         pageRoute(operator, "accept-invitation", () => import("./pages/operator/accept-invitation/page")),
         pageRoute(operator, "claim", () => import("./pages/operator/claim/page")),
         operatorConsoleLayout.addChildren([
-            pageRoute(console_, "/", () => import("./pages/operator/console/page")),
-            pageRoute(console_, "audit", () => import("./pages/operator/console/audit/page")),
-            pageRoute(console_, "computes", () => import("./pages/operator/console/computes/page")),
-            pageRoute(console_, "dependencies", () => import("./pages/operator/console/dependencies/page")),
-            pageRoute(console_, "health", () => import("./pages/operator/console/health/page")),
-            pageRoute(console_, "maintenance", () => import("./pages/operator/console/maintenance/page")),
-            pageRoute(console_, "operations", () => import("./pages/operator/console/operations/page")),
-            pageRoute(console_, "organizations", () => import("./pages/operator/console/organizations/page")),
+            pageRoute(
+                console_,
+                "/",
+                () => import("./pages/operator/console/page"),
+                () => [read(api.getOperatorOverview)],
+            ),
+            pageRoute(
+                console_,
+                "audit",
+                () => import("./pages/operator/console/audit/page"),
+                () => [read(api.listOperatorAudit)],
+            ),
+            pageRoute(
+                console_,
+                "computes",
+                () => import("./pages/operator/console/computes/page"),
+                () => [read(api.listOperatorComputes)],
+            ),
+            pageRoute(
+                console_,
+                "dependencies",
+                () => import("./pages/operator/console/dependencies/page"),
+                () => [read(api.listOperatorDependencies)],
+            ),
+            pageRoute(
+                console_,
+                "health",
+                () => import("./pages/operator/console/health/page"),
+                () => [read(api.getOperatorHealth)],
+            ),
+            pageRoute(
+                console_,
+                "maintenance",
+                () => import("./pages/operator/console/maintenance/page"),
+                () => [read(api.getOperatorMaintenance)],
+            ),
+            pageRoute(
+                console_,
+                "operations",
+                () => import("./pages/operator/console/operations/page"),
+                ({ search }) => [
+                    read(api.listOperatorOperations, { query: search.before ? { before: search.before } : {} }),
+                ],
+            ),
+            pageRoute(
+                console_,
+                "organizations",
+                () => import("./pages/operator/console/organizations/page"),
+                () => [read(api.listOperatorOrganizations)],
+            ),
             pageRoute(
                 console_,
                 "organizations/$organizationId",
                 () => import("./pages/operator/console/organizations/$organizationId/page"),
+                ({ params }) => [read(api.getOperatorOrganization, { params })],
             ),
-            pageRoute(console_, "settings", () => import("./pages/operator/console/settings/page")),
-            pageRoute(console_, "team", () => import("./pages/operator/console/team/page")),
-            pageRoute(console_, "users", () => import("./pages/operator/console/users/page")),
-            pageRoute(console_, "users/$userId", () => import("./pages/operator/console/users/$userId/page")),
+            pageRoute(
+                console_,
+                "settings",
+                () => import("./pages/operator/console/settings/page"),
+                () => [read(api.getOperatorSettings)],
+            ),
+            pageRoute(
+                console_,
+                "team",
+                () => import("./pages/operator/console/team/page"),
+                () => [read(api.getOperatorTeam)],
+            ),
+            pageRoute(
+                console_,
+                "users",
+                () => import("./pages/operator/console/users/page"),
+                () => [read(api.listOperatorUsers)],
+            ),
+            pageRoute(
+                console_,
+                "users/$userId",
+                () => import("./pages/operator/console/users/$userId/page"),
+                ({ params }) => [read(api.getOperatorUser, { params })],
+            ),
         ]),
     ]),
-    pageRoute(root, "projects", () => import("./pages/projects/page")),
+    pageRoute(
+        root,
+        "projects",
+        () => import("./pages/projects/page"),
+        () => [read(api.listProjects)],
+    ),
     pageRoute(root, "route-auth", () => import("./pages/route-auth/page")),
     settingsRoute.addChildren([
         pageRoute(settings, "/", () => import("./pages/settings/page")),
-        pageRoute(settings, "account", () => import("./pages/settings/account/page")),
-        pageRoute(settings, "api-keys", () => import("./pages/settings/api-keys/page")),
+        pageRoute(
+            settings,
+            "account",
+            () => import("./pages/settings/account/page"),
+            () => [read(api.getAccount)],
+        ),
+        pageRoute(
+            settings,
+            "api-keys",
+            () => import("./pages/settings/api-keys/page"),
+            () => [read(api.listApiKeys)],
+        ),
         pageRoute(settings, "cli", () => import("./pages/settings/cli/page")),
         pageRoute(settings, "general", () => import("./pages/settings/general/page")),
         pageRoute(settings, "integrations", () => import("./pages/settings/integrations/page")),
@@ -147,7 +331,7 @@ const routeTree = rootRoute.addChildren([
     ]),
     pageRoute(root, "unauthorized", () => import("./pages/unauthorized/page")),
     pageRoute(root, "variable-requests/$requestId", () => import("./pages/variable-requests/$requestId/page")),
-    createRoute({ getParentRoute: root, path: "$projectId", component: environmentPage }),
+    createRoute({ getParentRoute: root, path: "$projectId", component: environmentPage, ...loads(canvasReads) }),
     environmentRoute.addChildren([
         createRoute({ getParentRoute: environment, path: "$appId" }),
         createRoute({ getParentRoute: environment, path: "$appId/$tab" }),
@@ -160,6 +344,12 @@ export const router = createRouter({
     routeTree,
     parseSearch,
     stringifySearch,
+    context: { clients: createDashboardClients() },
+    // A hovered or focused link starts its page's code and first reads. TanStack Query decides what is fresh: a page
+    // the router still holds opens at once and its loader runs again in the background, which only finds the cache.
     defaultPreload: "intent",
+    defaultPreloadStaleTime: 0,
+    defaultPendingComponent: Loading,
+    defaultErrorComponent: PageError,
     scrollRestoration: true,
 });

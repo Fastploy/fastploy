@@ -1,5 +1,5 @@
-import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 
 /** How long a new page may take to render its title before focus stays where it is. */
 const WAIT_FOR_TITLE_MS = 2_000;
@@ -17,7 +17,7 @@ function focusTitle(title: HTMLElement) {
  * its data, gets focus once the title appears.
  */
 function useRouteFocus() {
-    const pathname = useLocation({ select: (location) => location.pathname });
+    const pathname = usePageLocation((location) => location.pathname);
     // The path focus last moved for; the first page load is the browser's.
     const focusedFor = useRef(pathname);
     useEffect(() => {

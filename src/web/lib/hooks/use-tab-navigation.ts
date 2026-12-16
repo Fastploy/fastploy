@@ -1,6 +1,7 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { appPath, stackPath } from "@/shared/utils/dashboard-paths.utils";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 import { type ProjectRoute, useProjectRoute } from "@/web/lib/hooks/use-project-route";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 
@@ -20,8 +21,8 @@ export function useTabNavigation(fallbackTab = "overview") {
     const navigate = useNavigate();
     const route = useProjectRoute();
     const searchParams = useSearchParams();
-    const hash = useLocation({ select: (location) => location.hash });
-    const pathname = useLocation({ select: (location) => location.pathname });
+    const hash = usePageLocation((location) => location.hash);
+    const pathname = usePageLocation((location) => location.pathname);
     const inPath = Boolean(route.appId ?? route.stackId);
     const tab = (inPath ? route.tab : searchParams.get("tabName")) ?? fallbackTab;
     /** Opens `nextTab`, at one of its sections when given: the section is the URL's fragment. */

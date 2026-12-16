@@ -1,8 +1,9 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import type * as z from "zod";
 import { queryOf } from "@/shared/api/query";
 import { CatchUtils } from "@/shared/utils/catch.utils";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 
 type Search = z.ZodObject;
@@ -40,7 +41,7 @@ function writeSearch(params: URLSearchParams, changes: Record<string, SearchValu
 export function useListSearch<S extends Search>(schema: S) {
     const params = useSearchParams();
     const navigate = useNavigate();
-    const pathname = useLocation({ select: (location) => location.pathname });
+    const pathname = usePageLocation((location) => location.pathname);
     const values = useMemo(() => readSearch(schema, new URLSearchParams(params.toString())), [schema, params]);
     const setSearch = useCallback(
         (changes: Partial<Record<keyof z.input<S> & string, SearchValue>>) => {
