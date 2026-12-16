@@ -25,4 +25,12 @@ describe("toggleTheme", () => {
         expect(root.classList.contains("dark")).toBe(true);
         expect(document.cookie).toMatch(/(?:^|; )fp-theme=dark(?:;|$)/);
     });
+
+    it("switches from what the page shows, even when another tab changed the cookie", () => {
+        root.dataset.theme = "dark";
+        rememberPref("fp-theme", "light");
+
+        toggleTheme();
+        expect(root.dataset.theme).toBe("light");
+    });
 });

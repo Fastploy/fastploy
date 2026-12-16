@@ -287,7 +287,6 @@ export default function ProjectNetworkGraph({
                     panOnScroll
                     zoomOnDoubleClick={false}
                     multiSelectionKeyCode={MULTI_SELECTION_KEYS}
-                    forceColorMode="dark"
                     className={cn("fastploy-canvas", !fitted && "fastploy-canvas-prefit")}
                     proOptions={PRO_OPTIONS}
                     onNodeDragStop={persistLayout}

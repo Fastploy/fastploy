@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import "@xterm/xterm/css/xterm.css";
 import { terminalInputParts } from "@/shared/model/server-terminal.model";
 import { CONSOLE_SURFACE_STYLE } from "@/web/components/custom/console-surface";
-import { consoleTerminalOptions } from "@/web/components/custom/console-terminal";
+import { consoleTerminalOptions, followTheme } from "@/web/components/custom/console-terminal";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { serverTerminalSocket } from "@/web/lib/sockets/sockets";
 
@@ -28,6 +28,7 @@ export default function ServerTerminal({ sessionId, serverName }: { sessionId: s
     useEffect(() => {
         if (!container.current) return;
         const terminal = new Terminal(consoleTerminalOptions());
+        const unfollow = followTheme(terminal);
         const fit = new FitAddon();
         terminal.loadAddon(fit);
         terminal.open(container.current);
@@ -77,6 +78,7 @@ export default function ServerTerminal({ sessionId, serverName }: { sessionId: s
             serverTerminalSocket.disconnect();
             input.dispose();
             resizeObserver.disconnect();
+            unfollow();
             terminal.dispose();
         };
     }, [sessionId, serverName]);

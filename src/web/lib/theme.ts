@@ -1,4 +1,4 @@
-import { documentCookies, rememberPref } from "@/web/lib/utils/browser-prefs.utils";
+import { rememberPref } from "@/web/lib/utils/browser-prefs.utils";
 
 /**
  * The dashboard's two palettes (globals.css, Layer 1): dark, the default, and light. This browser keeps the choice
@@ -8,7 +8,9 @@ type Theme = "dark" | "light";
 
 const THEME_COOKIE = "fp-theme";
 
-const currentTheme = (): Theme => (documentCookies().get(THEME_COOKIE)?.value === "light" ? "light" : "dark");
+// Read from the page, not the cookie: another tab may have changed the cookie, and a browser that blocks cookies
+// still has to switch back.
+const currentTheme = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
 /** Switches to the other palette and remembers it: `data-theme` picks the tokens, `dark` keeps the `dark:` variant. */
 export function toggleTheme() {

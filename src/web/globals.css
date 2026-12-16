@@ -8,20 +8,20 @@
 @plugin "tailwindcss-animate";
 
 /* Light is chosen by `data-theme="light"` on <html> (index.html sets it before the first paint, from the
-   person's choice in localStorage); dark is the default and keeps the `dark` class for the `dark:` variant. */
+   person's choice in the `fp-theme` cookie); dark is the default and keeps the `dark` class for the `dark:` variant. */
 @custom-variant dark (&:is(.dark *));
 
 /* Geist and Geist Mono, preloaded in index.html. `block` waits the moment a preloaded font takes instead of
    painting in a fallback and repainting, so no text moves when the font arrives. */
 @font-face {
     font-family: "Geist";
-    src: url("/fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+    src: url("./fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
     font-weight: 100 900;
     font-display: block;
 }
 @font-face {
     font-family: "Geist Mono";
-    src: url("/fonts/geist-mono-latin-wght-normal.woff2") format("woff2-variations");
+    src: url("./fonts/geist-mono-latin-wght-normal.woff2") format("woff2-variations");
     font-weight: 100 900;
     font-display: block;
 }
@@ -782,7 +782,7 @@
     }
 
     .fastploy-flow-controls .react-flow__controls-button:focus-visible {
-        outline: 2px solid color-mix(in srgb, var(--ring) 50%, transparent);
+        outline: 2px solid var(--focus);
         outline-offset: -2px;
     }
 
@@ -819,7 +819,7 @@
     }
 
     .fastploy-canvas .react-flow__node:focus-visible > div {
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 50%, transparent);
+        box-shadow: 0 0 0 2px var(--focus);
     }
 
     /*

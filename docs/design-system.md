@@ -87,8 +87,9 @@ Charts use `--chart-1` through `--chart-4` in order, `--chart-5` for a quiet fif
 
 ## Typography
 
-Fastploy sets text in Geist and Geist Mono, self-hosted from `public/fonts` (the redesign's two
-variable Latin files), preloaded in `index.html` and declared with `font-display: block`, so text
+Fastploy sets text in Geist and Geist Mono, self-hosted from `src/web/fonts` (the redesign's two
+variable Latin files, which Vite hashes into `/assets/` so they are cached for good), preloaded in
+`index.html` and declared with `font-display: block`, so text
 never paints in a fallback face and reflows. The body is 13px with the design's `ss01` and `cv11`
 features. `font-sans` and `font-mono` are the only families.
 
