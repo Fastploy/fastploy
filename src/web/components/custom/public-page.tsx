@@ -31,8 +31,8 @@ export function PublicPage({
     }, [title]);
     return (
         <div className="public">
-            <div className="pb-ground" aria-hidden="true">
-                <svg className="pb-traffic" width="760" height="120" viewBox="0 0 760 120">
+            <div className="pb-ground">
+                <svg className="pb-traffic" aria-hidden="true" width="760" height="120" viewBox="0 0 760 120">
                     <path d={TRAFFIC} />
                     <path className="pb-pulse" d={TRAFFIC} />
                 </svg>

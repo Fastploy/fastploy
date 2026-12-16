@@ -27,7 +27,7 @@ describe("PublicPage", () => {
         );
         expect(document.title).toBe("Sign in · Fastploy");
         expect(container.querySelector(".pb-col")?.getAttribute("data-width")).toBe("narrow");
-        expect(container.querySelector(".pb-ground")?.getAttribute("aria-hidden")).toBe("true");
+        expect(container.querySelector(".pb-traffic")?.getAttribute("aria-hidden")).toBe("true");
         expect(screen.getByRole("heading", { level: 1, name: "Deploy Apps on your own Servers." })).toBeTruthy();
         expect(screen.getByText("Fastploy")).toBeTruthy();
         expect(screen.getByRole("link", { name: "Docs" }).getAttribute("href")).toBe("/docs");

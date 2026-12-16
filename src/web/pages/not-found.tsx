@@ -1,7 +1,7 @@
 import { IconArrowLeft, IconSearchFilled } from "@tabler/icons-react";
 import { useLocation } from "@tanstack/react-router";
-import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { appContracts } from "@/shared/contracts/app";
+import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { Button } from "@/web/components/ui/button";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
@@ -23,7 +23,7 @@ export default function NotFound() {
         <div className="pb-nf">
             <BreadcrumbSetter items={CRUMBS} />
             <div className="pb-nf-inner">
-                <svg className="pb-nf-art" viewBox="0 0 280 120" role="img" aria-label="A node with its link cut off">
+                <svg className="pb-nf-art" viewBox="0 0 280 120" role="img" aria-label="A page whose link is cut off">
                     <rect className="pb-nf-node" x="24" y="38" width="84" height="44" rx="10" />
                     <rect className="pb-nf-glyph" x="36" y="52" width="16" height="16" rx="4" />
                     <rect className="pb-nf-glyph" x="58" y="54" width="38" height="5" rx="2.5" opacity=".7" />
