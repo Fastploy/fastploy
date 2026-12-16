@@ -37,7 +37,7 @@ export default function ToTpSettings({ totpEnabled }: { totpEnabled: boolean }) 
         <div className="st-twofa">
             <div className="stack-2">
                 <span>
-                    Two-factor authentication
+                    Two-factor authentication{" "}
                     <span className="status">
                         <span className={totpEnabled ? "dot ok" : "dot"} aria-hidden="true" />
                         {totpEnabled ? "On" : "Off"}

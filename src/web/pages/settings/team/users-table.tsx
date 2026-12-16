@@ -100,7 +100,7 @@ export default function UsersTable({
                         const self = user.email === session.email;
                         const name = displayName(user);
                         return (
-                            <tr key={user.id} className="row">
+                            <tr key={user.id}>
                                 <td>
                                     <div className="st-member">
                                         <Avatar name={name ?? user.email} size="lg" />

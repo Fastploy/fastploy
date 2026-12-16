@@ -116,7 +116,7 @@ export default function ApiKeysSection({
                             {paged.items.map((key) => {
                                 const Icon = key.source === "CLI" ? TerminalIcon : RocketIcon;
                                 return (
-                                    <tr key={key.id} className="row">
+                                    <tr key={key.id}>
                                         <td>
                                             <div className="st-key-name">
                                                 <Icon aria-hidden />

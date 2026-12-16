@@ -60,12 +60,19 @@ test.describe("Team", () => {
             [USERS.admin, "Admin"],
             [USERS.member, "Member"],
         ]) {
-            await expect(page.getByRole("row", { name: new RegExp(` ${email} ${role} `) })).toBeVisible();
+            const row = page.getByRole("row").filter({ hasText: email });
+            await expect(row).toBeVisible();
+            await expect(
+                row.getByRole(role === "Member" ? "combobox" : "button", { name: new RegExp(role) }),
+            ).toBeVisible();
         }
     });
 });
 
 test.describe("Notification Webhooks", () => {
+    /** A Webhook's row in the list, by its name. */
+    const webhookRow = (page: Page, name: string) => page.locator("[data-webhook]").filter({ hasText: name });
+
     async function addWebhook(page: Page, name: string) {
         await page.goto("/settings/notifications");
         const add = await openDialog(page, "Add Webhook");
@@ -73,7 +80,7 @@ test.describe("Notification Webhooks", () => {
         await add.getByLabel("Webhook URL").fill("https://hooks.example.com/services/deploy-feed");
         await add.getByRole("button", { name: "Add Webhook" }).click();
         await expect(add).toHaveCount(0);
-        await expect(page.getByRole("row", { name: new RegExp(`^${name} hooks\\.example\\.com`) })).toBeVisible();
+        await expect(webhookRow(page, name)).toContainText("hooks.example.com");
     }
 
     /** Opens the Edit dialog from the Webhook's row and checks it starts from `name`. */
@@ -89,7 +96,7 @@ test.describe("Notification Webhooks", () => {
         await dialog.getByLabel("Name").fill(to);
         await dialog.getByRole("button", { name: "Save changes" }).click();
         await expect(dialog).toHaveCount(0);
-        await expect(page.getByRole("row", { name: new RegExp(`^${to} `) })).toBeVisible();
+        await expect(webhookRow(page, to)).toBeVisible();
     }
 
     test("one is created, edited twice, and deleted", async ({ page, freshOwner, db }) => {
@@ -103,7 +110,7 @@ test.describe("Notification Webhooks", () => {
         await dialog.getByRole("checkbox", { name: "Alerts" }).uncheck();
         await dialog.getByRole("button", { name: "Save changes" }).click();
         await expect(dialog).toHaveCount(0);
-        const row = page.getByRole("row", { name: /^Release feed / });
+        const row = webhookRow(page, "Release feed");
         await expect(row).toContainText("Deployments failed");
         await expect(row).not.toContainText("Alerts");
         const [webhook] = await saved();
@@ -146,7 +153,8 @@ test("an API key is created, works, and stops working once deleted", async ({ pa
     expect((await whoami()).status()).toBe(200);
     expect(await (await whoami()).text()).toContain(freshOwner.email);
     await reveal.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByText("CI deploys")).toBeVisible();
+    await expect(reveal).toHaveCount(0);
+    await expect(page.getByRole("row").filter({ hasText: "CI deploys" })).toBeVisible();
 
     await page.getByRole("button", { name: "Delete API key CI deploys" }).click();
     const confirm = page.getByRole("dialog", { name: "Delete CI deploys?" });

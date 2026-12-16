@@ -162,6 +162,7 @@
     gap: 6px;
 }
 .settings .st-twofa .status {
+    margin-left: 6px;
     font-weight: 400;
 }
 @media (max-width: 767px) {
