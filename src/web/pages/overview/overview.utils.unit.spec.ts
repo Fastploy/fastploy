@@ -1,4 +1,7 @@
+import { AlertKind } from "@prisma/client";
 import {
+    alertRank,
+    alertTone,
     appsByEnvironment,
     attentionItems,
     computeRollup,
@@ -336,4 +339,19 @@ it("ends a Compute card on its status, or the Server furthest past a usage level
         tone: "danger",
     });
     expect(computeRollup(compute("CONNECTING", []))).toEqual({ text: "Setup pending", tone: "warn" });
+});
+
+it("ranks every Alert kind, and colours usage past its level amber", () => {
+    for (const kind of Object.values(AlertKind)) expect(alertRank(kind), kind).toBeGreaterThanOrEqual(0);
+    const usage: AlertKind[] = [
+        "SERVER_CPU_HIGH",
+        "SERVER_MEMORY_HIGH",
+        "SERVER_DISK_HIGH",
+        "APP_CPU_HIGH",
+        "APP_MEMORY_HIGH",
+        "APP_SERVER_ERRORS",
+        "APP_SLOW_RESPONSES",
+    ];
+    expect(usage.map(alertTone)).toEqual(usage.map(() => "warning"));
+    expect(alertTone("DEPLOYMENT_FAILED")).toBe("danger");
 });
