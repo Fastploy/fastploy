@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { appContracts } from "@/shared/contracts/app";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
@@ -18,8 +18,8 @@ import { EnvironmentVariableEditor, type VariableLock } from "@/web/components/c
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
 import type { ReferenceOption } from "@/web/components/custom/reference-suggestions.utils";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
+import { Button } from "@/web/components/ui/button";
 import { FormControl } from "@/web/components/ui/form";
-import { HelpHint } from "@/web/components/ui/help-hint";
 import { Link } from "@/web/components/ui/link";
 import { deployNowAction } from "../deploy-now";
 import { useFileGuardedSave, useFileVariableLocks } from "../managed-by-file";
@@ -28,12 +28,14 @@ import { changedVariableFields } from "./env-edit.utils";
 import { EnvFileImport } from "./env-file-import";
 import { generatedDatabaseVariables } from "./generated-variables";
 import { useReferenceOptions } from "./use-reference-options";
+import { VariablesBrowse } from "./variable-rows";
 
 export default function EnvEdit({
     app,
     variables,
     readonly,
     headless = false,
+    browse = false,
     previewSource,
 }: {
     app: AppExtendedModel;
@@ -41,9 +43,12 @@ export default function EnvEdit({
     readonly: boolean;
     /** The tab holds only these variables and is named like them, so the card shows no title of its own. */
     headless?: boolean;
+    /** Opens on the variables to read, one row each; Edit variables opens the editor. */
+    browse?: boolean;
     /** A preview's App, whose Preview variables it uses. */
     previewSource?: AppRef | null;
 }) {
+    const [editing, setEditing] = useState(false);
     const guarded = useFileGuardedSave(app.id);
     const saveEnvVariables = useAppSettingSave(appContracts.saveAppVariables, app.id);
     const locks = [
@@ -54,6 +59,17 @@ export default function EnvEdit({
     const references = useReferenceOptions(app.id, editable);
     // A preview's variables are its App's, which the App imports into.
     const repository = isGitSource(app.sourceType) && isConfiguredSource(app) && !previewSource;
+    if (browse && !editing)
+        return (
+            <VariablesBrowse
+                title={app.name}
+                variables={variables}
+                locks={locks}
+                canEdit={editable}
+                onEdit={() => setEditing(true)}
+                hint={<BrowseHint app={app} previewSource={previewSource} />}
+            />
+        );
     return (
         <VariablesCard
             title="Variables"
@@ -70,17 +86,29 @@ export default function EnvEdit({
             locks={locks}
             references={references}
             repository={repository ? { appId: app.id, branch: app.gitBranch } : undefined}
+            onDone={browse ? () => setEditing(false) : undefined}
         />
     );
 }
 
-/** How the App's variables read shared variables and other Apps, beside the section's title. */
-export function VariableReferencesHint() {
+/** Under the list's toolbar: a preview's App whose variables it uses, or how to reference other variables. */
+function BrowseHint({ app, previewSource }: { app: AppExtendedModel; previewSource?: AppRef | null }) {
+    if (previewSource)
+        return (
+            <p className="-mt-1 mb-4 text-copy-12 text-muted-foreground">
+                <PreviewSourceLink source={previewSource} />
+            </p>
+        );
+    return app.appType === "APP" ? <ReferencesLine /> : null;
+}
+
+/** How the App's variables read shared variables and other Apps, under the toolbar. */
+function ReferencesLine() {
     return (
-        <HelpHint>
+        <p className="-mt-1 mb-4 text-copy-12 text-muted-foreground">
             Use reference variables like <EnvironmentReference /> or{" "}
             <EnvironmentReference scope="db" name="DATABASE_URL" />.
-        </HelpHint>
+        </p>
     );
 }
 
@@ -129,6 +157,7 @@ export function VariablesCard({
     references,
     repository,
     headless = false,
+    onDone,
 }: {
     /** The card's title, and the editor's accessible name. */
     title: string;
@@ -153,17 +182,11 @@ export function VariablesCard({
     references?: ReferenceOption[];
     /** The App whose repository's `.env` files can be imported, when it builds from one. */
     repository?: { appId: string; branch?: string | null };
+    /** Back to the variables to read, once nothing is left unsaved. */
+    onDone?: () => void;
 }) {
     const canEdit = editable && Boolean(variables.form);
-    const form = useForm<AppVariablesFormModel>({
-        resolver: zodResolver(appVariablesFormZodModel),
-        defaultValues: variables.form ?? { variables: "", revision: "" },
-        disabled: !canEdit,
-    });
-    useFollowStoredVariables(form, variables.form);
-    // A new revision, saved here or anywhere else, shows the stored text in the read view again.
-    const revision = useWatch({ control: form.control, name: "revision" });
-    const before = () => form.formState.defaultValues?.variables ?? "";
+    const { form, revision, before } = useVariablesForm(variables, canEdit);
 
     return (
         <SettingsFormCard<AppVariablesFormModel, AppVariablesFormModel, AppVariablesFormModel>
@@ -188,9 +211,24 @@ export function VariablesCard({
                 locks={locks}
                 references={references}
                 repository={repository}
+                onDone={onDone}
             />
         </SettingsFormCard>
     );
+}
+
+/** The editor's form, following the stored text; its revision; and the text it started from. */
+function useVariablesForm(variables: AppVariablesViewModel, canEdit: boolean) {
+    const form = useForm<AppVariablesFormModel>({
+        resolver: zodResolver(appVariablesFormZodModel),
+        defaultValues: variables.form ?? { variables: "", revision: "" },
+        disabled: !canEdit,
+    });
+    useFollowStoredVariables(form, variables.form);
+    // A new revision, saved here or anywhere else, shows the stored text in the read view again.
+    const revision = useWatch({ control: form.control, name: "revision" });
+    const before = () => form.formState.defaultValues?.variables ?? "";
+    return { form, revision, before };
 }
 
 /** Offers the `.env` files of the repository the App builds from, merged into the text being edited. */
@@ -220,6 +258,7 @@ function VariablesField({
     locks,
     references,
     repository,
+    onDone,
 }: {
     form: UseFormReturn<AppVariablesFormModel>;
     title: string;
@@ -231,6 +270,7 @@ function VariablesField({
     locks?: VariableLock[];
     references?: ReferenceOption[];
     repository?: { appId: string; branch?: string | null };
+    onDone?: () => void;
 }) {
     if (!variables.form)
         return (
@@ -257,10 +297,33 @@ function VariablesField({
                         emptyMessage={emptyMessage}
                         locks={locks}
                         references={references}
-                        actions={canEdit && importFrom(repository, field)}
+                        actions={
+                            canEdit && (
+                                <>
+                                    {importFrom(repository, field)}
+                                    {onDone && <DoneEditing dirty={form.formState.isDirty} onDone={onDone} />}
+                                </>
+                            )
+                        }
                     />
                 </FormControl>
             )}
         />
+    );
+}
+
+/** Leaves the editor for the variables to read; unsaved changes keep it open until they are saved or discarded. */
+function DoneEditing({ dirty, onDone }: { dirty: boolean; onDone: () => void }) {
+    return (
+        <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={dirty}
+            title={dirty ? "Save or discard your changes first" : undefined}
+            onClick={onDone}
+        >
+            Done
+        </Button>
     );
 }

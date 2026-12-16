@@ -47,6 +47,7 @@ describe("VariableRequestPage", () => {
         const api = await renderPage(request());
         expect(await screen.findByText("Saved directly to Variables of web in Shop / Production.")).toBeTruthy();
         expect(screen.getByText("agent@example.test asks for these values.")).toBeTruthy();
+        expect(screen.getByText(/^Expires/).textContent).toMatch(/^Expires in /);
         expect(screen.getByText("for checkout")).toBeTruthy();
         expect(screen.getByText("Projects / Shop / Set variables")).toBeTruthy();
         expect(screen.getByLabelText("KEY")).toBeTruthy();

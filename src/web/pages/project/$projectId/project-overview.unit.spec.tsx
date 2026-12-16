@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import ProjectOverview from "./project-overview";
@@ -68,7 +69,7 @@ vi.mock("./project-network-graph", () => ({
 vi.mock("@/web/components/custom/app-node-logo", () => ({ AppNodeLogo: () => null }));
 vi.mock("@/web/components/custom/app-status-indicator", () => ({ default: () => null }));
 vi.mock("../app/$appId/app-action-buttons", () => ({
-    default: () => null,
+    default: ({ emphasis }: { emphasis: string }) => <span>panel deploy {emphasis}</span>,
     AppContextMenu: ({ onOpenApp, onClose, onDeleted }: Record<string, () => void>) => (
         <div>
             <button type="button" onClick={onOpenApp}>
@@ -122,7 +123,12 @@ const stack = {
     members: [],
 };
 
-type OverviewProps = { selectedAppId?: string; apps?: (typeof api)[]; stacks?: (typeof stack)[] };
+type OverviewProps = {
+    selectedAppId?: string;
+    apps?: (typeof api)[];
+    stacks?: (typeof stack)[];
+    pendingChanges?: PendingAppChange[];
+};
 
 function renderOverview(props: OverviewProps = {}) {
     const query = mocks.search.toString();
@@ -332,6 +338,22 @@ describe("ProjectOverview", () => {
         window.history.replaceState(null, "", "/project/env?import=compose");
         fireEvent.click(screen.getByRole("button", { name: "Close Compose import" }));
         expect(window.location.search).toBe("");
+    });
+
+    it("keeps one orange Deploy: the bar's while changes are staged, the panel's on a phone, where the bar hides it", () => {
+        const pendingChanges = [{ appId: "api", name: "api", changes: ["Variables"], isNew: false }];
+        renderOverview({ selectedAppId: "api", pendingChanges });
+        expect(screen.getByText("panel deploy secondary")).toBeTruthy();
+        cleanup();
+        renderOverview({ selectedAppId: "api" });
+        expect(screen.getByText("panel deploy primary")).toBeTruthy();
+        cleanup();
+        vi.stubGlobal(
+            "matchMedia",
+            vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+        );
+        renderOverview({ selectedAppId: "api", pendingChanges });
+        expect(screen.getByText("panel deploy primary")).toBeTruthy();
     });
 
     it("lists the Apps as cards on a phone, with the canvas a tap away, and only the canvas on a wider screen", () => {

@@ -1,7 +1,9 @@
-import { IconKey } from "@tabler/icons-react";
+import { IconKey, IconTerminal } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
+import type { VariableRequestStatusModel } from "@/shared/model/variable-request.model";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import CenteredPage from "@/web/components/custom/centered-page";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Card, CardContent } from "@/web/components/ui/card";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { useApiQuery } from "@/web/lib/api/use-api";
@@ -26,11 +28,7 @@ export default function VariableRequestPage({ requestId }: { requestId: string }
                         <p className="text-copy-14 text-muted-foreground">You don&apos;t have access to this.</p>
                     ) : (
                         <>
-                            {request.requestedBy && (
-                                <p className="text-copy-14 text-muted-foreground">
-                                    {request.requestedBy} asks for these values.
-                                </p>
-                            )}
+                            <RequestedBy by={request.requestedBy} status={request.status} />
                             {request.note && <p className="text-copy-14">{request.note}</p>}
                             <VariableRequestForm requestId={requestId} status={request.status} />
                         </>
@@ -45,5 +43,24 @@ export default function VariableRequestPage({ requestId }: { requestId: string }
                 ]}
             />
         </CenteredPage>
+    );
+}
+
+/** Who asked, and until when the link takes values. */
+function RequestedBy({ by, status }: { by: string | null; status: VariableRequestStatusModel }) {
+    const open = !status.completedAt && !status.expired;
+    if (!by && !open) return null;
+    return (
+        <p className="flex items-center gap-2 rounded-md border bg-surface-input px-3 py-2 text-copy-13 text-muted-foreground">
+            <IconTerminal className="size-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+                {by ? `${by} asks for these values.` : "Someone asks for these values."}
+            </span>
+            {open && (
+                <span className="shrink-0 text-label-12">
+                    Expires <RelativeTime at={status.expiresAt} />
+                </span>
+            )}
+        </p>
     );
 }

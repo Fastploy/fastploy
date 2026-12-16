@@ -498,7 +498,10 @@ function AppPanel({
     managedBy?: string;
     projectHasChanges: boolean;
 }) {
-    const panelContext = usePanelExpansion(app.id);
+    const expansion = usePanelExpansion(app.id);
+    const [head, setHead] = useState<HTMLDivElement | null>(null);
+    const panelContext = useMemo(() => ({ ...expansion, head }), [expansion, head]);
+    const phone = usePhoneScreen();
     const close = () => selection.selectApp();
     useEscapeLayers([
         [panelContext.expanded, () => panelContext.setExpanded(false)],
@@ -511,7 +514,7 @@ function AppPanel({
                     <span />
                 </div>
             )}
-            <div className="sp-head pb-2">
+            <div className="sp-head">
                 <div className="sp-title">
                     <span className="mark lg">
                         <NodeMark app={app} />
@@ -519,10 +522,11 @@ function AppPanel({
                     <h2 title={app.name}>{app.name}</h2>
                     <AppStatusIndicator appId={app.id} showLabel neverDeployed={neverDeployed} appearance="word" />
                     <div className="actions">
-                        {/* The top bar's Deploy is the primary action while the Project has staged changes. */}
+                        {/* The top bar's Deploy is the primary action while the Project has staged changes; a phone
+                            hides that one behind the panel, so the panel's Deploy stays the orange one there. */}
                         <AppActionButtons
                             app={app}
-                            emphasis={projectHasChanges ? "secondary" : "primary"}
+                            emphasis={projectHasChanges && !phone ? "secondary" : "primary"}
                             onDeleted={close}
                             managedBy={managedBy}
                         />
@@ -538,6 +542,8 @@ function AppPanel({
                         </PanelIconButton>
                     </div>
                 </div>
+                {/* The App's summary line, from the panel's content, which keeps its room until it is there. */}
+                <div ref={setHead} data-panel-sub />
             </div>
             <div key={app.id} className="canvas-panel-scroll sp-body">
                 <CanvasPanelContext.Provider value={panelContext}>

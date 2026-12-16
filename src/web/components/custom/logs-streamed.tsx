@@ -5,7 +5,7 @@ import {
     IconPlayerPause as PauseIcon,
     IconPlayerPlay as PlayIcon,
 } from "@tabler/icons-react";
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { formatNumber } from "@/shared/format/number";
 import { type AppLogLevel, appLogLevels, type ParsedAppLogLine } from "@/shared/utils/app-log.utils";
@@ -45,15 +45,24 @@ const timeRangeOptions = [
     { label: "Last 30 days", value: "30d", seconds: 2_592_000 },
 ] as const;
 
-/** Its props are all primitives, so a parent's clock or poll does not render thousands of lines again. */
+/**
+ * Its props are primitives, or controls the parent keeps the same between renders, so a parent's clock or poll does
+ * not render thousands of lines again.
+ */
 export default memo(function LogsStreamed({
     replicaId,
     fullHeight = false,
     linesCount = 100,
+    lead,
+    tools,
 }: {
     replicaId?: string;
     fullHeight?: boolean;
     linesCount?: number;
+    /** Controls ahead of the search on the console's bar, such as which Replica it reads. */
+    lead?: ReactNode;
+    /** Controls at the bar's end, after export, such as the Replica's terminal. */
+    tools?: ReactNode;
 }) {
     const filters = useLogFilters(linesCount);
     const [search, setSearch] = useState("");
@@ -76,7 +85,8 @@ export default memo(function LogsStreamed({
     return (
         <div className={cn("flex min-h-0 flex-col gap-3", fullHeight && "h-full flex-1")}>
             {/* Search is the everyday tool; everything that narrows or reshapes the stream sits behind Filters. */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+                {lead}
                 <SearchInput
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
@@ -96,6 +106,7 @@ export default memo(function LogsStreamed({
                     onTogglePaused={togglePaused}
                     onDownload={() => downloadLogs(exportText(), replicaId)}
                 />
+                {tools}
             </div>
 
             {isPaused && (

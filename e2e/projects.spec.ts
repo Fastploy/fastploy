@@ -111,6 +111,9 @@ test("a variable added in the Table suggests another App's reference, and Raw sh
     });
     await page.goto(appPath({ ...app, tab: "variables" }));
     const variables = page.getByRole("tabpanel", { name: "Variables" });
+    // The tab opens on the variables to read; the editor is a click away.
+    await expect(variables.getByText("No variables yet.")).toBeVisible();
+    await variables.getByRole("button", { name: "Edit variables" }).click();
     await expect(variables.getByRole("radio", { name: "Table" })).toBeChecked();
 
     await variables.getByRole("button", { name: "Add variable" }).click();
@@ -125,6 +128,8 @@ test("a variable added in the Table suggests another App's reference, and Raw sh
 
     await variables.getByRole("radio", { name: "Raw" }).check();
     await page.reload();
+    await expect(variables.getByRole("list", { name: "Variables" }).getByText("WORKER_HOST")).toBeVisible();
+    await variables.getByRole("button", { name: "Edit variables" }).click();
     await expect(variables.getByRole("radio", { name: "Raw" })).toBeChecked();
     await variables.getByRole("button", { name: /reveal values/i }).click();
     await expect(variables.getByRole("textbox", { name: "Variables" })).toContainText(`WORKER_HOST=${WORKER_HOST}`);

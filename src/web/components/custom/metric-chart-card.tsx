@@ -25,31 +25,24 @@ export function MetricRangePicker({ value, onChange }: { value: MetricRange; onC
     );
 }
 
-type MetricChartCardProps = Omit<MetricChartProps, "points" | "domain" | "stepMs"> & {
-    title: string;
+type MetricChartBodyProps = Omit<MetricChartProps, "points" | "domain" | "stepMs"> & {
     range: MetricRange;
     /** Where the time axis ends: when the points were loaded. */
     now: number;
     points: ChartPoint[] | undefined;
-    /** The latest value, large, and a line under it. */
-    headline?: ReactNode;
-    detail?: ReactNode;
     /** Shown instead of the chart when there is nothing to draw, such as an App that serves no web traffic. */
     emptyText?: string;
 };
 
+type MetricChartCardProps = MetricChartBodyProps & {
+    title: string;
+    /** The latest value, large, and a line under it. */
+    headline?: ReactNode;
+    detail?: ReactNode;
+};
+
 /** One measure over time: its title, the value now, a legend when it draws several series, and the chart. */
-export function MetricChartCard({
-    title,
-    range,
-    now,
-    points,
-    headline,
-    detail,
-    emptyText = "No data for this range yet. Charts fill in a minute after Fastploy starts recording.",
-    series,
-    ...chart
-}: MetricChartCardProps) {
+export function MetricChartCard({ title, headline, detail, ...body }: MetricChartCardProps) {
     return (
         <Card className="min-w-0">
             <CardContent className="space-y-3 pt-6">
@@ -57,29 +50,42 @@ export function MetricChartCard({
                     <div className="min-w-0 space-y-1">
                         <CardTitle variant="muted">{title}</CardTitle>
                         <div className="text-heading-20 tabular-nums">
-                            {points ? (headline ?? "—") : <Skeleton className="h-6 w-20" />}
+                            {body.points ? (headline ?? "—") : <Skeleton className="h-6 w-20" />}
                         </div>
                         {detail && <p className="text-copy-13 tabular-nums text-muted-foreground">{detail}</p>}
                     </div>
-                    {series.length > 1 && <Legend series={series} />}
+                    {body.series.length > 1 && <MetricLegend series={body.series} />}
                 </div>
-                {points === undefined && <Skeleton className="h-44 w-full" />}
-                {points?.length === 0 && (
-                    <p className="flex h-44 items-center justify-center px-6 text-center text-copy-13 text-muted-foreground">
-                        {emptyText}
-                    </p>
-                )}
-                {points && points.length > 0 && (
-                    <Suspense fallback={<Skeleton className="h-44 w-full" />}>
-                        <MetricChart points={points} series={series} {...rangeWindow(range, now)} {...chart} />
-                    </Suspense>
-                )}
+                <MetricChartBody {...body} />
             </CardContent>
         </Card>
     );
 }
 
-function Legend({ series }: { series: MetricChartProps["series"] }) {
+/** The chart alone: a placeholder while it loads, and a line saying so when the range has nothing to draw. */
+export function MetricChartBody({
+    range,
+    now,
+    points,
+    emptyText = "No data for this range yet. Charts fill in a minute after Fastploy starts recording.",
+    ...chart
+}: MetricChartBodyProps) {
+    if (points === undefined) return <Skeleton className="h-44 w-full" />;
+    if (points.length === 0)
+        return (
+            <p className="flex h-44 items-center justify-center px-6 text-center text-copy-13 text-muted-foreground">
+                {emptyText}
+            </p>
+        );
+    return (
+        <Suspense fallback={<Skeleton className="h-44 w-full" />}>
+            <MetricChart points={points} {...rangeWindow(range, now)} {...chart} />
+        </Suspense>
+    );
+}
+
+/** Each series' colour and name, for a chart that draws several. */
+export function MetricLegend({ series }: { series: MetricChartProps["series"] }) {
     return (
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-copy-13 text-muted-foreground">
             {series.map(({ key, label, color }) => (

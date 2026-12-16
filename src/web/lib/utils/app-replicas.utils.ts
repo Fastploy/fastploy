@@ -11,7 +11,7 @@ export function partlyReady(live: AppLiveStatusModel | undefined) {
 }
 
 /**
- * "2/2 replicas running", or "Running · 2 of 3 Replicas ready"; undefined until the live status has reported. An
+ * "3 Replicas" while every one is ready, else "2 of 3 Replicas ready"; undefined until the live status has reported. An
  * App whose Servers don't answer reads Unknown, as its Replicas may still run there.
  */
 export function replicaSummary(live: AppLiveStatusModel | undefined, everDeployed: boolean) {
@@ -20,8 +20,9 @@ export function replicaSummary(live: AppLiveStatusModel | undefined, everDeploye
     if (live.replicas === undefined) return undefined;
     if (live.replicas === 0) return "Stopped";
     if (live.deploymentStatus === "UNKNOWN") return "Unknown";
-    const partly = partlyReady(live);
-    return partly ? `Running · ${partly}` : `${live.readyReplicas ?? 0}/${live.replicas} replicas running`;
+    const ready = live.readyReplicas ?? 0;
+    if (ready < live.replicas) return `${ready} of ${live.replicas} Replicas ready`;
+    return `${live.replicas} ${live.replicas === 1 ? "Replica" : "Replicas"}`;
 }
 
 /**

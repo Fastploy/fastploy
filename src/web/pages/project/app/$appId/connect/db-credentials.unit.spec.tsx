@@ -43,6 +43,7 @@ it("lists private rows with copy, masks secrets until revealed, and hides the pu
     vi.mocked(getDatabaseCredentials).mockResolvedValue({ status: "success", data: credentials });
     renderCredentials();
     expect(await screen.findByText("Private domain")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^Connection/ })).toBeTruthy();
     expect(screen.getByText("svc-db-1")).toBeTruthy();
     expect(screen.getByText("5432")).toBeTruthy();
     expect(screen.queryByText("postgresql://direct")).toBeNull();
@@ -52,6 +53,8 @@ it("lists private rows with copy, masks secrets until revealed, and hides the pu
     expect(screen.queryByText("Public URL")).toBeNull();
     expect(screen.queryByText("Transaction pooler")).toBeNull();
     expect(screen.getByText('fastploy db connect "Demo App"')).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^Database tunnel/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy Database tunnel" })).toBeTruthy();
 });
 
 it("adds the pooled URLs once pooling is on, and the public URL once access is on", async () => {

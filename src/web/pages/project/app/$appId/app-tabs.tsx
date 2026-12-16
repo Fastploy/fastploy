@@ -1,13 +1,11 @@
-import { IconKey, IconLink } from "@tabler/icons-react";
 import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { RolePermissionEnum } from "@/shared/model/role-extended.model";
 import EmptyState from "@/web/components/custom/empty-state";
-import { ProductIcon } from "@/web/components/custom/product-icons";
 import { SettingsFormGroup } from "@/web/components/custom/settings-form-group";
 import { confirmDiscardUnsavedChanges } from "@/web/components/custom/settings-form-group.utils";
-import { type SettingsSectionItem, SettingsSections } from "@/web/components/custom/settings-sections";
+import { SettingsSections } from "@/web/components/custom/settings-sections";
 import { ScrollArea, ScrollBar } from "@/web/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
@@ -23,8 +21,9 @@ import BuildsTab from "./overview/deployments";
 import Logs from "./overview/logs";
 import MonitoringTab from "./overview/monitoring-app";
 import { ServerLoss } from "./overview/server-loss";
-import EnvEdit, { VariableReferencesHint } from "./variables/env-edit";
+import EnvEdit from "./variables/env-edit";
 import ZeeliVaultSelection from "./variables/zeeli-vault-selection";
+import VolumeBackupList from "./volumes/volume-backup";
 
 type AppTabsProps = Omit<AppTabProps, "readonly" | "canDelete">;
 
@@ -115,10 +114,6 @@ function UnsavedMark() {
 
 type AppTab = { id: string; label: string; content: ReactNode };
 
-const rail = (sections: SettingsSectionItem[], openSection?: string) => (
-    <SettingsSections filterable={false} sections={sections} openSection={openSection} />
-);
-
 /** Overview, Deployments, Logs, Variables and Settings; Connect for databases and Extensions for PostgreSQL before Settings. */
 function appTabs(props: TabProps, openSection?: string): AppTab[] {
     const { app } = props;
@@ -141,16 +136,20 @@ function appTabs(props: TabProps, openSection?: string): AppTab[] {
         {
             id: "settings",
             label: "Settings",
-            content: <SettingsSections sections={appSettingsSections(props)} openSection={openSection} />,
+            content: <SettingsSections sections={appSettingsSections(props)} openSection={openSection} compact />,
         },
     ];
     return tabs.filter((tab): tab is AppTab => Boolean(tab));
 }
 
-/** What is true now, then how much it uses: the facts first, the charts under them. */
-function OverviewTab({ app, everDeployed, connectsTo, projectApps, readonly }: TabProps) {
+/**
+ * What is true now, then how much it uses: the Replicas, the usage under them, then how the App is reached. A
+ * database's Backups follow, with Back up now and its restores, as its Storage settings hold them too.
+ */
+function OverviewTab(props: TabProps) {
+    const { app, everDeployed, connectsTo, projectApps, readonly, stackMembership } = props;
     return (
-        <div className="space-y-8">
+        <div className="space-y-7">
             {app.appVolumes.length > 0 && <ServerLoss appId={app.id} appName={app.name} readonly={readonly} />}
             <AppStatusSummary
                 app={app}
@@ -158,47 +157,44 @@ function OverviewTab({ app, everDeployed, connectsTo, projectApps, readonly }: T
                 connectsTo={connectsTo}
                 projectApps={projectApps}
                 readonly={readonly}
+                serviceName={stackMembership?.serviceName}
+                usage={<MonitoringTab app={app} />}
             />
-            <section aria-labelledby="app-usage-title" className="space-y-4">
-                <h3 id="app-usage-title" className="text-heading-14">
-                    Usage
-                </h3>
-                <MonitoringTab app={app} />
-            </section>
+            {app.appType !== "APP" && app.appVolumes.length > 0 && (
+                <FlatSection label="Backups">
+                    <VolumeBackupList
+                        app={app}
+                        readonly={readonly}
+                        storageConnections={props.storageConnections}
+                        volumeBackups={props.volumeBackups}
+                    />
+                </FlatSection>
+            )}
         </div>
     );
 }
 
-/** The Variables tab: the variables, with the Zeeli Vault selection below them for an App. */
+/** The Variables tab: the variables to read, then the Zeeli Vault keys an App receives. */
 function variablesTab(props: TabProps): ReactNode {
     const { app, readonly, variables, zeeliVaultLink, previewSource } = props;
-    // Databases never receive Zeeli Vault values, so a heading would only repeat the tab's name.
-    if (app.appType !== "APP")
-        return <EnvEdit readonly={readonly} app={app} variables={variables} previewSource={previewSource} headless />;
-    return rail([
-        {
-            id: "variables",
-            title: "Variables",
-            mergeHeading: true,
-            accessory: <VariableReferencesHint />,
-            icon: <ProductIcon.variables />,
-            content: <EnvEdit readonly={readonly} app={app} variables={variables} previewSource={previewSource} />,
-        },
-        {
-            id: "zeeli-vault",
-            title: "Zeeli Vault",
-            mergeHeading: true,
-            icon: <IconKey />,
-            content: (
+    const edit = (
+        <EnvEdit readonly={readonly} app={app} variables={variables} previewSource={previewSource} headless browse />
+    );
+    // Databases never receive Zeeli Vault values.
+    if (app.appType !== "APP") return edit;
+    return (
+        <>
+            {edit}
+            <FlatSection label="Zeeli Vault">
                 <ZeeliVaultSelection
                     app={app}
                     link={zeeliVaultLink}
                     variableNames={variables.names}
                     readonly={readonly}
                 />
-            ),
-        },
-    ]);
+            </FlatSection>
+        </>
+    );
 }
 
 /** Credentials are secrets, so only people who can change the database see them. */
@@ -210,13 +206,17 @@ function ConnectTab({ app, readonly }: { app: AppExtendedModel; readonly: boolea
                 description="People who can change this database see them here."
             />
         );
-    return rail([
-        {
-            id: "connection",
-            title: "Connection",
-            mergeHeading: true,
-            icon: <IconLink />,
-            content: <DbCredentials app={app} />,
-        },
-    ]);
+    return <DbCredentials app={app} />;
+}
+
+/** A settings card shown as one of the panel's sections: no box, no inset, its title the section's small heading. */
+function FlatSection({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <section
+            aria-label={label}
+            className="sp-section sp-flat [&>[data-slot=card]>*>[data-slot=card-content]]:px-0 [&>[data-slot=card]>[data-slot=card-content]]:px-0 [&>[data-slot=card]>[data-slot=card-footer]]:px-0 [&>[data-slot=card]>[data-slot=card-header]]:px-0 [&>[data-slot=card]>[data-slot=card-header]]:pt-0"
+        >
+            {children}
+        </section>
+    );
 }
