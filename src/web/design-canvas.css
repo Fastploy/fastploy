@@ -51,7 +51,12 @@
     border-radius: var(--r-xs);
     outline: none;
 }
-.node-label .name:focus-visible {
+/* A hint's trigger is a tab stop of its own, so a keyboard reaches what a hover shows */
+.fastploy-canvas [data-hint] {
+    outline: none;
+}
+.fastploy-canvas [data-hint]:focus-visible {
+    border-radius: var(--r-xs);
     box-shadow: 0 0 0 2px var(--focus);
 }
 .node-label .kind {
@@ -912,6 +917,44 @@
     bottom: 16px;
     z-index: var(--z-raised);
 }
+/* Select mode: a picked card wears the selection's ring and a check where its mark was */
+/* The last card clears the selection's bar, taller than New */
+.mobile-list:has(~ .select-dock) {
+    padding-bottom: 120px;
+}
+.ml-card[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.ml-card[aria-pressed="true"]:focus-visible {
+    box-shadow:
+        inset 0 0 0 1.5px var(--accent),
+        0 0 0 2px var(--focus);
+}
+.ml-card:disabled {
+    opacity: 0.55;
+}
+.ml-card.deleting {
+    background: transparent;
+}
+.mark.picked {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--accent-text);
+}
+.ml-card .node-alert {
+    margin-top: 0;
+}
+.select-dock .select-count {
+    padding: 0 8px;
+    font-size: var(--t-13);
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+}
+.hud-dock.select-dock .btn {
+    height: var(--h-md);
+    padding: 0 10px;
+}
 
 @media (max-width: 767px) {
     .side-panel {
@@ -959,6 +1002,29 @@
     }
     .canvas:has(.side-panel) .hud-dock {
         display: none;
+    }
+    /* Select mode's bar spans the phone: the count and close above, the four actions in a row of equal buttons */
+    .hud-dock.select-dock {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
+    .select-dock .select-count {
+        flex: 1 0 calc(100% - var(--h-md) - 8px);
+        padding: 0 8px;
+    }
+    .hud-dock.select-dock .icon-btn {
+        display: grid;
+        width: var(--h-md);
+        height: var(--h-md);
+    }
+    .hud-dock.select-dock .btn {
+        order: 1;
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 0 6px;
     }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1018,10 +1084,6 @@ nav.crumbs + .crumbs-slot {
 }
 /* The rule between the Environment's tools and the changes only stands while there are changes. */
 .topbar-actions:has([data-deploy-changes]:empty) [data-environment-tools] .vr {
-    display: none;
-}
-/* The panel's Deploy change stands in for the top bar's, so one orange action shows at a time */
-.page-frame:has(.side-panel [data-panel-deploy]) .topbar-actions [data-deploy-changes] .btn-deploy {
     display: none;
 }
 /* Beside a picker in the slot, the trail's last crumb is a step on the way, not where you are */

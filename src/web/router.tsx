@@ -137,6 +137,8 @@ const canvasReads: PageReads<{ projectId: string; environmentId?: string }> = ({
         params: { projectId: params.projectId },
         query: params.environmentId ? { environmentId: params.environmentId } : {},
     }),
+    // The trail's Project switcher.
+    read(api.listProjects),
 ];
 const environmentRoute = createRoute({
     getParentRoute: root,

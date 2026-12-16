@@ -117,7 +117,7 @@ function StackPageContent({
     );
 }
 
-/** Where the file lives and what it last synced: the repository, branch and path, the Apps, the plan's commit. */
+/** Where the file lives and what it last planned: the repository, branch and path, the Apps, the plan's commit. */
 function StackMeta({ stack, appCount }: { stack: FileStackWorkspaceModel; appCount: number }) {
     const { repository, plan } = stack;
     return (
@@ -138,7 +138,7 @@ function StackMeta({ stack, appCount }: { stack: FileStackWorkspaceModel; appCou
             </span>
             {plan && (
                 <span className="whitespace-nowrap">
-                    Synced
+                    Planned
                     {plan.commitSha && <span className="mono">{plan.commitSha.slice(0, 7)}</span>}·
                     <RelativeTime at={plan.createdAt} />
                 </span>

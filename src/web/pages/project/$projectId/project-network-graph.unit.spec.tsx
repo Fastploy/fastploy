@@ -1,4 +1,4 @@
-import { render as baseRender, cleanup, screen, within } from "@testing-library/react";
+import { render as baseRender, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
@@ -156,4 +156,48 @@ it("lists a public database's address and port on the Internet card, and counts 
         "shop.acme.fastploy.app:30306",
     ]);
     expect(screen.getByText("2 public databases")).toBeTruthy();
+});
+
+it("grows a Stack's frame around the Volume rows its database hangs under its card", () => {
+    const frameHeight = (db: AppExtendedModel) => {
+        const { container } = render(
+            <ProjectNetworkGraph
+                apps={[db]}
+                stacks={[{ id: "stack", name: "data", configurationMode: "FILE", members: [{ appId: "db" }] }] as never}
+                connections={[]}
+                pendingChanges={[]}
+                projectId="project"
+                environmentId="production"
+                rightInset={0}
+                onSelectApp={vi.fn()}
+                onOpenDeployment={vi.fn()}
+            />,
+        );
+        const height = Number.parseFloat(node(container, "stack:stack").style.height);
+        cleanup();
+        return height;
+    };
+    const volume = (id: string) => ({ id, containerMountPath: `/data/${id}`, size: 5, sharedAccess: false });
+    const bare = frameHeight(app("db", { appType: "POSTGRES" }));
+    const withVolumes = frameHeight(
+        app("db", { appType: "POSTGRES", appVolumes: [volume("a"), volume("b")] as never }),
+    );
+    expect(bare).toBeGreaterThan(0);
+    expect(withVolumes - bare).toBe(2 * 30);
+});
+
+it("opens a focused App with Enter, one tab stop per card, and leaves Enter on the card's own buttons to them", () => {
+    const { container } = renderGraph();
+    const web = node(container, "web");
+    expect(web.getAttribute("aria-label")).toBe("Open web");
+    expect(web.tabIndex).toBe(0);
+    // React Flow keeps a card hidden until it measures it, which a test's DOM never does.
+    const name = web.querySelector("button.name") as HTMLButtonElement;
+    expect(name.tabIndex).toBe(-1);
+    fireEvent.keyDown(web, { key: "Enter" });
+    expect(onSelectApp).toHaveBeenLastCalledWith("web");
+    onSelectApp.mockClear();
+    fireEvent.keyDown(name, { key: "Enter" });
+    fireEvent.keyDown(web, { key: "a" });
+    expect(onSelectApp).not.toHaveBeenCalled();
 });

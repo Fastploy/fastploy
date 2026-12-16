@@ -27,6 +27,27 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 vi.mock("@/web/lib/permissions/use-permissions", () => ({
     usePermissions: () => ({ permissions: { canCreateApp: () => mocks.canCreate } }),
 }));
+// The select mode's batch actions have their own specs with the phone list; here it only begins and ends.
+vi.mock("./use-bulk-app-actions", async () => {
+    const { useState } = await import("react");
+    return {
+        useAppSelectMode: (apps: unknown[]) => {
+            const [active, setActive] = useState(false);
+            return {
+                active,
+                visible: apps,
+                canSelect: true,
+                canPick: () => true,
+                isPicked: () => false,
+                selected: [],
+                pending: false,
+                begin: () => setActive(true),
+                end: () => setActive(false),
+                toggle: vi.fn(),
+            };
+        },
+    };
+});
 vi.mock("./project-network-graph", () => ({
     default: function Graph({ rightInset, children, dock, onSelectApp, onAppContextMenu }: GraphProps) {
         return (
@@ -330,8 +351,18 @@ describe("ProjectOverview", () => {
             expect(routing.navigate).toHaveBeenLastCalledWith(
                 expect.objectContaining({ href: "/project/env/api", resetScroll: false }),
             );
+            // Select trades New for the selection's bar, and closing it brings New back.
+            expect(document.querySelector(".canvas-fab")).not.toBeNull();
+            fireEvent.click(screen.getByRole("button", { name: "Select" }));
+            expect(screen.getByRole("toolbar", { name: "Selected Apps" })).toBeTruthy();
+            expect(document.querySelector(".canvas-fab")).toBeNull();
+            expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
+            fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+            expect(screen.queryByRole("toolbar", { name: "Selected Apps" })).toBeNull();
+            expect(document.querySelector(".canvas-fab")).not.toBeNull();
             fireEvent.click(screen.getByRole("radio", { name: "Canvas" }));
             expect(screen.getByRole("button", { name: "select api" })).toBeTruthy();
+            expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
         } finally {
             vi.unstubAllGlobals();
         }

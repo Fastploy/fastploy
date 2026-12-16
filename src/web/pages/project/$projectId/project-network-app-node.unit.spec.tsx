@@ -223,3 +223,59 @@ describe("AppNode", () => {
         expect(screen.queryByText(reason)).toBeNull();
     });
 });
+
+describe("AppNode hints", () => {
+    const hinted = () =>
+        renderNode({
+            app: createTestApp({
+                appType: "POSTGRES",
+                domains: ["a.example.com", "b.example.com", "c.example.com", "d.example.com"].map((hostname) => ({
+                    hostname,
+                    pathPrefix: "/",
+                })) as AppExtendedModel["domains"],
+                appVolumes: [
+                    { id: "v1", containerMountPath: "/var/lib/postgresql/data", size: 5, stackVolumeName: null },
+                ] as AppExtendedModel["appVolumes"],
+            }),
+            change: { appId: "demo-app", name: "Demo App", changes: ["Image", "Replicas"], isNew: false },
+        });
+
+    it("makes every hint a tab stop that shows on focus, while the name is no second stop", async () => {
+        setStatus();
+        hinted();
+        expect(screen.getByRole("button", { name: "Demo App" }).tabIndex).toBe(-1);
+        for (const [trigger, hint] of [
+            ["+2 more", "2 more domains"],
+            ["Changed", "Not deployed yet"],
+            ["/var/lib/postgresql/data", "Volume mounted at /var/lib/postgresql/data"],
+        ] as const) {
+            const element = (screen.getByText(trigger).closest("[data-hint]") ??
+                screen.getByText(trigger)) as HTMLElement;
+            expect(element.tabIndex).toBe(0);
+            act(() => element.focus());
+            expect((await screen.findByRole("tooltip")).textContent).toContain(hint);
+            act(() => element.blur());
+        }
+    });
+
+    it("shows a hint on a tap, without the tap opening the App", async () => {
+        setStatus();
+        // React Flow opens the App from a click that reaches its node; past the page's root, it reached it.
+        const onNodeClick = vi.fn();
+        document.addEventListener("click", onNodeClick);
+        renderNode({
+            app: createTestApp({
+                domains: ["a.example.com", "b.example.com", "c.example.com"].map((hostname) => ({
+                    hostname,
+                    pathPrefix: "/",
+                })) as AppExtendedModel["domains"],
+            }),
+        });
+        fireEvent.click(screen.getByText("+1 more"));
+        expect((await screen.findByRole("tooltip")).textContent).toContain("c.example.com");
+        expect(onNodeClick).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByText("a.example.com"));
+        expect(onNodeClick).toHaveBeenCalledTimes(1);
+        document.removeEventListener("click", onNodeClick);
+    });
+});

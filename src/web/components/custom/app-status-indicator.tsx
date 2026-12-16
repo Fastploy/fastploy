@@ -2,10 +2,12 @@ import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import { describeStatus } from "@/shared/status/registry";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { confirmingNote, partlyReady } from "@/web/lib/utils/app-replicas.utils";
+import { confirmingNote, partlyReady, rolloutProgress } from "@/web/lib/utils/app-replicas.utils";
+import { isServing, liveAppState } from "@/web/lib/utils/app-state.utils";
 import { statusDotClass } from "@/web/lib/utils/status-dot.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { StatusWord } from "./status-word";
+import { statusWordTone } from "./status-word.utils";
 
 interface AppStatusIndicatorProps {
     appId: string;
@@ -30,7 +32,7 @@ export default function AppStatusIndicator({
     const { label, tooltip, dotClass, status } = readStatus(liveStatus, isLoading, neverDeployed);
     const indicator =
         appearance === "word" ? (
-            <StatusWord status={status} label={label} />
+            <StatusWord tone={statusWordTone(status)}>{label}</StatusWord>
         ) : (
             <span className="flex w-fit items-center gap-2">
                 <span className={cn("size-2 rounded-full", dotClass)} />
@@ -74,7 +76,15 @@ function readStatus(
         return { label: `Running · ${partly}`, tooltip, dotClass: statusDotClass("PARTIAL"), status: "DEPLOYED" };
     }
     const { deploymentStatus } = status;
-    const label = describeStatus("app", deploymentStatus).label;
+    // A failed deploy beside ready Replicas still serves its previous version: the App is running.
+    if (liveAppState(deploymentStatus, isServing(status)).lastDeployFailed)
+        return {
+            label: "Running",
+            tooltip: "Last deploy failed. Still serving the previous Deployment.",
+            dotClass: statusDotClass("DEPLOYED"),
+            status: "DEPLOYED",
+        };
+    const label = describeStatus("app", deploymentStatus).label + rolloutProgress(status);
     return {
         label,
         tooltip: settledTooltip(status, label),

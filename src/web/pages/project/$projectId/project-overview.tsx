@@ -34,6 +34,7 @@ import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { isCanvasKey } from "@/web/components/custom/graph-controls.utils";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { confirmDiscardUnsavedChanges, hasUnsavedChanges } from "@/web/components/custom/settings-form-group.utils";
+import { Button } from "@/web/components/ui/button";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Loader } from "@/web/components/ui/loader";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
@@ -48,12 +49,13 @@ import { BREADCRUMB_SLOT_ID, TOPBAR_ACTIONS_SLOT_ID } from "@/web/shell/breadcru
 import { SlotPortal } from "@/web/shell/slot-portal";
 import AppActionButtons, { AppContextMenu } from "../app/$appId/app-action-buttons";
 import { ENVIRONMENT_TOOLS_SLOT_ID } from "./environment-switcher";
-import { MobileAppList } from "./mobile-app-list";
+import { MobileAppList, SelectionDock } from "./mobile-app-list";
 import { type NewMenuPage, NewMenuProvider, useNewMenuHost, useOpenNewMenu } from "./new-menu";
 import { NodeMark } from "./node-mark";
 import ProjectDeployBar from "./project-deploy-bar";
 import { PANEL_MIN, PANEL_WIDTH_COOKIE, panelRightInset, panelWidth } from "./project-overview.utils";
 import StackSetup from "./stacks/stack-setup";
+import { type AppSelectMode, useAppSelectMode } from "./use-bulk-app-actions";
 
 const LazyProjectNetworkGraph = lazy(() => import("./project-network-graph"));
 
@@ -354,9 +356,10 @@ function ProjectViews({
         (appId: string, position: { x: number; y: number }) => setContextMenu({ appId, ...position }),
         [],
     );
+    const select = useAppSelectMode(apps, projectId);
     return (
         <>
-            {view.phone && <PhoneViewBar view={view} appCount={apps.length} />}
+            {view.phone && <PhoneViewBar view={view} select={select} />}
             {view.view === "list" ? (
                 <MobileAppList
                     apps={apps}
@@ -364,6 +367,7 @@ function ProjectViews({
                     pendingChanges={pendingChanges}
                     projectId={projectId}
                     environmentId={environmentId}
+                    select={select}
                     onSelectApp={selection.selectApp}
                 />
             ) : (
@@ -384,8 +388,7 @@ function ProjectViews({
                     <StartCanvas show={apps.length === 0} canCreate={Boolean(createActions)} />
                 </ProjectNetworkGraph>
             )}
-            {/* On a phone New floats at the bottom right, over the list and the canvas alike. */}
-            {view.phone && createActions && <div className="canvas-fab">{createActions}</div>}
+            {view.phone && <PhoneFloat view={view} select={select} createActions={createActions} />}
             {contextMenu && (
                 <CanvasContextMenu
                     menu={contextMenu}
@@ -399,13 +402,33 @@ function ProjectViews({
     );
 }
 
-/** The phone's bar over the canvas: how many Apps, and List or Canvas. */
-function PhoneViewBar({ view, appCount }: { view: ProjectView; appCount: number }) {
+/** What floats at the bottom of a phone: select mode's bar on the list while it picks, else New at the right. */
+function PhoneFloat({
+    view,
+    select,
+    createActions,
+}: {
+    view: ProjectView;
+    select: AppSelectMode;
+    createActions: ReactNode;
+}) {
+    if (view.view === "list" && select.active) return <SelectionDock select={select} />;
+    return createActions ? <div className="canvas-fab">{createActions}</div> : null;
+}
+
+/** The phone's bar over the canvas: how many Apps, Select on the list, and List or Canvas. */
+function PhoneViewBar({ view, select }: { view: ProjectView; select: AppSelectMode }) {
+    const appCount = select.visible.length;
     return (
         <div className="mobile-canvas-bar">
             <span className="tabular-nums">
                 {appCount} {appCount === 1 ? "App" : "Apps"}
             </span>
+            {view.view === "list" && select.canSelect && !select.active && (
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={select.begin}>
+                    Select
+                </Button>
+            )}
             <SegmentedControl
                 value={view.view}
                 onValueChange={(next) => view.setPhoneView(next === "canvas" ? "canvas" : "list")}

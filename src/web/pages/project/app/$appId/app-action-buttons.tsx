@@ -355,8 +355,7 @@ function DeployButton({ app, actions, secondary }: { app: AppExtendedModel; acti
     const button = deployButton(app, actions.hasDeployment, deployState);
     const variant = secondary ? "outline" : "brand";
     return (
-        // The orange Deploy marks itself, so the top bar's steps aside while this one shows in the App panel.
-        <div className="flex items-center" data-panel-deploy={secondary ? undefined : ""}>
+        <div className="flex items-center">
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button

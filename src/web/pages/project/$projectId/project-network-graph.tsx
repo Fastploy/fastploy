@@ -17,6 +17,7 @@ import {
 } from "@xyflow/react";
 import {
     memo,
+    type KeyboardEvent as ReactKeyboardEvent,
     type MouseEvent as ReactMouseEvent,
     type ReactNode,
     useCallback,
@@ -34,8 +35,9 @@ import "@xyflow/react/dist/style.css";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { type EnvironmentRef, stackPath } from "@/shared/utils/dashboard-paths.utils";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { cn } from "@/web/lib/utils/utils";
+import { NodeHint } from "./node-hint";
 import { AppNode, type AppNodeData } from "./project-network-app-node";
 import {
     type CanvasStack,
@@ -131,19 +133,13 @@ const InternetNode = memo(function InternetNode({ data }: { data: InternetData }
 
 function InternetRowItem({ row }: { row: InternetRow }) {
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <li className={cn("dom-row", row.dimmed && "dimmed")}>
-                    <IconLockFilled aria-hidden="true" />
-                    <span>{row.addresses[0]}</span>
-                    {row.addresses.length > 1 && <span className="more tabular-nums">+{row.addresses.length - 1}</span>}
-                </li>
-            </TooltipTrigger>
-            <TooltipContent side="left">
-                {row.addresses.join(", ")}
-                <span className="tip-sub">Reaches {row.appName}</span>
-            </TooltipContent>
-        </Tooltip>
+        <NodeHint side="left" label={row.addresses.join(", ")} sub={`Reaches ${row.appName}`}>
+            <li className={cn("dom-row", row.dimmed && "dimmed")}>
+                <IconLockFilled aria-hidden="true" />
+                <span>{row.addresses[0]}</span>
+                {row.addresses.length > 1 && <span className="more tabular-nums">+{row.addresses.length - 1}</span>}
+            </li>
+        </NodeHint>
     );
 }
 
@@ -244,7 +240,7 @@ export default function ProjectNetworkGraph({
     dock,
     children,
 }: ProjectNetworkGraphProps) {
-    const { flowRef, handlers } = useCanvasHandlers(onSelectApp, onAppContextMenu);
+    const { flowRef, handlers, openOnEnter } = useCanvasHandlers(onSelectApp, onAppContextMenu);
     const [fitted, setFitted] = useState(false);
     const markFitted = useCallback(() => setFitted(true), []);
     const fitPadding = useMemo(
@@ -257,7 +253,7 @@ export default function ProjectNetworkGraph({
     );
 
     return (
-        <div className="relative size-full min-h-0 overflow-hidden">
+        <div className="relative size-full min-h-0 overflow-hidden" onKeyDownCapture={openOnEnter}>
             <TooltipProvider delayDuration={300}>
                 <ReactFlow<Node, Edge>
                     nodes={canvasNodes}
@@ -377,7 +373,19 @@ function useCanvasHandlers(
         },
         [onAppContextMenu],
     );
-    return { flowRef, handlers: { onInit, onNodeClick, onPaneClick, onNodeContextMenu } };
+    // React Flow's Enter only selects a focused node; here it opens the App, as a click does. Arrows still move it.
+    const openOnEnter = useCallback(
+        (event: ReactKeyboardEvent) => {
+            const target = event.target as HTMLElement;
+            if (event.key !== "Enter" || !target.classList.contains("react-flow__node-appNode")) return;
+            const appId = target.dataset.id;
+            if (!appId) return;
+            event.preventDefault();
+            onSelectApp(appId);
+        },
+        [onSelectApp],
+    );
+    return { flowRef, handlers: { onInit, onNodeClick, onPaneClick, onNodeContextMenu }, openOnEnter };
 }
 
 /**
@@ -464,7 +472,7 @@ function canvasLayout(
             ariaLabel: `Open ${app.name}`,
         };
     });
-    const sizes = new Map(apps.map((app) => [app.id, { width: NODE_WIDTH, height: NODE_HEIGHT }]));
+    const sizes = new Map(apps.map((app) => [app.id, { width: NODE_WIDTH, height: nodeHeight(app) }]));
     return { nodes, links, sizes, canvasStacks };
 }
 

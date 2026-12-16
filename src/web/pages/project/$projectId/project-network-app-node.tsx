@@ -9,28 +9,18 @@ import { isConfiguredSource } from "@/shared/utils/git-source.utils";
 import { DeletingIcon } from "@/web/components/custom/deleting-icon";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { StatusWord } from "@/web/components/custom/status-word";
+import type { WordTone } from "@/web/components/custom/status-word.utils";
 import { Loader } from "@/web/components/ui/loader";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { confirmingNote, statusSince } from "@/web/lib/utils/app-replicas.utils";
-import { type AppState, appState } from "@/web/lib/utils/app-state.utils";
+import { confirmingNote, rolloutProgress, statusSince } from "@/web/lib/utils/app-replicas.utils";
+import { type AppState, appState, isServing } from "@/web/lib/utils/app-state.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deletingLabel } from "./app-deletion.utils";
 import { appSource, domainNames, nodeKind, volumeLabel } from "./canvas-node.utils";
+import { NodeHint } from "./node-hint";
 import { NodeMark } from "./node-mark";
-
-function NodeHint({ label, sub, children }: { label: ReactNode; sub?: ReactNode; children: ReactNode }) {
-    return (
-        <Tooltip>
-            <TooltipTrigger asChild>{children}</TooltipTrigger>
-            <TooltipContent>
-                {label}
-                {sub && <span className="tip-sub">{sub}</span>}
-            </TooltipContent>
-        </Tooltip>
-    );
-}
 
 export interface AppNodeData extends Record<string, unknown> {
     app: AppExtendedModel;
@@ -57,7 +47,7 @@ function useCardDeployment(appId: string) {
     const errorMessage = useAppStatus((state) => state.appStatus.get(appId)?.errorMessage);
     const confirming = useAppStatus((state) => state.appStatus.get(appId)?.confirming);
     // A failed deploy leaves the previous version running when Replicas still answer.
-    const previousRuns = useAppStatus((state) => (state.appStatus.get(appId)?.readyReplicas ?? 0) > 0);
+    const previousRuns = useAppStatus((state) => isServing(state.appStatus.get(appId)));
     const active = isActive(status);
     const elapsed = useElapsedSeconds(startedAt, active);
     const previous = useRef(status);
@@ -81,26 +71,7 @@ function useCardDeployment(appId: string) {
 
 type CardDeployment = ReturnType<typeof useCardDeployment>;
 
-/** The design's status word: a dot and the state, in the state's colour. */
-function StatusWord({
-    tone,
-    className,
-    children,
-}: {
-    tone?: "ok" | "warn" | "danger" | "off";
-    className?: string;
-    children: ReactNode;
-}) {
-    const text = tone && tone !== "off" ? `${tone}-text` : undefined;
-    return (
-        <span className={cn("status", text, className)}>
-            <span className={cn("dot", tone)} aria-hidden="true" />
-            {children}
-        </span>
-    );
-}
-
-const TONE: Record<AppState, "ok" | "warn" | "danger" | "off"> = {
+const TONE: Record<AppState, WordTone> = {
     running: "ok",
     busy: "warn",
     failed: "danger",
@@ -119,13 +90,6 @@ function LiveState({ appId }: { appId: string }) {
     return <StatusWord tone={TONE[appState(status)]}>{describeStatus("app", status).label}</StatusWord>;
 }
 
-/** A rollout's progress once it is rolling out: how many of the Replicas it asks for are ready. */
-function useRolloutProgress(appId: string, status: string | undefined) {
-    const replicas = useAppStatus((state) => state.appStatus.get(appId)?.replicas ?? 0);
-    const ready = useAppStatus((state) => state.appStatus.get(appId)?.readyReplicas ?? 0);
-    return status === "DEPLOYING" && replicas > 1 && ready < replicas ? ` · ${ready} of ${replicas} Replicas` : "";
-}
-
 function DeployingState({
     appId,
     deployment,
@@ -135,7 +99,7 @@ function DeployingState({
     deployment: CardDeployment;
     onOpen: () => void;
 }) {
-    const progress = useRolloutProgress(appId, deployment.status);
+    const progress = useAppStatus((state) => rolloutProgress(state.appStatus.get(appId)));
     // Its Replicas all ready while it still reads Deploying: the Overview's explanation, on hover and to screen readers.
     const button = (
         <button type="button" onClick={onOpen} className="nodrag status warn-text">
@@ -323,8 +287,8 @@ export const AppNode = memo(function AppNode({ data }: { data: AppNodeData; sele
         <div className={cn("node", nodeClass(app, deployment, stopped))}>
             <div className="node-label">
                 <NodeMark app={app} />
-                {/* Enter on the focused name opens the App like a click does; the click bubbles to the node. */}
-                <button type="button" className="name" title={app.name}>
+                {/* The node itself is the tab stop and Enter on it opens the App; a click on the name bubbles to it. */}
+                <button type="button" className="name" title={app.name} tabIndex={-1}>
                     {app.name}
                 </button>
                 {kind && <span className="kind">{kind}</span>}

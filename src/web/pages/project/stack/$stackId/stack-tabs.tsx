@@ -18,6 +18,7 @@ import { LearnMore } from "@/web/components/custom/learn-more";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusWord } from "@/web/components/custom/status-word";
+import { statusWordTone } from "@/web/components/custom/status-word.utils";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
@@ -64,7 +65,7 @@ function StackServices({ stack }: { stack: FileStackWorkspaceModel }) {
     return (
         <section aria-labelledby="stack-apps" className="space-y-3">
             <h2 id="stack-apps" className="flex items-baseline gap-2 text-heading-14">
-                Apps in this stack
+                Apps in this Stack
                 <span className="text-copy-13 tabular-nums text-muted-foreground">{stack.members.length}</span>
             </h2>
             <p className="text-copy-13 text-muted-foreground">
@@ -87,10 +88,9 @@ function StackServices({ stack }: { stack: FileStackWorkspaceModel }) {
                                     </p>
                                 </div>
                                 {deployed && (
-                                    <StatusWord
-                                        status={deployed.status}
-                                        label={describeStatus("deployment", deployed.status).label}
-                                    />
+                                    <StatusWord tone={statusWordTone(deployed.status)}>
+                                        {describeStatus("deployment", deployed.status).label}
+                                    </StatusWord>
                                 )}
                             </Link>
                         </ListRow>
