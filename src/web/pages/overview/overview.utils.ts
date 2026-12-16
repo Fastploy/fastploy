@@ -95,6 +95,14 @@ const REASON_RANK: Reason[] = [
     "CERTIFICATE_FAILED",
     "VOLUME_FULL",
     "SERVER_VOLUME_SPACE_LOW",
+    // Usage past its level: worth a look, nothing is down.
+    "SERVER_DISK_HIGH",
+    "SERVER_MEMORY_HIGH",
+    "APP_SERVER_ERRORS",
+    "APP_MEMORY_HIGH",
+    "SERVER_CPU_HIGH",
+    "APP_SLOW_RESPONSES",
+    "APP_CPU_HIGH",
     "BACKUP_FAILED",
     "CRON_JOB_FAILED",
     "BACKUP_STUCK",
@@ -116,6 +124,8 @@ export const alertRank = (reason: Reason) => REASON_RANK.indexOf(reason);
 const FIRST_WARNING = alertRank("VOLUME_FULL");
 const attentionTone = (reason: Reason): AttentionItem["tone"] =>
     alertRank(reason) < FIRST_WARNING ? "danger" : "warning";
+/** An Alert's colour wherever it shows: the Overview's Needs attention and the Alerts page. */
+export const alertTone = (kind: AlertKind) => attentionTone(kind);
 const REPLICA_PROBLEMS: Reason[] = ["REPLICA_CRASH_LOOP", "REPLICA_OUT_OF_MEMORY"];
 /** Alerts about a part of an App, named by its mount path, not about the App as a whole. */
 const VOLUME_PROBLEMS: AlertKind[] = ["VOLUME_FULL", "VOLUME_UNHEALTHY"];
