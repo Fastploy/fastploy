@@ -6,43 +6,35 @@ import { type DomainDnsRecord, describeDnsAnswers } from "@/shared/model/domain.
 import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { CopyButton } from "@/web/components/custom/copy-button";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge, type StatusBadgeTone } from "@/web/components/ui/status-badge";
 import { Switch } from "@/web/components/ui/switch";
 import { useApiMutation } from "@/web/lib/api/use-api";
 
 /**
  * The domain's records, one block each: what the record is for and whether DNS shows it, then its name and
- * value with copy buttons. Stacked rather than in columns, so long names and values wrap whole in a narrow sheet.
+ * value in copy fields. Stacked rather than in columns, so a narrow sheet keeps each field whole and copyable.
  */
 export function DnsRecords({ domainName, records }: { domainName: string; records: DomainDnsRecord[] }) {
     return (
-        <ListRowGroup>
+        <div className="list-group">
             {records.map((record, index) => (
-                <ListRow key={`${record.name} ${record.value}`} className="flex-col items-stretch gap-2">
-                    <div className="flex items-start justify-between gap-3">
-                        <p className="flex min-w-0 gap-2 text-copy-13">
-                            <span className="font-mono">{record.type}</span>
-                            <span className="min-w-0 text-muted-foreground">
-                                {purpose(record, records[index - 1], domainName)}
-                            </span>
-                        </p>
-                        <RecordBadge record={record} />
+                <div key={`${record.name} ${record.value}`} className="dom-rec">
+                    <div className="dom-rec-top">
+                        <span className="dom-rec-type">{record.type}</span>
+                        <span className="dom-rec-what">{purpose(record, records[index - 1], domainName)}</span>
+                        <RecordState record={record} />
                     </div>
-                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 text-copy-13">
-                        <dt className="text-muted-foreground">Name</dt>
+                    <dl className="dom-kv">
+                        <dt>Name</dt>
                         <RecordValue value={record.name} label={`${record.type} record name`} />
-                        <dt className="text-muted-foreground">Value</dt>
+                        <dt>Value</dt>
                         <RecordValue value={record.value} label={`${record.type} record value`} />
                     </dl>
                     {record.state === "MISMATCH" && record.found?.length ? (
-                        <p className="break-all text-copy-13 text-muted-foreground">
-                            DNS shows {describeDnsAnswers(record.found)}
-                        </p>
+                        <p className="dom-shows">DNS shows {describeDnsAnswers(record.found)}</p>
                     ) : null}
-                </ListRow>
+                </div>
             ))}
-        </ListRowGroup>
+        </div>
     );
 }
 
@@ -66,32 +58,50 @@ function purpose(record: DomainDnsRecord, previous: DomainDnsRecord | undefined,
 /** One record field, with its copy button. */
 function RecordValue({ value, label }: { value: string; label: string }) {
     return (
-        <dd className="flex min-w-0 items-start gap-1">
-            <span className="min-w-0 flex-1 break-all font-mono">{value}</span>
-            <CopyButton value={value} label={label} className="-my-1" />
+        <dd className="copy-field">
+            <span title={value}>{value}</span>
+            <CopyButton value={value} label={label} className="size-6" />
         </dd>
     );
 }
 
-const stateBadges: Record<Exclude<DomainDnsRecord["state"], "FOUND">, [StatusBadgeTone, string]> = {
-    PROXIED: ["success", "Through Cloudflare"],
-    PROPAGATING: ["info", "Propagating"],
-    MISMATCH: ["warning", "Points elsewhere"],
-    MISSING: ["neutral", "Not found yet"],
-};
-
 /** Whether public DNS shows the record; one only the domain's own nameservers show yet is propagating. */
-function RecordBadge({ record }: { record: DomainDnsRecord }) {
-    const [tone, text] = record.state === "FOUND" ? (["success", "Found"] as const) : stateBadges[record.state];
-    return (
-        <StatusBadge
-            tone={tone}
-            icon={record.state === "PROXIED" ? <CloudflareLogo alt="" className="h-2.5 w-auto" /> : undefined}
-            className="shrink-0"
-        >
-            {text}
-        </StatusBadge>
-    );
+function RecordState({ record }: { record: DomainDnsRecord }) {
+    switch (record.state) {
+        case "FOUND":
+            return (
+                <span className="status">
+                    <span className="dot ok" aria-hidden />
+                    Found
+                </span>
+            );
+        case "PROXIED":
+            return (
+                <span className="status">
+                    <CloudflareLogo alt="" className="h-3 w-auto" />
+                    Through Cloudflare
+                </span>
+            );
+        case "PROPAGATING":
+            return (
+                <span
+                    className="status"
+                    title="Your nameservers have it. Public DNS shows it within minutes, sometimes an hour."
+                >
+                    <span className="dot accent" aria-hidden />
+                    Propagating
+                </span>
+            );
+        case "MISMATCH":
+            return <span className="chip chip-warn">Points elsewhere</span>;
+        case "MISSING":
+            return (
+                <span className="status">
+                    <span className="dot off" aria-hidden />
+                    Not found yet
+                </span>
+            );
+    }
 }
 
 /**

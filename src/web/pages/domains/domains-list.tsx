@@ -1,28 +1,42 @@
-import { IconWorld as WorldIcon } from "@tabler/icons-react";
-import { useState } from "react";
-import type { AppDomainRow, BuiltInDomainRow, DomainRow } from "@/shared/contracts/app/domains";
-import EmptyState from "@/web/components/custom/empty-state";
-import FastployLogo from "@/web/components/custom/fastploy-logo";
-import { PageSection } from "@/web/components/custom/page-header";
-import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
-import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { type ReactNode, useState } from "react";
+import type { BuiltInDomainRow, DomainRow } from "@/shared/contracts/app/domains";
+import { FilterPicker } from "@/web/components/custom/filter-picker";
+import { SearchInput } from "@/web/components/custom/search-input";
+import { HelpHint } from "@/web/components/ui/help-hint";
 import { Sheet } from "@/web/components/ui/sheet";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
-import { cn } from "@/web/lib/utils/utils";
+import { BuiltInGroup, DomainGroup } from "./domain-group";
 import { BuiltInDomainSheet, DomainSheet } from "./domain-sheet";
-import { DomainStateBadge, ProviderMark, ReconnectCloudflareLink } from "./domain-status";
 import type { CloudflareOffer } from "./domain-status.utils";
+import {
+    ALL_COMPUTES,
+    type CertificateAlert,
+    type DomainsFilter,
+    filterEntries,
+    type Place,
+    wantsFilters,
+} from "./domains-view.utils";
 
 type Compute = { id: string; name: string };
 
 /** The open domain lives in `?domain=`, so a link or a newly added domain opens its sheet. */
 const DOMAIN_PARAM = "domain";
 
+const NO_PLACES: ReadonlyMap<string, Place> = new Map();
+const NO_ALERTS: ReadonlyMap<string, CertificateAlert[]> = new Map();
+const NONE: CertificateAlert[] = [];
+
+/**
+ * The Organization's Domains, each with its App domains, then each Compute's built-in domain with its generated
+ * ones. Many of them bring a search and a Compute filter, and fold each domain's App domains after the first few.
+ */
 export function DomainsList({
     domains,
     builtIn = [],
     computes,
     offerCloudflare,
+    places = NO_PLACES,
+    alerts = NO_ALERTS,
 }: {
     domains: DomainRow[];
     builtIn?: BuiltInDomainRow[];
@@ -32,68 +46,175 @@ export function DomainsList({
      * Cloudflare account that holds it beside those connected. Nothing on a platform without Cloudflare.
      */
     offerCloudflare?: CloudflareOffer | null;
+    /** Each Environment's Project, name and Compute, by its ID. */
+    places?: ReadonlyMap<string, Place>;
+    /** The open certificate Alerts, by the domain they link to. */
+    alerts?: ReadonlyMap<string, CertificateAlert[]>;
 }) {
     const selection = useSelection();
+    const [filter, setFilter] = useState<DomainsFilter>({ search: "", computeId: ALL_COMPUTES });
     const computeName = (id: string | null) => computes.find((compute) => compute.id === id)?.name;
+    const filters = domains.length > 0 && wantsFilters(domains, builtIn);
+    const shownDomains = filters ? filterEntries(domains, filter, places, computeOf) : domains;
+    const shownBuiltIn = filters ? filterEntries(builtIn, filter, places, computeOf) : builtIn;
+    // A search shows every match; folding them would hide what was asked for.
+    const shared = { places, computeName, fold: filters && !filter.search.trim() };
+    return (
+        <>
+            {filters && <DomainsTools filter={filter} onChange={setFilter} computes={computes} />}
+            {domains.length === 0 && <NoDomains />}
+            {domains.length > 0 && shownDomains.length + shownBuiltIn.length === 0 && (
+                <p className="list-group dom-none">No domain matches.</p>
+            )}
+            {shownDomains.length > 0 && (
+                <ul className="dom-list" aria-label="Domains">
+                    {shownDomains.map((item) => (
+                        <DomainGroup
+                            key={item.id}
+                            domain={item}
+                            alerts={alerts.get(item.id) ?? NONE}
+                            onOpen={() => selection.open(item.id)}
+                            {...shared}
+                        />
+                    ))}
+                </ul>
+            )}
+            {shownBuiltIn.length > 0 && (
+                <BuiltInSection>
+                    {shownBuiltIn.map((item) => (
+                        <BuiltInGroup
+                            key={item.name}
+                            domain={item}
+                            alerts={alerts.get(item.name) ?? NONE}
+                            onOpen={() => selection.open(item.name)}
+                            {...shared}
+                        />
+                    ))}
+                </BuiltInSection>
+            )}
+            <DomainSheets
+                selection={selection}
+                domains={domains}
+                builtIn={builtIn}
+                computes={computes}
+                offerCloudflare={offerCloudflare}
+                places={places}
+            />
+        </>
+    );
+}
+
+const computeOf = ({ computeId }: { computeId: string | null }) => computeId;
+
+/** The open domain's sheet: a Domain in full, or a built-in domain's generated ones. */
+function DomainSheets({
+    selection,
+    domains,
+    builtIn,
+    computes,
+    offerCloudflare,
+    places,
+}: {
+    selection: ReturnType<typeof useSelection>;
+    domains: DomainRow[];
+    builtIn: BuiltInDomainRow[];
+    computes: Compute[];
+    offerCloudflare?: CloudflareOffer | null;
+    places: ReadonlyMap<string, Place>;
+}) {
     const domain = domains.find(({ id }) => id === selection.id);
     const builtInDomain = builtIn.find(({ name }) => name === selection.id);
     return (
-        <>
-            {domains.length === 0 ? (
-                <EmptyState icon={WorldIcon} title="No domains yet" />
-            ) : (
-                <SimpleDataTable
-                    tableIdentifier="domains"
-                    data={domains}
-                    onItemClick={(item) => selection.open(item.id)}
-                    columns={[
-                        ["name", "Domain", true, (item) => <DomainName domain={item} />],
-                        ["status", "Status", true, (item) => <DomainStatusCell domain={item} />],
-                        [
-                            "computeId",
-                            "Every subdomain",
-                            true,
-                            (item) => computeName(item.computeId) ?? <span className="text-tertiary">Off</span>,
-                        ],
-                        [
-                            "appDomains",
-                            "App domains",
-                            true,
-                            (item) => <AppDomainsSummary appDomains={item.appDomains} />,
-                        ],
+        <Sheet open={selection.isOpen && Boolean(domain ?? builtInDomain)} onOpenChange={selection.setOpen}>
+            {domain && (
+                <DomainSheet domain={domain} computes={computes} offerCloudflare={offerCloudflare} places={places} />
+            )}
+            {builtInDomain && (
+                <BuiltInDomainSheet
+                    domain={builtInDomain}
+                    computeName={computes.find(({ id }) => id === builtInDomain.computeId)?.name}
+                    places={places}
+                />
+            )}
+        </Sheet>
+    );
+}
+
+/** Search by domain or App, and the Compute filter when there is more than one Compute. */
+function DomainsTools({
+    filter,
+    onChange,
+    computes,
+}: {
+    filter: DomainsFilter;
+    onChange: (filter: DomainsFilter) => void;
+    computes: Compute[];
+}) {
+    return (
+        <div className="toolbar dom-tools">
+            <SearchInput
+                aria-label="Search domains"
+                placeholder="Domain or App"
+                value={filter.search}
+                onChange={(event) => onChange({ ...filter, search: event.target.value })}
+                containerClassName="dom-search w-65"
+            />
+            {computes.length > 1 && (
+                <FilterPicker
+                    label="Compute"
+                    value={filter.computeId}
+                    onChange={(computeId) => onChange({ ...filter, computeId })}
+                    choices={[
+                        { value: ALL_COMPUTES, label: "All" },
+                        ...computes.map(({ id, name }) => ({ value: id, label: name })),
                     ]}
                 />
             )}
-            {builtIn.length > 0 && (
-                <PageSection title="Built in">
-                    <ListRowGroup>
-                        {builtIn.map((item) => (
-                            <ListRow key={item.name} interactive className="relative">
-                                <FastployLogo className="size-4 shrink-0" />
-                                <button
-                                    type="button"
-                                    className={cn(LIST_ROW_LINK, "min-w-0 flex-1 truncate text-left text-copy-13")}
-                                    title={item.name}
-                                    onClick={() => selection.open(item.name)}
-                                >
-                                    {item.name}
-                                </button>
-                                <span className="hidden text-copy-13 text-muted-foreground md:inline">
-                                    {computeName(item.computeId)}
-                                </span>
-                                <AppDomainsSummary appDomains={item.appDomains} />
-                            </ListRow>
-                        ))}
-                    </ListRowGroup>
-                </PageSection>
-            )}
-            <Sheet open={selection.isOpen && Boolean(domain ?? builtInDomain)} onOpenChange={selection.setOpen}>
-                {domain && <DomainSheet domain={domain} computes={computes} offerCloudflare={offerCloudflare} />}
-                {builtInDomain && (
-                    <BuiltInDomainSheet domain={builtInDomain} computeName={computeName(builtInDomain.computeId)} />
-                )}
-            </Sheet>
-        </>
+        </div>
+    );
+}
+
+function BuiltInSection({ children }: { children: ReactNode }) {
+    return (
+        <section className="section">
+            <div className="section-head">
+                <h2>Built in</h2>
+                <HelpHint label="About built-in domains">
+                    Each Compute's built-in domain. Every web App gets a generated domain one label below it. It needs
+                    no DNS and is live over HTTPS as soon as the App runs.
+                </HelpHint>
+            </div>
+            <ul className="dom-list" aria-label="Built-in domains">
+                {children}
+            </ul>
+        </section>
+    );
+}
+
+/** The design's drawing of a domain reaching an App, dashed until its records are in place. */
+function NoDomains() {
+    return (
+        <div className="empty">
+            <svg
+                className="art"
+                width="200"
+                height="88"
+                viewBox="0 0 200 88"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+            >
+                <circle cx="40" cy="44" r="24" />
+                <path d="M16 44h48M40 20c-8 7-8 41 0 48M40 20c8 7 8 41 0 48" />
+                <path d="M74 44h46" className="dom-art-link" strokeDasharray="3 4" />
+                <path d="M116 39l6 5-6 5" className="dom-art-link" />
+                <rect x="130" y="24" width="56" height="40" rx="9" />
+                <path d="M142 38h20M142 48h32" />
+            </svg>
+            <p className="empty-title">No domains yet</p>
+            <p>Add a domain you own once; then any App can use a name below it.</p>
+        </div>
     );
 }
 
@@ -132,41 +253,4 @@ function useSelection() {
             if (!open) writeParam(null);
         },
     };
-}
-
-/** The domain's status, and where to fix it when that is somewhere else. */
-function DomainStatusCell({ domain }: { domain: DomainRow }) {
-    if (!domain.cloudflare?.refused) return <DomainStateBadge domain={domain} />;
-    return (
-        <span className="flex flex-col items-start gap-1">
-            <DomainStateBadge domain={domain} />
-            <ReconnectCloudflareLink />
-        </span>
-    );
-}
-
-function DomainName({ domain }: { domain: DomainRow }) {
-    return (
-        <span className="flex min-w-0 items-center gap-3">
-            <ProviderMark domain={domain} />
-            <span className="truncate text-foreground" title={domain.name}>
-                {domain.name}
-            </span>
-        </span>
-    );
-}
-
-/** How many App domains a domain carries, and how many of them are not live. */
-function AppDomainsSummary({ appDomains }: { appDomains: AppDomainRow[] }) {
-    if (appDomains.length === 0) return <span className="text-copy-13 text-tertiary">None</span>;
-    const failed = appDomains.filter(({ status }) => status === "ERROR").length;
-    const live = appDomains.filter(({ status }) => status === "ACTIVE").length;
-    if (failed > 0) return <span className="text-copy-13 text-warning tabular-nums">{failed} need attention</span>;
-    if (live < appDomains.length)
-        return (
-            <span className="text-copy-13 text-muted-foreground tabular-nums">
-                {live} of {appDomains.length} live
-            </span>
-        );
-    return <span className="text-copy-13 text-muted-foreground tabular-nums">{live} live</span>;
 }

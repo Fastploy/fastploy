@@ -223,7 +223,8 @@ const routeTree = rootRoute.addChildren([
         root,
         "domains",
         () => import("./pages/domains/page"),
-        () => [read(api.listDomains)],
+        // Each App domain names its App's Project and Environment; certificate Alerts show on their domain.
+        () => [read(api.listDomains), read(api.listProjects), read(api.listAlerts)],
     ),
     pageRoute(root, "error", () => import("./pages/error/page")),
     pageRoute(
