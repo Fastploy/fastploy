@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.77.0](https://github.com/Fastploy/fastploy/compare/v0.76.0...v0.77.0) (2026-12-16)
+
+### Features
+
+* **ui:** adopt the redesign's design tokens, dark and light ([#155](https://github.com/Fastploy/fastploy/issues/155)) ([a4232af](https://github.com/Fastploy/fastploy/commit/a4232af4d80b4b69a4d48585d0505268f0da59cd))
+
 ## [0.76.0](https://github.com/Fastploy/fastploy/compare/v0.75.2...v0.76.0) (2026-12-15)
 
 ### Features
