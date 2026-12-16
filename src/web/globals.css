@@ -8,6 +8,7 @@
 /* The redesign's components (buttons, chips, menus, dialogs …), in the components layer so a utility still wins. */
 @import "./design-components.css" layer(components);
 @import "./design-shell.css" layer(components);
+@import "./design-pages.css" layer(components);
 @plugin "tailwindcss-animate";
 
 /* Light is chosen by `data-theme="light"` on <html> (index.html sets it before the first paint, from the
@@ -279,7 +280,7 @@
     --motion-slow: 300ms;
     --motion-slower: 500ms;
 
-    /* The space between a page's content and the frame's edge, wider as the screen widens. */
+    /* The space between a page's content and the frame's edge: the design's 16px on a phone, 40px from 768px. */
     --page-gutter: 1rem;
 
     /* Stacking layers, lowest first. Consumed by the z-* utilities below; nothing uses a number. */
@@ -295,13 +296,7 @@
 
 @media (min-width: 48rem) {
     :root {
-        --page-gutter: 1.5rem;
-    }
-}
-
-@media (min-width: 64rem) {
-    :root {
-        --page-gutter: 2rem;
+        --page-gutter: 2.5rem;
     }
 }
 
@@ -650,7 +645,7 @@
     --spacing-field-y: calc((var(--control-height) - 1lh - 2px) / 2);
 
     /* Widths: the content column's maximum and the side column beside it. */
-    --container-content: 75rem;
+    --container-content: 70rem;
     --container-aside: 22rem;
 
     /* Breakpoints, mobile first from 390px: md 768, lg 1024, desktop 1440. Tailwind's sm and xl

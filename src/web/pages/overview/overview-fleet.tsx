@@ -1,74 +1,67 @@
-import { IconAlertCircleFilled, IconPlayerStopFilled, IconQuestionMark } from "@tabler/icons-react";
+import { IconArrowRight, IconChevronRight } from "@tabler/icons-react";
+import { formatAge } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus } from "@/shared/status/registry";
 import { appPath, projectPath } from "@/shared/utils/dashboard-paths.utils";
 import EmptyState from "@/web/components/custom/empty-state";
-import { PageSection } from "@/web/components/custom/page-header";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
-import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { Loader } from "@/web/components/ui/loader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
     type AppState,
-    appState,
     appsByEnvironment,
-    countStates,
+    type CellState,
+    cellLayout,
+    cellState,
     type OverviewApp,
     type OverviewProject,
+    projectFacts,
     projectsByAttention,
 } from "./overview.utils";
 
-type Statuses = Map<string, DeploymentStatus | undefined>;
-
-const CELL: Record<AppState, string> = {
-    running: "bg-success/70",
-    busy: "bg-info/70",
-    failed: "bg-danger",
-    stopped: "bg-surface-active",
-    unknown: "bg-warning/70",
-    checking: "bg-surface-active",
+/** What the board knows of each App: its live status and whether its newest deploy failed. */
+export type FleetFacts = {
+    statusOf: (appId: string) => DeploymentStatus | undefined;
+    stateOf: (appId: string) => AppState;
+    lastDeployFailed: (appId: string) => boolean;
+    /** When each Project last had a deploy go live, where the recent Deployments say. */
+    lastDeployed: Map<string, string>;
 };
 
-/** A mark in every cell but a running one's, so a state never rests on colour alone. */
-const CELL_MARK: Partial<Record<AppState, React.ReactNode>> = {
-    failed: <IconAlertCircleFilled className="size-3 text-background" aria-hidden="true" />,
-    busy: <Loader className="size-3 text-background" />,
-    stopped: <IconPlayerStopFilled className="size-3 text-muted-foreground" aria-hidden="true" />,
-    unknown: <IconQuestionMark className="size-3 text-background" aria-hidden="true" />,
-};
+/** A row shows three Environments; the rest are counted under them. */
+const SHOWN_ENVIRONMENTS = 3;
 
-/** Every Project as a row of its Apps, one cell each in the colour of its live state. */
+/** Every Project as a row of its Environments, each App a cell whose bottom edge is its live state. */
 export function FleetSection({
     projects,
-    statuses,
+    facts,
     emptyAction,
     emptyHint,
 }: {
     projects: OverviewProject[];
-    statuses: Statuses;
+    facts: FleetFacts;
     /** Creating the first Project, for those who may. */
     emptyAction?: React.ReactNode;
     /** Why there is no action, when there is none. */
     emptyHint?: string;
 }) {
-    const stateOf = (appId: string) => appState(statuses.get(appId));
     return (
-        <PageSection
-            title="Projects"
-            fact={projects.length > 0 ? projects.length : undefined}
-            actions={
-                projects.length > SUMMARY_ROWS && (
+        <section className="section" aria-labelledby="overview-projects">
+            <div className="section-head">
+                <h2 id="overview-projects">Projects</h2>
+                {projects.length > 0 && <span className="count">{projects.length}</span>}
+                <div className="actions">
                     <Button variant="ghost" size="sm" asChild>
-                        <Link href="/projects">View all</Link>
+                        <Link href="/projects">All Projects</Link>
                     </Button>
-                )
-            }
-        >
+                </div>
+            </div>
             {projects.length === 0 ? (
                 <EmptyState
                     size="sm"
@@ -78,85 +71,169 @@ export function FleetSection({
                     action={emptyAction}
                 />
             ) : (
-                <ListRowGroup>
-                    {projectsByAttention(projects, stateOf)
+                <div className="list-group board">
+                    {projectsByAttention(projects, facts.stateOf, facts.lastDeployed)
                         .slice(0, SUMMARY_ROWS)
                         .map((project) => (
-                            <FleetRow key={project.id} project={project} statuses={statuses} />
+                            <FleetRow key={project.id} project={project} facts={facts} />
                         ))}
-                </ListRowGroup>
+                    {projects.length > SUMMARY_ROWS && (
+                        <Link href="/projects" className="board-foot">
+                            All {projects.length} Projects
+                            <IconArrowRight className="size-3.5" aria-hidden="true" />
+                        </Link>
+                    )}
+                </div>
             )}
-        </PageSection>
+        </section>
     );
 }
 
-/** One line per Project: its name, each Environment's Apps as cells, and how many run. */
-function FleetRow({ project, statuses }: { project: OverviewProject; statuses: Statuses }) {
-    const counts = countStates(project.apps.map(({ id }) => appState(statuses.get(id))));
+/** One Project: its mark and counts, up to three Environments of cells, and when it last deployed if known. */
+function FleetRow({ project, facts }: { project: OverviewProject; facts: FleetFacts }) {
+    const environments = appsByEnvironment(project.apps);
+    const hidden = environments.slice(SHOWN_ENVIRONMENTS);
+    const deployedAt = facts.lastDeployed.get(project.id);
     return (
-        <ListRow interactive className="relative flex-col items-stretch gap-2 md:flex-row md:items-center md:gap-6">
-            <Link
-                href={projectPath(project.id)}
-                className={cn("min-w-0 truncate text-label-14 md:w-48 md:shrink-0", LIST_ROW_LINK)}
-                title={project.name}
-            >
-                {project.name}
-            </Link>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-2">
-                {project.apps.length === 0 && <span className="text-copy-13 text-tertiary">No Apps yet</span>}
-                {appsByEnvironment(project.apps).map(({ environmentName, apps }) => (
-                    <div key={environmentName} className="flex min-w-0 items-center gap-3">
-                        <span className="w-20 shrink-0 truncate text-label-12 text-muted-foreground">
-                            {environmentLabel(environmentName)}
-                        </span>
-                        <div className="flex min-w-0 flex-wrap gap-2">
-                            {apps.map((app) => (
-                                <AppCell key={app.id} projectId={project.id} app={app} status={statuses.get(app.id)} />
-                            ))}
-                        </div>
+        <div className="board-row">
+            <div className="flex items-center gap-3">
+                <span className="mark">
+                    <ProductIcon.project aria-hidden="true" />
+                </span>
+                <div className="stack-2">
+                    <Link href={projectPath(project.id)} className={cn("truncate", LIST_ROW_LINK)} title={project.name}>
+                        {project.name}
+                    </Link>
+                    <span className="truncate">{projectFacts(project)}</span>
+                </div>
+            </div>
+            <div className="envs">
+                {environments.slice(0, SHOWN_ENVIRONMENTS).map(({ environmentName, apps }) => (
+                    <div key={environmentName} className="env">
+                        <span className="env-name truncate">{environmentLabel(environmentName)}</span>
+                        <Cells projectId={project.id} environmentName={environmentName} apps={apps} facts={facts} />
                     </div>
                 ))}
+                {hidden.length > 0 && (
+                    <div className="env">
+                        <span />
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <button type="button" className="env-more relative z-raised">
+                                    +{hidden.length} more {hidden.length === 1 ? "Environment" : "Environments"}
+                                </button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                                {hidden.length} more {hidden.length === 1 ? "Environment" : "Environments"}
+                                <span className="tip-sub">
+                                    {hidden.map(({ environmentName }) => environmentLabel(environmentName)).join(", ")}
+                                </span>
+                            </TooltipContent>
+                        </Tooltip>
+                    </div>
+                )}
             </div>
-            <FleetCounts counts={counts} />
-        </ListRow>
+            <div className="side">
+                {deployedAt && <span>{deployedLine(deployedAt)}</span>}
+                <IconChevronRight className="size-3.5" aria-hidden="true" />
+            </div>
+        </div>
     );
 }
 
-/** "20 running", or the failures first and in red. */
-function FleetCounts({ counts }: { counts: ReturnType<typeof countStates> }) {
-    const parts = [
-        counts.running > 0 && `${counts.running} running`,
-        counts.busy > 0 && `${counts.busy} deploying`,
-        counts.stopped > 0 && `${counts.stopped} stopped`,
-        counts.unknown > 0 && `${counts.unknown} unknown`,
-    ].filter(Boolean);
+/** "Deployed 26m ago", or "Deployed just now". */
+function deployedLine(at: string) {
+    const age = formatAge(at);
+    return age === "now" ? "Deployed just now" : `Deployed ${age} ago`;
+}
+
+/** An Environment's Apps as cells: ten on a line, six on a phone, the last counting the rest. */
+function Cells({
+    projectId,
+    environmentName,
+    apps,
+    facts,
+}: {
+    projectId: string;
+    environmentName: string;
+    apps: OverviewApp[];
+    facts: FleetFacts;
+}) {
+    const layout = cellLayout(apps.length);
     return (
-        <p className="shrink-0 text-copy-13 tabular-nums text-muted-foreground md:text-right">
-            {counts.failed > 0 && <span className="text-danger">{counts.failed} failed</span>}
-            {counts.failed > 0 && parts.length > 0 && " · "}
-            {parts.join(" · ")}
-        </p>
+        <div className="cells">
+            {apps.slice(0, layout.rendered).map((app, index) => (
+                <AppCell
+                    key={app.id}
+                    projectId={projectId}
+                    environmentName={environmentName}
+                    app={app}
+                    facts={facts}
+                    wideOnly={index >= layout.phoneFrom}
+                />
+            ))}
+            {layout.wideMore > 0 && <MoreCell apps={apps.slice(-layout.wideMore)} className="wide-more" />}
+            {layout.phoneMore > 0 && <MoreCell apps={apps.slice(-layout.phoneMore)} className="phone-more" />}
+        </div>
     );
 }
 
-function AppCell({ projectId, app, status }: { projectId: string; app: OverviewApp; status?: DeploymentStatus }) {
-    const label = status ? describeStatus("app", status).label : "Checking…";
+function MoreCell({ apps, className }: { apps: OverviewApp[]; className: string }) {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <button type="button" className={cn("cell more z-raised", className)}>
+                    +{apps.length}
+                </button>
+            </TooltipTrigger>
+            <TooltipContent>
+                {apps.length} more Apps
+                <span className="tip-sub">{apps.map(({ name }) => name).join(", ")}</span>
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+/** The words a cell's tooltip leads with, and the line under them. */
+function cellWords(cell: CellState, status: DeploymentStatus | undefined, environmentName: string) {
+    if (cell === "attn") return { label: "Last deploy failed", sub: "Still serving the previous Deployment" };
+    return {
+        label: status ? describeStatus("app", status).label : "Checking…",
+        sub: environmentLabel(environmentName),
+    };
+}
+
+function AppCell({
+    projectId,
+    environmentName,
+    app,
+    facts,
+    wideOnly,
+}: {
+    projectId: string;
+    environmentName: string;
+    app: OverviewApp;
+    facts: FleetFacts;
+    /** Hidden on a phone, where the line's last cell counts it instead. */
+    wideOnly: boolean;
+}) {
+    const status = facts.statusOf(app.id);
+    const cell = cellState(facts.stateOf(app.id), facts.lastDeployFailed(app.id));
+    const { label, sub } = cellWords(cell, status, environmentName);
     return (
         <Tooltip>
             <TooltipTrigger asChild>
                 <Link
                     href={appPath({ projectId, environmentId: app.environmentId, appId: app.id })}
                     aria-label={`${app.name}: ${label}`}
-                    className={cn(
-                        "relative z-raised flex size-5 items-center justify-center rounded-chip transition-transform duration-fast hover:scale-125 focus-visible:focus-ring",
-                        CELL[appState(status)],
-                    )}
+                    className={cn("cell z-raised focus-visible:focus-ring", cell, wideOnly && "wide-only")}
                 >
-                    {CELL_MARK[appState(status)]}
+                    {cell === "deploying" ? <Loader /> : <ProductIcon.app aria-hidden="true" />}
                 </Link>
             </TooltipTrigger>
             <TooltipContent>
                 {app.name} · {label}
+                <span className="tip-sub">{sub}</span>
             </TooltipContent>
         </Tooltip>
     );

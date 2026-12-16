@@ -8,14 +8,8 @@ export default function PageViewport({ children }: { children: ReactNode }) {
     const isProject = useIsCanvasRoute();
     return (
         <div className={cn("flex min-w-0 flex-1", isProject ? "min-h-0" : "justify-center")}>
-            <div
-                className={cn(
-                    "w-full min-w-0",
-                    isProject ? "flex min-h-0 flex-1 flex-col" : "max-w-content px-page-gutter py-6",
-                )}
-            >
-                {children}
-            </div>
+            {/* The design's page column (design-pages.css), or the whole panel for a Project's canvas. */}
+            <div className={cn("w-full min-w-0", isProject ? "flex min-h-0 flex-1 flex-col" : "page")}>{children}</div>
         </div>
     );
 }

@@ -11,13 +11,15 @@ import type {
 import { environmentLabel } from "@/shared/format/environment";
 import { alertKindLabels } from "@/shared/model/alert.model";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
+import { describeStatus } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { DISK_USAGE_THRESHOLDS } from "@/shared/utils/disk-usage.utils";
 
 export type OverviewApp = z.output<typeof overviewAppSchema>;
 export type OverviewProject = OverviewData["projects"][number];
 export type OverviewDeployment = z.output<typeof overviewDeploymentSchema>;
 /** An open Alert as Needs attention shows it, from the Alerts page's list. */
-export type OverviewAlert = Pick<AlertRow, "id" | "kind" | "subjectName" | "detail" | "path" | "appId">;
+export type OverviewAlert = Pick<AlertRow, "id" | "kind" | "subjectName" | "detail" | "path" | "appId" | "openedAt">;
 export type OverviewCompute = z.output<typeof overviewComputeSchema>;
 export type OverviewAppUsage = z.output<typeof overviewAppUsageSchema>;
 export type OverviewData = z.output<typeof overviewDataSchema>;
@@ -91,6 +93,8 @@ export type AttentionItem = {
     alertIds: string[];
     /** Red for what takes something down or failed, amber for what only needs a look. */
     tone: "danger" | "warning";
+    /** When the worst problem began: its Alert opened, or the failed App's Deployment started. */
+    at?: Date | string;
 };
 
 /** A failed App that no open Alert names yet. */
@@ -145,7 +149,7 @@ export function wholeAppId({ kind, appId }: Pick<OverviewAlert, "kind" | "appId"
     return VOLUME_PROBLEMS.includes(kind) ? undefined : (appId ?? undefined);
 }
 
-type Finding = { reason: Reason; detail?: string; href: string; alertId?: string };
+type Finding = { reason: Reason; detail?: string; href: string; alertId?: string; at?: Date | string };
 type OverviewAppInProject = OverviewApp & { projectId: string; projectName: string };
 
 /**
@@ -174,6 +178,7 @@ export function attentionItems(
                 logsHref: appId && logsHref(appsById.get(appId), sorted, latestFailure(appId)),
                 alertIds: sorted.flatMap(({ alertId }) => (alertId ? [alertId] : [])),
                 tone: attentionTone(sorted[0].reason),
+                at: sorted[0].at,
             },
         };
     });
@@ -204,6 +209,7 @@ function groupFindings(
             reason: APP_FAILED,
             detail: latestFailure(id)?.errorMessage ?? undefined,
             href: appPath({ ...app, appId: id, tab: "deployments" }),
+            at: latestFailure(id)?.createdAt,
         });
     }
     return subjects;
@@ -222,7 +228,13 @@ function alertFinding(
         key,
         subject,
         appId,
-        { reason: alert.kind, detail: alert.detail || undefined, href: alert.path, alertId: alert.id },
+        {
+            reason: alert.kind,
+            detail: alert.detail || undefined,
+            href: alert.path,
+            alertId: alert.id,
+            at: alert.openedAt,
+        },
     ];
 }
 
@@ -267,10 +279,93 @@ export function failureReasons(deployments: OverviewDeployment[]) {
     return reasons;
 }
 
-/** Projects with a failed App first, then the largest; the order is stable otherwise. */
-export function projectsByAttention(projects: OverviewProject[], stateOf: (appId: string) => AppState) {
+/**
+ * Projects with a failed App first, then the one deployed most recently, then the largest; the order is stable
+ * otherwise. A Project with no recent deploy sorts after those with one.
+ */
+export function projectsByAttention(
+    projects: OverviewProject[],
+    stateOf: (appId: string) => AppState,
+    lastDeployed: Map<string, string> = new Map(),
+) {
     const failing = (project: OverviewProject) => project.apps.some(({ id }) => stateOf(id) === "failed");
-    return [...projects].sort((a, b) => Number(failing(b)) - Number(failing(a)) || b.apps.length - a.apps.length);
+    const deployedAt = (project: OverviewProject) => Date.parse(lastDeployed.get(project.id) ?? "") || 0;
+    return [...projects].sort(
+        (a, b) =>
+            Number(failing(b)) - Number(failing(a)) || deployedAt(b) - deployedAt(a) || b.apps.length - a.apps.length,
+    );
+}
+
+/** "6 Apps · 3 Environments": the Environments that hold an App the person may read. */
+export function projectFacts(project: OverviewProject) {
+    const environments = new Set(project.apps.map(({ environmentId }) => environmentId)).size;
+    const appCount = project.apps.length;
+    if (appCount === 0) return "No Apps yet";
+    return `${appCount} ${apps(appCount)} · ${environments} ${environments === 1 ? "Environment" : "Environments"}`;
+}
+
+/** Each App's newest Deployment among the recent ones, which come newest first. */
+export function latestDeployments(deployments: OverviewDeployment[]) {
+    const latest = new Map<string, OverviewDeployment>();
+    for (const deployment of deployments) if (!latest.has(deployment.appId)) latest.set(deployment.appId, deployment);
+    return latest;
+}
+
+/** A Deployment that went live: the one that runs, or one a later one replaced or that the App's stop ended. */
+const WENT_LIVE = new Set<string>(["DEPLOYED", "SHUTDOWN", "SHUTTING_DOWN"]);
+
+/** The newest recent Deployment that went live. */
+export function lastLiveDeployment(deployments: OverviewDeployment[]) {
+    return deployments.find(({ status }) => WENT_LIVE.has(status));
+}
+
+/**
+ * When each Project last had a deploy go live, for the Projects among the recent Deployments only: the Overview
+ * reads no older history, so any other Project's is not known.
+ */
+export function lastDeployedByProject(deployments: OverviewDeployment[]) {
+    const deployed = new Map<string, string>();
+    for (const { projectId, status, createdAt } of deployments)
+        if (WENT_LIVE.has(status) && !deployed.has(projectId)) deployed.set(projectId, createdAt);
+    return deployed;
+}
+
+/**
+ * An App's cell as the design draws it: its live state, and "attn" for one that runs while its newest deploy failed,
+ * which still serves its previous version.
+ */
+export type CellState = "running" | "attn" | "deploying" | "failed" | "stopped" | "unknown" | "checking";
+
+const CELL_STATE: Record<AppState, CellState> = {
+    running: "running",
+    busy: "deploying",
+    failed: "failed",
+    stopped: "stopped",
+    unknown: "unknown",
+    checking: "checking",
+};
+
+export function cellState(state: AppState, lastDeployFailed: boolean): CellState {
+    return state === "running" && lastDeployFailed ? "attn" : CELL_STATE[state];
+}
+
+/** Cells on one line before the last counts the rest: ten on a wide screen, six on a phone. */
+const WIDE_CELLS = 10;
+const PHONE_CELLS = 6;
+
+/**
+ * How an Environment's cells fit its line: how many render, from which one a phone hides them, and the count the
+ * last cell shows on each (0 for none). Both counts render and CSS shows one, so the line never measures itself.
+ */
+export function cellLayout(count: number) {
+    const wideMore = count > WIDE_CELLS ? count - (WIDE_CELLS - 1) : 0;
+    const phoneMore = count > PHONE_CELLS ? count - (PHONE_CELLS - 1) : 0;
+    return {
+        rendered: wideMore ? WIDE_CELLS - 1 : count,
+        phoneFrom: phoneMore ? PHONE_CELLS - 1 : count,
+        wideMore,
+        phoneMore,
+    };
 }
 
 /** A Project's Apps grouped by Environment, in the order the Environments first appear. */
@@ -310,4 +405,43 @@ function sameChange([first, ...rest]: OverviewDeployment[], next: OverviewDeploy
         ![first, ...rest].some(({ appId }) => appId === next.appId) &&
         Math.abs(Date.parse(first.createdAt) - Date.parse(next.createdAt)) <= SAME_CHANGE_MS
     );
+}
+
+/** Where a Server's use turns amber and red: CPU and memory as the Compute page's meters, a disk at its own levels. */
+export const USAGE_LEVELS = {
+    cpuPercent: { warn: 70, critical: 90 },
+    ramPercent: { warn: 70, critical: 90 },
+    diskPercent: DISK_USAGE_THRESHOLDS,
+} as const;
+
+const USAGE_WORDS = { cpuPercent: "CPU", ramPercent: "memory", diskPercent: "disk" } as const;
+
+type ComputeRollup = { text: string; tone: "ok" | "warn" | "danger" };
+
+type UsagePast = { text: string; critical: boolean; over: number };
+
+/** Each figure of a Server's at or past its warn level: "fsn-3 disk 86%", whether it is critical, and by how much. */
+function usagePastLevels(server: NonNullable<OverviewCompute["servers"]>[number]): UsagePast[] {
+    return (Object.keys(USAGE_LEVELS) as (keyof typeof USAGE_LEVELS)[]).flatMap((key) => {
+        const percent = server[key];
+        const level = USAGE_LEVELS[key];
+        if (percent === undefined || percent < level.warn) return [];
+        const text = `${server.name} ${USAGE_WORDS[key]} ${Math.round(percent)}%`;
+        return [{ text, critical: percent >= level.critical, over: percent - level.warn }];
+    });
+}
+
+const worse = (a: UsagePast, b: UsagePast) => Number(b.critical) - Number(a.critical) || b.over - a.over;
+
+/**
+ * The word a Compute card ends on: its own status while it is not connected, else the Server furthest past a usage
+ * level ("fsn-3 disk 86%"), else Connected. A Server's own state is not in the Overview, so none is claimed.
+ */
+export function computeRollup(compute: OverviewCompute): ComputeRollup {
+    const { label, tone } = describeStatus("compute", compute.status);
+    if (tone === "destructive") return { text: label, tone: "danger" };
+    if (tone !== "success") return { text: label, tone: "warn" };
+    const [worst] = (compute.servers ?? []).flatMap(usagePastLevels).sort(worse);
+    if (worst) return { text: worst.text, tone: worst.critical ? "danger" : "warn" };
+    return { text: label, tone: "ok" };
 }

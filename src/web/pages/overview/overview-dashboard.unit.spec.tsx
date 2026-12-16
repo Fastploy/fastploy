@@ -64,6 +64,7 @@ function data(overrides: Partial<OverviewData> = {}): OverviewData {
                 environmentCount: 1,
                 appCount: 3,
                 usage: { cpuPercent: 11, ramPercent: 29, diskPercent: 93 },
+                servers: [{ name: "test-bed-1", cpuPercent: 11, ramPercent: 29, diskPercent: 93 }],
             } as OverviewData["computes"][number],
         ],
         busiestApps: [
@@ -161,15 +162,26 @@ it("leads with a failure: the title, why it failed, and where it sits in its Pro
         "/shop/env-1/api/deployments",
     );
     expect(within(attention).getByText("The App listens on port 80, not 8080.")).toBeTruthy();
+    expect(within(attention).getByRole("link", { name: "View logs" }).getAttribute("href")).toBe(
+        "/shop/env-1/api/deployments?logs=d1",
+    );
+    // Each App is a cell in its Project's row, its state in its name; the row counts what the Project holds.
     expect(screen.getByRole("link", { name: "api: Failed" }).getAttribute("href")).toBe("/shop/env-1/api");
-    expect(screen.getByText("1 failed")).toBeTruthy();
-    expect(screen.getByText(/1 running · 1 stopped/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "web: Running" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "worker: Stopped" })).toBeTruthy();
+    expect(screen.getByText("3 Apps · 1 Environment")).toBeTruthy();
+    // Nothing went live among the recent Deployments, so neither the line nor the row claims when.
+    expect(screen.queryByText(/went live|Deployed/)).toBeNull();
+    expect(screen.getByRole("progressbar", { name: "Disk" })).toBeTruthy();
     expect(screen.getByText("93%")).toBeTruthy();
-    expect(screen.getByText("Memory")).toBeTruthy();
     expect(screen.getByText("4.2%")).toBeTruthy();
     expect(screen.getByText("1 KB")).toBeTruthy();
     const deployments = screen.getByRole("heading", { name: "Recent Deployments" }).closest("section") as HTMLElement;
-    expect(within(deployments).getByText("The App listens on port 80, not 8080.")).toBeTruthy();
+    expect(
+        within(deployments).getByRole("img", { name: "Failed: The App listens on port 80, not 8080." }),
+    ).toBeTruthy();
+    expect(within(deployments).getByText("Listen on 8080")).toBeTruthy();
+    expect(within(deployments).getByText("0123456")).toBeTruthy();
 });
 
 it("says Apps on an unreachable Compute cannot be reached instead of checking them forever", () => {
@@ -177,13 +189,13 @@ it("says Apps on an unreachable Compute cannot be reached instead of checking th
     setStatuses({ web: "UNKNOWN", api: "UNKNOWN", worker: "UNKNOWN" });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Can't reach 3 Apps");
     expect(screen.getByRole("link", { name: "api: Unknown" })).toBeTruthy();
-    expect(screen.getByText("3 unknown")).toBeTruthy();
 });
 
 it("says when a deployment is running, and asks a member without Projects to ask for access", () => {
     const { unmount } = renderDashboard(data());
     setStatuses({ web: "DEPLOYED", api: "BUILDING", worker: "DEPLOYED" });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("1 of 3 Apps deploying");
+    expect(screen.getByRole("link", { name: "api: Building" })).toBeTruthy();
     unmount();
 
     renderDashboard(data({ isAdmin: false, projects: [], deployments: [], computes: [], busiestApps: [] }));
@@ -236,13 +248,14 @@ it("names a failing App once in Needs attention, worst reason first, with its lo
     );
     setStatuses({ api: "ERROR" });
 
-    await screen.findByText("Replicas keep crashing");
+    await screen.findByText("Replicas keep crashing ·");
     const attention = screen.getByRole("heading", { name: "Needs attention" }).closest("section") as HTMLElement;
     expect(within(attention).getAllByRole("link", { name: "api · Shop · Staging" })).toHaveLength(1);
-    expect(within(attention).getByText("Replicas keep crashing")).toBeTruthy();
     expect(within(attention).getByText("+1")).toBeTruthy();
     expect(within(attention).getAllByText(detail)).toHaveLength(1);
-    expect(within(attention).getByRole("link", { name: "Logs" }).getAttribute("href")).toBe("/shop/env-1/api/overview");
+    expect(within(attention).getByRole("link", { name: "View logs" }).getAttribute("href")).toBe(
+        "/shop/env-1/api/overview",
+    );
 });
 
 it("keeps a Volume's mount path in its own row, and folds raw text under Technical details", async () => {
@@ -378,4 +391,44 @@ it("shows each Server's use when a Compute has several, and one push's Apps on o
     const recent = screen.getByRole("heading", { name: "Recent Deployments" }).closest("section") as HTMLElement;
     expect(within(recent).getAllByText("b59c7bf")).toHaveLength(1);
     expect(within(recent).getByRole("link", { name: "api" }).getAttribute("href")).toContain("d2");
+});
+
+it("says when a deploy last went live, and marks an App still serving after its newest deploy failed", () => {
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const [failed] = data().deployments;
+    renderDashboard(
+        data({
+            deployments: [
+                { ...failed, createdAt: minutesAgo(12) },
+                { ...failed, id: "d0", appId: "web", appName: "web", status: "DEPLOYED", createdAt: minutesAgo(26) },
+            ],
+        }),
+    );
+    setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All 3 Apps are running");
+    expect(screen.getByText("Last deploy went live 26m ago")).toBeTruthy();
+    expect(screen.getByText("1 deploy failed 12m ago, its previous version still running")).toBeTruthy();
+    expect(screen.getByText("Deployed 26m ago")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "api: Last deploy failed" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "web: Running" })).toBeTruthy();
+});
+
+it("shows three problems and folds the rest under one button", async () => {
+    const alerts = ["a", "b", "c", "d", "e"].map((id) =>
+        alertRow({
+            id,
+            kind: "BACKUP_OVERDUE",
+            subjectName: `Backup ${id}`,
+            detail: "",
+            path: "/backups",
+            appId: null,
+        }),
+    );
+    renderDashboard(data({ deployments: [] }), alerts);
+    setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
+    const more = await screen.findByRole("button", { name: "Show all 5" });
+    expect(screen.getAllByRole("link", { name: "Review" })).toHaveLength(3);
+    fireEvent.click(more);
+    expect(screen.getAllByRole("link", { name: "Review" })).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "Show fewer" }).getAttribute("aria-expanded")).toBe("true");
 });
