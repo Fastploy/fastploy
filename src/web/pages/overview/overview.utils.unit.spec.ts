@@ -1,7 +1,6 @@
 import {
     appsByEnvironment,
     attentionItems,
-    cellLayout,
     computeRollup,
     countStates,
     failedAppsToList,
@@ -213,14 +212,6 @@ it("counts a Project's Apps and the Environments that hold them", () => {
     expect(projectFacts(project("shop", ["web", "api", "worker"], ["env-1", "env-2"]))).toBe("3 Apps · 2 Environments");
     expect(projectFacts(project("blog", ["site"]))).toBe("1 App · 1 Environment");
     expect(projectFacts(project("empty", []))).toBe("No Apps yet");
-});
-
-it("fits ten cells on a line and six on a phone, the last one counting the rest", () => {
-    expect(cellLayout(4)).toEqual({ rendered: 4, phoneFrom: 4, wideMore: 0, phoneMore: 0 });
-    expect(cellLayout(6)).toEqual({ rendered: 6, phoneFrom: 6, wideMore: 0, phoneMore: 0 });
-    expect(cellLayout(7)).toEqual({ rendered: 7, phoneFrom: 5, wideMore: 0, phoneMore: 2 });
-    expect(cellLayout(10)).toEqual({ rendered: 10, phoneFrom: 5, wideMore: 0, phoneMore: 5 });
-    expect(cellLayout(17)).toEqual({ rendered: 9, phoneFrom: 5, wideMore: 8, phoneMore: 12 });
 });
 
 it("knows when a Project last deployed only from the recent Deployments, by their stored status", () => {

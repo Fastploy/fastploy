@@ -7,7 +7,7 @@ import type { ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/a
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ProjectDeletionModel } from "@/shared/model/project-extended.model";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
-import { projectApps } from "./projects.utils";
+import { liveAppOf, projectApps } from "./projects.utils";
 import ProjectsList from "./projects-list";
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +42,7 @@ const ONE_COMPUTE = [{ id: "c1", name: "Main" }];
 
 /** The live statuses the cards read, one per App; none until a test sets them, as while they load. */
 let statuses: AppLiveStatusModel[] | undefined;
-const appsOf = (item: ProjectSummaryModel) => projectApps(item, statuses);
+const appsOf = (item: ProjectSummaryModel) => projectApps(item, statuses?.map(liveAppOf));
 
 function table(data: ProjectSummaryModel[], isAdmin = true, computes = ONE_COMPUTE) {
     return (
@@ -123,8 +123,10 @@ describe("ProjectsTable", () => {
         expect(screen.getByText("1 App · 1 Environment")).toBeTruthy();
         expect(screen.getByRole("link", { name: "Open shop" }).getAttribute("href")).toBe("/shop");
         expect(screen.getByRole("button", { name: "Open shop menu" })).toBeTruthy();
-        // Before the live statuses load, each App is a cell still being checked.
+        // Before the live statuses load, each App is a plain cell still being checked, named nowhere.
         expect(screen.getByText("Checking status…")).toBeTruthy();
+        expect(screen.queryByRole("list", { name: "Apps" })).toBeNull();
+        expect(screen.getByRole("article", { name: "shop" }).querySelectorAll(".cell.checking")).toHaveLength(1);
     });
 
     it("draws each App's live state, the last deploy and how many failed", () => {
@@ -152,6 +154,23 @@ describe("ProjectsTable", () => {
         expect(screen.getByRole("link", { name: /^db in Production:/ }).className).toContain("failed");
         expect(screen.getByText("web · last deploy 26m ago")).toBeTruthy();
         expect(screen.getByRole("button", { name: "2 failed: api, db" })).toBeTruthy();
+    });
+
+    it("says a lone failed App's deploy failed only when its status proves it", () => {
+        statuses = [live("db", "shop", "prod", { deploymentStatus: "ERROR", readyReplicas: 0 })];
+        const shop = {
+            ...project("shop", "Shop", [{ id: "prod", name: "Production", protected: false }]),
+            apps: [{ id: "db" }],
+        };
+        renderTable([shop]);
+        // Its Replicas may have crashed after a good deploy.
+        expect(screen.getByRole("button", { name: "1 failed: db · Failed" })).toBeTruthy();
+        cleanup();
+        statuses = [
+            live("db", "shop", "prod", { deploymentStatus: "ERROR", readyReplicas: 0, errorMessage: "Build failed" }),
+        ];
+        renderTable([shop]);
+        expect(screen.getByRole("button", { name: "1 failed: db · Last deploy failed" })).toBeTruthy();
     });
 
     it("says which App is deploying, and counts the Apps past eight in the last cell", () => {
@@ -189,8 +208,10 @@ describe("ProjectsTable", () => {
         expect(screen.getByRole("link", { name: "Open Blog" })).toBeTruthy();
     });
 
-    it("lays the Projects out as a list once chosen, and remembers it", () => {
+    it("lays the Projects out as a list once chosen, and remembers it", async () => {
         renderTable([project("shop", "Shop")]);
+        fireEvent.focus(screen.getByRole("radio", { name: "List" }));
+        expect((await screen.findByRole("tooltip")).textContent).toBe("List");
         expect(screen.getByRole("list", { name: "Projects" }).className).not.toContain("as-list");
         fireEvent.click(screen.getByRole("radio", { name: "List" }));
         expect(screen.getByRole("list", { name: "Projects" }).className).toContain("as-list");

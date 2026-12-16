@@ -11,7 +11,14 @@ import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { cn } from "@/web/lib/utils/utils";
-import { cardCellLayout, failedApps, lastActivity, type ProjectApp, projectCounts } from "./projects.utils";
+import {
+    cardCellLayout,
+    failedApps,
+    failedWords,
+    lastActivity,
+    type ProjectApp,
+    projectCounts,
+} from "./projects.utils";
 
 /**
  * One Project as the design's card: its name and size, its Apps as cells, and what happened last. The whole card
@@ -72,6 +79,9 @@ export function ProjectCard({
 
 function ProjectCells({ projectId, apps }: { projectId: string; apps: ProjectApp[] }) {
     const layout = cardCellLayout(apps.length);
+    // Before the live statuses load, a cell knows neither its App's name nor where it runs: the line only holds its
+    // shape, and the foot says it is checking.
+    if (apps.some(({ cell }) => cell === "checking")) return <CheckingCells apps={apps} layout={layout} />;
     const names = (count: number) => apps.slice(-count).map(({ name }) => name);
     return (
         // Only the cells take the pointer: the rest of the line opens the Project, as the card does.
@@ -79,7 +89,13 @@ function ProjectCells({ projectId, apps }: { projectId: string; apps: ProjectApp
             {apps.slice(0, layout.rendered).map((app, index) => (
                 // Past the seventh, a narrow card counts them in its last cell instead.
                 <li key={app.id} className={cn("pointer-events-auto", index >= layout.phoneFrom && "wide-only")}>
-                    <ProjectAppCell projectId={projectId} app={app} />
+                    <AppCell
+                        href={appPath({ projectId, environmentId: app.environmentId, appId: app.id })}
+                        name={app.name}
+                        environmentName={app.environmentName}
+                        cell={app.cell}
+                        status={app.status}
+                    />
                 </li>
             ))}
             {layout.wideMore > 0 && (
@@ -96,17 +112,26 @@ function ProjectCells({ projectId, apps }: { projectId: string; apps: ProjectApp
     );
 }
 
-function ProjectAppCell({ projectId, app }: { projectId: string; app: ProjectApp }) {
-    // Before its live status loads, neither its name nor where it runs is known.
-    if (!app.environmentId) return <span className="cell checking" />;
+/** The line of cells, as plain shapes, while their Apps are checked. */
+function CheckingCells({ apps, layout }: { apps: ProjectApp[]; layout: ReturnType<typeof cardCellLayout> }) {
     return (
-        <AppCell
-            href={appPath({ projectId, environmentId: app.environmentId, appId: app.id })}
-            name={app.name}
-            environmentName={app.environmentName}
-            cell={app.cell}
-            status={app.status}
-        />
+        <ul className="cells card-cells" aria-hidden="true">
+            {apps.slice(0, layout.rendered).map(({ id }, index) => (
+                <li key={id} className={cn(index >= layout.phoneFrom && "wide-only")}>
+                    <span className="cell checking" />
+                </li>
+            ))}
+            {layout.wideMore > 0 && (
+                <li className="wide-more">
+                    <span className="cell more">+{layout.wideMore}</span>
+                </li>
+            )}
+            {layout.phoneMore > 0 && (
+                <li className="phone-more">
+                    <span className="cell more">+{layout.phoneMore}</span>
+                </li>
+            )}
+        </ul>
     );
 }
 
@@ -138,7 +163,7 @@ function ProjectFoot({ apps }: { apps: ProjectApp[] }) {
 /** "1 failed", with which App and why on hover, and in reach of the keyboard. */
 function FailedCount({ apps }: { apps: ProjectApp[] }) {
     const [first] = apps;
-    const label = apps.length === 1 ? `${first.name} · Last deploy failed` : apps.map(({ name }) => name).join(", ");
+    const label = apps.length === 1 ? failedWords(first) : apps.map(({ name }) => name).join(", ");
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -198,10 +223,10 @@ function ProjectDeletionStatus({
     );
 }
 
-/** Its shape while the list loads: a card's title, a line of cells and its foot. */
-export function ProjectCardSkeleton() {
+/** Its shape while the list loads: a card's (or a row's) title, a line of cells and its foot. */
+export function ProjectCardSkeleton({ asRow }: { asRow: boolean }) {
     return (
-        <div className="proj-card" aria-hidden="true">
+        <div className={cn("proj-card", asRow && "as-row")} aria-hidden="true">
             <div className="proj-body">
                 <span className="mark proj-mark" />
                 <div className="proj-title">
@@ -210,7 +235,7 @@ export function ProjectCardSkeleton() {
                         <Skeleton className="h-3 w-36" />
                     </div>
                 </div>
-                <div className="cells">
+                <div className="cells card-cells">
                     {SKELETON_CELLS.map((cell) => (
                         <span key={cell} className="cell checking" />
                     ))}

@@ -32,6 +32,27 @@ afterEach(() => {
 });
 
 describe("Projects page", () => {
+    it("loads in the view the list opens in", () => {
+        document.cookie = "fp-projects-view=list; path=/";
+        const api = createTestApi();
+        api.answer(appContracts.getMe, testMe());
+        api.answer(appContracts.listProjects, () => new Promise(() => {}));
+        const routing = createTestRouter("/projects");
+        render(
+            <routing.wrapper>
+                <api.wrapper>
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
+                </api.wrapper>
+            </routing.wrapper>,
+        );
+        const loading = screen.getByRole("status", { name: "Loading page" });
+        expect(loading.querySelector(".proj-grid")?.className).toContain("as-list");
+        expect(loading.querySelectorAll(".proj-card.as-row")).toHaveLength(3);
+        document.cookie = "fp-projects-view=; max-age=0; path=/";
+    });
+
     it("lists the Projects from the API, with New Project for admins", async () => {
         const api = createTestApi();
         api.answer(appContracts.getMe, testMe());

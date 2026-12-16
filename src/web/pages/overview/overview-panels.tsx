@@ -269,9 +269,13 @@ function formatMemory(bytes: number) {
     return SizeConverter.convertBytesToReadableSize(bytes, bytes >= 1024 ** 3 ? 1 : 0);
 }
 
-/** What a busy App is doing, live: running, the Loader while it deploys, or what went wrong. */
+/**
+ * What a busy App is doing, live: running, the Loader while it deploys, or what went wrong. An App still serving
+ * while its last deploy failed is running.
+ */
 function BusyState({ state, status }: { state: AppState; status?: DeploymentStatus }) {
-    const label = status ? describeStatus("app", status).label : "Checking…";
+    const shown = state === "running" ? "DEPLOYED" : status;
+    const label = shown ? describeStatus("app", shown).label : "Checking…";
     if (state === "busy")
         return (
             <span className="st warn-text">

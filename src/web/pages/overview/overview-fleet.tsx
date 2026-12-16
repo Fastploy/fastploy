@@ -10,12 +10,11 @@ import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
-import { type AppState, cellState } from "@/web/lib/utils/app-state.utils";
+import { type AppState, cellLayout, cellState } from "@/web/lib/utils/app-state.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
     appsByEnvironment,
-    cellLayout,
     type OverviewApp,
     type OverviewProject,
     projectFacts,

@@ -1,5 +1,4 @@
-import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
-import { appState, cellState, liveCellState } from "./app-state.utils";
+import { appState, cellLayout, cellState, isServing, liveAppState, liveCellState } from "./app-state.utils";
 
 it("groups live statuses into the states the Overview and the Projects show", () => {
     expect(
@@ -21,12 +20,27 @@ it("draws a running App whose newest deploy failed as still serving, and deployi
 });
 
 it("draws a failed deploy as still serving while its App has a ready Replica", () => {
-    const status = (deploymentStatus: string, readyReplicas?: number) =>
-        ({ deploymentStatus, readyReplicas }) as AppLiveStatusModel;
-    expect(liveCellState(status("ERROR", 2))).toBe("attn");
-    expect(liveCellState(status("ERROR", 0))).toBe("failed");
-    expect(liveCellState(status("ERROR"))).toBe("failed");
-    expect(liveCellState(status("DEPLOYED", 1))).toBe("running");
-    expect(liveCellState(status("BUILDING", 1))).toBe("deploying");
-    expect(liveCellState(undefined)).toBe("checking");
+    expect(liveCellState("ERROR", true)).toBe("attn");
+    expect(liveCellState("ERROR", false)).toBe("failed");
+    expect(liveCellState("DEPLOYED", true)).toBe("running");
+    expect(liveCellState("BUILDING", true)).toBe("deploying");
+    expect(liveCellState(undefined, false)).toBe("checking");
+});
+
+it("reads a failed deploy whose App still serves as running with a failed last deploy, and nothing else as one", () => {
+    expect(liveAppState("ERROR", true)).toEqual({ state: "running", lastDeployFailed: true });
+    expect(liveAppState("ERROR", false)).toEqual({ state: "failed", lastDeployFailed: false });
+    expect(liveAppState("DEPLOYED", true)).toEqual({ state: "running", lastDeployFailed: false });
+    expect(liveAppState(undefined, false)).toEqual({ state: "checking", lastDeployFailed: false });
+    expect(isServing({ readyReplicas: 2 })).toBe(true);
+    expect(isServing({})).toBe(false);
+    expect(isServing(undefined)).toBe(false);
+});
+
+it("fits ten cells on a line and six on a phone, the last one counting the rest", () => {
+    expect(cellLayout(4)).toEqual({ rendered: 4, phoneFrom: 4, wideMore: 0, phoneMore: 0 });
+    expect(cellLayout(6)).toEqual({ rendered: 6, phoneFrom: 6, wideMore: 0, phoneMore: 0 });
+    expect(cellLayout(7)).toEqual({ rendered: 7, phoneFrom: 5, wideMore: 0, phoneMore: 2 });
+    expect(cellLayout(10)).toEqual({ rendered: 10, phoneFrom: 5, wideMore: 0, phoneMore: 5 });
+    expect(cellLayout(17)).toEqual({ rendered: 9, phoneFrom: 5, wideMore: 8, phoneMore: 12 });
 });

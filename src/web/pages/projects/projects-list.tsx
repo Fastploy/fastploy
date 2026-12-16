@@ -165,7 +165,7 @@ function ViewChoice({
     icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 }) {
     return (
-        <SegmentedControlItem value={value} aria-label={label}>
+        <SegmentedControlItem value={value} aria-label={label} tooltip={label}>
             <Icon aria-hidden className="size-3.75" />
         </SegmentedControlItem>
     );

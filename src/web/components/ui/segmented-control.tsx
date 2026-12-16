@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/web/lib/utils/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 import { useSlidingPill } from "./use-sliding-pill";
 
 /**
@@ -36,25 +37,41 @@ type SegmentedControlItemProps = {
     className?: string;
     /** The option's name when its visible text is only an icon on small screens. */
     "aria-label"?: string;
+    /** Help on hover and focus, for an option shown as only an icon. */
+    tooltip?: React.ReactNode;
     children: React.ReactNode;
 };
 
-function SegmentedControlItem({ value, disabled, className, children, ...props }: SegmentedControlItemProps) {
+function SegmentedControlItem({ value, disabled, className, tooltip, children, ...props }: SegmentedControlItemProps) {
     const context = React.useContext(SegmentedControlContext);
+    const id = React.useId();
     if (!context) throw new Error("SegmentedControlItem must be inside a SegmentedControl.");
     const checked = context.value === value;
+    const input = (
+        <input
+            id={id}
+            type="radio"
+            className="absolute inset-0 cursor-pointer opacity-0"
+            name={context.name}
+            value={value}
+            checked={checked}
+            disabled={disabled}
+            onChange={() => context.choose(value)}
+            aria-label={props["aria-label"]}
+        />
+    );
     return (
-        <label data-state={checked ? "active" : "inactive"} className={className}>
-            <input
-                type="radio"
-                className="absolute inset-0 cursor-pointer opacity-0"
-                name={context.name}
-                value={value}
-                checked={checked}
-                disabled={disabled}
-                onChange={() => context.choose(value)}
-                aria-label={props["aria-label"]}
-            />
+        <label htmlFor={id} data-state={checked ? "active" : "inactive"} className={className}>
+            {/* The radio covers the option and takes its hover and focus, so it opens the tooltip; the label keeps
+                its own data-state, which the pill reads. */}
+            {tooltip ? (
+                <Tooltip>
+                    <TooltipTrigger asChild>{input}</TooltipTrigger>
+                    <TooltipContent>{tooltip}</TooltipContent>
+                </Tooltip>
+            ) : (
+                input
+            )}
             {children}
         </label>
     );

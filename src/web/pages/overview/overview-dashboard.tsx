@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { openAlerts, useAlertReads, useAlerts } from "@/web/lib/hooks/use-alerts";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
-import { type AppState, appState } from "@/web/lib/utils/app-state.utils";
+import { type AppState, isServing, liveAppState } from "@/web/lib/utils/app-state.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ConnectComputeDialog } from "../compute/compute-dialogs";
 import { NewProjectButton, NewProjectLink } from "../projects/new-project-button";
@@ -45,18 +45,28 @@ export default function OverviewDashboard({ data }: { data: OverviewData }) {
     const apps = data.projects.flatMap((project) =>
         project.apps.map((app) => ({ ...app, projectId: project.id, projectName: project.name })),
     );
-    // Each App's deploy status only, so replica counts and resource versions do not render the page again.
-    const statuses = useAppStatus(
-        useShallow((state) => apps.map(({ id }) => state.appStatus.get(id)?.deploymentStatus)),
+    // Each App's deploy status and whether a Replica serves, two primitives per App, so replica counts and resource
+    // versions do not render the page again.
+    const live = useAppStatus(
+        useShallow((state) =>
+            apps.flatMap(({ id }) => {
+                const status = state.appStatus.get(id);
+                return [status?.deploymentStatus, isServing(status)];
+            }),
+        ),
     );
-    const statusById = new Map(apps.map(({ id }, index) => [id, statuses[index]]));
-    const statusOf = (appId: string) => statusById.get(appId);
-    const stateOf = (appId: string): AppState => appState(statusById.get(appId));
-    const latest = latestDeployments(data.deployments);
+    const liveById = new Map(
+        apps.map(({ id }, index) => {
+            const status = live[index * 2] as DeploymentStatus | undefined;
+            return [id, { status, ...liveAppState(status, live[index * 2 + 1] === true) }];
+        }),
+    );
+    const statusOf = (appId: string) => liveById.get(appId)?.status;
+    const stateOf = (appId: string): AppState => liveById.get(appId)?.state ?? "checking";
     const facts: FleetFacts = {
         statusOf,
         stateOf,
-        lastDeployFailed: (appId) => latest.get(appId)?.status === FAILED_DEPLOYMENT,
+        lastDeployFailed: (appId) => liveById.get(appId)?.lastDeployFailed === true,
         lastDeployed: lastDeployedByProject(data.deployments),
     };
     const counts = countStates(apps.map(({ id }) => stateOf(id)));

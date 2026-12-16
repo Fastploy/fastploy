@@ -1,7 +1,9 @@
 import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import {
     cardCellLayout,
+    failedWords,
     lastActivity,
+    liveAppOf,
     matchesSearch,
     type ProjectApp,
     projectApps,
@@ -30,24 +32,29 @@ const live = (appId: string, environmentId: string, more: Partial<AppLiveStatusM
         ...more,
     }) as AppLiveStatusModel;
 
+const projectAppsOf = (statuses: AppLiveStatusModel[]) => projectApps(project, statuses.map(liveAppOf));
+
 const app = (name: string, more: Partial<ProjectApp> = {}): ProjectApp => ({
     id: name,
     name,
     environmentId: "prod",
     environmentName: "Production",
     cell: "running",
+    deployFailed: false,
     ...more,
 });
 
-it("checks the Apps the list read until their live statuses load", () => {
-    expect(projectApps(project, undefined).map(({ id, cell }) => [id, cell])).toEqual([
-        ["web", "checking"],
-        ["api", "checking"],
+it("checks the Apps the list read until their live statuses load, with no name to show or match yet", () => {
+    const apps = projectApps(project, undefined);
+    expect(apps.map(({ id, name, cell }) => [id, name, cell])).toEqual([
+        ["web", "", "checking"],
+        ["api", "", "checking"],
     ]);
+    expect(matchesSearch("Shop", apps, "app")).toBe(false);
 });
 
 it("takes a Project's Apps from their live statuses, in the Project's order of Environments", () => {
-    const apps = projectApps(project, [
+    const apps = projectAppsOf([
         live("web-stg", "stg"),
         live("other", "prod", { projectId: "blog" }),
         live("api", "prod", { deploymentStatus: "ERROR", errorMessage: "Build failed\nat line 3", readyReplicas: 1 }),
@@ -58,7 +65,7 @@ it("takes a Project's Apps from their live statuses, in the Project's order of E
         ["new", "Production"],
         ["web-stg", "staging"],
     ]);
-    expect(apps[0]).toMatchObject({ cell: "attn", failure: "Build failed" });
+    expect(apps[0]).toMatchObject({ cell: "attn", failure: "Build failed", deployFailed: true });
     // A request that never ran has no deploy to tell of.
     expect(apps[1].deployStartedAt).toBeUndefined();
 });
@@ -78,10 +85,32 @@ it("matches a search by the Project's name or any App's", () => {
     expect(matchesSearch("Shop", [], "")).toBe(true);
 });
 
-it("counts the Projects, their Apps and the failed deploys in the line under the title", () => {
-    expect(projectsSummary(0, 0, 0)).toEqual({ counts: "No Projects yet", failed: undefined });
-    expect(projectsSummary(3, 13, 1)).toEqual({ counts: "3 Projects · 13 Apps", failed: "1 failed Deployment" });
-    expect(projectsSummary(1, 1, 0)).toEqual({ counts: "1 Project · 1 App", failed: undefined });
+it("says a deploy failed only where the live status proves it", () => {
+    const [stillServing, failedDeploy, crashed] = projectAppsOf([
+        live("web", "prod", { deploymentStatus: "ERROR", readyReplicas: 1 }),
+        live("api", "prod", { deploymentStatus: "ERROR", errorMessage: "Build failed" }),
+        // Every Replica crashed after a good deploy: the App failed, its deploy did not.
+        live("worker", "prod", { deploymentStatus: "ERROR", readyReplicas: 0 }),
+    ]);
+    expect([stillServing, failedDeploy, crashed].map(({ cell, deployFailed }) => [cell, deployFailed])).toEqual([
+        ["attn", true],
+        ["failed", true],
+        ["failed", false],
+    ]);
+    expect(failedWords(failedDeploy)).toBe("api · Last deploy failed");
+    expect(failedWords(crashed)).toBe("worker · Failed");
+});
+
+it("counts the Projects, their Apps and the failed ones in the line under the title", () => {
+    const failedDeploy = app("api", { cell: "failed", deployFailed: true });
+    const crashed = app("worker", { cell: "failed" });
+    expect(projectsSummary(0, [])).toEqual({ counts: "No Projects yet", failed: [] });
+    expect(projectsSummary(3, [app("web"), failedDeploy, app("site", { cell: "attn", deployFailed: true })])).toEqual({
+        counts: "3 Projects · 3 Apps",
+        failed: ["2 failed Deployments"],
+    });
+    expect(projectsSummary(2, [failedDeploy, crashed]).failed).toEqual(["1 failed Deployment", "1 failed App"]);
+    expect(projectsSummary(1, [app("web")])).toEqual({ counts: "1 Project · 1 App", failed: [] });
     expect(projectCounts(1, 3)).toBe("1 App · 3 Environments");
 });
 

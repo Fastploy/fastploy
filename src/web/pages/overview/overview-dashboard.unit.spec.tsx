@@ -82,10 +82,12 @@ function data(overrides: Partial<OverviewData> = {}): OverviewData {
     };
 }
 
-function setStatuses(statuses: Record<string, DeploymentStatus>) {
+/** Live statuses by App; `serving` names the Apps with a ready Replica besides their status. */
+function setStatuses(statuses: Record<string, DeploymentStatus>, serving: string[] = []) {
     act(() =>
         useAppStatus.getState().setAppStatus(
             Object.entries(statuses).map(([appId, deploymentStatus]) => ({
+                readyReplicas: serving.includes(appId) ? 1 : 0,
                 appId,
                 appName: appId,
                 projectId: "shop",
@@ -407,7 +409,8 @@ it("says when the last deploy started, and marks an App still serving after its 
             ],
         }),
     );
-    setStatuses({ web: "DEPLOYED", api: "DEPLOYED", worker: "DEPLOYED" });
+    // The live status says api's newest deploy failed while its previous Replica still serves.
+    setStatuses({ web: "DEPLOYED", api: "ERROR", worker: "DEPLOYED" }, ["api"]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("All 3 Apps are running");
     // The line and the Project's row both say when its newest deploy started, the failed one, not when one went live.
     expect(screen.getAllByText("Last deploy 12m ago")).toHaveLength(2);

@@ -1,4 +1,4 @@
-import { useShallow } from "zustand/react/shallow";
+import { Fragment } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { ProjectSummary } from "@/shared/contracts/app/projects";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
@@ -7,12 +7,14 @@ import { Skeleton } from "@/web/components/ui/skeleton";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
-import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { documentCookies, readProjectsView } from "@/web/lib/utils/browser-prefs.utils";
+import { cn } from "@/web/lib/utils/utils";
 import { ZeeliVaultConnectNotice } from "@/web/pages/project/$projectId/zeeli-vault-settings";
 import { NewProjectButton } from "./new-project-button";
 import { ProjectCardSkeleton } from "./project-card";
-import { failedApps, type ProjectApp, projectApps, projectsSummary } from "./projects.utils";
+import { type ProjectApp, projectsSummary } from "./projects.utils";
 import ProjectsList from "./projects-list";
+import { useProjectApps } from "./use-project-apps";
 
 const CRUMBS = [{ name: "Projects", url: "/projects" }];
 const SKELETON_CARDS = ["first", "second", "third"];
@@ -30,12 +32,10 @@ export default function ProjectsPage() {
             refetchInterval: (query) => followDeletions(query.state.data?.projects),
         },
     );
-    // Every App's live status, so a card's cells change with each status message; undefined until they have loaded.
-    const statuses = useAppStatus(
-        useShallow((state) => (state.isLoading ? undefined : Array.from(state.appStatus.values()))),
-    );
+    // Each card's Apps, which change with the live statuses; still being checked until those have loaded.
+    const appsByProject = useProjectApps(data?.projects);
     const isAdmin = permissions?.can.manageOrganization === true;
-    const appsOf = (project: ProjectSummary): ProjectApp[] => projectApps(project, statuses);
+    const appsOf = (project: ProjectSummary): ProjectApp[] => appsByProject.get(project.id) ?? [];
 
     return (
         // The cards lay out on the page's own width (design-pages.css), which the sidebar's width changes.
@@ -48,7 +48,10 @@ export default function ProjectsPage() {
                 </>
             ) : data ? (
                 <>
-                    <ProjectsHead isAdmin={isAdmin} summary={summaryOf(data.projects, appsOf)} />
+                    <ProjectsHead
+                        isAdmin={isAdmin}
+                        summary={projectsSummary(data.projects.length, [...appsByProject.values()].flat())}
+                    />
                     <ZeeliVaultConnectNotice />
                     <ProjectsList data={data.projects} apps={appsOf} isAdmin={isAdmin} computes={data.computes} />
                 </>
@@ -59,13 +62,8 @@ export default function ProjectsPage() {
     );
 }
 
-function summaryOf(projects: ProjectSummary[], appsOf: (project: ProjectSummary) => ProjectApp[]) {
-    const apps = projects.map(appsOf);
-    return projectsSummary(projects.length, apps.flat().length, apps.flatMap(failedApps).length);
-}
-
 /** The title, the line under it, and New Project for those who may create one. */
-function ProjectsHead({ isAdmin, summary }: { isAdmin: boolean; summary?: { counts: string; failed?: string } }) {
+function ProjectsHead({ isAdmin, summary }: { isAdmin: boolean; summary?: { counts: string; failed: string[] } }) {
     return (
         <div className="page-head">
             <div className="min-w-0">
@@ -73,12 +71,12 @@ function ProjectsHead({ isAdmin, summary }: { isAdmin: boolean; summary?: { coun
                 {summary && (
                     <p className="sub">
                         <span>{summary.counts}</span>
-                        {summary.failed && (
-                            <>
+                        {summary.failed.map((failed) => (
+                            <Fragment key={failed}>
                                 <span className="sep-dot" />
-                                <span className="text-danger-text">{summary.failed}</span>
-                            </>
-                        )}
+                                <span className="text-danger-text">{failed}</span>
+                            </Fragment>
+                        ))}
                     </p>
                 )}
             </div>
@@ -91,8 +89,10 @@ function ProjectsHead({ isAdmin, summary }: { isAdmin: boolean; summary?: { coun
     );
 }
 
-/** The page's own shape while the list loads: the head, the toolbar and a row of cards. */
+/** The page's own shape while the list loads: the head, the toolbar and a few cards or rows. */
 function ProjectsSkeleton({ isAdmin }: { isAdmin: boolean }) {
+    // In the view the list will open in, so a list preference does not load as cards.
+    const asList = readProjectsView(documentCookies()) === "list";
     return (
         <div role="status" aria-label="Loading page">
             <div className="page-head">
@@ -109,9 +109,9 @@ function ProjectsSkeleton({ isAdmin }: { isAdmin: boolean }) {
             <div className="toolbar">
                 <Skeleton className="h-control flex-1 md:w-70 md:flex-none" />
             </div>
-            <div className="proj-grid">
+            <div className={cn("proj-grid", asList && "as-list")}>
                 {SKELETON_CARDS.map((card) => (
-                    <ProjectCardSkeleton key={card} />
+                    <ProjectCardSkeleton key={card} asRow={asList} />
                 ))}
             </div>
         </div>

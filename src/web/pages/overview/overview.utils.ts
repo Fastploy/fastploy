@@ -321,25 +321,6 @@ export function lastDeployedByProject(deployments: OverviewDeployment[]) {
     return deployed;
 }
 
-/** Cells on one line before the last counts the rest: ten on a wide screen, six on a phone. */
-const WIDE_CELLS = 10;
-const PHONE_CELLS = 6;
-
-/**
- * How an Environment's cells fit its line: how many render, from which one a phone hides them, and the count the
- * last cell shows on each (0 for none). Both counts render and CSS shows one, so the line never measures itself.
- */
-export function cellLayout(count: number, wide: number = WIDE_CELLS, narrow: number = PHONE_CELLS) {
-    const wideMore = count > wide ? count - (wide - 1) : 0;
-    const phoneMore = count > narrow ? count - (narrow - 1) : 0;
-    return {
-        rendered: wideMore ? wide - 1 : count,
-        phoneFrom: phoneMore ? narrow - 1 : count,
-        wideMore,
-        phoneMore,
-    };
-}
-
 /** A Project's Apps grouped by Environment, in the order the Environments first appear. */
 export function appsByEnvironment(apps: OverviewApp[]) {
     const groups = new Map<string, OverviewApp[]>();
