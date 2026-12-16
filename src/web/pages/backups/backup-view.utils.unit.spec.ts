@@ -225,6 +225,8 @@ describe("the Backups page's summary", () => {
             "All 2 schedules backed up",
         );
         expect(title([schedule({})])).toBe("The schedule backed up");
+        // Only deleted schedules left: nothing is backing anything up.
+        expect(title([schedule({ keptUntil: "x" })], [])).toBe("No Backup schedules");
         // A deleted schedule's failure is not one to act on.
         expect(title([schedule({}), schedule({ id: "old", keptUntil: "x", runs: [run("FAILED")] })])).toBe(
             "The schedule backed up",
