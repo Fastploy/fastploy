@@ -102,7 +102,7 @@ export default function CliPage() {
 function CommandField({ command, label }: { command: string; label: string }) {
     return (
         <div className="st-code-field">
-            <code>{command}</code>
+            <code title={command}>{command}</code>
             <CopyButton value={command} label={label} />
         </div>
     );

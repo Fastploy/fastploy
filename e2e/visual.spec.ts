@@ -105,7 +105,7 @@ const screens: Screen[] = [
         name: "settings-integrations",
         role: "owner",
         path: () => "/settings/integrations",
-        ready: (page) => [page.getByText("Where Backups and each Compute's images are stored.")],
+        ready: (page) => [page.getByText("No Storage Connections", { exact: true })],
     },
     {
         name: "settings-cli",
@@ -171,7 +171,7 @@ for (const viewport of VIEWPORTS) {
                         fullPage: true,
                         mask: [
                             page.getByText(/^svc-[0-9a-f-]{36}$/),
-                            page.locator("pre", { hasText: /127\.0\.0\.1:\d+/ }),
+                            page.locator("pre, code", { hasText: /127\.0\.0\.1:\d+/ }),
                         ],
                     });
                 });

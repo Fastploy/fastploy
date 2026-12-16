@@ -108,7 +108,7 @@ function TeamTools({
 }) {
     return (
         <div className="st-team-tools">
-            <TabsList aria-label="Team">
+            <TabsList aria-label="Team" className="shrink-0">
                 <TabsTrigger value="members">
                     Members {data && <span className="count">{data.members.length}</span>}
                 </TabsTrigger>
@@ -118,7 +118,7 @@ function TeamTools({
             </TabsList>
             {tab === "members" ? (
                 <SearchInput
-                    containerClassName="st-search"
+                    containerClassName="st-search ml-auto w-60 max-md:w-full"
                     value={query}
                     onChange={(event) => onQuery(event.target.value)}
                     placeholder="Search members"

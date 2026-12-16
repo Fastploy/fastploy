@@ -58,7 +58,7 @@ export default function IntegrationCard({
             </span>
             <div className="stack-2">
                 <span>{title}</span>
-                <span>{status ?? description}</span>
+                <span>{status ?? <span>{description}</span>}</span>
             </div>
             <div className="st-end-actions">
                 {children ? (

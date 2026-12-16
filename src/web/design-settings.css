@@ -14,7 +14,6 @@
     border-top: 1px solid var(--line);
     min-width: 0;
 }
-.settings .set-section:first-of-type,
 .settings .page-head + .set-section,
 .settings .page-head + form > .set-section {
     border-top: 0;
@@ -327,7 +326,9 @@
 .settings .st-code-field > code {
     min-width: 0;
     flex: 1;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .settings .st-cmd-list {
     display: grid;
@@ -381,6 +382,10 @@
     .settings .st-cmd-row .desc {
         grid-column: 1 / -1;
         margin-top: -6px;
+    }
+    .settings .st-cmd-row > :last-child {
+        grid-column: 2;
+        grid-row: 1;
     }
 }
 
@@ -708,6 +713,7 @@
 }
 .settings .st-num-in {
     display: inline-flex;
+    width: max-content;
     align-items: center;
     height: var(--h-sm);
     border-radius: var(--r-md);
