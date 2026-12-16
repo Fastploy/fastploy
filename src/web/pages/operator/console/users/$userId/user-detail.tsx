@@ -1,4 +1,4 @@
-import { IconUser } from "@tabler/icons-react";
+import { IconBuilding, IconDevices, IconUser } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
@@ -79,7 +79,7 @@ export function UserDetail({
                                 ))}
                             </div>
                         ) : (
-                            <EmptyState size="sm" title="Not in any Organization" />
+                            <EmptyState size="sm" icon={IconBuilding} title="Not in any Organization" />
                         )}
                     </ConsoleSection>
                     {/* The service returns only sessions that haven't expired, as every session count does. */}
@@ -87,7 +87,7 @@ export function UserDetail({
                         {user.sessions.length ? (
                             <UserSessionsTable data={user.sessions} />
                         ) : (
-                            <EmptyState size="sm" title="No active sessions" />
+                            <EmptyState size="sm" icon={IconDevices} title="No active sessions" />
                         )}
                     </ConsoleSection>
                     {!deleted && (canManage || isOwner) && (

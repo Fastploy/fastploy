@@ -1,5 +1,5 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { IconSelector } from "@tabler/icons-react";
+import { IconChevronDown } from "@tabler/icons-react";
 import { useState } from "react";
 import { Select, SelectContent, SelectItem } from "@/web/components/ui/select";
 import FastployMaintenanceSettings from "./fp-maintenance-settings";
@@ -17,7 +17,7 @@ export default function PlatformMaintenance({ organizations }: { organizations: 
                         <span className="picker-value">
                             <SelectPrimitive.Value placeholder="Choose Organization" />
                         </span>
-                        <IconSelector aria-hidden />
+                        <IconChevronDown aria-hidden />
                     </SelectPrimitive.Trigger>
                     <SelectContent className="min-w-48">
                         {sorted.map((organization) => (

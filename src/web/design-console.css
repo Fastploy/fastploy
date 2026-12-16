@@ -16,6 +16,13 @@
     max-width: 1120px;
 }
 
+/* A code in running text (a slug, an IP, a version): the mono face a touch smaller, as the design's `.mono`. */
+.operator .mono {
+    font-family: var(--mono);
+    font-size: 0.93em;
+    letter-spacing: -0.01em;
+}
+
 /* The head: a title (or the answer), a count beside it, the facts under it, the page's actions at the end. */
 .operator .page-head {
     align-items: flex-start;
@@ -131,6 +138,9 @@
 }
 .operator .op-cols > * {
     min-width: 0;
+}
+.operator .op-cols > .section {
+    margin-top: 0;
 }
 .operator .op-col {
     display: grid;
@@ -327,8 +337,9 @@ fieldset.op-col {
     margin-top: -12px;
     background: var(--panel);
 }
+/* The search field's own utilities make it full width; the cap is what the design's 280px field keeps. */
 .operator .op-tools .op-search {
-    width: 280px;
+    max-width: 280px;
 }
 .operator .op-tools .op-end {
     margin-left: auto;
@@ -752,6 +763,7 @@ fieldset.op-col {
 }
 .operator .op-dep-list > section {
     row-gap: 12px;
+    margin-top: 0;
 }
 .operator .op-dep {
     align-items: center;
@@ -909,7 +921,8 @@ fieldset.op-col {
     display: grid;
     grid-template-columns: 220px minmax(0, 1fr);
     gap: 32px;
-    padding: 4px 0 28px;
+    padding: 28px 0;
+    border-top: 1px solid var(--line);
 }
 .operator .op-set-section > header h2 {
     font-size: var(--t-14);
@@ -1039,7 +1052,7 @@ fieldset.op-col {
         position: static;
     }
     .operator .op-tools .op-search {
-        width: 100%;
+        max-width: none;
     }
     .operator .op-run > summary {
         grid-template-columns: 14px minmax(0, 1fr) auto;

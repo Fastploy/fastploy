@@ -1,6 +1,5 @@
 import {
     IconAlertTriangleFilled,
-    IconCheck,
     IconChevronRight,
     IconCircleCheckFilled,
     IconCircleXFilled,
@@ -230,7 +229,7 @@ export function Word({ mark, tone, children }: { mark: ReactNode; tone?: "danger
 }
 
 const dot = (tone: "ok" | "danger" | "off") => <span className={cn("dot", tone)} aria-hidden />;
-const check = <IconCheck className="ok-text" aria-hidden />;
+const check = <IconCircleCheckFilled className="ok-text" aria-hidden />;
 const cross = <IconX aria-hidden />;
 
 /** The marks a state word leads with, for pages with states of their own (an update's run and its steps). */

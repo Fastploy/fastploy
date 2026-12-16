@@ -49,9 +49,11 @@ export function OrganizationDetail({ organization, canManage }: { organization: 
                 </ConsoleNotice>
             )}
             <div className="op-cols">
-                <ConsoleSection title="Members" count={organization.members.length}>
-                    <OrganizationMembers data={organization.members} canManage={canManage} />
-                </ConsoleSection>
+                <div className="op-col">
+                    <ConsoleSection title="Members" count={organization.members.length}>
+                        <OrganizationMembers data={organization.members} canManage={canManage} />
+                    </ConsoleSection>
+                </div>
                 <aside className="op-col">
                     <ConsoleSection title="Details">
                         <div className="list-group">
