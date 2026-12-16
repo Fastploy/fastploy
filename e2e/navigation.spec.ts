@@ -160,3 +160,24 @@ test.describe("tabs kept in the address", () => {
         await expect(page.getByRole("tab", { name: "Groups" })).toHaveAttribute("aria-selected", "true");
     });
 });
+
+test.describe("a page that is not there", () => {
+    test.use({ storageState: storageStateOf("owner") });
+
+    test("says so inside the frame, for an unknown Project and any Environment of it", async ({ page }) => {
+        const unknown = "00000000-0000-4000-8000-000000000000";
+        for (const path of [`/${unknown}`, `/${unknown}/${unknown}`]) {
+            await page.goto(path);
+            await expect(page.getByRole("heading", { name: "This page isn't here" }), path).toBeVisible();
+            await expect(page.getByRole("navigation", { name: "Main" }), path).toBeVisible();
+            await page.getByRole("main").getByRole("link", { name: "Projects", exact: true }).click();
+            await expect(page).toHaveURL("/projects");
+        }
+    });
+
+    test("opens a real Project's default Environment for an Environment it does not have", async ({ page, seed }) => {
+        await page.goto(`/${seed.acme.projectId}/00000000-0000-4000-8000-000000000000`);
+        await expect(page).toHaveURL(environmentPath(seed.acme));
+        await expect(page.getByRole("heading", { name: `${seed.acme.projectName}, Production` })).toBeVisible();
+    });
+});
