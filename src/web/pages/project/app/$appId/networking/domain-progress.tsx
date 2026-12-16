@@ -1,5 +1,6 @@
-import { IconCheck, IconClockHour4, IconLoader2 } from "@tabler/icons-react";
+import { IconCheck, IconClockHour4 } from "@tabler/icons-react";
 import type { AppDomainStatus } from "@/shared/model/app-domain.model";
+import { Loader } from "@/web/components/ui/loader";
 import { cn } from "@/web/lib/utils/utils";
 
 type Step = { status: AppDomainStatus; label: string };
@@ -77,7 +78,7 @@ export function DomainProgress({
 
 function StepIcon({ state }: { state: StepState }) {
     if (state === "done") return <IconCheck aria-hidden="true" className="size-3.5 text-success" />;
-    if (state === "working") return <IconLoader2 aria-hidden="true" className="size-3.5 animate-spin text-info" />;
+    if (state === "working") return <Loader className="size-3.5 text-info" />;
     if (state === "waiting") return <IconClockHour4 aria-hidden="true" className="size-3.5" />;
     return <span aria-hidden="true" className="size-2.5 rounded-full border border-current" />;
 }

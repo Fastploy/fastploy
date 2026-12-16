@@ -2,7 +2,6 @@ import {
     IconPencil as Edit2,
     IconDots as MoreHorizontal,
     IconPlayerPlay as Play,
-    IconRocket as Rocket,
     IconPlayerStop as Square,
     IconTrash as Trash,
     IconX as X,
@@ -15,6 +14,7 @@ import { isDeleting } from "@/shared/status/registry";
 import { appPath, environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { AppNodeLogo } from "@/web/components/custom/app-node-logo";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { formatCores, formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
 import { SimpleDataTable } from "@/web/components/custom/simple-data-table";
@@ -185,7 +185,7 @@ export default function AppTable({
                         {selectedApps.length} {selectedApps.length === 1 ? "App" : "Apps"} selected
                     </span>
                     <Button size="sm" variant="brand" disabled={bulkPending} onClick={() => void bulkDeploy()}>
-                        <Rocket /> Deploy
+                        <ProductIcon.deployment /> Deploy
                     </Button>
                     <Button size="sm" variant="outline" disabled={bulkPending} onClick={() => void bulkStart()}>
                         <Play className="text-success" /> Start

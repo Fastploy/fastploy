@@ -103,14 +103,14 @@ Rules: no box scrolls. Each section shows its first few rows and links to its pa
 
 art-director's hard bans hold. In particular:
 
-- **No dot inside a chip.** A state chip is a tinted chip with its word. Work in progress shows
-  a small spinner inside the chip. Dots stand alone only: the live state of an App or a Server
+- **No dot inside a chip.** A state chip is a tinted chip with its word. Work in progress is a
+  warn chip with the small `Loader` inside it; connecting and setting up stay accent. Dots stand alone only: the live state of an App or a Server
   beside its name (`AppStatusIndicator`), and chart legends.
 - **One surface.** A page of settings is `SettingsSections`: sections on the rail, cards inside
   them lose their box. A card never sits inside another card; a group of rows inside a card is
   split by hairlines, not boxed again.
 - **The Deploy button is the only orange fill,** and its text passes 4.5:1.
-- **Loading keeps the layout:** skeletons shaped like the rows that will arrive, not a spinner
+- **Loading keeps the layout:** skeletons shaped like the rows that will arrive, not a loader
   in the middle of an empty card.
 - **Every page sets its breadcrumb,** so the top bar never goes blank.
 - **Everything on the grid:** spacing in the seven steps from 4 to 48px, layouts that change only

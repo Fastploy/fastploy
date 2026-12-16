@@ -5,6 +5,8 @@
 /* Scan only src/ for classes. Auto-detection walks the whole repo (node_modules, .fastploy VM disks)
    on every rebuild, which made each hot reload take ~850 ms instead of ~25 ms. */
 @import "tailwindcss" source("../");
+/* The redesign's components (buttons, chips, menus, dialogs …), in the components layer so a utility still wins. */
+@import "./design-components.css" layer(components);
 @plugin "tailwindcss-animate";
 
 /* Light is chosen by `data-theme="light"` on <html> (index.html sets it before the first paint, from the
@@ -993,6 +995,7 @@
     border: 0;
     border-radius: 0;
     background: transparent;
+    box-shadow: none;
 }
 
 [data-settings-section] [data-slot="card"] + [data-slot="card"] {
@@ -1072,6 +1075,11 @@
         gap: 0.375rem 0.75rem;
         height: auto;
         padding: 0.75rem;
+        border-bottom: 1px solid var(--line);
+    }
+
+    [data-simple-table] tbody tr:last-child {
+        border-bottom: 0;
     }
 
     [data-simple-table] tbody tr:has(> [data-cell="select"]) {
@@ -1081,7 +1089,9 @@
     [data-simple-table] tbody td {
         display: block;
         min-width: 0;
+        height: auto;
         padding: 0;
+        border-bottom: 0;
     }
 
     [data-simple-table] td[data-cell="select"] {

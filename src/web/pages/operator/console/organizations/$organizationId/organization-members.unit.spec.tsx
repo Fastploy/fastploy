@@ -123,7 +123,7 @@ describe("OrganizationMembers", () => {
 
     it("shows an empty state", () => {
         render(<OrganizationMembers data={[]} canManage />);
-        expect(screen.getByText("No members").closest(".border-dashed")).toBeTruthy();
+        expect(screen.getByText("No members").closest(".empty")).toBeTruthy();
     });
 
     it("demotes an owner as a destructive, verified role change", async () => {

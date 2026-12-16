@@ -1,13 +1,14 @@
-import { IconChevronRight as ChevronRight, IconLoader2 as Loader } from "@tabler/icons-react";
+import { IconChevronRight as ChevronRight } from "@tabler/icons-react";
 import type { ComponentType, ReactNode } from "react";
 import { CommandItem } from "@/web/components/ui/command";
+import { Loader } from "@/web/components/ui/loader";
 import { cn } from "@/web/lib/utils/utils";
 
 /** What stands in for a page's rows while they load. */
 export function LoadingRow({ label }: { label: string }) {
     return (
         <p className="flex items-center gap-2 px-3 py-4 text-copy-13 text-muted-foreground" role="status">
-            <Loader className="size-4 animate-spin" aria-hidden /> {label}…
+            <Loader className="size-4" /> {label}…
         </p>
     );
 }
@@ -49,7 +50,7 @@ export function Row({
             <span className={cn("min-w-0 truncate text-foreground", mono && "font-mono text-label-13")}>{label}</span>
             {detail && <span className="min-w-0 truncate text-copy-13 text-muted-foreground">{detail}</span>}
             <span className="ml-auto flex shrink-0 items-center gap-2 text-label-12 text-muted-foreground">
-                {busy ? <Loader className="animate-spin" /> : (actions ?? hint)}
+                {busy ? <Loader /> : (actions ?? hint)}
                 {next && !busy && <ChevronRight />}
             </span>
         </CommandItem>

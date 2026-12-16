@@ -8,7 +8,6 @@ import {
     IconFileCode as FileCode,
     IconFileImport as FileImport,
     IconBrandGithub as GitHub,
-    IconLoader2 as Loader,
     IconLock as Lock,
     IconPlus as Plus,
     IconSearch as Search,
@@ -38,6 +37,7 @@ import {
     CommandList,
 } from "@/web/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/web/components/ui/dialog";
+import { Loader } from "@/web/components/ui/loader";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
@@ -1006,7 +1006,7 @@ function RowTrailing({
     hintClassName?: string;
     next?: boolean;
 }) {
-    if (busy) return <Loader className="animate-spin" />;
+    if (busy) return <Loader />;
     return (
         <>
             {hint && <span className={hintClassName}>{hint}</span>}

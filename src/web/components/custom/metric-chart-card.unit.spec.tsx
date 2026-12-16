@@ -55,7 +55,7 @@ it("keeps its shape while loading, says when there is nothing to draw, and lists
     const { container } = render(
         <MetricChartCard title="CPU" range="1h" now={NOW} points={undefined} series={series} format={format} />,
     );
-    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".skel").length).toBeGreaterThan(0);
     cleanup();
     render(
         <MetricChartCard

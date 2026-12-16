@@ -6,29 +6,34 @@ import {
     IconX,
 } from "@tabler/icons-react";
 import { Toaster as Sonner } from "sonner";
-import { Spinner } from "@/web/components/ui/spinner";
+import { Loader } from "@/web/components/ui/loader";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
+/**
+ * Toasts are the design's glass `.toast` (design-components.css): Sonner keeps the stacking, swiping and timing, and
+ * draws nothing of its own, so the look follows the theme's tokens.
+ */
 const Toaster = ({ ...props }: ToasterProps) => {
     return (
         <Sonner
-            theme="dark"
-            className="toaster group"
+            className="toaster"
             icons={{
-                success: <IconCircleCheckFilled className="size-5" />,
-                info: <IconInfoCircleFilled className="size-5" />,
-                warning: <IconAlertTriangleFilled className="size-5" />,
-                error: <IconAlertCircleFilled className="size-5" />,
-                loading: <Spinner />,
-                close: <IconX className="size-4" />,
+                success: <IconCircleCheckFilled />,
+                info: <IconInfoCircleFilled />,
+                warning: <IconAlertTriangleFilled />,
+                error: <IconAlertCircleFilled />,
+                loading: <Loader />,
+                close: <IconX />,
             }}
             toastOptions={{
+                unstyled: true,
                 classNames: {
-                    toast: "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
-                    description: "group-[.toast]:text-muted-foreground",
-                    actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
-                    cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
+                    toast: "toast",
+                    description: "toast-description",
+                    actionButton: "btn btn-xs btn-primary",
+                    cancelButton: "btn btn-xs btn-ghost",
+                    closeButton: "toast-close icon-btn xs",
                 },
             }}
             {...props}

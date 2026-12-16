@@ -42,7 +42,7 @@ beforeEach(() => {
 });
 
 const app = createTestApp({ id: "app-1", sourceType: "GITHUB", buildVariableNames: ["SENTRY_AUTH_TOKEN"] });
-const rows = () => within(screen.getByText("SENTRY_AUTH_TOKEN").closest(".divide-y") as HTMLElement);
+const rows = () => within(screen.getByText("SENTRY_AUTH_TOKEN").closest(".list-group") as HTMLElement);
 const nameInput = () => screen.getByRole("combobox", { name: "Variable the build reads" });
 
 function renderBuild(props: Partial<Parameters<typeof BuildVariables>[0]> = {}) {

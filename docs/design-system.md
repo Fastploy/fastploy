@@ -448,7 +448,7 @@ Connected, Needs attention, Removing or Setup pending, on the Compute page and i
 console alike, and both count it with `computeFleetStatus` (`src/shared/status/compute.ts`).
 
 `<StatusBadge object="deployment" status={status} />` is the one badge for an object's status: the
-registry's word, an icon for its tone (a spinner while work is in flight), so a state never rests on
+registry's word, an icon for its tone (the `Loader` while work is in flight), so a state never rests on
 colour alone, and what it means as its title. `<StatusBadge tone="neutral">Built in</StatusBadge>`
 is left for chips that are not an object's status. A chip never carries a dot. A dot stands alone only: an App or Server's
 live state beside its name, and chart legends. A count that is still loading is not shown as
@@ -568,7 +568,7 @@ fails `yarn lint:design` (`hand-rolled-empty-state`).
 
 Loading keeps the layout: `SkeletonRows` (three rows in a bordered list) for a list or table,
 `PageSkeleton` (title, description, rows) for a whole page, which is also `app/loading.tsx`. A
-spinner is for a button, a dialog, or an overlay, not the middle of an empty card.
+`Loader` is for a button, a chip, a dialog, or an overlay, not the middle of an empty card.
 
 ## Settings sections
 
@@ -588,7 +588,33 @@ the Account, General and Notifications settings pages, so no card sits inside th
 `src/web/components/ui/` holds shadcn/Radix primitives. `src/web/components/custom/` holds composed
 product components. Reach for an existing composed component before building one:
 `StatusBadge`, `Surface`, `EmptyState`, `Kpi`, `PageShell`, `PageHeader`, `CenteredPage`,
-`SimpleDataTable`, `SubmitButton`. A key to press is a `Kbd` keycap.
+`SimpleDataTable`, `SubmitButton`, `Loader`. A key to press is a `Kbd` keycap.
+
+The primitives draw the redesign's own component classes. `src/web/design-components.css` is the
+mockup's `assets/ui.css`, ported and imported into Tailwind's `components` layer, so a utility on
+an element still wins over it. Each primitive renders its class: `Button` is `.btn` (`default` the
+light-pill primary, `brand` the orange Deploy, `destructive` the red-tinted one, `destructive-solid`
+the red fill a destructive confirmation uses), an icon-only `Button` is `.icon-btn`, `Input` is
+`.input`, `Select` is `.select` over a `.menu`, `Switch` is `.switch`, `Checkbox` is `.check`,
+`Tabs` and `SegmentedControl` are `.seg`, `StatusBadge` is `.chip`, `Progress` is `.meter`,
+`DropdownMenu` and `Popover` are `.menu`, `Tooltip` is `.tooltip`, `Dialog` is `.dialog` (480 px,
+`lg` 640 px) over `.scrim`, `Sheet` is the 520 px `.drawer` over the lighter, unblurred scrim,
+`Card` is `.card`, `ListRow` is `.row` in a `.list-group`, `Table` is `.data-table`, `Skeleton` is
+`.skel`, `EmptyState` is `.empty` and toasts are `.toast`. Four names differ from the mockup so
+Tailwind's utilities of the same name don't collide: `.list-group` (the mockup's `.group`),
+`.data-table` (`.table`), `.icon-btn-outline` (`.icon-btn.outline`) and the stat's
+`.stat-label`/`.stat-value`/`.stat-ctx`. To change a component's look, change the mockup and port
+it again; never restyle a primitive at its call site.
+
+- **Work in progress** is `Loader`, the design's drawn caret (`@/components/ui/loader`), never a
+  spinning icon. A busy chip is warn-tinted with the loader inside it; connecting and setting up
+  (enrolling, verifying, connecting) stay accent, since nothing is wrong yet.
+- **Tab sets** are the segmented control: the chosen option sits on a pill that slides to the next
+  (`useSlidingPill`).
+- **Meters** read plain ink until their rule says otherwise (`usage-tone.utils.ts`), then warn or
+  danger.
+- **Red** is only for a failure or a destructive confirmation. An icon-only trash button stays quiet;
+  the confirmation it opens has the red `destructive-solid` button.
 
 `Card` is a section container (`rounded-xl`); `Surface` is a single element inside one
 (`rounded-lg`). Two radii, two scales — not two ways to draw the same box.
@@ -667,16 +693,16 @@ help or advanced sections. Do not remove them just to shorten a page.
 
 ## Icons
 
-Use named imports from `@tabler/icons-react`, in outline. Tabler has no filled version of many
-product icons (Rocket, Server, Plug, Users), so mixing weights left navigation and menus half filled.
-Filled icons are only state marks: a success check, a failure, a warning or an information circle,
-where the solid shape is the signal. Never simulate a filled icon by applying `fill` to outline paths.
+Use named imports from `@tabler/icons-react`. Product concepts and navigation use the redesign's
+filled set, the mockup's `icons.svg`; controls inside a row or a field (chevrons, close, copy, a
+pencil) stay outline, as the mockup draws them.
 
 Every product concept has one icon, in `ProductIcon` (`src/web/components/custom/product-icons.tsx`):
-Deployments are always a rocket, Compute a chip, a Server a rack, Backups an archive, a Volume a
-card, a Storage Connection a bucket, a Container Registry a shipping container. Draw a concept with
-`<ProductIcon.deployment />` rather than importing an icon for it again. An icon Tabler lacks is
-drawn on its 24 px grid and 2 px stroke with `createReactComponent`, as the shipping container is.
+Deployments are always the design's rocket, Compute a pair of Servers, a Server one, Backups an
+archive, and a Volume, Logs and Variables the design's own glyphs. Draw a concept with
+`<ProductIcon.deployment />` rather than importing an icon for it again. A glyph Tabler lacks is the
+mockup's path, drawn with `createReactComponent("filled", …)`. Never simulate a filled icon by
+applying `fill` to outline paths.
 
 Icons inherit `currentColor` and use existing size classes and semantic color
 tokens. Icon-only buttons need accessible names. Provider marks in controls (Git hosts,

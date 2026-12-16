@@ -36,7 +36,7 @@ it.each([
 
 it("marks a running run as in progress, not as a healthy App", () => {
     const { container } = render(<StateBadge status="RUNNING" />);
-    expect(container.innerHTML).toContain("text-accent-text");
+    expect(container.innerHTML).toContain("chip-warn");
 });
 
 it.each([

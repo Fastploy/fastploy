@@ -40,9 +40,9 @@ describe("ConfirmDialog", () => {
     });
 
     it("colours removals red even when the caller does not mark them", () => {
-        expect(confirmButtonVariant({ okButton: "Delete Volume" })).toBe("destructive");
-        expect(confirmButtonVariant({ okButton: "Detach Volume" })).toBe("destructive");
-        expect(confirmButtonVariant({ okButton: "Stop Apps", destructive: true })).toBe("destructive");
+        expect(confirmButtonVariant({ okButton: "Delete Volume" })).toBe("destructive-solid");
+        expect(confirmButtonVariant({ okButton: "Detach Volume" })).toBe("destructive-solid");
+        expect(confirmButtonVariant({ okButton: "Stop Apps", destructive: true })).toBe("destructive-solid");
         expect(confirmButtonVariant({ okButton: "Open settings" })).toBe("default");
         expect(confirmButtonVariant({})).toBe("default");
     });

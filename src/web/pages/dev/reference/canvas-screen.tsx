@@ -1,5 +1,6 @@
-import { IconAlertCircleFilled, IconDots, IconPlus, IconRocket, IconWorld, IconX } from "@tabler/icons-react";
+import { IconAlertCircleFilled, IconDots, IconPlus, IconWorld, IconX } from "@tabler/icons-react";
 import { useState } from "react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
@@ -182,7 +183,7 @@ function AppPanel() {
                     </p>
                 </div>
                 <Button variant="brand" size="sm">
-                    <IconRocket /> Deploy
+                    <ProductIcon.deployment /> Deploy
                 </Button>
                 <Button variant="ghost" size="icon-sm" aria-label="More actions">
                     <IconDots />

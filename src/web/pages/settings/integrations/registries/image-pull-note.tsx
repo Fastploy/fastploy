@@ -1,6 +1,7 @@
-import { IconLoader2 as Loader, IconAlertTriangle as Warning } from "@tabler/icons-react";
+import { IconAlertTriangle as Warning } from "@tabler/icons-react";
 import type { ImageInspectionModel } from "@/shared/model/container-registry-connection-edit.model";
 import { Link } from "@/web/components/ui/link";
+import { Loader } from "@/web/components/ui/loader";
 import type { Lookup } from "./use-image-picker";
 
 const portsText = (ports: number[]) => {
@@ -17,7 +18,7 @@ export function ImagePullNote({ inspection }: { inspection: Lookup<ImageInspecti
     if (loading)
         return (
             <p className="flex items-center gap-2 text-copy-13 text-muted-foreground" role="status">
-                <Loader className="size-3.5 animate-spin" aria-hidden /> Checking the image…
+                <Loader className="size-3.5" /> Checking the image…
             </p>
         );
     if (error) return <p className="text-copy-13 text-danger">{error}</p>;

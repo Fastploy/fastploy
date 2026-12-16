@@ -14,7 +14,6 @@ import {
     IconLayoutDashboard,
     IconMenu2,
     IconPlug,
-    IconRocket,
     IconSearch,
     IconSelector,
     IconUsers,
@@ -22,6 +21,7 @@ import {
     IconX,
 } from "@tabler/icons-react";
 import { type ComponentType, type ReactNode, useState } from "react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { cn } from "@/web/lib/utils/utils";
 import { ORGANIZATION } from "./reference-data";
 
@@ -31,7 +31,7 @@ type NavItem = { label: string; icon: ComponentType<{ className?: string }>; bad
 const MAIN: NavItem[] = [
     { label: "Overview", icon: IconLayoutDashboard },
     { label: "Projects", icon: IconFolder },
-    { label: "Deployments", icon: IconRocket },
+    { label: "Deployments", icon: ProductIcon.deployment },
     { label: "Builds", icon: IconHammer },
     { label: "Monitoring", icon: IconChartLine },
     { label: "Backups", icon: IconArchive },

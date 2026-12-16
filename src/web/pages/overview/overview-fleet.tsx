@@ -1,4 +1,4 @@
-import { IconAlertCircleFilled, IconLoader2, IconPlayerStopFilled, IconQuestionMark } from "@tabler/icons-react";
+import { IconAlertCircleFilled, IconPlayerStopFilled, IconQuestionMark } from "@tabler/icons-react";
 import { environmentLabel } from "@/shared/format/environment";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus } from "@/shared/status/registry";
@@ -9,6 +9,7 @@ import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { Loader } from "@/web/components/ui/loader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -36,7 +37,7 @@ const CELL: Record<AppState, string> = {
 /** A mark in every cell but a running one's, so a state never rests on colour alone. */
 const CELL_MARK: Partial<Record<AppState, React.ReactNode>> = {
     failed: <IconAlertCircleFilled className="size-3 text-background" aria-hidden="true" />,
-    busy: <IconLoader2 className="size-3 animate-spin text-background" aria-hidden="true" />,
+    busy: <Loader className="size-3 text-background" />,
     stopped: <IconPlayerStopFilled className="size-3 text-muted-foreground" aria-hidden="true" />,
     unknown: <IconQuestionMark className="size-3 text-background" aria-hidden="true" />,
 };

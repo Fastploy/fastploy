@@ -51,7 +51,7 @@ it("keeps Organization tasks off until an Organization is chosen, with the picke
 
 it("runs a task with the reason for the audit log, after 2FA", async () => {
     render(<FastployMaintenanceSettings organization={northwind} />);
-    expect(runButton("Restart image storage").className).not.toContain("text-danger");
+    expect(runButton("Restart image storage").className).not.toContain("btn-danger");
 
     fireEvent.click(runButton("Restart image storage"));
     await waitFor(() =>
@@ -71,7 +71,7 @@ it("runs a task with the reason for the audit log, after 2FA", async () => {
 
 it("asks for the Organization's name before a destructive task", async () => {
     render(<FastployMaintenanceSettings organization={northwind} />);
-    expect(runButton("Delete all stored images").className).toContain("text-danger");
+    expect(runButton("Delete all stored images").className).toContain("btn-danger");
 
     fireEvent.click(runButton("Delete all stored images"));
     await waitFor(() =>

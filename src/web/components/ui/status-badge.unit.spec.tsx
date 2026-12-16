@@ -5,7 +5,7 @@ describe("StatusBadge with an object and a status", () => {
     it("shows the registry's word with an icon and says what it means", () => {
         render(<StatusBadge object="deployment" status="ERROR" />);
         const badge = screen.getByText("Failed");
-        expect(badge.className).toContain("text-danger");
+        expect(badge.className).toContain("chip-danger");
         expect(badge.querySelector("svg")).not.toBeNull();
         expect(badge.getAttribute("title")).toBe("It stopped with an error; the previous version kept running.");
     });
@@ -13,8 +13,8 @@ describe("StatusBadge with an object and a status", () => {
     it("shows a spinner instead of the icon while work is in flight", () => {
         render(<StatusBadge object="deployment" status="BUILDING" />);
         const badge = screen.getByText("Building");
-        expect(badge.querySelectorAll("svg")).toHaveLength(1);
-        expect(badge.querySelector("svg")?.getAttribute("class")).toContain("animate-spin");
+        expect(badge.querySelectorAll(".loader")).toHaveLength(1);
+        expect(badge.className).toContain("chip-warn");
     });
 
     it("reads a status the object doesn't list as its own word", () => {
@@ -30,6 +30,6 @@ describe("StatusBadge with a tone", () => {
         render(<StatusBadge tone="neutral">Built in</StatusBadge>);
         const badge = screen.getByText("Built in");
         expect(badge.querySelector("svg")).toBeNull();
-        expect(badge.className).toContain("text-ink-2");
+        expect(badge.className).toBe("chip min-w-max shrink-0");
     });
 });

@@ -249,7 +249,7 @@ describe("Deployments timeline", () => {
         expect(within(steps).getByText(/Queued/).textContent).toContain("done");
         expect(within(steps).getByText(/Build/).textContent).toContain("current");
         expect(screen.getByText("Built in 1m 20s")).toBeTruthy();
-        expect(screen.getByText("Live", { selector: "span.rounded-chip" })).toBeTruthy();
+        expect(screen.getByText("Live", { selector: "span.chip" })).toBeTruthy();
         // The Live badge speaks for the running deploy; no second "Running" beside it.
         expect(screen.queryByText("Running")).toBeNull();
 
@@ -286,7 +286,7 @@ describe("Deployments timeline", () => {
         expect(line.className).toContain("truncate");
         expect(line.getAttribute("title")).toBe(reason);
         // The previous deploy still serves while the failed one never became ready.
-        expect(screen.getByText("Live", { selector: "span.rounded-chip" })).toBeTruthy();
+        expect(screen.getByText("Live", { selector: "span.chip" })).toBeTruthy();
 
         fireEvent.click(screen.getByRole("button", { name: /abcdef1/ }));
         expect(screen.getAllByText(reason).map((node) => node.tagName)).toEqual(["SPAN", "P"]);

@@ -8,7 +8,6 @@ import {
     IconPencil as Pencil,
     IconPlayerPlay as Play,
     IconRotateClockwise as Restart,
-    IconRocket as Rocket,
     IconPlayerStop as Square,
     IconTrash as Trash,
 } from "@tabler/icons-react";
@@ -22,6 +21,7 @@ import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { isDeleting } from "@/shared/status/registry";
 import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import { isConfiguredSource, isGitSource } from "@/shared/utils/git-source.utils";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -364,7 +364,7 @@ function DeployButton({ app, actions, secondary }: { app: AppExtendedModel; acti
                         disabled={!actions.canDeploy}
                         onClick={() => void actions.deploy()}
                     >
-                        <Rocket /> {button.label}
+                        <ProductIcon.deployment /> {button.label}
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-72">{button.description}</TooltipContent>
@@ -443,7 +443,7 @@ export function AppContextMenu({
                 ) : (
                     actions.hasWriteAccess && (
                         <DropdownMenuItem disabled={!actions.canDeploy} onSelect={() => void actions.deploy()}>
-                            <Rocket /> {deployButton(app, actions.hasDeployment).label}
+                            <ProductIcon.deployment /> {deployButton(app, actions.hasDeployment).label}
                         </DropdownMenuItem>
                     )
                 )}

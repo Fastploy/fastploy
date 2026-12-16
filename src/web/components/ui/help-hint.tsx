@@ -1,10 +1,10 @@
-import { IconHelpCircle } from "@tabler/icons-react";
+import { IconHelpCircleFilled } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 
 /**
- * A quiet "?" beside a label that explains it on hover or focus. Muted and label-sized, so it
- * sits on the label's line instead of competing with the field.
+ * A quiet "?" beside a label that explains it on hover or focus (the design's `.help-dot`): a button, so Tab reaches
+ * it; it sits on the label's line instead of competing with the field, and a finger gets a larger hit area.
  */
 export function HelpHint({ children, label = "More information" }: { children: ReactNode; label?: string }) {
     return (
@@ -13,12 +13,12 @@ export function HelpHint({ children, label = "More information" }: { children: R
                 <button
                     type="button"
                     aria-label={label}
-                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-fast hover:text-foreground focus-visible:focus-ring"
+                    className="help-dot shrink-0 transition-colors duration-fast focus-visible:focus-ring"
                 >
-                    <IconHelpCircle className="size-3.5" />
+                    <IconHelpCircleFilled />
                 </button>
             </TooltipTrigger>
-            <TooltipContent className="max-w-[350px]">{children}</TooltipContent>
+            <TooltipContent className="block font-normal">{children}</TooltipContent>
         </Tooltip>
     );
 }

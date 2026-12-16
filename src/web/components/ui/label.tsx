@@ -4,7 +4,8 @@ import * as React from "react";
 
 import { cn } from "@/web/lib/utils/utils";
 
-const labelVariants = cva("text-label-14 peer-disabled:cursor-not-allowed peer-disabled:opacity-70");
+// The design's `.label`: 13px, medium, in full ink.
+const labelVariants = cva("label peer-disabled:cursor-not-allowed peer-disabled:opacity-70");
 
 const Label = React.forwardRef<
     React.ElementRef<typeof LabelPrimitive.Root>,

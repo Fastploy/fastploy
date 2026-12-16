@@ -34,7 +34,7 @@ export default function AuthPage() {
         >
             <VerificationOutcome />
             <Tabs defaultValue="signin" className="flex w-full flex-col gap-4">
-                <TabsList variant="segmented" className="mx-auto">
+                <TabsList className="mx-auto">
                     <TabsTrigger value="signin">Sign in</TabsTrigger>
                     <TabsTrigger value="signup">Create account</TabsTrigger>
                 </TabsList>

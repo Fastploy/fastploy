@@ -1,4 +1,8 @@
-export const SCRIM_CLASS = "fixed inset-0 z-dialog bg-scrim/70";
+/** Behind a dialog: the design's scrim with its blur. */
+export const SCRIM_CLASS = "scrim fixed inset-0 z-dialog";
+
+/** Behind a drawer: a lighter scrim and no blur, so the list it is about stays readable beside it. */
+export const DRAWER_SCRIM_CLASS = "scrim light fixed inset-0 z-dialog";
 
 /**
  * Where focus lands when a dialog or sheet opens: on the panel itself, not its first control.

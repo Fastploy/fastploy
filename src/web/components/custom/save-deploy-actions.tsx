@@ -1,6 +1,7 @@
-import { IconLoader2 as Loader2, IconRocket as Rocket } from "@tabler/icons-react";
 import { useState } from "react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
+import { Loader } from "@/web/components/ui/loader";
 import { useSingleFlightCallback } from "@/web/lib/hooks/use-single-flight-callback";
 import { Actions } from "@/web/lib/utils/actions.utils";
 
@@ -35,7 +36,7 @@ export function SaveDeployActions({
                 onClick={() => void submit(false)}
                 disabled={disabled || pending !== null}
             >
-                {pending === "save" && <Loader2 className="animate-spin" />}
+                {pending === "save" && <Loader />}
                 Save only
             </Button>
             <Button
@@ -44,7 +45,7 @@ export function SaveDeployActions({
                 onClick={() => void submit(true)}
                 disabled={disabled || deployDisabled || pending !== null}
             >
-                {pending === "deploy" ? <Loader2 className="animate-spin" /> : <Rocket />}
+                {pending === "deploy" ? <Loader /> : <ProductIcon.deployment />}
                 Save and deploy
             </Button>
         </>

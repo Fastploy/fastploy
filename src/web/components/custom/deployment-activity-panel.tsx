@@ -1,4 +1,4 @@
-import { IconChevronRight as ChevronRight, IconRocket as Rocket } from "@tabler/icons-react";
+import { IconChevronRight as ChevronRight } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus, latestDeploymentObject } from "@/shared/status/registry";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
@@ -47,7 +48,7 @@ export function DeploymentActivityButton() {
                 <TooltipTrigger asChild>
                     <PopoverTrigger asChild>
                         <Button variant="ghost" size="icon" aria-label={label} className="relative">
-                            <Rocket />
+                            <ProductIcon.deployment />
                             {activeCount > 0 && (
                                 <span className="absolute right-1.5 top-1.5 flex size-1.5">
                                     <span className="absolute inline-flex size-full animate-ping rounded-full bg-info opacity-75" />

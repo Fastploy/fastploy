@@ -7,7 +7,6 @@ import {
     IconArrowsMaximize as Expand,
     IconFileCode as FileCode,
     IconDots as More,
-    IconRocket as Rocket,
     IconArrowBackUp as RollBack,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -27,6 +26,7 @@ import { describeStatus } from "@/shared/status/registry";
 import { isGitSource } from "@/shared/utils/git-source.utils";
 import BuildLogsStreamed from "@/web/components/custom/build-logs-streamed";
 import EmptyState from "@/web/components/custom/empty-state";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
@@ -305,7 +305,7 @@ function DeploymentHistory({
         return (
             <EmptyState
                 size="sm"
-                icon={Rocket}
+                icon={ProductIcon.deployment}
                 title="No deployments yet"
                 description="Deploy this App to see it here."
             />

@@ -2,10 +2,10 @@ import {
     IconAlertCircleFilled,
     IconCircleCheckFilled,
     IconCircleDashed,
-    IconLoader2,
     IconPlayerStopFilled,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
+import { Loader } from "@/web/components/ui/loader";
 import { StatusBadge, type StatusBadgeTone } from "@/web/components/ui/status-badge";
 import { cn } from "@/web/lib/utils/utils";
 import type { AppState, DeploymentState } from "./reference-data";
@@ -71,7 +71,7 @@ const CELL: Record<AppState, string> = {
 
 const CELL_MARK: Partial<Record<AppState, ReactNode>> = {
     failed: <IconAlertCircleFilled className="size-3 text-background" aria-hidden />,
-    deploying: <IconLoader2 className="size-3 animate-spin text-background" aria-hidden />,
+    deploying: <Loader className="size-3 text-background" />,
     stopped: <IconPlayerStopFilled className="size-3 text-muted-foreground" aria-hidden />,
 };
 

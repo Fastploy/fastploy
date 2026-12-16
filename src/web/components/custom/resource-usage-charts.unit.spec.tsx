@@ -25,11 +25,11 @@ it("turns a disk amber and red when its Agent nears disk pressure", () => {
         thresholds: DISK_USAGE_THRESHOLDS,
     });
     const { rerender } = render(<UsageMeterItem meter={meter(79)} />);
-    expect(screen.getByText("79%").className).not.toContain("text-warning");
+    expect(screen.getByText("79%").className).not.toContain("text-warn-text");
     rerender(<UsageMeterItem meter={meter(80)} />);
-    expect(screen.getByText("80%").className).toContain("text-warning");
+    expect(screen.getByText("80%").className).toContain("text-warn-text");
     rerender(<UsageMeterItem meter={meter(90)} />);
-    expect(screen.getByText("90%").className).toContain("text-danger");
+    expect(screen.getByText("90%").className).toContain("text-danger-text");
 });
 
 it("reads a Server's storage as used over capacity", () => {

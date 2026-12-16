@@ -1,5 +1,4 @@
 import {
-    IconLoader2 as BusyIcon,
     IconAlertCircleFilled as FailedIcon,
     IconCircleCheckFilled as HealthyIcon,
     IconAlertTriangleFilled as WarningIcon,
@@ -14,6 +13,7 @@ import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { Loader } from "@/web/components/ui/loader";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { cn } from "@/web/lib/utils/utils";
@@ -28,7 +28,7 @@ const MARKS: Record<Tone, ReactNode> = {
     success: <HealthyIcon className="size-5 text-success" aria-hidden="true" />,
     warning: <WarningIcon className="size-5 text-warning" aria-hidden="true" />,
     danger: <FailedIcon className="size-5 text-danger" aria-hidden="true" />,
-    info: <BusyIcon className="size-5 animate-spin text-info" aria-hidden="true" />,
+    info: <Loader className="size-5 text-info" />,
     neutral: null,
 };
 

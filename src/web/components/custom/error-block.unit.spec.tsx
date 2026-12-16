@@ -21,7 +21,7 @@ describe("ErrorBlock", () => {
         const block = screen.getByRole("alert");
         expect(block.textContent).toContain("Fastploy can't reach this Compute right now.");
         expect(screen.getByText("Check that its Servers are online, then try again.")).toBeTruthy();
-        expect(block.className).toContain("border-warning");
+        expect(block.className).toContain("bg-warn-soft");
         expect(screen.getByText("Technical details")).toBeTruthy();
         expect(block.textContent).toContain("Status 503 · compute_offline · Request ID req-1");
     });
@@ -30,7 +30,7 @@ describe("ErrorBlock", () => {
         shown(500, { detail: "Something failed on our side. Try again.", requestId: "req-2" });
         const block = screen.getByRole("alert");
         expect(block.textContent).toContain("Something failed on our side. Try again.");
-        expect(block.className).toContain("border-destructive");
+        expect(block.className).toContain("bg-danger-soft");
         expect(block.textContent).toContain("Status 500 · Request ID req-2");
     });
 
