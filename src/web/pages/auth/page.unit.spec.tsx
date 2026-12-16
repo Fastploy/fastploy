@@ -67,15 +67,22 @@ it("sends someone signed in on to where they were going", async () => {
 
 it("offers sign-in that leads back to an invitation, and sign-up into it", async () => {
     await renderPage("/accept-invitation?id=inv-1");
-    expect(screen.getByText("sign in to /accept-invitation?id=inv-1")).toBeTruthy();
+    expect(await screen.findByText("sign in to /accept-invitation?id=inv-1")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Create account" })).toBeTruthy();
     await waitFor(() => expect(api.calls).toHaveLength(1));
     expect(routing.navigate).not.toHaveBeenCalled();
 });
 
+it("opens Create account when the link asks for it, as an invitation's does", async () => {
+    await renderPage(undefined, "/auth?tab=signup&callbackURL=%2Faccept-invitation%3Fid%3Dinv-1");
+    expect((await screen.findByRole("tab", { name: "Create account" })).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("invited sign-up")).toBeTruthy();
+    expect(document.title).toBe("Create account · Fastploy");
+});
+
 it("never continues to another site", async () => {
     await renderPage("https://evil.example/");
-    expect(screen.getByText("sign in to /")).toBeTruthy();
+    expect(await screen.findByText("sign in to /")).toBeTruthy();
 });
 
 it("points someone signed in without an Organization to their invitations, or another account", async () => {
@@ -101,13 +108,13 @@ it("tells someone without an Organization or invitation whom to ask", async () =
 
 it("says the email is verified where the verification link lands, and still leads on to the invitation", async () => {
     await renderPage(undefined, "/auth?verified=1&callbackURL=%2Faccept-invitation%3Fid%3Dinv-1");
-    expect(screen.getByRole("status").textContent).toBe("Email verified. Sign in to continue.");
+    expect((await screen.findByRole("status")).textContent).toBe("Email verified. Sign in to continue.");
     expect(screen.getByText("sign in to /accept-invitation?id=inv-1")).toBeTruthy();
 });
 
 it("says why a verification link failed and how to get a new one", async () => {
     await renderPage(undefined, "/auth?verified=1&error=TOKEN_EXPIRED");
-    expect(screen.getByRole("alert").textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
         "This verification link expired or is not valid. Sign in, or change your email again, to get a new one.",
     );
     expect(screen.queryByText("Email verified. Sign in to continue.")).toBeNull();
@@ -115,6 +122,7 @@ it("says why a verification link failed and how to get a new one", async () => {
 
 it("says nothing about verification on a plain visit", async () => {
     await renderPage();
+    await screen.findByRole("tab", { name: "Sign in" });
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
 });

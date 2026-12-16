@@ -5,13 +5,13 @@ import { appContracts } from "@/shared/contracts/app";
 import { type RegisterFormInputSchema, registgerFormInputSchemaZod } from "@/shared/model/auth-form";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import { InputFormField } from "@/web/components/custom/input-form-field";
-import { Card, CardContent } from "@/web/components/ui/card";
+import { PublicNotice } from "@/web/components/custom/public-page";
 import { Form } from "@/web/components/ui/form";
 import { useApiForm } from "@/web/lib/api/use-api-form";
 import { authClient } from "@/web/lib/auth-client";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { continueTo } from "@/web/lib/utils/auth-callback.utils";
-import { AuthNotice, SignInFooter } from "./sign-in-footer";
+import { SignInFooter } from "./sign-in-footer";
 import { VerifyEmailNotice } from "./verify-email-notice";
 
 /** Signs the new account in with the password it was created with; a failure leaves it to the sign-in form. */
@@ -59,64 +59,58 @@ export default function UserRegistrationForm({
     });
 
     if (verifying) return <VerifyEmailNotice email={verifying} callbackUrl={callbackUrl} />;
-    if (notice) return <AuthNotice message={notice} />;
+    if (notice) return <PublicNotice message={notice} />;
 
     return (
-        <Card className="w-full">
-            <Form {...form}>
-                <form method="post" onSubmit={Actions.handler(register.submit)} className="space-y-8">
-                    <CardContent className="space-y-4 pt-6">
-                        <InputFormField
-                            control={form.control}
-                            name="name"
-                            label="Name"
-                            description="How your team sees you in Fastploy."
-                            inputProps={{ autoComplete: "name" }}
-                        />
+        <Form {...form}>
+            <form method="post" onSubmit={Actions.handler(register.submit)} className="pb-form">
+                <InputFormField
+                    control={form.control}
+                    name="name"
+                    label="Name"
+                    description="How your team sees you in Fastploy."
+                    inputProps={{ autoComplete: "name" }}
+                />
 
-                        <InputFormField
-                            control={form.control}
-                            name="email"
-                            label="Email"
-                            inputProps={{ type: "email", autoComplete: "email" }}
-                        />
+                <InputFormField
+                    control={form.control}
+                    name="email"
+                    label="Email"
+                    inputProps={{ type: "email", autoComplete: "email", placeholder: "you@company.com" }}
+                />
 
-                        {invited ? (
-                            <p className="text-copy-13 text-muted-foreground">
-                                You join the Organization that invited you.
-                            </p>
-                        ) : (
-                            <InputFormField
-                                control={form.control}
-                                name="organizationName"
-                                label="Organization name (optional)"
-                                description="Invited to an Organization? Leave this empty to join only theirs."
-                                inputProps={{ autoComplete: "organization" }}
-                            />
-                        )}
-
-                        <InputFormField
-                            control={form.control}
-                            name="password"
-                            label="Password"
-                            description="At least 12 characters."
-                            inputProps={{ type: "password", autoComplete: "new-password" }}
-                        />
-
-                        <InputFormField
-                            control={form.control}
-                            name="confirmPassword"
-                            label="Confirm password"
-                            inputProps={{ type: "password", autoComplete: "new-password" }}
-                        />
-                    </CardContent>
-                    <SignInFooter
-                        loading={register.isPending}
-                        errorMessages={register.problem?.summary}
-                        label="Create account"
+                {invited ? (
+                    <p className="text-copy-13 text-muted-foreground">You join the Organization that invited you.</p>
+                ) : (
+                    <InputFormField
+                        control={form.control}
+                        name="organizationName"
+                        label="Organization name (optional)"
+                        description="Invited to an Organization? Leave this empty to join only theirs."
+                        inputProps={{ autoComplete: "organization" }}
                     />
-                </form>
-            </Form>
-        </Card>
+                )}
+
+                <InputFormField
+                    control={form.control}
+                    name="password"
+                    label="Password"
+                    description="At least 12 characters."
+                    inputProps={{ type: "password", autoComplete: "new-password" }}
+                />
+
+                <InputFormField
+                    control={form.control}
+                    name="confirmPassword"
+                    label="Confirm password"
+                    inputProps={{ type: "password", autoComplete: "new-password" }}
+                />
+                <SignInFooter
+                    loading={register.isPending}
+                    errorMessages={register.problem?.summary}
+                    label="Create account"
+                />
+            </form>
+        </Form>
     );
 }

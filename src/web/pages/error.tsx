@@ -1,7 +1,7 @@
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangleFilled } from "@tabler/icons-react";
 import { type ErrorComponentProps, useRouter } from "@tanstack/react-router";
 import { CatchUtils } from "@/shared/utils/catch.utils";
-import CenteredPage from "@/web/components/custom/centered-page";
+import { StatePage } from "@/web/components/custom/state-page";
 import { Button } from "@/web/components/ui/button";
 
 /**
@@ -15,8 +15,12 @@ export default function PageError({ reset }: ErrorComponentProps) {
         CatchUtils.detach(router.invalidate(), "Loading the page again");
     };
     return (
-        <CenteredPage icon={IconAlertTriangle} title="Something broke on our side">
-            <Button onClick={retry}>Try again</Button>
-        </CenteredPage>
+        <StatePage
+            icon={IconAlertTriangleFilled}
+            title="Something broke on our side"
+            actions={<Button onClick={retry}>Try again</Button>}
+        >
+            This page couldn&apos;t load.
+        </StatePage>
     );
 }

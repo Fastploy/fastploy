@@ -68,18 +68,24 @@ it("names the inviting Organization and lets the invited person accept", async (
 it("sends a signed-out person to sign in or sign up and come back", async () => {
     api.answer(appContracts.getMe, new ApiProblem(401, {}));
     renderPage("inv-2");
-    const link = await screen.findByRole("link", { name: "Sign in or create an account" });
-    expect(link.getAttribute("href")).toBe(`/auth?callbackURL=${encodeURIComponent("/accept-invitation?id=inv-2")}`);
-    expect(screen.getByText(/with ada@example.com first/)).toBeTruthy();
+    const back = encodeURIComponent("/accept-invitation?id=inv-2");
+    const signIn = await screen.findByRole("link", { name: "Sign in to accept" });
+    expect(signIn.getAttribute("href")).toBe(`/auth?callbackURL=${back}`);
+    expect(screen.getByRole("link", { name: "Create account" }).getAttribute("href")).toBe(
+        `/auth?tab=signup&callbackURL=${back}`,
+    );
+    expect(screen.getByText("ada@example.com")).toBeTruthy();
 });
 
 it("offers someone signed in to another account a way to switch", async () => {
     api.answer(appContracts.getMe, me("grace@example.com"));
     renderPage("inv-3");
-    expect(
-        await screen.findByText("This invitation is for ada@example.com, and you're signed in as grace@example.com."),
-    ).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Wrong account" })).toBeTruthy();
+    expect(screen.getByText("ada@example.com")).toBeTruthy();
+    expect(screen.getByText("grace@example.com")).toBeTruthy();
     expect(screen.getByText("switch to /accept-invitation?id=inv-3")).toBeTruthy();
+    // Without an Organization of their own, there is nowhere to stay.
+    expect(screen.queryByRole("link", { name: /^Stay on/ })).toBeNull();
     expect(screen.queryByText("accept inv-3")).toBeNull();
 });
 
@@ -95,12 +101,18 @@ it("says an expired invitation needs resending", async () => {
 it("says a revoked or used invitation no longer works", async () => {
     api.answer(appContracts.getInvitation, new ApiProblem(404, {}));
     renderPage("inv-5");
-    expect(await screen.findByText("This invitation no longer works. Ask for a new one.")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Join an Organization" })).toBeTruthy();
+    expect(
+        await screen.findByText(
+            "This invitation was withdrawn or has already been used. Ask an admin to send a new one.",
+        ),
+    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Invitation no longer works" })).toBeTruthy();
 });
 
 it("says a link without an invitation isn't valid", async () => {
     renderPage();
-    expect(screen.getByText("This invitation link isn't valid.")).toBeTruthy();
-    await waitFor(() => expect(api.calls).toEqual([]));
+    expect(await screen.findByRole("heading", { name: "Invitation link not valid" })).toBeTruthy();
+    await waitFor(() =>
+        expect(api.calls.filter(({ contract }) => contract === appContracts.getInvitation)).toEqual([]),
+    );
 });

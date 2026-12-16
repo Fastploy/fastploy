@@ -1,48 +1,77 @@
-import { IconKey, IconTerminal } from "@tabler/icons-react";
+import { IconKeyFilled, IconTerminal2Filled } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { VariableRequestStatusModel } from "@/shared/model/variable-request.model";
-import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
-import CenteredPage from "@/web/components/custom/centered-page";
+import {
+    PublicBrand,
+    PublicCard,
+    PublicIntro,
+    PublicMark,
+    PublicPage,
+    PublicTitle,
+} from "@/web/components/custom/public-page";
 import { RelativeTime } from "@/web/components/custom/relative-time";
-import { Card, CardContent } from "@/web/components/ui/card";
-import { Skeleton } from "@/web/components/ui/skeleton";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { VariableRequestForm } from "./variable-request-form";
 
 /** Where a person enters variable values someone, usually an agent, asked for. */
 export default function VariableRequestPage({ requestId }: { requestId: string }) {
     const { data: request, isPending } = useApiQuery(appContracts.getVariableRequest, { params: { requestId } });
+    const { data: me } = useApiQuery(appContracts.getMe, {}, { retry: false });
+    const footer = (
+        <>
+            {me && <span>Signed in as {me.user.email}</span>}
+            <a href="/">Dashboard</a>
+            <a href="/docs">Docs</a>
+        </>
+    );
     return (
-        <CenteredPage
-            icon={IconKey}
-            title="Set variables"
-            description={request ? `Saved directly to ${request.destination}.` : undefined}
-        >
-            <Card className="w-full">
-                <CardContent className="space-y-4 pt-6">
-                    {isPending ? (
-                        <Skeleton className="h-24 w-full" />
-                    ) : !request ? (
-                        <p className="text-copy-14 text-muted-foreground">Request not found.</p>
+        <PublicPage title={isPending ? undefined : "Set variables"} width="wide" footer={footer}>
+            {!isPending && (
+                <PublicCard>
+                    {!request ? (
+                        <Refused title="Request not found" text="This link names no request you can see." />
                     ) : !request.canWrite ? (
-                        <p className="text-copy-14 text-muted-foreground">You don&apos;t have access to this.</p>
+                        <Refused
+                            title="You don't have access to this"
+                            text={`Ask someone who may change the variables of ${request.projectName} to enter these values.`}
+                        />
                     ) : (
                         <>
-                            <RequestedBy by={request.requestedBy} status={request.status} />
-                            {request.note && <p className="text-copy-14">{request.note}</p>}
-                            <VariableRequestForm requestId={requestId} status={request.status} />
+                            <PublicIntro>
+                                <PublicBrand />
+                                <PublicTitle
+                                    title="Set variables"
+                                    lede={
+                                        <>
+                                            Saved directly to <strong>{request.destination}</strong>. Encrypted at rest
+                                            and never shown back to the requester.
+                                        </>
+                                    }
+                                />
+                                <RequestedBy by={request.requestedBy} status={request.status} />
+                                {request.note && <p className="pb-req-note">{request.note}</p>}
+                            </PublicIntro>
+                            <VariableRequestForm
+                                requestId={requestId}
+                                status={request.status}
+                                destination={request.destination}
+                            />
                         </>
                     )}
-                </CardContent>
-            </Card>
-            <BreadcrumbSetter
-                items={[
-                    { name: "Projects", url: "/projects" },
-                    ...(request ? [{ name: request.projectName }] : []),
-                    { name: "Set variables" },
-                ]}
-            />
-        </CenteredPage>
+                </PublicCard>
+            )}
+        </PublicPage>
+    );
+}
+
+/** A request this person can't fill in. */
+function Refused({ title, text }: { title: string; text: string }) {
+    return (
+        <>
+            <PublicBrand />
+            <PublicMark icon={IconKeyFilled} tone="warn" />
+            <PublicTitle title={title} lede={text} />
+        </>
     );
 }
 
@@ -51,13 +80,19 @@ function RequestedBy({ by, status }: { by: string | null; status: VariableReques
     const open = !status.completedAt && !status.expired;
     if (!by && !open) return null;
     return (
-        <p className="flex items-center gap-2 rounded-md border bg-surface-input px-3 py-2 text-copy-13 text-muted-foreground">
-            <IconTerminal className="size-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-                {by ? `${by} asks for these values.` : "Someone asks for these values."}
+        <p className="pb-req-meta">
+            <IconTerminal2Filled aria-hidden="true" />
+            <span>
+                {by ? (
+                    <>
+                        <strong>{by}</strong> asks for these values.
+                    </>
+                ) : (
+                    "Someone asks for these values."
+                )}
             </span>
             {open && (
-                <span className="shrink-0 text-label-12">
+                <span className="pb-exp">
                     Expires <RelativeTime at={status.expiresAt} />
                 </span>
             )}

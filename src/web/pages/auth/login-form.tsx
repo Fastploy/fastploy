@@ -3,8 +3,8 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { type AuthFormInputSchema, authFormInputSchemaZod } from "@/shared/model/auth-form";
 import { InputFormField } from "@/web/components/custom/input-form-field";
-import { Card, CardContent } from "@/web/components/ui/card";
-import { Form } from "@/web/components/ui/form";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/web/components/ui/form";
+import { Input } from "@/web/components/ui/input";
 import { Link } from "@/web/components/ui/link";
 import { authClient } from "@/web/lib/auth-client";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -24,8 +24,19 @@ async function refusal(error: { code?: string; message?: string }, email: string
         : "Verify your email first. Couldn't send a new link: try again in a minute.";
 }
 
-/** `onSignedIn` keeps the person where they are, as the sign-in prompt does; without it they go to `callbackUrl`. */
-export default function UserLoginForm({ callbackUrl, onSignedIn }: { callbackUrl: string; onSignedIn?: () => void }) {
+/**
+ * `onSignedIn` keeps the person where they are, as the sign-in prompt does; without it they go to `callbackUrl`.
+ * `standalone` is the sign-in page, where the two-factor step takes the whole card and can go back.
+ */
+export default function UserLoginForm({
+    callbackUrl,
+    onSignedIn,
+    standalone = false,
+}: {
+    callbackUrl: string;
+    onSignedIn?: () => void;
+    standalone?: boolean;
+}) {
     const form = useForm<AuthFormInputSchema>({
         resolver: zodResolver(authFormInputSchemaZod),
         defaultValues: {
@@ -61,34 +72,42 @@ export default function UserLoginForm({ callbackUrl, onSignedIn }: { callbackUrl
     };
 
     if (requiresTwoFactor) {
-        return <TwoFaAuthForm callbackUrl={callbackUrl} onSignedIn={onSignedIn} />;
+        return (
+            <TwoFaAuthForm
+                callbackUrl={callbackUrl}
+                onSignedIn={onSignedIn}
+                onBack={standalone ? () => setRequiresTwoFactor(false) : undefined}
+            />
+        );
     }
 
     return (
-        <Card className="w-full">
-            <Form {...form}>
-                <form method="post" onSubmit={Actions.handler(form.handleSubmit(login))} className="space-y-8">
-                    <CardContent className="space-y-4 pt-6">
-                        <InputFormField
-                            control={form.control}
-                            name="email"
-                            label="Email"
-                            inputProps={{ type: "email", autoComplete: "email" }}
-                        />
-
-                        <InputFormField
-                            control={form.control}
-                            name="password"
-                            label="Password"
-                            inputProps={{ type: "password", autoComplete: "current-password" }}
-                        />
-                        <Link href="/auth/forgot-password" className="block text-sm text-muted-foreground underline">
-                            Forgot password?
-                        </Link>
-                    </CardContent>
-                    <SignInFooter loading={loading} errorMessages={errorMessages} />
-                </form>
-            </Form>
-        </Card>
+        <Form {...form}>
+            <form method="post" onSubmit={Actions.handler(form.handleSubmit(login))} className="pb-form">
+                <InputFormField
+                    control={form.control}
+                    name="email"
+                    label="Email"
+                    inputProps={{ type: "email", autoComplete: "email" }}
+                />
+                <FormField
+                    control={form.control}
+                    name="password"
+                    render={({ field }) => (
+                        <FormItem>
+                            <div className="pb-label-row">
+                                <FormLabel>Password</FormLabel>
+                                <Link href="/auth/forgot-password">Forgot password?</Link>
+                            </div>
+                            <FormControl>
+                                <Input {...field} type="password" autoComplete="current-password" />
+                            </FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+                <SignInFooter loading={loading} errorMessages={errorMessages} />
+            </form>
+        </Form>
     );
 }

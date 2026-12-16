@@ -45,9 +45,14 @@ vi.mock("./shell/breadcrumbs-generator", () => ({ BreadcrumbsGenerator: () => <i
 
 import RootLayout from "./root";
 
-async function renderRoot() {
+async function renderRoot(staticData: { standalone?: boolean } = {}) {
     const rootRoute = createRootRoute({ component: RootLayout });
-    const page = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => <p>page</p> });
+    const page = createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/",
+        staticData,
+        component: () => <p>page</p>,
+    });
     const router = createRouter({
         routeTree: rootRoute.addChildren([page]),
         history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -93,4 +98,16 @@ describe("RootLayout", () => {
         expect(screen.queryByTestId("frame")).toBeNull();
         expect(screen.queryByText("live-status")).toBeNull();
     });
+
+    it.each([true, undefined])(
+        "shows a standalone page alone and at once, signed in or still asking (%s)",
+        async (signedIn) => {
+            mocks.signedIn = signedIn;
+            await renderRoot({ standalone: true });
+            expect(await screen.findByText("page")).toBeTruthy();
+            expect(screen.queryByTestId("frame")).toBeNull();
+            expect(screen.queryByText("sidebar")).toBeNull();
+            expect(screen.queryByText("live-status")).toBeNull();
+        },
+    );
 });

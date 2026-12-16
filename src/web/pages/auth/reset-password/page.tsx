@@ -1,15 +1,23 @@
-import CenteredPage from "@/web/components/custom/centered-page";
-import FastployLogo from "@/web/components/custom/fastploy-logo";
+import {
+    PublicBrand,
+    PublicCard,
+    PublicFooter,
+    PublicIntro,
+    PublicPage,
+    PublicTitle,
+} from "@/web/components/custom/public-page";
 import ResetPasswordForm from "./reset-password-form";
 
 export default function ResetPasswordPage() {
     return (
-        <CenteredPage
-            mark={<FastployLogo className="size-6" />}
-            title="Choose a new password"
-            description="Every session signs out once it changes."
-        >
-            <ResetPasswordForm />
-        </CenteredPage>
+        <PublicPage title="Choose a new password" width="narrow" footer={<PublicFooter />}>
+            <PublicCard>
+                <PublicIntro>
+                    <PublicBrand />
+                    <PublicTitle title="Choose a new password" lede="Every session signs out once it changes." />
+                </PublicIntro>
+                <ResetPasswordForm />
+            </PublicCard>
+        </PublicPage>
     );
 }
