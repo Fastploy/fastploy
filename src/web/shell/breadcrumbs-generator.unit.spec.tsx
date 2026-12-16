@@ -1,16 +1,18 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
-import { useBreadcrumbs, useCommandPalette } from "@/web/lib/states/zustand.states";
-import { BreadcrumbsGenerator } from "./breadcrumbs-generator";
+import { useBreadcrumbs } from "@/web/lib/states/zustand.states";
+import { BREADCRUMB_SLOT_ID, BreadcrumbsGenerator } from "./breadcrumbs-generator";
 
+const mocks = vi.hoisted(() => ({ toggleSidebar: vi.fn() }));
 vi.mock("@/web/components/custom/deployment-activity-panel", () => ({
     DeploymentActivityButton: () => <span>Activity</span>,
 }));
+vi.mock("./app-frame", () => ({ useAppFrame: () => ({ rail: false, toggleSidebar: mocks.toggleSidebar }) }));
 
 beforeEach(() => {
+    vi.clearAllMocks();
     useBreadcrumbs.setState({ breadcrumbs: null });
-    useCommandPalette.setState({ isOpen: false });
 });
 afterEach(cleanup);
 
@@ -24,27 +26,40 @@ function renderHeader() {
     );
 }
 
-it("renders the header controls without a trail, and opens search on phones", () => {
-    renderHeader();
-    expect(screen.queryByRole("navigation")).toBeNull();
+const trail = () => screen.getByRole("navigation", { name: "Breadcrumb" });
+
+it("renders the top bar without a trail: the phone's way to the sidebar, the trail's slot and the activity", () => {
+    const { container } = renderHeader();
+    expect(trail().textContent).toBe("");
     expect(screen.getByText("Activity")).toBeTruthy();
-    // A phone reaches the sidebar from here; a wide screen shows it already.
-    expect(screen.getByRole("button", { name: "Open menu" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(useCommandPalette.getState().isOpen).toBe(true);
+    expect(container.querySelector(`#${BREADCRUMB_SLOT_ID}`)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(mocks.toggleSidebar).toHaveBeenCalledOnce();
+    expect(document.title).toBe("Fastploy");
 });
 
-it("shows a single crumb on every screen, without a back link", () => {
+it("shows the page itself as the current crumb, and names the browser tab after it", () => {
     useBreadcrumbs.setState({ breadcrumbs: [{ name: "Projects" }] });
     renderHeader();
-    expect(screen.getByRole("navigation").className).not.toContain("md:block");
-    expect(screen.getByText("Projects").getAttribute("href")).toBeNull();
+    expect(screen.getByText("Projects").getAttribute("aria-current")).toBe("page");
     expect(screen.queryAllByRole("link")).toHaveLength(0);
     expect(document.title).toBe("Projects · Fastploy");
 });
 
-it("adds a phone back link to the parent, and switches between sibling pages from a dropdown", () => {
+it("links the crumbs above the page, divided by slashes, and keeps one without a link as text", () => {
+    useBreadcrumbs.setState({
+        breadcrumbs: [{ name: "Settings" }, { name: "Shop", url: "/p1" }, { name: "web", url: "/p1/e1/a1" }],
+    });
+    renderHeader();
+    expect(trail().textContent).toBe("Settings/Shop/web");
+    expect(screen.getByText("Settings").getAttribute("href")).toBeNull();
+    expect(screen.getByRole("link", { name: "Shop" }).getAttribute("href")).toBe("/p1");
+    // The last crumb is the page itself, so it is no link even with a URL.
+    expect(screen.queryByRole("link", { name: "web" })).toBeNull();
+    expect(screen.getByText("web").getAttribute("aria-current")).toBe("page");
+});
+
+it("switches between sibling pages from a dropdown, the current one checked", () => {
     useBreadcrumbs.setState({
         breadcrumbs: [
             { name: "Projects", url: "/projects" },
@@ -58,39 +73,8 @@ it("adds a phone back link to the parent, and switches between sibling pages fro
         ],
     });
     renderHeader();
-    const back = screen.getAllByRole("link", { name: "Projects" })[0];
-    expect(back.getAttribute("href")).toBe("/projects");
-    expect(back.className).toContain("md:hidden");
-    expect(screen.getByRole("navigation").className).toContain("hidden md:block");
-
+    expect(screen.getByRole("link", { name: "Projects" }).getAttribute("href")).toBe("/projects");
     fireEvent.pointerDown(screen.getByRole("button", { name: "Shop" }), { button: 0, ctrlKey: false });
     expect(screen.getByRole("menuitem", { name: "Blog" }).getAttribute("href")).toBe("/p2");
-    const active = screen.getByRole("menuitem", { name: "Shop" });
-    expect(active.getAttribute("aria-disabled")).toBe("true");
-    expect(active.querySelector("a")).toBeNull();
-});
-
-it("backs up to the root when the parent crumb has no link", () => {
-    useBreadcrumbs.setState({ breadcrumbs: [{ name: "Settings" }, { name: "Profile" }] });
-    renderHeader();
-    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/");
-});
-
-it("shows a Project's only Environment as a compact chip, and another as a plain crumb", () => {
-    useBreadcrumbs.setState({
-        breadcrumbs: [{ name: "Shop", url: "/p1" }, { name: "Production", url: "/p1/e1", chip: true }, { name: "web" }],
-    });
-    renderHeader();
-    const chip = screen
-        .getAllByRole("link", { name: "Production" })
-        .find(({ className }) => className.includes("rounded-chip"));
-    expect(chip?.getAttribute("href")).toBe("/p1/e1");
-    cleanup();
-    useBreadcrumbs.setState({
-        breadcrumbs: [{ name: "Shop", url: "/p1" }, { name: "Staging", url: "/p1/e2" }, { name: "web" }],
-    });
-    renderHeader();
-    expect(
-        screen.getAllByRole("link", { name: "Staging" }).some(({ className }) => className.includes("rounded-chip")),
-    ).toBe(false);
+    expect(screen.getByRole("menuitemcheckbox", { name: "Shop" }).getAttribute("aria-checked")).toBe("true");
 });

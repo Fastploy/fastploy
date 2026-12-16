@@ -59,13 +59,14 @@ export function trafficEnds(source: Rect, target: Rect, row?: number) {
 }
 
 /**
- * The viewport that centres a node in the part of the canvas the panel leaves visible, or undefined
- * when the node is already in view there, or there is no node or canvas to place.
+ * The viewport that centres a node in the part of the canvas the panel leaves visible, or undefined when there is no
+ * node or canvas to place, or, unless `evenInView`, when the node is already in view there.
  */
 export function focusViewport(
     node: InternalNode | undefined,
     { x, y, zoom }: Viewport,
     canvas: { width: number; height: number; rightInset: number },
+    evenInView = false,
 ): Viewport | undefined {
     if (!node || canvas.width <= 0) return undefined;
     const nodeWidth = (node.measured.width ?? NODE_WIDTH) * zoom;
@@ -78,7 +79,7 @@ export function focusViewport(
         top >= EDGE_INSET &&
         left + nodeWidth <= visibleRight - EDGE_INSET &&
         top + nodeHeight <= canvas.height - EDGE_INSET;
-    if (inView) return undefined;
+    if (inView && !evenInView) return undefined;
     return {
         x: visibleRight / 2 - (node.internals.positionAbsolute.x * zoom + nodeWidth / 2),
         y: canvas.height / 2 - (node.internals.positionAbsolute.y * zoom + nodeHeight / 2),

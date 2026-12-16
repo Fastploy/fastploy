@@ -1,4 +1,4 @@
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useLocation } from "@tanstack/react-router";
 import { Suspense } from "react";
 import AppLiveStatusProvider from "@/web/components/custom/app-live-status-provider";
 import { ConfirmDialog } from "@/web/components/custom/confirm-dialog";
@@ -26,9 +26,26 @@ function Page() {
     );
 }
 
+/**
+ * Pages reached before a session exists, as the server lists them (src/api/host/sign-in-redirect.ts). The server sends
+ * anyone without a session cookie from any other page to sign-in, so another page almost always opens signed in.
+ */
+const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(\/|$)/;
+
 /** The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. */
 function Frame() {
     const signedIn = useSignedIn();
+    const pathname = useLocation({ select: (location) => location.pathname });
+    // While /me answers, a dashboard page already stands in its frame, so nothing moves when it arrives.
+    if (signedIn === undefined && !PUBLIC_PAGES.test(pathname))
+        return (
+            <AppFrame prefs={readSidebarPrefs(documentCookies())} sidebar={null}>
+                <header className="topbar" />
+                <PageViewport>
+                    <PageSkeleton />
+                </PageViewport>
+            </AppFrame>
+        );
     if (signedIn === undefined) return <PageSkeleton />;
     if (!signedIn)
         return (

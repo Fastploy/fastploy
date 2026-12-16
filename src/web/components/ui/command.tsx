@@ -1,8 +1,9 @@
 import type { DialogProps } from "@radix-ui/react-dialog";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { IconSearch as Search } from "@tabler/icons-react";
 import { Command as CommandPrimitive } from "cmdk";
 import * as React from "react";
-import { Dialog, DialogContent, DialogTitle } from "@/web/components/ui/dialog";
+import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/web/components/ui/dialog";
 import { commandFilter } from "@/web/lib/utils/command-filter.utils";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -12,7 +13,7 @@ const Command = React.forwardRef<
 >(({ className, ...props }, ref) => (
     <CommandPrimitive
         ref={ref}
-        className={cn("flex h-full w-full flex-col overflow-hidden rounded-md bg-card text-card-foreground", className)}
+        className={cn("flex h-full w-full flex-col overflow-hidden text-copy-13 text-ink", className)}
         filter={commandFilter}
         {...props}
     />
@@ -24,43 +25,45 @@ interface CommandDialogProps extends DialogProps {
     title: string;
     /** `false` when the caller filters and orders the items itself. */
     shouldFilter?: boolean;
+    /** The line under the list, such as the keys that move and open. */
+    footer?: React.ReactNode;
 }
 
-const CommandDialog = ({ children, title, shouldFilter, ...props }: CommandDialogProps) => {
+/** The design's ⌘K palette: a glass panel high on the screen, over the dialogs' scrim. */
+const CommandDialog = ({ children, title, shouldFilter, footer, ...props }: CommandDialogProps) => {
     return (
         <Dialog {...props}>
-            <DialogContent
-                aria-describedby={undefined}
-                className="overflow-hidden p-0 text-sidebar-foreground shadow-lg [&>button]:text-sidebar-foreground"
-            >
-                <DialogTitle className="sr-only">{title}</DialogTitle>
-                <Command
-                    label={title}
-                    shouldFilter={shouldFilter}
-                    className="[&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2"
+            <DialogPortal>
+                <DialogOverlay />
+                <DialogPrimitive.Content
+                    aria-describedby={undefined}
+                    className="palette fixed left-1/2 top-[12vh] z-dialog -translate-x-1/2 outline-none"
                 >
-                    {children}
-                </Command>
-            </DialogContent>
+                    <DialogTitle className="sr-only">{title}</DialogTitle>
+                    <Command label={title} shouldFilter={shouldFilter}>
+                        {children}
+                    </Command>
+                    {footer}
+                </DialogPrimitive.Content>
+            </DialogPortal>
         </Dialog>
     );
 };
 
+/** A search field on top of a list: the menu's filter, or the palette's own tall field inside the palette. */
 const CommandInput = React.forwardRef<
     React.ElementRef<typeof CommandPrimitive.Input>,
-    React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input>
->(({ className, ...props }, ref) => (
-    <div className="flex items-center border-b px-3 text-sidebar-foreground" cmdk-input-wrapper="">
-        <Search className="mr-2 h-4 w-4 shrink-0" />
+    React.ComponentPropsWithoutRef<typeof CommandPrimitive.Input> & { trailing?: React.ReactNode }
+>(({ className, trailing, ...props }, ref) => (
+    <div className="menu-search" cmdk-input-wrapper="">
+        <Search aria-hidden className="size-3.5 shrink-0" />
         <CommandPrimitive.Input
             ref={ref}
             data-autofocus=""
-            className={cn(
-                "flex h-11 w-full rounded-md bg-transparent py-3 text-copy-14 text-sidebar-accent-foreground outline-none placeholder:text-sidebar-foreground disabled:cursor-not-allowed disabled:opacity-50",
-                className,
-            )}
+            className={cn("disabled:cursor-not-allowed disabled:opacity-50", className)}
             {...props}
         />
+        {trailing}
     </div>
 ));
 
@@ -72,7 +75,7 @@ const CommandList = React.forwardRef<
 >(({ className, ...props }, ref) => (
     <CommandPrimitive.List
         ref={ref}
-        className={cn("max-h-[340px] overflow-y-auto overflow-x-hidden py-1", className)}
+        className={cn("max-h-[340px] overflow-y-auto overflow-x-hidden", className)}
         {...props}
     />
 ));
@@ -82,38 +85,26 @@ CommandList.displayName = CommandPrimitive.List.displayName;
 const CommandEmpty = React.forwardRef<
     React.ElementRef<typeof CommandPrimitive.Empty>,
     React.ComponentPropsWithoutRef<typeof CommandPrimitive.Empty>
->((props, ref) => <CommandPrimitive.Empty ref={ref} className="py-6 text-center text-copy-14" {...props} />);
+>((props, ref) => <CommandPrimitive.Empty ref={ref} className="menu-empty" {...props} />);
 
 CommandEmpty.displayName = CommandPrimitive.Empty.displayName;
 
+/** A group of the list, under its heading in the menus' label style. */
 const CommandGroup = React.forwardRef<
     React.ElementRef<typeof CommandPrimitive.Group>,
     React.ComponentPropsWithoutRef<typeof CommandPrimitive.Group>
 >(({ className, ...props }, ref) => (
-    <CommandPrimitive.Group
-        ref={ref}
-        className={cn(
-            "overflow-hidden p-1 text-sidebar-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-sidebar-foreground/70",
-            className,
-        )}
-        {...props}
-    />
+    <CommandPrimitive.Group ref={ref} className={cn("command-group", className)} {...props} />
 ));
 
 CommandGroup.displayName = CommandPrimitive.Group.displayName;
 
+/** A row of the list: the design's menu item, lit while the keyboard or the pointer is on it. */
 const CommandItem = React.forwardRef<
     React.ElementRef<typeof CommandPrimitive.Item>,
     React.ComponentPropsWithoutRef<typeof CommandPrimitive.Item>
 >(({ className, ...props }, ref) => (
-    <CommandPrimitive.Item
-        ref={ref}
-        className={cn(
-            "relative flex cursor-default select-none items-center gap-3 rounded-md px-3 py-2 text-label-14 text-sidebar-foreground outline-none data-[disabled=true]:pointer-events-none data-[selected='true']:bg-sidebar-accent data-[selected=true]:text-sidebar-accent-foreground data-[disabled=true]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-current",
-            className,
-        )}
-        {...props}
-    />
+    <CommandPrimitive.Item ref={ref} className={cn("menu-item", className)} {...props} />
 ));
 
 CommandItem.displayName = CommandPrimitive.Item.displayName;

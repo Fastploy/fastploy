@@ -2,10 +2,12 @@ import {
     createReactComponent,
     IconArchiveFilled,
     IconBellFilled,
+    IconBook2Filled,
     IconBoxFilled,
     IconChartAreaFilled,
     IconDatabaseFilled,
     IconFolderFilled,
+    IconFoldersFilled,
     IconLayoutDashboardFilled,
     IconPackageFilled,
     IconPuzzleFilled,
@@ -13,6 +15,7 @@ import {
     IconServerFilled,
     IconSettingsFilled,
     IconShieldCheckFilled,
+    IconShieldLockFilled,
     IconStack2Filled,
     IconTerminal2Filled,
     IconTrafficLightsFilled,
@@ -70,12 +73,55 @@ const IconVolumeGlyph = createReactComponent("filled", "fp-volume", "FpVolume", 
     ],
 ]);
 
+const IconUsersGlyph = createReactComponent("filled", "fp-users", "FpUsers", [
+    ["path", { d: "M9 3a4 4 0 1 1 0 8a4 4 0 0 1 0 -8z", key: "svg-0" }],
+    ["path", { d: "M7 13h4a5 5 0 0 1 5 5v1a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-1a5 5 0 0 1 5 -5z", key: "svg-1" }],
+    ["path", { d: "M16.1 3.1a4 4 0 0 1 0 7.8a5.97 5.97 0 0 0 0 -7.8z", key: "svg-2" }],
+    [
+        "path",
+        {
+            d: "M17.9 13.1a5 5 0 0 1 4.1 4.9v1a2 2 0 0 1 -2 2h-1.17c.11 -.31 .17 -.65 .17 -1v-1a6.98 6.98 0 0 0 -1.1 -5.9z",
+            key: "svg-3",
+        },
+    ],
+]);
+
+/** The Fastploy mark as the design draws it in the sidebar's tile and the palette's foot: the caret over its bar. */
+export const FastployGlyph = createReactComponent("filled", "fp-fastploy", "FpFastploy", [
+    [
+        "path",
+        {
+            d: "M5.95 13.25l6.05 -6.05l6.05 6.05",
+            fill: "none",
+            stroke: "currentColor",
+            strokeWidth: "2.8",
+            strokeLinecap: "round",
+            strokeLinejoin: "round",
+            key: "svg-0",
+        },
+    ],
+    [
+        "path",
+        {
+            d: "M7.7 18.35h8.6",
+            fill: "none",
+            stroke: "currentColor",
+            strokeWidth: "2.8",
+            strokeLinecap: "round",
+            opacity: ".5",
+            key: "svg-1",
+        },
+    ],
+]);
+
 /**
  * The one icon of each product concept, so the sidebar, the command palette, page sections and empty states draw it
  * the same way: the redesign's icon for it, Tabler filled or the redesign's own glyph.
  */
 export const ProductIcon = {
     overview: IconLayoutDashboardFilled,
+    /** The Projects page; one Project is a folder. */
+    projects: IconFoldersFilled,
     project: IconFolderFilled,
     app: IconBoxFilled,
     stack: IconStack2Filled,
@@ -98,4 +144,7 @@ export const ProductIcon = {
     storageConnection: IconPuzzleFilled,
     containerRegistry: IconPackageFilled,
     containerImage: IconBoxFilled,
+    docs: IconBook2Filled,
+    team: IconUsersGlyph,
+    platformConsole: IconShieldLockFilled,
 } as const;

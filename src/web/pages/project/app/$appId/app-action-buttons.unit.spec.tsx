@@ -72,7 +72,7 @@ describe("App lifecycle controls", () => {
         access.write = true;
         access.remove = false;
         useAppStatus.getState().setAppStatus([status]);
-        useDeploymentActivity.getState().clearActivities();
+        useDeploymentActivity.setState({ activities: [] });
     });
     afterEach(() => {
         cleanup();

@@ -133,6 +133,14 @@ describe("focusViewport", () => {
         expect(focusViewport(node(100, 100, 300, 124), { x: 0, y: 0, zoom: 1 }, canvas)).toBeUndefined();
     });
 
+    it("centres a visible node too when asked, as the hidden canvas does on every resize", () => {
+        expect(focusViewport(node(100, 100, 300, 124), { x: 0, y: 0, zoom: 1 }, canvas, true)).toEqual({
+            x: 300 - 250,
+            y: 300 - 162,
+            zoom: 1,
+        });
+    });
+
     it("centres a node hidden behind the panel in the visible part, keeping the zoom", () => {
         expect(focusViewport(node(500, 100, 300, 124), { x: 0, y: 0, zoom: 1 }, canvas)).toEqual({
             x: 300 - 650,

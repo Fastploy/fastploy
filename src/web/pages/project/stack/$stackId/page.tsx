@@ -55,13 +55,11 @@ export default function StackPage({
 function StackPageContent({
     stack,
     projectName,
-    environmentCount,
     canWrite,
     canDelete,
 }: {
     stack: FileStackWorkspaceModel;
     projectName: string;
-    environmentCount: number;
     canWrite: boolean;
     canDelete: boolean;
 }) {
@@ -113,7 +111,6 @@ function StackPageContent({
                         environmentId: stack.environmentId,
                         projectName,
                         environmentName: stack.environmentName,
-                        environmentCount,
                     }),
                     { name: title },
                 ]}

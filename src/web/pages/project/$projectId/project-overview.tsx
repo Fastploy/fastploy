@@ -12,6 +12,7 @@ import {
     useContext,
     useEffect,
     useEffectEvent,
+    useLayoutEffect,
     useMemo,
     useOptimistic,
     useRef,
@@ -184,12 +185,17 @@ function useComposeImport(canCreate: boolean) {
 
 type ComposeImport = ReturnType<typeof useComposeImport>;
 
+/**
+ * The element's width, measured before the first paint: until then the panel's inset would read 0, and the canvas's
+ * first fit and focus would land on a layout that is about to change.
+ */
 function useElementWidth<T extends HTMLElement>() {
     const ref = useRef<T>(null);
     const [width, setWidth] = useState(0);
-    useEffect(() => {
+    useLayoutEffect(() => {
         const element = ref.current;
         if (!element) return;
+        setWidth(element.getBoundingClientRect().width);
         const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
         observer.observe(element);
         return () => observer.disconnect();
@@ -445,10 +451,7 @@ export default function ProjectOverview({
     const rightInset = panelRightInset(panelOpen, canvasWidth, panelResize.width);
 
     return (
-        <div
-            className="flex h-[calc(100dvh-56px)] min-h-[420px] min-w-0 flex-col overflow-hidden"
-            data-project-workspace
-        >
+        <div className="canvas-stage flex min-h-[420px] min-w-0 flex-col overflow-hidden" data-project-workspace>
             <h1 className="sr-only">
                 {projectName}, {environmentName}
             </h1>

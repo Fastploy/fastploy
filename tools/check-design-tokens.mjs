@@ -19,6 +19,15 @@ const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 // labels it shows. The server, worker, CLI and specs render nothing.
 const SCAN_ROOTS = ["src/web", "src/shared"];
 const SCANNED_FILE = /(?<!\.spec)\.tsx?$/;
+const STYLESHEET = /\.css$/;
+
+// The build's CSS minifier keeps only the `-webkit-` line when it follows the standard one, and Chrome ignores that
+// prefixed alias, so the glass loses its blur. The prefixed line goes first.
+const BACKDROP_ORDER = {
+    id: "backdrop-filter-order",
+    message:
+        "`backdrop-filter` without `-webkit-backdrop-filter` on the line before it. Put the prefixed line first, or the build drops the standard one.",
+};
 
 const PALETTE =
     "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
@@ -259,12 +268,30 @@ function isAllowed(relativePath, ruleId) {
     return ALLOWLIST.some((entry) => entry.file === relativePath && entry.rules.includes(ruleId));
 }
 
-function* sourceFiles() {
+function* sourceFiles(pattern) {
     for (const root of SCAN_ROOTS) {
         for (const entry of readdirSync(join(REPO_ROOT, root), { recursive: true, withFileTypes: true })) {
-            if (entry.isFile() && SCANNED_FILE.test(entry.name)) yield join(entry.parentPath, entry.name);
+            if (entry.isFile() && pattern.test(entry.name)) yield join(entry.parentPath, entry.name);
         }
     }
+}
+
+/** Scan one stylesheet: each standard `backdrop-filter` comes right after its `-webkit-` line. */
+export function scanStylesheet(relativePath, source) {
+    const lines = source.split("\n");
+    return lines.flatMap((line, index) => {
+        const declaration = line.match(/(?<![\w-])backdrop-filter\s*:[^;]*/);
+        if (!declaration || lines[index - 1]?.includes("-webkit-backdrop-filter")) return [];
+        return [
+            {
+                file: relativePath,
+                line: index + 1,
+                rule: BACKDROP_ORDER.id,
+                match: declaration[0].trim(),
+                message: BACKDROP_ORDER.message,
+            },
+        ];
+    });
 }
 
 // Each rule once more, run over a whole file with `^` matching at every line's start. A rule that matches some line
@@ -306,11 +333,17 @@ export function scanSource(relativePath, source) {
     return violations;
 }
 
+function repositoryPath(absolute) {
+    return relative(REPO_ROOT, absolute).split(sep).join("/");
+}
+
 export function scanRepository() {
     const violations = [];
-    for (const absolute of sourceFiles()) {
-        const relativePath = relative(REPO_ROOT, absolute).split(sep).join("/");
-        violations.push(...scanSource(relativePath, readFileSync(absolute, "utf8")));
+    for (const absolute of sourceFiles(SCANNED_FILE)) {
+        violations.push(...scanSource(repositoryPath(absolute), readFileSync(absolute, "utf8")));
+    }
+    for (const absolute of sourceFiles(STYLESHEET)) {
+        violations.push(...scanStylesheet(repositoryPath(absolute), readFileSync(absolute, "utf8")));
     }
     return violations;
 }

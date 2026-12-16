@@ -11,7 +11,7 @@ Before finishing, meet docs/code-quality.md (every function within Fallow's comp
 
 - Use kebab-case filenames.
 - The dashboard is a Vite single-page app in `src/web`: `index.html` and `main.tsx` start it, `router.tsx` (TanStack Router) registers every page, and `root.tsx` is the root layout. A new page is a `page.tsx` under `src/web/pages/<area>/` with a `pageRoute(...)` line in `router.tsx`; its default export receives the route's path parameters as props.
-- shadcn/Radix primitives live in `src/web/components/ui/`; composed product components in `src/web/components/custom/`; the sidebar, app frame and breadcrumbs in `src/web/shell/`.
+- shadcn/Radix primitives live in `src/web/components/ui/`; composed product components in `src/web/components/custom/`; the sidebar, app frame and top bar in `src/web/shell/`, styled by `src/web/design-shell.css` (the mockup's `shell.css`). A new destination goes in `workspaceSections` in `src/web/shell/sidebar.tsx` with its icon and `G` letter; docs/design-system.md › Application frame describes the frame.
 - Client hooks, services, sockets, stores, and utils live in `src/web/lib/`.
 - A change the page makes is a contract in `src/shared/contracts/app` with a handler in `src/api/app` (see the `api-routes` skill); the page calls it with `useApiMutation` or `useApiForm`.
 

@@ -1070,8 +1070,8 @@ button.row:hover,
     padding: 4px;
     border-radius: var(--r-card);
     background: var(--glass);
-    backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     box-shadow: var(--shadow-menu);
     font-size: var(--t-13);
     color: var(--ink);
@@ -1266,8 +1266,8 @@ button.row:hover,
     padding: 6px 9px;
     border-radius: var(--r-md);
     background: var(--glass);
-    backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     box-shadow: var(--shadow-menu);
     color: var(--ink);
     font-size: var(--t-12);
@@ -1305,8 +1305,8 @@ button.row:hover,
 /* Dialogs and drawers (Radix overlay and content) */
 .scrim {
     background: var(--scrim);
-    backdrop-filter: blur(3px);
     -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
 }
 .scrim[data-state="open"] {
     animation: fade-in var(--normal) var(--ease);
@@ -1317,8 +1317,8 @@ button.row:hover,
 /* A drawer sits beside the page it is about: a light scrim and no blur, so the list behind stays readable. */
 .scrim.light {
     background: color-mix(in srgb, var(--scrim) 45%, transparent);
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
 .dialog {
     border-radius: var(--r-card);
@@ -1433,8 +1433,8 @@ button.row:hover,
     padding: 8px 8px 8px 14px;
     border-radius: var(--r-lg);
     background: var(--glass);
-    backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
     box-shadow: var(--shadow-menu);
     color: var(--ink);
     font-size: var(--t-13);

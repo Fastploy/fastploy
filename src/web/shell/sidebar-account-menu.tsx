@@ -1,10 +1,12 @@
 import {
-    IconApi as Api,
-    IconChevronDown as ChevronDown,
-    IconMoon as Moon,
-    IconShield as Shield,
-    IconUserShield as UserShield,
+    IconArrowLeft as ArrowLeft,
+    IconKeyboardFilled as Keyboard,
+    IconMoonFilled as Moon,
+    IconSelector as Selector,
+    IconUserFilled as User,
 } from "@tabler/icons-react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
+import { Avatar } from "@/web/components/ui/avatar";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -15,68 +17,76 @@ import {
 } from "@/web/components/ui/dropdown-menu";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
+import { useCommandPalette } from "@/web/lib/states/zustand.states";
 import { toggleTheme } from "@/web/lib/theme";
+import { RailTip } from "./rail-tip";
 import { SidebarLogoutButton } from "./sidebar-logout-button";
 
-/** The foot of the sidebar: who is signed in, their account, and the way out. */
+/** The foot of the sidebar: who is signed in, their account, the theme, the console, and the way out. */
 export function SidebarAccountMenu({
     email,
     name,
     operatorMode,
+    hasPlatformAccess,
 }: {
     email: string;
     /** Empty only for an account made outside sign-up, which then shows its email. */
     name: string;
     operatorMode: boolean;
+    hasPlatformAccess: boolean;
 }) {
     const label = name.trim() || email;
+    const openPalette = useCommandPalette((state) => state.setOpen);
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger className="flex h-10 w-full items-center gap-3 rounded-md px-2 text-left outline-none pointer-coarse:h-11 hover:bg-sidebar-accent focus-visible:focus-ring data-[state=open]:bg-sidebar-accent">
-                <span
-                    aria-hidden
-                    className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-active text-label-12 font-medium text-foreground"
-                >
-                    {label.slice(0, 1).toUpperCase() || "F"}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-label-14 text-foreground">
-                    <span className="sr-only">Account: </span>
-                    {label}
-                </span>
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </DropdownMenuTrigger>
+            <RailTip label={label}>
+                <DropdownMenuTrigger className="sb-user focus-visible:focus-ring">
+                    <Avatar name={label} />
+                    <span className="who">
+                        <span className="sr-only">Account: </span>
+                        <b>{label}</b>
+                        {label !== email && <span>{email}</span>}
+                    </span>
+                    <Selector aria-hidden />
+                </DropdownMenuTrigger>
+            </RailTip>
             <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-60">
-                <DropdownMenuLabel className="flex flex-col gap-1 font-normal">
-                    <span className="truncate text-label-13 text-foreground">{label}</span>
-                    {label !== email && <span className="truncate text-label-12 text-muted-foreground">{email}</span>}
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
                 <DropdownMenuItem asChild>
                     <Link href="/settings/account">
-                        <UserShield />
+                        <User />
                         <span>Account and security</span>
                     </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                    <Link href="/settings/api-keys">
-                        <Api />
-                        <span>API keys</span>
-                    </Link>
-                </DropdownMenuItem>
-                {/* The sidebar links to the Platform console; inside it, this is the way back. */}
-                {operatorMode && (
-                    <DropdownMenuItem asChild>
-                        <Link href="/">
-                            <Shield />
-                            <span>Leave Platform console</span>
-                        </Link>
-                    </DropdownMenuItem>
-                )}
                 <DropdownMenuItem onSelect={toggleTheme}>
                     <Moon />
                     <span>Switch theme</span>
                     <Kbd className="ml-auto">⇧T</Kbd>
                 </DropdownMenuItem>
+                {operatorMode ? (
+                    <DropdownMenuItem asChild>
+                        <Link href="/">
+                            <ArrowLeft />
+                            <span>Leave Platform console</span>
+                        </Link>
+                    </DropdownMenuItem>
+                ) : (
+                    <>
+                        <DropdownMenuItem onSelect={() => openPalette(true)}>
+                            <Keyboard />
+                            <span>Keyboard shortcuts</span>
+                            <Kbd className="ml-auto">?</Kbd>
+                        </DropdownMenuItem>
+                        {hasPlatformAccess && (
+                            <DropdownMenuItem asChild>
+                                <Link href="/operator">
+                                    <ProductIcon.platformConsole />
+                                    <span>Platform console</span>
+                                </Link>
+                            </DropdownMenuItem>
+                        )}
+                    </>
+                )}
                 <DropdownMenuSeparator />
                 <SidebarLogoutButton />
             </DropdownMenuContent>

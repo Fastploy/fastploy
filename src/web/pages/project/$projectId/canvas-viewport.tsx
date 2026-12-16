@@ -21,7 +21,7 @@ export function FirstFit({ onFitted }: { onFitted: () => void }) {
 
 /**
  * Brings the open App into the part of the canvas the panel leaves visible, only when it is out of view. While the
- * canvas is still hidden it moves there at once, so the canvas never pans as it appears. Later it pans, judging by
+ * canvas is still hidden it centres the App at once, in view or not, so the canvas never pans as it appears. Later it pans, judging by
  * where a pan under way is headed rather than where it has got to: judged mid-pan, as when the canvas resized
  * meanwhile, the next pan kept the zoom the first one passed through, and the canvas landed slightly zoomed out.
  */
@@ -34,7 +34,8 @@ export function CanvasFocus({ appId, rightInset, shown }: { appId?: string; righ
     useEffect(() => {
         if (!initialized || !appId) return;
         const from = heading.current ?? getViewport();
-        const viewport = focusViewport(getInternalNode(appId), from, { width, height, rightInset });
+        // Hidden, it centres the App on every resize: the canvas can measure mid-way through the frame settling.
+        const viewport = focusViewport(getInternalNode(appId), from, { width, height, rightInset }, !shown);
         if (!viewport) return;
         heading.current = viewport;
         // A pan the user interrupts ends too: the canvas is where they left it.
