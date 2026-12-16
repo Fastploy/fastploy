@@ -9,7 +9,6 @@ import {
     IconX,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
-import { formatNumber } from "@/shared/format/number";
 import { describeStatus } from "@/shared/status/registry";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -45,11 +44,6 @@ export function HelpDot({ tip, sub }: { tip: string; sub?: string }) {
         </Tip>
     );
 }
-
-/** A count as the console writes it, with thousands separated. */
-export const fmt = formatNumber;
-/** A count and its noun: "1 Server", "3 Servers". */
-export const plural = (count: number, word: string) => `${fmt(count)} ${word}${count === 1 ? "" : "s"}`;
 
 export type AnswerTone = "ok" | "warn" | "danger" | "busy";
 
@@ -232,13 +226,13 @@ const dot = (tone: "ok" | "danger" | "off") => <span className={cn("dot", tone)}
 const check = <IconCircleCheckFilled className="ok-text" aria-hidden />;
 const cross = <IconX aria-hidden />;
 
-/** The marks a state word leads with, for pages with states of their own (an update's run and its steps). */
-export const MARKS = {
-    off: dot("off"),
-    check,
-    cross,
-    busy: <Loader size="sm" />,
-};
+/** The mark a state word leads with, for pages with states of their own (an update's run and its steps). */
+export function StateMark({ kind }: { kind: "off" | "check" | "cross" | "busy" }) {
+    if (kind === "off") return dot("off");
+    if (kind === "check") return check;
+    if (kind === "cross") return cross;
+    return <Loader size="sm" />;
+}
 
 /** A Compute's state in the registry's words: Connected, Setup pending, Needs attention, Removing. */
 export function ComputeState({ status }: { status: string }) {
@@ -346,7 +340,7 @@ export function IdCell({
             <Avatar name={name} className={cn(org && "op-org")} />
             <div className="stack-2">
                 {href ? (
-                    <Link href={href} title={name}>
+                    <Link href={href} title={name} data-row-link>
                         {name}
                     </Link>
                 ) : (

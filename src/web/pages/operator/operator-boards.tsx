@@ -7,6 +7,7 @@ import { MoreRows } from "@/web/components/custom/more-rows";
 import { Link } from "@/web/components/ui/link";
 import { ListRowGroup } from "@/web/components/ui/list-row";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
+import { fmt, plural } from "./console-format";
 import {
     type AnswerTone,
     ComputeState,
@@ -14,15 +15,13 @@ import {
     ConsoleSection,
     Dots,
     Flag,
-    fmt,
     GroupLabel,
     Kv,
-    plural,
     RowMark,
     Tip,
     When,
 } from "./console-ui";
-import { COMPUTE_STATES, computeStateOf } from "./operator-tables";
+import { COMPUTE_STATES, computeStateOf } from "./operator-tables.utils";
 import { AuditAction } from "./operator-ui";
 
 type Overview = OutputOf<typeof appContracts.getOperatorOverview>;

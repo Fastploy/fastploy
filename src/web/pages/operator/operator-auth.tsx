@@ -30,7 +30,7 @@ export function OperatorAuthCard({
     return (
         <div className="operator op-auth">
             <div className="op-auth-ground" aria-hidden>
-                <svg className="op-auth-traffic" width="760" height="120" viewBox="0 0 760 120">
+                <svg className="op-auth-traffic" width="760" height="120" viewBox="0 0 760 120" aria-hidden>
                     <path d={TRAFFIC} />
                     <path className="op-pulse" d={TRAFFIC} />
                 </svg>

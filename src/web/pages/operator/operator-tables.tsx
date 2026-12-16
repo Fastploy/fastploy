@@ -18,21 +18,20 @@ import { DialogBody, DialogFooter } from "@/web/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { fmt, plural } from "./console-format";
 import { type ConsoleColumn, type ConsoleFilter, ConsoleList } from "./console-list";
 import {
     AccountState,
     ComputeState,
-    fmt,
     IdCell,
     OnOff,
     OrganizationState,
-    plural,
     RowMenu,
     RunState,
     Tip,
     When,
 } from "./console-ui";
-import { accountAccessDialog, deviceLabel } from "./operator-tables.utils";
+import { accountAccessDialog, COMPUTE_STATES, computeStateOf, deviceLabel } from "./operator-tables.utils";
 import { AuditAction } from "./operator-ui";
 import { useAuditReason } from "./use-audit-reason";
 import { useOperatorChange } from "./use-operator-change";
@@ -160,7 +159,6 @@ export function OrganizationsTable({ data, canManage }: { data: OperatorOrganiza
             empty="No Organizations yet"
             emptyIcon={IconBuildings}
             text={(item) => `${item.name} ${item.slug}`}
-            href={(item) => `/operator/organizations/${item.id}`}
             filters={filters}
             columns={ORGANIZATION_COLUMNS}
             line={(item) =>
@@ -310,7 +308,6 @@ export function UsersTable({
             empty="No users yet"
             emptyIcon={IconUsers}
             text={(item) => `${item.name} ${item.email} ${roleWords(item.role)}`}
-            href={(item) => `/operator/users/${item.id}`}
             filters={filters}
             columns={USER_COLUMNS}
             line={(item) =>
@@ -405,7 +402,6 @@ export function PlatformTeamTable({
             empty="No platform team yet"
             emptyIcon={IconUsers}
             text={(item) => `${item.name} ${item.email}`}
-            href={(item) => `/operator/users/${item.id}`}
             columns={[
                 {
                     key: "name",
@@ -660,20 +656,6 @@ interface ComputeRow {
     environments: number;
     agentLastSeenAt: Date | null;
     createdAt: Date;
-}
-
-/** The four words a Compute's stored states read as; the filter and the Overview's counts link by them. */
-export const COMPUTE_STATES = [
-    { value: "connected", status: "READY" },
-    { value: "pending", status: "CONNECTING" },
-    { value: "attention", status: "UNREACHABLE" },
-    { value: "removing", status: "DECOMMISSIONING" },
-] as const;
-
-/** Which of the four a stored state reads as: every state before connecting is Setup pending. */
-export function computeStateOf(status: string) {
-    const label = describeStatus("compute", status).label;
-    return COMPUTE_STATES.find((state) => describeStatus("compute", state.status).label === label)?.value ?? "pending";
 }
 
 export function ComputesTable({ data }: { data: ComputeRow[] }) {

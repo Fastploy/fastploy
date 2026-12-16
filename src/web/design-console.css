@@ -400,8 +400,20 @@ fieldset.op-col {
 .operator .op-table tbody tr:hover {
     background: var(--hover);
 }
-.operator .op-table tr[data-href] {
+/* A row that leads somewhere: its name's link covers the whole row, so the row is one target for a pointer and the
+   link is the keyboard's; the row's menu sits above it. */
+.operator .op-table tr:has(a[data-row-link]) {
+    position: relative;
     cursor: pointer;
+}
+.operator .op-table a[data-row-link]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+.operator .op-table tr:has(a[data-row-link]) .row-actions {
+    position: relative;
+    z-index: 1;
 }
 .operator .op-table .op-num {
     text-align: right;

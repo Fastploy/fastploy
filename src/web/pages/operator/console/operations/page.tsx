@@ -3,7 +3,8 @@ import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { Link } from "@/web/components/ui/link";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
-import { ConsoleHead, HelpDot, plural } from "../../console-ui";
+import { plural } from "../../console-format";
+import { ConsoleHead, HelpDot } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
 import { OperationsTable } from "../../operator-tables";
 

@@ -7,9 +7,9 @@ import {
 } from "@/shared/model/maintenance.model";
 import EmptyState from "@/web/components/custom/empty-state";
 import { MoreRows } from "@/web/components/custom/more-rows";
-import { ConsoleSection, HelpDot, MARKS, Tip, When, Word } from "../../console-ui";
+import { ConsoleSection, HelpDot, StateMark, Tip, When, Word } from "../../console-ui";
 
-type Mark = keyof typeof MARKS;
+type Mark = "off" | "check" | "cross" | "busy";
 type State = { label: string; mark: Mark; tone?: "danger" | "warn" };
 
 const RUN_STATES: Record<MaintenanceRunView["state"], State> = {
@@ -32,7 +32,7 @@ const NOT_RUN: State = { label: "Did not run", mark: "off" };
 
 function StateWord({ state }: { state: State }) {
     return (
-        <Word mark={MARKS[state.mark]} tone={state.tone}>
+        <Word mark={<StateMark kind={state.mark} />} tone={state.tone}>
             {state.label}
         </Word>
     );

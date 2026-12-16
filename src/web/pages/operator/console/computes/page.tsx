@@ -1,7 +1,8 @@
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { ConsoleHead, fmt } from "../../console-ui";
+import { fmt } from "../../console-format";
+import { ConsoleHead } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
 import { ComputesTable } from "../../operator-tables";
 

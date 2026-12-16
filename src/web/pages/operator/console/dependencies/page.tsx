@@ -8,14 +8,8 @@ import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { ConsoleHead, ConsoleSection, Dots, HelpDot } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
-import {
-    AllReleases,
-    DependencyDetail,
-    type DependencyOverview,
-    DependencyRow,
-    hasSecurityFix,
-    newerOf,
-} from "./dependency-row";
+import { type DependencyOverview, hasSecurityFix, newerOf } from "./dependency.utils";
+import { AllReleases, DependencyDetail, DependencyRow } from "./dependency-row";
 
 const GROUPS: DependencyOverview["group"][] = ["Server runtime", "Builds and registry", "Databases", "Control plane"];
 

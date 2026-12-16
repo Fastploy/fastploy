@@ -1,6 +1,6 @@
 import { IconAdjustmentsHorizontal, IconChevronDown, IconSearch } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
-import type { ComponentType, MouseEvent, ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CatchUtils } from "@/shared/utils/catch.utils";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -16,7 +16,7 @@ import {
 import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { cn } from "@/web/lib/utils/utils";
-import { fmt } from "./console-ui";
+import { fmt } from "./console-format";
 
 export interface ConsoleColumn<T> {
     key: string;
@@ -45,6 +45,12 @@ export interface ConsoleFilter<T> {
 }
 
 const ALL = "all";
+/** Whether a row's searchable words hold the term. */
+const hasTerm = (words: string | undefined, term: string) => words?.includes(term) ?? false;
+
+/** No filters: one list for every caller without them, so the list's memos keep. */
+const NO_FILTERS: readonly never[] = [];
+
 const PAGE = 25;
 
 /**
@@ -61,8 +67,7 @@ export function ConsoleList<T>({
     empty,
     emptyIcon,
     text,
-    href,
-    filters = [],
+    filters = NO_FILTERS,
     line,
     menu,
     pager,
@@ -81,8 +86,7 @@ export function ConsoleList<T>({
     emptyIcon?: ComponentType<{ className?: string }>;
     /** The words search looks through. */
     text: (row: T) => string;
-    href?: (row: T) => string | undefined;
-    filters?: ConsoleFilter<T>[];
+    filters?: readonly ConsoleFilter<T>[];
     line?: (row: T) => ReactNode;
     /** The row's ⋯ menu, or nothing for a row with nothing to change. */
     menu?: (row: T) => ReactNode;
@@ -114,10 +118,9 @@ export function ConsoleList<T>({
     const texts = useMemo(() => new Map(rows.map((row) => [row, text(row).toLowerCase()])), [rows, text]);
     const needle = deferredTerm.trim().toLowerCase();
     const view = useMemo(() => {
+        const active = filters.filter((f) => picked[f.id]);
         const list = rows.filter(
-            (row) =>
-                (!needle || texts.get(row)?.includes(needle)) &&
-                filters.every((f) => !picked[f.id] || f.test(row, picked[f.id])),
+            (row) => (!needle || hasTerm(texts.get(row), needle)) && active.every((f) => f.test(row, picked[f.id])),
         );
         const column = sort && columns.find((c) => c.key === sort.key);
         if (!sort || !column?.sort) return list;
@@ -159,11 +162,6 @@ export function ConsoleList<T>({
             navigate({ href: query ? `${pathname}?${query}` : pathname, replace: true, resetScroll: false }),
             `filter ${id}`,
         );
-    };
-    const openRow = (event: MouseEvent<HTMLTableRowElement>, target: string | undefined) => {
-        if (!target || (event.target as HTMLElement).closest("a, button, [role=menu]")) return;
-        if (window.getSelection()?.toString()) return;
-        CatchUtils.detach(navigate({ href: target }), "open row");
     };
     const toggleSort = (key: string) =>
         setSort((current) => (current?.key !== key ? { key, dir: 1 } : current.dir > 0 ? { key, dir: -1 } : null));
@@ -275,13 +273,8 @@ export function ConsoleList<T>({
                             </thead>
                             <tbody>
                                 {view.slice(0, count).map((row) => {
-                                    const target = href?.(row);
                                     return (
-                                        <tr
-                                            key={rowKey(row)}
-                                            data-href={target}
-                                            onClick={(event) => openRow(event, target)}
-                                        >
+                                        <tr key={rowKey(row)}>
                                             {visible.map((c) => (
                                                 <td
                                                     key={c.key}

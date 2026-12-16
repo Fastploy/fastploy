@@ -141,7 +141,7 @@ describe("OrganizationsTable", () => {
         render(<OrganizationsTable data={[organization("a", "ACTIVE")]} canManage />);
         const link = screen.getByRole("link", { name: "org-a" });
         expect(link.getAttribute("href")).toBe("/operator/organizations/a");
-        expect(link.closest("tr")?.getAttribute("data-href")).toBe("/operator/organizations/a");
+        expect(link.hasAttribute("data-row-link")).toBe(true);
         expect(screen.getAllByRole("link")).toHaveLength(1);
     });
 });

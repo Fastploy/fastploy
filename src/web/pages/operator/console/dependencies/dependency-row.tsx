@@ -1,12 +1,10 @@
 import { IconArrowRight, IconArrowUpRight, IconChevronRight } from "@tabler/icons-react";
-import type { OutputOf } from "@/shared/api/client";
-import type { appContracts } from "@/shared/contracts/app";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { renderMarkdown } from "@/web/pages/docs/docs-markdown";
-import { MARKS, Word } from "../../console-ui";
+import { StateMark, Word } from "../../console-ui";
+import { type DependencyOverview, hasSecurityFix, newerOf } from "./dependency.utils";
 
-export type DependencyOverview = OutputOf<typeof appContracts.listOperatorDependencies>[number];
 type Checked = Exclude<DependencyOverview, { error: string }>;
 type Release = Checked["newer"][number];
 
@@ -16,13 +14,9 @@ const UPDATE_LABELS: Record<Exclude<Checked["update"], "CURRENT">, string> = {
     MAJOR: "Major release",
 };
 
-export const newerOf = (dependency: DependencyOverview) => ("error" in dependency ? [] : dependency.newer);
-export const hasSecurityFix = (dependency: DependencyOverview) =>
-    newerOf(dependency).some((release) => release.security);
-
 function UpdateState({ dependency }: { dependency: DependencyOverview }) {
     if ("error" in dependency) return <span className="chip">Not checked</span>;
-    if (dependency.update === "CURRENT") return <Word mark={MARKS.check}>Current</Word>;
+    if (dependency.update === "CURRENT") return <Word mark={<StateMark kind="check" />}>Current</Word>;
     return <span className="chip chip-warn">{UPDATE_LABELS[dependency.update]}</span>;
 }
 
