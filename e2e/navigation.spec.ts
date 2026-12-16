@@ -43,7 +43,7 @@ test.describe("the command palette", () => {
         await expect(page.getByRole("button", { name: "Search or jump ⌘K" })).toBeVisible();
         const palette = page.getByRole("dialog");
         await untilVisible(() => page.keyboard.press("ControlOrMeta+k"), palette);
-        await palette.getByPlaceholder("Search or run a command…").fill(seed.acme.projectName);
+        await palette.getByPlaceholder("Search Apps, Projects, pages and actions").fill(seed.acme.projectName);
         await palette.getByRole("option", { name: seed.acme.projectName, exact: true }).click();
         await expect(page).toHaveURL(environmentPath(seed.acme));
         await expect(page.getByRole("heading", { name: `${seed.acme.projectName}, Production` })).toBeVisible();
@@ -120,26 +120,43 @@ test.describe("a page whose script fails to load", () => {
 test.describe("the sidebar", () => {
     test.use({ storageState: storageStateOf("owner") });
 
-    test("groups related pages under seven destinations and opens each group's pages", async ({ page }) => {
+    test("lists the workspace's pages, groups Infrastructure, and folds to a rail", async ({ page }) => {
         await page.goto("/");
         const sidebar = page.getByRole("navigation", { name: "Main" });
-        for (const name of ["Overview", "Projects", "Deployments", "Backups", "Infrastructure", "Settings"]) {
+        for (const name of ["Overview", "Projects", "Deployments", "Monitoring", "Settings", "Docs"]) {
             await expect(sidebar.getByRole("link", { name, exact: true })).toBeVisible();
         }
-        await sidebar.getByRole("link", { name: /^Monitoring/ }).click();
-        await expect(page).toHaveURL("/monitoring");
-        await sidebar
-            .getByRole("list", { name: "Monitoring" })
-            .getByRole("link", { name: /^Alerts/ })
-            .click();
+        await sidebar.getByRole("link", { name: /^Alerts/ }).click();
         await expect(page.getByRole("heading", { name: "Alerts", level: 1 })).toBeVisible();
 
-        await sidebar.getByRole("link", { name: "Infrastructure" }).click();
+        const infrastructure = sidebar.getByRole("group", { name: "Infrastructure" });
+        await infrastructure.getByRole("link", { name: "Compute" }).click();
         await expect(page).toHaveURL("/compute");
-        await sidebar.getByRole("list", { name: "Infrastructure" }).getByRole("link", { name: "Domains" }).click();
+        await infrastructure.getByRole("link", { name: "Domains" }).click();
         await expect(page.getByRole("heading", { name: "Domains", level: 1 })).toBeVisible();
 
         await sidebar.getByRole("link", { name: "Settings" }).click();
         await expect(page).toHaveURL("/settings/general");
+
+        await page.keyboard.press("[");
+        await expect(page.locator(".app")).toHaveAttribute("data-sidebar", "rail");
+        await page.keyboard.press("[");
+        await expect(page.locator(".app")).toHaveAttribute("data-sidebar", "full");
+    });
+});
+
+test.describe("tabs kept in the address", () => {
+    test.use({ storageState: storageStateOf("owner") });
+
+    test("switch in place on the page they belong to", async ({ page }) => {
+        await page.goto("/deployments");
+        await page.getByRole("tab", { name: "Builds" }).click();
+        await expect(page).toHaveURL("/deployments?view=builds");
+        await expect(page.getByRole("tab", { name: "Builds" })).toHaveAttribute("aria-selected", "true");
+
+        await page.goto("/settings/team");
+        await page.getByRole("tab", { name: "Groups" }).click();
+        await expect(page).toHaveURL(/\/settings\/team\?tab=groups$/);
+        await expect(page.getByRole("tab", { name: "Groups" })).toHaveAttribute("aria-selected", "true");
     });
 });

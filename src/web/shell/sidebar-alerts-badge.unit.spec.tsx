@@ -8,6 +8,6 @@ it("shows the count, caps it, and hides when nothing is unread", () => {
     expect(screen.getByText("3").textContent).toBe("3 unread Alerts");
     rerender(<UnreadAlertsBadge count={120} />);
     expect(screen.getByText("99+").textContent).toBe("99+ unread Alerts");
-    rerender(<UnreadAlertsBadge count={0} compact />);
+    rerender(<UnreadAlertsBadge count={0} />);
     expect(screen.queryByText(/unread/)).toBeNull();
 });

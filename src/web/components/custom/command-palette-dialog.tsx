@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
+import { FastployGlyph } from "@/web/components/custom/product-icons";
 import {
     CommandDialog,
     CommandEmpty,
@@ -91,9 +92,20 @@ export default function CommandPaletteDialog() {
     };
 
     return (
-        <CommandDialog open={isOpen} onOpenChange={openChange} title="Search or jump" shouldFilter={false}>
-            <CommandInput placeholder="Search or run a command…" value={search} onValueChange={setSearch} />
-            <CommandList>
+        <CommandDialog
+            open={isOpen}
+            onOpenChange={openChange}
+            title="Search or jump"
+            shouldFilter={false}
+            footer={<PaletteFoot />}
+        >
+            <CommandInput
+                placeholder="Search Apps, Projects, pages and actions"
+                value={search}
+                onValueChange={setSearch}
+                trailing={<Kbd>esc</Kbd>}
+            />
+            <CommandList className="palette-list">
                 <CommandEmpty>{searching ? "Searching…" : "No results found."}</CommandEmpty>
                 {/* Headings, not separators, divide the groups: a listbox holds only groups and options. */}
                 {groups.map((group) => (
@@ -112,6 +124,24 @@ export default function CommandPaletteDialog() {
                 ))}
             </CommandList>
         </CommandDialog>
+    );
+}
+
+/** The keys that move and open, and whose palette this is. */
+function PaletteFoot() {
+    return (
+        <div className="palette-foot" aria-hidden>
+            <span>
+                <Kbd>↑</Kbd>
+                <Kbd>↓</Kbd> move
+            </span>
+            <span>
+                <Kbd>↵</Kbd> open
+            </span>
+            <span className="ml-auto">
+                <FastployGlyph /> Fastploy
+            </span>
+        </div>
     );
 }
 
@@ -137,7 +167,7 @@ function PaletteItem({
         >
             <command.icon />
             <span className="truncate">{command.label}</span>
-            {detail && <span className="ml-auto truncate text-xs text-muted-foreground">{detail}</span>}
+            {detail && <span className="meta ml-auto truncate">{detail}</span>}
             {shortcut && (
                 <>
                     {/* Read as the item's description rather than its name, so the name stays the destination. */}

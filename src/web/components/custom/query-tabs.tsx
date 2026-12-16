@@ -1,8 +1,6 @@
-import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { CatchUtils } from "@/shared/utils/catch.utils";
 import { Tabs } from "@/web/components/ui/tabs";
-import { useSearchParams } from "@/web/lib/hooks/use-search-params";
+import { useSearchParams, useSetSearchParam } from "@/web/lib/hooks/use-search-params";
 
 export default function QueryTabs({
     children,
@@ -17,16 +15,10 @@ export default function QueryTabs({
     param?: string;
     className?: string;
 }) {
-    const navigate = useNavigate();
     const searchParams = useSearchParams();
+    const onValueChange = useSetSearchParam(param);
     const requestedValue = searchParams.get(param);
     const value = requestedValue && values.includes(requestedValue) ? requestedValue : defaultValue;
-
-    const onValueChange = (nextValue: string) => {
-        const params = new URLSearchParams(searchParams.toString());
-        params.set(param, nextValue);
-        CatchUtils.detach(navigate({ href: `?${params}`, replace: true, resetScroll: false }), "Switching the tab");
-    };
 
     return (
         <Tabs value={value} onValueChange={onValueChange} className={className}>

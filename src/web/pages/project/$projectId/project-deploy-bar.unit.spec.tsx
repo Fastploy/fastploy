@@ -59,7 +59,7 @@ it("keeps the terminal status when a build finishes before the deploy request re
     const finish = Promise.withResolvers<unknown>();
     mocks.deploy.mockReturnValue(finish.promise);
     useAppStatus.getState().setAppStatus([]);
-    useDeploymentActivity.getState().clearActivities();
+    useDeploymentActivity.setState({ activities: [] });
     render(
         <ProjectDeployBar
             projectId="project"
@@ -124,7 +124,7 @@ describe("Project deploy bar", () => {
         mocks.deploy.mockReset();
         mocks.staged.mockResolvedValue({ status: "success", data: {} });
         useAppStatus.getState().setAppStatus([]);
-        useDeploymentActivity.getState().clearActivities();
+        useDeploymentActivity.setState({ activities: [] });
     });
     afterEach(() => vi.useRealTimers());
 

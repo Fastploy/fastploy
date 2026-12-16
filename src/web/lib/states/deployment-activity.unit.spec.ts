@@ -13,7 +13,7 @@ const activeStatus = {
 
 describe("deployment activity state", () => {
     beforeEach(() => {
-        useDeploymentActivity.getState().clearActivities();
+        useDeploymentActivity.setState({ activities: [] });
     });
 
     it("restores active snapshots once across reconnects and following watch events", () => {

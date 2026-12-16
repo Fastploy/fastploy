@@ -100,7 +100,9 @@ export async function untilVisible(action: () => Promise<unknown>, result: Locat
 export async function chooseFromMenu(page: Page, menu: string, item: string) {
     const button = page.getByRole("button", { name: menu });
     // A menu that is still animating closed after a dialog it opened shows its items too; only an open one counts.
-    const menuItem = page.locator('[role="menu"][data-state="open"]').getByRole("menuitem", { name: item });
+    // An Organization in the switcher is a checked item; most menus hold plain ones.
+    const open = page.locator('[role="menu"][data-state="open"]');
+    const menuItem = open.getByRole("menuitem", { name: item }).or(open.getByRole("menuitemcheckbox", { name: item }));
     await expect(async () => {
         // A click on the button of an open menu would close it.
         if ((await button.getAttribute("aria-expanded")) !== "true") await button.click({ timeout: 5_000 });

@@ -35,63 +35,66 @@ function renderButton() {
 }
 
 describe("DeploymentActivityButton", () => {
-    it("explains an empty list", () => {
+    it("keeps an open list while it is read after the last deploy finishes, then goes once it closes", () => {
+        useDeploymentActivity.setState({ activities: [activity({})] });
         renderButton();
-        fireEvent.click(screen.getByRole("button", { name: "Deployments" }));
-        expect(screen.getByText("No recent Deployments")).toBeTruthy();
-        expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: /1 deploying/ }));
+        act(() => useDeploymentActivity.setState({ activities: [activity({ status: "DEPLOYED" })] }));
+        expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+        expect(screen.getByRole("link", { name: "All Deployments" })).toBeTruthy();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+        expect(screen.queryByRole("button")).toBeNull();
     });
 
-    it("counts deploys in progress and links each deploy to its log", () => {
+    it("shows nothing while nothing deploys", () => {
+        useDeploymentActivity.setState({ activities: [activity({ status: "DEPLOYED" })] });
+        const { container } = renderButton();
+        expect(container.textContent).toBe("");
+        expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("counts deploys in progress, and lists them above what finished in the last hour, each linked to its log", () => {
         vi.useFakeTimers({ now: new Date("2026-09-16T12:00:00Z"), toFake: ["Date"] });
         useDeploymentActivity.setState({
             activities: [
                 activity({ startedAt: "2026-09-16T11:58:55Z" }),
+                activity({ deploymentId: "d2", appName: "web", status: "DEPLOYING" }),
                 activity({
-                    deploymentId: "d2",
+                    deploymentId: "d3",
                     environmentId: "env",
                     status: "ERROR",
-                    startedAt: "2026-09-16T10:00:00Z",
+                    startedAt: "2026-09-16T11:30:00Z",
                 }),
-                activity({ deploymentId: "d3", status: "DEPLOYED" }),
-                activity({ deploymentId: "d4", status: "SHUTDOWN" }),
+                activity({ deploymentId: "d4", status: "SHUTDOWN", startedAt: "2026-09-16T11:40:00Z" }),
+                // Finished more than an hour ago, or without a start: no longer recent.
+                activity({ deploymentId: "d5", status: "DEPLOYED", startedAt: "2026-09-16T10:00:00Z" }),
+                activity({ deploymentId: "d6", status: "DEPLOYED" }),
             ],
         });
         renderButton();
-        const trigger = screen.getByRole("button", { name: "Deployments, 1 in progress" });
-        expect(trigger.querySelector(".animate-ping")).toBeTruthy();
-        fireEvent.click(trigger);
+        fireEvent.click(screen.getByRole("button", { name: "2 deploying" }));
+        expect(screen.getByText("In progress")).toBeTruthy();
+        expect(screen.getByText("Last hour")).toBeTruthy();
         const links = screen.getAllByRole("link");
-        expect(links[0].getAttribute("href")).toBe("/p1/env-1/app-1/deployments?logs=d1");
-        expect(links[0].textContent).toContain("1:05");
-        expect(links[0].querySelector(".text-info")?.textContent).toBe("Building");
-        expect(links[1].getAttribute("href")).toBe("/p1/env/app-1/deployments?logs=d2");
-        expect(links[1].querySelector(".text-danger")?.textContent).toBe("Failed");
-        expect(links[1].textContent).toContain("2 hours ago");
-        // A Deployment, in the Deployments page's word: the App it runs is Running, the Deployment Deployed.
-        expect(links[2].textContent).toContain("Deployed");
-        expect(links[2].querySelector(".text-info, .text-danger")).toBeNull();
+        expect(links.map((link) => link.getAttribute("href"))).toEqual([
+            "/p1/env-1/app-1/deployments?logs=d1",
+            "/p1/env-1/app-1/deployments?logs=d2",
+            "/p1/env/app-1/deployments?logs=d3",
+            "/p1/env-1/app-1/deployments?logs=d4",
+            "/deployments",
+        ]);
+        expect(links[0].textContent).toContain("Building · 1:05");
+        // A deploy without a start shows no clock.
+        expect(links[1].textContent).toMatch(/Deploying$/);
+        expect(links[2].textContent).toContain("Failed");
+        expect(links[2].textContent).toContain("30 minutes ago");
         // A stopped App's latest Deployment was stopped, not replaced.
         expect(links[3].textContent).toContain("Stopped");
         expect(links[3].textContent).not.toContain("Replaced");
-        expect(links[4].getAttribute("href")).toBe("/deployments");
         vi.useRealTimers();
 
-        fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-        expect(useDeploymentActivity.getState().activities).toEqual([]);
-        fireEvent.click(screen.getByRole("link", { name: /All deployments/ }));
-        expect(screen.queryByText("All deployments")).toBeNull();
-    });
-
-    it("shows no time for a deploy without a start", () => {
-        useDeploymentActivity.setState({
-            activities: [activity({}), activity({ deploymentId: "d2", status: "SHUTDOWN" })],
-        });
-        renderButton();
-        fireEvent.click(screen.getByRole("button", { name: "Deployments, 1 in progress" }));
-        for (const link of screen.getAllByRole("link").slice(0, 2)) {
-            expect(link.querySelector(".tabular-nums")?.textContent).toBe("");
-        }
+        fireEvent.click(screen.getByRole("link", { name: /All Deployments/ }));
+        expect(screen.queryByText("In progress")).toBeNull();
     });
 });
 

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import type { Me } from "@/web/lib/permissions/use-permissions";
 
@@ -26,9 +26,16 @@ vi.mock("./sidebar-organization", () => ({
     SidebarOrganization: ({ activeId }: { activeId: string }) => <p>Organization {activeId}</p>,
 }));
 vi.mock("./sidebar-account-menu", () => ({
-    SidebarAccountMenu: ({ operatorMode }: { operatorMode: boolean }) => <p>Account {String(operatorMode)}</p>,
+    SidebarAccountMenu: (props: { operatorMode: boolean; hasPlatformAccess: boolean }) => (
+        <p>
+            Account {String(props.operatorMode)} {String(props.hasPlatformAccess)}
+        </p>
+    ),
 }));
 
+import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { AppFrame } from "./app-frame";
+import { RailTip } from "./rail-tip";
 import { Sidebar } from "./sidebar";
 
 type Membership = { organizationRole: string; canAccessBackups: boolean };
@@ -61,100 +68,145 @@ const meOf = (membership: Membership | undefined, platformRole: string | null): 
 
 const renderSidebar = (path: string, membership: Membership | undefined, role: string | null = null) => {
     mocks.me = meOf(membership, role);
-    return render(<Sidebar />, { wrapper: createTestRouter(path).wrapper });
+    return render(
+        <TooltipProvider>
+            <Sidebar />
+        </TooltipProvider>,
+        { wrapper: createTestRouter(path).wrapper },
+    );
 };
 
 const linkNames = () => screen.getAllByRole("link").map((link) => link.textContent);
+const current = (name: string | RegExp) => screen.getByRole("link", { name }).getAttribute("aria-current");
 
 describe("Sidebar", () => {
     beforeEach(() => vi.clearAllMocks());
     afterEach(cleanup);
 
-    it("shows admins seven destinations, and marks the active one", () => {
+    it("shows admins the work, then Infrastructure, then Settings and Docs, and marks the active one", () => {
         renderSidebar("/abc/env-1/app-1", session("admin"));
         expect(linkNames()).toEqual([
             "Overview",
             "Projects",
             "Deployments",
-            "Monitoring3 unread",
+            "Monitoring",
+            "Alerts3 unread",
+            "Compute",
+            "Domains",
             "Backups",
-            "Infrastructure",
             "Settings",
             "Docs",
         ]);
-        expect(screen.getByRole("link", { name: "Projects" }).getAttribute("aria-current")).toBe("page");
-        expect(screen.getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBeNull();
-        expect(screen.getByRole("link", { name: /^Monitoring/ }).getAttribute("href")).toBe("/monitoring");
-        expect(screen.getByRole("link", { name: "Infrastructure" }).getAttribute("href")).toBe("/compute");
+        expect(current("Projects")).toBe("page");
+        expect(current("Overview")).toBeNull();
+        expect(screen.getByRole("link", { name: /^Alerts/ }).getAttribute("href")).toBe("/alerts");
         expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
-        expect(screen.getByText("Organization org-1")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: /Search or jump/ }));
-        expect(mocks.setOpen).toHaveBeenCalledWith(true);
-    });
-
-    it("lists a group's pages under it while one is open, with the unread count on Alerts", () => {
-        renderSidebar("/alerts", session("admin"));
-        const monitoring = screen.getByRole("list", { name: "Monitoring" });
-        expect(
-            within(monitoring)
-                .getAllByRole("link")
-                .map((link) => link.textContent),
-        ).toEqual(["Usage", "Alerts3 unread"]);
-        expect(
-            within(monitoring)
-                .getByRole("link", { name: /^Alerts/ })
-                .getAttribute("aria-current"),
-        ).toBe("page");
-        expect(screen.getByRole("link", { name: "Monitoring" }).getAttribute("aria-current")).toBeNull();
-        expect(screen.queryByRole("list", { name: "Infrastructure" })).toBeNull();
-        cleanup();
-
-        renderSidebar("/domains", session("admin"));
-        const infrastructure = screen.getByRole("list", { name: "Infrastructure" });
+        const infrastructure = screen.getByRole("group", { name: "Infrastructure" });
         expect(
             within(infrastructure)
                 .getAllByRole("link")
                 .map((link) => link.textContent),
-        ).toEqual(["Compute", "Domains"]);
-        expect(within(infrastructure).getByRole("link", { name: "Domains" }).getAttribute("aria-current")).toBe("page");
+        ).toEqual(["Compute", "Domains", "Backups"]);
+        expect(screen.getByText("Organization org-1")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: /^Search or jump/ }));
+        expect(mocks.setOpen).toHaveBeenCalledWith(true);
     });
 
-    it("marks Settings on any of its pages", () => {
+    it("folds itself from the button beside the Organization", () => {
+        renderSidebar("/", session("admin"));
+        expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeTruthy();
+    });
+
+    it("marks Alerts on its page, and Settings on any of its pages", () => {
+        renderSidebar("/alerts", session("admin"));
+        expect(current(/^Alerts/)).toBe("page");
+        expect(current("Monitoring")).toBeNull();
+        cleanup();
         renderSidebar("/settings/integrations", session("admin"));
-        expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+        expect(current("Settings")).toBe("page");
     });
 
     it("hides admin destinations and Backups from members without access", () => {
         renderSidebar("/settings/account", session("member"));
         // Alerts follow their subject: a member sees those of the Apps they may read.
-        expect(linkNames()).toEqual(["Overview", "Projects", "Deployments", "Monitoring3 unread", "Settings", "Docs"]);
-        expect(screen.queryByRole("link", { name: "Infrastructure" })).toBeNull();
+        expect(linkNames()).toEqual([
+            "Overview",
+            "Projects",
+            "Deployments",
+            "Monitoring",
+            "Alerts3 unread",
+            "Settings",
+            "Docs",
+        ]);
+        expect(screen.queryByRole("group", { name: "Infrastructure" })).toBeNull();
     });
 
-    it("shows Backups to members granted backup access", () => {
+    it("shows Backups to members granted backup access, alone under Infrastructure", () => {
         renderSidebar("/backups", session("member", true));
-        expect(screen.getByRole("link", { name: "Backups" }).getAttribute("data-active")).toBe("true");
+        const infrastructure = screen.getByRole("group", { name: "Infrastructure" });
+        expect(within(infrastructure).getByRole("link", { name: "Backups" }).getAttribute("aria-current")).toBe("page");
+        expect(within(infrastructure).getAllByRole("link")).toHaveLength(1);
     });
 
-    it("links platform staff to the platform console from the foot", () => {
+    it("leaves the way to the platform console to the account menu", () => {
         renderSidebar("/", session("member"), "platform_support");
-        expect(screen.getByRole("link", { name: "Platform console" }).getAttribute("href")).toBe("/operator");
-        expect(screen.getByText("Account false")).toBeTruthy();
+        expect(screen.queryByRole("link", { name: /Platform console/ })).toBeNull();
+        expect(screen.getByText("Account false true")).toBeTruthy();
     });
 
-    it("shows the platform console's sections to platform staff inside it", () => {
+    it("shows the platform console's sections to platform staff inside it, with the way back", () => {
         renderSidebar("/operator/users/u1", session("admin"), "platform_owner");
-        expect(screen.getByRole("link", { name: /Platform console/ }).getAttribute("href")).toBe("/operator");
+        expect(screen.getByRole("link", { name: "Platform console" }).getAttribute("href")).toBe("/operator");
         expect(screen.queryByText("Organization org-1")).toBeNull();
-        expect(screen.queryByRole("button", { name: /Search/ })).toBeNull();
-        expect(screen.getByRole("link", { name: "Users" }).getAttribute("data-active")).toBe("true");
-        expect(screen.getByRole("link", { name: "Overview" }).getAttribute("data-active")).toBe("false");
-        expect(screen.queryByRole("link", { name: "General" })).toBeNull();
-        expect(screen.getByText("Account true")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /^Search or jump/ })).toBeNull();
+        expect(current("Users")).toBe("page");
+        expect(current("Overview")).toBeNull();
+        expect(screen.getByRole("link", { name: "Leave Platform console" }).getAttribute("href")).toBe("/");
+        expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+        expect(screen.getByText("Account true true")).toBeTruthy();
     });
 
     it("shows only the docs without a workspace session or platform access", () => {
         renderSidebar("/operator", undefined, null);
         expect(linkNames()).toEqual(["Fastploy", "Docs"]);
+    });
+});
+
+describe("RailTip", () => {
+    afterEach(cleanup);
+
+    function renderTip(collapsed: boolean) {
+        window.matchMedia = vi.fn().mockImplementation(() => ({
+            matches: false,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+        }));
+        return render(
+            <TooltipProvider>
+                <AppFrame
+                    prefs={{ width: 0, collapsed }}
+                    sidebar={
+                        <RailTip label="Deployments" keys={["G", "D"]}>
+                            <a href="/deployments">D</a>
+                        </RailTip>
+                    }
+                >
+                    {null}
+                </AppFrame>
+            </TooltipProvider>,
+            { wrapper: createTestRouter("/").wrapper },
+        );
+    }
+
+    it("names a destination in a tooltip, with its keys, only while the sidebar is the rail", async () => {
+        renderTip(true);
+        fireEvent.focus(screen.getByRole("link", { name: "D" }));
+        expect((await screen.findByRole("tooltip")).textContent).toBe("DeploymentsGD");
+        cleanup();
+        renderTip(false);
+        const link = screen.getByRole("link", { name: "D" });
+        fireEvent.focus(link);
+        await act(async () => {});
+        expect(screen.queryByRole("tooltip")).toBeNull();
     });
 });

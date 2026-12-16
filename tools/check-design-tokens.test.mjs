@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { ALLOWLIST, RULES, scanRepository, scanSource } from "./check-design-tokens.mjs";
+import { ALLOWLIST, RULES, scanRepository, scanSource, scanStylesheet } from "./check-design-tokens.mjs";
 
 const UNLISTED = "src/web/pages/example/example.tsx";
 
@@ -253,4 +253,14 @@ test("flags hand-rolled focus rings and accepts the focus-ring utilities and the
     assert.deepEqual(ruleIds(scanSource(UNLISTED, source)), Array(4).fill("hand-rolled-focus-ring"));
     const accepted = `<input className="focus-visible:focus-ring focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring" />`;
     assert.deepEqual(scanSource(UNLISTED, accepted), []);
+});
+
+test("wants the prefixed backdrop-filter line first, which the build keeps both of", () => {
+    const sheet = "src/web/example.css";
+    const reversed =
+        ".menu {\n    backdrop-filter: var(--glass-blur);\n    -webkit-backdrop-filter: var(--glass-blur);\n}";
+    assert.deepEqual(ruleIds(scanStylesheet(sheet, reversed)), ["backdrop-filter-order"]);
+    const ordered =
+        ".menu {\n    -webkit-backdrop-filter: var(--glass-blur);\n    backdrop-filter: var(--glass-blur);\n}";
+    assert.deepEqual(scanStylesheet(sheet, ordered), []);
 });

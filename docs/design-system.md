@@ -195,27 +195,41 @@ keep their own one-line outline (see Control heights).
 
 ## Application frame
 
-The frame is the Zeeli shell (`AppFrame`), in Fastploy's colours:
+The frame is the redesign's shell (`AppFrame`, `src/web/design-shell.css`, ported from the mockup's
+`assets/shell.css`):
 
-- **Rail.** A 48px icon column on the sidebar colour: the logo and the sidebar toggle (⌘B) on
-  top; Settings, the Platform console for platform staff, and the account avatar at the foot.
-  While the sidebar is folded, the rail also carries the destinations, so they stay one click
-  away without showing twice.
-- **Sidebar.** 248px, resizable from 220 to 400px by its edge and foldable; both are kept in the
-  `fp-sidebar-width` and `fp-sidebar-collapsed` cookies so the server paints them. It holds the
-  Organization switcher, a "Search or jump" button (⌘K) and the destinations as 30px rows in two
-  quiet clusters. The Project canvas starts folded and does not change the saved choice.
-- **Palette.** ⌘K, the "Search or jump" button, or the search button in a phone's top bar opens
-  the command palette: actions about the App on screen, then the destinations, then the Projects,
-  Apps, domains, commits and Domains the search finds. `G` then a letter opens a destination
-  without it (`G` `P` for Projects); the palette shows each letter as a `Kbd` keycap. Letter
-  shortcuts can be turned off under Account › Keyboard shortcuts (WCAG 2.1.4), which this browser
-  remembers; ⌘K stays. An action that cannot run now, such as Deploy while a Deployment runs, is
-  listed disabled with its reason.
-- **Canvas.** The page sits in an inset card, 8px from the frame, with 14px corners and a
-  hairline. Its first row is the 40px breadcrumb bar, which stays at the top while the page
-  scrolls.
-- **Phones.** The rail stays; the sidebar floats over the page and closes after navigation.
+- **Sidebar.** 244px on the frame colour, resizable from 200 to 360px by its edge (drag, or the
+  arrow keys on the focused edge, Shift for bigger steps; a double-click resets). Dragging it under
+  140px folds it. Width and fold live in the `fp-sidebar-width` and `fp-sidebar-collapsed` cookies so
+  the server paints them. Top to bottom: the Organization switcher with the fold button, "Search or
+  jump" (⌘K), the workspace's pages (Overview, Projects, Deployments, Monitoring, Alerts), the
+  Infrastructure group (Compute, Domains, Backups), then Settings and Docs, and the account at the
+  foot. The account menu holds Account and security, Switch theme (⇧T), Keyboard shortcuts (?),
+  the Platform console for platform staff, and Sign out.
+- **Rail.** The folded sidebar is a 56px column of the same rows as icons, each with a tooltip
+  that names it and its `G` shortcut. ⌘B or `[` folds and unfolds it. It folds by itself under
+  1100px and on the Project canvas; neither changes the saved choice.
+- **Top bar.** The first row of the page card: the breadcrumb trail with `/` separators (the last
+  crumb is the current page; a crumb with siblings opens a menu of them), the page's own slot, and
+  the activity pill. The pill appears only while Deployments run ("2 deploying") and opens the
+  ones in progress and those that finished in the last hour.
+- **Palette.** ⌘K, "Search or jump" or `?` opens the command palette (600px, glass): actions about
+  the App on screen, then the destinations, then the Projects, Apps, domains, commits and Domains
+  the search finds, with a footer of its keys. `G` then a letter opens a destination without it
+  (`G` `P` for Projects); the palette shows each letter as a `Kbd` keycap. Letter shortcuts can be
+  turned off under Account › Keyboard shortcuts (WCAG 2.1.4), which this browser remembers; ⌘K
+  stays. An action that cannot run now, such as Deploy while a Deployment runs, is listed disabled
+  with its reason. No shortcut fires while a dialog, menu or list is open.
+- **Canvas.** The page sits in an inset card, 8px from the frame, with a hairline and the card
+  radius; the top bar stays at its top while the page scrolls.
+- **Avatar.** `Avatar` draws a person's generative art from their name (one of ten palettes and
+  six motifs, the same every time); it is decorative, so the name next to it carries the meaning.
+- **Settings.** `/settings` pages put a 200px sub-nav (Account, Organization) beside the page; under
+  1024px it becomes one row that scrolls sideways.
+- **Phones.** Under 768px the sidebar is a 280px drawer over a scrim, opened from the top bar's
+  menu button and closed by the scrim, Escape or a navigation; the trail shows only the current page.
+- **First load.** While the session is read, the frame, an empty top bar and the page skeleton
+  are already in place, so nothing moves when the sidebar arrives.
 
 ## Elevation and rings
 
@@ -272,8 +286,8 @@ The graph draws traffic, as set out under "Canvas" in [DESIGN.md](../DESIGN.md):
   else fades to 35 % (lines to 15 %).
 - The viewport stays hidden until the first fit, so the canvas never flashes at the default zoom.
 
-`AppFrame` starts the sidebar folded on the Project route. Its open state there is separate
-from other pages and does not overwrite their saved preference.
+`AppFrame` starts the sidebar as a rail on the Project route. Unfolding it there lasts until the
+person leaves the canvas and does not overwrite their saved preference.
 Keep the existing canvas, card, border, type, radius, and elevation tokens from this document.
 
 Selecting an App opens its service panel on the right. Desktop keeps the canvas visible
@@ -636,7 +650,9 @@ in CI and again as a test in the Vitest `tools` project (`yarn vitest run --proj
 
 The check also rejects title-case action labels, forced uppercase, retired type tokens, title and
 heading size overrides, ad-hoc modal widths, literal scrims, faked modal scroll regions, and
-hand-rolled card headers and empty states.
+hand-rolled card headers and empty states. In the stylesheets it wants each `backdrop-filter`
+right after its `-webkit-backdrop-filter` line: in the other order the build's CSS minifier keeps
+only the prefixed one, which Chrome ignores, and the glass loses its blur.
 
 Exceptions live in the `ALLOWLIST` in that file, each with a reason. There are five: the xterm.js
 theme and Recharts defaults (third-party surfaces that cannot read CSS custom properties), two

@@ -10,8 +10,8 @@ export function SettingsFrame({ children }: { children: ReactNode }) {
     const { permissions } = usePermissions();
     const isAdmin = permissions?.can.manageOrganization === true;
     return (
-        // One column on phones that never outgrows the screen; the section links scroll sideways instead.
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-6 lg:grid-cols-[196px_minmax(0,1fr)]">
+        // One column under 1024px that never outgrows the screen; the section links scroll sideways instead.
+        <div className="settings-layout">
             <SettingsNavigation isAdmin={isAdmin} />
             <div className="min-w-0">{children}</div>
         </div>

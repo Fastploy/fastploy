@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { authClient } from "@/web/lib/auth-client";
 import { SidebarOrganization } from "./sidebar-organization";
 
@@ -10,47 +11,60 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 let queries = new QueryClient();
 let routing = createTestRouter();
 beforeEach(() => {
+    vi.clearAllMocks();
     queries = new QueryClient();
     routing = createTestRouter("/projects");
 });
 
-function renderOrganizations(organizations: { id: string; name: string }[], canManage = false) {
+function renderOrganizations(
+    organizations: { id: string; name: string }[],
+    { canManage = false, canInvite = false } = {},
+) {
     return render(
         <QueryClientProvider client={queries}>
-            <routing.wrapper>
-                <SidebarOrganization organizations={organizations} activeId="one" canManage={canManage} />
-            </routing.wrapper>
+            <TooltipProvider>
+                <routing.wrapper>
+                    <SidebarOrganization
+                        organizations={organizations}
+                        activeId="one"
+                        canManage={canManage}
+                        canInvite={canInvite}
+                    />
+                </routing.wrapper>
+            </TooltipProvider>
         </QueryClientProvider>,
     );
 }
 
-it("shows the organization menu on its own, apart from the platform logo, even for a single membership", () => {
-    renderOrganizations([{ id: "one", name: "Acme" }]);
-    const trigger = screen.getByRole("button", { name: "Switch organization: Acme" });
-    expect(trigger.querySelector('img[alt="Fastploy"]')).toBeNull();
-    expect(trigger.textContent).toContain("Acme");
-});
+const two = [
+    { id: "one", name: "Acme" },
+    { id: "two", name: "Another team" },
+];
+const openMenu = () =>
+    fireEvent.keyDown(screen.getByRole("button", { name: "Switch organization: Acme" }), { key: "ArrowDown" });
 
-it("shows exactly the name it is announced by, so its visible label is part of its accessible name", () => {
+it("shows the active Organization by name beside the Fastploy mark, even for a single membership", () => {
     renderOrganizations([{ id: "one", name: "Acme" }]);
     const trigger = screen.getByRole("button", { name: "Switch organization: Acme" });
-    // The initial tile draws its letter with CSS; written as text it read "AAcme".
+    // The mark is drawn, not written: the visible text is the name alone.
     expect(trigger.textContent).toBe("Acme");
-    expect(trigger.querySelector("[data-initial]")?.getAttribute("data-initial")).toBe("A");
+    expect(trigger.querySelector(".brand-mark svg")?.getAttribute("aria-hidden")).toBe("true");
 });
 
-it("offers the switcher for multiple memberships and reports a failed switch", async () => {
+it("offers the switcher for multiple memberships, the active one checked, and reports a failed switch", async () => {
     vi.mocked(authClient.organization.setActive).mockResolvedValue({
         data: null,
         error: { message: "Access revoked", status: 403, statusText: "Forbidden" },
     });
-    renderOrganizations([
-        { id: "one", name: "Acme" },
-        { id: "two", name: "Another team" },
-    ]);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Switch organization: Acme" }), { key: "ArrowDown" });
-    const option = await screen.findByRole("menuitem", { name: "Another team" });
-    expect(screen.getByRole("menuitem", { name: "Acme" }).getAttribute("aria-disabled")).toBe("true");
+    renderOrganizations(two);
+    openMenu();
+    const option = await screen.findByRole("menuitemcheckbox", { name: "Another team" });
+    expect(option.getAttribute("aria-checked")).toBe("false");
+    const active = screen.getByRole("menuitemcheckbox", { name: "Acme" });
+    expect(active.getAttribute("aria-checked")).toBe("true");
+    // Choosing the Organization already active switches nothing.
+    fireEvent.click(active);
+    expect(authClient.organization.setActive).not.toHaveBeenCalled();
     fireEvent.click(option);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Access revoked"));
     expect(authClient.organization.setActive).toHaveBeenCalledExactlyOnceWith({ organizationId: "two" });
@@ -59,20 +73,56 @@ it("offers the switcher for multiple memberships and reports a failed switch", a
 it("switches in place: everything is read again for the new Organization, from its Overview", async () => {
     vi.mocked(authClient.organization.setActive).mockResolvedValue({ data: {}, error: null } as never);
     const invalidate = vi.spyOn(queries, "invalidateQueries");
-    renderOrganizations([
-        { id: "one", name: "Acme" },
-        { id: "two", name: "Another team" },
-    ]);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Switch organization: Acme" }), { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Another team" }));
+    renderOrganizations(two);
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Another team" }));
     await waitFor(() => expect(routing.navigate).toHaveBeenCalledWith({ to: "/" }));
     expect(invalidate).toHaveBeenCalledWith();
 });
 
-it.each([true, false])("links owners and admins to General settings (%s)", async (canManage) => {
-    renderOrganizations([{ id: "one", name: "Acme" }], canManage);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Switch organization: Acme" }), { key: "ArrowDown" });
-    await screen.findByRole("menuitem", { name: "Acme" });
-    const settings = screen.queryByRole("menuitem", { name: "General settings" });
-    expect(settings?.getAttribute("href") ?? null).toBe(canManage ? "/settings/general" : null);
+it("filters the Organizations past seven, and says when none matches", async () => {
+    renderOrganizations(two);
+    openMenu();
+    await screen.findByRole("menuitemcheckbox", { name: "Acme" });
+    expect(screen.queryByRole("textbox", { name: "Find an Organization" })).toBeNull();
+    cleanup();
+
+    const many = ["Acme", ...Array.from({ length: 7 }, (_, index) => `Team ${index + 1}`)].map((name, index) => ({
+        id: index === 0 ? "one" : `t${index}`,
+        name,
+    }));
+    renderOrganizations(many);
+    openMenu();
+    const filter = await screen.findByRole("textbox", { name: "Find an Organization" });
+    fireEvent.change(filter, { target: { value: "team 3" } });
+    expect(screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent)).toEqual(["Team 3"]);
+    fireEvent.keyDown(filter, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitemcheckbox", { name: "Team 3" }));
+    // A letter typed on a row goes back to the filter.
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: "x" });
+    expect(document.activeElement).toBe(filter);
+    fireEvent.change(filter, { target: { value: "nobody" } });
+    expect(screen.queryAllByRole("menuitemcheckbox")).toHaveLength(0);
+    expect(screen.getByText("No Organization matches")).toBeTruthy();
 });
+
+it.each([
+    [true, true],
+    [false, true],
+    [true, false],
+    [false, false],
+])(
+    "links owners and admins to General (%s) and team managers to inviting people (%s)",
+    async (canManage, canInvite) => {
+        renderOrganizations([{ id: "one", name: "Acme" }], { canManage, canInvite });
+        openMenu();
+        await screen.findByRole("menuitemcheckbox", { name: "Acme" });
+        expect(screen.queryByRole("menuitem", { name: "General" })?.getAttribute("href") ?? null).toBe(
+            canManage ? "/settings/general" : null,
+        );
+        expect(screen.queryByRole("menuitem", { name: "Invite people" })?.getAttribute("href") ?? null).toBe(
+            canInvite ? "/settings/team" : null,
+        );
+        expect(Boolean(screen.queryByRole("separator"))).toBe(canManage || canInvite);
+    },
+);

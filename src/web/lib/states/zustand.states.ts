@@ -72,8 +72,6 @@ export interface Breadcrumb {
     name: string;
     url?: string;
     dropdownItems?: BreadcrumbDropdownItem[];
-    /** Shown as a compact chip, like a Project's only Environment. */
-    chip?: boolean;
 }
 
 export const useBreadcrumbs = create<ZustandBreadcrumbsProps>((set) => ({
@@ -109,7 +107,6 @@ interface ZustandDeploymentActivityProps {
     startActivity: (activity: DeploymentActivityModel) => void;
     syncStatus: (status: AppLiveStatusModel) => void;
     removeActivitiesForApp: (appId: string) => void;
-    clearActivities: () => void;
 }
 
 const activeDeploymentStatuses = new Set(["BUILDING", "DEPLOYING", "PENDING"]);
@@ -161,7 +158,6 @@ export const useDeploymentActivity = create<ZustandDeploymentActivityProps>((set
     },
     removeActivitiesForApp: (appId) =>
         set((state) => ({ activities: state.activities.filter((activity) => activity.appId !== appId) })),
-    clearActivities: () => set({ activities: [] }),
 }));
 
 interface DialogSize {
