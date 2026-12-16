@@ -117,7 +117,7 @@ function publicAddresses(app: AppExtendedModel): string[] {
  */
 const InternetNode = memo(function InternetNode({ data }: { data: InternetData }) {
     return (
-        <div className="node internet" style={{ height: data.height }}>
+        <div className={cn("node", "internet")} style={{ height: data.height }}>
             <div className="node-label">
                 <IconWorld aria-hidden="true" />
                 Internet<span className="kind">{internetSummary(data)}</span>
