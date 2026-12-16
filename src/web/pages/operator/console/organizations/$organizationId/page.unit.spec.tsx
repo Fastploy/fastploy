@@ -61,7 +61,7 @@ it("shows an active Organization with its resources and state action for manager
     expect(api.calls.find(({ contract }) => contract === appContracts.getOperatorOrganization)?.params).toEqual({
         organizationId: "org-1",
     });
-    expect(screen.getByRole("heading", { name: "Acme" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Acme Active" })).toBeTruthy();
     expect(screen.queryByText(/Suspended/)).toBeNull();
     for (const count of ["3", "2", "5", "7", "11"]) expect(screen.getByText(count)).toBeTruthy();
     expect(mocks.state).toHaveBeenCalledWith({

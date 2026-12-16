@@ -1,44 +1,47 @@
-import { IconKey } from "@tabler/icons-react";
+import { IconCheck, IconKey, IconLock } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
-import CenteredPage from "@/web/components/custom/centered-page";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
-import { Skeleton } from "@/web/components/ui/skeleton";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
+import { OperatorAuthCard } from "../operator-auth";
 import ClaimForm from "./claim-form";
 
+/** Claiming the platform: the first owner pastes the bootstrap token; anyone after that is told who to ask. */
 export default function PlatformClaimPage() {
     const { me, permissions } = usePermissions();
     const operator = Boolean(permissions?.operator);
     const claim = useApiQuery(appContracts.getPlatformClaim, {}, { enabled: Boolean(me) && !operator });
+    const signedInAs = me && (
+        <>
+            Signed in as <strong>{me.user.email}</strong>.
+        </>
+    );
     // An operator has nothing to claim: their console is where this leads.
     if (operator)
         return (
-            <CenteredPage icon={IconKey} title="You're on the platform team">
-                <Button asChild>
+            <OperatorAuthCard icon={IconCheck} tone="ok" title="You're on the platform team" lede={signedInAs}>
+                <Button asChild className="w-full">
                     <Link href="/operator">Open the platform console</Link>
                 </Button>
-            </CenteredPage>
+            </OperatorAuthCard>
         );
-    if (!me || !claim.data) return <Skeleton className="mx-auto mt-24 h-64 w-full max-w-md" />;
+    if (!me || !claim.data) return <OperatorAuthCard loading />;
     if (claim.data.claimed)
         return (
-            <CenteredPage
-                icon={IconKey}
+            <OperatorAuthCard
+                icon={IconLock}
                 title="Platform already claimed"
-                description="Ask a platform owner to invite your account."
+                lede="Ask a platform owner to invite your account."
             />
         );
     return (
-        <CenteredPage
+        <OperatorAuthCard
             icon={IconKey}
             title="Claim platform owner"
-            description={`Signed in as ${me.user.email}. This account becomes the first platform owner.`}
+            lede={<>{signedInAs} This account becomes the first platform owner.</>}
         >
-            <div className="w-full">
-                <ClaimForm />
-            </div>
-        </CenteredPage>
+            <ClaimForm />
+        </OperatorAuthCard>
     );
 }

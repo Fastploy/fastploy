@@ -1,21 +1,14 @@
-import { IconDots as MoreHorizontal } from "@tabler/icons-react";
+import { IconUsers } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import EmptyState from "@/web/components/custom/empty-state";
-import { RelativeTime } from "@/web/components/custom/relative-time";
-import { Button } from "@/web/components/ui/button";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/web/components/ui/dropdown-menu";
+import { Avatar } from "@/web/components/ui/avatar";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { Link } from "@/web/components/ui/link";
-import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
+import { RowMenu, Tip, When } from "../../../console-ui";
 import { useOrganizationStatusChange } from "../../../operator-tables";
 import { useAuditReason } from "../../../use-audit-reason";
 import { useOperatorChange } from "../../../use-operator-change";
@@ -30,12 +23,13 @@ export function OrganizationStateAction({
     const changeStatus = useOrganizationStatusChange();
     const suspended = organization.platformStatus === "SUSPENDED";
     return (
-        <Button
-            variant={suspended ? "outline" : "destructive"}
+        <button
+            type="button"
+            className={cn("btn", !suspended && "btn-danger")}
             onClick={Actions.handler(() => changeStatus(organization))}
         >
             {suspended ? "Resume Organization" : "Suspend Organization"}
-        </Button>
+        </button>
     );
 }
 
@@ -75,48 +69,41 @@ export function OrganizationMembers({ data, canManage }: { data: OrganizationMem
         await removeMember({ params: { memberId: member.id }, body: { reason } }, "Member removed", "Removing…");
     };
 
-    if (!data.length) return <EmptyState size="sm" title="No members" />;
+    if (!data.length) return <EmptyState size="sm" icon={IconUsers} title="No members" />;
+    const members = [...data].sort(
+        (a, b) =>
+            MEMBER_ROLES.indexOf(a.role as (typeof MEMBER_ROLES)[number]) -
+                MEMBER_ROLES.indexOf(b.role as (typeof MEMBER_ROLES)[number]) ||
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+    );
     return (
-        <ListRowGroup>
-            {data.map((member) => {
+        <div className="list-group">
+            {members.map((member) => {
                 const { user } = member;
                 const named = Boolean(user.name) && user.name !== user.email;
                 return (
-                    <ListRow key={member.id} interactive className="relative">
-                        <div className="min-w-0 flex-1">
-                            <Link
-                                href={`/operator/users/${user.id}`}
-                                className={cn("block truncate text-label-14", LIST_ROW_LINK)}
-                            >
-                                {named ? user.name : user.email}
-                            </Link>
-                            <p className="truncate text-copy-13 text-muted-foreground">
+                    <div key={member.id} className="op-person">
+                        <Avatar name={named ? user.name : user.email} />
+                        <div className="stack-2">
+                            <Link href={`/operator/users/${user.id}`}>{named ? user.name : user.email}</Link>
+                            <span>
                                 {named && `${user.email} · `}
                                 {user.sessions} active {user.sessions === 1 ? "session" : "sessions"}
-                            </p>
+                            </span>
                         </div>
-                        <StatusBadge tone={member.role === "owner" ? "info" : "neutral"} className="shrink-0">
-                            {enumLabel(member.role)}
-                        </StatusBadge>
-                        <span
-                            className="w-24 shrink-0 whitespace-nowrap text-right text-copy-13 tabular-nums text-muted-foreground max-md:hidden"
-                            title="Joined"
-                        >
-                            <RelativeTime at={member.createdAt} />
+                        <span className="op-role">
+                            <span className={cn("chip", member.role === "owner" && "chip-accent")}>
+                                {enumLabel(member.role)}
+                            </span>
                         </span>
+                        <Tip tip="Joined">
+                            <span className="op-when">
+                                <When at={member.createdAt} />
+                            </span>
+                        </Tip>
                         {canManage && (
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="relative z-raised shrink-0"
-                                        aria-label={`Manage ${user.email}`}
-                                    >
-                                        <MoreHorizontal />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
+                            <span className="op-row-menu">
+                                <RowMenu label={`Manage ${user.email}`}>
                                     {MEMBER_ROLES.filter((role) => role !== member.role).map((role) => (
                                         <DropdownMenuItem
                                             key={role}
@@ -125,18 +112,19 @@ export function OrganizationMembers({ data, canManage }: { data: OrganizationMem
                                             Make {role}
                                         </DropdownMenuItem>
                                     ))}
+                                    <DropdownMenuSeparator />
                                     <DropdownMenuItem
                                         tone="destructive"
                                         onClick={Actions.handler(() => remove(member))}
                                     >
                                         Remove from Organization
                                     </DropdownMenuItem>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
+                                </RowMenu>
+                            </span>
                         )}
-                    </ListRow>
+                    </div>
                 );
             })}
-        </ListRowGroup>
+        </div>
     );
 }

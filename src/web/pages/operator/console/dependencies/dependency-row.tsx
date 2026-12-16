@@ -1,31 +1,23 @@
-import { IconArrowRight, IconChevronRight } from "@tabler/icons-react";
-import type { OutputOf } from "@/shared/api/client";
-import type { appContracts } from "@/shared/contracts/app";
+import { IconArrowRight, IconArrowUpRight, IconChevronRight } from "@tabler/icons-react";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { RelativeTime } from "@/web/components/custom/relative-time";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { renderMarkdown } from "@/web/pages/docs/docs-markdown";
+import { StateMark, Word } from "../../console-ui";
+import { type DependencyOverview, hasSecurityFix, newerOf } from "./dependency.utils";
 
-type DependencyOverview = OutputOf<typeof appContracts.listOperatorDependencies>[number];
 type Checked = Exclude<DependencyOverview, { error: string }>;
 type Release = Checked["newer"][number];
 
-const updateLabels: Record<Checked["update"], string> = {
-    CURRENT: "Current",
+const UPDATE_LABELS: Record<Exclude<Checked["update"], "CURRENT">, string> = {
     PATCH: "Patch release",
     MINOR: "Minor release",
     MAJOR: "Major release",
 };
 
-const EXTERNAL_LINK = "text-copy-13 text-info underline decoration-info/40 underline-offset-4 hover:decoration-info";
-
-function UpdateBadge({ dependency }: { dependency: DependencyOverview }) {
-    if ("error" in dependency) return <StatusBadge tone="neutral">Not checked</StatusBadge>;
-    return (
-        <StatusBadge tone={dependency.update === "CURRENT" ? "success" : "warning"}>
-            {updateLabels[dependency.update]}
-        </StatusBadge>
-    );
+function UpdateState({ dependency }: { dependency: DependencyOverview }) {
+    if ("error" in dependency) return <span className="chip">Not checked</span>;
+    if (dependency.update === "CURRENT") return <Word mark={<StateMark kind="check" />}>Current</Word>;
+    return <span className="chip chip-warn">{UPDATE_LABELS[dependency.update]}</span>;
 }
 
 /**
@@ -39,119 +31,123 @@ function releaseNotesMarkdown(notes: string) {
 /** GitHub release notes, as the docs render Markdown: React elements only, so no HTML from upstream runs. */
 function ReleaseNotes({ notes }: { notes: string }) {
     const { body } = renderMarkdown(releaseNotesMarkdown(notes));
-    return <div className="max-w-[72ch] border-t px-4 pb-2 text-copy-14 [&_p]:text-copy-14">{body}</div>;
+    return <div className="op-notes">{body}</div>;
 }
 
-function ReleaseItem({ release }: { release: Release }) {
-    const heading = (
-        <>
-            <code className="font-mono text-copy-13">{release.tag}</code>
-            {release.publishedAt && (
-                <RelativeTime
-                    at={release.publishedAt}
-                    className="whitespace-nowrap text-copy-13 text-muted-foreground"
-                />
-            )}
-            {release.security && <StatusBadge tone="destructive">Security</StatusBadge>}
-            <a
-                href={release.url}
-                target="_blank"
-                rel="noreferrer"
-                className={`ml-auto whitespace-nowrap ${EXTERNAL_LINK}`}
-            >
-                Release notes ↗
-            </a>
-        </>
-    );
-    if (!release.notes) return <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">{heading}</li>;
+function ReleaseItem({ release, open }: { release: Release; open: boolean }) {
     return (
-        <li>
-            <details className="group/notes">
-                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-surface-hover [&::-webkit-details-marker]:hidden">
-                    <IconChevronRight
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0 text-tertiary transition-transform duration-fast group-open/notes:rotate-90"
-                    />
-                    {heading}
-                </summary>
+        <details className="op-rel" open={open && Boolean(release.notes)}>
+            <summary className="focus-visible:focus-ring-inset">
+                <IconChevronRight aria-hidden />
+                <span className="mono">{release.tag}</span>
+                {release.publishedAt && <RelativeTime at={release.publishedAt} className="op-when" />}
+                {release.security && <span className="chip chip-danger">Security</span>}
+                <a
+                    className="btn btn-xs btn-ghost"
+                    href={release.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Release notes for ${release.tag}`}
+                >
+                    <span className="op-t">Release notes</span>
+                    <IconArrowUpRight aria-hidden />
+                </a>
+            </summary>
+            {release.notes ? (
                 <ReleaseNotes notes={release.notes} />
-            </details>
-        </li>
+            ) : (
+                <div className="op-notes op-off">No notes with this release.</div>
+            )}
+        </details>
     );
 }
 
-function Details({ dependency }: { dependency: DependencyOverview }) {
-    const pinned = (
-        <p className="text-copy-13 text-muted-foreground">
-            Pinned in <span className="font-mono text-foreground">{dependency.pinnedIn}</span>.{" "}
-            <a href={dependency.releasesPage} target="_blank" rel="noreferrer" className={EXTERNAL_LINK}>
-                All releases ↗
-            </a>
-        </p>
-    );
-    if ("error" in dependency)
-        return (
-            <div className="space-y-2">
-                <p className="text-copy-13 text-danger">Couldn't check upstream: {dependency.error}</p>
-                {pinned}
-            </div>
-        );
-    if (!dependency.newer.length)
-        return (
-            <div className="space-y-2">
-                <p className="text-copy-13">{dependency.current} is the newest release.</p>
-                {pinned}
-            </div>
-        );
+export function AllReleases({ dependency }: { dependency: DependencyOverview }) {
     return (
-        <div className="space-y-3">
-            {pinned}
-            <div className="flex items-center gap-1 text-copy-13 text-muted-foreground">
-                Prompt for a coding agent, with every release note
-                <CopyButton value={dependency.agentPrompt ?? ""} label="agent prompt" />
-            </div>
-            <ul className="divide-y rounded-lg border">
-                {dependency.newer.map((release) => (
-                    <ReleaseItem key={release.tag} release={release} />
-                ))}
-            </ul>
+        <a className="btn btn-sm" href={dependency.releasesPage} target="_blank" rel="noreferrer">
+            All releases
+            <IconArrowUpRight aria-hidden />
+        </a>
+    );
+}
+
+/** What one dependency is pinned to and every newer release; under its row (`inline`) the row already names it. */
+export function DependencyDetail({ dependency, inline }: { dependency: DependencyOverview; inline?: boolean }) {
+    const newer = newerOf(dependency);
+    return (
+        <div className="op-dep-detail">
+            <p>
+                {!inline && `${dependency.purpose}. `}Pinned in <span className="mono">{dependency.pinnedIn}</span>.
+            </p>
+            {inline && (
+                <div className="op-links">
+                    <AllReleases dependency={dependency} />
+                </div>
+            )}
+            {"error" in dependency ? (
+                <p className="danger-text">Couldn't check upstream: {dependency.error}</p>
+            ) : !newer.length ? (
+                <p>
+                    <span className="mono">{dependency.current}</span> is the newest release.
+                </p>
+            ) : (
+                <>
+                    <div className="op-prompt">
+                        <span>Prompt for a coding agent, with every release note</span>
+                        <CopyButton value={dependency.agentPrompt ?? ""} label="agent prompt" />
+                    </div>
+                    <div className="list-group">
+                        {newer.map((release, index) => (
+                            <ReleaseItem key={release.tag} release={release} open={index === 0} />
+                        ))}
+                    </div>
+                </>
+            )}
         </div>
     );
 }
 
-/** One dependency: the pinned version against upstream's newest, opening to every newer release and its notes. */
-export function DependencyRow({ dependency }: { dependency: DependencyOverview }) {
-    const newer = "error" in dependency ? [] : dependency.newer;
+/** One dependency as a row: what it does, the pinned version against upstream's newest, and its state. */
+export function DependencyRow({
+    dependency,
+    selected,
+    onSelect,
+}: {
+    dependency: DependencyOverview;
+    selected: boolean;
+    onSelect: () => void;
+}) {
+    const newer = newerOf(dependency);
     return (
-        <details className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-3 hover:bg-surface-hover [&::-webkit-details-marker]:hidden">
-                <IconChevronRight
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-tertiary transition-transform duration-fast group-open:rotate-90"
-                />
-                <div className="min-w-0 flex-1">
-                    <div className="text-label-14">{dependency.name}</div>
-                    <div className="truncate text-copy-13 text-muted-foreground">{dependency.purpose}</div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2 font-mono text-copy-13">
-                    <span>{dependency.current}</span>
+        <>
+            <button
+                type="button"
+                className="op-dep focus-visible:focus-ring-inset"
+                aria-expanded={selected}
+                aria-controls="dependency-pane"
+                onClick={onSelect}
+            >
+                <span className="stack-2">
+                    <span>{dependency.name}</span>
+                    <span>{dependency.purpose}</span>
+                </span>
+                <span className="op-ver">
+                    {dependency.current}
                     {newer[0] && (
                         <>
-                            <IconArrowRight aria-label="newest" className="size-3.5 text-tertiary" />
-                            <span>{newer[0].tag}</span>
+                            <IconArrowRight aria-label="newest" />
+                            <b>{newer[0].tag}</b>
                         </>
                     )}
-                </div>
-                <div className="flex w-36 shrink-0 justify-end gap-2 max-md:hidden">
-                    {newer.some((release) => release.security) && (
-                        <StatusBadge tone="destructive">Security</StatusBadge>
-                    )}
-                    <UpdateBadge dependency={dependency} />
-                </div>
-            </summary>
-            <div className="border-t bg-surface-input/40 py-3 pr-3 pl-12">
-                <Details dependency={dependency} />
+                </span>
+                <span className="op-chips">
+                    {hasSecurityFix(dependency) && <span className="chip chip-danger">Security</span>}
+                    <UpdateState dependency={dependency} />
+                </span>
+            </button>
+            <div className={selected ? "op-dep-inline op-open" : "op-dep-inline"}>
+                {selected && <DependencyDetail dependency={dependency} inline />}
             </div>
-        </details>
+        </>
     );
 }

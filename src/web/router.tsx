@@ -93,6 +93,8 @@ declare module "@tanstack/react-router" {
         fullPanel?: boolean;
         /** The page stands alone, outside the frame, signed in or not: sign-in, a CLI login, an invitation. */
         standalone?: boolean;
+        /** A Platform console page: the console's wider page column (design-console.css). */
+        console?: boolean;
     }
 }
 
@@ -143,6 +145,7 @@ const operatorConsoleRoute = createRoute({
     getParentRoute: root,
     path: "operator",
     component: Outlet,
+    staticData: { console: true },
     ...notFoundHere,
 });
 const operatorConsoleLayout = createRoute({
@@ -262,14 +265,20 @@ const routeTree = rootRoute.addChildren([
         ],
     ),
     operatorConsoleRoute.addChildren([
-        pageRoute(operator, "accept-invitation", () => import("./pages/operator/accept-invitation/page")),
-        pageRoute(operator, "claim", () => import("./pages/operator/claim/page")),
+        pageRoute(
+            operator,
+            "accept-invitation",
+            () => import("./pages/operator/accept-invitation/page"),
+            undefined,
+            alone,
+        ),
+        pageRoute(operator, "claim", () => import("./pages/operator/claim/page"), undefined, alone),
         operatorConsoleLayout.addChildren([
             pageRoute(
                 console_,
                 "/",
                 () => import("./pages/operator/console/page"),
-                () => [read(api.getOperatorOverview)],
+                () => [read(api.getOperatorOverview), read(api.listOperatorComputes)],
             ),
             pageRoute(
                 console_,

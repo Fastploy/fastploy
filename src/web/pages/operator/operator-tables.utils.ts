@@ -1,3 +1,5 @@
+import { describeStatus } from "@/shared/status/registry";
+
 /** Suspending signs someone out everywhere and blocks sign-in; restoring lets them sign in again. */
 export function accountAccessDialog(banned: boolean, who: string) {
     return banned
@@ -38,4 +40,18 @@ export function deviceLabel(userAgent: string | null) {
     const system = SYSTEMS.find(([pattern]) => pattern.test(userAgent))?.[1];
     if (browser && system) return `${browser} on ${system}`;
     return browser ?? system ?? userAgent;
+}
+
+/** The four words a Compute's stored states read as; the filter and the Overview's counts link by them. */
+export const COMPUTE_STATES = [
+    { value: "connected", status: "READY" },
+    { value: "pending", status: "CONNECTING" },
+    { value: "attention", status: "UNREACHABLE" },
+    { value: "removing", status: "DECOMMISSIONING" },
+] as const;
+
+/** Which of the four a stored state reads as: every state before connecting is Setup pending. */
+export function computeStateOf(status: string) {
+    const label = describeStatus("compute", status).label;
+    return COMPUTE_STATES.find((state) => describeStatus("compute", state.status).label === label)?.value ?? "pending";
 }
