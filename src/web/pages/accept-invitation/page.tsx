@@ -1,79 +1,159 @@
+import { IconClockFilled, IconMailFilled, IconUserFilled } from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";
-import CenteredPage from "@/web/components/custom/centered-page";
-import FastployLogo from "@/web/components/custom/fastploy-logo";
+import { PublicBrand, PublicCard, PublicMark, PublicPage, PublicTitle } from "@/web/components/custom/public-page";
 import { SwitchAccountButton } from "@/web/components/custom/switch-account-button";
-import { Card, CardContent } from "@/web/components/ui/card";
+import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import AcceptInvitationClient from "./accept-invitation-client";
 
 type Invitation = OutputOf<typeof appContracts.getInvitation>;
+type Me = OutputOf<typeof appContracts.getMe>;
 
 /**
  * Reads the signed-in account rather than a member session: someone who signed up from the invitation has no
- * Organization yet, and joins one here.
+ * Organization yet, and joins one here. The card waits for both the invitation and `/me`, so it opens in its final
+ * state.
  */
 export default function AcceptInvitationPage() {
     const id = useSearchParams().get("id");
     const invitation = useApiQuery(appContracts.getInvitation, { query: { id: id ?? "" } }, { enabled: !!id });
+    // `/me` answers 401 to someone signed out; an account without an Organization still gets an answer.
+    const me = useApiQuery(appContracts.getMe, {}, { retry: false });
+    const ready = !me.isPending && (!id || !invitation.isPending);
+    const footer = (
+        <>
+            <a href="/docs">Docs</a>
+            {ready && !me.data && <a href="/auth">Sign in</a>}
+        </>
+    );
     return (
-        <CenteredPage
-            mark={<FastployLogo className="size-6" />}
-            title={invitation.data ? `Join ${invitation.data.organizationName}` : "Join an Organization"}
-        >
-            <Card className="w-full">
-                <CardContent className="space-y-3 pt-6">
-                    {!id ? (
-                        <Notice>This invitation link isn't valid.</Notice>
-                    ) : invitation.isError ? (
-                        <Notice>This invitation no longer works. Ask for a new one.</Notice>
+        <PublicPage title={ready ? titleOf(invitation.data) : undefined} footer={footer}>
+            {ready && (
+                <PublicCard>
+                    <PublicBrand />
+                    {!id || !invitation.data ? (
+                        <Unusable
+                            title={id ? "Invitation no longer works" : "Invitation link not valid"}
+                            text={
+                                id
+                                    ? "This invitation was withdrawn or has already been used. Ask an admin to send a new one."
+                                    : "This link has no invitation in it. Open the link from the email again."
+                            }
+                            signedIn={!!me.data?.organization}
+                        />
                     ) : (
-                        invitation.data && <InvitationStep id={id} invitation={invitation.data} />
+                        <InvitationStep id={id} invitation={invitation.data} me={me.data} />
                     )}
-                </CardContent>
-            </Card>
-        </CenteredPage>
+                </PublicCard>
+            )}
+        </PublicPage>
     );
 }
 
-function InvitationStep({ id, invitation }: { id: string; invitation: Invitation }) {
-    // `/me` answers 401 to someone signed out; an account without an Organization still gets an answer.
-    const me = useApiQuery(appContracts.getMe, {}, { retry: false });
+function titleOf(invitation: Invitation | undefined) {
+    if (!invitation) return "Invitation no longer works";
+    return invitation.expired ? "Invitation expired" : `Join ${invitation.organizationName}`;
+}
+
+function InvitationStep({ id, invitation, me }: { id: string; invitation: Invitation; me: Me | undefined }) {
     const returnTo = `/accept-invitation?id=${encodeURIComponent(id)}`;
+    const organization = invitation.organizationName;
     if (invitation.expired)
         return (
-            <Notice>
-                This invitation has expired. Ask an admin of {invitation.organizationName} to send a new one.
-            </Notice>
+            <Unusable
+                title="Invitation expired"
+                text={`This invitation has expired. Ask an admin of ${organization} to send a new one.`}
+                signedIn={!!me?.organization}
+            />
         );
-    if (me.isPending) return null;
-    if (!me.data)
+    if (!me) {
+        const back = encodeURIComponent(returnTo);
         return (
-            <Notice>
-                <Link
-                    className="font-medium text-foreground underline underline-offset-4"
-                    href={`/auth?callbackURL=${encodeURIComponent(returnTo)}`}
-                >
-                    Sign in or create an account
-                </Link>{" "}
-                with {invitation.email} first.
-            </Notice>
+            <>
+                <PublicTitle
+                    title={`Join ${organization}`}
+                    lede={
+                        <>
+                            You were invited as <strong>{invitation.email}</strong>. Sign in or create an account with
+                            that email to accept.
+                        </>
+                    }
+                />
+                <div className="pb-stack">
+                    <Button size="lg" asChild>
+                        <Link href={`/auth?callbackURL=${back}`}>Sign in to accept</Link>
+                    </Button>
+                    <Button size="lg" variant="outline" asChild>
+                        <Link href={`/auth?tab=signup&callbackURL=${back}`}>Create account</Link>
+                    </Button>
+                </div>
+            </>
         );
-    const email = me.data.user.email;
+    }
+    const email = me.user.email;
     if (email.toLowerCase() !== invitation.email.toLowerCase())
         return (
             <>
-                <Notice>
-                    This invitation is for {invitation.email}, and you're signed in as {email}.
-                </Notice>
-                <SwitchAccountButton returnTo={returnTo} />
+                <PublicMark icon={IconMailFilled} tone="warn" />
+                <PublicTitle
+                    title="Wrong account"
+                    lede={
+                        <>
+                            This invitation is for <strong>{invitation.email}</strong>, and you're signed in as{" "}
+                            <strong>{email}</strong>.
+                        </>
+                    }
+                />
+                <div className="pb-stack">
+                    <SwitchAccountButton
+                        returnTo={returnTo}
+                        label="Sign out and switch account"
+                        variant="default"
+                        size="lg"
+                    />
+                    {me.organization && (
+                        <Button size="lg" variant="ghost" asChild>
+                            <Link href="/">Stay on {email}</Link>
+                        </Button>
+                    )}
+                </div>
             </>
         );
-    return <AcceptInvitationClient invitationId={id} />;
+    return (
+        <>
+            <PublicTitle
+                title={`Join ${organization}`}
+                lede={`You were invited to join ${organization} on Fastploy.`}
+            />
+            <div className="pb-org-banner">
+                <span className="pb-org-tile" aria-hidden="true">
+                    {organization.slice(0, 1).toUpperCase()}
+                </span>
+                <span>{organization}</span>
+            </div>
+            <div className="pb-acct-line">
+                <IconUserFilled aria-hidden="true" />
+                <span>
+                    Accepting as <b>{email}</b>
+                </span>
+            </div>
+            <AcceptInvitationClient invitationId={id} />
+        </>
+    );
 }
 
-function Notice({ children }: { children: React.ReactNode }) {
-    return <p className="text-copy-14 text-muted-foreground">{children}</p>;
+/** An invitation that no longer works, or a link without one. */
+function Unusable({ title, text, signedIn }: { title: string; text: string; signedIn: boolean }) {
+    return (
+        <>
+            <PublicMark icon={IconClockFilled} tone="danger" />
+            <PublicTitle title={title} lede={text} />
+            <Button size="lg" variant="outline" asChild>
+                <Link href={signedIn ? "/" : "/auth"}>{signedIn ? "Back to Overview" : "Sign in"}</Link>
+            </Button>
+        </>
+    );
 }

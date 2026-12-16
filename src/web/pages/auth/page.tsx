@@ -2,11 +2,18 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
-import CenteredPage from "@/web/components/custom/centered-page";
-import FastployLogo from "@/web/components/custom/fastploy-logo";
+import {
+    PublicBrand,
+    PublicCard,
+    PublicFooter,
+    PublicIntro,
+    PublicPage,
+    PublicTitle,
+} from "@/web/components/custom/public-page";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useApiQuery } from "@/web/lib/api/use-api";
+import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import UserLoginForm from "./login-form";
 import NoOrganization from "./no-organization";
 import UserRegistrationForm from "./register-form";
@@ -14,41 +21,46 @@ import { useAuthCallback } from "./use-auth-callback";
 
 /**
  * Sign-in and sign-up. Someone signed in goes on to where they were going; someone signed in without an
- * Organization is told where to go. `/me` answers 401 to everyone else, who gets the forms.
+ * Organization is told where to go. `/me` answers 401 to everyone else, who gets the forms. `?tab=signup` opens
+ * Create account, as an invitation's link does.
  */
 export default function AuthPage() {
     const callbackUrl = useAuthCallback();
-    const { data: me } = useApiQuery(appContracts.getMe, {}, { retry: false });
+    const signUp = useSearchParams().get("tab") === "signup";
+    const me = useApiQuery(appContracts.getMe, {}, { retry: false });
     const navigate = useNavigate();
-    const leaveFor = me?.organization ? callbackUrl : undefined;
+    const leaveFor = me.data?.organization ? callbackUrl : undefined;
     useEffect(() => {
         if (leaveFor) CatchUtils.detach(navigate({ href: leaveFor, replace: true }), "continue after sign-in");
     }, [leaveFor, navigate]);
-    if (leaveFor) return null;
-    if (me) return <NoOrganization email={me.user.email} />;
+    // Until `/me` answers, and while someone signed in moves on, the page shows its ground alone.
+    if (me.isPending || leaveFor) return <PublicPage width="narrow" footer={<PublicFooter />} />;
+    if (me.data) return <NoOrganization email={me.data.user.email} />;
     return (
-        <CenteredPage
-            mark={<FastployLogo className="size-6" />}
-            title="Fastploy"
-            description="Deploy Apps on your own Servers."
-        >
-            <VerificationOutcome />
-            <Tabs defaultValue="signin" className="flex w-full flex-col gap-4">
-                <TabsList className="mx-auto">
-                    <TabsTrigger value="signin">Sign in</TabsTrigger>
-                    <TabsTrigger value="signup">Create account</TabsTrigger>
-                </TabsList>
-                <TabsContent value="signin">
-                    <UserLoginForm callbackUrl={callbackUrl} />
-                </TabsContent>
-                <TabsContent value="signup">
-                    <UserRegistrationForm
-                        callbackUrl={callbackUrl}
-                        invited={callbackUrl.startsWith("/accept-invitation?")}
-                    />
-                </TabsContent>
-            </Tabs>
-        </CenteredPage>
+        <PublicPage title={signUp ? "Create account" : "Sign in"} width="narrow" footer={<PublicFooter />}>
+            <PublicCard>
+                <PublicIntro>
+                    <PublicBrand />
+                    <PublicTitle title="Deploy Apps on your own Servers." />
+                    <VerificationOutcome />
+                </PublicIntro>
+                <Tabs defaultValue={signUp ? "signup" : "signin"} className="contents">
+                    <TabsList className="pb-tabs">
+                        <TabsTrigger value="signin">Sign in</TabsTrigger>
+                        <TabsTrigger value="signup">Create account</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="signin" className="mt-0">
+                        <UserLoginForm callbackUrl={callbackUrl} standalone />
+                    </TabsContent>
+                    <TabsContent value="signup" className="mt-0">
+                        <UserRegistrationForm
+                            callbackUrl={callbackUrl}
+                            invited={callbackUrl.startsWith("/accept-invitation?")}
+                        />
+                    </TabsContent>
+                </Tabs>
+            </PublicCard>
+        </PublicPage>
     );
 }
 

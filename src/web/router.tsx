@@ -91,6 +91,8 @@ declare module "@tanstack/react-router" {
     interface StaticDataRouteOption {
         /** The page fills the whole panel, like a Project's canvas, instead of sitting in the page column. */
         fullPanel?: boolean;
+        /** The page stands alone, outside the frame, signed in or not: sign-in, a CLI login, an invitation. */
+        standalone?: boolean;
     }
 }
 
@@ -118,6 +120,8 @@ function pageRoute<P extends Record<string, string>>(
 }
 
 const root = () => rootRoute;
+/** A page outside the frame (`standalone`). */
+const alone: StaticDataRouteOption = { standalone: true };
 
 const settingsRoute = createRoute({
     getParentRoute: root,
@@ -180,7 +184,7 @@ const routeTree = rootRoute.addChildren([
         () => import("./pages/page"),
         () => [read(api.getOverview), read(api.listAlerts)],
     ),
-    pageRoute(root, "accept-invitation", () => import("./pages/accept-invitation/page")),
+    pageRoute(root, "accept-invitation", () => import("./pages/accept-invitation/page"), undefined, alone),
     pageRoute(
         root,
         "alerts",
@@ -188,9 +192,9 @@ const routeTree = rootRoute.addChildren([
         () => [read(api.listAlerts)],
         { fullPanel: true },
     ),
-    pageRoute(root, "auth", () => import("./pages/auth/page")),
-    pageRoute(root, "auth/forgot-password", () => import("./pages/auth/forgot-password/page")),
-    pageRoute(root, "auth/reset-password", () => import("./pages/auth/reset-password/page")),
+    pageRoute(root, "auth", () => import("./pages/auth/page"), undefined, alone),
+    pageRoute(root, "auth/forgot-password", () => import("./pages/auth/forgot-password/page"), undefined, alone),
+    pageRoute(root, "auth/reset-password", () => import("./pages/auth/reset-password/page"), undefined, alone),
     pageRoute(
         root,
         "backups",
@@ -225,7 +229,7 @@ const routeTree = rootRoute.addChildren([
     ),
     pageRoute(root, "dev/gallery", () => import("./pages/dev/gallery/page")),
     pageRoute(root, "dev/reference/$screen", () => import("./pages/dev/reference/$screen/page")),
-    pageRoute(root, "device", () => import("./pages/device/page")),
+    pageRoute(root, "device", () => import("./pages/device/page"), undefined, alone),
     docsRoute.addChildren([
         pageRoute(docs, "/", () => import("./pages/docs/page")),
         pageRoute(docs, "$slug", () => import("./pages/docs/$slug/page")),
@@ -342,7 +346,7 @@ const routeTree = rootRoute.addChildren([
         () => import("./pages/projects/page"),
         () => [read(api.listProjects)],
     ),
-    pageRoute(root, "route-auth", () => import("./pages/route-auth/page")),
+    pageRoute(root, "route-auth", () => import("./pages/route-auth/page"), undefined, alone),
     settingsRoute.addChildren([
         pageRoute(settings, "/", () => import("./pages/settings/page")),
         pageRoute(
@@ -364,7 +368,13 @@ const routeTree = rootRoute.addChildren([
         pageRoute(settings, "team", () => import("./pages/settings/team/page")),
     ]),
     pageRoute(root, "unauthorized", () => import("./pages/unauthorized/page")),
-    pageRoute(root, "variable-requests/$requestId", () => import("./pages/variable-requests/$requestId/page")),
+    pageRoute(
+        root,
+        "variable-requests/$requestId",
+        () => import("./pages/variable-requests/$requestId/page"),
+        undefined,
+        alone,
+    ),
     createRoute({
         getParentRoute: root,
         path: "$projectId",

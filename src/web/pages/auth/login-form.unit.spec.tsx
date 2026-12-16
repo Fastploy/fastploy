@@ -110,9 +110,18 @@ describe("UserLoginForm", () => {
             .mockResolvedValueOnce({ error: null });
         render(<UserLoginForm callbackUrl="/settings" />);
         signIn();
-        const code = await screen.findByLabelText("Code");
+        // A phone filling the code in puts all six digits in the first box, which spreads them over the six.
+        const first = (await screen.findByLabelText("Digit 1")) as HTMLInputElement;
         expect(mocks.assign).not.toHaveBeenCalled();
-        fireEvent.change(code, { target: { value: "123456" } });
+        fireEvent.change(first, { target: { value: "123456" } });
+        expect([1, 2, 3, 4, 5, 6].map((n) => (screen.getByLabelText(`Digit ${n}`) as HTMLInputElement).value)).toEqual([
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+        ]);
         for (const message of ["Invalid code", "That code didn't work. Try the next one.", "offline"]) {
             fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
             expect(await screen.findByText(message)).toBeTruthy();
@@ -122,12 +131,45 @@ describe("UserLoginForm", () => {
         expect(mocks.verifyTotp).toHaveBeenLastCalledWith({ code: "123456", trustDevice: false });
     });
 
+    it("asks for all six digits, moves box to box as they are typed, and back on Backspace", async () => {
+        mocks.signIn.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+        mocks.verifyTotp.mockResolvedValue({ error: null });
+        render(<UserLoginForm callbackUrl="/" />);
+        signIn();
+        const box = (n: number) => screen.getByLabelText(`Digit ${n}`) as HTMLInputElement;
+        await screen.findByLabelText("Digit 1");
+        expect(document.activeElement).toBe(box(1));
+        fireEvent.change(box(1), { target: { value: "4" } });
+        expect(document.activeElement).toBe(box(2));
+        fireEvent.change(box(2), { target: { value: "x" } });
+        expect(box(2).value).toBe("");
+        fireEvent.keyDown(box(2), { key: "Backspace" });
+        expect(document.activeElement).toBe(box(1));
+        expect(box(1).value).toBe("");
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+        expect(await screen.findByText("Enter all six digits.")).toBeTruthy();
+        expect(mocks.verifyTotp).not.toHaveBeenCalled();
+        fireEvent.paste(box(3), { clipboardData: { getData: () => "987 654" } });
+        expect(box(6).value).toBe("4");
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+        await waitFor(() => expect(mocks.verifyTotp).toHaveBeenCalledWith({ code: "987654", trustDevice: false }));
+    });
+
+    it("goes back from the code to the password on the sign-in page", async () => {
+        mocks.signIn.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+        render(<UserLoginForm callbackUrl="/" standalone />);
+        signIn();
+        expect(await screen.findByRole("heading", { name: "Two-factor authentication" })).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Back" }));
+        expect(screen.getByLabelText("Password")).toBeTruthy();
+    });
+
     it("also shows a non-error failure while verifying the code", async () => {
         mocks.signIn.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
         mocks.verifyTotp.mockRejectedValue("rate limited");
         render(<UserLoginForm callbackUrl="/" />);
         signIn();
-        fireEvent.change(await screen.findByLabelText("Code"), { target: { value: "654321" } });
+        fireEvent.change(await screen.findByLabelText("Digit 1"), { target: { value: "654321" } });
         fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
         expect(await screen.findByText("rate limited")).toBeTruthy();
     });

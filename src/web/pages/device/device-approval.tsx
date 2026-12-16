@@ -45,7 +45,7 @@ export function DeviceApproval({
 
     if (outcome)
         return (
-            <p className="text-copy-14 text-muted-foreground">
+            <p className="pb-notice" role="status">
                 {outcome === "approved"
                     ? "Your terminal is signed in. You can close this tab."
                     : "Denied. Your terminal isn't signed in."}
@@ -53,16 +53,16 @@ export function DeviceApproval({
         );
 
     return (
-        <div className="space-y-6">
-            <div className="space-y-1 text-center">
-                <p className="font-mono text-heading-24">{userCode}</p>
-                <p className="text-copy-13 text-muted-foreground">Approve only if your terminal shows this code.</p>
+        <div className="pb-stack pb-device">
+            <div className="pb-device-code">
+                <b>{userCode}</b>
+                <span>Approve only if your terminal shows this code.</span>
             </div>
-            <div className="flex flex-col gap-3">
-                <Label>Organization</Label>
-                <p className="text-copy-14">{organizationName}</p>
+            <div className="field">
+                <span className="label">Organization</span>
+                <span className="pb-org-line">{organizationName}</span>
             </div>
-            <div className="flex flex-col gap-3">
+            <div className="field">
                 <Label htmlFor="device-role">Access</Label>
                 <ChoiceSelect
                     triggerProps={{ id: "device-role" }}
@@ -72,22 +72,33 @@ export function DeviceApproval({
                 />
             </div>
             {projects.length > 0 && (
-                <div className="flex flex-col gap-3">
-                    <Label>Projects</Label>
-                    <ProjectChecklist
-                        projects={projects}
-                        value={approval.projectIds}
-                        onChange={(projectIds) => setApproval({ ...approval, projectIds })}
-                    />
-                    <p className="text-copy-13 text-muted-foreground">None selected = all Projects.</p>
+                <div className="field">
+                    <span className="label">Projects</span>
+                    <div className="pb-projects">
+                        <ProjectChecklist
+                            projects={projects}
+                            value={approval.projectIds}
+                            onChange={(projectIds) => setApproval({ ...approval, projectIds })}
+                        />
+                    </div>
+                    <span className="hint">None selected = all Projects.</span>
                 </div>
             )}
-            {error && <p className="text-copy-14 text-danger">{error}</p>}
-            <div className="flex gap-2">
-                <Button className="flex-1" disabled={pending} onClick={Actions.handler(() => decide("approved"))}>
+            {error && (
+                <p className="pb-error" role="alert">
+                    {error}
+                </p>
+            )}
+            <div className="pb-two-btn">
+                <Button size="lg" disabled={pending} onClick={Actions.handler(() => decide("approved"))}>
                     Approve
                 </Button>
-                <Button variant="outline" disabled={pending} onClick={Actions.handler(() => decide("denied"))}>
+                <Button
+                    size="lg"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={Actions.handler(() => decide("denied"))}
+                >
                     Deny
                 </Button>
             </div>
@@ -101,7 +112,7 @@ export function DeviceCodeForm({ invalid }: { invalid: boolean }) {
     const [code, setCode] = useState("");
     return (
         <form
-            className="space-y-3"
+            className="pb-form"
             onSubmit={(event) => {
                 event.preventDefault();
                 CatchUtils.detach(
@@ -111,20 +122,23 @@ export function DeviceCodeForm({ invalid }: { invalid: boolean }) {
             }}
         >
             {invalid && (
-                <p className="text-copy-14 text-muted-foreground">
+                <p className="pb-notice" role="status">
                     That code expired or was already used. Run fastploy login again.
                 </p>
             )}
-            <Label htmlFor="device-code">Code</Label>
-            <Input
-                id="device-code"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                placeholder="ABCD-EFGH"
-                autoComplete="off"
-                className="font-mono"
-            />
-            <Button type="submit" className="w-full" disabled={!code.trim()}>
+            <div className="field">
+                <Label htmlFor="device-code">Code</Label>
+                <Input
+                    id="device-code"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    placeholder="ABCD-EFGH"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono"
+                />
+            </div>
+            <Button type="submit" size="lg" disabled={!code.trim()}>
                 Continue
             </Button>
         </form>

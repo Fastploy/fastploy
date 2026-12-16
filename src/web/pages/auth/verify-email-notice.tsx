@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { IconMailFilled } from "@tabler/icons-react";
+import { PublicMark, PublicTakeover, PublicTitle } from "@/web/components/custom/public-page";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/web/components/ui/card";
 import { authClient } from "@/web/lib/auth-client";
 import { Actions } from "@/web/lib/utils/actions.utils";
 
@@ -38,30 +39,32 @@ export function VerifyEmailNotice({ email, callbackUrl }: { email: string; callb
     };
 
     return (
-        <Card className="w-full">
-            <CardHeader>
-                <CardTitle>Check your email</CardTitle>
-                <CardDescription role="status">
-                    Open the link we sent to <span className="text-foreground">{email}</span> within an hour, then sign
-                    in.
-                </CardDescription>
-            </CardHeader>
-            <CardFooter className="flex-col items-stretch gap-3">
+        <PublicTakeover>
+            <PublicMark icon={IconMailFilled} />
+            <PublicTitle
+                title="Check your email"
+                lede={
+                    <span role="status">
+                        Open the link we sent to <strong>{email}</strong> within an hour, then sign in.
+                    </span>
+                }
+            />
+            <div className="pb-stack">
                 {outcome && (
                     <p
                         {...(outcome.ok ? { "aria-live": "polite" } : { role: "alert" })}
-                        className={outcome.ok ? "text-sm" : "text-sm text-danger"}
+                        className={outcome.ok ? "pb-notice" : "pb-error"}
                     >
                         {outcome.message}
                     </p>
                 )}
-                <Button variant="outline" disabled={sending} onClick={Actions.handler(sendAgain)}>
+                <Button size="lg" variant="outline" disabled={sending} onClick={Actions.handler(sendAgain)}>
                     Send another link
                 </Button>
-                <a href={signInHref(callbackUrl)} className="text-center text-sm underline">
+                <a href={signInHref(callbackUrl)} className="pb-text-link">
                     Return to sign in
                 </a>
-            </CardFooter>
-        </Card>
+            </div>
+        </PublicTakeover>
     );
 }

@@ -8,7 +8,19 @@ import { Actions } from "@/web/lib/utils/actions.utils";
  * Signs out and opens sign-in, which then leads back to `returnTo`. A `fragment`, such as an invitation's token,
  * rides along in the address bar and never reaches the server.
  */
-export function SwitchAccountButton({ returnTo, fragment }: { returnTo: string; fragment?: string }) {
+export function SwitchAccountButton({
+    returnTo,
+    fragment,
+    label = "Switch account",
+    variant = "outline",
+    size = "default",
+}: {
+    returnTo: string;
+    fragment?: string;
+    label?: string;
+    variant?: "default" | "outline" | "ghost";
+    size?: "default" | "lg";
+}) {
     const [pending, setPending] = useState(false);
     const switchAccount = async () => {
         setPending(true);
@@ -25,8 +37,14 @@ export function SwitchAccountButton({ returnTo, fragment }: { returnTo: string; 
         }
     };
     return (
-        <Button variant="outline" className="w-full" disabled={pending} onClick={Actions.handler(switchAccount)}>
-            {pending ? "Signing out…" : "Switch account"}
+        <Button
+            variant={variant}
+            size={size}
+            className="w-full"
+            disabled={pending}
+            onClick={Actions.handler(switchAccount)}
+        >
+            {pending ? "Signing out…" : label}
         </Button>
     );
 }

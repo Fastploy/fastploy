@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useRouteContext } from "@tanstack/react-router";
+import { Outlet, useLocation, useMatches, useRouteContext } from "@tanstack/react-router";
 import { Suspense } from "react";
 import AppLiveStatusProvider from "@/web/components/custom/app-live-status-provider";
 import { ConfirmDialog } from "@/web/components/custom/confirm-dialog";
@@ -7,6 +7,7 @@ import { GenericDialog } from "@/web/components/custom/generic-dialog";
 import { InputDialog } from "@/web/components/custom/input-dialog";
 import { PageSkeleton } from "@/web/components/custom/page-header";
 import PageViewport from "@/web/components/custom/page-viewport";
+import { PublicPage } from "@/web/components/custom/public-page";
 import TimeZoneProvider from "@/web/components/custom/time-zone-provider";
 import { Toaster } from "@/web/components/ui/sonner";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
@@ -33,10 +34,21 @@ function Page() {
  */
 const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(\/|$)/;
 
-/** The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. */
+/**
+ * The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. A standalone page (sign-in,
+ * a CLI login, an invitation) is alone for everyone, and shows at once: its ground and footer stand while its code and
+ * `/me` load, so its card arriving moves nothing.
+ */
 function Frame() {
     const signedIn = useSignedIn();
     const pathname = useLocation({ select: (location) => location.pathname });
+    const standalone = useMatches({ select: (matches) => matches.some((match) => match.staticData?.standalone) });
+    if (standalone)
+        return (
+            <Suspense fallback={<PublicPage />}>
+                <Outlet />
+            </Suspense>
+        );
     // While /me answers, a dashboard page already stands in its frame, so nothing moves when it arrives.
     if (signedIn === undefined && !PUBLIC_PAGES.test(pathname))
         return (

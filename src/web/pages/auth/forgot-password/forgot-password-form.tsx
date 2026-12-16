@@ -3,12 +3,12 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { type PasswordResetRequestInputSchema, passwordResetRequestInputSchemaZod } from "@/shared/model/auth-form";
 import { InputFormField } from "@/web/components/custom/input-form-field";
-import { Card, CardContent } from "@/web/components/ui/card";
+import { PublicNotice } from "@/web/components/custom/public-page";
 import { Form } from "@/web/components/ui/form";
 import { Link } from "@/web/components/ui/link";
 import { authClient } from "@/web/lib/auth-client";
 import { Actions } from "@/web/lib/utils/actions.utils";
-import { AuthNotice, SignInFooter } from "../sign-in-footer";
+import { SignInFooter } from "../sign-in-footer";
 
 /** The same answer for every address, so the page never tells whether an account exists. */
 const SENT_MESSAGE = "If an account uses this email, a reset link is on its way. It works once, for one hour.";
@@ -36,26 +36,22 @@ export default function ForgotPasswordForm() {
         }
     };
 
-    if (sent) return <AuthNotice message={SENT_MESSAGE} />;
+    if (sent) return <PublicNotice message={SENT_MESSAGE} />;
 
     return (
-        <Card className="w-full">
-            <Form {...form}>
-                <form method="post" onSubmit={Actions.handler(form.handleSubmit(requestReset))} className="space-y-8">
-                    <CardContent className="space-y-4 pt-6">
-                        <InputFormField
-                            control={form.control}
-                            name="email"
-                            label="Email"
-                            inputProps={{ type: "email", autoComplete: "email" }}
-                        />
-                        <Link href="/auth" className="block text-sm text-muted-foreground underline">
-                            Back to sign in
-                        </Link>
-                    </CardContent>
-                    <SignInFooter loading={loading} errorMessages={errorMessages} label="Send reset link" />
-                </form>
-            </Form>
-        </Card>
+        <Form {...form}>
+            <form method="post" onSubmit={Actions.handler(form.handleSubmit(requestReset))} className="pb-form">
+                <InputFormField
+                    control={form.control}
+                    name="email"
+                    label="Email"
+                    inputProps={{ type: "email", autoComplete: "email" }}
+                />
+                <Link href="/auth" className="pb-text-link">
+                    Back to sign in
+                </Link>
+                <SignInFooter loading={loading} errorMessages={errorMessages} label="Send reset link" />
+            </form>
+        </Form>
     );
 }

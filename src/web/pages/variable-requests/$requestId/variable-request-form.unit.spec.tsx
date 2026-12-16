@@ -27,18 +27,24 @@ describe("VariableRequestForm", () => {
 
     it("masks each value, marks names that are set, and completes when every name has one", async () => {
         api.answer(appContracts.fulfillVariableRequest, status({ completedAt: new Date() }));
-        render(<VariableRequestForm requestId="r-1" status={status()} />);
+        render(
+            <VariableRequestForm
+                destination="Variables of web in Shop / Production"
+                requestId="r-1"
+                status={status()}
+            />,
+        );
 
         const stripe = screen.getByLabelText("STRIPE_SECRET_KEY") as HTMLInputElement;
         expect(stripe.type).toBe("password");
-        expect(stripe.placeholder).toBe("Saved. Type to replace.");
-        const save = screen.getByRole("button", { name: "Save values" }) as HTMLButtonElement;
+        expect(stripe.placeholder).toBe("Leave blank to keep the saved value");
+        const save = screen.getByRole("button", { name: "Save variables" }) as HTMLButtonElement;
         expect(save.disabled).toBe(true);
 
         fireEvent.change(screen.getByLabelText("RESEND_API_KEY"), { target: { value: "re_1" } });
         fireEvent.click(save);
 
-        await waitFor(() => expect(screen.getByText("All values saved. You can close this tab.")).toBeTruthy());
+        await waitFor(() => expect(screen.getByRole("heading", { name: "All values saved" })).toBeTruthy());
         expect(api.calls[0]).toMatchObject({
             params: { requestId: "r-1" },
             body: { values: { RESEND_API_KEY: "re_1" } },
@@ -46,8 +52,14 @@ describe("VariableRequestForm", () => {
     });
 
     it("says which names are saved and reveals a value on request", () => {
-        render(<VariableRequestForm requestId="r-1" status={status()} />);
-        expect(screen.getByText("Saved")).toBeTruthy();
+        render(
+            <VariableRequestForm
+                destination="Variables of web in Shop / Production"
+                requestId="r-1"
+                status={status()}
+            />,
+        );
+        expect(screen.getByText("Saved. Type to replace.")).toBeTruthy();
         expect(screen.getByText("Required")).toBeTruthy();
 
         const resend = screen.getByLabelText("RESEND_API_KEY") as HTMLInputElement;
@@ -63,20 +75,40 @@ describe("VariableRequestForm", () => {
             new ApiProblem(500, {}),
         ];
         api.answer(appContracts.fulfillVariableRequest, () => answers.shift());
-        render(<VariableRequestForm requestId="r-1" status={status()} />);
+        render(
+            <VariableRequestForm
+                destination="Variables of web in Shop / Production"
+                requestId="r-1"
+                status={status()}
+            />,
+        );
         fireEvent.change(screen.getByLabelText("RESEND_API_KEY"), { target: { value: "x" } });
 
-        fireEvent.click(screen.getByRole("button", { name: "Save values" }));
+        fireEvent.click(screen.getByRole("button", { name: "Save variables" }));
         await waitFor(() => expect(screen.getByText("This request expired. Ask for a new link.")).toBeTruthy());
-        fireEvent.click(screen.getByRole("button", { name: "Save values" }));
+        fireEvent.click(screen.getByRole("button", { name: "Save variables" }));
         await waitFor(() => expect(screen.getByText("Something failed on our side. Try again.")).toBeTruthy());
     });
 
     it("says when the request is already complete or expired", () => {
-        render(<VariableRequestForm requestId="r-1" status={status({ completedAt: new Date() })} />);
-        expect(screen.getByText("All values saved. You can close this tab.")).toBeTruthy();
+        render(
+            <VariableRequestForm
+                destination="Variables of web in Shop / Production"
+                requestId="r-1"
+                status={status({ completedAt: new Date() })}
+            />,
+        );
+        expect(screen.getByRole("heading", { name: "All values saved" })).toBeTruthy();
+        expect(screen.getByText("Variables of web in Shop / Production")).toBeTruthy();
         cleanup();
-        render(<VariableRequestForm requestId="r-1" status={status({ expired: true })} />);
-        expect(screen.getByText("This request expired. Ask for a new link.")).toBeTruthy();
+        render(
+            <VariableRequestForm
+                destination="Variables of web in Shop / Production"
+                requestId="r-1"
+                status={status({ expired: true })}
+            />,
+        );
+        expect(screen.getByRole("heading", { name: "Request expired" })).toBeTruthy();
+        expect(screen.getByText("fastploy env request")).toBeTruthy();
     });
 });

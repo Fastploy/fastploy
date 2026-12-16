@@ -1,6 +1,6 @@
-import { IconShieldLock as ShieldLock } from "@tabler/icons-react";
+import { IconLockFilled } from "@tabler/icons-react";
 import type { ReactNode } from "react";
-import CenteredPage from "@/web/components/custom/centered-page";
+import { StatePage } from "@/web/components/custom/state-page";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { type Permissions, usePermissions } from "./use-permissions";
@@ -9,12 +9,32 @@ type Capability = Exclude<keyof Permissions["can"], "operator">;
 
 /** The page in place of one the person may not open: the server would refuse what it shows. */
 export function NoAccess() {
+    const { me } = usePermissions();
+    const organization = me?.organization?.name;
     return (
-        <CenteredPage icon={ShieldLock} title="No access" description="Ask an admin for access.">
-            <Button variant="outline" asChild>
-                <Link href="/">Back to Overview</Link>
-            </Button>
-        </CenteredPage>
+        <StatePage
+            icon={IconLockFilled}
+            title="No access"
+            actions={
+                <>
+                    <Button asChild>
+                        <Link href="/">Back to Overview</Link>
+                    </Button>
+                    <Button variant="outline" asChild>
+                        <Link href="/settings/account">Account and security</Link>
+                    </Button>
+                </>
+            }
+        >
+            {organization ? (
+                <>
+                    You don't have permission to view this page in <strong>{organization}</strong>. Ask an Organization
+                    admin for access.
+                </>
+            ) : (
+                "You don't have permission to view this page. Ask an Organization admin for access."
+            )}
+        </StatePage>
     );
 }
 
