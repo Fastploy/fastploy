@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.87.1](https://github.com/Fastploy/fastploy/compare/v0.87.0...v0.87.1) (2026-12-16)
+
+### Bug Fixes
+
+* **ui:** name the Server on every Server Alert, old and new ([#169](https://github.com/Fastploy/fastploy/issues/169)) ([4682159](https://github.com/Fastploy/fastploy/commit/4682159f4887e784a7e1987784756b4e85c8eb1e))
+
 ## [0.87.0](https://github.com/Fastploy/fastploy/compare/v0.86.0...v0.87.0) (2026-12-16)
 
 ### Features
