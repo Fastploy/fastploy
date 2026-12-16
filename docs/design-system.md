@@ -230,6 +230,9 @@ The frame is the redesign's shell (`AppFrame`, `src/web/design-shell.css`, porte
   menu button and closed by the scrim, Escape or a navigation; the trail shows only the current page.
 - **First load.** While the session is read, the frame, an empty top bar and the page skeleton
   are already in place, so nothing moves when the sidebar arrives.
+- **Page switches.** The sidebar marks the new page at once; the page on screen stays until the
+  new one is ready, which waits up to 300 ms for its first reads, then shows once, with its data.
+  A slower page shows its own loading state, laid out as the page is. The frame never blanks.
 
 ## Elevation and rings
 

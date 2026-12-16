@@ -1,6 +1,5 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { createApiClient } from "@/shared/api/client";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
@@ -8,7 +7,7 @@ import { CatchUtils } from "@/shared/utils/catch.utils";
 import { LiveAnnouncer } from "@/web/lib/accessibility/live-announcer";
 import { RouteFocus } from "@/web/lib/accessibility/use-route-focus";
 import { ApiProvider } from "@/web/lib/api/api-provider";
-import { createQueryClient } from "@/web/lib/api/query-client";
+import { createDashboardClients, type DashboardClients } from "@/web/lib/api/dashboard-clients";
 import { SignInDialog } from "@/web/lib/api/sign-in-dialog";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useLiveChanges } from "@/web/lib/api/use-live-changes";
@@ -65,13 +64,12 @@ function SessionEffects({
 
 /**
  * Every provider the dashboard's client side needs, mounted once by the root route: TanStack Query, the typed API
- * client, live changes, the live announcer and route focus, and the sign-in prompt.
+ * client, live changes, the live announcer and route focus, and the sign-in prompt. The router's `clients` are the ones its
+ * loaders read through; without them, such as in a test, the providers make their own.
  */
-export function AppProviders({ children }: { children: ReactNode }) {
+export function AppProviders({ clients, children }: { clients?: DashboardClients; children: ReactNode }) {
     const [signInOpen, setSignInOpen] = useState(false);
-    const onProblem = useRef<(error: unknown) => void>(() => undefined);
-    const [queryClient] = useState(() => createQueryClient({ onProblem: (error) => onProblem.current(error) }));
-    const [client] = useState(() => createApiClient({ origin: "" }));
+    const [{ queryClient, client, onProblem }] = useState(() => clients ?? createDashboardClients());
     const [askToSignIn] = useState(() => () => setSignInOpen(true));
     const signedInAgain = () => {
         setSignInOpen(false);

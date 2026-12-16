@@ -1,9 +1,10 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { CatchUtils } from "@/shared/utils/catch.utils";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 
 export function useSearchParams(): URLSearchParams {
-    const search = useLocation({ select: (location) => location.searchStr });
+    const search = usePageLocation((location) => location.searchStr);
     return useMemo(() => new URLSearchParams(search), [search]);
 }
 
@@ -13,7 +14,7 @@ export function useSearchParams(): URLSearchParams {
  */
 export function useSetSearchParam(param: string) {
     const navigate = useNavigate();
-    const pathname = useLocation({ select: (location) => location.pathname });
+    const pathname = usePageLocation((location) => location.pathname);
     const searchParams = useSearchParams();
     return useCallback(
         (value: string) => {

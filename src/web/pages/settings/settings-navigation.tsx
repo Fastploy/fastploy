@@ -6,14 +6,14 @@ import {
     IconTerminal2Filled as Terminal,
     IconUserFilled as User,
 } from "@tabler/icons-react";
-import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Link } from "@/web/components/ui/link";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 
 /** The design's settings sub-nav: Account, then the Organization's pages for those who manage it. */
 export default function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
-    const path = useLocation({ select: (location) => location.pathname });
+    const path = usePageLocation((location) => location.pathname);
     const nav = useRef<HTMLElement>(null);
     const groups = [
         {

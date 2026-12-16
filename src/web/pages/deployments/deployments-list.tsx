@@ -15,8 +15,8 @@ import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { deploymentOrigin } from "@/web/pages/project/app/$appId/overview/deployments.utils";
 import { dayLabel, groupByDay, isRequestedRebuild } from "./deployment-history.utils";
 import { DeploymentListItem, type DeploymentListRow } from "./deployment-row";
+import { DEPLOYMENTS_PAGE_SIZE } from "./deployments-paging";
 
-const PAGE_SIZE = 50;
 const ALL = "all";
 /** How long the search waits after the last key before it asks the API. */
 const SEARCH_DELAY_MS = 250;
@@ -111,7 +111,7 @@ export default function DeploymentsList() {
     const search = useDebounced(filters.search.trim());
     const list = useApiInfiniteQuery(appContracts.listDeployments, {
         query: {
-            limit: PAGE_SIZE,
+            limit: DEPLOYMENTS_PAGE_SIZE,
             ...(search ? { search } : {}),
             ...(filters.projectId !== ALL ? { projectId: filters.projectId } : {}),
             ...(filters.environmentId !== ALL ? { environmentId: filters.environmentId } : {}),

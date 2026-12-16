@@ -1,3 +1,5 @@
+import type { ApiClient } from "@/shared/api/client";
+import { createQueryClient } from "./lib/api/query-client";
 import { router } from "./router";
 
 /** The route a path opens, and the IDs it names. */
@@ -40,5 +42,55 @@ describe("the dashboard's routes", () => {
             stackId: "s-1",
             tab: "plan",
         });
+    });
+
+    it("loads each page's code with its first reads, before the page shows", () => {
+        for (const path of ["/projects", "/deployments", "/compute/c-1", "/settings/account", "/operator/users/u-1"]) {
+            const route = router.routesById[routeOf(path).route as keyof typeof router.routesById];
+            expect(route.options.loader, path).toBeTypeOf("function");
+        }
+        expect(router.routesById["/$projectId/$environmentId"].options.loader).toBeTypeOf("function");
+    });
+
+    it("keeps the frame while a page loads or fails: only the page area shows it", () => {
+        expect(router.options.defaultPreload).toBe("intent");
+        // TanStack Query decides what is fresh, so every hover or navigation asks the loader.
+        expect(router.options.defaultPreloadStaleTime).toBe(0);
+        expect(router.options.defaultPendingComponent).toBeDefined();
+        expect(router.options.defaultErrorComponent).toBeDefined();
+        expect(router.routesById.__root__.options.pendingComponent).toBeUndefined();
+    });
+
+    it("waits for a page only on a switch to it, never on the first load or a change on the page", async () => {
+        // The page's code, as a hover would have loaded it already.
+        await import("./pages/alerts/page");
+        vi.useFakeTimers();
+        const queryClient = createQueryClient({ onProblem: () => undefined });
+        const clients = {
+            queryClient,
+            client: { call: () => new Promise(() => undefined) } as unknown as ApiClient,
+            onProblem: { current: () => undefined },
+        };
+        const load = (cause: "preload" | "enter" | "stay") => {
+            let settled = false;
+            const loader = router.routesById["/alerts"].options.loader as (context: unknown) => Promise<void>;
+            void loader({ context: { clients }, params: {}, deps: { search: {} }, cause }).then(() => {
+                settled = true;
+            });
+            return () => settled;
+        };
+        // Nothing loaded yet, so this is the first load: the frame shows at once.
+        const first = load("enter");
+        const stay = load("stay");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(first()).toBe(true);
+        expect(stay()).toBe(true);
+        // A hovered link waits for its reads, at most the wait.
+        const hovered = load("preload");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(hovered()).toBe(false);
+        await vi.advanceTimersByTimeAsync(300);
+        expect(hovered()).toBe(true);
+        vi.useRealTimers();
     });
 });

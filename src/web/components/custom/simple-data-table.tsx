@@ -1,4 +1,3 @@
-import { useLocation } from "@tanstack/react-router";
 import {
     type ColumnDef,
     type ColumnFiltersState,
@@ -39,6 +38,7 @@ import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { DataTablePagination } from "@/web/components/ui/pagination";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/web/components/ui/table";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 import { LIST_PAGE_SIZE } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -92,7 +92,7 @@ type SimpleDataTableProps<TData> = {
 const SEARCH_THRESHOLD = 8;
 
 export function SimpleDataTable<TData extends object>(props: SimpleDataTableProps<TData>) {
-    const pathName = useLocation({ select: (location) => location.pathname });
+    const pathName = usePageLocation((location) => location.pathname);
     const storageKey = `table-${props.tableIdentifier ?? pathName}`;
     return <DataTable key={storageKey} storageKey={storageKey} {...props} />;
 }

@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from "@tanstack/react-router";
+import { Outlet, useLocation, useRouteContext } from "@tanstack/react-router";
 import { Suspense } from "react";
 import AppLiveStatusProvider from "@/web/components/custom/app-live-status-provider";
 import { ConfirmDialog } from "@/web/components/custom/confirm-dialog";
@@ -10,6 +10,7 @@ import PageViewport from "@/web/components/custom/page-viewport";
 import TimeZoneProvider from "@/web/components/custom/time-zone-provider";
 import { Toaster } from "@/web/components/ui/sonner";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
+import type { DashboardClients } from "@/web/lib/api/dashboard-clients";
 import { AppProviders, useSignedIn } from "@/web/lib/app-providers";
 import { documentCookies, readSidebarPrefs, readTimeZonePrefs } from "@/web/lib/utils/browser-prefs.utils";
 import { AppFrame } from "./shell/app-frame";
@@ -67,8 +68,10 @@ function Frame() {
 
 /** The dashboard's root: its providers, the frame, and the dialogs every page can open. */
 export default function RootLayout() {
+    // The router's query cache and client, the ones its loaders read through.
+    const { clients } = useRouteContext({ strict: false }) as { clients?: DashboardClients };
     return (
-        <AppProviders>
+        <AppProviders clients={clients}>
             <TimeZoneProvider prefs={readTimeZonePrefs(documentCookies())}>
                 {/* Dialogs render outside the sidebar, so tooltips need a provider above both. */}
                 <TooltipProvider>

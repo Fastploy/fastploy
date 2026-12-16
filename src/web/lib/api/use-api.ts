@@ -6,22 +6,8 @@ import { type KeyPrefix, keys } from "@/shared/api/keys";
 import { ApiProblem } from "@/shared/api/problem";
 import { useAnnounce } from "@/web/lib/accessibility/live-announcer";
 import { useApiContext } from "./api-provider";
+import { apiPages, apiQuery, callWith, type PagedContract } from "./api-queries";
 import { presentProblem } from "./problem-ui";
-
-/** One call through the typed client, with the signal that stops it when its query is no longer needed. */
-function callWith<C extends Contract>(
-    client: ApiClient,
-    contract: C,
-    input: InputOf<C>,
-    signal?: AbortSignal,
-): Promise<OutputOf<C>> {
-    const call = client.call as (
-        contract: C,
-        input: InputOf<C>,
-        options: { signal?: AbortSignal },
-    ) => Promise<OutputOf<C>>;
-    return call(contract, input, { signal });
-}
 
 /** Shows a failed change as a toast. A 401 shows nothing here, since the sign-in prompt opens for it. */
 function showProblemToast(error: unknown) {
@@ -41,11 +27,7 @@ export function useApiQuery<C extends Contract>(
     options: Omit<UseQueryOptions<OutputOf<C>, unknown>, "queryKey" | "queryFn"> = {},
 ) {
     const { client } = useApiContext();
-    return useQuery({
-        queryKey: keys.of(contract, input as SentInput),
-        queryFn: ({ signal }) => callWith(client, contract, input, signal),
-        ...options,
-    });
+    return useQuery({ ...apiQuery(client, contract, input), ...options });
 }
 
 type MutationOptions<C extends Contract> = {
@@ -96,25 +78,7 @@ export function useApiMutation<C extends Contract>(contract: C, options: Mutatio
     return Object.assign(mutation, { problems });
 }
 
-type Paged = { nextCursor: string | null };
-
-/** A list that pages (`pageQuery` and `page`, src/shared/api/paging.ts), read forward one page at a time. */
-export function useApiInfiniteQuery<C extends Contract & { response: { _zod: { output: Paged } } }>(
-    contract: C,
-    input: InputOf<C> = {} as InputOf<C>,
-) {
+export function useApiInfiniteQuery<C extends PagedContract>(contract: C, input: InputOf<C> = {} as InputOf<C>) {
     const { client } = useApiContext();
-    const sent = input as SentInput;
-    return useInfiniteQuery({
-        queryKey: keys.of(contract, sent),
-        initialPageParam: undefined as string | undefined,
-        queryFn: ({ pageParam, signal }) =>
-            callWith(
-                client,
-                contract,
-                { ...sent, query: { ...sent.query, ...(pageParam ? { cursor: pageParam } : {}) } } as InputOf<C>,
-                signal,
-            ),
-        getNextPageParam: (last: OutputOf<C>) => (last as Paged).nextCursor ?? undefined,
-    });
+    return useInfiniteQuery(apiPages(client, contract, input));
 }

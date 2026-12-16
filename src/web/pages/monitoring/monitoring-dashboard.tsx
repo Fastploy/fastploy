@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { MetricRange } from "@/shared/model/metrics.model";
 import { MetricRangePicker } from "@/web/components/custom/metric-chart-card";
 import PageHeader from "@/web/components/custom/page-header";
@@ -8,6 +8,18 @@ import AppVolumeMonitoring from "./app-volumes-monitoring";
 import ResourceNodes from "./monitoring-servers";
 
 const ALL_CLUSTERS = "all";
+const TITLE = "Monitoring";
+const DESCRIPTION = "Usage across your Compute, live and over the last 30 days.";
+
+/** The page while its Compute list loads or failed: the same header, without the pickers that need the list. */
+export function MonitoringPlaceholder({ children }: { children: ReactNode }) {
+    return (
+        <div className="flex flex-col gap-8">
+            <PageHeader title={TITLE} description={DESCRIPTION} />
+            {children}
+        </div>
+    );
+}
 
 /** The Compute picker and range over Servers', Apps' and Volumes' usage, each section reading its own. */
 export default function MonitoringDashboard({
@@ -24,8 +36,8 @@ export default function MonitoringDashboard({
     return (
         <div className="flex flex-col gap-8">
             <PageHeader
-                title="Monitoring"
-                description="Usage across your Compute, live and over the last 30 days."
+                title={TITLE}
+                description={DESCRIPTION}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <MetricRangePicker value={range} onChange={setRange} />

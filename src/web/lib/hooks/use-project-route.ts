@@ -1,5 +1,6 @@
-import { useLocation, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useMemo, useSyncExternalStore } from "react";
+import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 
 /**
  * The IDs a Project route names: `/:project/:environment/:app/:tab` and `/:project/:environment/stacks/:stack/:tab`.
@@ -19,7 +20,7 @@ export interface ProjectRoute {
  */
 export function useProjectRoute(): ProjectRoute {
     const router = useRouter();
-    const pathname = useLocation({ select: (location) => location.pathname });
+    const pathname = usePageLocation((location) => location.pathname);
     return useMemo(() => ({ ...router.getMatchedRoutes(pathname)[1] }), [router, pathname]);
 }
 
