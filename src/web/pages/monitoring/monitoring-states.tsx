@@ -1,5 +1,5 @@
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
-import { ConnectComputeDialog } from "../compute/compute-dialogs";
+import { AddServerLink } from "../compute/add-server-link";
 
 /** The design's empty chart: an axis and a dashed line still to be drawn. */
 function EmptyChartArt() {
@@ -41,7 +41,7 @@ export function MonitoringEmpty({ unreachable }: { unreachable?: string }) {
             </p>
             {permissions?.can.manageCompute && (
                 <div className="mt-2">
-                    <ConnectComputeDialog />
+                    <AddServerLink />
                 </div>
             )}
         </div>

@@ -73,7 +73,7 @@ const screens: Screen[] = [
         name: "compute",
         role: "owner",
         path: () => "/compute",
-        ready: (page) => [page.getByText("2 Environments · 2 Apps")],
+        ready: (page) => [page.getByRole("link", { name: "Add a Server" })],
     },
     {
         name: "backups",

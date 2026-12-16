@@ -2346,3 +2346,1209 @@ button.stat[aria-selected="true"] .stat-label {
         animation: none;
     }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Compute (compute.html, compute-detail.html, add-compute.html): each Compute a section with its Servers as rows;
+   a Compute's page with its Servers as columns and a Server's drawer; the Add Server flow.
+   --------------------------------------------------------------------------------------------------------------- */
+.compute .mono {
+    font-family: var(--mono);
+    font-size: 0.93em;
+    letter-spacing: -0.01em;
+}
+.compute .cp-term {
+    cursor: help;
+    text-decoration: underline dotted var(--ink-4);
+    text-underline-offset: 3px;
+    border-radius: var(--r-xs);
+}
+.compute .cp-skel-line {
+    display: block;
+    height: 56px;
+    border-radius: 0;
+}
+.compute .cp-meta-wait {
+    display: inline-block;
+    width: 180px;
+    height: 12px;
+    /* As tall as the line of text it holds. */
+    margin-block: calc((1lh - 12px) / 2);
+}
+.compute .cp-none {
+    padding: 18px 14px;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+
+/* The list: a Compute is a section, its header line, then its Servers as rows */
+.compute .cp-cmp {
+    margin-top: 36px;
+}
+.compute .cp-cmp:first-child {
+    margin-top: 0;
+}
+.compute .cp-cmp-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    min-height: 36px;
+}
+.compute .cp-cmp-head .grow {
+    flex: 1;
+    min-width: 0;
+}
+.compute .cp-cmp-head h2 {
+    font-size: var(--t-16);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.compute .cp-cmp-head h2 a {
+    border-radius: var(--r-xs);
+}
+.compute .cp-cmp-head h2 a:hover,
+.compute .cp-meta a:hover,
+.compute .page-head .sub a:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+}
+.compute .cp-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    margin-top: 2px;
+}
+.compute .cp-cmp-head .actions {
+    margin-left: auto;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.compute .cp-uses {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.compute .cp-uses .chip {
+    height: 22px;
+    max-width: 160px;
+}
+.compute .cp-uses .chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.compute .cp-srv {
+    display: grid;
+    grid-template-columns: minmax(150px, 1.1fr) 150px minmax(0, 1.3fr) repeat(3, 76px) 20px;
+    gap: 20px;
+    align-items: center;
+    min-height: 56px;
+    padding: 10px 14px;
+    transition: background var(--fast);
+}
+.compute a.cp-srv:hover {
+    background: var(--hover);
+}
+.compute .cp-srv .name {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.compute .cp-srv .name .mono {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--t-13);
+    color: var(--ink);
+    font-weight: 500;
+}
+.compute .cp-srv .name .status {
+    flex: none;
+}
+.compute .cp-srv .specs {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.compute .cp-roles {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+}
+.compute .cp-m {
+    display: block;
+}
+.compute .cp-m .mlabel {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+}
+.compute .cp-m .mlabel b {
+    font-weight: 500;
+    color: var(--ink-2);
+}
+.compute .cp-m .mlabel b.text-warn-text {
+    color: var(--warn-text);
+}
+.compute .cp-m .meter {
+    margin-top: 6px;
+}
+.compute .cp-srv > .chev {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+}
+.compute .cp-srv .nodata {
+    grid-column: span 3;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+/* A lost Server reports nothing: "No data", then what Fastploy knows and what can be done. Its name is the link,
+   stretched over the row; the actions sit above it. */
+.compute .cp-srv.lost {
+    position: relative;
+    grid-template-rows: 36px auto;
+    row-gap: 2px;
+    padding-bottom: 12px;
+}
+.compute .cp-srv.lost:hover {
+    background: var(--hover);
+}
+.compute .cp-srv.lost .cover {
+    display: flex;
+    min-width: 0;
+    border-radius: var(--r-xs);
+}
+.compute .cp-srv.lost .cover::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+.compute .cp-srv .lost-line {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    font-size: var(--t-12);
+    color: var(--ink-2);
+}
+.compute .cp-srv .lost-line .acts {
+    position: relative;
+    z-index: 1;
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+}
+
+/* No Compute yet: the first run */
+.compute .cp-first-run {
+    padding: 48px 32px 28px;
+    gap: 8px;
+}
+.compute .cp-first-run h3 {
+    font-size: var(--t-16);
+}
+.compute .cp-first-run > p {
+    max-width: 420px;
+}
+.compute .cp-first-steps {
+    counter-reset: fs;
+    list-style: none;
+    margin: 20px 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    max-width: 760px;
+    text-align: left;
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 1px var(--line);
+    background: var(--raised);
+}
+.compute .cp-first-steps li {
+    counter-increment: fs;
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 2px 10px;
+    padding: 14px 16px;
+}
+.compute .cp-first-steps li + li {
+    box-shadow: -1px 0 0 var(--line);
+}
+.compute .cp-first-steps li::before {
+    content: counter(fs);
+    grid-row: span 2;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: var(--t-11);
+    font-weight: 600;
+    color: var(--ink-2);
+    background: var(--selected);
+}
+.compute .cp-first-steps .t {
+    font-weight: 500;
+}
+.compute .cp-first-steps .d {
+    grid-column: 2;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.compute .cp-first-reqs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px 18px;
+    margin-top: 20px;
+    padding-top: 16px;
+    width: 100%;
+    border-top: 1px solid var(--line);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.compute .cp-first-reqs span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.compute .cp-first-reqs svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+}
+
+/* A Compute's page: its head, the tabs, the Servers as columns */
+.compute .cp-head-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+.compute .cp-page-tabs {
+    margin-bottom: 28px;
+}
+.compute .cp-page-tabs .seg {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.compute .cp-notice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 24px;
+    border-radius: var(--r-lg);
+    box-shadow: 0 0 0 1px var(--line);
+    background: var(--surface);
+}
+.compute .cp-notice > svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    color: var(--ink-3);
+}
+.compute .cp-notice.warn > svg {
+    color: var(--warn-text);
+}
+.compute .cp-notice.danger > svg {
+    color: var(--danger-text);
+}
+.compute .cp-notice .grow {
+    flex: 1;
+    min-width: 0;
+}
+.compute .cp-notice .what {
+    font-weight: 500;
+}
+.compute .cp-notice .next {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    margin-top: 2px;
+}
+.compute .cp-res-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+.compute .cp-res-head h2 {
+    font-size: var(--t-14);
+    font-weight: 600;
+}
+.compute .cp-res {
+    --cols: 3;
+    display: grid;
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    gap: 12px;
+}
+.compute .cp-res.one {
+    --cols: 1;
+    max-width: 420px;
+}
+.compute .cp-res.many {
+    --cols: 4;
+}
+.compute .cp-srv-col {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line);
+}
+.compute .cp-srv-col-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 8px;
+    align-items: center;
+    width: 100%;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    text-align: left;
+    transition: background var(--fast);
+}
+.compute button.cp-srv-col-head:hover {
+    background: var(--hover);
+}
+.compute .cp-srv-col-head > svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+}
+.compute button.cp-srv-col-head:hover > svg {
+    color: var(--ink-2);
+}
+.compute .cp-srv-id {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.compute .cp-srv-id .mono {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+    color: var(--ink);
+    font-size: var(--t-13);
+}
+.compute .cp-srv-state {
+    color: var(--ink-2);
+    font-size: var(--t-12);
+    white-space: nowrap;
+}
+.compute .cp-srv-meta {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    min-width: 0;
+}
+.compute .cp-srv-meta .specs {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.compute .cp-srv-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+.compute .cp-srv-gone {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    flex: 1;
+    padding: 14px 12px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.compute .cp-srv-gone b {
+    font-weight: 500;
+    color: var(--ink);
+    font-size: var(--t-13);
+}
+.compute .cp-srv-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+}
+.compute .cp-srv-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--warn) 5%, transparent);
+    font-size: var(--t-12);
+    color: var(--ink-2);
+}
+.compute .cp-srv-col.is-removing .cp-srv-gone {
+    background: color-mix(in srgb, var(--warn) 5%, transparent);
+}
+.compute .cp-srv-meters {
+    display: grid;
+    gap: 7px;
+    padding: 11px 12px 12px;
+    margin-top: auto;
+}
+.compute .cp-srv-meters.none {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    border-top: 1px solid var(--line);
+}
+.compute .cp-meter-row {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) 34px;
+    gap: 10px;
+    align-items: center;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.compute .cp-meter-row .tnum {
+    text-align: right;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+}
+.compute .cp-meter-row .tnum.text-warn-text {
+    color: var(--warn-text);
+}
+.compute .cp-res-cap {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 12px;
+    min-height: 24px;
+    color: var(--ink-2);
+}
+.compute .cp-res-cap .cap-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.compute .cp-res-cap svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+}
+
+/* A Server's drawer: it portals out of the page, so its content carries the `compute` class itself */
+.compute .cp-drawer-name {
+    font-size: var(--t-16);
+}
+.compute .cp-drawer {
+    gap: 20px;
+}
+.compute .cp-drawer .cp-notice {
+    margin-bottom: 0;
+}
+.compute .cp-s-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.compute .cp-drawer-sec {
+    display: grid;
+    gap: 10px;
+}
+.compute .cp-drawer-sec > h3 {
+    font-size: var(--t-13);
+    font-weight: 600;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+.compute .cp-drawer-sec > h3 .muted {
+    font-weight: 400;
+    color: var(--ink-3);
+}
+.compute .cp-usage {
+    display: grid;
+    gap: 12px;
+}
+.compute .cp-usage-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 132px;
+    gap: 12px;
+    align-items: center;
+}
+.compute .cp-usage-row .cp-amount {
+    text-align: right;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.compute .cp-drawer .cp-meter-row {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) 34px;
+    gap: 10px;
+    align-items: center;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.compute .cp-drawer .cp-meter-row .tnum {
+    text-align: right;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+}
+.compute .cp-drawer .cp-meter-row .tnum.text-warn-text {
+    color: var(--warn-text);
+}
+.compute .cp-s-none {
+    padding: 14px;
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.compute .cp-danger-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.compute .cp-danger-row .grow {
+    flex: 1;
+    min-width: 0;
+}
+
+/* A Compute's Settings: each setting's name and what it does on the left, its control on the right */
+.compute .cp-set-section {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 32px;
+    padding: 28px 0;
+    border-top: 1px solid var(--line);
+}
+.compute .cp-set-section:first-child {
+    border-top: 0;
+    padding-top: 4px;
+}
+.compute .cp-set-section > header h2 {
+    font-size: var(--t-14);
+    font-weight: 600;
+}
+.compute .cp-set-section > header p {
+    color: var(--ink-3);
+    margin-top: 4px;
+    font-size: var(--t-13);
+}
+
+/* Add Server: what you decide or do on the left, what the Server needs or what the installer is doing on the right */
+/* The page column's own top padding stands in for the mockup's 14px, so the flow starts as high as it does there. */
+.compute .cp-flow {
+    max-width: 1000px;
+    margin: -14px auto 0;
+    padding: 0 0 16px;
+}
+.compute .cp-steps {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+.compute .cp-steps .where {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.compute .cp-steps .bars {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+}
+.compute .cp-steps .bars > span {
+    flex: 1;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--selected);
+    transition: background var(--normal);
+}
+.compute .cp-steps .bars > span.done {
+    background: var(--ink-2);
+}
+.compute .cp-flow h1 {
+    font-size: var(--t-24);
+    font-weight: 600;
+    line-height: 1.2;
+}
+.compute .cp-flow .lead {
+    color: var(--ink-3);
+    margin-top: 6px;
+}
+.compute .cp-step-head {
+    margin-bottom: 14px;
+}
+.compute .cp-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 40px;
+    align-items: start;
+}
+.compute .cp-cols.even {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.compute .cp-col {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+}
+.compute .cp-col .col-title {
+    font-size: var(--t-14);
+    font-weight: 600;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-height: 20px;
+}
+.compute .cp-col .col-title .for,
+.compute .cp-req-head .for {
+    font-weight: 400;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    margin-left: auto;
+    text-align: right;
+}
+.compute .cp-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+}
+.compute .cp-foot .end {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+}
+.compute .cp-opts .choice {
+    padding: 8px 14px;
+    align-items: center;
+}
+.compute .cp-opts .choice .radio {
+    margin-top: 0;
+}
+.compute .cp-opts .stack-2 > :last-child {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.compute .cp-new-fields {
+    padding: 0 14px 14px 40px;
+    display: grid;
+    gap: 12px;
+}
+.compute .cp-roles-card .row {
+    min-height: 52px;
+}
+.compute .cp-roles-card .row > .stack-2 {
+    flex: 1;
+}
+.compute .cp-roles-card .stack-2 > :last-child {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.compute .cp-roles-card .seg {
+    margin-left: auto;
+}
+.compute .cp-roles-card.locked .seg > :not([data-state="active"]) {
+    opacity: 0.45;
+}
+.compute .cp-role-say {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    min-height: 22px;
+}
+.compute .cp-role-say .says {
+    margin-left: 2px;
+}
+.compute .cp-reqs {
+    display: grid;
+    gap: 10px;
+}
+.compute .cp-req-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 12px 14px;
+    font-weight: 600;
+    font-size: var(--t-13);
+}
+.compute .cp-req {
+    display: grid;
+    grid-template-columns: 16px 92px minmax(0, 1fr);
+    gap: 10px;
+    align-items: baseline;
+    padding: 5px 14px;
+    font-size: var(--t-13);
+}
+.compute .cp-req + .cp-req {
+    border-top: 0;
+}
+.compute .list-group > .cp-req + .cp-req {
+    box-shadow: none;
+}
+.compute .cp-req .k {
+    align-self: start;
+}
+.compute .cp-req .k svg {
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--ink-4);
+}
+.compute .cp-req .n {
+    color: var(--ink-3);
+}
+.compute .cp-req .v {
+    color: var(--ink);
+}
+.compute .cp-ports {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--t-13);
+}
+.compute .cp-ports th {
+    padding: 7px 0 5px 14px;
+    text-align: left;
+    font-weight: 400;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    white-space: nowrap;
+}
+.compute .cp-ports td {
+    padding: 5px 0 5px 14px;
+    vertical-align: baseline;
+    color: var(--ink);
+}
+.compute .cp-ports td:nth-child(-n + 3) {
+    white-space: nowrap;
+}
+.compute .cp-ports td:nth-child(2),
+.compute .cp-ports td:nth-child(3) {
+    color: var(--ink-2);
+}
+.compute .cp-ports td:last-child,
+.compute .cp-ports th:last-child {
+    padding-right: 14px;
+}
+.compute .cp-ports td:last-child {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    text-wrap: balance;
+}
+.compute .cp-ports tbody tr:last-child td {
+    padding-bottom: 9px;
+}
+.compute .cp-cmd-body {
+    display: grid;
+    gap: 8px;
+}
+.compute .cp-cmd {
+    height: auto;
+    min-height: 44px;
+    padding: 8px 6px 8px 12px;
+    align-items: center;
+}
+.compute .cp-cmd > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+    color: var(--ink);
+}
+.compute .cp-cmd .prompt {
+    color: var(--ink-4);
+    margin-right: 8px;
+    user-select: none;
+}
+.compute .cp-code-field > .mono {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+    letter-spacing: 0.04em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.compute .cp-code-field .lbl {
+    flex: none;
+    font-family: var(--font);
+    color: var(--ink-3);
+}
+.compute .cp-skel-cmd {
+    height: 44px;
+}
+.compute .cp-skel-code {
+    height: var(--h-md);
+}
+.compute .cp-expires {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.compute .cp-expires svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+}
+.compute .cp-expires b {
+    font-weight: 500;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+}
+.compute .cp-expires .btn {
+    margin-left: auto;
+}
+.compute .cp-notes {
+    display: grid;
+    gap: 8px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.compute .cp-notes > div {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+}
+.compute .cp-notes svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+    margin-top: 2px;
+}
+.compute .cp-notes b {
+    font-weight: 500;
+    color: var(--ink-2);
+}
+.compute .cp-step-list ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.compute .cp-install-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+}
+.compute .cp-install-head h2 {
+    font-size: var(--t-14);
+    font-weight: 600;
+}
+.compute .cp-install-head .state {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.compute .cp-step {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 2px 10px;
+    align-items: center;
+    min-height: 34px;
+    padding: 7px 14px;
+}
+.compute .cp-step + .cp-step {
+    border-top: 1px solid var(--line);
+}
+.compute .cp-step .glyph {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+}
+.compute .cp-step .glyph svg {
+    width: 15px;
+    height: 15px;
+}
+.compute .cp-step .glyph .pend {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--ink-4);
+}
+.compute .cp-step .t {
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.compute .cp-step.pending .t,
+.compute .cp-step.skipped .t {
+    color: var(--ink-3);
+    font-weight: 400;
+}
+.compute .cp-step.succeeded .glyph {
+    color: var(--ok-text);
+}
+.compute .cp-step.failed .t,
+.compute .cp-step.failed .glyph {
+    color: var(--danger-text);
+}
+.compute .cp-step .d {
+    grid-column: 2;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.compute .cp-done-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.compute .cp-done-art {
+    width: 48px;
+    height: 48px;
+    border-radius: var(--r-lg);
+    display: grid;
+    place-items: center;
+    background: var(--ok-soft);
+    color: var(--ok-text);
+    flex: none;
+}
+.compute .cp-done-art svg {
+    width: 24px;
+    height: 24px;
+}
+
+@media (max-width: 1100px) {
+    .compute .cp-srv {
+        grid-template-columns: minmax(0, 1fr) repeat(3, 72px) 16px;
+    }
+    .compute .cp-srv .specs,
+    .compute .cp-srv > .cp-roles,
+    .compute .cp-srv > .chip {
+        display: none;
+    }
+    .compute .cp-res.many {
+        --cols: 2;
+    }
+}
+@media (max-width: 1000px) {
+    .compute .cp-flow {
+        max-width: 620px;
+    }
+    .compute .cp-cols,
+    .compute .cp-cols.even {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+    .compute .cp-col {
+        display: contents;
+    }
+    .compute .cp-foot {
+        order: 9;
+    }
+}
+@media (max-width: 900px) {
+    .compute .cp-res {
+        --cols: 2;
+    }
+}
+@media (max-width: 767px) {
+    .compute .cp-cmp-head {
+        flex-wrap: wrap;
+    }
+    .compute .cp-cmp-head .grow {
+        flex: 1 1 calc(100% - 60px);
+    }
+    .compute .cp-cmp-head .actions {
+        margin-left: 0;
+        width: 100%;
+        flex-wrap: wrap;
+    }
+    .compute .cp-uses {
+        flex-wrap: wrap;
+    }
+    .compute .cp-srv {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+    }
+    /* A phone row holds its name, its size and its meters on three lines; its placeholder is as tall. */
+    .compute .cp-skel-line {
+        height: 106px;
+    }
+    /* The counts take the first line and the failover and state the next, loaded or not. */
+    .compute .cp-meta > :first-child {
+        flex-basis: 100%;
+    }
+    .compute .cp-meta > :first-child + .sep-dot {
+        display: none;
+    }
+    .compute .cp-srv .name {
+        grid-column: 1 / -1;
+    }
+    .compute .cp-srv .specs {
+        display: block;
+        grid-column: 1 / -1;
+        margin-top: -6px;
+    }
+    .compute .cp-srv > .chev {
+        display: none;
+    }
+    .compute .cp-srv.lost {
+        grid-template-rows: none;
+        row-gap: 10px;
+        padding-bottom: 14px;
+    }
+    .compute .cp-srv .nodata {
+        grid-column: 1 / -1;
+    }
+    .compute .cp-srv .lost-line .acts {
+        margin-left: 0;
+        width: 100%;
+    }
+    .compute .cp-srv .lost-line .acts .btn {
+        flex: 1;
+    }
+    .compute .cp-first-run {
+        padding: 32px 16px 20px;
+    }
+    .compute .cp-first-steps {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .compute .cp-first-steps li + li {
+        box-shadow: 0 -1px 0 var(--line);
+    }
+    .compute .cp-first-reqs {
+        justify-content: flex-start;
+        text-align: left;
+    }
+    .compute .cp-res,
+    .compute .cp-res.many {
+        --cols: 1;
+    }
+    .compute .cp-res.one {
+        max-width: none;
+    }
+    .compute .cp-notice {
+        flex-wrap: wrap;
+    }
+    .compute .cp-notice > .grow {
+        flex: 1 1 200px;
+    }
+    .compute .cp-set-section {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+    .compute .cp-flow {
+        padding: 14px 0 24px;
+    }
+    .compute .cp-new-fields {
+        padding-left: 14px;
+    }
+    .compute .cp-roles-card .row.runs {
+        flex-wrap: wrap;
+    }
+    .compute .cp-roles-card .row.runs .seg {
+        margin-left: 0;
+        width: 100%;
+        display: flex;
+    }
+    .compute .cp-roles-card .row.runs .seg > label {
+        flex: 1;
+        justify-content: center;
+    }
+    .compute .cp-foot {
+        flex-wrap: wrap;
+    }
+    .compute .cp-foot .end {
+        width: 100%;
+    }
+    .compute .cp-foot .end .btn {
+        flex: 1;
+    }
+    .compute .cp-expires {
+        flex-wrap: wrap;
+    }
+    .compute .cp-req {
+        grid-template-columns: 16px 84px minmax(0, 1fr);
+    }
+    .compute .cp-ports thead {
+        display: none;
+    }
+    .compute .cp-ports,
+    .compute .cp-ports tbody {
+        display: block;
+    }
+    .compute .cp-ports tr {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr);
+        gap: 0 8px;
+        padding: 7px 14px;
+        align-items: baseline;
+    }
+    .compute .cp-ports tr + tr {
+        border-top: 1px solid var(--line);
+    }
+    .compute .cp-ports td,
+    .compute .cp-ports td:last-child,
+    .compute .cp-ports tbody tr:last-child td {
+        padding: 0;
+    }
+    .compute .cp-ports td:nth-child(3) {
+        text-align: right;
+    }
+    .compute .cp-ports td:nth-child(4) {
+        grid-column: 1 / -1;
+    }
+    .compute .cp-usage-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2px;
+    }
+    .compute .cp-usage-row .cp-amount {
+        text-align: left;
+        padding-left: 62px;
+    }
+}

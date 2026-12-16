@@ -18,8 +18,8 @@ import {
 } from "./monitoring-test.fixture";
 
 vi.mock("@/web/components/custom/app-status-indicator", () => ({ default: () => <span>Live</span> }));
-vi.mock("../compute/compute-dialogs", () => ({
-    ConnectComputeDialog: () => <button type="button">Add Compute</button>,
+vi.mock("../compute/add-server-link", () => ({
+    AddServerLink: () => <button type="button">Add Compute</button>,
 }));
 // Recharts draws nothing measurable in jsdom; the chart's inputs are what the page decides.
 vi.mock("./monitoring-chart", () => ({

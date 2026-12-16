@@ -1,85 +1,177 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
-import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { computeContracts } from "@/shared/contracts/app/compute";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
-vi.mock("./compute-dialogs", () => ({ ConnectComputeDialog: () => <button type="button">Add Compute</button> }));
-vi.mock("./compute-overview", () => ({
-    default: ({ computeResources }: { computeResources: { name: string }[] }) => (
-        <p>{computeResources.map(({ name }) => name).join(", ")}</p>
-    ),
-}));
+vi.mock("./use-usage-levels", () => ({ useUsageLevels: () => ({ cpu: 70, memory: 70, disk: 85 }) }));
 
-import { fleetLine } from "./compute-list.utils";
-import ComputePage from "./page";
-
-/** The test API's providers inside a router at `url`, for components that link or navigate. */
-function withRouting(api: ReturnType<typeof createTestApi>, routing = createTestRouter("/compute")) {
-    return ({ children }: { children: ReactNode }) => (
-        <routing.wrapper>
-            <api.wrapper>{children}</api.wrapper>
-        </routing.wrapper>
-    );
-}
+import ComputeListPage from "./page";
 
 afterEach(cleanup);
 
-const compute = {
-    id: "compute-1",
-    name: "Production",
+const GB = 1024 ** 3;
+
+function server(name: string, overrides: Record<string, unknown> = {}, disk = 40) {
+    return {
+        name,
+        connected: true,
+        lost: false,
+        forgettable: false,
+        os: "ubuntu 26.04",
+        architecture: "amd64",
+        cpuMillis: 8000,
+        memoryBytes: 32 * GB,
+        ip: "203.0.113.10",
+        kernelVersion: "7.0",
+        containerdVersion: "2.4.3",
+        runtimeHealthy: true,
+        memoryOk: true,
+        diskOk: true,
+        pidOk: true,
+        firewallOk: true,
+        schedulable: true,
+        roles: ["general", "ingress"],
+        resources: {
+            name,
+            cpuUsage: 2,
+            cpuCapacity: 8,
+            ramUsage: 16 * GB,
+            ramCapacity: 32 * GB,
+            diskUsageAbsolut: disk * GB,
+            diskUsageCapacity: 100 * GB,
+        },
+        ...overrides,
+    };
+}
+
+const summary = (id: string, name: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    name,
     status: "READY",
-    serverCount: 1,
+    serverCount: 3,
     projectCount: 1,
     environmentCount: 1,
-    appCount: 2,
-};
+    appCount: 13,
+    ...overrides,
+});
 
-function renderPage({ admin = true, computes = [compute] as unknown } = {}) {
+const computePage = (id: string, name: string, servers: unknown[] | null, status = "READY") => ({
+    compute: { id, name, status },
+    servers,
+    lifecycleNodes: [],
+    environmentCount: 1,
+    appCount: 13,
+    projects: [{ id: "parcelwise", name: "Parcelwise" }],
+    publicAddresses: [],
+    volumes: { count: 0, requestedMb: 0 },
+});
+
+function renderPage({
+    admin = true,
+    computes = [summary("fsn", "Falkenstein")] as unknown[],
+    pages = [
+        computePage("fsn", "Falkenstein", [
+            server("fsn-1"),
+            server("fsn-2"),
+            server("fsn-3", { roles: ["general"] }, 86),
+        ]),
+    ] as ReturnType<typeof computePage>[],
+} = {}) {
     const api = createTestApi();
     api.answer(appContracts.getMe, testMe({ admin }));
-    api.answer(computeContracts.listComputes, computes);
-    render(<ComputePage />, { wrapper: withRouting(api) });
+    api.answer(computeContracts.listComputes, computes as never);
+    api.answer(computeContracts.getCompute, (({ params }: { params: { computeId: string } }) =>
+        pages.find(({ compute }) => compute.id === params.computeId)) as never);
+    const routing = createTestRouter("/compute");
+    render(<ComputeListPage />, {
+        wrapper: ({ children }: { children: ReactNode }) => (
+            <routing.wrapper>
+                <api.wrapper>
+                    <TooltipProvider>{children}</TooltipProvider>
+                </api.wrapper>
+            </routing.wrapper>
+        ),
+    });
     return api;
 }
 
 describe("the Compute page", () => {
-    it("lists the Organization's Computes from the API, with Add Compute once there is one", async () => {
+    it("draws each Compute with its Servers as rows, and the worst Server state in the page's line", async () => {
         renderPage();
-        expect(await screen.findByText("Production")).toBeTruthy();
-        expect(screen.getByRole("button", { name: "Add Compute" })).toBeTruthy();
+        const section = await screen.findByRole("region", { name: "Falkenstein" });
+        expect(await within(section).findByText("fsn-1")).toBeTruthy();
+        expect(within(section).getByText("3 Servers · 13 Apps")).toBeTruthy();
+        expect(within(section).getByRole("button", { name: "Survives losing 1 Server" })).toBeTruthy();
+        expect(within(section).getAllByText("fsn-3 disk 86%")[0]).toBeTruthy();
+        expect(within(section).getByText("Disk 86%")).toBeTruthy();
+        expect(within(section).getAllByText("8 CPU · 32 GB · 100 GB")).toHaveLength(3);
+        expect(within(section).getByRole("link", { name: "Parcelwise" }).getAttribute("href")).toBe("/parcelwise");
+        const row = within(section).getByText("fsn-2").closest("a");
+        expect(row?.getAttribute("href")).toBe("/compute/fsn?server=fsn-2");
+        expect(screen.getByRole("link", { name: "Add Server" }).getAttribute("href")).toBe("/compute/add");
+        expect(screen.getByText("3 Servers · 13 Apps", { selector: ".sub span" })).toBeTruthy();
     });
 
-    it("leaves Add Compute to the empty list's own button", async () => {
-        const api = renderPage({ computes: [] });
-        await screen.findByRole("heading", { name: "Compute" });
-        await vi.waitFor(() => expect(api.calls).toHaveLength(2));
-        expect(screen.queryByRole("button", { name: "Add Compute" })).toBeNull();
+    it("shows a lost Server without meters, and lets it be forgotten once it may be", async () => {
+        renderPage({
+            pages: [
+                computePage("fsn", "Falkenstein", [
+                    server("fsn-1"),
+                    server("fsn-2", { connected: false, lost: true, forgettable: true }),
+                    server("fsn-3", {}, 86),
+                ]),
+            ],
+        });
+        const section = await screen.findByRole("region", { name: "Falkenstein" });
+        expect(await within(section).findByText("No data")).toBeTruthy();
+        expect(within(section).getAllByText("fsn-2 lost")[0]).toBeTruthy();
+        expect(within(section).getByRole("button", { name: "Failover used up until fsn-2 is back" })).toBeTruthy();
+        expect(within(section).getByRole("button", { name: "Forget Server" })).toBeTruthy();
+        // The page's line names the worst state, then the next.
+        expect(screen.getByText("fsn-2 lost", { selector: ".sub span" })).toBeTruthy();
+        expect(screen.getByText("fsn-3 disk 86%", { selector: ".sub span" })).toBeTruthy();
     });
 
-    it("shows the problem when the list cannot load", async () => {
-        renderPage({ computes: new ApiProblem(503, { title: "Service unavailable", detail: "Try again." }) });
-        expect(await screen.findByText(/Try again/)).toBeTruthy();
+    it("keeps setup actions for a Compute that never connected", async () => {
+        renderPage({
+            computes: [summary("new", "Office rack", { status: "CONNECTING", serverCount: 0, appCount: 0 })],
+            pages: [computePage("new", "Office rack", [], "CONNECTING")],
+        });
+        const section = await screen.findByRole("region", { name: "Office rack" });
+        expect(within(section).getByRole("link", { name: "Continue setup" }).getAttribute("href")).toBe(
+            "/compute/add?compute=new",
+        );
+        expect(await within(section).findByText("Waiting for its first Server to connect.")).toBeTruthy();
+    });
+
+    it("names no failover or state for a Compute without Servers, and offers to add one", async () => {
+        renderPage({
+            computes: [summary("empty", "Primary", { serverCount: 0 })],
+            pages: [computePage("empty", "Primary", [])],
+        });
+        const section = await screen.findByRole("region", { name: "Primary" });
+        expect(await within(section).findByText("No Servers yet.", { exact: false })).toBeTruthy();
+        expect(within(section).getByRole("link", { name: "Add a Server" }).getAttribute("href")).toBe(
+            "/compute/add?compute=empty",
+        );
+        expect(within(section).queryByText("All online")).toBeNull();
+        expect(within(section).queryByRole("button", { name: /failover/i })).toBeNull();
+    });
+
+    it("starts with one action and what happens when there is no Compute", async () => {
+        renderPage({ computes: [], pages: [] });
+        expect(await screen.findByRole("heading", { name: "Connect your first Server" })).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Add your first Server" }).getAttribute("href")).toBe("/compute/add");
+        expect(screen.queryByRole("link", { name: "Add Server" })).toBeNull();
+        expect(screen.getByText("Ubuntu 24.04 or 26.04 on amd64 or arm64, root access")).toBeTruthy();
     });
 
     it("shows No access to someone who may not manage Compute", async () => {
         renderPage({ admin: false });
         expect(await screen.findByText("No access")).toBeTruthy();
-    });
-});
-
-describe("the line under the title", () => {
-    it("says whether every Compute is connected, then how many Servers and Apps they hold", () => {
-        const compute = (status: string, serverCount?: number, appCount = 2) => ({ status, serverCount, appCount });
-        expect(fleetLine([compute("READY", 3)])).toBe("Connected · 3 Servers · 2 Apps");
-        expect(fleetLine([compute("READY", 1), compute("READY", 1, 1)])).toBe("All 2 connected · 2 Servers · 3 Apps");
-        expect(fleetLine([compute("READY", 1), compute("UNREACHABLE", undefined, 0)])).toBe(
-            "1 of 2 Compute needs attention · 1 Server · 2 Apps",
-        );
-        expect(fleetLine([compute("CONNECTING", undefined, 0)])).toBe("0 of 1 connected · 0 Apps");
-        expect(fleetLine([])).toBe("Where your Apps run. Connect your Servers to start.");
     });
 });
