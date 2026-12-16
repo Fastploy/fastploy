@@ -9,6 +9,7 @@ import { splitDetail } from "@/shared/model/alert.model";
 import { databaseEngineLabel } from "@/shared/model/database-engine.model";
 import { planHasChanges } from "@/shared/model/fastploy-plan.model";
 import type { FileStackWorkspaceModel, StackDeploymentModel } from "@/shared/model/file-stack.model";
+import { describeStatus } from "@/shared/status/registry";
 import { appPath, type EnvironmentRef, stackPath } from "@/shared/utils/dashboard-paths.utils";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
 import { ComposeEditor } from "@/web/components/custom/compose-editor";
@@ -16,6 +17,7 @@ import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { StatusWord } from "@/web/components/custom/status-word";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
@@ -46,6 +48,10 @@ const TRIGGER_LABELS: Record<string, string> = {
     PROMOTE: "Promotion",
 };
 
+/** How many services the latest plan changes, which the Plan tab counts. */
+const changedServices = (stack: FileStackWorkspaceModel) =>
+    stack.plan?.services.filter(({ action }) => action !== "unchanged").length ?? 0;
+
 /** An App's kind: "App", or its database engine. */
 const memberKind = (appType: string) => (appType === "APP" ? "App" : databaseEngineLabel(appType));
 
@@ -56,28 +62,43 @@ function StackServices({ stack }: { stack: FileStackWorkspaceModel }) {
     if (stack.members.length === 0)
         return <EmptyState title="Nothing applied yet" description="Apply the plan to create the Apps." />;
     return (
-        <div>
+        <section aria-labelledby="stack-apps" className="space-y-3">
+            <h2 id="stack-apps" className="flex items-baseline gap-2 text-heading-14">
+                Apps in this stack
+                <span className="text-copy-13 tabular-nums text-muted-foreground">{stack.members.length}</span>
+            </h2>
+            <p className="text-copy-13 text-muted-foreground">
+                Changing one opens a pull request to fastploy.yaml or keeps an override.
+            </p>
             <ListRowGroup>
                 {members.items.map((member) => {
                     const deployed = latest?.apps.find(({ serviceName }) => serviceName === member.serviceName);
                     return (
                         <ListRow key={member.id} asChild interactive density="comfortable">
                             <Link href={appPath({ ...stack, appId: member.appId })}>
+                                <span className="mark" aria-hidden="true">
+                                    {member.appType === "APP" ? <ProductIcon.app /> : <ProductIcon.database />}
+                                </span>
                                 <div className="min-w-0 flex-1">
-                                    <p className="truncate text-copy-14">{member.serviceName}</p>
+                                    <p className="truncate font-mono text-copy-13">{member.serviceName}</p>
                                     <p className="text-copy-13 text-muted-foreground">
                                         {memberKind(member.appType)}
                                         {member.appName !== member.serviceName ? ` · ${member.appName}` : ""}
                                     </p>
                                 </div>
-                                {deployed && <StatusBadge object="deployment" status={deployed.status} />}
+                                {deployed && (
+                                    <StatusWord
+                                        status={deployed.status}
+                                        label={describeStatus("deployment", deployed.status).label}
+                                    />
+                                )}
                             </Link>
                         </ListRow>
                     );
                 })}
             </ListRowGroup>
             {members.pager}
-        </div>
+        </section>
     );
 }
 
@@ -297,7 +318,12 @@ export default function StackTabs({ stack, canWrite }: { stack: FileStackWorkspa
             <ScrollArea>
                 <TabsList>
                     <TabsTrigger value="overview">Overview</TabsTrigger>
-                    <TabsTrigger value="plan">Plan</TabsTrigger>
+                    <TabsTrigger value="plan">
+                        Plan
+                        {changedServices(stack) > 0 && (
+                            <span className="tabular-nums text-muted-foreground">{changedServices(stack)}</span>
+                        )}
+                    </TabsTrigger>
                     <TabsTrigger value="deployments">Deployments</TabsTrigger>
                     <TabsTrigger value="file">File</TabsTrigger>
                     <TabsTrigger value="settings">Settings</TabsTrigger>
@@ -306,17 +332,7 @@ export default function StackTabs({ stack, canWrite }: { stack: FileStackWorkspa
             </ScrollArea>
 
             <TabsContent value="overview" className="space-y-4">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Apps</CardTitle>
-                        <CardDescription>
-                            Apps from fastploy.yaml. Changing one opens a pull request or keeps an override.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <StackServices stack={stack} />
-                    </CardContent>
-                </Card>
+                <StackServices stack={stack} />
             </TabsContent>
 
             <TabsContent value="plan" className="space-y-4">

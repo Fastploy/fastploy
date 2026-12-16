@@ -1,10 +1,10 @@
 import { notFound } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import { isDeleting } from "@/shared/status/registry";
-import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
+import { environmentPath, projectPath } from "@/shared/utils/dashboard-paths.utils";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { presentFailure } from "@/web/lib/api/problem-ui";
@@ -114,9 +114,30 @@ export default function ProjectCanvas({
                 }
                 appContent={selectedApp && appContent}
             />
-            <BreadcrumbSetter items={[{ name: "Projects", url: "/projects" }, { name: canvas.project.name }]} />
+            <ProjectTrail project={canvas.project} />
         </>
     );
+}
+
+/** Projects, then this Project with every other one a click away, as the top bar's trail. */
+function ProjectTrail({ project }: { project: { id: string; name: string } }) {
+    const { data } = useApiQuery(appContracts.listProjects, {});
+    const others = data?.projects;
+    const items = useMemo(
+        () => [
+            { name: "Projects", url: "/projects" },
+            {
+                name: project.name,
+                dropdownItems: (others ?? [project]).map(({ id, name }) => ({
+                    name,
+                    url: projectPath(id),
+                    active: id === project.id,
+                })),
+            },
+        ],
+        [project, others],
+    );
+    return <BreadcrumbSetter items={items} />;
 }
 
 /**

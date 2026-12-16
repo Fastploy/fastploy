@@ -1,16 +1,16 @@
 import {
     IconCheck as Check,
-    IconChevronDown as ChevronDown,
     IconCopy as Copy,
     IconFileExport as FileExport,
     IconPencil as Pencil,
     IconPlus as Plus,
+    IconSelector as Selector,
     IconSettings as Settings2,
     IconTrash as Trash,
     IconVariable as Variable,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { CanvasEnvironment } from "@/shared/contracts/app/projects";
 import type { ComputeOptionModel } from "@/shared/model/compute-management.model";
@@ -41,16 +41,20 @@ import {
 import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
 import { Switch } from "@/web/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
-import { cn } from "@/web/lib/utils/utils";
+import { SlotPortal } from "@/web/shell/slot-portal";
 import { EditProjectDialog } from "../../projects/edit-project-dialog";
 import { ExportToFileDialog } from "./export-to-file-dialog";
 import { SharedVariablesDialog } from "./shared-variables-dialog";
 import { useReturnedFromZeeliVault, ZeeliVaultSettings } from "./zeeli-vault-settings";
+
+/** Where the switcher puts its Shared variables and Environment settings buttons, in the top bar. */
+export const ENVIRONMENT_TOOLS_SLOT_ID = "environment-tools-slot";
 
 const NO_INSTALLATIONS: GitHubInstallationViewModel[] = [];
 
@@ -122,6 +126,17 @@ export default function EnvironmentSwitcher({
                 canExport={Boolean(exportable)}
                 onExport={() => setExportOpen(true)}
             />
+            {canManage && (
+                <SlotPortal id={ENVIRONMENT_TOOLS_SLOT_ID}>
+                    <EnvironmentTool label="Shared variables" onClick={() => setVariablesOpen(true)}>
+                        <Variable aria-hidden="true" />
+                    </EnvironmentTool>
+                    <EnvironmentTool label="Environment settings" onClick={() => setManageOpen(true)}>
+                        <Settings2 aria-hidden="true" />
+                    </EnvironmentTool>
+                    <span className="vr" aria-hidden="true" />
+                </SlotPortal>
+            )}
             <ExportToFileDialog
                 open={exportOpen}
                 onOpenChange={setExportOpen}
@@ -250,7 +265,21 @@ function useManageEnvironment(
     return { pending, updateProtection, remove };
 }
 
-/** The current Environment as a chip beside the Project name; switching, creating and settings live inside it. */
+/** One of the Environment's tools in the top bar: an icon button named by its tooltip. */
+function EnvironmentTool({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <button type="button" className="icon-btn sm" aria-label={label} onClick={onClick}>
+                    {children}
+                </button>
+            </TooltipTrigger>
+            <TooltipContent>{label}</TooltipContent>
+        </Tooltip>
+    );
+}
+
+/** The current Environment as the trail's last crumb; switching, creating and settings live inside it. */
 function EnvironmentToolbar({
     environments,
     selectedEnvironmentId,
@@ -283,19 +312,10 @@ function EnvironmentToolbar({
     return (
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    // The Project's only Environment stays in the trail as a compact chip.
-                    className={cn(
-                        "h-7 gap-1 px-2 text-label-14",
-                        environments.length === 1 && "h-6 rounded-chip border text-label-12",
-                    )}
-                    aria-label={`Environment: ${selected?.name ?? "none"}`}
-                >
-                    {selected?.name ?? "Select Environment"}
-                    <ChevronDown className="text-muted-foreground" />
-                </Button>
+                <button type="button" className="here keep" aria-label={`Environment: ${selected?.name ?? "none"}`}>
+                    <span className="truncate">{selected?.name ?? "Select Environment"}</span>
+                    <Selector aria-hidden="true" />
+                </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-56">
                 {environments.map((environment) => (

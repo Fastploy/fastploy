@@ -108,7 +108,7 @@ it("dims the other domains of the Internet card when a public App is open, and d
         { id: "stack", name: "shop", configurationMode: "FILE", members: apps.map(({ id }) => ({ appId: id })) },
     ]);
     const rows = within(screen.getByRole("list", { name: "Public domains" })).getAllByRole("listitem");
-    expect(rows.map((row) => row.className.includes("opacity-40"))).toEqual([true, false]);
+    expect(rows.map((row) => row.className.includes("dimmed"))).toEqual([true, false]);
     expect(node(container, "INTERNET").className).not.toContain("fastploy-dimmed");
     expect(screen.getByText("Open Stack").getAttribute("href")).toBe("/project/production/stacks/stack");
 });

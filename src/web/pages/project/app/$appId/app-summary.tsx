@@ -68,7 +68,7 @@ export default function AppSummary({
     const onPage = !useCanvasPanel();
     return (
         <div className={cn("space-y-3", onPage && "-mt-3")}>
-            <MetaRow app={app} runningCommit={runningCommit} previewSource={previewSource} />
+            <MetaRow app={app} runningCommit={runningCommit} previewSource={previewSource} inPanel={!onPage} />
             {alert && <AlertLine alert={alert} onOpenTab={onOpenTab} />}
         </div>
     );
@@ -98,10 +98,13 @@ function MetaRow({
     app,
     runningCommit,
     previewSource,
+    inPanel,
 }: {
     app: AppExtendedModel;
     runningCommit?: RunningCommit;
     previewSource?: AppRef | null;
+    /** In the canvas panel the line sits under the App's name, as the panel header's second line. */
+    inPanel: boolean;
 }) {
     const domain = primaryDomain(app);
     const source = sourceLabel(app, runningCommit);
@@ -130,10 +133,16 @@ function MetaRow({
             </span>,
         ]);
     return (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-copy-13 text-muted-foreground">
+        <div
+            className={cn(
+                inPanel
+                    ? "sp-sub -mt-1"
+                    : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-copy-13 text-muted-foreground",
+            )}
+        >
             {items.map(([key, node], index) => (
                 <Fragment key={key}>
-                    {index > 0 && <span aria-hidden="true">·</span>}
+                    {index > 0 && !inPanel && <span aria-hidden="true">·</span>}
                     <span className="min-w-0 truncate">{node}</span>
                 </Fragment>
             ))}

@@ -1,4 +1,4 @@
-import { IconAlertCircleFilled as AlertCircle, IconCircleCheckFilled as CircleCheck } from "@tabler/icons-react";
+import { IconBrandGithubFilled, IconGitBranch, IconLockFilled, IconX } from "@tabler/icons-react";
 import { Handle, Position } from "@xyflow/react";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
@@ -6,25 +6,28 @@ import { formatClock } from "@/shared/format/date";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import { describeStatus, isDeleting } from "@/shared/status/registry";
 import { isConfiguredSource } from "@/shared/utils/git-source.utils";
-import { AppNodeLogo } from "@/web/components/custom/app-node-logo";
-import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { DeletingIcon } from "@/web/components/custom/deleting-icon";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Loader } from "@/web/components/ui/loader";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
 import { confirmingNote, statusSince } from "@/web/lib/utils/app-replicas.utils";
-import { appKindLabel } from "@/web/lib/utils/app-source.utils";
+import { type AppState, appState } from "@/web/lib/utils/app-state.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { deletingLabel } from "./app-deletion.utils";
+import { appSource, domainNames, nodeKind, volumeLabel } from "./canvas-node.utils";
+import { NodeMark } from "./node-mark";
 
-function NodeHint({ label, children }: { label: ReactNode; children: ReactNode }) {
+function NodeHint({ label, sub, children }: { label: ReactNode; sub?: ReactNode; children: ReactNode }) {
     return (
         <Tooltip>
             <TooltipTrigger asChild>{children}</TooltipTrigger>
-            <TooltipContent>{label}</TooltipContent>
+            <TooltipContent>
+                {label}
+                {sub && <span className="tip-sub">{sub}</span>}
+            </TooltipContent>
         </Tooltip>
     );
 }
@@ -37,12 +40,14 @@ export interface AppNodeData extends Record<string, unknown> {
 
 const ACTIVE_STATUSES = new Set(["BUILDING", "DEPLOYING", "PENDING"]);
 const LIVE_FLASH_MS = 4000;
+/** A card lists this many domains, then "+N more" names the rest on hover. */
+const CARD_DOMAINS = 2;
 
 const isActive = (status?: string) => !!status && ACTIVE_STATUSES.has(status);
 
 /**
- * What a card says about the App's latest deploy: in progress with its clock, just gone live, or
- * failed. Undefined when there's nothing to say beyond the ordinary status.
+ * What a card says about the App's latest deploy: in progress with its clock, just gone live, or failed. Undefined
+ * when there's nothing to say beyond the ordinary status.
  */
 function useCardDeployment(appId: string) {
     // Fields, not the status object: replica counts and resource versions change it far more often.
@@ -69,167 +74,136 @@ function useCardDeployment(appId: string) {
     if (active) phase = "active";
     else if (status === "ERROR") phase = "failed";
     else if (justLive) phase = "live";
-    const reason = phase === "failed" ? errorMessage : undefined;
+    const reason = phase === "failed" ? errorMessage?.split("\n")[0] : undefined;
     const note = status && confirmingNote({ deploymentStatus: status, confirming });
     return { phase, status, elapsed, deploymentId, previousRuns, reason, note } as const;
 }
 
 type CardDeployment = ReturnType<typeof useCardDeployment>;
 
-function CardDeployState({ deployment, onOpen }: { deployment: CardDeployment; onOpen: () => void }) {
-    const open = (event: React.MouseEvent) => {
-        event.stopPropagation();
-        onOpen();
-    };
-    if (deployment.phase === "active") {
-        // Its Replicas all ready while it still reads Deploying: the Overview's explanation, on hover and to screen readers.
-        const button = (
-            <button
-                type="button"
-                onClick={open}
-                className="nodrag flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-label-13 text-info outline-none hover:underline focus-visible:focus-ring"
-            >
-                <Loader className="size-3.5" />
-                {describeStatus("app", deployment.status).label}
-                {deployment.elapsed !== undefined && (
-                    <span className="tabular-nums text-info/80">· {formatClock(deployment.elapsed)}</span>
-                )}
-                {deployment.note && <span className="sr-only">. {deployment.note}</span>}
-            </button>
-        );
-        return deployment.note ? <NodeHint label={deployment.note}>{button}</NodeHint> : button;
-    }
-    if (deployment.phase === "failed" && deployment.previousRuns)
-        return (
-            <span className="flex min-w-0 flex-col gap-2">
-                <span className="flex items-center gap-2 whitespace-nowrap text-label-13 text-muted-foreground">
-                    <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-success" />
-                    Previous version runs
-                </span>
-                <button
-                    type="button"
-                    onClick={open}
-                    className="nodrag flex w-fit items-center gap-1 whitespace-nowrap rounded-chip bg-danger/12 px-2 py-1 text-label-12 text-danger outline-none hover:underline focus-visible:focus-ring"
-                >
-                    <AlertCircle className="size-3 shrink-0" aria-hidden="true" /> New deploy failed
-                </button>
-            </span>
-        );
-    if (deployment.phase === "failed")
-        return (
-            <button
-                type="button"
-                onClick={open}
-                className="nodrag flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-label-13 text-danger outline-none hover:underline focus-visible:focus-ring"
-            >
-                <AlertCircle className="size-4" aria-hidden="true" /> Failed · View logs
-            </button>
-        );
+/** The design's status word: a dot and the state, in the state's colour. */
+function StatusWord({
+    tone,
+    className,
+    children,
+}: {
+    tone?: "ok" | "warn" | "danger" | "off";
+    className?: string;
+    children: ReactNode;
+}) {
+    const text = tone && tone !== "off" ? `${tone}-text` : undefined;
     return (
-        <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-label-13 text-success animate-in fade-in-0 duration-base">
-            <CircleCheck className="size-4" aria-hidden="true" /> Running
+        <span className={cn("status", text, className)}>
+            <span className={cn("dot", tone)} aria-hidden="true" />
+            {children}
         </span>
     );
 }
 
-/** The line under the App's name: its public domain, else what kind of App it is. */
-function appSubtitle(app: AppExtendedModel) {
-    const domain = app.domains[0]?.hostname;
-    if (domain) return domain;
-    const kind = appKindLabel(app);
-    if (kind !== app.name) return kind;
-    return app.appType === "APP" ? "App" : "Database";
+const TONE: Record<AppState, "ok" | "warn" | "danger" | "off"> = {
+    running: "ok",
+    busy: "warn",
+    failed: "danger",
+    stopped: "off",
+    unknown: "off",
+    checking: "off",
+};
+
+/** An App's settled state from its live status: Running, Stopped, Failed and the rest, with Replica counts. */
+function LiveState({ appId }: { appId: string }) {
+    const status = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStatus);
+    const isLoading = useAppStatus((state) => state.isLoading);
+    const hasDeployment = useAppStatus((state) => state.appStatus.get(appId)?.hasDeployment);
+    if (status === "SHUTDOWN" && !hasDeployment) return <StatusWord tone="off">Not deployed</StatusWord>;
+    if (!status) return <StatusWord tone="off">{isLoading ? "Checking…" : "Unknown"}</StatusWord>;
+    return <StatusWord tone={TONE[appState(status)]}>{describeStatus("app", status).label}</StatusWord>;
 }
 
-function StagedBadge({ change }: { change: PendingAppChange }) {
-    const count = change.changes.length;
-    return (
-        <NodeHint label={change.changes.join(" · ")}>
-            <StatusBadge tone="success">
-                {change.isNew ? "New" : `${count} ${count === 1 ? "change" : "changes"}`}
-            </StatusBadge>
-        </NodeHint>
+/** A rollout's progress once it is rolling out: how many of the Replicas it asks for are ready. */
+function useRolloutProgress(appId: string, status: string | undefined) {
+    const replicas = useAppStatus((state) => state.appStatus.get(appId)?.replicas ?? 0);
+    const ready = useAppStatus((state) => state.appStatus.get(appId)?.readyReplicas ?? 0);
+    return status === "DEPLOYING" && replicas > 1 && ready < replicas ? ` · ${ready} of ${replicas} Replicas` : "";
+}
+
+function DeployingState({
+    appId,
+    deployment,
+    onOpen,
+}: {
+    appId: string;
+    deployment: CardDeployment;
+    onOpen: () => void;
+}) {
+    const progress = useRolloutProgress(appId, deployment.status);
+    // Its Replicas all ready while it still reads Deploying: the Overview's explanation, on hover and to screen readers.
+    const button = (
+        <button type="button" onClick={onOpen} className="nodrag status warn-text">
+            <Loader />
+            {describeStatus("app", deployment.status).label}
+            {progress}
+            {deployment.note && <span className="sr-only">. {deployment.note}</span>}
+        </button>
     );
+    return deployment.note ? <NodeHint label={deployment.note}>{button}</NodeHint> : button;
 }
 
-function AppNodeHeader({ app, change }: { app: AppExtendedModel; change?: PendingAppChange }) {
-    return (
-        <div className="flex items-start gap-2">
-            <AppNodeLogo app={app} label={app.name} className="size-8 rounded-md" />
-            <div className="min-w-0 flex-1">
-                {/* Enter on the focused name opens the App like a click does; the click bubbles to the node. */}
-                <button
-                    type="button"
-                    className="block max-w-full truncate rounded-sm text-heading-14 outline-none focus-visible:focus-ring"
-                    title={app.name}
-                >
-                    {app.name}
-                </button>
-                <p
-                    className={cn(
-                        "truncate text-copy-13 text-muted-foreground",
-                        app.domains[0]?.hostname && "font-mono text-label-12",
-                    )}
-                >
-                    {appSubtitle(app)}
-                </p>
-            </div>
-            {change && <StagedBadge change={change} />}
-        </div>
-    );
-}
-
-function DeletionState({ app }: { app: AppExtendedModel }) {
-    if (isDeleting(app))
-        return (
-            <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-label-13 text-muted-foreground">
-                <DeletingIcon moving className="size-4" /> {deletingLabel(app)}
-            </span>
-        );
-    return (
-        <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-label-13 text-danger">
-            <AlertCircle className="size-4" aria-hidden="true" /> Deletion failed
-        </span>
-    );
-}
-
-function NewAppState({ app }: { app: AppExtendedModel }) {
-    if (isConfiguredSource(app))
-        return (
-            <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-label-13 text-success">
-                <CircleCheck className="size-4" aria-hidden="true" /> Ready to deploy
-            </span>
-        );
-    return (
-        <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-label-13 text-warning">
-            <AlertCircle className="size-4" aria-hidden="true" /> Choose a source
-        </span>
-    );
-}
-
-/** The card's status line: deletion first, then a deploy in flight, then a new App's readiness. */
-function AppNodeState({
+/** The foot's state: deletion first, then a deploy in flight or just failed, then a new App's readiness. */
+function FootState({
     app,
     isNew,
     deployment,
-    onOpenDeployment,
+    onOpen,
 }: {
     app: AppExtendedModel;
     isNew: boolean;
     deployment: CardDeployment;
-    onOpenDeployment: AppNodeData["onOpenDeployment"];
+    onOpen: () => void;
 }) {
-    if (app.deletionStatus) return <DeletionState app={app} />;
-    if (deployment.phase)
+    if (app.deletionStatus === "FAILED")
         return (
-            <CardDeployState deployment={deployment} onOpen={() => onOpenDeployment(app.id, deployment.deploymentId)} />
+            <span className="status danger-text">
+                <IconX aria-hidden="true" /> Deletion failed
+            </span>
+        );
+    if (isDeleting(app))
+        return (
+            <span className="status">
+                <DeletingIcon moving /> {deletingLabel(app)}
+            </span>
+        );
+    if (deployment.phase === "active") return <DeployingState appId={app.id} deployment={deployment} onOpen={onOpen} />;
+    if (deployment.phase === "failed" && deployment.previousRuns) return <StatusWord tone="ok">Running</StatusWord>;
+    if (deployment.phase === "failed")
+        return (
+            <button type="button" onClick={onOpen} className="nodrag status danger-text">
+                <IconX aria-hidden="true" /> Failed · View logs
+            </button>
+        );
+    if (deployment.phase === "live")
+        return (
+            <StatusWord tone="ok" className="animate-in fade-in-0 duration-base">
+                Running
+            </StatusWord>
         );
     // A new App has no Deployment yet, so it has no live status either.
-    if (isNew && (!deployment.status || deployment.status === "SHUTDOWN")) return <NewAppState app={app} />;
+    if (isNew && (!deployment.status || deployment.status === "SHUTDOWN"))
+        return isConfiguredSource(app) ? (
+            <StatusWord tone="ok">Ready to deploy</StatusWord>
+        ) : (
+            <StatusWord tone="warn">Choose a source</StatusWord>
+        );
+    return <LiveState appId={app.id} />;
+}
+
+/** Ready Replicas beside the state, once more than one serves. */
+function ReplicaChip({ appId }: { appId: string }) {
+    const ready = useAppStatus((state) => state.appStatus.get(appId)?.readyReplicas ?? 0);
+    if (ready < 2) return null;
     return (
-        <span className="shrink-0 whitespace-nowrap">
-            <AppStatusIndicator appId={app.id} showLabel />
-        </span>
+        <NodeHint label={`${ready} Replicas ready`}>
+            <span className="chip chip-sq tabular-nums">{ready}×</span>
+        </NodeHint>
     );
 }
 
@@ -240,74 +214,150 @@ function LastDeploy({ appId }: { appId: string }) {
     const deploymentStatus = useAppStatus((state) => state.appStatus.get(appId)?.deploymentStatus);
     const at = deploymentStatus && statusSince({ deploymentStatus, deploymentStartedAt, stoppedAt });
     if (!at) return null;
-    return <RelativeTime at={at} className="ml-auto shrink-0 truncate text-label-12 tabular-nums text-tertiary" />;
+    return <RelativeTime at={at} short className="end" />;
 }
 
-function cardClassName({
-    staged,
-    phase,
-    deleting,
-    selected,
-}: {
-    staged: boolean;
-    phase: CardDeployment["phase"];
-    deleting: boolean;
-    selected?: boolean;
-}) {
-    let interaction = "hover:border-stroke-strong hover:shadow-lg";
-    if (selected) interaction = "border-foreground/45 shadow-ring-node";
-    else if (staged) interaction = "hover:border-success/55";
-    return cn(
-        "relative w-[240px] cursor-grab overflow-hidden rounded-lg border text-left shadow-sm transition-[border-color,box-shadow] duration-base active:cursor-grabbing",
-        staged ? "border-success/30 bg-staged" : "bg-card",
-        phase === "active" && "border-info/40",
-        phase === "failed" && "border-danger/45",
-        deleting && "opacity-60",
-        interaction,
+/** The card's end: a deploy's clock while it runs, else when it last deployed; a database names its version. */
+function FootEnd({ app, deployment }: { app: AppExtendedModel; deployment: CardDeployment }) {
+    if (app.deletionStatus) return null;
+    if (deployment.phase === "active")
+        return deployment.elapsed === undefined ? null : (
+            <span className="end warn-text">{formatClock(deployment.elapsed)}</span>
+        );
+    return <LastDeploy appId={app.id} />;
+}
+
+/** Where the App answers and where it comes from: its domains or Private, and its repository or image. */
+function NodeField({ app }: { app: AppExtendedModel }) {
+    const domains = domainNames(app);
+    const source = appSource(app);
+    const shown = domains.slice(0, CARD_DOMAINS);
+    const rest = domains.slice(CARD_DOMAINS);
+    return (
+        <div className="node-field">
+            {shown.length ? (
+                shown.map((domain, index) => (
+                    <div key={domain} className="nf-line">
+                        <ProductIcon.domain aria-hidden="true" />
+                        <span title={domain}>{domain}</span>
+                        {index === CARD_DOMAINS - 1 && rest.length > 0 && (
+                            <NodeHint label={`${rest.length} more domains`} sub={rest.join(", ")}>
+                                <b className="nf-more">+{rest.length} more</b>
+                            </NodeHint>
+                        )}
+                    </div>
+                ))
+            ) : (
+                <div className="nf-line muted">
+                    <IconLockFilled aria-hidden="true" />
+                    <span>Private</span>
+                </div>
+            )}
+            <div className={cn("nf-line muted", source.mono && "mono")}>
+                <SourceIcon kind={source.kind} />
+                <span title={source.title}>{source.text}</span>
+            </div>
+        </div>
     );
 }
 
-/** One App on the canvas: its name, where it answers (else what it is), its status and when it last deployed. Ports, traffic rules, health checks and Volumes live in the App's settings, never on the card. */
-export const AppNode = memo(function AppNode({ data, selected }: { data: AppNodeData; selected?: boolean }) {
+function SourceIcon({ kind }: { kind: ReturnType<typeof appSource>["kind"] }) {
+    if (kind === "github") return <IconBrandGithubFilled aria-hidden="true" />;
+    if (kind === "git") return <IconGitBranch aria-hidden="true" />;
+    if (kind === "database") return <ProductIcon.database aria-hidden="true" />;
+    return <ProductIcon.containerImage aria-hidden="true" />;
+}
+
+/** Not deployed yet: Changed, or New for an App never deployed, with what changed on hover. */
+function ChangedChip({ change }: { change: PendingAppChange }) {
+    return (
+        <NodeHint label="Not deployed yet" sub={change.changes.join(" · ")}>
+            <span className="changed">{change.isNew ? "New" : "Changed"}</span>
+        </NodeHint>
+    );
+}
+
+/** A failed deploy in one quiet line: Last deploy failed while the previous version serves, else why it failed. */
+function DeployAlert({ deployment, onOpen }: { deployment: CardDeployment; onOpen: () => void }) {
+    if (deployment.phase !== "failed" || (!deployment.previousRuns && !deployment.reason)) return null;
+    const text = deployment.previousRuns ? "Last deploy failed" : (deployment.reason as string);
+    const alert = (
+        <button type="button" onClick={onOpen} className="nodrag node-alert" title={deployment.reason}>
+            <IconX aria-hidden="true" />
+            <span>{text}</span>
+        </button>
+    );
+    return deployment.previousRuns ? (
+        <NodeHint label="Last deploy failed" sub="Still serving the previous Deployment">
+            {alert}
+        </NodeHint>
+    ) : (
+        alert
+    );
+}
+
+function nodeClass(app: AppExtendedModel, deployment: CardDeployment, stopped: boolean) {
+    if (isDeleting(app)) return "deleting";
+    if (deployment.phase === "active") return "deploying";
+    if (deployment.phase === "failed") return deployment.previousRuns ? "attn" : "failed";
+    return stopped ? "stopped" : undefined;
+}
+
+/**
+ * One App on the canvas, as the design draws it: its mark, name and kind above the card; the card with where it
+ * answers and where it comes from, and its state, Replicas and last deploy; a database's Volumes hang under it.
+ * Ports, traffic rules and health checks live in the App's settings, never on the card.
+ */
+export const AppNode = memo(function AppNode({ data }: { data: AppNodeData; selected?: boolean }) {
     const { app, change, onOpenDeployment } = data;
     const deployment = useCardDeployment(app.id);
-    // Why the deletion or the deploy failed, in one line; later lines hold what the Compute said.
-    const reason = (app.deletionStatus === "FAILED" ? app.deletionError : deployment.reason)?.split("\n")[0];
+    const open = () => onOpenDeployment(app.id, deployment.deploymentId);
+    const kind = nodeKind(app);
+    // Stopped by someone, not just never deployed: a new App's card stays as bright as any other.
+    const stopped = useAppStatus((state) => {
+        const live = state.appStatus.get(app.id);
+        return live?.deploymentStatus === "SHUTDOWN" && live.hasDeployment;
+    });
 
     return (
-        <div
-            className={cardClassName({
-                staged: !!change,
-                phase: deployment.phase,
-                deleting: isDeleting(app),
-                selected,
-            })}
-        >
-            <Handle type="target" position={Position.Left} className="!invisible" />
-            <div className="p-3">
-                <AppNodeHeader app={app} change={change} />
-                <div className="mt-3 flex min-h-5 items-center gap-2">
-                    <AppNodeState
-                        app={app}
-                        isNew={!!change?.isNew}
-                        deployment={deployment}
-                        onOpenDeployment={onOpenDeployment}
-                    />
-                    {!app.deletionStatus && deployment.phase !== "active" && <LastDeploy appId={app.id} />}
-                </div>
-                {/* One line; View logs has the rest of a deploy's. */}
-                {reason && (
-                    <p className="mt-2 truncate text-copy-13 text-danger" title={reason}>
-                        {reason}
-                    </p>
-                )}
+        <div className={cn("node", nodeClass(app, deployment, stopped))}>
+            <div className="node-label">
+                <NodeMark app={app} />
+                {/* Enter on the focused name opens the App like a click does; the click bubbles to the node. */}
+                <button type="button" className="name" title={app.name}>
+                    {app.name}
+                </button>
+                {kind && <span className="kind">{kind}</span>}
             </div>
-            {deployment.phase === "active" && (
-                <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden" aria-hidden="true">
-                    <div className="h-full w-1/3 animate-[canvas-progress_1.4s_ease-in-out_infinite] bg-info" />
+            <div className="node-card">
+                <Handle type="target" position={Position.Left} className="!invisible" />
+                {change && <ChangedChip change={change} />}
+                <NodeField app={app} />
+                {app.deletionStatus === "FAILED" && app.deletionError ? (
+                    <p className="node-alert" title={app.deletionError}>
+                        <IconX aria-hidden="true" />
+                        <span>{app.deletionError.split("\n")[0]}</span>
+                    </p>
+                ) : (
+                    !app.deletionStatus && <DeployAlert deployment={deployment} onOpen={open} />
+                )}
+                <div className="node-foot">
+                    <FootState app={app} isNew={!!change?.isNew} deployment={deployment} onOpen={open} />
+                    {!app.deletionStatus && deployment.phase !== "active" && <ReplicaChip appId={app.id} />}
+                    <FootEnd app={app} deployment={deployment} />
                 </div>
-            )}
-            <Handle type="source" position={Position.Right} className="!invisible" />
+                <Handle type="source" position={Position.Right} className="!invisible" />
+            </div>
+            {app.appType !== "APP" &&
+                app.appVolumes.map((volume) => (
+                    <NodeHint key={volume.id} label={`Volume mounted at ${volume.containerMountPath}`}>
+                        <div className="attached">
+                            <ProductIcon.volume aria-hidden="true" />
+                            <span>{volumeLabel(volume)}</span>
+                            <span className="end">{volume.size} GB</span>
+                        </div>
+                    </NodeHint>
+                ))}
         </div>
     );
 });

@@ -1,4 +1,10 @@
-import { IconChevronRight, IconPlus, IconStack2, IconX } from "@tabler/icons-react";
+import {
+    IconArrowsMaximize,
+    IconArrowsMinimize,
+    IconBrandGithubFilled,
+    IconStack2Filled,
+    IconX,
+} from "@tabler/icons-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
     type ComponentProps,
@@ -19,30 +25,35 @@ import {
     useState,
     useTransition,
 } from "react";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import type { PendingAppChange, ProjectStackSummary } from "@/shared/contracts/app/projects";
 import type { AppExtendedModel } from "@/shared/model/app-extended.model";
 import type { GitHubInstallationViewModel } from "@/shared/model/github-app.model";
 import { appPath, type EnvironmentRef, environmentPath } from "@/shared/utils/dashboard-paths.utils";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
-import EmptyState from "@/web/components/custom/empty-state";
+import { isCanvasKey } from "@/web/components/custom/graph-controls.utils";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { confirmDiscardUnsavedChanges, hasUnsavedChanges } from "@/web/components/custom/settings-form-group.utils";
-import { Button } from "@/web/components/ui/button";
+import { Kbd } from "@/web/components/ui/kbd";
 import { Loader } from "@/web/components/ui/loader";
+import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { usePhoneScreen } from "@/web/lib/hooks/use-project-route";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
 import { CanvasPanelContext } from "@/web/lib/states/canvas-panel.context";
 import { documentCookies, rememberPref } from "@/web/lib/utils/browser-prefs.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { BREADCRUMB_SLOT_ID } from "@/web/shell/breadcrumbs-generator";
+import { BREADCRUMB_SLOT_ID, TOPBAR_ACTIONS_SLOT_ID } from "@/web/shell/breadcrumbs-generator";
+import { SlotPortal } from "@/web/shell/slot-portal";
 import AppActionButtons, { AppContextMenu } from "../app/$appId/app-action-buttons";
-import AppTable from "./apps-table";
+import { ENVIRONMENT_TOOLS_SLOT_ID } from "./environment-switcher";
+import { MobileAppList } from "./mobile-app-list";
+import { type NewMenuPage, NewMenuProvider, useNewMenuHost, useOpenNewMenu } from "./new-menu";
+import { NodeMark } from "./node-mark";
 import ProjectDeployBar from "./project-deploy-bar";
 import { PANEL_MIN, PANEL_WIDTH_COOKIE, panelRightInset, panelWidth } from "./project-overview.utils";
 import StackSetup from "./stacks/stack-setup";
-import StacksList from "./stacks-list";
 
 const LazyProjectNetworkGraph = lazy(() => import("./project-network-graph"));
 
@@ -70,10 +81,14 @@ interface ProjectOverviewProps {
     appContent: ReactNode;
 }
 
-/** A phone lists the Apps, where a canvas is hard to use; a wider screen shows the canvas. */
+/** A phone lists the Apps, where a canvas is hard to use, and switches to the canvas on request; a wider screen shows the canvas. */
 function useProjectView() {
-    return usePhoneScreen() ? "list" : "canvas";
+    const phone = usePhoneScreen();
+    const [phoneView, setPhoneView] = useState<"list" | "canvas">("list");
+    return { view: phone ? phoneView : "canvas", phone, setPhoneView } as const;
 }
+
+type ProjectView = ReturnType<typeof useProjectView>;
 
 /** Escape that no open dialog or menu has claimed. */
 function isUnclaimedEscape(event: KeyboardEvent) {
@@ -225,43 +240,28 @@ function usePanelExpansion(shownAppId: string) {
     );
 }
 
-function CanvasToolbar({
+/**
+ * The top bar's end on a canvas: the Environment's tools (filled in by its switcher), then the staged changes and the
+ * one Deploy for all of them, or the run that follows them.
+ */
+function TopbarActions({
     projectId,
     projectName,
     environmentId,
     pendingChanges,
     selection,
-    panelOpen,
-    createActions,
-    inFlow,
-    rightInset,
 }: {
     projectId: string;
     projectName: string;
     environmentId: string;
     pendingChanges: PendingAppChange[];
     selection: AppSelection;
-    panelOpen: boolean;
-    createActions: ReactNode;
-    /** Above the list, so the list starts below it however many rows it wraps to; over the canvas otherwise. */
-    inFlow: boolean;
-    /** What the open panel covers, so the deploy bar stays beside it. */
-    rightInset: number;
 }) {
     return (
-        <div
-            className={cn(
-                "pointer-events-none z-raised flex flex-wrap items-start gap-3 p-3 md:flex-nowrap md:p-4",
-                inFlow ? "relative shrink-0" : "absolute inset-x-0 top-0",
-            )}
-            style={inFlow ? undefined : { right: rightInset }}
-        >
-            <div className="pointer-events-auto flex shrink-0 items-center gap-2">
-                {createActions}
-                {selection.pending && !panelOpen && <Loader label="Loading" className="size-4 text-muted-foreground" />}
-            </div>
-            {/* On a phone the deploy bar takes its own row under the add menu. */}
-            <div className="pointer-events-auto min-w-0 basis-full md:ml-auto md:basis-auto">
+        <TopbarSlot>
+            <span id={ENVIRONMENT_TOOLS_SLOT_ID} data-environment-tools />
+            {selection.pending && <Loader label="Loading" size="sm" tone="ink" />}
+            <span data-deploy-changes>
                 <ProjectDeployBar
                     projectId={projectId}
                     projectName={projectName}
@@ -269,12 +269,63 @@ function CanvasToolbar({
                     changes={pendingChanges}
                     onOpenDeployment={selection.openDeployment}
                 />
-            </div>
-        </div>
+            </span>
+        </TopbarSlot>
     );
 }
 
-/** The network canvas with its right-click menu for Apps, or the list of Stacks and Apps. */
+/** The dock's own items: New, then shortcuts straight to a repository, a database, an image or a Compose import. */
+function CanvasDock({ createActions }: { createActions: ReactNode }) {
+    const openNew = useOpenNewMenu();
+    if (!createActions) return null;
+    const shortcuts: [NewMenuPage, string, ReactNode][] = [
+        ["github", "GitHub repo", <IconBrandGithubFilled key="github" aria-hidden="true" />],
+        ["database", "Database", <ProductIcon.database key="database" aria-hidden="true" />],
+        ["image", "Container image", <ProductIcon.containerImage key="image" aria-hidden="true" />],
+        ["compose", "Import Compose", <IconStack2Filled key="compose" aria-hidden="true" />],
+    ];
+    return (
+        <>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <span className="flex">{createActions}</span>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="flex items-center gap-2">
+                    Add to this Environment <Kbd>N</Kbd>
+                </TooltipContent>
+            </Tooltip>
+            <span className="vr" aria-hidden="true" />
+            {shortcuts.map(([page, label, icon]) => (
+                <Tooltip key={page}>
+                    <TooltipTrigger asChild>
+                        <button type="button" className="icon-btn" aria-label={label} onClick={() => openNew?.(page)}>
+                            {icon}
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">
+                        {label}
+                        {page === "compose" && <span className="tip-sub">Or drop a Compose file on the canvas</span>}
+                    </TooltipContent>
+                </Tooltip>
+            ))}
+        </>
+    );
+}
+
+/** N opens New wherever the canvas has the keyboard, for people who may add Apps. */
+function useNewShortcut(enabled: boolean, open: (page: NewMenuPage) => void) {
+    const onKey = useEffectEvent((event: KeyboardEvent) => {
+        if (!enabled || event.key.toLowerCase() !== "n" || event.shiftKey || !isCanvasKey(event)) return;
+        event.preventDefault();
+        open("root");
+    });
+    useEffect(() => {
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
+}
+
+/** The network canvas with its right-click menu for Apps, or the phone's list of App cards. */
 function ProjectViews({
     apps,
     stacks,
@@ -284,6 +335,8 @@ function ProjectViews({
     environmentId,
     rightInset,
     selection,
+    view,
+    createActions,
 }: {
     apps: AppExtendedModel[];
     stacks: ProjectStackSummary[];
@@ -293,31 +346,46 @@ function ProjectViews({
     environmentId: string;
     rightInset: number;
     selection: AppSelection;
+    view: ProjectView;
+    createActions: ReactNode;
 }) {
-    const view = useProjectView();
     const [contextMenu, setContextMenu] = useState<{ appId: string; x: number; y: number }>();
     const openContextMenu = useCallback(
         (appId: string, position: { x: number; y: number }) => setContextMenu({ appId, ...position }),
         [],
     );
-    if (view === "list") return <ProjectList stacks={stacks} apps={apps} projectId={projectId} />;
     return (
         <>
-            <ProjectNetworkGraph
-                apps={apps}
-                stacks={stacks}
-                connections={connections}
-                pendingChanges={pendingChanges}
-                projectId={projectId}
-                environmentId={environmentId}
-                selectedAppId={selection.shownAppId}
-                rightInset={rightInset}
-                onSelectApp={selection.selectApp}
-                onOpenDeployment={selection.openDeployment}
-                onAppContextMenu={openContextMenu}
-            >
-                <EmptyCanvas show={apps.length === 0} />
-            </ProjectNetworkGraph>
+            {view.phone && <PhoneViewBar view={view} appCount={apps.length} />}
+            {view.view === "list" ? (
+                <MobileAppList
+                    apps={apps}
+                    stacks={stacks}
+                    pendingChanges={pendingChanges}
+                    projectId={projectId}
+                    environmentId={environmentId}
+                    onSelectApp={selection.selectApp}
+                />
+            ) : (
+                <ProjectNetworkGraph
+                    apps={apps}
+                    stacks={stacks}
+                    connections={connections}
+                    pendingChanges={pendingChanges}
+                    projectId={projectId}
+                    environmentId={environmentId}
+                    selectedAppId={selection.shownAppId}
+                    rightInset={rightInset}
+                    onSelectApp={selection.selectApp}
+                    onOpenDeployment={selection.openDeployment}
+                    onAppContextMenu={openContextMenu}
+                    dock={view.phone ? undefined : <CanvasDock createActions={createActions} />}
+                >
+                    <StartCanvas show={apps.length === 0} canCreate={Boolean(createActions)} />
+                </ProjectNetworkGraph>
+            )}
+            {/* On a phone New floats at the bottom right, over the list and the canvas alike. */}
+            {view.phone && createActions && <div className="canvas-fab">{createActions}</div>}
             {contextMenu && (
                 <CanvasContextMenu
                     menu={contextMenu}
@@ -328,6 +396,25 @@ function ProjectViews({
                 />
             )}
         </>
+    );
+}
+
+/** The phone's bar over the canvas: how many Apps, and List or Canvas. */
+function PhoneViewBar({ view, appCount }: { view: ProjectView; appCount: number }) {
+    return (
+        <div className="mobile-canvas-bar">
+            <span className="tabular-nums">
+                {appCount} {appCount === 1 ? "App" : "Apps"}
+            </span>
+            <SegmentedControl
+                value={view.view}
+                onValueChange={(next) => view.setPhoneView(next === "canvas" ? "canvas" : "list")}
+                aria-label="View"
+            >
+                <SegmentedControlItem value="list">List</SegmentedControlItem>
+                <SegmentedControlItem value="canvas">Canvas</SegmentedControlItem>
+            </SegmentedControl>
+        </div>
     );
 }
 
@@ -346,16 +433,20 @@ function ImportPanel({
 }) {
     return (
         <CanvasPanel label="Import Compose">
-            <div className="flex shrink-0 items-center gap-3 px-6 pb-2 pt-4">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-surface-hover text-muted-foreground">
-                    <IconStack2 className="size-5" aria-hidden="true" />
-                </span>
-                <h2 className="min-w-0 flex-1 text-heading-20">Import Compose</h2>
-                <Button variant="ghost" size="icon" aria-label="Close Compose import" onClick={onClose}>
-                    <IconX />
-                </Button>
+            <div className="sp-head pb-4">
+                <div className="sp-title">
+                    <span className="mark lg">
+                        <IconStack2Filled aria-hidden="true" />
+                    </span>
+                    <h2>Import Compose</h2>
+                    <div className="actions">
+                        <PanelIconButton label="Close Compose import" onClick={onClose}>
+                            <IconX />
+                        </PanelIconButton>
+                    </div>
+                </div>
             </div>
-            <div className="canvas-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-2">
+            <div className="canvas-panel-scroll sp-body">
                 <StackSetup
                     key={initialYaml}
                     projectId={projectId}
@@ -393,32 +484,39 @@ function AppPanel({
     return (
         <CanvasPanel label={`${app.name} settings`} expanded={panelContext.expanded}>
             {selection.pending && (
-                <div className="absolute inset-x-0 top-0 z-raised h-0.5 overflow-hidden" aria-hidden="true">
-                    <div className="h-full w-1/3 animate-[canvas-progress_1s_ease-in-out_infinite] bg-foreground/40" />
+                <div className="sp-progress" aria-hidden="true">
+                    <span />
                 </div>
             )}
-            <div className="flex shrink-0 flex-wrap items-center gap-3 px-6 pb-2 pt-4">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                    <h2 className="min-w-0 break-words text-heading-20 md:truncate">{app.name}</h2>
-                    <AppStatusIndicator appId={app.id} showLabel neverDeployed={neverDeployed} />
+            <div className="sp-head pb-2">
+                <div className="sp-title">
+                    <span className="mark lg">
+                        <NodeMark app={app} />
+                    </span>
+                    <h2 title={app.name}>{app.name}</h2>
+                    <AppStatusIndicator appId={app.id} showLabel neverDeployed={neverDeployed} appearance="word" />
+                    <div className="actions">
+                        {/* The top bar's Deploy is the primary action while the Project has staged changes. */}
+                        <AppActionButtons
+                            app={app}
+                            emphasis={projectHasChanges ? "secondary" : "primary"}
+                            onDeleted={close}
+                            managedBy={managedBy}
+                        />
+                        <PanelIconButton
+                            label={panelContext.expanded ? "Back to the canvas" : "Full width"}
+                            onClick={() => panelContext.setExpanded(!panelContext.expanded)}
+                            data-expand
+                        >
+                            {panelContext.expanded ? <IconArrowsMinimize /> : <IconArrowsMaximize />}
+                        </PanelIconButton>
+                        <PanelIconButton label="Close App panel" shortcut="esc" onClick={close}>
+                            <IconX />
+                        </PanelIconButton>
+                    </div>
                 </div>
-                <div className="order-1 flex w-full justify-end md:order-none md:w-auto">
-                    {/* The deploy bar's Deploy is the primary action while the Project has staged changes. */}
-                    <AppActionButtons
-                        app={app}
-                        emphasis={projectHasChanges ? "secondary" : "primary"}
-                        onDeleted={close}
-                        managedBy={managedBy}
-                    />
-                </div>
-                <Button variant="ghost" size="icon" onClick={close} aria-label="Close App panel">
-                    <IconX />
-                </Button>
             </div>
-            <div
-                key={app.id}
-                className="canvas-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6"
-            >
+            <div key={app.id} className="canvas-panel-scroll sp-body">
                 <CanvasPanelContext.Provider value={panelContext}>
                     {selection.shownAppId === selection.selectedAppId ? appContent : <PanelSkeleton />}
                 </CanvasPanelContext.Provider>
@@ -427,7 +525,47 @@ function AppPanel({
     );
 }
 
-export default function ProjectOverview({
+/** One of the panel head's quiet icon buttons, named by its tooltip. */
+function PanelIconButton({
+    label,
+    shortcut,
+    onClick,
+    children,
+    ...props
+}: {
+    label: string;
+    shortcut?: string;
+    onClick: () => void;
+    children: ReactNode;
+    "data-expand"?: boolean;
+}) {
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <button type="button" className="icon-btn sm" aria-label={label} onClick={onClick} {...props}>
+                    {children}
+                </button>
+            </TooltipTrigger>
+            <TooltipContent className="flex items-center gap-2">
+                {label}
+                {shortcut && <Kbd>{shortcut}</Kbd>}
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
+/** The canvas page: the New menu its dock, start cards and N key share, around the workspace. */
+export default function ProjectOverview(props: ProjectOverviewProps) {
+    const newMenu = useNewMenuHost();
+    useNewShortcut(Boolean(props.createActions), newMenu.open);
+    return (
+        <NewMenuProvider value={newMenu}>
+            <ProjectWorkspace {...props} />
+        </NewMenuProvider>
+    );
+}
+
+function ProjectWorkspace({
     apps,
     connections,
     pendingChanges,
@@ -443,7 +581,7 @@ export default function ProjectOverview({
     appContent,
 }: ProjectOverviewProps) {
     const selection = useAppSelection(selectedAppId, { projectId, environmentId });
-    const listView = useProjectView() === "list";
+    const view = useProjectView();
     const { canvasRef, canvasWidth, panelResize } = useCanvasGeometry();
     const { permissions } = usePermissions();
     const compose = useComposeImport(permissions?.canCreateApp(projectId) === true);
@@ -456,27 +594,23 @@ export default function ProjectOverview({
                 {projectName}, {environmentName}
             </h1>
             <BreadcrumbSlot>
-                <IconChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {environmentSwitcher}
+                <EnvironmentCrumb switcher={environmentSwitcher} />
             </BreadcrumbSlot>
+            <TopbarActions
+                projectId={projectId}
+                projectName={projectName}
+                environmentId={environmentId}
+                pendingChanges={pendingChanges}
+                selection={selection}
+            />
             <section
                 ref={canvasRef}
-                className={cn("relative min-h-0 flex-1 overflow-hidden", listView && "flex flex-col")}
+                className="canvas flex min-h-0 flex-1 flex-col"
+                style={panelStyle(panelOpen, panelResize.width)}
                 aria-label="Project canvas and App settings"
                 {...compose.dropHandlers}
             >
                 <DropOverlay show={compose.dragging} />
-                <CanvasToolbar
-                    projectId={projectId}
-                    projectName={projectName}
-                    environmentId={environmentId}
-                    pendingChanges={pendingChanges}
-                    selection={selection}
-                    panelOpen={panelOpen}
-                    createActions={createActions}
-                    inFlow={listView}
-                    rightInset={rightInset}
-                />
                 <ProjectViews
                     apps={apps}
                     stacks={stacks}
@@ -486,6 +620,8 @@ export default function ProjectOverview({
                     environmentId={environmentId}
                     rightInset={rightInset}
                     selection={selection}
+                    view={view}
+                    createActions={createActions}
                 />
                 <CanvasPanels
                     resize={panelResize}
@@ -502,6 +638,23 @@ export default function ProjectOverview({
             </section>
         </div>
     );
+}
+
+/** The trail's last crumb: the Environment, switched from its menu. */
+function EnvironmentCrumb({ switcher }: { switcher: ReactNode }) {
+    return (
+        <>
+            <span className="slash" aria-hidden="true">
+                /
+            </span>
+            {switcher}
+        </>
+    );
+}
+
+/** The open panel's width, which the canvas's HUD moves aside for. */
+function panelStyle(open: boolean, width: number): CSSProperties | undefined {
+    return open ? ({ "--sp-w": `${width}px` } as CSSProperties) : undefined;
 }
 
 /** The App the panel shows, and whether the panel is open: for that App or for a Compose import. */
@@ -576,38 +729,44 @@ function DropOverlay({ show }: { show: boolean }) {
     );
 }
 
-/** The toolbar's New is on screen beside it, so the empty canvas says where to start without a second button. */
-function EmptyCanvas({ show }: { show: boolean }) {
+const START_CARDS: [NewMenuPage, string, string, ReactNode][] = [
+    ["github", "From a GitHub repo", "Builds on every push to a branch", <IconBrandGithubFilled key="github" />],
+    ["database", "A database", "PostgreSQL, MySQL, Redis and more", <ProductIcon.database key="database" />],
+    ["image", "A container image", "From Docker Hub or any registry", <ProductIcon.containerImage key="image" />],
+    ["compose", "Import Compose", "Each service becomes an App", <IconStack2Filled key="compose" />],
+];
+
+/** An empty Environment: four ways to start, each opening New on its page, and the drop that imports Compose. */
+function StartCanvas({ show, canCreate }: { show: boolean; canCreate: boolean }) {
+    const openNew = useOpenNewMenu();
     if (!show) return null;
     return (
-        <div className="pointer-events-none absolute inset-0 z-raised flex items-center justify-center p-6">
-            <EmptyState
-                size="sm"
-                icon={IconPlus}
-                title="Add your first App"
-                description="Start from a repository, an image or a database with New, or drop a Compose file here."
-                className="w-full max-w-sm bg-card/85 shadow-lg backdrop-blur"
-            />
-        </div>
-    );
-}
-
-function ProjectList({
-    stacks,
-    apps,
-    projectId,
-}: {
-    stacks: ProjectStackSummary[];
-    apps: AppExtendedModel[];
-    projectId: string;
-}) {
-    const { permissions } = usePermissions();
-    return (
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
-            {stacks.length > 0 && (
-                <StacksList stacks={stacks.filter((stack) => stack.configurationMode !== "IMPORTED")} />
-            )}
-            <AppTable app={apps} projectId={projectId} permissions={permissions} />
+        <div className="start">
+            <div className="start-inner">
+                <h2>Add your first App</h2>
+                <p>{canCreate ? "Start from a repository, a database or an image." : "Nothing runs here yet."}</p>
+                {canCreate && (
+                    <>
+                        <div className="start-grid">
+                            {START_CARDS.map(([page, title, detail, icon]) => (
+                                <button key={page} type="button" className="start-card" onClick={() => openNew?.(page)}>
+                                    <span className="thumb">
+                                        <span className="mark" aria-hidden="true">
+                                            {icon}
+                                        </span>
+                                    </span>
+                                    <span className="txt">
+                                        <b>{title}</b> <span>{detail}</span>
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                        <p className="hint">
+                            Or press <Kbd>N</Kbd>, or drop a Compose file here
+                        </p>
+                    </>
+                )}
+            </div>
         </div>
     );
 }
@@ -702,12 +861,7 @@ function CanvasPanel({ label, expanded, children }: { label: string; expanded?: 
         <section
             aria-label={label}
             data-canvas-panel={expanded ? "expanded" : "open"}
-            style={resize && ({ "--panel-width": `${resize.width}px` } as CSSProperties)}
-            className={cn(
-                "absolute inset-y-0 right-0 z-sticky flex w-full min-w-0 flex-col overflow-hidden border-l bg-background transition-[width] duration-slow ease-enter animate-in fade-in-0 slide-in-from-right-6",
-                expanded ? "md:w-full" : "md:w-[var(--panel-width,min(56%,640px))]",
-                resize?.dragging && "transition-none select-none",
-            )}
+            className={cn("side-panel", expanded && "full", resize?.dragging && "resizing")}
         >
             {resize && !expanded && (
                 <hr
@@ -717,7 +871,7 @@ function CanvasPanel({ label, expanded, children }: { label: string; expanded?: 
                     aria-valuenow={resize.width}
                     tabIndex={0}
                     {...resize.handleProps}
-                    className="absolute inset-y-0 left-0 z-raised m-0 h-full w-2 cursor-col-resize border-x-[3.5px] border-transparent bg-clip-padding outline-none transition-colors duration-fast hover:bg-surface-active focus-visible:bg-brand active:bg-brand max-md:hidden"
+                    className="sp-resize max-md:hidden"
                 />
             )}
             {children}
@@ -778,11 +932,14 @@ export function PanelSkeleton() {
     );
 }
 
-/** Renders children into the header's breadcrumb slot, next to the page trail. */
+/** The header's breadcrumb slot, next to the page trail. */
 function BreadcrumbSlot({ children }: { children: ReactNode }) {
-    const [target, setTarget] = useState<HTMLElement | null>(null);
-    useEffect(() => setTarget(document.getElementById(BREADCRUMB_SLOT_ID)), []);
-    return target ? createPortal(children, target) : null;
+    return <SlotPortal id={BREADCRUMB_SLOT_ID}>{children}</SlotPortal>;
+}
+
+/** The top bar's actions, before the deploy activity. */
+function TopbarSlot({ children }: { children: ReactNode }) {
+    return <SlotPortal id={TOPBAR_ACTIONS_SLOT_ID}>{children}</SlotPortal>;
 }
 
 /** Runs `go` at once when nothing is unsaved, otherwise once the person agrees to discard their edits. */

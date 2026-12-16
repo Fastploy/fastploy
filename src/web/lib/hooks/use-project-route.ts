@@ -43,8 +43,11 @@ export const usePhoneScreen = () =>
         () => false,
     );
 
-/** Whether the route shows an Environment's canvas: an App opens in the canvas's panel, never on a page of its own. */
+/**
+ * Whether the route shows an Environment's canvas: an App opens in the canvas's panel, never on a page of its own. A
+ * bare Project path is its canvas too, before it moves to the Environment it opens, so the shell never changes under it.
+ */
 export function useIsCanvasRoute() {
     const route = useProjectRoute();
-    return !!route.environmentId && !route.stackId;
+    return !!route.projectId && !route.stackId;
 }

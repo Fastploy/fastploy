@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react";
 import { createTestApp } from "@/__tests__/app-test.utils";
 import { createTestRouter } from "@/__tests__/router-test.utils";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import ProjectOverview from "./project-overview";
 import { PANEL_MIN, panelRightInset, panelWidth } from "./project-overview.utils";
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 type GraphProps = {
     rightInset: number;
     children?: ReactNode;
+    dock?: ReactNode;
     onSelectApp: (appId?: string) => void;
     onAppContextMenu: (appId: string, position: { x: number; y: number }) => void;
 };
@@ -26,7 +28,7 @@ vi.mock("@/web/lib/permissions/use-permissions", () => ({
     usePermissions: () => ({ permissions: { canCreateApp: () => mocks.canCreate } }),
 }));
 vi.mock("./project-network-graph", () => ({
-    default: function Graph({ rightInset, children, onSelectApp, onAppContextMenu }: GraphProps) {
+    default: function Graph({ rightInset, children, dock, onSelectApp, onAppContextMenu }: GraphProps) {
         return (
             <div>
                 <span>inset {rightInset}</span>
@@ -36,6 +38,7 @@ vi.mock("./project-network-graph", () => ({
                 <button type="button" onClick={() => onAppContextMenu("api", { x: 4, y: 8 })}>
                     right-click api
                 </button>
+                {dock}
                 {children}
             </div>
         );
@@ -59,8 +62,6 @@ vi.mock("../app/$appId/app-action-buttons", () => ({
         </div>
     ),
 }));
-vi.mock("./apps-table", () => ({ default: () => <p>apps table</p> }));
-vi.mock("./stacks-list", () => ({ default: () => <p>stacks list</p> }));
 vi.mock("./project-deploy-bar", () => ({
     default: ({ onOpenDeployment }: { onOpenDeployment: (appId: string, deploymentId?: string) => void }) => (
         <>
@@ -109,7 +110,7 @@ function renderOverview(props: OverviewProps = {}) {
     );
     // The page the test router would load has no route here: each navigation only has to be asked for.
     routing.navigate.mockResolvedValue(undefined);
-    return render(overview(props), { wrapper: routing.wrapper });
+    return render(<TooltipProvider>{overview(props)}</TooltipProvider>, { wrapper: routing.wrapper });
 }
 
 function overview(props: OverviewProps) {
@@ -159,9 +160,11 @@ describe("panelRightInset", () => {
     it("reserves the panel's width beside wide canvases only", () => {
         expect(panelRightInset(false, 1400)).toBe(0);
         expect(panelRightInset(true, 700)).toBe(0);
-        expect(panelRightInset(true, 1000)).toBe(560);
-        expect(panelRightInset(true, 2000)).toBe(640);
-        expect(panelRightInset(true, 2000, 900)).toBe(900);
+        // 680 px where there is room, else what leaves the canvas 400 px, never under 560; plus the 8 px inset.
+        expect(panelRightInset(true, 1000)).toBe(608);
+        expect(panelRightInset(true, 1200)).toBe(688);
+        expect(panelRightInset(true, 2000)).toBe(688);
+        expect(panelRightInset(true, 2000, 900)).toBe(908);
     });
 });
 
@@ -169,7 +172,7 @@ describe("panelWidth", () => {
     it("keeps the width the person chose, between the narrowest panel and the canvas it leaves showing", () => {
         expect(panelWidth(1400, 800)).toBe(800);
         expect(panelWidth(1400, 100)).toBe(PANEL_MIN);
-        expect(panelWidth(1400, 5000)).toBe(1160);
+        expect(panelWidth(1400, 5000)).toBe(1320);
         expect(panelWidth(500, 0)).toBe(PANEL_MIN);
     });
 });
@@ -178,10 +181,12 @@ describe("ProjectOverview", () => {
     it("opens Apps and their deploys from the canvas, and shows the environment switcher in the breadcrumbs", async () => {
         const slot = document.createElement("div");
         slot.id = "breadcrumb-slot";
-        document.body.append(slot);
+        const actions = document.createElement("div");
+        actions.id = "topbar-actions-slot";
+        document.body.append(slot, actions);
         mocks.search = new URLSearchParams("logs=old&q=web");
         renderOverview();
-        await waitFor(() => expect(slot.textContent).toBe("environments"));
+        await waitFor(() => expect(slot.textContent).toBe("/environments"));
         fireEvent.click(await screen.findByRole("button", { name: "select api" }));
         expect(routing.navigate).toHaveBeenLastCalledWith(
             expect.objectContaining({ href: "/project/env/api?q=web", resetScroll: false }),
@@ -201,6 +206,7 @@ describe("ProjectOverview", () => {
             }),
         );
         slot.remove();
+        actions.remove();
     });
 
     it("shows the open App's settings beside the canvas and closes them with the button or Escape", async () => {
@@ -209,18 +215,18 @@ describe("ProjectOverview", () => {
         expect(screen.getByRole("region", { name: "API settings" })).toBeTruthy();
         expect(screen.getByText("api settings")).toBeTruthy();
         act(() => mocks.resize?.([{ contentRect: { width: 1000 } }]));
-        expect(screen.getByText("inset 560")).toBeTruthy();
+        expect(screen.getByText("inset 608")).toBeTruthy();
         expect(screen.queryByRole("link", { name: "Open full page" })).toBeNull();
 
         // Its left edge resizes it from the keyboard, within the canvas it leaves showing, and remembers the width.
         const edge = screen.getByRole("separator", { name: "Resize panel" });
-        expect(edge.getAttribute("aria-valuenow")).toBe("560");
+        expect(edge.getAttribute("aria-valuenow")).toBe("600");
         fireEvent.keyDown(edge, { key: "ArrowLeft" });
-        expect(edge.getAttribute("aria-valuenow")).toBe("576");
-        expect(screen.getByText("inset 576")).toBeTruthy();
-        expect(document.cookie).toContain("fp-panel-width=576");
+        expect(edge.getAttribute("aria-valuenow")).toBe("616");
+        expect(screen.getByText("inset 624")).toBeTruthy();
+        expect(document.cookie).toContain("fp-panel-width=616");
         fireEvent.keyDown(edge, { key: "ArrowRight" });
-        expect(edge.getAttribute("aria-valuenow")).toBe("560");
+        expect(edge.getAttribute("aria-valuenow")).toBe("600");
         // biome-ignore lint/suspicious/noDocumentCookie: clears the width this test remembered.
         document.cookie = "fp-panel-width=; path=/; max-age=0";
 
@@ -307,10 +313,10 @@ describe("ProjectOverview", () => {
         expect(window.location.search).toBe("");
     });
 
-    it("lists Stacks and Apps on a phone, and only the canvas on a wider screen, with no switch between them", () => {
+    it("lists the Apps as cards on a phone, with the canvas a tap away, and only the canvas on a wider screen", () => {
         renderOverview();
-        expect(screen.queryByText("apps table")).toBeNull();
         expect(screen.queryByRole("radio", { name: "List" })).toBeNull();
+        expect(screen.getByRole("button", { name: "select api" })).toBeTruthy();
         cleanup();
         vi.stubGlobal(
             "matchMedia",
@@ -318,17 +324,24 @@ describe("ProjectOverview", () => {
         );
         try {
             renderOverview();
-            expect(screen.getByText("stacks list")).toBeTruthy();
-            expect(screen.getByText("apps table")).toBeTruthy();
-            expect(screen.queryByRole("radio", { name: "Canvas" })).toBeNull();
+            expect((screen.getByRole("radio", { name: "List" }) as HTMLInputElement).checked).toBe(true);
+            expect(screen.queryByRole("button", { name: "select api" })).toBeNull();
+            fireEvent.click(screen.getByRole("button", { name: /API/ }));
+            expect(routing.navigate).toHaveBeenLastCalledWith(
+                expect.objectContaining({ href: "/project/env/api", resetScroll: false }),
+            );
+            fireEvent.click(screen.getByRole("radio", { name: "Canvas" }));
+            expect(screen.getByRole("button", { name: "select api" })).toBeTruthy();
         } finally {
             vi.unstubAllGlobals();
         }
     });
 
-    it("invites the first App on an empty canvas, pointing to the toolbar's New instead of repeating it", () => {
+    it("invites the first App on an empty canvas with four ways to start, and keeps New in the dock", () => {
         renderOverview({ apps: [] });
         expect(screen.getByText("Add your first App")).toBeTruthy();
+        for (const start of ["From a GitHub repo", "A database", "A container image", "Import Compose"])
+            expect(screen.getByRole("button", { name: new RegExp(`^${start} `) })).toBeTruthy();
         expect(screen.getAllByRole("button", { name: "New" })).toHaveLength(1);
     });
 

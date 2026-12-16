@@ -53,10 +53,10 @@ describe("AppNode", () => {
                 ] as AppExtendedModel["appVolumes"],
             }),
         });
-        expect(screen.getByText("shop.example.com").className).toContain("font-mono");
+        expect(screen.getByText("shop.example.com").closest(".nf-line")).toBeTruthy();
         expect(screen.getByText("Running")).toBeTruthy();
-        // The words every list uses, and the full time in the chosen zone (UTC here), not the raw ISO string.
-        expect(screen.getByText("29 minutes ago").getAttribute("title")).toBe("7 Dec 2026, 09:31 UTC");
+        // The short age the cards use, and the full time in the chosen zone (UTC here), not the raw ISO string.
+        expect(screen.getByText("29m").getAttribute("title")).toBe("7 Dec 2026, 09:31 UTC");
         expect(screen.queryByText(/:80/)).toBeNull();
         expect(screen.queryByLabelText("Health check on")).toBeNull();
         expect(screen.queryByText("/var/lib/data")).toBeNull();
@@ -70,10 +70,11 @@ describe("AppNode", () => {
             deploymentStartedAt: "2026-12-07T07:00:00Z",
             stoppedAt: "2026-12-07T09:58:00Z",
         });
-        renderNode();
+        const { card } = renderNode();
+        expect(card.className).toContain("stopped");
         expect(screen.getByText("Stopped")).toBeTruthy();
-        expect(screen.getByText("2 minutes ago")).toBeTruthy();
-        expect(screen.queryByText("3 hours ago")).toBeNull();
+        expect(screen.getByText("2m")).toBeTruthy();
+        expect(screen.queryByText("3h")).toBeNull();
         cleanup();
 
         // Started again and scaled to none, the time it was once stopped no longer stands.
@@ -84,48 +85,46 @@ describe("AppNode", () => {
             stoppedAt: "2026-12-07T09:58:00Z",
         });
         renderNode();
-        expect(screen.getByText("3 hours ago")).toBeTruthy();
-        expect(screen.queryByText("2 minutes ago")).toBeNull();
+        expect(screen.getByText("3h")).toBeTruthy();
+        expect(screen.queryByText("2m")).toBeNull();
     });
 
-    it("names the App kind when there is no hostname", () => {
+    it("says Private without a hostname, and names a database's engine beside a name of its own", () => {
         setStatus();
         renderNode({ app: createTestApp({ name: "Container image" }) });
-        expect(screen.getByText("App")).toBeTruthy();
+        expect(screen.getByText("Private")).toBeTruthy();
+        expect(document.querySelector(".kind")).toBeNull();
         cleanup();
         renderNode({ app: createTestApp({ name: "PostgreSQL", appType: "POSTGRES" }) });
-        expect(screen.getByText("Database")).toBeTruthy();
+        expect(document.querySelector(".kind")).toBeNull();
         cleanup();
         renderNode({ app: createTestApp({ name: "shop", appType: "REDIS" }) });
-        expect(screen.getByText("Redis")).toBeTruthy();
+        expect(document.querySelector(".kind")?.textContent).toBe("Redis");
     });
 
-    it("marks staged changes and a selected card", () => {
+    it("marks staged changes as Changed", () => {
         setStatus();
-        const { card } = renderNode(
-            { change: { appId: "demo-app", name: "Demo App", changes: ["Image", "Replicas"], isNew: false } },
-            true,
-        );
-        expect(screen.getByText("2 changes")).toBeTruthy();
-        expect(card.className).toContain("bg-staged");
-        expect(card.className).toContain("shadow-ring-node");
+        renderNode({ change: { appId: "demo-app", name: "Demo App", changes: ["Image", "Replicas"], isNew: false } });
+        const chip = screen.getByText("Changed");
+        expect(chip.className).toContain("changed");
+        expect(screen.queryByText("New")).toBeNull();
         cleanup();
-        const single = renderNode({
-            change: { appId: "demo-app", name: "Demo App", changes: ["Image"], isNew: false },
-        });
-        expect(screen.getByText("1 change")).toBeTruthy();
-        expect(single.card.className).toContain("hover:border-success/55");
+        // A card with nothing staged has no chip at all.
+        renderNode();
+        expect(screen.queryByText("Changed")).toBeNull();
+        expect(document.querySelector(".changed")).toBeNull();
     });
 
     it("tells a new App whether it is ready to deploy", () => {
-        setStatus({ deploymentStatus: "SHUTDOWN" });
+        setStatus({ deploymentStatus: "SHUTDOWN", hasDeployment: false });
         const change = { appId: "demo-app", name: "Demo App", changes: ["New App"], isNew: true };
         renderNode({ change });
         expect(screen.getByText("New")).toBeTruthy();
         expect(screen.getByText("Choose a source")).toBeTruthy();
         cleanup();
-        renderNode({ change, app: createTestApp({ containerImageSource: "nginx:alpine" }) });
+        const ready = renderNode({ change, app: createTestApp({ containerImageSource: "nginx:alpine" }) });
         expect(screen.getByText("Ready to deploy")).toBeTruthy();
+        expect(ready.card.className).not.toContain("stopped");
     });
 
     it("shows deletion progress and failure, with its reason, before any deploy state", () => {
@@ -137,7 +136,7 @@ describe("AppNode", () => {
         const { card } = renderNode({ app: createTestApp({ deletionStatus: "RUNNING" }) });
         const deleting = screen.getByText("Deleting…");
         expect(deleting.querySelector("svg")?.getAttribute("class")).toContain("fastploy-trash-lid");
-        expect(card.className).toContain("opacity-60");
+        expect(card.className).toContain("deleting");
         cleanup();
         // Back to PENDING after it started: the deletion waits for its last Backups.
         const requested = new Date("2026-10-13T10:00:00Z");
@@ -160,7 +159,7 @@ describe("AppNode", () => {
             app: createTestApp({ deletionStatus: "FAILED", deletionError: "Detach the shared Volume first." }),
         });
         expect(screen.getByText("Deletion failed")).toBeTruthy();
-        expect(screen.getByText("Detach the shared Volume first.").getAttribute("title")).toBe(
+        expect(screen.getByText("Detach the shared Volume first.").closest("[title]")?.getAttribute("title")).toBe(
             "Detach the shared Volume first.",
         );
         expect(screen.queryByText("Image pull failed")).toBeNull();
@@ -175,7 +174,7 @@ describe("AppNode", () => {
             deploymentStartedAt: new Date().toISOString(),
         });
         const { card, data } = renderNode();
-        expect(card.className).toContain("border-info/40");
+        expect(card.className).toContain("deploying");
         fireEvent.click(screen.getByRole("button", { name: /Building/ }));
         expect(data.onOpenDeployment).toHaveBeenCalledWith("demo-app", "release");
         setStatus({ deploymentStatus: "DEPLOYED", deploymentId: "release" });
@@ -198,16 +197,17 @@ describe("AppNode", () => {
     it("links a failed deploy to its logs", () => {
         setStatus({ deploymentStatus: "ERROR", deploymentId: "broken", readyReplicas: 0 });
         const { card, data } = renderNode();
-        expect(card.className).toContain("border-danger/45");
+        expect(card.className).toContain("failed");
         fireEvent.click(screen.getByRole("button", { name: /Failed · View logs/ }));
         expect(data.onOpenDeployment).toHaveBeenCalledWith("demo-app", "broken");
     });
 
     it("says the previous version still runs when a new deploy fails beside it", () => {
         setStatus({ deploymentStatus: "ERROR", deploymentId: "broken", readyReplicas: 2 });
-        const { data } = renderNode();
-        expect(screen.getByText("Previous version runs")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "New deploy failed" }));
+        const { card, data } = renderNode();
+        expect(card.className).toContain("attn");
+        expect(screen.getByText("Running")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Last deploy failed" }));
         expect(data.onOpenDeployment).toHaveBeenCalledWith("demo-app", "broken");
     });
 
@@ -215,9 +215,9 @@ describe("AppNode", () => {
         const reason = "The image ghcr.io/acme/web:1 does not exist. Check its name and tag.";
         setStatus({ deploymentStatus: "ERROR", deploymentId: "broken", errorMessage: reason });
         renderNode();
-        const line = screen.getByText(reason);
-        expect(line.className).toContain("truncate");
-        expect(line.getAttribute("title")).toBe(reason);
+        const line = screen.getByText(reason).closest("button");
+        expect(line?.className).toContain("node-alert");
+        expect(line?.getAttribute("title")).toBe(reason);
 
         setStatus({ deploymentStatus: "DEPLOYING", deploymentId: "next", errorMessage: reason });
         expect(screen.queryByText(reason)).toBeNull();

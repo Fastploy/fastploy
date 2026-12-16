@@ -9,6 +9,7 @@
 @import "./design-components.css" layer(components);
 @import "./design-shell.css" layer(components);
 @import "./design-pages.css" layer(components);
+@import "./design-canvas.css" layer(components);
 @plugin "tailwindcss-animate";
 
 /* Light is chosen by `data-theme="light"` on <html> (index.html sets it before the first paint, from the
@@ -786,65 +787,6 @@
         z-index: 10;
     }
 
-    /* Grouped, floating canvas controls: each group is one rounded stack of icon buttons. */
-    .fastploy-flow-controls {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        box-shadow: none;
-    }
-
-    .fastploy-flow-controls .canvas-control-group {
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-        border: 1px solid var(--border);
-        border-radius: var(--radius-lg);
-        background: color-mix(in srgb, var(--popover) 92%, transparent);
-        box-shadow: var(--shadow-md);
-        -webkit-backdrop-filter: blur(8px);
-        backdrop-filter: blur(8px);
-    }
-
-    .fastploy-flow-controls .react-flow__controls-button {
-        width: 2rem;
-        height: 2rem;
-        padding: 0;
-        border: 0;
-        background: transparent;
-        color: var(--text-secondary);
-        transition:
-            background-color var(--motion-fast),
-            color var(--motion-fast);
-    }
-
-    .fastploy-flow-controls .react-flow__controls-button svg {
-        width: 1rem;
-        height: 1rem;
-        max-width: none;
-        max-height: none;
-    }
-
-    /* React Flow fills its control icons; Tabler's outline icons stay unfilled. */
-    .fastploy-flow-controls .react-flow__controls-button svg[fill="none"] {
-        fill: none;
-    }
-
-    .fastploy-flow-controls .react-flow__controls-button:hover:not(:disabled),
-    .fastploy-flow-controls .react-flow__controls-button[aria-pressed="true"] {
-        background: var(--surface-active);
-        color: var(--text-primary);
-    }
-
-    .fastploy-flow-controls .react-flow__controls-button:focus-visible {
-        outline: 2px solid var(--focus);
-        outline-offset: -2px;
-    }
-
-    .fastploy-flow-controls .react-flow__controls-button:disabled {
-        opacity: 0.4;
-    }
-
     /* Docs code blocks: YAML keys, strings and comments in the product's state colours, never orange. */
     .docs-code .tok-propertyName {
         color: var(--info);
@@ -861,120 +803,6 @@
     .docs-code .tok-punctuation {
         color: var(--muted-foreground);
     }
-
-    /* The canvas: a quiet dotted field, with edges that read as flowing traffic. */
-    .fastploy-canvas {
-        --xy-background-color: var(--background);
-        --xy-node-boxshadow-selected: none;
-        --xy-edge-stroke-width: 1.5;
-    }
-
-    .fastploy-canvas .react-flow__node:focus-visible {
-        outline: none;
-    }
-
-    .fastploy-canvas .react-flow__node:focus-visible > div {
-        box-shadow: 0 0 0 2px var(--focus);
-    }
-
-    /*
-     * Traffic: a quiet line with short pulses running toward the service being called. Every pulse
-     * shares one animation (NetBird's Control Center does the same), which keeps a busy canvas smooth.
-     */
-    .fastploy-canvas .react-flow__edge {
-        pointer-events: none;
-        transition: opacity var(--motion-base) var(--ease-enter);
-    }
-
-    .fastploy-canvas .fastploy-traffic-line {
-        stroke-width: 1.5;
-    }
-
-    .fastploy-canvas .fastploy-edge-public .fastploy-traffic-line {
-        stroke: color-mix(in srgb, var(--info) 45%, transparent);
-    }
-
-    .fastploy-canvas .fastploy-edge-private .fastploy-traffic-line {
-        stroke: color-mix(in srgb, var(--text-secondary) 40%, transparent);
-    }
-
-    .fastploy-canvas .fastploy-traffic-pulse {
-        stroke-width: 2.5;
-        stroke-linecap: round;
-        stroke-dasharray: 8 40;
-        animation: fastploy-traffic 1.2s linear infinite;
-    }
-
-    .fastploy-canvas .fastploy-edge-public .fastploy-traffic-pulse {
-        stroke: var(--info);
-    }
-
-    .fastploy-canvas .fastploy-edge-private .fastploy-traffic-pulse {
-        stroke: color-mix(in srgb, var(--foreground) 75%, transparent);
-    }
-
-    /* An open App keeps its own traffic and quiets the rest of the canvas. */
-    .fastploy-canvas .fastploy-edge-focused .fastploy-traffic-line {
-        stroke-width: 2;
-    }
-
-    .fastploy-canvas .react-flow__edge.fastploy-edge-dimmed {
-        opacity: 0.15;
-    }
-
-    .fastploy-canvas .fastploy-edge-dimmed .fastploy-traffic-pulse {
-        visibility: hidden;
-    }
-
-    /*
-     * A panel over the canvas stops the pulses it quiets or hides, so they do not repaint every frame
-     * behind it; the open App's own traffic keeps moving until the panel spans the whole canvas.
-     */
-    [data-project-workspace]:has([data-canvas-panel="expanded"]) .fastploy-canvas .fastploy-traffic-pulse {
-        animation-play-state: paused;
-    }
-
-    [data-project-workspace]:has([data-canvas-panel])
-        .fastploy-canvas
-        .react-flow__edge:not(.fastploy-edge-focused)
-        .fastploy-traffic-pulse {
-        animation-play-state: paused;
-    }
-
-    .fastploy-canvas .react-flow__node {
-        transition: opacity var(--motion-base) var(--ease-enter);
-    }
-
-    .fastploy-canvas .react-flow__node.fastploy-dimmed {
-        opacity: 0.35;
-    }
-
-    .fastploy-canvas .react-flow__viewport {
-        transition: opacity var(--motion-fast) var(--ease-enter);
-    }
-
-    /* Hidden until the first fit lands, so the canvas never flashes at the default zoom. */
-    .fastploy-canvas-prefit .react-flow__viewport {
-        opacity: 0;
-    }
-}
-
-@keyframes fastploy-traffic {
-    from {
-        stroke-dashoffset: 48;
-    }
-    to {
-        stroke-dashoffset: 0;
-    }
-}
-
-@utility bg-staged {
-    background:
-        linear-gradient(
-            color-mix(in srgb, var(--success) 5%, transparent),
-            color-mix(in srgb, var(--success) 5%, transparent)
-        ),
-        var(--card);
 }
 
 @keyframes canvas-progress {
@@ -1008,13 +836,6 @@
     }
 }
 
-/* Without motion the lines stay and their arrowheads show the direction. */
-@media (prefers-reduced-motion: reduce) {
-    .fastploy-canvas .fastploy-traffic-pulse {
-        display: none;
-    }
-}
-
 /* Unlayered, so these beat the utilities on the elements they restyle (ScrollArea is `relative`, Card has a border). */
 /* The top bar sticks to the top of every page, so sticky page content sits below it. */
 .page-frame {
@@ -1039,7 +860,8 @@
     margin-inline: -1.25rem;
     padding-inline: 1.25rem;
     padding-top: 0.25rem;
-    background: var(--background);
+    border-bottom: 1px solid var(--line);
+    background: var(--sheet);
 }
 
 /* Inside a settings section, cards read as flat subsections under the section's rail. */
