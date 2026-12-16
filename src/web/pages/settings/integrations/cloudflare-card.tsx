@@ -1,11 +1,10 @@
-import { IconPlus as PlusIcon, IconUnlink as UnlinkIcon } from "@tabler/icons-react";
+import { IconCirclePlusFilled as PlusIcon, IconUnlink as UnlinkIcon } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { DateFormat } from "@/shared/format/date";
 import type { CloudflareConnectionItem, CloudflareConnectionView } from "@/shared/model/cloudflare.model";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { Button } from "@/web/components/ui/button";
 import { DropdownMenuItem } from "@/web/components/ui/dropdown-menu";
-import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
@@ -14,13 +13,7 @@ import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { useCloudflareConnect } from "./integration-actions";
-import IntegrationCard, {
-    ConnectedCount,
-    IntegrationMenu,
-    IntegrationRow,
-    IntegrationRows,
-    RowMark,
-} from "./integration-card";
+import IntegrationCard, { IntegrationMenu, IntegrationRow, RowMark, ServiceState } from "./integration-card";
 import { ReconnectCloudflare } from "./reconnect-cloudflare";
 
 const DESCRIPTION = "Manage DNS for your domains and create R2 buckets for Backups.";
@@ -31,13 +24,9 @@ const DISCONNECT_NOTE =
 export function CloudflareCardLoading() {
     return (
         <IntegrationCard
-            icon={<CloudflareLogo alt="" className="h-auto w-6" />}
+            icon={<CloudflareLogo alt="" className="h-auto w-5" />}
             title="Cloudflare"
-            status={
-                <StatusBadge size="sm" busy>
-                    Checking
-                </StatusBadge>
-            }
+            status={<ServiceState tone="off">Checking…</ServiceState>}
             description={DESCRIPTION}
         />
     );
@@ -56,9 +45,9 @@ export default function CloudflareCard({ view }: { view: CloudflareConnectionVie
 
     return (
         <IntegrationCard
-            icon={<CloudflareLogo alt="" className="h-auto w-6" />}
+            icon={<CloudflareLogo alt="" className="h-auto w-5" />}
             title="Cloudflare"
-            status={<ConnectionsBadge connections={connections} />}
+            status={connections.length > 0 ? <ConnectionsState connections={connections} /> : undefined}
             description={DESCRIPTION}
             actions={
                 connections.length > 0 ? (
@@ -79,28 +68,25 @@ export default function CloudflareCard({ view }: { view: CloudflareConnectionVie
                         </TooltipContent>
                     </Tooltip>
                 ) : (
-                    <Button size="sm" onClick={Actions.handler(connect)} disabled={connecting}>
-                        Connect Cloudflare
+                    <Button size="sm" variant="outline" onClick={Actions.handler(connect)} disabled={connecting}>
+                        Connect
                     </Button>
                 )
             }
         >
-            {connections.length > 0 && (
-                <IntegrationRows>
-                    {connections.map((connection) =>
-                        connection.problem ? (
-                            <ProblemRow
-                                key={connection.id}
-                                connection={connection}
-                                connecting={connecting}
-                                onConnect={Actions.handler(connect)}
-                            />
-                        ) : (
-                            <AccountRows key={connection.id} connection={connection} />
-                        ),
-                    )}
-                </IntegrationRows>
-            )}
+            {connections.length > 0 &&
+                connections.map((connection) =>
+                    connection.problem ? (
+                        <ProblemRow
+                            key={connection.id}
+                            connection={connection}
+                            connecting={connecting}
+                            onConnect={Actions.handler(connect)}
+                        />
+                    ) : (
+                        <AccountRows key={connection.id} connection={connection} />
+                    ),
+                )}
         </IntegrationCard>
     );
 }
@@ -145,11 +131,7 @@ function AccountRows({ connection }: { connection: CloudflareConnectionItem }) {
                 </Tooltip>
             }
             meta={connectedLine(connection, formatDate)}
-            status={
-                <StatusBadge size="sm" tone="success">
-                    Connected
-                </StatusBadge>
-            }
+            status={<ServiceState tone="ok">Connected</ServiceState>}
             menu={
                 <IntegrationMenu label={account.name}>
                     <DropdownMenuItem tone="destructive" onSelect={() => void disconnect(account)}>
@@ -237,7 +219,7 @@ function ProblemRow({
                         </TooltipContent>
                     </Tooltip>
                 ) : (
-                    <StatusBadge size="sm">Checking later</StatusBadge>
+                    <ServiceState tone="off">Checking later</ServiceState>
                 )
             }
             menu={
@@ -256,15 +238,14 @@ function ProblemRow({
     );
 }
 
-function ConnectionsBadge({ connections }: { connections: CloudflareConnectionItem[] }) {
-    if (connections.length === 0) return <StatusBadge size="sm">Not connected</StatusBadge>;
-    if (connections.some(({ reconnect }) => reconnect))
-        return (
-            <StatusBadge size="sm" tone="warning">
-                Needs attention
-            </StatusBadge>
-        );
+function ConnectionsState({ connections }: { connections: CloudflareConnectionItem[] }) {
+    if (connections.some(({ reconnect }) => reconnect)) return <ServiceState tone="warn">Needs attention</ServiceState>;
     // Cloudflare did not answer this time; the connections still stand.
-    if (connections.some(({ problem }) => problem)) return <StatusBadge size="sm">Checking later</StatusBadge>;
-    return <ConnectedCount count={connections.reduce((count, { accounts }) => count + accounts.length, 0)} />;
+    if (connections.some(({ problem }) => problem)) return <ServiceState tone="off">Checking later</ServiceState>;
+    const accounts = connections.flatMap((connection) => connection.accounts.map(({ name, id }) => name || id));
+    return (
+        <ServiceState tone="ok" facts={accounts}>
+            Connected
+        </ServiceState>
+    );
 }

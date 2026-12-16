@@ -59,7 +59,7 @@ export function failure(context: CliContext, status: number, problem: Problem): 
     if (status === 401)
         return new CliError(
             context.env.FASTPLOY_TOKEN
-                ? "FASTPLOY_TOKEN was refused. Create a new key in Settings > API keys."
+                ? "FASTPLOY_TOKEN was refused. Create a new key in Settings > Account and security."
                 : "Your login expired or was revoked. Run fastploy login.",
             "unauthorized",
             ExitCode.auth,

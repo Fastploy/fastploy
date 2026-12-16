@@ -25,7 +25,6 @@ export const restApiKeyCreateZodModel = z.object({
     projectIds: z.array(z.string()).max(100).default([]),
 });
 
-export type RestApiKeyCreateModel = z.input<typeof restApiKeyCreateZodModel>;
 export type RestApiKeyMetadata = Pick<
     RestApiKey,
     | "id"

@@ -1,30 +1,34 @@
 import {
+    IconBrandDiscordFilled as DiscordIcon,
     IconPencil as EditIcon,
     IconKey as KeyIcon,
-    IconPlus as Plus,
+    IconCirclePlusFilled as PlusIcon,
     IconSend as SendIcon,
+    IconBrandSlack as SlackIcon,
     IconTrash as TrashIcon,
+    IconWebhook as WebhookIcon,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { type NotificationWebhookViewModel, notificationEventLabels } from "@/shared/model/notification-webhook.model";
-import { CollectionCard } from "@/web/components/custom/collection-card";
 import { CopyButton } from "@/web/components/custom/copy-button";
-import { DataTableHeader } from "@/web/components/custom/data-table-header";
+import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/web/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
-import { Table, TableBody, TableCell, TableRow } from "@/web/components/ui/table";
 import { useApiMutation } from "@/web/lib/api/use-api";
+import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useDialogContext } from "@/web/lib/states/dialog-context";
 import { useConfirmDialog, useDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { IntegrationMenu } from "../integrations/integration-card";
+import { SetSection } from "../settings-parts";
 import { NotificationWebhookDialog, type WebhookEnvironment } from "./notification-webhook-dialog";
 import { environmentSummary } from "./notification-webhooks.utils";
 
+/** The Webhooks Fastploy posts Deployment results and Alerts to, and a new one. */
 export default function NotificationWebhooks({
     webhooks,
     environments,
@@ -32,29 +36,53 @@ export default function NotificationWebhooks({
     webhooks: NotificationWebhookViewModel[];
     environments: WebhookEnvironment[];
 }) {
+    const paged = usePagedItems(webhooks);
     return (
-        <CollectionCard
-            title="Webhooks"
-            description="Get Deployment results and Alerts in Slack, Discord or any HTTPS endpoint."
-            empty="No Webhooks yet."
-            count={webhooks.length}
-            action={
-                <NotificationWebhookDialog environments={environments}>
-                    <Button variant="outline" size="sm">
-                        <Plus /> Add Webhook
-                    </Button>
-                </NotificationWebhookDialog>
+        <SetSection
+            id="webhooks"
+            title={
+                <>
+                    Webhooks
+                    {webhooks.length > 0 && <span className="count">{webhooks.length}</span>}
+                </>
             }
+            description="Get Deployment results and Alerts in Slack, Discord or any HTTPS endpoint."
+            wide
         >
-            <Table>
-                <DataTableHeader columns={["Name", "Sends", "Environments", { label: "Actions", srOnly: true }]} />
-                <TableBody>
-                    {webhooks.map((webhook) => (
+            {webhooks.length === 0 ? (
+                <EmptyState
+                    className="st-cred-empty"
+                    icon={WebhookIcon}
+                    title="No Webhooks yet"
+                    description="Post Deployment results and Alerts to a chat or your own endpoint."
+                />
+            ) : (
+                <div className="list-group">
+                    {paged.items.map((webhook) => (
                         <WebhookRow key={webhook.id} webhook={webhook} environments={environments} />
                     ))}
-                </TableBody>
-            </Table>
-        </CollectionCard>
+                    {paged.pager}
+                </div>
+            )}
+            <div>
+                <NotificationWebhookDialog environments={environments}>
+                    <Button variant="outline" size="sm">
+                        <PlusIcon aria-hidden /> Add Webhook
+                    </Button>
+                </NotificationWebhookDialog>
+            </div>
+        </SetSection>
+    );
+}
+
+/** Slack's and Discord's marks for their hosts; any other endpoint is a Webhook. */
+function WebhookMark({ hint }: { hint: string }) {
+    const host = hint.split(" ")[0] ?? "";
+    const Icon = host.endsWith("slack.com") ? SlackIcon : /discord(app)?\.com$/.test(host) ? DiscordIcon : WebhookIcon;
+    return (
+        <span className="mark" aria-hidden="true">
+            <Icon />
+        </span>
     );
 }
 
@@ -92,18 +120,21 @@ function WebhookRow({
         if (!confirmed) return;
         await Toast.fromMutation(() => deleteWebhook.mutateAsync({ params }), "Webhook deleted");
     };
+    const sends = webhook.events.map((event) => notificationEventLabels[event]).join(", ");
 
     return (
-        <TableRow>
-            <TableCell>
-                <p className="text-copy-14">{webhook.name}</p>
-                <p className="font-mono text-copy-13 text-muted-foreground">{webhook.hint}</p>
-            </TableCell>
-            <TableCell className="text-copy-13">
-                {webhook.events.map((event) => notificationEventLabels[event]).join(", ")}
-            </TableCell>
-            <TableCell className="text-copy-13">{environmentSummary(webhook.environmentIds, environments)}</TableCell>
-            <TableCell>
+        <div className="row st-wh-row" data-webhook>
+            <WebhookMark hint={webhook.hint} />
+            <div className="stack-2 grow">
+                <span>
+                    {webhook.name}
+                    <span className="st-hint-url">{webhook.hint}</span>
+                </span>
+                <span title={`${sends} · ${environmentSummary(webhook.environmentIds, environments)}`}>
+                    {sends} · {environmentSummary(webhook.environmentIds, environments)}
+                </span>
+            </div>
+            <div className="row-actions">
                 <IntegrationMenu label={webhook.name}>
                     <DropdownMenuItem onSelect={() => setEditing(true)}>
                         <EditIcon /> Edit
@@ -123,14 +154,14 @@ function WebhookRow({
                         <TrashIcon /> Delete
                     </DropdownMenuItem>
                 </IntegrationMenu>
-                <NotificationWebhookDialog
-                    webhook={webhook}
-                    environments={environments}
-                    open={editing}
-                    onOpenChange={setEditing}
-                />
-            </TableCell>
-        </TableRow>
+            </div>
+            <NotificationWebhookDialog
+                webhook={webhook}
+                environments={environments}
+                open={editing}
+                onOpenChange={setEditing}
+            />
+        </div>
     );
 }
 
@@ -147,8 +178,8 @@ function SigningSecretDialog({ secret }: { secret: string }) {
                 </DialogDescription>
             </DialogHeader>
             <DialogBody>
-                <div className="flex items-center gap-2 rounded-lg border bg-console p-3">
-                    <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">{secret}</code>
+                <div className="copy-field st-secret">
+                    <span>{secret}</span>
                     <CopyButton value={secret} label="signing secret" />
                 </div>
             </DialogBody>

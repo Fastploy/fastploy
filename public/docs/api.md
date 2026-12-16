@@ -11,7 +11,7 @@ curl https://app.fastploy.com/api/v1/whoami \
   -H "Authorization: Bearer $FASTPLOY_TOKEN"
 ```
 
-Create keys in Settings, API keys. A key belongs to one person and one Organization, and never does more than that person can. It can do less:
+Create keys in Settings, Account and security, under API keys. A key belongs to one person and one Organization, and never does more than that person can. It can do less:
 
 | Role | May |
 | --- | --- |

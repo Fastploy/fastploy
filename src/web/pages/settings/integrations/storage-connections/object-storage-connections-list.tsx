@@ -101,11 +101,14 @@ function ComputeUsage({ computes, counted = false }: { computes: ComputeStorageU
 function BackupsUsage({ usage }: { usage: StorageUsage }) {
     const percent = Math.min(100, Math.round((usage.usedBytes / usage.allowanceBytes) * 100));
     return (
-        <div className="w-28 shrink-0 space-y-2 md:w-36">
+        <div className="st-usage">
+            <div className="small">
+                <span>Used</span>
+                <span>
+                    <b>{formatBytes(usage.usedBytes)}</b> of {formatBytes(usage.allowanceBytes)}
+                </span>
+            </div>
             <Progress value={percent} tone={usageTone(percent)} aria-label="Fastploy Backups used" />
-            <p className="whitespace-nowrap text-label-12 tabular-nums text-muted-foreground">
-                {`${formatBytes(usage.usedBytes)} of ${formatBytes(usage.allowanceBytes)}`}
-            </p>
         </div>
     );
 }

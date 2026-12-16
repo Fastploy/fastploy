@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
     run: vi.fn(),
@@ -50,6 +50,11 @@ const otherLogin = {
     connectedBy: null,
 };
 
+/** Opens the dialog of Cloudflare's logins and accounts. */
+const configure = () => fireEvent.click(screen.getByRole("button", { name: "Configure Cloudflare" }));
+/** The service row's state line, beside the Cloudflare mark. */
+const state = () => document.querySelector("[data-service='Cloudflare'] .stack-2 > span:last-child")?.textContent;
+
 describe("CloudflareCard", () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -76,21 +81,21 @@ describe("CloudflareCard", () => {
     it("sends the user to Cloudflare's consent page to connect", async () => {
         mocks.run.mockResolvedValue("https://dash.cloudflare.test/consent");
         show({ available: true, connections: [] });
-        expect(screen.getByText("Not connected")).toBeTruthy();
-        fireEvent.click(screen.getByRole("button", { name: "Connect Cloudflare" }));
+        expect(state()).toContain("Manage DNS for your domains");
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
         await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith("https://dash.cloudflare.test/consent"));
     });
 
     it("lists every login's accounts, and disconnects one account only after confirmation", async () => {
         mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
         show({ available: true, connections: [connection, otherLogin] });
-        expect(screen.getByText("3 connected")).toBeTruthy();
-        expect(screen.getByText("Northwind")).toBeTruthy();
-        expect(screen.getByText("Side project")).toBeTruthy();
+        expect(state()).toBe("ConnectedNorthwindFastploySide project");
+        configure();
+        const dialog = within(screen.getByRole("dialog", { name: "Cloudflare" }));
+        expect(dialog.getByText("Northwind")).toBeTruthy();
+        expect(dialog.getByText("Side project")).toBeTruthy();
         expect(screen.getAllByText(/^Connected on .+ by Alex$/)).toHaveLength(2);
-        // Beside the title like GitHub's, not wrapped under the description, on anything wider than a phone.
-        const add = screen.getByRole("button", { name: "Add Cloudflare account" });
-        expect(add.closest("[data-slot=card-header]")?.className).toContain("md:flex-nowrap");
+        expect(screen.getByRole("button", { name: "Add Cloudflare account" })).toBeTruthy();
         const disconnect = () => {
             fireEvent.keyDown(screen.getByRole("button", { name: "Fastploy options" }), { key: "ArrowDown" });
             fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect" }));
@@ -109,6 +114,7 @@ describe("CloudflareCard", () => {
             available: true,
             connections: [{ ...connection, missingScopes: ["cache.purge", "analytics.read"] }, otherLogin],
         });
+        configure();
         expect(
             screen.getAllByText(
                 "Reconnect Cloudflare to allow purging the cache on deploy and showing traffic analytics.",
@@ -123,6 +129,7 @@ describe("CloudflareCard", () => {
             available: true,
             connections: [{ ...connection, missingScopes: ["cache.purge"], scopesUnknown: true }],
         });
+        configure();
         expect(
             screen.getByText(
                 "Cloudflare did not say which permissions it granted, so Fastploy uses none of the optional ones. Reconnect Cloudflare to try again.",
@@ -138,6 +145,7 @@ describe("CloudflareCard", () => {
             connections: [{ ...connection, accounts: [], problem: "Access was revoked.", reconnect: true }],
         });
         expect(screen.getByText("Needs attention")).toBeTruthy();
+        configure();
         expect(screen.getByText("Access was revoked.")).toBeTruthy();
         fireEvent.keyDown(screen.getByRole("button", { name: "Cloudflare login by Alex options" }), {
             key: "ArrowDown",
@@ -165,6 +173,7 @@ describe("CloudflareCard", () => {
                 { ...otherLogin, domains: ["side.dev"], problem: "Revoked.", reconnect: true },
             ],
         });
+        configure();
         // An account Cloudflare never named here shows its ID.
         expect(screen.getByText("Northwind, a9")).toBeTruthy();
         expect(screen.getByText("DNS for a.com, b.com, c.com and 1 more")).toBeTruthy();
@@ -177,6 +186,8 @@ describe("CloudflareCard", () => {
     it("says Cloudflare did not answer without asking to reconnect a connection that still stands", () => {
         const problem = "Cloudflare did not answer just now (HTTP 502). The connection still stands.";
         show({ available: true, connections: [{ ...connection, accounts: [], problem }] });
+        expect(state()).toBe("Checking later");
+        configure();
         expect(screen.getAllByText("Checking later")).toHaveLength(2);
         expect(screen.getByText(problem)).toBeTruthy();
 
@@ -186,12 +197,14 @@ describe("CloudflareCard", () => {
     it("shows the card while Cloudflare answers", () => {
         render(<CloudflareCardLoading />);
         expect(screen.getByText("Cloudflare")).toBeTruthy();
-        expect(screen.getByText("Checking")).toBeTruthy();
+        expect(screen.getByText("Checking…")).toBeTruthy();
+        expect(screen.queryByRole("button")).toBeNull();
     });
 
     it("leaves out who connected a login when no member is known", () => {
         show({ available: true, connections: [{ ...otherLogin, accounts: [{ id: "b1", name: "One" }] }] });
-        expect(screen.getByText("1 connected")).toBeTruthy();
+        expect(state()).toBe("ConnectedOne");
+        configure();
         expect(screen.getByText(/^Connected on /)).toBeTruthy();
     });
 });

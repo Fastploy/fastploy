@@ -66,7 +66,7 @@ export const logout: Command = {
         const note = context.env.FASTPLOY_TOKEN ? " FASTPLOY_TOKEN is still set in this shell." : "";
         return {
             data: { origin: context.origin, tokenInEnvironment: !!context.env.FASTPLOY_TOKEN },
-            text: `Logged out of ${context.origin}. Revoke the key in Settings > API keys if this computer is lost.${note}`,
+            text: `Logged out of ${context.origin}. Revoke the key in Settings > Account and security if this computer is lost.${note}`,
         };
     },
 };

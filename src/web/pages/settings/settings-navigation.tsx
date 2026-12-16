@@ -1,6 +1,5 @@
 import {
     IconBellRingingFilled as BellRinging,
-    IconKeyFilled as Key,
     IconPuzzleFilled as Puzzle,
     IconSettingsFilled as Settings,
     IconTerminal2Filled as Terminal,
@@ -11,7 +10,10 @@ import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Link } from "@/web/components/ui/link";
 import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 
-/** The design's settings sub-nav: Account, then the Organization's pages for those who manage it. */
+/**
+ * The design's settings sub-nav: Account (API keys are a section of Account and security), then the Organization's
+ * pages for those who manage it.
+ */
 export default function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
     const path = usePageLocation((location) => location.pathname);
     const nav = useRef<HTMLElement>(null);
@@ -20,7 +22,6 @@ export default function SettingsNavigation({ isAdmin }: { isAdmin: boolean }) {
             label: "Account",
             items: [
                 { label: "Account and security", href: "/settings/account", icon: User, visible: true },
-                { label: "API keys", href: "/settings/api-keys", icon: Key, visible: true },
                 { label: "CLI", href: "/settings/cli", icon: Terminal, visible: true },
             ],
         },

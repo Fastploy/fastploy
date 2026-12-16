@@ -88,8 +88,8 @@ describe("NotificationWebhooks", () => {
 
     it("says how to start without Webhooks", () => {
         render(<NotificationWebhooks webhooks={[]} environments={environments} />, { wrapper: api.wrapper });
-        expect(screen.getByText("No Webhooks yet.")).toBeTruthy();
-        expect(screen.queryByRole("table")).toBeNull();
+        expect(screen.getByText("No Webhooks yet")).toBeTruthy();
+        expect(document.querySelector("[data-webhook]")).toBeNull();
     });
 
     it("lists each Webhook with its hint, events and Environments", () => {
@@ -100,11 +100,11 @@ describe("NotificationWebhooks", () => {
             />,
             { wrapper: api.wrapper },
         );
-        const rows = screen.getAllByRole("row").slice(1);
+        const rows = [...document.querySelectorAll<HTMLElement>("[data-webhook]")];
+        expect(rows).toHaveLength(2);
         expect(within(rows[0]).getByText("hooks.slack.com ···abcd")).toBeTruthy();
-        expect(within(rows[0]).getByText("Deployments failed, Alerts")).toBeTruthy();
-        expect(within(rows[0]).getByText("Shop · Production")).toBeTruthy();
-        expect(within(rows[1]).getByText("All Environments")).toBeTruthy();
+        expect(rows[0].textContent).toContain("Deployments failed, Alerts · Shop · Production");
+        expect(rows[1].textContent).toContain("All Environments");
     });
 
     it("adds a Webhook with every event by default, the chosen events and Environments", async () => {

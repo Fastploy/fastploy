@@ -12,6 +12,7 @@
 @import "./design-canvas.css" layer(components);
 @import "./design-panel.css" layer(components);
 @import "./design-console.css" layer(components);
+@import "./design-settings.css" layer(components);
 @plugin "tailwindcss-animate";
 
 /* Light is chosen by `data-theme="light"` on <html> (index.html sets it before the first paint, from the

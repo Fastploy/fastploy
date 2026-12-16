@@ -1,4 +1,4 @@
-import { IconChevronDown as ChevronIcon, IconBrandGit as GitIcon, IconPlus as Plus } from "@tabler/icons-react";
+import { IconGitBranch as GitIcon } from "@tabler/icons-react";
 import { useState } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import type { appContracts } from "@/shared/contracts/app";
@@ -18,10 +18,8 @@ import {
     zeeliVaultConnectOutcome,
 } from "@/shared/model/zeeli-vault.model";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
-import { PageSection } from "@/web/components/custom/page-header";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
-import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -29,11 +27,12 @@ import {
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
+import { SetSection } from "../settings-parts";
 import CloudflareCard, { CloudflareCardLoading } from "./cloudflare-card";
 import { GitConnectionDialog } from "./git-connections/git-connection-dialog";
 import { GitConnectionsList } from "./git-connections/git-connections-list";
 import GitHubInstallationsCard from "./github-installations-card";
-import IntegrationCard, { ConnectedCount } from "./integration-card";
+import { CredentialBlock } from "./integration-card";
 import { RegistryConnectionDialog } from "./registries/registry-connection-dialog";
 import { RegistryConnectionsList } from "./registries/registry-connections-list";
 import ObjectStorageConnectionEditOverlay from "./storage-connections/object-storage-connection-edit-overlay";
@@ -62,70 +61,81 @@ export default function IntegrationsContent({
     zeeliVault: ZeeliVaultInstallationView | null | undefined;
 }) {
     return (
-        <div className="flex flex-col gap-4">
+        <>
             <ConnectOutcomes />
 
-            <PageSection title="Services">
-                <GitHubInstallationsCard configured={githubConfigured} initialInstallations={githubInstallations} />
+            <SetSection id="services" title="Services" description="Accounts Fastploy acts in for you.">
+                <div className="list-group">
+                    <GitHubInstallationsCard configured={githubConfigured} initialInstallations={githubInstallations} />
+                    {cloudflareAvailable &&
+                        (cloudflare ? <CloudflareCard view={cloudflare} /> : <CloudflareCardLoading />)}
+                    {zeeliVault === undefined ? <ZeeliVaultCardLoading /> : <ZeeliVaultCard view={zeeliVault} />}
+                </div>
+            </SetSection>
 
-                {cloudflareAvailable && (cloudflare ? <CloudflareCard view={cloudflare} /> : <CloudflareCardLoading />)}
-
-                {zeeliVault === undefined ? <ZeeliVaultCardLoading /> : <ZeeliVaultCard view={zeeliVault} />}
-            </PageSection>
-
-            <PageSection title="Credentials" className="mt-4">
-                <IntegrationCard
-                    icon={<GitIcon />}
+            <SetSection id="credentials" title="Credentials" description="For code, images and Backups.">
+                <CredentialBlock
                     title="Git Connections"
-                    status={<ConnectedCount count={gitConnections.length} />}
-                    description="Access tokens for GitLab and other Git hosts."
-                    actions={
-                        <GitConnectionDialog>
-                            <Button variant="outline" size="sm">
-                                <Plus /> Add Git Connection
-                            </Button>
-                        </GitConnectionDialog>
-                    }
+                    hint="Access tokens for GitLab and other Git hosts"
+                    count={gitConnections.length}
+                    addLabel="Add Git Connection"
+                    add={(button) => <GitConnectionDialog>{button}</GitConnectionDialog>}
+                    emptyIcon={GitIcon}
+                    empty={{
+                        title: "No Git Connections",
+                        description:
+                            "GitHub repositories come through the GitHub service. Add one for GitLab or another Git host.",
+                    }}
                 >
-                    {gitConnections.length > 0 && <GitConnectionsList connections={gitConnections} />}
-                </IntegrationCard>
+                    <GitConnectionsList connections={gitConnections} />
+                </CredentialBlock>
 
-                <IntegrationCard
-                    icon={<ProductIcon.containerRegistry />}
+                <CredentialBlock
                     title="Container Registries"
-                    status={<ConnectedCount count={registryConnections.length} />}
-                    description="Pull private images from Docker Hub, GitHub, GitLab or any registry."
-                    actions={
+                    hint="Pull private images from Docker Hub, GitHub, GitLab or any registry"
+                    count={registryConnections.length}
+                    addLabel="Add Container Registry"
+                    add={(button) => (
                         <RegistryConnectionDialog githubUsername={personalGitHubLogin(githubInstallations)}>
-                            <Button variant="outline" size="sm">
-                                <Plus /> Add Container Registry
-                            </Button>
+                            {button}
                         </RegistryConnectionDialog>
-                    }
+                    )}
+                    emptyIcon={ProductIcon.containerRegistry}
+                    empty={{
+                        title: "No Container Registries",
+                        description: "Public images need none. Add one to pull private images.",
+                    }}
                 >
-                    {registryConnections.length > 0 && <RegistryConnectionsList connections={registryConnections} />}
-                </IntegrationCard>
+                    <RegistryConnectionsList connections={registryConnections} />
+                </CredentialBlock>
 
-                <IntegrationCard
-                    icon={<ProductIcon.storageConnection />}
+                <CredentialBlock
                     title="Storage Connections"
-                    status={<ConnectedCount count={storageConnections.length} />}
-                    description="Where Backups and each Compute's images are stored."
-                    actions={
-                        // Until Cloudflare answers, the button adds other storage; then it offers R2 buckets too.
-                        <AddStorageConnection r2Accounts={r2AccountsOf(cloudflare)} backupBucket={backupBucket} />
-                    }
-                >
-                    {storageConnections.length > 0 && (
-                        <StorageConnectionsList
-                            connections={storageConnections}
-                            backupsUsage={backupsUsage}
-                            computeStorage={computeStorage}
+                    hint="Where Backups and each Compute’s images are stored"
+                    count={storageConnections.length}
+                    addLabel="Add Storage Connection"
+                    add={(button) => (
+                        // Until Cloudflare answers, Add opens other storage; then it offers R2 buckets too.
+                        <AddStorageConnection
+                            button={button}
+                            r2Accounts={r2AccountsOf(cloudflare)}
+                            backupBucket={backupBucket}
                         />
                     )}
-                </IntegrationCard>
-            </PageSection>
-        </div>
+                    emptyIcon={ProductIcon.storageConnection}
+                    empty={{
+                        title: "No Storage Connections",
+                        description: "Add a bucket to keep Backups in your own storage.",
+                    }}
+                >
+                    <StorageConnectionsList
+                        connections={storageConnections}
+                        backupsUsage={backupsUsage}
+                        computeStorage={computeStorage}
+                    />
+                </CredentialBlock>
+            </SetSection>
+        </>
     );
 }
 
@@ -135,8 +145,9 @@ function ConnectOutcomes() {
     const githubOutcome = githubConnectOutcome(searchParams.get("github"));
     const cloudflareOutcome = cloudflareConnectOutcome(searchParams.get("cloudflare"));
     const zeeliVaultOutcome = zeeliVaultConnectOutcome(searchParams.get("zeeliVault"));
+    if (!githubOutcome && !cloudflareOutcome && !zeeliVaultOutcome) return null;
     return (
-        <>
+        <div className="st-outcome flex flex-col gap-2">
             {githubOutcome && githubOutcome !== "connected" && (
                 <Alert variant={githubOutcome === "requested" ? "default" : "destructive"}>
                     <AlertDescription>{githubConnectMessages[githubOutcome]}</AlertDescription>
@@ -154,7 +165,7 @@ function ConnectOutcomes() {
                     <AlertDescription>{zeeliVaultConnectMessages[zeeliVaultOutcome]}</AlertDescription>
                 </Alert>
             )}
-        </>
+        </div>
     );
 }
 
@@ -172,15 +183,17 @@ function personalGitHubLogin(installations: GitHubInstallationHealthModel[]) {
  * Adds a Storage Connection. With Cloudflare connected, one menu offers an R2 bucket Fastploy creates
  * there, or any other S3-compatible storage.
  */
-function AddStorageConnection({ r2Accounts, backupBucket }: { r2Accounts: Account[]; backupBucket: string }) {
+function AddStorageConnection({
+    button,
+    r2Accounts,
+    backupBucket,
+}: {
+    button: React.ReactElement;
+    r2Accounts: Account[];
+    backupBucket: string;
+}) {
     const [opened, setOpened] = useState<"r2" | "other">();
     const onOpenChange = (open: boolean) => setOpened(open ? opened : undefined);
-    const button = (
-        <Button variant="outline" size="sm">
-            <Plus /> Add Storage Connection
-            {r2Accounts.length > 0 && <ChevronIcon className="text-muted-foreground" />}
-        </Button>
-    );
     if (r2Accounts.length === 0) {
         return <ObjectStorageConnectionEditOverlay>{button}</ObjectStorageConnectionEditOverlay>;
     }

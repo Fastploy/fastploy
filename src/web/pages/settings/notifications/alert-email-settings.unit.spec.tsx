@@ -36,13 +36,13 @@ describe("AlertEmailSettings", () => {
             wrapper: api.wrapper,
         });
         expect(screen.getByText(/Sent when an Alert opens/)).toBeTruthy();
-        expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
         fireEvent.click(screen.getByRole("switch", { name: "Email me" }));
-        fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Save" }));
 
         await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ organization: true, me: false }));
-        await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Alert emails saved", expect.anything()));
+        await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Alert emails saved"));
     });
 
     it("says where Alerts go when the instance cannot send email", () => {

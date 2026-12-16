@@ -1,0 +1,855 @@
+/*
+ * Settings, as the redesign draws it (its assets/pages.css settings rules, the settings pages' shared <style> block,
+ * and each settings page's own): every rule sits under `.settings`, the frame's root, and a page's own parts carry the
+ * `st-` prefix. Imported into Tailwind's components layer after the other design sheets, so utilities still win.
+ * The frame turns into one column at the product's 1023px, as `.settings-layout` does, and a phone is 767px.
+ */
+
+/* A section: its name on the left, its settings on the right */
+.settings .set-section {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 32px;
+    padding: 28px 0;
+    border-top: 1px solid var(--line);
+    min-width: 0;
+}
+.settings .page-head + .set-section,
+.settings .page-head + form > .set-section {
+    border-top: 0;
+    padding-top: 4px;
+}
+.settings form + form > .set-section,
+.settings form + .set-section,
+.settings .set-section + form > .set-section {
+    border-top: 1px solid var(--line);
+    padding-top: 28px;
+}
+.settings .set-section > header h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--t-14);
+    font-weight: 600;
+}
+.settings .set-section > header p {
+    color: var(--ink-3);
+    margin-top: 4px;
+    font-size: var(--t-13);
+}
+.settings .set-section > header .count {
+    font-weight: 400;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+}
+.settings .set-section.dirty > header h2::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 2px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.settings .set-body {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+    max-width: 560px;
+    align-content: start;
+}
+.settings .set-body.wide {
+    max-width: 640px;
+}
+.settings .set-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    justify-content: space-between;
+    min-width: 0;
+}
+.settings .set-row > .stack-2 > :first-child {
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.settings .set-row > .stack-2 > label {
+    cursor: pointer;
+}
+.settings .set-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.settings .set-foot .note {
+    margin-right: auto;
+    font-size: var(--t-12);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.settings .set-body .link-line {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* The sub-nav keeps its labels in a collapsed sidebar: the shell's rail rules hide every .nav-item's otherwise */
+.app .settings-nav .nav-item {
+    width: auto;
+    height: 32px;
+    padding: 0 10px;
+    justify-content: flex-start;
+    border-radius: var(--r-md);
+}
+.app .settings-nav .nav-item .label {
+    display: inline;
+}
+.app .settings-nav .nav-item > svg {
+    width: 16px;
+    height: 16px;
+}
+
+@media (max-width: 1023px) {
+    .settings .set-section {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+}
+@media (max-width: 767px) {
+    .settings .set-row {
+        flex-wrap: wrap;
+    }
+}
+
+/* General: the Organization's tile beside its name */
+.settings .st-org-tile {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--ink);
+    font-weight: 600;
+    font-size: var(--t-16);
+}
+.settings .st-name-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+.settings .st-name-line > :last-child {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Account: two-factor authentication's state and its actions */
+.settings .st-twofa {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.settings .st-twofa .actions {
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+}
+.settings .st-twofa .status {
+    margin-left: 6px;
+    font-weight: 400;
+}
+@media (max-width: 767px) {
+    .settings .st-twofa {
+        flex-wrap: wrap;
+    }
+    .settings .st-twofa .actions {
+        margin-left: 0;
+        width: 100%;
+    }
+}
+
+/* Account: API keys, one per row */
+.settings .st-key-name {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.settings .st-key-name > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--ink-3);
+}
+.settings .st-key-name .stack-2 {
+    min-width: 0;
+}
+.settings .st-key-name .stack-2 > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.settings .st-keys td:first-child {
+    max-width: 0;
+    width: 60%;
+}
+.settings .st-keys td.st-actions-cell {
+    width: 48px;
+    padding-right: 8px;
+}
+.settings .st-keys .nowrap {
+    white-space: nowrap;
+}
+.settings .st-keys-empty {
+    padding: 32px 24px;
+}
+@media (max-width: 767px) {
+    .settings .st-keys thead {
+        display: none;
+    }
+    .settings .st-keys tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        padding: 10px 4px 10px 14px;
+        border-bottom: 1px solid var(--line);
+        gap: 4px;
+    }
+    .settings .st-keys tr:last-child {
+        border-bottom: 0;
+    }
+    .settings .st-keys td,
+    .settings .st-keys td:first-child {
+        height: auto;
+        padding: 0;
+        border: 0;
+        max-width: none;
+        width: auto;
+    }
+    .settings .st-keys td:nth-child(1) {
+        grid-column: 1;
+    }
+    .settings .st-keys td:nth-child(2),
+    .settings .st-keys td:nth-child(3) {
+        grid-column: 1;
+        font-size: var(--t-12);
+        padding-left: 26px;
+    }
+    .settings .st-keys td:nth-child(2)::before {
+        content: "Last used ";
+    }
+    .settings .st-keys td:nth-child(3)::before {
+        content: "Expires ";
+    }
+    .settings .st-keys td:nth-child(4) {
+        grid-column: 2;
+        grid-row: 1 / span 3;
+        align-self: center;
+        width: auto;
+    }
+}
+
+/* The API key dialog: the access choices, the Projects, and the key shown once */
+.st-access-opts {
+    display: grid;
+    gap: 8px;
+}
+.st-radio-card {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    cursor: pointer;
+}
+.st-radio-card:has(:checked),
+.st-radio-card:has([data-state="checked"]) {
+    box-shadow: inset 0 0 0 1px var(--ink-3);
+    background: var(--hover);
+}
+.st-radio-card > :first-child {
+    margin-top: 2px;
+}
+.st-proj-list {
+    display: grid;
+    gap: 8px;
+    max-height: 188px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.st-once {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background: var(--warn-soft);
+}
+.st-once > .st-once-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--warn-text);
+    font-weight: 500;
+    font-size: var(--t-12);
+}
+.st-once .copy-field span {
+    overflow-wrap: anywhere;
+}
+
+/* CLI: a command to copy, the main commands, and the coding agents' note */
+.settings .st-code-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 38px;
+    padding: 4px 6px 4px 12px;
+    border-radius: var(--r-md);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink);
+    min-width: 0;
+    max-width: 100%;
+}
+.settings .st-code-field > code {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.settings .st-cmd-list {
+    display: grid;
+}
+.settings .st-cmd-row {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    font-size: var(--t-13);
+}
+.settings .st-cmd-row + .st-cmd-row {
+    border-top: 1px solid var(--line);
+}
+.settings .st-cmd-row code {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+.settings .st-cmd-row .desc {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.settings .st-agent-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px;
+    margin-top: 8px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.settings .st-agent-note > svg {
+    width: 16px;
+    height: 16px;
+    color: var(--accent-text);
+    margin-top: 2px;
+    flex: none;
+}
+.settings .st-agent-note .stack-2 > :last-child {
+    font-size: var(--t-13);
+    line-height: 1.5;
+}
+@media (max-width: 767px) {
+    .settings .st-cmd-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .settings .st-cmd-row .desc {
+        grid-column: 1 / -1;
+        margin-top: -6px;
+    }
+    .settings .st-cmd-row > :last-child {
+        grid-column: 2;
+        grid-row: 1;
+    }
+}
+
+/* Team: the view switch and the search, the members, invitations and groups */
+.settings .st-team-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.settings .st-team-tools .st-search {
+    width: 240px;
+    margin-left: auto;
+}
+.settings .st-team-tools > .btn {
+    margin-left: auto;
+}
+.settings .st-member {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.settings .st-member .stack-2 > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.settings .st-members td:first-child {
+    max-width: 0;
+    width: 50%;
+}
+.settings .st-members .picker {
+    min-width: 128px;
+    justify-content: space-between;
+}
+.settings .st-members td.st-actions-cell {
+    width: 48px;
+    padding-right: 8px;
+}
+.settings .st-you {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-weight: 400;
+    margin-left: 6px;
+}
+.settings .st-role-fixed {
+    display: inline-flex;
+    align-items: center;
+    height: var(--h-sm);
+    padding: 0 10px;
+    color: var(--ink-2);
+}
+.settings .st-invite-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--ink-3);
+    border: 1px dashed var(--line-strong);
+}
+.settings .st-invite-mark svg {
+    width: 14px;
+    height: 14px;
+}
+.settings .st-ghost-slot {
+    visibility: hidden;
+}
+.settings .st-avatars {
+    display: flex;
+    flex: none;
+}
+.settings .st-avatars > * + * {
+    margin-left: -6px;
+}
+.settings .st-avatars .st-more {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--selected);
+    color: var(--ink-2);
+    font-size: var(--t-11);
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 2px var(--surface);
+}
+.settings .st-team-none {
+    padding: 24px 14px;
+}
+.settings .st-section {
+    margin-top: 36px;
+}
+@media (max-width: 767px) {
+    .settings .st-team-tools {
+        flex-wrap: wrap;
+    }
+    .settings .st-team-tools .st-search {
+        width: 100%;
+        margin-left: 0;
+        order: 3;
+    }
+    .settings .st-members thead {
+        display: none;
+    }
+    .settings .st-members tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "who more" "role last";
+        padding: 10px 4px 10px 14px;
+        border-bottom: 1px solid var(--line);
+        row-gap: 8px;
+    }
+    .settings .st-members tr:last-child {
+        border-bottom: 0;
+    }
+    .settings .st-members td,
+    .settings .st-members td:first-child {
+        height: auto;
+        padding: 0;
+        border: 0;
+        max-width: none;
+        width: auto;
+    }
+    .settings .st-members td:nth-child(1) {
+        grid-area: who;
+    }
+    .settings .st-members td:nth-child(2) {
+        grid-area: role;
+    }
+    .settings .st-members td:nth-child(3) {
+        grid-area: last;
+        align-self: center;
+        text-align: right;
+        padding-right: 10px;
+    }
+    .settings .st-members td:nth-child(4) {
+        grid-area: more;
+        width: auto;
+    }
+    .settings .st-members tr.st-none-row {
+        display: block;
+        padding: 0;
+    }
+    .settings .st-members tr.st-none-row td {
+        display: block;
+    }
+    .settings .st-invite-row {
+        flex-wrap: wrap;
+    }
+    .settings .st-invite-row > .grow {
+        flex: 1 1 calc(100% - 56px);
+    }
+    .settings .st-invite-row .row-actions {
+        width: 100%;
+        padding-left: 44px;
+    }
+    .settings .st-group-row .st-avatars,
+    .settings .st-group-row > .st-nobody {
+        display: none;
+    }
+}
+
+/* Integrations: the services Fastploy acts in, then the credentials it holds */
+.settings .st-svc {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: 14px;
+    align-items: center;
+    padding: 14px;
+}
+.settings .st-svc + .st-svc {
+    border-top: 1px solid var(--line);
+}
+.settings .st-svc .stack-2 > :last-child {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.settings .st-svc .st-end-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.settings .st-zv {
+    font-weight: 700;
+    font-size: var(--t-14);
+    letter-spacing: -0.04em;
+}
+.settings .st-sub-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-weight: 500;
+    min-height: 24px;
+}
+.settings .st-sub-head > :last-child {
+    margin-left: auto;
+}
+.settings .st-sub-head .count {
+    color: var(--ink-4);
+    font-variant-numeric: tabular-nums;
+}
+.settings .st-cred-block + .st-cred-block {
+    margin-top: 20px;
+}
+.settings .st-cred-block .row > .stack-2,
+.settings .st-cred-block .row > .grow {
+    min-width: 0;
+}
+.settings .st-cred-block .stack-2 > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.settings .st-cred-empty {
+    padding: 28px 20px;
+}
+.settings .st-usage {
+    display: grid;
+    gap: 6px;
+    width: 180px;
+    flex: none;
+}
+.settings .st-usage .small {
+    display: flex;
+    justify-content: space-between;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+}
+.settings .st-usage .small b {
+    color: var(--ink-2);
+    font-weight: 500;
+}
+.settings .st-outcome {
+    margin-bottom: 16px;
+}
+@media (max-width: 767px) {
+    .settings .st-svc {
+        gap: 12px;
+    }
+    .settings .st-usage {
+        width: 100%;
+    }
+    .settings .st-cred-block .row {
+        flex-wrap: wrap;
+        row-gap: 8px;
+    }
+    .settings .st-cred-block .row > .grow {
+        flex: 1 1 calc(100% - 80px);
+    }
+    .settings .st-cred-block .row .row-actions {
+        opacity: 1;
+    }
+}
+
+/* A service's accounts, in its dialog */
+.st-acct-list .row > .stack-2,
+.st-acct-list .row > .grow {
+    min-width: 0;
+}
+.st-acct-list .stack-2 > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.st-gh-av {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+    overflow: hidden;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    font-weight: 600;
+    font-size: var(--t-12);
+    color: var(--ink-2);
+}
+.st-gh-av img {
+    width: 100%;
+    height: 100%;
+}
+
+/* Notifications: usage levels, one per row, and the Webhooks */
+.settings .st-thr {
+    width: 100%;
+    border-collapse: collapse;
+}
+.settings .st-thr th {
+    height: 32px;
+    padding: 0 12px;
+    text-align: left;
+    font-size: var(--t-12);
+    font-weight: 500;
+    color: var(--ink-3);
+    border-bottom: 1px solid var(--line);
+}
+.settings .st-thr td {
+    height: 44px;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+}
+.settings .st-thr tr:last-child td {
+    border-bottom: 0;
+}
+.settings .st-thr tbody tr:hover {
+    background: var(--hover);
+}
+.settings .st-thr td:last-child,
+.settings .st-thr th:last-child {
+    width: 56px;
+    text-align: right;
+}
+.settings .st-thr tr.off td:not(:last-child) {
+    opacity: 0.45;
+}
+.settings .st-num-in {
+    display: inline-flex;
+    width: max-content;
+    align-items: center;
+    height: var(--h-sm);
+    border-radius: var(--r-md);
+    background: var(--control);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.settings .st-num-in.changed {
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+.settings .st-num-in:focus-within {
+    box-shadow:
+        inset 0 0 0 1px var(--ink-3),
+        0 0 0 3px var(--hover);
+}
+.settings .st-num-in[aria-invalid="true"],
+.settings .st-num-in:has([aria-invalid="true"]) {
+    box-shadow: inset 0 0 0 1px var(--danger);
+}
+.settings .st-num-in input {
+    width: 44px;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    padding: 0 0 0 8px;
+    text-align: right;
+    font-size: var(--t-13);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    appearance: textfield;
+}
+.settings .st-num-in input::-webkit-inner-spin-button,
+.settings .st-num-in input::-webkit-outer-spin-button {
+    display: none;
+}
+.settings .st-num-in span {
+    padding: 0 8px 0 4px;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.settings .st-num-error {
+    display: block;
+    margin-top: 4px;
+    font-size: var(--t-12);
+    color: var(--danger-text);
+}
+.settings .st-metric {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+}
+.settings .st-metric > svg {
+    width: 15px;
+    height: 15px;
+    color: var(--ink-3);
+    flex: none;
+}
+.settings .st-wh-row .stack-2 {
+    min-width: 0;
+}
+.settings .st-wh-row .stack-2 > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.settings .st-wh-row .st-hint-url {
+    margin-left: 6px;
+    font-size: var(--t-12);
+    font-weight: 400;
+    color: var(--ink-3);
+    font-family: var(--mono);
+}
+@media (max-width: 767px) {
+    .settings .st-thr thead {
+        display: none;
+    }
+    .settings .st-thr tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "m s" "a f";
+        gap: 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line);
+    }
+    .settings .st-thr tr:last-child {
+        border-bottom: 0;
+    }
+    .settings .st-thr td {
+        height: auto;
+        padding: 0;
+        border: 0;
+    }
+    .settings .st-thr td:nth-child(1) {
+        grid-area: m;
+    }
+    .settings .st-thr td:nth-child(2) {
+        grid-area: a;
+    }
+    .settings .st-thr td:nth-child(3) {
+        grid-area: f;
+        text-align: right;
+    }
+    .settings .st-thr td:nth-child(4) {
+        grid-area: s;
+        width: auto;
+    }
+    .settings .st-thr td:nth-child(2)::before {
+        content: "At or past ";
+        color: var(--ink-3);
+        font-size: var(--t-12);
+    }
+    .settings .st-thr td:nth-child(3)::before {
+        content: "for ";
+        color: var(--ink-3);
+        font-size: var(--t-12);
+    }
+    .settings .st-wh-row .row-actions {
+        opacity: 1;
+    }
+}
+.st-once .copy-field {
+    height: auto;
+    min-height: var(--h-md);
+    padding-block: 6px;
+}
+.st-once .copy-field > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.copy-field.st-secret {
+    height: auto;
+    min-height: var(--h-md);
+    padding-block: 6px;
+}
+.copy-field.st-secret > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

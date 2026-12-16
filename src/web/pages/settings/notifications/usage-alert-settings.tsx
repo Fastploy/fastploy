@@ -1,18 +1,40 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { type Control, useForm } from "react-hook-form";
+import {
+    IconAlertCircleFilled,
+    IconClockFilled,
+    IconCpu,
+    IconDeviceSdCardFilled,
+    IconDiscFilled,
+} from "@tabler/icons-react";
+import type { ComponentType } from "react";
+import { type Control, useForm, useWatch } from "react-hook-form";
+import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import {
     MAX_USAGE_ALERT_MINUTES,
     USAGE_ALERTS,
+    type UsageAlertKind,
     type UsageAlertRuleModel,
     type UsageAlertSettingsModel,
     usageAlertSettingsZodModel,
 } from "@/shared/model/usage-alert.model";
-import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/web/components/ui/form";
-import { Input } from "@/web/components/ui/input";
+import { FormControl, FormField, FormItem, FormMessage } from "@/web/components/ui/form";
+import { HelpHint } from "@/web/components/ui/help-hint";
 import { Switch } from "@/web/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiForm } from "@/web/lib/api/use-api-form";
+import { cn } from "@/web/lib/utils/utils";
+import { SetFormSection, SetTableHead } from "../settings-parts";
+
+const METRIC_ICON: Record<UsageAlertKind, ComponentType<{ "aria-hidden"?: boolean }>> = {
+    SERVER_CPU_HIGH: IconCpu,
+    SERVER_MEMORY_HIGH: IconDeviceSdCardFilled,
+    SERVER_DISK_HIGH: IconDiscFilled,
+    APP_CPU_HIGH: IconCpu,
+    APP_MEMORY_HIGH: IconDeviceSdCardFilled,
+    APP_SERVER_ERRORS: IconAlertCircleFilled,
+    APP_SLOW_RESPONSES: IconClockFilled,
+};
 
 /** Which usage Alerts the Organization gets, at what level, and for how long usage must stay there. */
 export default function UsageAlertSettings({ rules }: { rules: UsageAlertRuleModel[] }) {
@@ -20,21 +42,39 @@ export default function UsageAlertSettings({ rules }: { rules: UsageAlertRuleMod
         resolver: zodResolver(usageAlertSettingsZodModel),
         defaultValues: { rules },
     });
-    const save = useApiForm(appContracts.saveUsageAlertRules, { form, input: (values) => ({ body: values }) });
+    const save = useApiForm(appContracts.saveUsageAlertRules, {
+        form,
+        input: (values) => ({ body: values }),
+        onSuccess: () => toast.success("Usage Alerts saved"),
+    });
     return (
-        <SettingsFormCard
-            title="Usage Alerts"
-            description="An Alert opens when usage stays at or past a level for the minutes set here, and resolves once it falls under nine tenths of it."
+        <SetFormSection
+            id="usage-alerts"
+            title={
+                <>
+                    Usage Alerts
+                    <HelpHint label="How usage Alerts open">
+                        An Alert opens when usage stays at or past a level for the minutes set here. It resolves once
+                        usage falls under nine tenths of it.
+                    </HelpHint>
+                </>
+            }
+            description="Open an Alert when usage stays high."
             form={form}
-            mutation={save}
-            saved="Usage Alerts saved"
+            save={save}
+            wide
         >
-            <div className="divide-y rounded-lg border">
-                {rules.map((rule, index) => (
-                    <UsageAlertRow key={rule.kind} rule={rule} index={index} control={form.control} />
-                ))}
+            <div className="list-group">
+                <table className="st-thr">
+                    <SetTableHead columns={["Usage", "At or past", "For"]} last="On" />
+                    <tbody>
+                        {rules.map((rule, index) => (
+                            <UsageAlertRow key={rule.kind} rule={rule} index={index} control={form.control} />
+                        ))}
+                    </tbody>
+                </table>
             </div>
-        </SettingsFormCard>
+        </SetFormSection>
     );
 }
 
@@ -53,72 +93,96 @@ function UsageAlertRow({
     control: Control<UsageAlertSettingsModel>;
 }) {
     const spec = USAGE_ALERTS[rule.kind];
+    const Icon = METRIC_ICON[rule.kind];
+    const [enabled, threshold, minutes] = useWatch({
+        control,
+        name: [`rules.${index}.enabled`, `rules.${index}.threshold`, `rules.${index}.minutes`],
+    });
+    const unit = spec.unit === "%" ? "%" : " s";
     return (
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-4">
-            <FormField
-                control={control}
-                name={`rules.${index}.enabled`}
-                render={({ field }) => (
-                    <FormItem className="flex-row items-center gap-3">
-                        <FormControl>
-                            <Switch checked={field.value} onCheckedChange={field.onChange} />
-                        </FormControl>
-                        <FormLabel>{spec.label}</FormLabel>
-                    </FormItem>
-                )}
-            />
-            <div className="flex flex-wrap items-start gap-x-2 gap-y-1 text-copy-14 text-muted-foreground">
+        <tr className={cn(!enabled && "off")}>
+            <td>
+                <span className="st-metric">
+                    <Icon aria-hidden />
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <span className="cursor-default">{spec.label}</span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            {threshold ?? "–"}
+                            {unit} {spec.of} for {minutes ?? "–"} min
+                        </TooltipContent>
+                    </Tooltip>
+                </span>
+            </td>
+            <td>
                 <FormField
                     control={control}
                     name={`rules.${index}.threshold`}
-                    render={({ field }) => (
-                        <FormItem>
-                            <div className="flex items-center gap-2">
+                    render={({ field, fieldState }) => (
+                        <FormItem className="gap-0">
+                            <span className={cn("st-num-in", fieldState.isDirty && "changed")}>
                                 <FormControl>
-                                    <Input
+                                    <input
                                         {...field}
+                                        value={field.value ?? ""}
                                         onChange={(event) => field.onChange(toNumber(event.target.value))}
                                         type="number"
                                         step="any"
                                         min={spec.min}
                                         max={spec.max}
-                                        className="w-20"
                                         aria-label={`${spec.label} level`}
                                     />
                                 </FormControl>
-                                <span>
-                                    {spec.unit === "%" ? "%" : "s"} {spec.of}
-                                </span>
-                            </div>
-                            <FormMessage />
+                                <span aria-hidden>{spec.unit}</span>
+                            </span>
+                            <FormMessage className="st-num-error" />
                         </FormItem>
                     )}
                 />
+            </td>
+            <td>
                 <FormField
                     control={control}
                     name={`rules.${index}.minutes`}
-                    render={({ field }) => (
-                        <FormItem>
-                            <div className="flex items-center gap-2">
-                                <span>for</span>
+                    render={({ field, fieldState }) => (
+                        <FormItem className="gap-0">
+                            <span className={cn("st-num-in", fieldState.isDirty && "changed")}>
                                 <FormControl>
-                                    <Input
+                                    <input
                                         {...field}
+                                        value={field.value ?? ""}
                                         onChange={(event) => field.onChange(toNumber(event.target.value))}
                                         type="number"
                                         min={1}
                                         max={MAX_USAGE_ALERT_MINUTES}
-                                        className="w-16"
                                         aria-label={`${spec.label} minutes`}
                                     />
                                 </FormControl>
-                                <span>min</span>
-                            </div>
-                            <FormMessage />
+                                <span aria-hidden>min</span>
+                            </span>
+                            <FormMessage className="st-num-error" />
                         </FormItem>
                     )}
                 />
-            </div>
-        </div>
+            </td>
+            <td>
+                <FormField
+                    control={control}
+                    name={`rules.${index}.enabled`}
+                    render={({ field }) => (
+                        <FormItem className="items-end">
+                            <FormControl>
+                                <Switch
+                                    aria-label={`${spec.label} Alert`}
+                                    checked={field.value}
+                                    onCheckedChange={field.onChange}
+                                />
+                            </FormControl>
+                        </FormItem>
+                    )}
+                />
+            </td>
+        </tr>
     );
 }

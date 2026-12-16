@@ -49,13 +49,13 @@ describe("InvitationsCard", () => {
     it("shows each invitation's access and expiry, and marks expired ones", () => {
         render(<InvitationsCard invitations={[pending, expired]} />, { wrapper: api.wrapper });
         const fresh = within(rowOf("fresh@example.com"));
-        expect(fresh.getByText("Member")).toBeTruthy();
-        expect(fresh.getByText(/^Expires /)).toBeTruthy();
-        expect(fresh.getByRole("link", { name: "Invitation link" }).getAttribute("href")).toBe(pending.link);
+        expect(fresh.getByText(/^Member · Expires /)).toBeTruthy();
+        expect(fresh.getByRole("button", { name: "Copy invitation link" })).toBeTruthy();
+        expect(fresh.queryByText("Expired")).toBeNull();
         const stale = within(rowOf("stale@example.com"));
         expect(stale.getByText("Expired")).toBeTruthy();
-        expect(stale.getByText(/^Expired on /)).toBeTruthy();
-        expect(stale.queryByRole("link", { name: "Invitation link" })).toBeNull();
+        expect(stale.getByText(/^Admin · Expired on /)).toBeTruthy();
+        expect(stale.queryByRole("button", { name: "Copy invitation link" })).toBeNull();
     });
 
     it("resends an invitation", async () => {
