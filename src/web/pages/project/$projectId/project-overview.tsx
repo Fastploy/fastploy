@@ -498,7 +498,9 @@ function AppPanel({
     managedBy?: string;
     projectHasChanges: boolean;
 }) {
-    const panelContext = usePanelExpansion(app.id);
+    const expansion = usePanelExpansion(app.id);
+    const [head, setHead] = useState<HTMLDivElement | null>(null);
+    const panelContext = useMemo(() => ({ ...expansion, head }), [expansion, head]);
     const phone = usePhoneScreen();
     const close = () => selection.selectApp();
     useEscapeLayers([
@@ -512,7 +514,7 @@ function AppPanel({
                     <span />
                 </div>
             )}
-            <div className="sp-head pb-2">
+            <div className="sp-head">
                 <div className="sp-title">
                     <span className="mark lg">
                         <NodeMark app={app} />
@@ -540,6 +542,8 @@ function AppPanel({
                         </PanelIconButton>
                     </div>
                 </div>
+                {/* The App's summary line, from the panel's content, which keeps its room until it is there. */}
+                <div ref={setHead} data-panel-sub />
             </div>
             <div key={app.id} className="canvas-panel-scroll sp-body">
                 <CanvasPanelContext.Provider value={panelContext}>

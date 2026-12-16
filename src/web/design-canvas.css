@@ -792,6 +792,13 @@
     font-size: var(--t-12);
     color: var(--ink-3);
 }
+/* In the head the summary line keeps one line's room while the panel's content loads, so nothing moves when it lands */
+[data-panel-sub] > .sp-sub {
+    min-height: 18px;
+}
+[data-panel-sub]:empty {
+    height: 40px;
+}
 .sp-sub > :is(a, span) {
     display: inline-flex;
     align-items: center;
