@@ -1,22 +1,20 @@
 import {
-    IconPencil as Edit2,
+    IconAdjustmentsHorizontalFilled,
+    IconDots,
+    IconLayoutGridFilled,
+    IconLayoutListFilled,
+    IconSearch,
+    IconTrashFilled,
     IconLock as LockIcon,
-    IconDots as MoreHorizontal,
-    IconFolder as ProjectIcon,
-    IconTrash as Trash,
     IconLockOpen as UnlockedIcon,
 } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import type { ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/app/projects";
-import type { ProjectDeletionModel } from "@/shared/model/project-extended.model";
-import { projectPath } from "@/shared/utils/dashboard-paths.utils";
 import { ConfirmByName } from "@/web/components/custom/confirm-by-name";
-import { DeletingIcon } from "@/web/components/custom/deleting-icon";
 import EmptyState from "@/web/components/custom/empty-state";
-import { MultiStateProgress } from "@/web/components/custom/multi-state-progress";
-import ProjectStatusIndicator, { useProjectAppCount } from "@/web/components/custom/project-status-indicator";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { SearchInput } from "@/web/components/custom/search-input";
 import { Button } from "@/web/components/ui/button";
 import {
@@ -35,33 +33,45 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
-import { Link } from "@/web/components/ui/link";
-import { LIST_ROW_LINK, ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { StatusBadge } from "@/web/components/ui/status-badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import {
+    documentCookies,
+    PROJECTS_VIEW_COOKIE,
+    type ProjectsView,
+    readProjectsView,
+    rememberPref,
+} from "@/web/lib/utils/browser-prefs.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ConnectComputeDialog } from "../compute/compute-dialogs";
 import { EditProjectDialog } from "./edit-project-dialog";
 import { NewProjectLink } from "./new-project-button";
+import { ProjectCard } from "./project-card";
+import { matchesSearch, type ProjectApp } from "./projects.utils";
 
-/** Lists at or below this length skip the search field. */
-const SEARCH_THRESHOLD = 8;
-
-/** Every Project as one dense row, so the page stays calm with dozens of them. */
-export default function ProjectsTable({
+/**
+ * Every Project as a card, or as a row in the list view, with a search over the Projects and their Apps' names. The
+ * view is remembered in this browser. Admins rename and delete Projects from each card's menu.
+ */
+export default function ProjectsList({
     data,
+    apps,
     isAdmin,
-    hasCompute,
+    computes,
 }: {
     data: ProjectSummaryModel[];
+    /** Each Project's Apps, from their live status once it has loaded. */
+    apps: (project: ProjectSummaryModel) => ProjectApp[];
     /** Owners and admins create, rename and delete Projects. */
     isAdmin: boolean;
     /** A Project needs a Compute to run on; without one, the empty list offers to connect it. */
-    hasCompute: boolean;
+    computes: { id: string; name: string }[];
 }) {
     const [projectToDelete, setProjectToDelete] = useState<{
         project: ProjectSummaryModel;
@@ -69,7 +79,8 @@ export default function ProjectsTable({
     }>();
     const [projectToEdit, setProjectToEdit] = useState<ProjectSummaryModel>();
     const [search, setSearch] = useState("");
-    const filteredProjects = data.filter((project) => project.name.toLowerCase().includes(search.toLowerCase()));
+    const [view, setView] = useState<ProjectsView>(() => readProjectsView(documentCookies()));
+    const filteredProjects = data.filter((project) => matchesSearch(project.name, apps(project), search));
     useDeletedToasts(data);
 
     const projectMenu = (item: ProjectSummaryModel) =>
@@ -83,28 +94,44 @@ export default function ProjectsTable({
 
     return (
         <>
-            {data.length > SEARCH_THRESHOLD && (
-                <SearchInput
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search Projects…"
-                    containerClassName="md:max-w-sm"
-                />
-            )}
             {data.length === 0 ? (
-                <EmptyState
-                    icon={ProjectIcon}
-                    title="No Projects yet"
-                    description={hasCompute ? undefined : "Add a Compute to run them on first."}
-                    action={isAdmin && (hasCompute ? <NewProjectLink /> : <ConnectComputeDialog />)}
-                />
+                <NoProjects isAdmin={isAdmin} computes={computes} />
             ) : (
-                <ProjectRows
-                    projects={filteredProjects}
-                    menu={projectMenu}
-                    canDelete={isAdmin}
-                    onDeleteWithoutBackup={(project) => setProjectToDelete({ project, withoutLastBackup: true })}
-                />
+                <>
+                    <div className="toolbar">
+                        <SearchInput
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            placeholder="Search Projects"
+                            aria-label="Search Projects"
+                            containerClassName="w-auto flex-1 md:w-70 md:flex-none"
+                        />
+                        <SegmentedControl
+                            aria-label="View"
+                            className="view-switch"
+                            value={view}
+                            onValueChange={(next) => {
+                                setView(next as ProjectsView);
+                                rememberPref(PROJECTS_VIEW_COOKIE, next);
+                            }}
+                        >
+                            <ViewChoice value="cards" label="Cards" icon={IconLayoutGridFilled} />
+                            <ViewChoice value="list" label="List" icon={IconLayoutListFilled} />
+                        </SegmentedControl>
+                    </div>
+                    <ProjectCards
+                        // Cards page by twelve and rows by ten, so the pager starts over with the view.
+                        key={view}
+                        projects={filteredProjects}
+                        apps={apps}
+                        view={view}
+                        search={search}
+                        onClearSearch={() => setSearch("")}
+                        menu={projectMenu}
+                        canDelete={isAdmin}
+                        onDeleteWithoutBackup={(project) => setProjectToDelete({ project, withoutLastBackup: true })}
+                    />
+                </>
             )}
             {projectToEdit && (
                 <EditProjectDialog
@@ -127,7 +154,76 @@ export default function ProjectsTable({
     );
 }
 
-/** Says so when a Project this page watched being deleted is gone, since its row leaves without a word. */
+/** One of the view switch's two icons, named for those who cannot see it. */
+function ViewChoice({
+    value,
+    label,
+    icon: Icon,
+}: {
+    value: ProjectsView;
+    label: string;
+    icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+}) {
+    return (
+        <SegmentedControlItem value={value} aria-label={label}>
+            <Icon aria-hidden className="size-3.75" />
+        </SegmentedControlItem>
+    );
+}
+
+/**
+ * No Projects yet, which the line under the title says: with one Compute, the place the first App will run; without
+ * any, connecting one first; for people who may not create Projects, who to ask.
+ */
+function NoProjects({ isAdmin, computes }: { isAdmin: boolean; computes: { name: string }[] }) {
+    const [only] = computes.length === 1 ? computes : [];
+    if (!isAdmin)
+        return (
+            <EmptyState
+                icon={ProductIcon.project}
+                title="You can't open any Project yet"
+                description="Ask an owner or admin for access to a Project."
+            />
+        );
+    if (computes.length === 0)
+        return (
+            <EmptyState
+                icon={ProductIcon.compute}
+                title="Connect a Compute first"
+                description="A Project's Apps run on the Servers of a Compute."
+                action={<ConnectComputeDialog />}
+            />
+        );
+    return (
+        <div className="empty first-project">
+            <FirstProjectArt />
+            <p className="empty-title">{only ? `Put your first App on ${only.name}` : "Start your first Project"}</p>
+            <p>A Project holds the Apps and databases that ship together.</p>
+            <div className="mt-2">
+                <NewProjectLink variant="default" />
+            </div>
+        </div>
+    );
+}
+
+/** The design's drawing of a first App reaching two others, dashed where nothing runs yet. */
+function FirstProjectArt() {
+    return (
+        <svg className="art" width="120" height="64" viewBox="0 0 120 64" aria-hidden="true">
+            <rect x="1" y="18" width="34" height="26" rx="7" fill="none" stroke="currentColor" strokeDasharray="3 3" />
+            <rect x="85" y="4" width="34" height="24" rx="7" fill="none" stroke="currentColor" />
+            <rect x="85" y="36" width="34" height="24" rx="7" fill="none" stroke="currentColor" />
+            <path
+                d="M35 31 C60 31 60 16 85 16 M35 31 C60 31 60 48 85 48"
+                fill="none"
+                stroke="currentColor"
+                strokeDasharray="3 3"
+            />
+        </svg>
+    );
+}
+
+/** Says so when a Project this page watched being deleted is gone, since its card leaves without a word. */
 function useDeletedToasts(data: ProjectSummaryModel[]) {
     const deleting = useRef(new Map<string, string>());
     useEffect(() => {
@@ -148,18 +244,23 @@ function ProjectMenu({
 }) {
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label={`Open ${project.name} menu`}>
-                    <MoreHorizontal />
-                </Button>
-            </DropdownMenuTrigger>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon-sm" aria-label={`Open ${project.name} menu`}>
+                            <IconDots />
+                        </Button>
+                    </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>More</TooltipContent>
+            </Tooltip>
             <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={onEdit}>
-                    <Edit2 /> Rename Project
+                    <IconAdjustmentsHorizontalFilled /> Rename Project
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem tone="destructive" onClick={onDelete}>
-                    <Trash /> Delete Project
+                    <IconTrashFilled /> Delete Project
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
@@ -168,139 +269,53 @@ function ProjectMenu({
 
 type DeleteWithoutBackup = (project: ProjectSummaryModel) => void;
 
-function ProjectRows({
+function ProjectCards({
     projects,
+    apps,
+    view,
+    search,
+    onClearSearch,
     menu,
     canDelete,
     onDeleteWithoutBackup,
 }: {
     projects: ProjectSummaryModel[];
+    apps: (project: ProjectSummaryModel) => ProjectApp[];
+    view: ProjectsView;
+    search: string;
+    onClearSearch: () => void;
     menu: (project: ProjectSummaryModel) => React.ReactNode;
     canDelete: boolean;
     onDeleteWithoutBackup: DeleteWithoutBackup;
 }) {
-    const paged = usePagedItems(projects);
-    if (projects.length === 0) return <EmptyState size="sm" title="No Projects match your search" />;
+    const paged = usePagedItems(projects, { grid: view === "cards" });
+    if (projects.length === 0)
+        return (
+            <div className="empty">
+                <IconSearch className="art size-6" aria-hidden="true" />
+                <p className="empty-title">No Project or App matches “{search.trim()}”</p>
+                <Button variant="outline" size="sm" onClick={onClearSearch}>
+                    Clear search
+                </Button>
+            </div>
+        );
     return (
         <div>
-            <ListRowGroup aria-label="Projects">
+            <ul className={cn("proj-grid", view === "list" && "as-list")} aria-label="Projects">
                 {paged.items.map((project) => (
-                    <ProjectRow
-                        key={project.id}
-                        project={project}
-                        menu={menu(project)}
-                        onDeleteWithoutBackup={canDelete ? () => onDeleteWithoutBackup(project) : undefined}
-                    />
+                    <li key={project.id}>
+                        <ProjectCard
+                            project={project}
+                            apps={apps(project)}
+                            menu={menu(project)}
+                            asRow={view === "list"}
+                            onDeleteWithoutBackup={canDelete ? () => onDeleteWithoutBackup(project) : undefined}
+                        />
+                    </li>
                 ))}
-            </ListRowGroup>
+            </ul>
             {paged.pager}
         </div>
-    );
-}
-
-/** Name and size on the left, live state in the middle, like the Overview's Projects. */
-function ProjectRow({
-    project,
-    menu,
-    onDeleteWithoutBackup,
-}: {
-    project: ProjectSummaryModel;
-    menu: React.ReactNode;
-    /** Only for admins, who may delete the Project. */
-    onDeleteWithoutBackup?: () => void;
-}) {
-    const appCount = useProjectAppCount(project.id, project.apps.length);
-    const environmentCount = project.environments.length;
-    // A Project being deleted does not open: its Apps are going away.
-    const deleting = Boolean(project.deletionRequestedAt);
-    return (
-        <ListRow
-            density="comfortable"
-            interactive={!deleting}
-            className="relative flex-wrap gap-x-4 gap-y-2 md:flex-nowrap md:gap-6"
-        >
-            <ProjectMonogram name={project.name} />
-            <div className="min-w-0 flex-1 md:w-60 md:flex-none">
-                {deleting ? (
-                    <p className="truncate text-heading-14" title={project.name}>
-                        {project.name}
-                    </p>
-                ) : (
-                    <Link
-                        href={projectPath(project.id)}
-                        aria-label={`Open ${project.name}`}
-                        title={project.name}
-                        className={cn("block truncate text-heading-14 outline-none", LIST_ROW_LINK)}
-                    >
-                        {project.name}
-                    </Link>
-                )}
-                <p className="truncate text-copy-13 tabular-nums text-muted-foreground">
-                    {appCount} {appCount === 1 ? "App" : "Apps"} · {environmentCount}{" "}
-                    {environmentCount === 1 ? "Environment" : "Environments"}
-                </p>
-            </div>
-            {menu && <div className="relative z-raised shrink-0 md:order-last md:ml-auto">{menu}</div>}
-            <div className="w-full min-w-0 md:w-auto md:max-w-sm md:flex-1">
-                {project.deletion ? (
-                    <ProjectDeletionStatus deletion={project.deletion} onDeleteWithoutBackup={onDeleteWithoutBackup} />
-                ) : (
-                    <ProjectStatusIndicator projectId={project.id} appCount={appCount} />
-                )}
-            </div>
-        </ListRow>
-    );
-}
-
-/**
- * A Project being deleted says so instead of its Apps' health: how many of its Apps are gone, over a bar
- * like the one for its running Apps, and why the deletion is stuck when it is. When an App's last Backup
- * failed, an admin may go on without it.
- */
-function ProjectDeletionStatus({
-    deletion: { total, deleted, error, stopped, lastBackupFailed },
-    onDeleteWithoutBackup,
-}: {
-    deletion: ProjectDeletionModel;
-    onDeleteWithoutBackup?: () => void;
-}) {
-    return (
-        <div className="space-y-2">
-            <p
-                className={cn(
-                    "flex items-center gap-2 text-copy-13",
-                    stopped ? "text-danger" : "text-muted-foreground",
-                )}
-            >
-                <DeletingIcon moving={!stopped} className="size-4" />
-                {stopped ? "Deletion stopped" : "Deleting"}
-                {total > 0 && ` · ${deleted} of ${total} ${total === 1 ? "App" : "Apps"} deleted`}
-            </p>
-            {total > 0 && <MultiStateProgress segments={[{ value: (deleted / total) * 100, tone: "neutral" }]} />}
-            {error && (
-                <p className="wrap-anywhere text-copy-13 text-danger">
-                    {error}
-                    {stopped && " Delete the Project again to retry."}
-                </p>
-            )}
-            {lastBackupFailed && onDeleteWithoutBackup && (
-                <Button type="button" variant="outline" size="sm" onClick={onDeleteWithoutBackup}>
-                    Delete without a last Backup
-                </Button>
-            )}
-        </div>
-    );
-}
-
-/** A Project's first letter on a quiet tile, so rows are told apart by more than their titles. */
-function ProjectMonogram({ name }: { name: string }) {
-    return (
-        <span
-            aria-hidden="true"
-            className="flex size-8 items-center justify-center rounded-lg border bg-surface-active text-heading-14 text-foreground"
-        >
-            {Array.from(name.trim())[0]?.toUpperCase() ?? "P"}
-        </span>
     );
 }
 

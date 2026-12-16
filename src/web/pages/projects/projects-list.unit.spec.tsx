@@ -4,8 +4,11 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { ProjectSummary as ProjectSummaryModel } from "@/shared/contracts/app/projects";
+import type { AppLiveStatusModel } from "@/shared/model/app-live-status.model";
 import type { ProjectDeletionModel } from "@/shared/model/project-extended.model";
-import ProjectsTable from "./projects-table";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { projectApps } from "./projects.utils";
+import ProjectsList from "./projects-list";
 
 const mocks = vi.hoisted(() => ({
     search: new URLSearchParams(),
@@ -16,10 +19,6 @@ vi.mock("@/web/lib/utils/toast.utils", () => ({
     Toast: { fromMutation: (run: () => Promise<unknown>) => run().catch(() => undefined) },
 }));
 vi.mock("sonner", () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
-vi.mock("@/web/components/custom/project-status-indicator", () => ({
-    default: () => null,
-    useProjectAppCount: (_projectId: string, appCount: number) => appCount,
-}));
 type EnvironmentFixture = { id: string; name: string; protected: boolean; deployedAt?: Date | null };
 /** The server says a Project holds data once one of its Environments did (and it has Apps, as these all do). */
 const project = (id: string, name: string, environments: EnvironmentFixture[] = []) =>
@@ -39,20 +38,41 @@ let reducedMotion = false;
 let api: ReturnType<typeof createTestApi>;
 let routing = createTestRouter();
 
-function table(data: ProjectSummaryModel[], isAdmin = true, hasCompute = true) {
+const ONE_COMPUTE = [{ id: "c1", name: "Main" }];
+
+/** The live statuses the cards read, one per App; none until a test sets them, as while they load. */
+let statuses: AppLiveStatusModel[] | undefined;
+const appsOf = (item: ProjectSummaryModel) => projectApps(item, statuses);
+
+function table(data: ProjectSummaryModel[], isAdmin = true, computes = ONE_COMPUTE) {
     return (
         <routing.wrapper>
             <api.wrapper>
-                <ProjectsTable data={data} isAdmin={isAdmin} hasCompute={hasCompute} />
+                <TooltipProvider>
+                    <ProjectsList data={data} apps={appsOf} isAdmin={isAdmin} computes={computes} />
+                </TooltipProvider>
             </api.wrapper>
         </routing.wrapper>
     );
 }
 
-const renderTable = (data: ProjectSummaryModel[], isAdmin = true, hasCompute = true) => {
+const renderTable = (data: ProjectSummaryModel[], isAdmin = true, computes = ONE_COMPUTE) => {
     routing = createTestRouter(`/projects?${mocks.search}`);
-    return render(table(data, isAdmin, hasCompute));
+    return render(table(data, isAdmin, computes));
 };
+
+const live = (appId: string, projectId: string, environmentId: string, more: Partial<AppLiveStatusModel> = {}) =>
+    ({
+        appId,
+        appName: appId,
+        projectId,
+        projectName: projectId,
+        environmentId,
+        deploymentStatus: "DEPLOYED",
+        hasDeployment: true,
+        readyReplicas: 1,
+        ...more,
+    }) as AppLiveStatusModel;
 const callsOf = (contract: (typeof appContracts)[keyof typeof appContracts]) =>
     api.calls.filter((call) => call.contract === contract);
 
@@ -62,6 +82,8 @@ function openMenu(name: string) {
 
 beforeEach(() => {
     mocks.search = new URLSearchParams();
+    statuses = undefined;
+    document.cookie = "fp-projects-view=; max-age=0; path=/";
     api = createTestApi();
     api.answer(appContracts.listProjects, {
         projects: [],
@@ -96,44 +118,116 @@ afterEach(() => {
 });
 
 describe("ProjectsTable", () => {
-    it("lists Projects as rows with counts, and searches long lists", () => {
-        const many = Array.from({ length: 8 }, (_, index) => project(`p${index}`, `Project ${index}`));
-        renderTable([{ ...project("shop", "shop", [{ id: "e", name: "Prod", protected: false }]) }, ...many]);
+    it("shows each Project as a card that opens it, with its counts, cells and menu", () => {
+        renderTable([project("shop", "shop", [{ id: "e", name: "Prod", protected: false }])]);
         expect(screen.getByText("1 App · 1 Environment")).toBeTruthy();
-        expect(screen.getByText("S")).toBeTruthy();
         expect(screen.getByRole("link", { name: "Open shop" }).getAttribute("href")).toBe("/shop");
         expect(screen.getByRole("button", { name: "Open shop menu" })).toBeTruthy();
-        fireEvent.change(screen.getByPlaceholderText("Search Projects…"), { target: { value: "nothing" } });
-        expect(screen.getByText("No Projects match your search")).toBeTruthy();
+        // Before the live statuses load, each App is a cell still being checked.
+        expect(screen.getByText("Checking status…")).toBeTruthy();
     });
 
-    it("skips search for short lists and hides menus from people who are not admins", () => {
-        renderTable(
-            Array.from({ length: 8 }, (_, index) => project(`p${index}`, `Project ${index}`)),
-            false,
+    it("draws each App's live state, the last deploy and how many failed", () => {
+        const startedAt = new Date(Date.now() - 26 * 60_000).toISOString();
+        statuses = [
+            live("web", "shop", "prod", { deploymentStartedAt: startedAt }),
+            live("api", "shop", "prod", {
+                deploymentStatus: "ERROR",
+                errorMessage: "Build failed: 2 tests\nstack",
+                deploymentStartedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+            }),
+            live("db", "shop", "prod", { deploymentStatus: "ERROR", readyReplicas: 0 }),
+        ];
+        const shop = {
+            ...project("shop", "Shop", [{ id: "prod", name: "Production", protected: false }]),
+            apps: [{ id: "web" }, { id: "api" }, { id: "db" }],
+        };
+        renderTable([shop]);
+        expect(screen.getByText("3 Apps · 1 Environment")).toBeTruthy();
+        expect(screen.getByRole("link", { name: "web in Production: Running" }).getAttribute("href")).toBe(
+            "/shop/prod/web",
         );
-        expect(screen.queryByPlaceholderText("Search Projects…")).toBeNull();
+        // Still serving its previous Deployment, so it asks for a look instead of reading as down.
+        expect(screen.getByRole("link", { name: "api in Production: Last deploy failed" }).className).toContain("attn");
+        expect(screen.getByRole("link", { name: /^db in Production:/ }).className).toContain("failed");
+        expect(screen.getByText("web · last deploy 26m ago")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "2 failed: api, db" })).toBeTruthy();
+    });
+
+    it("says which App is deploying, and counts the Apps past eight in the last cell", () => {
+        statuses = Array.from({ length: 10 }, (_, index) =>
+            live(`app-${index}`, "big", "prod", index === 3 ? { deploymentStatus: "DEPLOYING" } : {}),
+        );
+        const big = {
+            ...project("big", "Big", [{ id: "prod", name: "Production", protected: false }]),
+            apps: statuses.map(({ appId }) => ({ id: appId })),
+        };
+        renderTable([big]);
+        expect(screen.getByText("app-3 deploying now")).toBeTruthy();
+        // Seven cells and the one counting the rest; a narrow card counts one more (CSS shows the one that fits).
+        expect(screen.getAllByRole("link", { name: /^app-\d in Production/ })).toHaveLength(7);
+        expect(screen.getByRole("button", { name: "3 more Apps: app-7, app-8, app-9" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "4 more Apps: app-6, app-7, app-8, app-9" })).toBeTruthy();
+    });
+
+    it("searches the Projects and their Apps' names, and clears the search", () => {
+        statuses = [live("checkout", "shop", "prod")];
+        renderTable([
+            {
+                ...project("shop", "Shop", [{ id: "prod", name: "Production", protected: false }]),
+                apps: [{ id: "checkout" }],
+            },
+            project("blog", "Blog"),
+        ]);
+        const search = screen.getByRole("searchbox", { name: "Search Projects" });
+        fireEvent.change(search, { target: { value: "check" } });
+        expect(screen.getByRole("link", { name: "Open Shop" })).toBeTruthy();
+        expect(screen.queryByRole("link", { name: "Open Blog" })).toBeNull();
+        fireEvent.change(search, { target: { value: "nothing" } });
+        expect(screen.getByText("No Project or App matches “nothing”")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        expect(screen.getByRole("link", { name: "Open Blog" })).toBeTruthy();
+    });
+
+    it("lays the Projects out as a list once chosen, and remembers it", () => {
+        renderTable([project("shop", "Shop")]);
+        expect(screen.getByRole("list", { name: "Projects" }).className).not.toContain("as-list");
+        fireEvent.click(screen.getByRole("radio", { name: "List" }));
+        expect(screen.getByRole("list", { name: "Projects" }).className).toContain("as-list");
+        expect(document.cookie).toContain("fp-projects-view=list");
+        cleanup();
+        renderTable([project("shop", "Shop")]);
+        expect(screen.getByRole("list", { name: "Projects" }).className).toContain("as-list");
+    });
+
+    it("hides menus from people who are not admins", () => {
+        renderTable([project("p0", "Project 0")], false);
         expect(screen.queryByRole("button", { name: /menu$/ })).toBeNull();
     });
 
-    it("pages Project rows past ten", () => {
-        renderTable(Array.from({ length: 11 }, (_, index) => project(`p${index}`, `Project ${index}`)));
-        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(10);
+    it("pages Project cards past twelve, and rows past ten", () => {
+        const many = Array.from({ length: 13 }, (_, index) => project(`p${index}`, `Project ${index}`));
+        renderTable(many);
+        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(12);
         expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+        fireEvent.click(screen.getByRole("radio", { name: "List" }));
+        expect(screen.getAllByRole("link", { name: /^Open Project \d+$/ })).toHaveLength(10);
     });
 
-    it("says when there are no Projects, with New Project for admins only", async () => {
+    it("says where the first App will run, with New Project for admins only", async () => {
         renderTable([]);
-        expect(screen.getByText("No Projects yet")).toBeTruthy();
+        expect(screen.getByText("Put your first App on Main")).toBeTruthy();
         expect(await screen.findByRole("button", { name: /New Project/ })).toBeTruthy();
         cleanup();
         renderTable([], false);
+        expect(screen.getByText("You can't open any Project yet")).toBeTruthy();
+        expect(screen.getByText("Ask an owner or admin for access to a Project.")).toBeTruthy();
         expect(screen.queryByRole("button", { name: /New Project/ })).toBeNull();
     });
 
     it("asks for a Compute before the first Project", () => {
-        renderTable([], true, false);
-        expect(screen.getByText("Add a Compute to run them on first.")).toBeTruthy();
+        renderTable([], true, []);
+        expect(screen.getByText("Connect a Compute first")).toBeTruthy();
         expect(screen.queryByRole("button", { name: /New Project/ })).toBeNull();
     });
 
@@ -225,13 +319,12 @@ describe("ProjectsTable", () => {
     });
 
     it("shows how many Apps a deletion has removed, over a bar, with a moving trash icon", () => {
-        const { container } = renderTable([
-            deletingProject({ total: 20, deleted: 8, error: null, stopped: false, lastBackupFailed: false }),
-        ]);
+        renderTable([deletingProject({ total: 20, deleted: 8, error: null, stopped: false, lastBackupFailed: false })]);
 
         const status = screen.getByText("Deleting · 8 of 20 Apps deleted");
         expect(status.querySelector("svg")?.getAttribute("class")).toContain("fastploy-trash-lid");
-        expect(container.querySelector<HTMLElement>('[style*="width"]')?.style.width).toBe("40%");
+        const card = screen.getByRole("article", { name: "Lab" });
+        expect(card.querySelector<HTMLElement>('[style*="width"]')?.style.width).toBe("40%");
         expect(screen.queryByText(/retry/)).toBeNull();
     });
 
@@ -244,7 +337,7 @@ describe("ProjectsTable", () => {
         expect(icon?.getAttribute("class")).not.toContain("fastploy-trash-lid");
     });
 
-    it("drops a deleted Project's row once the list no longer has it, and says so", () => {
+    it("drops a deleted Project's card once the list no longer has it, and says so", () => {
         const { rerender } = renderTable([
             deletingProject({ total: 2, deleted: 1, error: null, stopped: false, lastBackupFailed: false }),
             project("p2", "Shop"),
@@ -323,11 +416,9 @@ describe("ProjectsTable", () => {
     });
 
     it("says only that a Project without Apps is being deleted", () => {
-        const { container } = renderTable([
-            deletingProject({ total: 0, deleted: 0, error: null, stopped: false, lastBackupFailed: false }),
-        ]);
+        renderTable([deletingProject({ total: 0, deleted: 0, error: null, stopped: false, lastBackupFailed: false })]);
         expect(screen.getByText("Deleting")).toBeTruthy();
-        expect(container.querySelector('[style*="width"]')).toBeNull();
+        expect(screen.getByRole("article", { name: "Lab" }).querySelector('[style*="width"]')).toBeNull();
     });
 
     it("deletes a Project where nothing has deployed with a plain confirm", async () => {

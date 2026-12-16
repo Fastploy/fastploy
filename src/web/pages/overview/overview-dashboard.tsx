@@ -16,13 +16,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { openAlerts, useAlertReads, useAlerts } from "@/web/lib/hooks/use-alerts";
 import { useAppStatus } from "@/web/lib/states/zustand.states";
+import { type AppState, appState } from "@/web/lib/utils/app-state.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { ConnectComputeDialog } from "../compute/compute-dialogs";
 import { NewProjectButton, NewProjectLink } from "../projects/new-project-button";
 import {
-    type AppState,
     type AttentionItem,
-    appState,
     attentionItems,
     countStates,
     FAILED_DEPLOYMENT,

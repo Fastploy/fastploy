@@ -1,9 +1,7 @@
 import {
-    appState,
     appsByEnvironment,
     attentionItems,
     cellLayout,
-    cellState,
     computeRollup,
     countStates,
     failedAppsToList,
@@ -31,12 +29,7 @@ const counts = (states: Partial<StateCounts>): StateCounts => ({
     ...states,
 });
 
-it("groups live statuses into the states Overview shows", () => {
-    expect(
-        ["DEPLOYED", "BUILDING", "PENDING", "ERROR", "SHUTDOWN", "SHUTTING_DOWN", "UNKNOWN", undefined].map((s) =>
-            appState(s as never),
-        ),
-    ).toEqual(["running", "busy", "busy", "failed", "stopped", "stopped", "unknown", "checking"]);
+it("counts the states Overview shows", () => {
     expect(countStates(["running", "running", "failed"])).toEqual(counts({ running: 2, failed: 1 }));
 });
 
@@ -220,17 +213,6 @@ it("counts a Project's Apps and the Environments that hold them", () => {
     expect(projectFacts(project("shop", ["web", "api", "worker"], ["env-1", "env-2"]))).toBe("3 Apps · 2 Environments");
     expect(projectFacts(project("blog", ["site"]))).toBe("1 App · 1 Environment");
     expect(projectFacts(project("empty", []))).toBe("No Apps yet");
-});
-
-it("draws a running App whose newest deploy failed as still serving, and deploying as its own state", () => {
-    expect(cellState("running", false)).toBe("running");
-    expect(cellState("running", true)).toBe("attn");
-    // A failed App is failed, whatever its newest deploy did.
-    expect(cellState("failed", true)).toBe("failed");
-    expect(cellState("busy", false)).toBe("deploying");
-    expect(cellState("stopped", false)).toBe("stopped");
-    expect(cellState("unknown", false)).toBe("unknown");
-    expect(cellState("checking", true)).toBe("checking");
 });
 
 it("fits ten cells on a line and six on a phone, the last one counting the rest", () => {

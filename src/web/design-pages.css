@@ -561,6 +561,210 @@
         gap: 12px;
     }
 }
+/* A list page's search and view controls above its list (ui.css); the search is 280px, the rest on a phone */
+.toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+
+/* Projects: a grid of cards, or the same cards as rows (projects.html) */
+.projects {
+    container: projects / inline-size;
+}
+.view-switch {
+    margin-left: auto;
+}
+.view-switch > label {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+}
+.proj-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+.proj-grid > li {
+    display: grid;
+    min-width: 0;
+}
+.proj-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 6px;
+    border-radius: var(--r-card);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line);
+    transition:
+        box-shadow var(--fast),
+        transform var(--fast) var(--ease);
+}
+.proj-card.openable:hover {
+    box-shadow:
+        0 0 0 1px var(--ring),
+        var(--shadow-node-hover);
+}
+/* The whole card opens the Project; its cells, failure count and menu sit above the link */
+.card-link {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: var(--z-base);
+}
+.proj-body {
+    padding: 12px 10px 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-content: start;
+}
+.proj-mark {
+    display: none;
+}
+.proj-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.proj-name > :first-child {
+    font-size: var(--t-14);
+}
+.proj-menu {
+    position: relative;
+    z-index: var(--z-raised);
+    margin: -4px -6px 0 auto;
+    align-self: flex-start;
+}
+/* A card's cells fill its width, so they can count the ones that do not fit */
+.card-cells {
+    position: relative;
+    z-index: var(--z-raised);
+    container: cells / inline-size;
+}
+/* Eight cells, the last counting up to 99 more, need 296px; a narrower line shows six and counts the rest in the seventh */
+@container cells (max-width: 295px) {
+    .card-cells > .wide-only,
+    .card-cells > .wide-more {
+        display: none;
+    }
+    .card-cells > .phone-more {
+        display: block;
+    }
+}
+.proj-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 31px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    align-self: end;
+}
+.proj-foot .end {
+    position: relative;
+    z-index: var(--z-raised);
+    flex: none;
+    margin-left: auto;
+    white-space: nowrap;
+}
+.proj-deletion {
+    position: relative;
+    z-index: var(--z-raised);
+    display: grid;
+    gap: 8px;
+    font-size: var(--t-13);
+}
+.empty.first-project {
+    padding: 64px 24px;
+}
+
+/* The list view: one bordered list, each row the card's own parts laid out across. Each row's top line above the
+   first is clipped by the list's rounded edge. */
+.proj-grid.as-list {
+    display: block;
+    border-radius: var(--r-card);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line);
+    overflow: hidden;
+}
+.proj-card.as-row {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: 0 -1px 0 var(--line);
+    transition: background var(--fast);
+}
+.proj-card.as-row.openable:hover {
+    background: var(--hover);
+    box-shadow: 0 -1px 0 var(--line);
+}
+.as-row .proj-body {
+    grid-template-columns: 32px minmax(160px, 240px) minmax(296px, 1fr) minmax(0, 260px) minmax(28px, auto);
+    grid-template-areas: "mark name cells foot menu";
+    align-items: center;
+    gap: 16px;
+    padding: 12px 10px 12px 14px;
+}
+.as-row .proj-title {
+    display: contents;
+}
+.as-row .proj-mark {
+    display: grid;
+    grid-area: mark;
+}
+.as-row .proj-name {
+    grid-area: name;
+}
+.as-row .proj-menu {
+    grid-area: menu;
+    margin: 0;
+    align-self: center;
+}
+.as-row .card-cells {
+    grid-area: cells;
+}
+.as-row .proj-foot {
+    grid-area: foot;
+    justify-content: flex-start;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-top: 0;
+    align-self: center;
+}
+.as-row .proj-deletion {
+    grid-column: cells-start / foot-end;
+}
+
+@container projects (max-width: 900px) {
+    .proj-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@container projects (max-width: 560px) {
+    .proj-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+/* Too narrow for the row's eight cells beside the name and the foot: the cells and the foot go under the name */
+@container projects (max-width: 760px) {
+    .as-row .proj-body {
+        grid-template-columns: 32px minmax(0, 1fr) minmax(28px, auto);
+        grid-template-areas:
+            "mark name menu"
+            ". cells cells"
+            ". foot foot";
+        row-gap: 10px;
+        column-gap: 12px;
+    }
+}
+
 @media (max-width: 767px) {
     .page {
         padding: 20px var(--page-gutter) 48px;
@@ -579,11 +783,11 @@
     .more-row button {
         height: 42px;
     }
-    .cells > .wide-only,
-    .cells > .wide-more {
+    .env-cells > .wide-only,
+    .env-cells > .wide-more {
         display: none;
     }
-    .cells > .phone-more {
+    .env-cells > .phone-more {
         display: block;
     }
 }

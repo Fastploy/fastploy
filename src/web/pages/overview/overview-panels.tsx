@@ -14,12 +14,12 @@ import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { Loader } from "@/web/components/ui/loader";
 import { Progress } from "@/web/components/ui/progress";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import type { AppState } from "@/web/lib/utils/app-state.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { usageTextClass, usageTone } from "@/web/lib/utils/usage-tone.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
-    type AppState,
     computeRollup,
     type DeploymentGroup,
     failureReasons,

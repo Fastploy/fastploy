@@ -3,12 +3,8 @@ import { createTestApi, testMe } from "@/__tests__/api-test-client";
 import { createTestRouter } from "@/__tests__/router-test.utils";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import ProjectsPage from "./page";
-
-vi.mock("@/web/components/custom/project-status-indicator", () => ({
-    default: () => null,
-    useProjectAppCount: (_projectId: string, appCount: number) => appCount,
-}));
 
 const project = (id: string, name: string, deletion: object | null = null) => ({
     id,
@@ -48,7 +44,9 @@ describe("Projects page", () => {
         render(
             <routing.wrapper>
                 <api.wrapper>
-                    <ProjectsPage />
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
                 </api.wrapper>
             </routing.wrapper>,
         );
@@ -69,7 +67,9 @@ describe("Projects page", () => {
         render(
             <routing.wrapper>
                 <api.wrapper>
-                    <ProjectsPage />
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
                 </api.wrapper>
             </routing.wrapper>,
         );
@@ -96,7 +96,9 @@ describe("Projects page", () => {
         render(
             <routing.wrapper>
                 <api.wrapper>
-                    <ProjectsPage />
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
                 </api.wrapper>
             </routing.wrapper>,
         );
@@ -126,7 +128,9 @@ describe("Projects page", () => {
         render(
             <routing.wrapper>
                 <api.wrapper>
-                    <ProjectsPage />
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
                 </api.wrapper>
             </routing.wrapper>,
         );
@@ -173,7 +177,9 @@ describe("Projects page", () => {
         render(
             <routing.wrapper>
                 <api.wrapper>
-                    <ProjectsPage />
+                    <TooltipProvider>
+                        <ProjectsPage />
+                    </TooltipProvider>
                 </api.wrapper>
             </routing.wrapper>,
         );
