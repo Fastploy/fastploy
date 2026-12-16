@@ -1,134 +1,82 @@
-import { monitoringContracts } from "@/shared/contracts/app/monitoring";
-import type { AppVolumeMonitoringUsageModel } from "@/shared/model/app-volume-monitoring-usage.model";
-import { SizeConverter } from "@/shared/utils/size-converter.utils";
-import { AppDetailLink } from "@/web/components/custom/app-detail-link";
-import EmptyState from "@/web/components/custom/empty-state";
-import { PageSection } from "@/web/components/custom/page-header";
-import { Progress } from "@/web/components/ui/progress";
-import { Skeleton } from "@/web/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/web/components/ui/table";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
-import { usageTone } from "@/web/lib/utils/usage-tone.utils";
-import { RefreshNote, useMonitoringRefresh } from "./use-monitoring-refresh";
+import { IconArrowRight } from "@tabler/icons-react";
+import { memo } from "react";
+import { formatMetricBytes } from "@/shared/format/number";
+import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import { Link } from "@/web/components/ui/link";
+import { cn } from "@/web/lib/utils/utils";
+import { percentOf, shareTone } from "./monitoring.utils";
+import { rowLimit, type VolumeUsage } from "./monitoring-tables.utils";
+import { ShareMeter } from "./share-meter";
+import { TableMore } from "./table-more";
 
-type AppVolumeMonitoringUsageExtendedModel = AppVolumeMonitoringUsageModel & {
-    usedPercentage: number;
-};
+type VolumesTableProps = { volumes: VolumeUsage[]; severalComputes: boolean; open: boolean; onToggle: () => void };
 
-/** An App's own Volumes, each with how full it is; shared Volumes show under the App that owns them. */
-function toExtendedModel(input?: AppVolumeMonitoringUsageModel[]): AppVolumeMonitoringUsageExtendedModel[] | undefined {
-    return input
-        ?.filter((volume) => !!volume.isBaseVolume)
-        .map((item) => ({
-            ...item,
-            usedPercentage: Math.round((item.usedBytes / item.capacityBytes) * 100),
-        }));
-}
-
-export default function AppVolumeMonitoring({
-    selectedComputeId,
-    unreachable,
-}: {
-    selectedComputeId?: string;
-    /** Why the list may be empty: a Compute in view that Fastploy can't reach. */
-    unreachable?: string;
-}) {
-    const { data, stale, loading } = useMonitoringRefresh(
-        monitoringContracts.getVolumeUsage,
-        selectedComputeId,
-        10_000,
-    );
-    const updatedVolumeUsage = toExtendedModel(data);
-
-    if (loading) return <Skeleton className="h-40 w-full" />;
-    if (!updatedVolumeUsage) {
-        return (
-            <PageSection title="Volumes">
-                <EmptyState title="Usage unavailable right now" description="Retrying…" />
-            </PageSection>
-        );
-    }
-
-    return (
-        <PageSection title="Volumes" actions={<RefreshNote stale={stale} />}>
-            {updatedVolumeUsage.length === 0 ? (
-                <EmptyState
-                    title={unreachable ?? (selectedComputeId ? "No Volumes on this Compute" : "No Volumes yet")}
-                    description={unreachable && "Usage shows once it's back."}
-                />
-            ) : (
-                <VolumeUsageTable volumes={updatedVolumeUsage} selectedComputeId={selectedComputeId} />
-            )}
-        </PageSection>
-    );
-}
-
-function VolumeUsageTable({
+/** Each Volume in view, how full it is, and a way to its App's storage settings. */
+export const VolumesTable = memo(function VolumesTable({
     volumes,
-    selectedComputeId,
-}: {
-    volumes: AppVolumeMonitoringUsageExtendedModel[];
-    selectedComputeId?: string;
-}) {
-    const totalUsedBytes = volumes.reduce((acc, item) => acc + item.usedBytes, 0);
-    const totalCapacityBytes = volumes.reduce((acc, item) => acc + item.capacityBytes, 0);
-    const showCompute = !selectedComputeId && new Set(volumes.map(({ computeName }) => computeName)).size > 1;
-    const paged = usePagedItems(volumes);
+    severalComputes,
+    open,
+    onToggle,
+}: VolumesTableProps) {
+    const limit = rowLimit(volumes.length, 8, open, onToggle);
     return (
-        <div>
-            <div className="overflow-hidden rounded-xl border bg-card">
-                <Table>
-                    {totalUsedBytes && totalCapacityBytes ? (
-                        <TableCaption>
-                            {SizeConverter.convertBytesToReadableSize(totalUsedBytes)} of{" "}
-                            {SizeConverter.convertBytesToReadableSize(totalCapacityBytes)} used across {volumes.length}{" "}
-                            {volumes.length === 1 ? "Volume" : "Volumes"}
-                        </TableCaption>
-                    ) : null}
-                    <TableHeader>
-                        <TableRow>
-                            {showCompute && <TableHead>Compute</TableHead>}
-                            <TableHead>Project</TableHead>
-                            <TableHead>App</TableHead>
-                            <TableHead>Mount path</TableHead>
-                            <TableHead>Capacity</TableHead>
-                            <TableHead></TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {paged.items.map((item) => (
-                            <TableRow key={`${item.appId}:${item.mountPath}`}>
-                                {showCompute && <TableCell className="whitespace-nowrap">{item.computeName}</TableCell>}
-                                <TableCell>{item.projectName}</TableCell>
-                                <TableCell>{item.appName}</TableCell>
-                                <TableCell className="font-mono text-xs text-muted-foreground">
-                                    {item.mountPath}
-                                </TableCell>
-                                <TableCell className="space-y-1">
-                                    <div className="flex justify-between text-label-12 text-muted-foreground tabular-nums">
-                                        <span>{item.usedPercentage}%</span>
-                                        <span>
-                                            {SizeConverter.convertBytesToReadableSize(item.usedBytes)} /{" "}
-                                            {SizeConverter.convertBytesToReadableSize(item.capacityBytes)}
+        <div className="table-wrap">
+            <table aria-label="Volumes" className={cn("data-table m-table vols", !severalComputes && "one-compute")}>
+                <thead>
+                    <tr>
+                        <th className="c-compute">Compute</th>
+                        <th className="c-project">Project</th>
+                        <th className="c-app">App</th>
+                        <th className="c-path">Mount path</th>
+                        <th className="c-cap">Capacity</th>
+                        <th className="c-open">
+                            <span className="sr-only">Open</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {volumes.slice(0, limit.shown).map((volume) => {
+                        const share = percentOf(volume.usedBytes, volume.capacityBytes);
+                        const href = appPath({
+                            projectId: volume.projectId,
+                            environmentId: volume.environmentId,
+                            appId: volume.appId,
+                            tab: "settings",
+                            section: "storage",
+                        });
+                        return (
+                            <tr key={volume.volumeId}>
+                                <td className="soft c-compute">
+                                    <span className="truncate">{volume.computeName}</span>
+                                </td>
+                                <td className="c-project">{volume.projectName}</td>
+                                <td className="c-app">{volume.appName}</td>
+                                <td className="c-path">{volume.mountPath}</td>
+                                <td className="c-cap">
+                                    <div className="cap">
+                                        {/* Volumes take the disk's levels: both fill the same way. */}
+                                        <ShareMeter share={share} tone={shareTone(share, "disk")} />
+                                        <span className="tnum">
+                                            {formatMetricBytes(volume.usedBytes)} of{" "}
+                                            {formatMetricBytes(volume.capacityBytes)}
                                         </span>
                                     </div>
-                                    <Progress value={item.usedPercentage} tone={usageTone(item.usedPercentage)} />
-                                </TableCell>
-                                <TableCell>
-                                    <AppDetailLink
-                                        projectId={item.projectId}
-                                        environmentId={item.environmentId}
-                                        appId={item.appId}
-                                        label={`Open ${item.appName} storage`}
-                                        section="storage"
-                                    />
-                                </TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
-            </div>
-            {paged.pager}
+                                </td>
+                                <td className="c-open">
+                                    <Link
+                                        href={href}
+                                        className="icon-btn xs focus-visible:focus-ring"
+                                        aria-label={`Open ${volume.appName} storage`}
+                                    >
+                                        <IconArrowRight aria-hidden="true" />
+                                    </Link>
+                                </td>
+                            </tr>
+                        );
+                    })}
+                    <TableMore limit={limit} noun="Volumes" columns={6} />
+                </tbody>
+            </table>
         </div>
     );
-}
+});

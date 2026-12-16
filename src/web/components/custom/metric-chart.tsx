@@ -1,4 +1,4 @@
-// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- only metric-chart-card.tsx imports this module, and it loads it with React.lazy, so recharts ships as an on-demand chunk
+// react-doctor-disable-next-line react-doctor/prefer-dynamic-import -- metric-chart-card.tsx loads this module with React.lazy, and the only other importer, pages/monitoring/monitoring-chart.tsx, is itself lazy, so recharts ships as an on-demand chunk
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { formatChartTime, formatTooltipTime } from "@/shared/format/date";
 import type { MetricMarker } from "@/shared/model/metrics.model";

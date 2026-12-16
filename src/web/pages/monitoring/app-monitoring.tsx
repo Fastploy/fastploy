@@ -1,129 +1,120 @@
-import { monitoringContracts } from "@/shared/contracts/app/monitoring";
+import { IconBox } from "@tabler/icons-react";
+import { memo } from "react";
 import { environmentLabel } from "@/shared/format/environment";
+import { formatMetricCores } from "@/shared/format/number";
 import type { AppMonitoringUsageModel } from "@/shared/model/app-monitoring-usage.model";
+import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { SizeConverter } from "@/shared/utils/size-converter.utils";
-import { AppDetailLink } from "@/web/components/custom/app-detail-link";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
-import EmptyState from "@/web/components/custom/empty-state";
-import { PageSection } from "@/web/components/custom/page-header";
-import { Skeleton } from "@/web/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/web/components/ui/table";
+import { Link } from "@/web/components/ui/link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
-import { formatCores } from "./monitoring.utils";
-import { RefreshNote, useMonitoringRefresh } from "./use-monitoring-refresh";
+import { cn } from "@/web/lib/utils/utils";
+import { replicaSummary, rowLimit } from "./monitoring-tables.utils";
+import { TableMore } from "./table-more";
 
-/** Running Replicas out of the wanted number, or the autoscaling range: "2/3", "2 (1–3)". */
-function replicaSummary(item: AppMonitoringUsageModel) {
-    return item.autoscalingEnabled
-        ? `${item.currentReplicas} (${item.autoscalingMinReplicas}–${item.autoscalingMaxReplicas})`
-        : `${item.currentReplicas}/${item.replicas}`;
+/** "389 MB", "1.2 GB": whole megabytes, one decimal from a gigabyte. */
+function formatMemory(bytes: number) {
+    return SizeConverter.convertBytesToReadableSize(bytes, bytes >= 1024 ** 3 ? 1 : 0);
 }
 
-export default function AppResourceMonitoring({
-    selectedComputeId,
-    unreachable,
-}: {
-    selectedComputeId?: string;
-    /** Why the list may be empty: a Compute in view that Fastploy can't reach. */
-    unreachable?: string;
-}) {
-    const {
-        data: updatedAppUsage,
-        stale,
-        loading,
-    } = useMonitoringRefresh(monitoringContracts.getAppUsage, selectedComputeId, 10_000);
-    const paged = usePagedItems(updatedAppUsage ?? []);
+/** "0.4%", or "<0.1%" for an App that is idle but running. */
+function formatShare(percent: number) {
+    return percent > 0 && percent < 0.1 ? "<0.1%" : `${percent.toFixed(1)}%`;
+}
 
-    if (loading) return <Skeleton className="h-40 w-full" />;
-    if (!updatedAppUsage) {
-        return (
-            <PageSection title="Apps">
-                <EmptyState title="Usage unavailable right now" description="Retrying…" />
-            </PageSection>
-        );
-    }
+const CPU_TIP = "CPU in use, as a share of its Compute's CPU";
 
-    const showCompute = !selectedComputeId && new Set(updatedAppUsage.map(({ computeName }) => computeName)).size > 1;
-
+function CpuCell({ item }: { item: AppMonitoringUsageModel }) {
     return (
-        <PageSection title="Apps" actions={<RefreshNote stale={stale} />}>
-            {updatedAppUsage.length === 0 ? (
-                <EmptyState
-                    title={unreachable ?? (selectedComputeId ? "No Apps on this Compute" : "No Apps yet")}
-                    description={unreachable && "Usage shows once it's back."}
-                />
-            ) : (
-                <div>
-                    <div className="overflow-hidden rounded-xl border bg-card">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>App</TableHead>
-                                    <TableHead>Status</TableHead>
-                                    {showCompute && <TableHead>Compute</TableHead>}
-                                    <TableHead className="text-right">Replicas</TableHead>
-                                    <TableHead className="text-right">CPU</TableHead>
-                                    <TableHead className="text-right">Memory</TableHead>
-                                    <TableHead>
-                                        <span className="sr-only">Open</span>
-                                    </TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {paged.items.map((item) => (
-                                    <TableRow key={item.appId}>
-                                        <TableCell className="min-w-[180px]">
-                                            <span className="block truncate text-heading-14">{item.appName}</span>
-                                            <span className="block truncate text-copy-13 text-muted-foreground">
-                                                {item.projectName} · {environmentLabel(item.environmentName)}
-                                            </span>
-                                        </TableCell>
-                                        <TableCell>
-                                            <AppStatusIndicator appId={item.appId} showLabel={true} />
-                                        </TableCell>
-                                        {showCompute && (
-                                            <TableCell className="whitespace-nowrap text-muted-foreground">
-                                                {item.computeName}
-                                            </TableCell>
-                                        )}
-                                        <TableCell
-                                            className="text-right text-copy-13 tabular-nums"
-                                            title={item.autoscalingEnabled ? "Running (autoscaling range)" : undefined}
-                                        >
-                                            {replicaSummary(item)}
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <Tooltip delayDuration={200}>
-                                                <TooltipTrigger asChild>
-                                                    <span className="text-copy-13 tabular-nums">
-                                                        {item.cpuUsagePercent.toFixed(1)}%
-                                                    </span>
-                                                </TooltipTrigger>
-                                                <TooltipContent>
-                                                    <p>{formatCores(item.cpuUsage)}</p>
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        </TableCell>
-                                        <TableCell className="text-right text-copy-13 tabular-nums">
-                                            {SizeConverter.convertBytesToReadableSize(item.ramUsageBytes)}
-                                        </TableCell>
-                                        <TableCell>
-                                            <AppDetailLink
-                                                projectId={item.projectId}
-                                                environmentId={item.environmentId}
-                                                appId={item.appId}
-                                                label={`Open ${item.appName}`}
-                                            />
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </div>
-                    {paged.pager}
+        <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+                <div className="bar" data-k="CPU">
+                    <span className="meter">
+                        <span style={{ width: `${Math.min(100, item.cpuUsagePercent)}%` }} />
+                    </span>
+                    <span className="tnum">{formatShare(item.cpuUsagePercent)}</span>
                 </div>
-            )}
-        </PageSection>
+            </TooltipTrigger>
+            <TooltipContent>
+                <p>{formatMetricCores(item.cpuUsage)}</p>
+                <p className="tip-sub">Of {item.computeName}'s CPU</p>
+            </TooltipContent>
+        </Tooltip>
     );
 }
+
+type AppsTableProps = {
+    apps: AppMonitoringUsageModel[];
+    severalComputes: boolean;
+    open: boolean;
+    onToggle: () => void;
+};
+
+/** Every App the person may read, the busiest first: its state, Replicas, CPU and memory now. */
+export const AppsTable = memo(function AppsTable({ apps, severalComputes, open, onToggle }: AppsTableProps) {
+    const limit = rowLimit(apps.length, 10, open, onToggle);
+    return (
+        <div className="table-wrap">
+            <table aria-label="Apps" className={cn("data-table m-table busy", !severalComputes && "one-compute")}>
+                <thead>
+                    <tr>
+                        <th className="c-name">App</th>
+                        <th>Status</th>
+                        <th className="c-compute">Compute</th>
+                        <th className="num c-replicas">Replicas</th>
+                        <th className="c-cpu">
+                            <Tooltip delayDuration={200}>
+                                <TooltipTrigger asChild>
+                                    <span className="cursor-help">CPU</span>
+                                </TooltipTrigger>
+                                <TooltipContent>{CPU_TIP}</TooltipContent>
+                            </Tooltip>
+                        </th>
+                        <th className="num c-mem">Memory</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {apps.slice(0, limit.shown).map((item) => (
+                        <tr key={item.appId}>
+                            <td className="c-name">
+                                <Link
+                                    href={appPath({
+                                        projectId: item.projectId,
+                                        environmentId: item.environmentId,
+                                        appId: item.appId,
+                                    })}
+                                    className="flex min-w-0 items-center gap-3 focus-visible:focus-ring"
+                                >
+                                    <span className="mark sm" aria-hidden="true">
+                                        <IconBox />
+                                    </span>
+                                    <span className="stack-2">
+                                        <span>{item.appName}</span>
+                                        <span>
+                                            {item.projectName} · {environmentLabel(item.environmentName)}
+                                        </span>
+                                    </span>
+                                </Link>
+                            </td>
+                            <td className="st-cell">
+                                <AppStatusIndicator appId={item.appId} appearance="word" />
+                            </td>
+                            <td className="soft c-compute">
+                                <span className="truncate">{item.computeName}</span>
+                            </td>
+                            <td className="num c-replicas">{replicaSummary(item)}</td>
+                            <td className="c-cpu">
+                                <CpuCell item={item} />
+                            </td>
+                            <td className="num c-mem">{formatMemory(item.ramUsageBytes)}</td>
+                            <td className="m-line">
+                                <b>{formatMemory(item.ramUsageBytes)}</b> memory · {replicaSummary(item)} Replicas
+                            </td>
+                        </tr>
+                    ))}
+                    <TableMore limit={limit} noun="Apps" columns={6} />
+                </tbody>
+            </table>
+        </div>
+    );
+});

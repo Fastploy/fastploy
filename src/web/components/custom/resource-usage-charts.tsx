@@ -33,32 +33,3 @@ export function UsageMeterItem({ meter, className }: { meter: UsageMeter; classN
         </div>
     );
 }
-
-export function DetailCenterLabel({
-    viewBox,
-    value,
-    label,
-    detail,
-}: {
-    viewBox?: { cx?: number; cy?: number };
-    value: string;
-    label: string;
-    detail: string;
-}) {
-    if (viewBox?.cx === undefined) return null;
-    if (viewBox.cy === undefined) return null;
-
-    return (
-        <text x={viewBox.cx} y={viewBox.cy} textAnchor="middle" dominantBaseline="middle">
-            <tspan x={viewBox.cx} y={viewBox.cy - 10} className="fill-foreground text-heading-20 tabular-nums">
-                {value}
-            </tspan>
-            <tspan x={viewBox.cx} y={viewBox.cy + 14} className="fill-muted-foreground">
-                {label}
-            </tspan>
-            <tspan x={viewBox.cx} y={viewBox.cy + 30} className="fill-muted-foreground font-mono text-xs">
-                {detail}
-            </tspan>
-        </text>
-    );
-}
