@@ -49,7 +49,7 @@ import {
 } from "@/web/lib/utils/browser-prefs.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
-import { ConnectComputeDialog } from "../compute/compute-dialogs";
+import { AddServerLink } from "../compute/add-server-link";
 import { EditProjectDialog } from "./edit-project-dialog";
 import { NewProjectLink } from "./new-project-button";
 import { ProjectCard } from "./project-card";
@@ -191,7 +191,7 @@ function NoProjects({ isAdmin, computes }: { isAdmin: boolean; computes: { name:
                 icon={ProductIcon.compute}
                 title="Connect a Compute first"
                 description="A Project's Apps run on the Servers of a Compute."
-                action={<ConnectComputeDialog />}
+                action={<AddServerLink />}
             />
         );
     return (

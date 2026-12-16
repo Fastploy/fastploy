@@ -23,7 +23,6 @@ import {
     roomText,
     SERVER_ROWS_SHOWN,
     type ServerUsage,
-    type ShareStat,
     STAT_NAMES,
     type StatTile,
     serverKey,
@@ -44,8 +43,6 @@ const MonitoringChart = lazy(() => import("./monitoring-chart"));
 /** The chart's lines, one colour each; past four Servers it draws the four busiest, or the four picked. */
 const LINE_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
 export const LINES_SHOWN = 4;
-
-export type UsageThresholds = Partial<Record<ShareStat, number>>;
 
 /** Live points arrive every ten seconds, between the stored minute rows. */
 const LIVE_STEP_MS = 10_000;

@@ -205,6 +205,12 @@ const routeTree = rootRoute.addChildren([
     ),
     pageRoute(
         root,
+        "compute/add",
+        () => import("./pages/compute/add/page"),
+        () => [read(api.listComputes)],
+    ),
+    pageRoute(
+        root,
         "compute/$computeId",
         () => import("./pages/compute/$computeId/page"),
         ({ params }) => [read(api.getCompute, { params })],
