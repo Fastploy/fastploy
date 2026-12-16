@@ -1,23 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ close: vi.fn() }));
-vi.mock("@/web/lib/states/dialog-context", () => ({ useDialogContext: () => ({ closeDialog: mocks.close }) }));
-vi.mock("@/web/lib/utils/toast.utils", () => ({ Toast: { fromMutation: (run: () => unknown) => run() } }));
-
-import type { ReactNode } from "react";
 import { createTestApi } from "@/__tests__/api-test-client";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { RestApiKeyMetadata } from "@/shared/model/rest-api-key.model";
-import { Dialog, DialogContent } from "@/web/components/ui/dialog";
 import { CreateApiKeyDialog } from "./create-api-key-dialog";
-import { keySummary } from "./rest-api-keys.utils";
+import { keyExpiresSoon, keySummary } from "./api-keys.utils";
 
-function inDialog(children: ReactNode, api = createTestApi()) {
+function renderDialog(projects: { id: string; name: string }[], onOpenChange = vi.fn(), api = createTestApi()) {
     render(
         <api.wrapper>
-            <Dialog open>
-                <DialogContent>{children}</DialogContent>
-            </Dialog>
+            <CreateApiKeyDialog projects={projects} open onOpenChange={onOpenChange} />
         </api.wrapper>,
     );
     return api;
@@ -37,32 +30,47 @@ describe("CreateApiKeyDialog", () => {
     });
     afterEach(cleanup);
 
-    it("creates a key limited to the Projects someone checks, and hands over the raw key once", async () => {
-        const onCreated = vi.fn();
-        const api = inDialog(
-            <CreateApiKeyDialog
-                projects={[
-                    { id: "p-1", name: "Shop" },
-                    { id: "p-2", name: "Blog" },
-                ]}
-                onCreated={onCreated}
-            />,
+    it("creates a key limited to the Projects someone checks, and shows the raw key once", async () => {
+        const onOpenChange = vi.fn();
+        const api = renderDialog(
+            [
+                { id: "p-1", name: "Shop" },
+                { id: "p-2", name: "Blog" },
+            ],
+            onOpenChange,
         );
 
-        api.answer(appContracts.createApiKey, { rawApiKey: "raw-key" });
+        api.answer(appContracts.createApiKey, { rawApiKey: "raw-key-0123456789" });
         fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Factory" } });
+        fireEvent.click(screen.getByRole("radio", { name: /Deploy only/ }));
         fireEvent.click(screen.getByLabelText("Blog"));
         fireEvent.click(screen.getByRole("button", { name: "Create key" }));
 
-        await waitFor(() => expect(onCreated).toHaveBeenCalledWith("raw-key"));
-        expect(api.calls[0]?.body).toEqual({ name: "Factory", expiresAt: null, role: "FULL", projectIds: ["p-2"] });
-        expect(mocks.close).toHaveBeenCalledWith(true);
+        await waitFor(() => expect(screen.getByText("raw-key-0123456789")).toBeTruthy());
+        expect(api.calls[0]?.body).toEqual({ name: "Factory", expiresAt: null, role: "DEPLOY", projectIds: ["p-2"] });
+        expect(screen.getByRole("heading", { name: "Factory" })).toBeTruthy();
+        expect(screen.getByText("Deploy only, 1 Project")).toBeTruthy();
+        expect(screen.getByText("Copy it now. You won't see it again.")).toBeTruthy();
+        expect(screen.getByText("FASTPLOY_TOKEN=raw-key-… fastploy deploy")).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it("keeps the form open with the problem when creating fails", async () => {
+        const api = renderDialog([]);
+        api.answer(appContracts.createApiKey, new ApiProblem(409, { detail: "That name is taken." }));
+        fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Factory" } });
+        fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+        expect((await screen.findByRole("alert")).textContent).toBe("That name is taken.");
+        expect(screen.getByRole("button", { name: "Create key" })).toBeTruthy();
     });
 
     it("offers no Project list when there is nothing to limit to", () => {
-        inDialog(<CreateApiKeyDialog projects={[]} onCreated={vi.fn()} />);
+        renderDialog([]);
         expect(screen.queryByText("Projects")).toBeNull();
-        expect(screen.getByText("Access")).toBeTruthy();
+        expect(screen.getByRole("radiogroup", { name: "Access" })).toBeTruthy();
+        expect(screen.getByRole<HTMLInputElement>("radio", { name: /Full access/ }).checked).toBe(true);
     });
 });
 
@@ -89,5 +97,18 @@ describe("keySummary", () => {
         expect(keySummary(key({ environmentIds: ["e"], projectIds: ["a"] }))).toContain("1 Environment");
         expect(keySummary(key({ environmentIds: ["e", "f"] }))).toContain("2 Environments");
         expect(keySummary(key({ source: "CLI" }))).toBe("CLI login · Full access, all Projects");
+    });
+});
+
+describe("keyExpiresSoon", () => {
+    const now = Date.parse("2026-12-01T00:00:00Z");
+    const key = (expiresAt: Date | null, source = "SETTINGS") =>
+        ({ expiresAt, source }) as unknown as RestApiKeyMetadata;
+
+    it("warns of a key made here within two weeks of expiring, never of a CLI login's", () => {
+        expect(keyExpiresSoon(key(new Date("2026-12-10T00:00:00Z")), now)).toBe(true);
+        expect(keyExpiresSoon(key(new Date("2027-01-10T00:00:00Z")), now)).toBe(false);
+        expect(keyExpiresSoon(key(null), now)).toBe(false);
+        expect(keyExpiresSoon(key(new Date("2026-12-10T00:00:00Z"), "CLI"), now)).toBe(false);
     });
 });

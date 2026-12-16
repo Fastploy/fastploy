@@ -69,7 +69,7 @@ export function SetRow({
 }
 
 /** Cancel and Save, shown only while the section's fields differ from what is saved (the design's `.set-foot`). */
-export function SetFoot({
+function SetFoot({
     dirty,
     pending,
     problem,

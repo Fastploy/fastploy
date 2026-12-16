@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import TimeZoneProvider from "@/web/components/custom/time-zone-provider";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { rememberPref } from "@/web/lib/utils/browser-prefs.utils";
-import TimeZoneCard from "./time-zone-card";
+import TimeZoneRow from "./time-zone-card";
 
 const AT = "2026-10-23T06:21:00Z";
 
@@ -34,13 +35,15 @@ it("shows times in the browser's zone by default, and switches every one of them
     inBrowserZone("Europe/Paris");
     render(
         <TimeZoneProvider prefs={{ choice: "local", localZone: "Europe/Paris" }}>
-            <TimeZoneCard />
+            <TooltipProvider>
+                <TimeZoneRow />
+            </TooltipProvider>
             <Opened />
         </TimeZoneProvider>,
     );
     expect(screen.getByText("Opened 23 Oct 2026, 08:21 GMT+2")).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "Your time zone" }).checked).toBe(true);
-    expect(screen.getByText(/This browser is in Europe\/Paris\./)).toBeTruthy();
+    expect(screen.getByText("This browser is in Europe/Paris")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("radio", { name: "UTC" }));
     expect(screen.getByText("Opened 23 Oct 2026, 06:21 UTC")).toBeTruthy();

@@ -49,8 +49,8 @@ describe("General settings", () => {
         const field = await screen.findByLabelText("Organization name");
         expect((field as HTMLInputElement).value).toBe("Acme");
         fireEvent.change(field, { target: { value: "Initech" } });
-        fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Organization renamed", expect.anything()));
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Organization renamed"));
         expect(api.calls.filter(({ contract }) => contract === appContracts.saveOrganizationName)[0]?.body).toEqual({
             name: "Initech",
         });
@@ -71,7 +71,7 @@ describe("General settings", () => {
         );
         renderGeneral(api);
         fireEvent.change(await screen.findByLabelText("Organization name"), { target: { value: "Initech" } });
-        fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
         await waitFor(() => expect(screen.getByText("Use at most 64 characters.")).toBeTruthy());
     });
 
