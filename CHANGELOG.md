@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.79.0](https://github.com/Fastploy/fastploy/compare/v0.78.0...v0.79.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's shell — sidebar, rail, top bar and palette ([#157](https://github.com/Fastploy/fastploy/issues/157)) ([3c51563](https://github.com/Fastploy/fastploy/commit/3c51563f728526ef23dd4fb7c0dcf30416caa07e))
+
 ## [0.78.0](https://github.com/Fastploy/fastploy/compare/v0.77.0...v0.78.0) (2026-12-16)
 
 ### Features
