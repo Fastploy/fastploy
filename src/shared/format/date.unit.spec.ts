@@ -75,13 +75,10 @@ describe("date formatting", () => {
         expect(formatAge("not a date")).toBe("");
     });
 
-    it("shows lowercase Environment names capitalised", () => {
-        expect(["staging", "Production", "PR #12", "eu-west"].map(environmentLabel)).toEqual([
-            "Staging",
-            "Production",
-            "PR #12",
-            "Eu-west",
-        ]);
+    it("capitalises a plain lowercase Environment name and leaves slugs and the customer's capitals", () => {
+        expect(
+            ["staging", "production", "Production", "PR #12", "eu-west", "pr-482", "qa2"].map(environmentLabel),
+        ).toEqual(["Staging", "Production", "Production", "PR #12", "eu-west", "pr-482", "qa2"]);
     });
 });
 

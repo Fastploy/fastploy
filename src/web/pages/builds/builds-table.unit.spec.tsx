@@ -5,6 +5,8 @@ import { createTestRouter } from "@/__tests__/router-test.utils";
 import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import type { GlobalBuildJobModel } from "@/shared/model/global-build-job.model";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
+import { type Filters, NO_FILTERS } from "../deployments/deployments-filters";
 
 const mocks = vi.hoisted(() => ({
     confirm: vi.fn(),
@@ -12,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     activities: [] as unknown[],
     writeAccess: vi.fn(),
     logs: vi.fn(),
+    clear: vi.fn(),
 }));
 vi.mock("@/web/lib/states/zustand.states", () => ({
     useConfirmDialog: (selector: (state: { openConfirmDialog: typeof mocks.confirm }) => unknown) =>
@@ -61,17 +64,19 @@ const build = (name: string, overrides: Partial<GlobalBuildJobModel> = {}): Glob
 let listed: unknown;
 let api = createTestApi();
 const reads = () => api.calls.filter(({ contract }) => contract === appContracts.listBuilds).length;
-const renderBuilds = (builds: GlobalBuildJobModel[], available = true) => {
+const renderBuilds = (builds: GlobalBuildJobModel[], available = true, filters: Filters = NO_FILTERS) => {
     listed = { builds, available };
     const routing = createTestRouter("/builds");
     const wrapper = ({ children }: { children: ReactNode }) => (
         <routing.wrapper>
-            <api.wrapper>{children}</api.wrapper>
+            <api.wrapper>
+                <TooltipProvider>{children}</TooltipProvider>
+            </api.wrapper>
         </routing.wrapper>
     );
-    return render(<BuildsTable />, { wrapper });
+    return render(<BuildsTable filters={filters} onClear={mocks.clear} />, { wrapper });
 };
-const row = (text: string) => within(screen.getByText(text).closest("tr") as HTMLElement);
+const row = (text: string) => within(screen.getByText(text).closest("li") as HTMLElement);
 
 beforeEach(() => {
     vi.resetAllMocks();
@@ -101,10 +106,11 @@ it("sums up builds in progress, recent failures and the weekly built rate as KPI
         build("ancient", { startTime: hoursAgo(24 * 30) }),
     ]);
     await screen.findByText("App running");
-    expect(kpi("In progress")).toBe("In progress2");
     // A build whose deploy failed counts as the Failed its badge says.
-    expect(kpi("Failed, last 24 hours")).toBe("Failed, last 24 hours2");
-    expect(kpi("Built, last 7 days")).toBe("Built, last 7 days25%of 4");
+    expect(kpi("In progress")).toBe("In progress2Queued or building");
+    // A build whose deploy failed counts as the Failed its row says, and the line under it names the Apps.
+    expect(kpi("Failed in last 24 hours")).toBe("Failed in last 24 hours2App failed, App deploy-failed");
+    expect(kpi("Built in last 7 days")).toBe("Built in last 7 days25%of 4");
     expect(row("App running").getByText("Building")).toBeTruthy();
     expect(row("App queued").getByText("Queued")).toBeTruthy();
     expect(row("App ok").getByText("Built")).toBeTruthy();
@@ -113,7 +119,7 @@ it("sums up builds in progress, recent failures and the weekly built rate as KPI
 it("shows a dash without finished builds, and only an empty state when builds could not load", async () => {
     const { unmount } = renderBuilds([]);
     expect(await screen.findByText("No builds yet")).toBeTruthy();
-    expect(kpi("Built, last 7 days")).toBe("Built, last 7 days—");
+    expect(kpi("Built in last 7 days")).toBe("Built in last 7 days—No builds finished");
     unmount();
     renderBuilds([], false);
     expect(await screen.findByText("Builds could not load")).toBeTruthy();
@@ -133,8 +139,7 @@ it("shows App context, deleted Apps and durations", async () => {
     // The id of a deleted App waits in its tooltip.
     expect(screen.queryByText("app-gone")).toBeNull();
     expect(row("Deleted App").getByText("Deleted App").getAttribute("title")).toBe("app-gone");
-    // Method is a column to turn on from View.
-    expect(screen.queryByText("Dockerfile")).toBeNull();
+    expect(row("Deleted App").getByText("Dockerfile")).toBeTruthy();
     expect(row("App unknown").getByText("—")).toBeTruthy();
 });
 
@@ -187,17 +192,74 @@ it("reads the builds again when deployment activity is reported, and not again f
     await waitFor(() => expect(reads()).toBeGreaterThan(0));
     const before = reads();
     mocks.activities = [{ deploymentId: "d1", status: "BUILDING", appName: "API renamed" }];
-    view.rerender(<BuildsTable />);
+    view.rerender(<BuildsTable filters={NO_FILTERS} onClear={mocks.clear} />);
     expect(reads()).toBe(before);
     mocks.activities = [{ deploymentId: "d1", status: "DEPLOYING", appName: "API renamed" }];
-    view.rerender(<BuildsTable />);
+    view.rerender(<BuildsTable filters={NO_FILTERS} onClear={mocks.clear} />);
     await waitFor(() => expect(reads()).toBe(before + 1));
 });
 
-it("names the build method Automatic or Dockerfile once Method is turned on", async () => {
-    localStorage.setItem("table-/builds", JSON.stringify({ columnVisibility: { buildMethod: true } }));
+it("names the build method Automatic or Dockerfile", async () => {
     renderBuilds([build("auto", { buildMethod: "RAILPACK" }), build("file", { buildMethod: "DOCKERFILE" })]);
     await screen.findByText("App auto");
     expect(row("App auto").getByText("Automatic")).toBeTruthy();
     expect(row("App file").getByText("Dockerfile")).toBeTruthy();
+});
+
+it("keeps the Builds the page's search and pickers choose, and offers to clear them when none match", async () => {
+    const builds = [
+        build("web", { gitCommitMessage: "Show delivery dates" }),
+        build("api", { projectId: "other", environmentId: "other-env" }),
+    ];
+    const { unmount } = renderBuilds(builds, true, { ...NO_FILTERS, search: "delivery" });
+    await screen.findByText("App web");
+    expect(screen.queryByText("App api")).toBeNull();
+    unmount();
+    renderBuilds(builds, true, { ...NO_FILTERS, projectId: "other" });
+    await screen.findByText("App api");
+    expect(screen.queryByText("App web")).toBeNull();
+    cleanup();
+    renderBuilds(builds, true, { ...NO_FILTERS, search: "nothing like it" });
+    fireEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
+    expect(mocks.clear).toHaveBeenCalledOnce();
+});
+
+it("shows 25 Builds, then 25 more on Load more", async () => {
+    renderBuilds(Array.from({ length: 30 }, (_, index) => build(`b${index}`)));
+    await screen.findByText("App b0");
+    expect(screen.getAllByRole("listitem")).toHaveLength(25);
+    expect(screen.getByText("Showing 25 of 30")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(30);
+});
+
+it("says when the Builds could not load, and reads them again on Try again", async () => {
+    listed = new ApiProblem(503, { detail: "Compute offline" });
+    const routing = createTestRouter("/builds");
+    render(<BuildsTable filters={NO_FILTERS} onClear={mocks.clear} />, {
+        wrapper: ({ children }: { children: ReactNode }) => (
+            <routing.wrapper>
+                <api.wrapper>
+                    <TooltipProvider>{children}</TooltipProvider>
+                </api.wrapper>
+            </routing.wrapper>
+        ),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    listed = { builds: [build("back")], available: true };
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("App back")).toBeTruthy();
+});
+
+it("counts the metrics over the Project picked, not over the search", async () => {
+    renderBuilds(
+        [
+            build("web", { status: "RUNNING", completionTime: undefined }),
+            build("api", { status: "RUNNING", completionTime: undefined, projectId: "other" }),
+        ],
+        true,
+        { ...NO_FILTERS, projectId: "project", search: "nothing like it" },
+    );
+    await screen.findByText("No builds match");
+    expect(kpi("In progress")).toBe("In progress1Queued or building");
 });

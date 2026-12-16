@@ -205,7 +205,7 @@ const routeTree = rootRoute.addChildren([
         ({ search }) => [
             read(api.getDeploymentsSummary),
             ...(search.view === "builds"
-                ? [read(api.listBuilds)]
+                ? [read(api.listBuilds), read(api.listProjects)]
                 : [
                       readPages(api.listDeployments, { query: { limit: DEPLOYMENTS_PAGE_SIZE } }),
                       read(api.listProjects),

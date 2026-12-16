@@ -128,7 +128,11 @@ export const BUILD_METHOD_IN_ROW: Record<AppBuildMethod, string> = {
  * What rolling back to a Deployment brings back, in one sentence: which Deployment, by when it ran, and its image or
  * commit, settings and variables.
  */
-export function rollbackPrompt(item: DeploymentInfoModel, when: string, replacesInProgress = false) {
+export function rollbackPrompt(
+    item: Pick<DeploymentInfoModel, "image" | "vault" | "gitCommit" | "gitCommitMessage">,
+    when: string,
+    replacesInProgress = false,
+) {
     const vault = item.vault ? ` and Zeeli Vault version ${item.vault.version}` : "";
     const deployment = `the Deployment of ${when}`;
     // The server supersedes every open request older than the new one, so a rollback ends the one on its way.

@@ -67,7 +67,7 @@ const screens: Screen[] = [
         name: "deployments",
         role: "owner",
         path: () => "/deployments",
-        ready: (page) => [page.getByText("4 hours ago")],
+        ready: (page) => [page.getByText("4h", { exact: true })],
     },
     {
         name: "compute",
