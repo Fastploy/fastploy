@@ -48,6 +48,7 @@ import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
 import { type ConnectRegistry, ContainerImagePage, useConnectRegistry } from "./container-image-page";
 import { LoadingRow } from "./menu-rows";
+import { useRegisterNewMenu } from "./new-menu";
 import { branchBusyKey, pressVariablesFirst, type QuickNext } from "./quick-actions.utils";
 import { type AddFromBranch, type PickedRepository, RepositoryBranchPage } from "./repository-branch-page";
 import { templateDetail } from "./template-detail.utils";
@@ -190,8 +191,8 @@ function useMenuPages(opened: boolean, onClose?: () => void) {
             go("repository");
         }) satisfies PickRepository,
         // Reset on open rather than on close, so the closing animation finishes on the page it started from.
-        show: () => {
-            go("root");
+        show: (start: Page = "root") => {
+            go(start);
             setOpen(true);
         },
     };
@@ -406,9 +407,10 @@ export default function CreateProjectActions({
     const repositories = useGitHubRepositories(open, installations, projectId);
 
     const { quickCreate, addDatabase, addFromBranch, linkFile, importCompose } = useAdders(run, target, picked);
+    useOpenFromCanvas(show, importCompose, onOpen);
 
     const onRoot = page === "root";
-    const title = "environmentId" in target ? `Add to ${target.environmentName ?? "this Environment"}` : "New Project";
+    const title = menuTitle(target);
 
     return (
         <>
@@ -476,6 +478,19 @@ export default function CreateProjectActions({
 }
 
 type MenuOptions = { loading: boolean; failure?: string };
+
+/** The menu's name for assistive technology: what it adds to, an Environment or a new Project. */
+const menuTitle = (target: MenuTarget) =>
+    "environmentId" in target ? `Add to ${target.environmentName ?? "this Environment"}` : "New Project";
+
+/** The canvas opens the menu from its dock, its empty state and the N key, at the page they name. */
+function useOpenFromCanvas(show: (start?: Page) => void, importCompose: () => Promise<unknown>, onOpen?: () => void) {
+    useRegisterNewMenu((start) => {
+        onOpen?.();
+        if (start === "compose") void importCompose();
+        else show(start);
+    });
+}
 
 /**
  * Where a Compose import opens: the canvas opens it from the query, so on the same canvas the query changes in place,

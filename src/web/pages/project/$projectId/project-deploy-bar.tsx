@@ -160,7 +160,7 @@ function RunIcon({ run, states }: { run: Run; states: EntryState[] }) {
     );
 }
 
-/** The pill that follows a started run to the end. */
+/** The pill in the top bar that follows a started run to the end. */
 function DeployRunStatus({
     run,
     states,
@@ -176,27 +176,16 @@ function DeployRunStatus({
 }) {
     const { finished, allLive, failed, label } = runProgress(states);
     return (
-        <div
-            role="status"
-            aria-live="polite"
-            className={cn(
-                "flex w-fit max-w-full items-center gap-1 rounded-xl border bg-popover/95 p-1 shadow-lg backdrop-blur animate-in fade-in-0 duration-base",
-                finished && failed && "border-danger/40",
-                allLive && "border-success/40",
-            )}
-        >
+        <div role="status" aria-live="polite" className="flex items-center gap-1 animate-in fade-in-0 duration-base">
             <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
-                    <button
-                        type="button"
-                        className="flex h-8 items-center gap-3 rounded-lg px-3 text-label-13 outline-none transition-colors duration-fast hover:bg-surface-active focus-visible:focus-ring data-[state=open]:bg-surface-active"
-                    >
+                    <button type="button" className={cn("activity", allLive && "done", finished && failed && "failed")}>
                         <RunIcon run={run} states={states} />
                         <span className="tabular-nums">{label}</span>
-                        <IconChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                        <IconChevronDown className="size-3.5" aria-hidden="true" />
                     </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-72">
+                <DropdownMenuContent align="end" className="w-72">
                     {run.entries.map((entry, index) => (
                         <RunEntryItem
                             key={entry.appId ?? entry.name}
@@ -214,38 +203,43 @@ function DeployRunStatus({
                 </Button>
             )}
             {finished && (
-                <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={onDismiss}>
-                    <IconX />
-                </Button>
+                <button type="button" className="icon-btn sm" aria-label="Dismiss" onClick={onDismiss}>
+                    <IconX aria-hidden="true" />
+                </button>
             )}
         </div>
     );
 }
 
+/** The staged changes in the top bar: how many, which opens their review, and the one orange Deploy. */
 function PendingChangesBar({
     count,
+    changeCount,
     pending,
     canDeploy,
     onDetails,
     onDeploy,
 }: {
     count: number;
+    /** Every staged change across those Apps. */
+    changeCount: number;
     pending: boolean;
     canDeploy: boolean;
     onDetails: () => void;
     onDeploy: () => void;
 }) {
+    const changes = `${changeCount} ${changeCount === 1 ? "change" : "changes"}`;
     return (
-        <div
-            role="status"
-            className="flex w-fit max-w-full items-center gap-1 rounded-xl border bg-popover/95 p-1 pl-3 shadow-lg backdrop-blur animate-in fade-in-0 slide-in-from-top-2 duration-base"
-        >
-            <span className="mr-2 whitespace-nowrap text-label-13 tabular-nums">
-                {appCount(count)}
-                <span className="hidden md:inline"> to deploy</span>
-            </span>
-            <Button variant="ghost" size="sm" onClick={onDetails}>
-                Review
+        <div role="status" className="flex items-center gap-1 animate-in fade-in-0 duration-base">
+            <span className="sr-only">{appCount(count)} to deploy</span>
+            <Button
+                variant="ghost"
+                size="sm"
+                className="tabular-nums"
+                aria-label={`Review ${changes}`}
+                onClick={onDetails}
+            >
+                {changes}
             </Button>
             <Button
                 variant="brand"
@@ -253,10 +247,10 @@ function PendingChangesBar({
                 disabled={pending || !canDeploy}
                 onClick={onDeploy}
                 aria-keyshortcuts="Shift+Enter"
+                aria-label={count > 1 ? `Deploy ${appCount(count)}` : undefined}
             >
                 {pending ? <Loader /> : <ProductIcon.deployment />}
-                {count > 1 ? `Deploy all ${count}` : "Deploy"}
-                <kbd className="ml-1 hidden font-sans text-label-12 md:inline">⇧↵</kbd>
+                Deploy
             </Button>
         </div>
     );
@@ -303,7 +297,7 @@ function useStartDeploys(project: { projectId: string; projectName: string; envi
 }
 
 /**
- * The Project's pending changes and the one Deploy for all of them. Once pressed, the same pill
+ * The Environment's pending changes and the one Deploy for all of them, in the top bar. Once pressed, a pill
  * follows those deploys to the end: which Apps are live, which are still going, which failed.
  */
 export default function ProjectDeployBar({
@@ -377,6 +371,7 @@ export default function ProjectDeployBar({
         <>
             <PendingChangesBar
                 count={changes.length}
+                changeCount={changes.reduce((total, change) => total + Math.max(1, change.changes.length), 0)}
                 pending={pending}
                 canDeploy={!!selected.length}
                 onDetails={() => {

@@ -1,6 +1,5 @@
 import type { App } from "@prisma/client";
 import { useNavigate } from "@tanstack/react-router";
-import { cloneElement, type ReactElement } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { useApiMutation } from "@/web/lib/api/use-api";
@@ -42,25 +41,4 @@ export function useCreateAppFlow(projectId: string, environmentId: string, exist
                 resetScroll: false,
             });
     };
-}
-
-export function EditAppDialog({
-    children,
-    projectId,
-    environmentId,
-    existingItem,
-}: {
-    children: ReactElement<{ onSelect?: (event: Event) => void }>;
-    projectId: string;
-    environmentId: string;
-    existingItem?: Pick<App, "id" | "name">;
-}) {
-    const createAppFunc = useCreateAppFlow(projectId, environmentId, existingItem);
-
-    return cloneElement(children, {
-        onSelect: (event: Event) => {
-            children.props.onSelect?.(event);
-            if (!event.defaultPrevented) void createAppFunc();
-        },
-    });
 }

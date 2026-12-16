@@ -40,7 +40,12 @@ describe("StackPage", () => {
         const stack = createTestStack();
         show({ data: page(stack) });
         expect(screen.getByRole("heading", { name: "Production · fastploy.yaml" })).toBeTruthy();
-        expect(screen.getByText(/acme\/shop · main · fastploy\.yaml/)).toBeTruthy();
+        expect(screen.getByText("acme/shop")).toBeTruthy();
+        expect(screen.getByText("main")).toBeTruthy();
+        expect(screen.getByText("fastploy.yaml")).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Open canvas" }).getAttribute("href")).toBe(
+            `/${stack.projectId}/${stack.environmentId}`,
+        );
         expect(screen.getByText(`${stack.members.length} ${stack.members.length === 1 ? "App" : "Apps"}`)).toBeTruthy();
         expect(screen.getByText("tabs of shop")).toBeTruthy();
         expect(redirectedTo()).toBeUndefined();

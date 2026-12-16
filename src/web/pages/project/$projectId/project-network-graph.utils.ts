@@ -1,16 +1,17 @@
 import { type Edge, type InternalNode, MarkerType, Position, type Viewport } from "@xyflow/react";
 
-export const NODE_WIDTH = 240;
-export const NODE_HEIGHT = 92;
+/** A card with its label above it, as the design draws them; a database's Volumes hang below this height. */
+export const NODE_WIDTH = 252;
+export const NODE_HEIGHT = 122;
 const EDGE_INSET = 24;
 
 type Rect = { x: number; y: number; width: number; height: number };
 
-/** The Internet card: a header, then one row per public App. */
-export const INTERNET_WIDTH = 264;
-export const INTERNET_HEADER = 60;
-export const INTERNET_ROW = 32;
-const INTERNET_PADDING = 8;
+/** The Internet card: its label above, then one row per public App inside the card's padding. */
+export const INTERNET_WIDTH = 268;
+export const INTERNET_HEADER = 30;
+export const INTERNET_ROW = 34;
+const INTERNET_PADDING = 4;
 
 /** Cards in one column closer than this are neighbours, and a line runs straight between them. */
 const NEIGHBOUR_GAP = 80;
@@ -289,7 +290,7 @@ export function trafficPath(appId: string, links: TrafficLink[], reachedFromInte
 }
 
 export type TrafficEdgeData = { row?: number };
-const TRAFFIC_COLOR = { public: "var(--info)", private: "var(--text-secondary)" } as const;
+const TRAFFIC_COLOR = { public: "var(--accent)", private: "var(--edge)" } as const;
 
 /**
  * A line from the Internet card's row to each public App, and one for every call between Apps. With
