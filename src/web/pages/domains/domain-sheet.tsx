@@ -1,47 +1,57 @@
-import { IconChevronRight as ChevronIcon, IconRefresh as RefreshIcon } from "@tabler/icons-react";
+import {
+    IconChevronRight as ChevronIcon,
+    IconRefresh as RefreshIcon,
+    IconTrash as TrashIcon,
+} from "@tabler/icons-react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 import type { AppDomainRow, BuiltInDomainRow, DomainRow } from "@/shared/contracts/app/domains";
-import { domainContracts } from "@/shared/contracts/app/domains";
 import { appDomainStatusZodModel, cloudflareSslMessage } from "@/shared/model/app-domain.model";
-import { appPath } from "@/shared/utils/dashboard-paths.utils";
+import FastployLogo from "@/web/components/custom/fastploy-logo";
 import { LearnMore } from "@/web/components/custom/learn-more";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Link } from "@/web/components/ui/link";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
 import { SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/web/components/ui/sheet";
-import { StatusBadge } from "@/web/components/ui/status-badge";
-import { useApiMutation } from "@/web/lib/api/use-api";
-import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { AppTarget } from "./app-domain-row";
 import { CloudflareSslAlert } from "./cloudflare-ssl-alert";
 import { DnsRecords, EverySubdomain } from "./dns-records";
-import { CLOUDFLARE_REFUSED_MESSAGE, DomainStateBadge, ProviderMark, ReconnectCloudflareLink } from "./domain-status";
+import { useCheckDns, useDeleteDomain } from "./domain-actions";
+import {
+    AppDomainStatus,
+    CLOUDFLARE_REFUSED_MESSAGE,
+    DomainStateBadge,
+    ProviderMark,
+    ReconnectCloudflareLink,
+} from "./domain-status";
 import { type CloudflareOffer, domainState } from "./domain-status.utils";
+import type { Place } from "./domains-view.utils";
 
 /** One domain in full: whether it serves every subdomain, its App domains and DNS records, and what to do about them. */
 export function DomainSheet({
     domain,
     computes,
     offerCloudflare,
+    places,
 }: {
     domain: DomainRow;
     computes: { id: string; name: string }[];
     offerCloudflare?: CloudflareOffer | null;
+    places: ReadonlyMap<string, Place>;
 }) {
-    const connected = domainState(domain) === "CONNECTED";
+    const state = domainState(domain);
+    const connected = state === "CONNECTED";
     const sslMode = insecureSslMode(domain);
     return (
-        <SheetContent size="lg" aria-describedby={undefined}>
+        <SheetContent size="md" className="domains" aria-describedby={undefined}>
             <SheetHeader
                 leading={<ProviderMark domain={domain} />}
-                actions={!connected && <CheckDnsButton domain={domain} />}
+                actions={!connected && state !== "CLOUDFLARE_REFUSED" && <CheckDnsButton domain={domain} />}
             >
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <SheetTitle className="min-w-0 break-all">{domain.name}</SheetTitle>
+                <SheetTitle className="dom-title">{domain.name}</SheetTitle>
+                <div className="dom-title-status">
                     <DomainStateBadge domain={domain} />
                 </div>
             </SheetHeader>
@@ -61,9 +71,10 @@ export function DomainSheet({
                 <Section title="Subdomains">
                     <EverySubdomain domain={domain} computes={computes} />
                 </Section>
-                <Section title="App domains">
+                <Section title="App domains" count={domain.appDomains.length}>
                     <AppDomainList
                         appDomains={domain.appDomains}
+                        places={places}
                         waitsOnDomainShown
                         hiddenMessage={sslMode ? cloudflareSslMessage(sslMode) : undefined}
                     />
@@ -99,32 +110,53 @@ export function DomainSheet({
 }
 
 /** A Compute's built-in domain: its App domains only, since Fastploy runs its DNS and certificates. */
-export function BuiltInDomainSheet({ domain, computeName }: { domain: BuiltInDomainRow; computeName?: string }) {
+export function BuiltInDomainSheet({
+    domain,
+    computeName,
+    places,
+}: {
+    domain: BuiltInDomainRow;
+    computeName?: string;
+    places: ReadonlyMap<string, Place>;
+}) {
     return (
-        <SheetContent size="lg" aria-describedby={undefined}>
-            <SheetHeader>
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <SheetTitle className="min-w-0 break-all">{domain.name}</SheetTitle>
-                    <StatusBadge>Built in</StatusBadge>
+        <SheetContent size="md" className="domains" aria-describedby={undefined}>
+            <SheetHeader leading={<FastployLogo className="size-4 shrink-0" />}>
+                <SheetTitle className="dom-title">{domain.name}</SheetTitle>
+                <div className="dom-title-status">
+                    <span className="chip">Built in</span>
                 </div>
             </SheetHeader>
             <SheetBody className="space-y-6">
                 <Section title="Compute">
                     <p className="text-copy-13">{computeName}</p>
                 </Section>
-                <Section title="App domains">
-                    <AppDomainList appDomains={domain.appDomains} />
+                <Section title="App domains" count={domain.appDomains.length}>
+                    <AppDomainList appDomains={domain.appDomains} places={places} />
                 </Section>
             </SheetBody>
         </SheetContent>
     );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Section({
+    title,
+    hint,
+    count,
+    children,
+}: {
+    title: string;
+    hint?: string;
+    count?: number;
+    children: ReactNode;
+}) {
     return (
         <section className="flex flex-col gap-3">
             <h3 className="flex items-center gap-2 text-heading-14">
                 {title}
+                {count !== undefined && (
+                    <span className="font-normal text-copy-13 text-ink-3 tabular-nums">{count}</span>
+                )}
                 {hint && <HelpHint>{hint}</HelpHint>}
             </h3>
             {children}
@@ -156,10 +188,12 @@ function StatusMessage({ message }: { message: string }) {
  */
 function AppDomainList({
     appDomains,
+    places,
     waitsOnDomainShown = false,
     hiddenMessage,
 }: {
     appDomains: AppDomainRow[];
+    places: ReadonlyMap<string, Place>;
     /** The header shows the domain's state, which an App domain waiting on it shares. */
     waitsOnDomainShown?: boolean;
     hiddenMessage?: string;
@@ -172,38 +206,27 @@ function AppDomainList({
         );
     }
     return (
-        <ListRowGroup>
+        <div className="list-group">
             {appDomains.map((appDomain) => {
                 const status = appDomainStatusZodModel.parse(appDomain.status);
                 const message =
                     status === "ERROR" && appDomain.statusMessage !== hiddenMessage && appDomain.statusMessage;
                 return (
-                    <ListRow key={appDomain.id} className="flex-wrap justify-between">
-                        <span className="min-w-0">
-                            <span className="block truncate font-mono text-copy-13" title={appDomain.address}>
-                                {appDomain.address}
-                            </span>
-                            <Link
-                                href={appPath({
-                                    ...appDomain.app,
-                                    appId: appDomain.app.id,
-                                    tab: "settings",
-                                    section: "networking",
-                                })}
-                                className="block truncate text-copy-13 text-muted-foreground hover:underline"
-                                title={appDomain.app.name}
-                            >
-                                {appDomain.app.name}
-                            </Link>
+                    <div key={appDomain.id} className="dom-dad">
+                        <span className="truncate font-mono" title={appDomain.address}>
+                            {appDomain.address}
                         </span>
-                        {!(status === "PENDING_VERIFICATION" && waitsOnDomainShown) && (
-                            <StatusBadge object="appDomain" status={status} />
-                        )}
-                        {message && <span className="w-full text-copy-13 text-muted-foreground">{message}</span>}
-                    </ListRow>
+                        <AppTarget app={appDomain.app} place={places.get(appDomain.app.environmentId)} />
+                        <span className="dom-st">
+                            {!(status === "PENDING_VERIFICATION" && waitsOnDomainShown) && (
+                                <AppDomainStatus status={status} />
+                            )}
+                        </span>
+                        {message && <p className="dom-why">{message}</p>}
+                    </div>
                 );
             })}
-        </ListRowGroup>
+        </div>
     );
 }
 
@@ -229,42 +252,19 @@ function FoldedRecords({ domain }: { domain: DomainRow }) {
 }
 
 function CheckDnsButton({ domain }: { domain: DomainRow }) {
-    const verify = useApiMutation(domainContracts.verifyDomain, {
-        onSuccess: (result) => {
-            if (result.status === "VERIFIED") toast.success(`${result.name} verified`);
-            else toast.info(result.statusMessage ?? "Certificate record not found yet");
-        },
-    });
-    const checking = verify.isPending;
+    const { checking, check } = useCheckDns(domain);
     return (
-        <Button
-            size="sm"
-            variant="outline"
-            onClick={() => verify.mutate({ params: { domainId: domain.id } })}
-            disabled={checking}
-        >
+        <Button size="sm" variant="outline" onClick={check} disabled={checking}>
             <RefreshIcon /> {checking ? "Checking…" : "Check DNS"}
         </Button>
     );
 }
 
 function DeleteDomainButton({ domain }: { domain: DomainRow }) {
-    const openConfirmDialog = useConfirmDialog((state) => state.openConfirmDialog);
-    const remove = useApiMutation(domainContracts.removeDomain, { onSuccess: () => toast.success("Domain deleted") });
-    const confirmRemove = async () => {
-        const confirmed = await openConfirmDialog({
-            title: `Delete ${domain.name}?`,
-            description: domain.cloudflare
-                ? "Fastploy stops serving and renewing HTTPS for it, and removes its records in Cloudflare."
-                : "Fastploy stops serving and renewing HTTPS for it. Remove its DNS records at your provider.",
-            okButton: "Delete domain",
-            destructive: true,
-        });
-        if (confirmed) remove.mutate({ params: { domainId: domain.id } });
-    };
+    const remove = useDeleteDomain(domain);
     return (
-        <Button variant="destructive" onClick={Actions.handler(confirmRemove)}>
-            Delete domain
+        <Button variant="destructive" onClick={Actions.handler(remove)}>
+            <TrashIcon /> Delete domain
         </Button>
     );
 }

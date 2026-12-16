@@ -2758,3 +2758,388 @@ button.stat[aria-selected="true"] .stat-label {
         margin-left: 0;
     }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Domains: each Domain with its App domains, then each Compute's built-in domain with its generated ones
+   (domains.html). The rows lay out on the page's own width, which the sidebar's width changes.
+   --------------------------------------------------------------------------------------------------------------- */
+.domains {
+    container: domains / inline-size;
+}
+.domains .dom-list {
+    display: grid;
+    gap: calc(var(--spacing) * 4);
+}
+.domains .dom-tools {
+    margin-bottom: calc(var(--spacing) * 5);
+}
+.domains .dom-none {
+    padding: calc(var(--spacing) * 6) 14px;
+    color: var(--ink-3);
+}
+.domains .dom-art-link {
+    stroke: var(--accent);
+}
+
+/* A Domain's head row and its App domains share four columns: name, App, status, actions. */
+.domains .dom-head,
+.domains .dom-ad {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 270px 196px 84px;
+    gap: calc(var(--spacing) * 4);
+    align-items: center;
+}
+.domains .dom-head {
+    min-height: 52px;
+    padding: 8px 10px 8px 14px;
+}
+.domains .dom-head:hover,
+.domains .dom-ad:hover {
+    background: var(--hover);
+}
+.domains .dom-head.checkable {
+    grid-template-columns: minmax(0, 1fr) 270px 112px 168px;
+}
+.domains .dom-name {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.domains .dom-name > button {
+    min-width: 0;
+    font-size: var(--t-14);
+    font-weight: 500;
+    color: var(--ink);
+    text-align: left;
+}
+.domains .dom-name > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--ink-4);
+}
+.domains .dom-name > .status,
+.domains .dom-name > .chip {
+    position: relative;
+    z-index: var(--z-raised);
+    flex: none;
+}
+.domains .dom-meta {
+    display: contents;
+}
+.domains .dom-meta > * {
+    min-width: 0;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    white-space: nowrap;
+}
+.domains .dom-comp {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: relative;
+    z-index: var(--z-raised);
+    justify-self: start;
+}
+.domains .dom-comp svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--ink-4);
+}
+.domains .dom-sum.attn {
+    color: var(--danger-text);
+}
+.domains .dom-acts {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    min-width: 0;
+    position: relative;
+    z-index: var(--z-raised);
+}
+
+/* What a Domain still asks for, and its certificate Alerts, under its head */
+.domains .dom-task {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 10px 10px 14px;
+    font-size: var(--t-12);
+    color: var(--ink-2);
+    background: color-mix(in srgb, var(--warn) 5%, transparent);
+}
+.domains .dom-task.danger {
+    background: color-mix(in srgb, var(--danger) 5%, transparent);
+}
+.domains .dom-task > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--warn-text);
+}
+.domains .dom-task.danger > svg {
+    color: var(--danger-text);
+}
+.domains .dom-task .dom-task-link {
+    margin-left: auto;
+    flex: none;
+}
+.domains .dom-none-yet {
+    padding: 12px 14px 12px 50px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+
+/* An App domain: the address, the App it reaches, where it stands */
+.domains .dom-ad {
+    min-height: 44px;
+    padding: 6px 10px 6px 14px;
+}
+.domains .dom-addr {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding-left: 26px;
+    font-size: var(--t-13);
+    color: var(--ink);
+}
+.domains .dom-addr > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--ink-4);
+}
+.domains .dom-to {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    color: var(--ink-2);
+}
+.domains .dom-to a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.domains .dom-to .dom-app {
+    color: var(--ink);
+    font-weight: 500;
+}
+.domains .dom-to a:hover .dom-app {
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+}
+.domains .dom-st {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.domains .dom-ad .row-actions {
+    justify-content: flex-end;
+}
+.domains .dom-why {
+    grid-column: 1 / -1;
+    margin-top: -4px;
+    padding: 0 0 4px 50px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+
+/* The sheet: a Domain in full */
+.domains .dom-title {
+    font-family: var(--mono);
+    font-size: var(--t-16);
+    overflow-wrap: anywhere;
+}
+.domains .dom-title-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.domains .dom-dad {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: center;
+    padding: 10px 12px;
+    font-size: var(--t-13);
+}
+.domains .dom-dad > .dom-to {
+    grid-column: 1;
+    font-size: var(--t-12);
+}
+.domains .dom-dad > .dom-st {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-content: flex-end;
+}
+.domains .dom-dad > .dom-why {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0;
+}
+.domains .dom-rec {
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px;
+}
+.domains .dom-rec-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: var(--t-13);
+}
+.domains .dom-rec-type {
+    padding-top: 1px;
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-2);
+}
+.domains .dom-rec-what {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink-3);
+}
+.domains .dom-rec-top > :last-child {
+    flex: none;
+}
+.domains .dom-kv {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 6px 8px;
+    align-items: center;
+}
+.domains .dom-kv dt {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.domains .dom-kv .copy-field {
+    height: 30px;
+}
+.domains .dom-shows {
+    font-size: var(--t-12);
+    color: var(--warn-text);
+    overflow-wrap: anywhere;
+}
+
+/* A narrower page: narrower columns, and an App domain keeps only its last action */
+@container domains (max-width: 860px) {
+    .domains .dom-head,
+    .domains .dom-ad {
+        grid-template-columns: minmax(0, 1fr) 200px 180px 64px;
+    }
+    .domains .dom-head.checkable {
+        grid-template-columns: minmax(0, 1fr) 200px 104px 140px;
+    }
+    .domains .dom-head .row-actions > .dom-records,
+    .domains .dom-ad .row-actions > :not(:last-child) {
+        display: none;
+    }
+}
+/* Four columns no longer hold a name: each row stacks (name and actions, then the App, then where it stands). */
+@container domains (max-width: 640px) {
+    .domains .dom-head {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "n a"
+            "m m";
+        row-gap: 4px;
+        padding: 12px 8px 12px 14px;
+    }
+    .domains .dom-head.checkable {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            "n n a"
+            "m c c";
+    }
+    .domains .dom-name {
+        grid-area: n;
+    }
+    .domains .dom-meta {
+        grid-area: m;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        padding-left: 26px;
+    }
+    .domains .dom-head .dom-acts {
+        display: contents;
+    }
+    .domains .dom-head .row-actions {
+        grid-area: a;
+        justify-self: end;
+    }
+    .domains .dom-head .dom-check {
+        grid-area: c;
+        justify-self: end;
+    }
+    .domains .dom-ad {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "n a"
+            "t t"
+            "s s";
+        row-gap: 4px;
+        padding: 10px 8px 10px 14px;
+    }
+    .domains .dom-addr {
+        grid-area: n;
+        padding-left: 0;
+    }
+    .domains .dom-ad > .dom-to {
+        grid-area: t;
+        padding-left: 24px;
+        font-size: var(--t-12);
+    }
+    .domains .dom-ad > .dom-st {
+        grid-area: s;
+        flex-wrap: wrap;
+        padding-left: 24px;
+    }
+    .domains .dom-ad .row-actions {
+        grid-area: a;
+    }
+    .domains .dom-why {
+        margin-top: 0;
+        padding-left: 24px;
+    }
+    .domains .dom-none-yet {
+        padding-left: 14px;
+    }
+    .domains .dom-task {
+        display: grid;
+        grid-template-columns: 14px minmax(0, 1fr);
+        row-gap: 8px;
+    }
+    .domains .dom-task .dom-task-link {
+        grid-column: 2;
+        justify-self: start;
+        margin-left: 0;
+    }
+}
+@container domains (max-width: 560px) {
+    .domains .dom-tools {
+        flex-wrap: wrap;
+    }
+    .domains .dom-tools .dom-search {
+        flex: 1 1 100%;
+    }
+    .domains .dom-tools .picker {
+        flex: 1;
+        max-width: none;
+    }
+}
+@media (max-width: 760px) {
+    .domains .dom-kv {
+        grid-template-columns: 44px minmax(0, 1fr);
+    }
+}
