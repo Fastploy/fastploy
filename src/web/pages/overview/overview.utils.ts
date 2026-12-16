@@ -10,10 +10,10 @@ import type {
 } from "@/shared/contracts/app/overview";
 import { environmentLabel } from "@/shared/format/environment";
 import { alertKindLabels } from "@/shared/model/alert.model";
-import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { type DeploymentRecordStatus, describeStatus } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { DISK_USAGE_THRESHOLDS } from "@/shared/utils/disk-usage.utils";
+import type { AppState } from "@/web/lib/utils/app-state.utils";
 
 export type OverviewApp = z.output<typeof overviewAppSchema>;
 export type OverviewProject = OverviewData["projects"][number];
@@ -23,28 +23,6 @@ export type OverviewAlert = Pick<AlertRow, "id" | "kind" | "subjectName" | "deta
 export type OverviewCompute = z.output<typeof overviewComputeSchema>;
 export type OverviewAppUsage = z.output<typeof overviewAppUsageSchema>;
 export type OverviewData = z.output<typeof overviewDataSchema>;
-
-/**
- * How the Overview groups an App's live state. "checking" has not loaded yet; "unknown" loaded and its Servers
- * could not be reached or were lost.
- */
-export type AppState = "running" | "busy" | "failed" | "stopped" | "unknown" | "checking";
-
-const STATE_OF: Partial<Record<DeploymentStatus, AppState>> = {
-    DEPLOYED: "running",
-    BUILDING: "busy",
-    DEPLOYING: "busy",
-    PENDING: "busy",
-    // Stopping is not a deploy: the design draws it as the stop it ends in.
-    SHUTTING_DOWN: "stopped",
-    ERROR: "failed",
-    SHUTDOWN: "stopped",
-};
-
-export function appState(status: DeploymentStatus | undefined): AppState {
-    if (!status) return "checking";
-    return STATE_OF[status] ?? "unknown";
-}
 
 export type StateCounts = Record<AppState, number>;
 
@@ -341,44 +319,6 @@ export function lastDeployedByProject(deployments: OverviewDeployment[]) {
     for (const { projectId, status, createdAt } of deployments)
         if (DEPLOY_ATTEMPTS.has(status) && !deployed.has(projectId)) deployed.set(projectId, createdAt);
     return deployed;
-}
-
-/**
- * An App's cell as the design draws it: its live state, and "attn" for one that runs while its newest deploy failed,
- * which still serves its previous version.
- */
-export type CellState = "running" | "attn" | "deploying" | "failed" | "stopped" | "unknown" | "checking";
-
-const CELL_STATE: Record<AppState, CellState> = {
-    running: "running",
-    busy: "deploying",
-    failed: "failed",
-    stopped: "stopped",
-    unknown: "unknown",
-    checking: "checking",
-};
-
-export function cellState(state: AppState, lastDeployFailed: boolean): CellState {
-    return state === "running" && lastDeployFailed ? "attn" : CELL_STATE[state];
-}
-
-/** Cells on one line before the last counts the rest: ten on a wide screen, six on a phone. */
-const WIDE_CELLS = 10;
-const PHONE_CELLS = 6;
-
-/**
- * How an Environment's cells fit its line: how many render, from which one a phone hides them, and the count the
- * last cell shows on each (0 for none). Both counts render and CSS shows one, so the line never measures itself.
- */
-export function cellLayout(count: number) {
-    const wideMore = count > WIDE_CELLS ? count - (WIDE_CELLS - 1) : 0;
-    const phoneMore = count > PHONE_CELLS ? count - (PHONE_CELLS - 1) : 0;
-    return {
-        rendered: wideMore ? WIDE_CELLS - 1 : count,
-        phoneFrom: phoneMore ? PHONE_CELLS - 1 : count,
-        wideMore,
-        phoneMore,
-    };
 }
 
 /** A Project's Apps grouped by Environment, in the order the Environments first appear. */

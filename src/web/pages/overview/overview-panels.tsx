@@ -14,12 +14,12 @@ import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { Loader } from "@/web/components/ui/loader";
 import { Progress } from "@/web/components/ui/progress";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import type { AppState } from "@/web/lib/utils/app-state.utils";
 import { deploymentLogsHref } from "@/web/lib/utils/deployment-links.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { usageTextClass, usageTone } from "@/web/lib/utils/usage-tone.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
-    type AppState,
     computeRollup,
     type DeploymentGroup,
     failureReasons,
@@ -269,9 +269,13 @@ function formatMemory(bytes: number) {
     return SizeConverter.convertBytesToReadableSize(bytes, bytes >= 1024 ** 3 ? 1 : 0);
 }
 
-/** What a busy App is doing, live: running, the Loader while it deploys, or what went wrong. */
+/**
+ * What a busy App is doing, live: running, the Loader while it deploys, or what went wrong. An App still serving
+ * while its last deploy failed is running.
+ */
 function BusyState({ state, status }: { state: AppState; status?: DeploymentStatus }) {
-    const label = status ? describeStatus("app", status).label : "Checking…";
+    const shown = state === "running" ? "DEPLOYED" : status;
+    const label = shown ? describeStatus("app", shown).label : "Checking…";
     if (state === "busy")
         return (
             <span className="st warn-text">

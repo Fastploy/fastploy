@@ -1,24 +1,20 @@
 import { IconArrowRight, IconChevronRight } from "@tabler/icons-react";
 import { environmentLabel } from "@/shared/format/environment";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
-import { describeStatus } from "@/shared/status/registry";
 import { appPath, projectPath } from "@/shared/utils/dashboard-paths.utils";
+import { AppCell, MoreCell } from "@/web/components/custom/app-cell";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
-import { Loader } from "@/web/components/ui/loader";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
+import { type AppState, cellLayout, cellState } from "@/web/lib/utils/app-state.utils";
 import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
-    type AppState,
     appsByEnvironment,
-    type CellState,
-    cellLayout,
-    cellState,
     type OverviewApp,
     type OverviewProject,
     projectFacts,
@@ -156,57 +152,28 @@ function Cells({
 }) {
     const layout = cellLayout(apps.length);
     return (
-        <ul className="cells" aria-label={`Apps in ${environmentLabel(environmentName)}`}>
+        <ul className="cells env-cells" aria-label={`Apps in ${environmentLabel(environmentName)}`}>
             {apps.slice(0, layout.rendered).map((app, index) => (
                 // Past the sixth, a phone counts them in its last cell instead.
                 <li key={app.id} className={cn(index >= layout.phoneFrom && "wide-only")}>
-                    <AppCell projectId={projectId} environmentName={environmentName} app={app} facts={facts} />
+                    <AppCellOf projectId={projectId} environmentName={environmentName} app={app} facts={facts} />
                 </li>
             ))}
             {layout.wideMore > 0 && (
                 <li className="wide-more">
-                    <MoreCell apps={apps.slice(-layout.wideMore)} />
+                    <MoreCell names={apps.slice(-layout.wideMore).map(({ name }) => name)} />
                 </li>
             )}
             {layout.phoneMore > 0 && (
                 <li className="phone-more">
-                    <MoreCell apps={apps.slice(-layout.phoneMore)} />
+                    <MoreCell names={apps.slice(-layout.phoneMore).map(({ name }) => name)} />
                 </li>
             )}
         </ul>
     );
 }
 
-function MoreCell({ apps }: { apps: OverviewApp[] }) {
-    return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <button
-                    type="button"
-                    className="cell more z-raised focus-visible:focus-ring"
-                    aria-label={`${apps.length} more Apps: ${apps.map(({ name }) => name).join(", ")}`}
-                >
-                    +{apps.length}
-                </button>
-            </TooltipTrigger>
-            <TooltipContent>
-                {apps.length} more Apps
-                <span className="tip-sub">{apps.map(({ name }) => name).join(", ")}</span>
-            </TooltipContent>
-        </Tooltip>
-    );
-}
-
-/** The words a cell's tooltip leads with, and the line under them. */
-function cellWords(cell: CellState, status: DeploymentStatus | undefined, environmentName: string) {
-    if (cell === "attn") return { label: "Last deploy failed", sub: "Still serving the previous Deployment" };
-    return {
-        label: status ? describeStatus("app", status).label : "Checking…",
-        sub: environmentLabel(environmentName),
-    };
-}
-
-function AppCell({
+function AppCellOf({
     projectId,
     environmentName,
     app,
@@ -217,24 +184,13 @@ function AppCell({
     app: OverviewApp;
     facts: FleetFacts;
 }) {
-    const status = facts.statusOf(app.id);
-    const cell = cellState(facts.stateOf(app.id), facts.lastDeployFailed(app.id));
-    const { label, sub } = cellWords(cell, status, environmentName);
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Link
-                    href={appPath({ projectId, environmentId: app.environmentId, appId: app.id })}
-                    aria-label={`${app.name} in ${environmentLabel(environmentName)}: ${label}`}
-                    className={cn("cell z-raised focus-visible:focus-ring", cell)}
-                >
-                    {cell === "deploying" ? <Loader /> : <ProductIcon.app aria-hidden="true" />}
-                </Link>
-            </TooltipTrigger>
-            <TooltipContent>
-                {app.name} · {label}
-                <span className="tip-sub">{sub}</span>
-            </TooltipContent>
-        </Tooltip>
+        <AppCell
+            href={appPath({ projectId, environmentId: app.environmentId, appId: app.id })}
+            name={app.name}
+            environmentName={environmentName}
+            cell={cellState(facts.stateOf(app.id), facts.lastDeployFailed(app.id))}
+            status={facts.statusOf(app.id)}
+        />
     );
 }

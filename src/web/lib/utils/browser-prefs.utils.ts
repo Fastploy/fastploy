@@ -1,7 +1,7 @@
 import { isTimeZone } from "@/shared/format/date";
 
-// Preferences this browser keeps: the sidebar as it was left, the time zone times show in, and whether letter
-// shortcuts work. Kept in cookies,
+// Preferences this browser keeps: the sidebar as it was left, the time zone times show in, whether letter
+// shortcuts work, and how the Projects lay out. Kept in cookies,
 // not localStorage, so the server renders the first paint the same way.
 
 type RequestCookies = { get(name: string): { value: string } | undefined };
@@ -69,4 +69,13 @@ export function documentCookies(): RequestCookies {
 export function rememberPref(name: string, value: string) {
     // biome-ignore lint/suspicious/noDocumentCookie: one first-party preference; the Cookie Store API is not in every browser.
     document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=31536000; samesite=lax`;
+}
+
+/** The Projects page as cards or as a list, as the person last left it. */
+export type ProjectsView = "cards" | "list";
+
+export const PROJECTS_VIEW_COOKIE = "fp-projects-view";
+
+export function readProjectsView(cookies: RequestCookies): ProjectsView {
+    return cookies.get(PROJECTS_VIEW_COOKIE)?.value === "list" ? "list" : "cards";
 }
