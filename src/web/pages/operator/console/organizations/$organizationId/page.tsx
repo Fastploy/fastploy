@@ -9,21 +9,19 @@ export default function OperatorOrganizationDetailPage({ organizationId }: { org
     const { canManage } = useOperatorAccess();
     const organization = useApiQuery(appContracts.getOperatorOrganization, { params: { organizationId } });
     return (
-        <>
-            <OperatorQuery answer query={organization}>
-                {(data) => (
-                    <>
-                        <BreadcrumbSetter
-                            items={[
-                                { name: "Platform console", url: "/operator" },
-                                { name: "Organizations", url: "/operator/organizations" },
-                                { name: data.name },
-                            ]}
-                        />
-                        <OrganizationDetail organization={data} canManage={canManage} />
-                    </>
-                )}
-            </OperatorQuery>
-        </>
+        <OperatorQuery answer query={organization}>
+            {(data) => (
+                <>
+                    <BreadcrumbSetter
+                        items={[
+                            { name: "Platform console", url: "/operator" },
+                            { name: "Organizations", url: "/operator/organizations" },
+                            { name: data.name },
+                        ]}
+                    />
+                    <OrganizationDetail organization={data} canManage={canManage} />
+                </>
+            )}
+        </OperatorQuery>
     );
 }

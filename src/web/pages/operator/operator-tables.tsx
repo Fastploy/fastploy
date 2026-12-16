@@ -496,14 +496,14 @@ function InvitationState({ item }: { item: PlatformInvitationRow }) {
     const { label } = describeStatus("invitation", status);
     if (status === "PENDING")
         return (
-            <span className="inline-flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-2">
                 <span className="chip chip-accent">{label}</span>
                 <span className="op-off">Expires {formatDate(item.expiresAt)}</span>
             </span>
         );
     if (status === "ACCEPTED") return <OnOff on onLabel={label} />;
     return (
-        <span className="inline-flex items-center gap-2.5">
+        <span className="inline-flex items-center gap-2">
             <span className="status">
                 <span className="dot off" aria-hidden />
                 {label}

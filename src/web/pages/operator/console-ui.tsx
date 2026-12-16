@@ -10,6 +10,7 @@ import {
     IconX,
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
+import { formatNumber } from "@/shared/format/number";
 import { describeStatus } from "@/shared/status/registry";
 import { CopyButton } from "@/web/components/custom/copy-button";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -47,7 +48,7 @@ export function HelpDot({ tip, sub }: { tip: string; sub?: string }) {
 }
 
 /** A count as the console writes it, with thousands separated. */
-export const fmt = (count: number) => count.toLocaleString("en");
+export const fmt = formatNumber;
 /** A count and its noun: "1 Server", "3 Servers". */
 export const plural = (count: number, word: string) => `${fmt(count)} ${word}${count === 1 ? "" : "s"}`;
 
