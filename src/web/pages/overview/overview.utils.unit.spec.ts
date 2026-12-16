@@ -6,10 +6,11 @@ import {
     cellState,
     computeRollup,
     countStates,
+    failedAppsToList,
     failureReasons,
     groupDeployments,
     lastDeployedByProject,
-    lastLiveDeployment,
+    lastDeployment,
     latestDeployments,
     type OverviewAlert,
     type OverviewDeployment,
@@ -17,6 +18,7 @@ import {
     projectFacts,
     projectsByAttention,
     type StateCounts,
+    subjectParts,
 } from "./overview.utils";
 
 const counts = (states: Partial<StateCounts>): StateCounts => ({
@@ -31,8 +33,10 @@ const counts = (states: Partial<StateCounts>): StateCounts => ({
 
 it("groups live statuses into the states Overview shows", () => {
     expect(
-        ["DEPLOYED", "BUILDING", "PENDING", "ERROR", "SHUTDOWN", "UNKNOWN", undefined].map((s) => appState(s as never)),
-    ).toEqual(["running", "busy", "busy", "failed", "stopped", "unknown", "checking"]);
+        ["DEPLOYED", "BUILDING", "PENDING", "ERROR", "SHUTDOWN", "SHUTTING_DOWN", "UNKNOWN", undefined].map((s) =>
+            appState(s as never),
+        ),
+    ).toEqual(["running", "busy", "busy", "failed", "stopped", "stopped", "unknown", "checking"]);
     expect(countStates(["running", "running", "failed"])).toEqual(counts({ running: 2, failed: 1 }));
 });
 
@@ -181,7 +185,7 @@ it("gives each App's newest failure its reason once, first line only", () => {
     const reasons = failureReasons([
         deployment("1", "api", "ERROR", "Port 80, not 8080.\nstack trace"),
         deployment("2", "api", "ERROR", "Port 80, not 8080."),
-        deployment("3", "web", "DEPLOYED", null),
+        deployment("3", "web", "APPLIED", null),
         deployment("4", "web", "ERROR", null),
     ]);
     expect([...reasons]).toEqual([["1", "Port 80, not 8080."]]);
@@ -237,27 +241,44 @@ it("fits ten cells on a line and six on a phone, the last one counting the rest"
     expect(cellLayout(17)).toEqual({ rendered: 9, phoneFrom: 5, wideMore: 8, phoneMore: 12 });
 });
 
-it("knows when a Project last went live only from the recent Deployments", () => {
+it("knows when a Project last deployed only from the recent Deployments, by their stored status", () => {
     const deployment = (id: string, appId: string, projectId: string, status: string, createdAt: string) =>
         ({ id, appId, projectId, status, createdAt }) as OverviewDeployment;
     const deployments = [
+        // A request a newer one replaced before it ran, or one cancelled, was not a deploy.
+        deployment("0", "api", "shop", "SUPERSEDED", "2026-09-16T12:30:00.000Z"),
         deployment("1", "api", "shop", "ERROR", "2026-09-16T12:00:00.000Z"),
-        deployment("2", "web", "shop", "DEPLOYED", "2026-09-16T11:00:00.000Z"),
-        deployment("3", "api", "shop", "SHUTDOWN", "2026-09-16T10:00:00.000Z"),
+        deployment("2", "web", "shop", "APPLIED", "2026-09-16T11:00:00.000Z"),
+        deployment("3", "site", "blog", "CANCELLED", "2026-09-16T09:30:00.000Z"),
         deployment("4", "site", "blog", "BUILDING", "2026-09-16T09:00:00.000Z"),
-        deployment("5", "site", "blog", "SHUTDOWN", "2026-09-16T08:00:00.000Z"),
+        deployment("5", "site", "blog", "APPLIED", "2026-09-16T08:00:00.000Z"),
     ];
     expect([...lastDeployedByProject(deployments)]).toEqual([
-        ["shop", "2026-09-16T11:00:00.000Z"],
-        ["blog", "2026-09-16T08:00:00.000Z"],
+        ["shop", "2026-09-16T12:00:00.000Z"],
+        ["blog", "2026-09-16T09:00:00.000Z"],
     ]);
-    expect(lastLiveDeployment(deployments)?.id).toBe("2");
-    expect(lastLiveDeployment([deployments[0]])).toBeUndefined();
+    expect(lastDeployment(deployments)?.id).toBe("1");
+    expect(lastDeployment([deployments[0], deployments[3]])).toBeUndefined();
     expect([...latestDeployments(deployments)].map(([appId, { id }]) => [appId, id])).toEqual([
-        ["api", "1"],
+        ["api", "0"],
         ["web", "2"],
-        ["site", "4"],
+        ["site", "3"],
     ]);
+});
+
+it("names a subject and where it sits, whether the Overview or the Alert wrote it", () => {
+    expect(subjectParts("api · Shop · Production")).toEqual({ name: "api", context: "Shop · Production" });
+    expect(subjectParts("api (Shop · Production)")).toEqual({ name: "api", context: "Shop · Production" });
+    expect(subjectParts("Nightly")).toEqual({ name: "Nightly", context: "" });
+});
+
+it("lists a failed App on its own only while none of its open Alerts was read", () => {
+    const read = [
+        { kind: "APP_NOT_RUNNING" as const, appId: "api" },
+        // A Volume's Alert is about the Volume, not its App as a whole.
+        { kind: "VOLUME_FULL" as const, appId: "worker" },
+    ];
+    expect([...failedAppsToList(["api", "worker", "web"], read)]).toEqual(["worker", "web"]);
 });
 
 it("groups a Project's Apps by Environment in the order they appear", () => {
@@ -286,7 +307,7 @@ it("puts one push's Apps on one row, and keeps apart other sources, statuses, re
         projectName: "Voiceover",
         environmentId: "env-1",
         environmentName: "Production",
-        status: "SUCCESS",
+        status: "APPLIED",
         source: "b59c7bf",
         title: null,
         errorMessage: null,

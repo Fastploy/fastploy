@@ -1,11 +1,11 @@
 import { IconArrowRight, IconChevronRight } from "@tabler/icons-react";
-import { formatAge } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { describeStatus } from "@/shared/status/registry";
 import { appPath, projectPath } from "@/shared/utils/dashboard-paths.utils";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ProductIcon } from "@/web/components/custom/product-icons";
+import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
@@ -119,7 +119,7 @@ function FleetRow({ project, facts }: { project: OverviewProject; facts: FleetFa
                         <span />
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <button type="button" className="env-more relative z-raised">
+                                <button type="button" className="env-more relative z-raised focus-visible:focus-ring">
                                     +{hidden.length} more {hidden.length === 1 ? "Environment" : "Environments"}
                                 </button>
                             </TooltipTrigger>
@@ -133,18 +133,13 @@ function FleetRow({ project, facts }: { project: OverviewProject; facts: FleetFa
                     </div>
                 )}
             </div>
-            <div className="side">
-                {deployedAt && <span>{deployedLine(deployedAt)}</span>}
+            {/* On a phone the row's own chevron says nothing without the time beside it, so it goes with it. */}
+            <div className={cn("side", !deployedAt && "no-time")}>
+                {deployedAt && <RelativeTime at={deployedAt} lead="Last deploy" />}
                 <IconChevronRight className="size-3.5" aria-hidden="true" />
             </div>
         </div>
     );
-}
-
-/** "Deployed 26m ago", or "Deployed just now". */
-function deployedLine(at: string) {
-    const age = formatAge(at);
-    return age === "now" ? "Deployed just now" : `Deployed ${age} ago`;
 }
 
 /** An Environment's Apps as cells: ten on a line, six on a phone, the last counting the rest. */
@@ -161,28 +156,36 @@ function Cells({
 }) {
     const layout = cellLayout(apps.length);
     return (
-        <div className="cells">
+        <ul className="cells" aria-label={`Apps in ${environmentLabel(environmentName)}`}>
             {apps.slice(0, layout.rendered).map((app, index) => (
-                <AppCell
-                    key={app.id}
-                    projectId={projectId}
-                    environmentName={environmentName}
-                    app={app}
-                    facts={facts}
-                    wideOnly={index >= layout.phoneFrom}
-                />
+                // Past the sixth, a phone counts them in its last cell instead.
+                <li key={app.id} className={cn(index >= layout.phoneFrom && "wide-only")}>
+                    <AppCell projectId={projectId} environmentName={environmentName} app={app} facts={facts} />
+                </li>
             ))}
-            {layout.wideMore > 0 && <MoreCell apps={apps.slice(-layout.wideMore)} className="wide-more" />}
-            {layout.phoneMore > 0 && <MoreCell apps={apps.slice(-layout.phoneMore)} className="phone-more" />}
-        </div>
+            {layout.wideMore > 0 && (
+                <li className="wide-more">
+                    <MoreCell apps={apps.slice(-layout.wideMore)} />
+                </li>
+            )}
+            {layout.phoneMore > 0 && (
+                <li className="phone-more">
+                    <MoreCell apps={apps.slice(-layout.phoneMore)} />
+                </li>
+            )}
+        </ul>
     );
 }
 
-function MoreCell({ apps, className }: { apps: OverviewApp[]; className: string }) {
+function MoreCell({ apps }: { apps: OverviewApp[] }) {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <button type="button" className={cn("cell more z-raised", className)}>
+                <button
+                    type="button"
+                    className="cell more z-raised focus-visible:focus-ring"
+                    aria-label={`${apps.length} more Apps: ${apps.map(({ name }) => name).join(", ")}`}
+                >
                     +{apps.length}
                 </button>
             </TooltipTrigger>
@@ -208,14 +211,11 @@ function AppCell({
     environmentName,
     app,
     facts,
-    wideOnly,
 }: {
     projectId: string;
     environmentName: string;
     app: OverviewApp;
     facts: FleetFacts;
-    /** Hidden on a phone, where the line's last cell counts it instead. */
-    wideOnly: boolean;
 }) {
     const status = facts.statusOf(app.id);
     const cell = cellState(facts.stateOf(app.id), facts.lastDeployFailed(app.id));
@@ -225,8 +225,8 @@ function AppCell({
             <TooltipTrigger asChild>
                 <Link
                     href={appPath({ projectId, environmentId: app.environmentId, appId: app.id })}
-                    aria-label={`${app.name}: ${label}`}
-                    className={cn("cell z-raised focus-visible:focus-ring", cell, wideOnly && "wide-only")}
+                    aria-label={`${app.name} in ${environmentLabel(environmentName)}: ${label}`}
+                    className={cn("cell z-raised focus-visible:focus-ring", cell)}
                 >
                     {cell === "deploying" ? <Loader /> : <ProductIcon.app aria-hidden="true" />}
                 </Link>

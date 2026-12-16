@@ -11,7 +11,7 @@ import type {
 import { environmentLabel } from "@/shared/format/environment";
 import { alertKindLabels } from "@/shared/model/alert.model";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
-import { describeStatus } from "@/shared/status/registry";
+import { type DeploymentRecordStatus, describeStatus } from "@/shared/status/registry";
 import { appPath } from "@/shared/utils/dashboard-paths.utils";
 import { DISK_USAGE_THRESHOLDS } from "@/shared/utils/disk-usage.utils";
 
@@ -35,7 +35,8 @@ const STATE_OF: Partial<Record<DeploymentStatus, AppState>> = {
     BUILDING: "busy",
     DEPLOYING: "busy",
     PENDING: "busy",
-    SHUTTING_DOWN: "busy",
+    // Stopping is not a deploy: the design draws it as the stop it ends in.
+    SHUTTING_DOWN: "stopped",
     ERROR: "failed",
     SHUTDOWN: "stopped",
 };
@@ -271,7 +272,7 @@ export function failureReasons(deployments: OverviewDeployment[]) {
     const seen = new Set<string>();
     const reasons = new Map<string, string>();
     for (const { id, appId, status, errorMessage } of deployments) {
-        if (status !== "ERROR" || seen.has(appId)) continue;
+        if (status !== FAILED_DEPLOYMENT || seen.has(appId)) continue;
         seen.add(appId);
         const firstLine = errorMessage?.trim().split("\n")[0];
         if (firstLine) reasons.set(id, firstLine);
@@ -311,22 +312,34 @@ export function latestDeployments(deployments: OverviewDeployment[]) {
     return latest;
 }
 
-/** A Deployment that went live: the one that runs, or one a later one replaced or that the App's stop ended. */
-const WENT_LIVE = new Set<string>(["DEPLOYED", "SHUTDOWN", "SHUTTING_DOWN"]);
+/**
+ * A Deployment that was a deploy, by its stored status (AppDeployment.status, which the Overview sends): one a newer
+ * request replaced before it finished, or one cancelled, is not.
+ */
+const DEPLOY_ATTEMPTS: ReadonlySet<string> = new Set<DeploymentRecordStatus>([
+    "PENDING",
+    "BUILDING",
+    "DEPLOYING",
+    "APPLIED",
+    "ERROR",
+]);
 
-/** The newest recent Deployment that went live. */
-export function lastLiveDeployment(deployments: OverviewDeployment[]) {
-    return deployments.find(({ status }) => WENT_LIVE.has(status));
+/** A deploy that failed; the App keeps serving its previous version. */
+export const FAILED_DEPLOYMENT: DeploymentRecordStatus = "ERROR";
+
+/** The newest recent deploy, whatever came of it. */
+export function lastDeployment(deployments: OverviewDeployment[]) {
+    return deployments.find(({ status }) => DEPLOY_ATTEMPTS.has(status));
 }
 
 /**
- * When each Project last had a deploy go live, for the Projects among the recent Deployments only: the Overview
- * reads no older history, so any other Project's is not known.
+ * When each Project's newest deploy started, for the Projects among the recent Deployments only: the Overview reads
+ * no older history, and no time a deploy finished, so any other Project's is not known and none is claimed live.
  */
 export function lastDeployedByProject(deployments: OverviewDeployment[]) {
     const deployed = new Map<string, string>();
     for (const { projectId, status, createdAt } of deployments)
-        if (WENT_LIVE.has(status) && !deployed.has(projectId)) deployed.set(projectId, createdAt);
+        if (DEPLOY_ATTEMPTS.has(status) && !deployed.has(projectId)) deployed.set(projectId, createdAt);
     return deployed;
 }
 
@@ -444,4 +457,24 @@ export function computeRollup(compute: OverviewCompute): ComputeRollup {
     const [worst] = (compute.servers ?? []).flatMap(usagePastLevels).sort(worse);
     if (worst) return { text: worst.text, tone: worst.critical ? "danger" : "warn" };
     return { text: label, tone: "ok" };
+}
+
+/**
+ * A Needs attention subject as its name and where it sits: "api · Shop · Production", or an Alert's own
+ * "api (Shop · Production)" when its App is not one the Overview lists.
+ */
+export function subjectParts(subject: string) {
+    const enclosed = /^(.+?) \(([^()]+)\)$/.exec(subject);
+    if (enclosed) return { name: enclosed[1], context: enclosed[2] };
+    const [name, ...context] = subject.split(" · ");
+    return { name, context: context.join(" · ") };
+}
+
+/**
+ * The failed Apps Needs attention adds a row for: not one whose open Alerts were all read, which the person already
+ * took off the list and the line under the answer keeps counting.
+ */
+export function failedAppsToList(failedAppIds: string[], readAlerts: Pick<OverviewAlert, "kind" | "appId">[]) {
+    const read = new Set(readAlerts.map(wholeAppId).filter(Boolean));
+    return new Set(failedAppIds.filter((id) => !read.has(id)));
 }

@@ -25,7 +25,8 @@ export default function OverviewPage() {
     useDeployChanges(DEPLOY_STALE);
     const alertsSettled = alerts.data !== undefined || alerts.error !== null;
     return (
-        <>
+        // The Overview's parts lay out on its own width (design-pages.css), which the sidebar's width changes.
+        <div className="overview">
             <BreadcrumbSetter items={CRUMBS} />
             {overview.data && alertsSettled ? (
                 <OverviewDashboard data={overview.data.data} />
@@ -34,7 +35,7 @@ export default function OverviewPage() {
             ) : (
                 <OverviewSkeleton />
             )}
-        </>
+        </div>
     );
 }
 

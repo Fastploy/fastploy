@@ -1,11 +1,11 @@
 import { IconAlertTriangleFilled, IconCheck, IconCircleXFilled } from "@tabler/icons-react";
 import { Fragment } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { formatAge } from "@/shared/format/date";
 import { environmentLabel } from "@/shared/format/environment";
 import { splitDetail } from "@/shared/model/alert.model";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
 import { computeFleetStatus } from "@/shared/status/compute";
+import type { DeploymentRecordStatus } from "@/shared/status/registry";
 import { ErrorBlock } from "@/web/components/custom/error-block";
 import { MoreRows } from "@/web/components/custom/more-rows";
 import { RelativeTime } from "@/web/components/custom/relative-time";
@@ -25,13 +25,16 @@ import {
     appState,
     attentionItems,
     countStates,
+    FAILED_DEPLOYMENT,
+    failedAppsToList,
     lastDeployedByProject,
-    lastLiveDeployment,
+    lastDeployment,
     latestDeployments,
     type OverviewData,
     type OverviewDeployment,
     overviewAnswer,
     type StateCounts,
+    subjectParts,
 } from "./overview.utils";
 import { type FleetFacts, FleetSection } from "./overview-fleet";
 import { BusiestAppsSection, ComputeSection, RecentDeploymentsSection } from "./overview-panels";
@@ -54,7 +57,7 @@ export default function OverviewDashboard({ data }: { data: OverviewData }) {
     const facts: FleetFacts = {
         statusOf,
         stateOf,
-        lastDeployFailed: (appId) => latest.get(appId)?.status === "ERROR",
+        lastDeployFailed: (appId) => latest.get(appId)?.status === FAILED_DEPLOYMENT,
         lastDeployed: lastDeployedByProject(data.deployments),
     };
     const counts = countStates(apps.map(({ id }) => stateOf(id)));
@@ -65,8 +68,14 @@ export default function OverviewDashboard({ data }: { data: OverviewData }) {
     const attention = attentionItems(
         alerts.unread,
         apps,
-        new Set(apps.filter(({ id }) => stateOf(id) === "failed").map(({ id }) => id)),
-        (appId) => data.deployments.find((deployment) => deployment.appId === appId && deployment.status === "ERROR"),
+        failedAppsToList(
+            apps.filter(({ id }) => stateOf(id) === "failed").map(({ id }) => id),
+            alerts.read,
+        ),
+        (appId) =>
+            data.deployments.find(
+                (deployment) => deployment.appId === appId && deployment.status === FAILED_DEPLOYMENT,
+            ),
     );
     const hasCompute = data.computes.length > 0;
     const context = overviewContext(data, counts, alerts.read.length, stateOf);
@@ -145,17 +154,20 @@ function projectsEmptyHint(isAdmin: boolean, hasCompute: boolean) {
 
 type ContextPart = { key: string; node: React.ReactNode };
 
-/** The line under the answer: when something last went live, then what else is true right now. */
+/**
+ * The line under the answer: when the last deploy started (the Overview has no time one went live), then what else is
+ * true right now.
+ */
 function overviewContext(
     data: OverviewData,
     counts: StateCounts,
     readOpenAlerts: number,
     stateOf: (appId: string) => AppState,
 ): ContextPart[] {
-    const live = lastLiveDeployment(data.deployments);
+    const last = lastDeployment(data.deployments);
     const compute = data.isAdmin ? computeContext(data.computes) : undefined;
     const parts: (ContextPart | false | undefined)[] = [
-        live && { key: "live", node: liveLine(live.createdAt) },
+        last && { key: "last", node: <RelativeTime at={last.createdAt} lead="Last deploy" /> },
         { key: "survived", node: survivedFailureLine(data.deployments, stateOf) },
         // Read Alerts leave Needs attention, but the line keeps saying they are not fixed.
         readOpenAlerts > 0 && { key: "read", node: <ReadAlertsLink count={readOpenAlerts} /> },
@@ -168,12 +180,6 @@ function overviewContext(
         },
     ];
     return parts.filter((part): part is ContextPart => Boolean(part && part.node));
-}
-
-/** "Last deploy went live 26m ago". */
-function liveLine(at: string) {
-    const age = formatAge(at);
-    return age === "now" ? "Last deploy went live just now" : `Last deploy went live ${age} ago`;
 }
 
 function ReadAlertsLink({ count }: { count: number }) {
@@ -201,13 +207,18 @@ const DAY_MS = 24 * 60 * 60_000;
 function survivedFailureLine(deployments: OverviewDeployment[], stateOf: (appId: string) => AppState) {
     const survived = [...latestDeployments(deployments).values()].filter(
         ({ appId, status, createdAt }) =>
-            status === "ERROR" && stateOf(appId) === "running" && Date.now() - new Date(createdAt).getTime() < DAY_MS,
+            status === FAILED_DEPLOYMENT &&
+            stateOf(appId) === "running" &&
+            Date.now() - new Date(createdAt).getTime() < DAY_MS,
     );
     if (survived.length === 0) return undefined;
-    const ago = formatAge(survived[0].createdAt);
-    return survived.length === 1
-        ? `1 deploy failed ${ago === "now" ? "just now" : `${ago} ago`}, its previous version still running`
-        : `${survived.length} deploys failed in the last day, their previous versions still running`;
+    if (survived.length > 1)
+        return `${survived.length} deploys failed in the last day, their previous versions still running`;
+    return (
+        <>
+            <RelativeTime at={survived[0].createdAt} lead="1 deploy failed" />, its previous version still running
+        </>
+    );
 }
 
 /** "web in Staging is deploying", or "3 deploying". */
@@ -217,7 +228,7 @@ function deployingLine(deployments: OverviewDeployment[], busy: number) {
     return `${busy} deploying`;
 }
 
-const ACTIVE_DEPLOYMENT = new Set(["PENDING", "BUILDING", "DEPLOYING"]);
+const ACTIVE_DEPLOYMENT: ReadonlySet<string> = new Set<DeploymentRecordStatus>(["PENDING", "BUILDING", "DEPLOYING"]);
 
 /**
  * The Compute's state in words: what needs attention, counted as the operator console counts it, or a single
@@ -269,7 +280,7 @@ function AttentionSection({ items, onRead }: { items: AttentionItem[]; onRead: (
 function AttentionRow({ item, primary, onRead }: { item: AttentionItem; primary: boolean; onRead?: () => void }) {
     const [worst, ...others] = item.reasons;
     const { summary, technical } = splitDetail(item.detail ?? "");
-    const [name, ...context] = item.subject.split(" · ");
+    const { name, context } = subjectParts(item.subject);
     return (
         <div className="attn-row">
             {item.tone === "danger" ? (
@@ -278,21 +289,28 @@ function AttentionRow({ item, primary, onRead }: { item: AttentionItem; primary:
                 <IconAlertTriangleFilled className="text-warn-text" aria-hidden="true" />
             )}
             <div className="min-w-0">
-                <div className="what">
-                    {worst} ·{" "}
-                    <Link href={item.href} className="hover:underline">
-                        {name}
-                        {context.length > 0 && (
-                            <>
-                                {" "}
-                                <span className="muted">· {context.join(" · ")}</span>
-                            </>
-                        )}
-                    </Link>
+                {/* The "+N" sits outside the truncated line, so a long subject never hides it. */}
+                <div className="what-line">
+                    <div className="what">
+                        {worst} ·{" "}
+                        <Link href={item.href} className="hover:underline">
+                            {name}
+                            {context && (
+                                <>
+                                    {" "}
+                                    <span className="muted">· {context}</span>
+                                </>
+                            )}
+                        </Link>
+                    </div>
                     {others.length > 0 && (
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <button type="button" className="muted ml-2 tabular-nums">
+                                <button
+                                    type="button"
+                                    className="more-reasons focus-visible:focus-ring"
+                                    aria-label={`${others.length} more: ${others.join(", ")}`}
+                                >
                                     +{others.length}
                                 </button>
                             </TooltipTrigger>

@@ -13,7 +13,12 @@ export function MoreRows({ rows, limit, noun }: { rows: ReactNode[]; limit: numb
         <>
             {open ? rows : rows.slice(0, limit)}
             <div className={cn("more-row", open && "open")}>
-                <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+                <button
+                    type="button"
+                    className="focus-visible:focus-ring-inset"
+                    aria-expanded={open}
+                    onClick={() => setOpen(!open)}
+                >
                     <IconChevronDown aria-hidden="true" />
                     <span>{open ? "Show fewer" : `Show all ${rows.length}${noun ? ` ${noun}` : ""}`}</span>
                 </button>

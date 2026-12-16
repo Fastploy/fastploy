@@ -100,13 +100,14 @@ function DeploymentGlyph({ status, reason }: { status: string; reason?: string }
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <span
-                    className="glyph relative z-raised"
-                    role="img"
+                {/* A button, so the failure's reason is in reach of the keyboard as of the pointer. */}
+                <button
+                    type="button"
+                    className="glyph relative z-raised rounded-sm focus-visible:focus-ring"
                     aria-label={reason ? `${label}: ${reason}` : label}
                 >
                     {glyph}
-                </span>
+                </button>
             </TooltipTrigger>
             <TooltipContent>
                 {label}
@@ -245,14 +246,17 @@ function UsageMeter({
     );
 }
 
-/** "4 Servers · survives losing 1 Server", or what needs attention. */
+/**
+ * "4 Servers · survives losing 1 Server" while it is connected; otherwise only what it holds, since the card's end
+ * already says its state.
+ */
 function computeHealthSummary(compute: OverviewCompute) {
-    const { label, tone } = describeStatus("compute", compute.status);
-    if (tone !== "success") return label;
+    const { tone } = describeStatus("compute", compute.status);
     const servers = compute.serverCount;
     const apps = `${compute.appCount} ${compute.appCount === 1 ? "App" : "Apps"}`;
     if (servers === undefined) return apps;
-    return [`${servers} ${servers === 1 ? "Server" : "Servers"}`, compute.resilience ?? apps].join(" · ");
+    const serverWord = `${servers} ${servers === 1 ? "Server" : "Servers"}`;
+    return [serverWord, (tone === "success" && compute.resilience) || apps].join(" · ");
 }
 
 /** "0.4%", or "<0.1%" for an App that is idle but running. */

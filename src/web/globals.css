@@ -279,6 +279,8 @@
     --motion-base: var(--normal);
     --motion-slow: 300ms;
     --motion-slower: 500ms;
+    /* A loop that breathes while work runs, such as a deploying App's cell. Reduced motion stops it instead. */
+    --motion-loop: 1400ms;
 
     /* The space between a page's content and the frame's edge: the design's 16px on a phone, 40px from 768px. */
     --page-gutter: 1rem;
