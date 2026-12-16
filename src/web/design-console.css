@@ -1,0 +1,1130 @@
+/*
+ * The Platform console (the redesign's assets/console.css), ported on the tokens in globals.css: Fastploy staff's own
+ * place. Each screen uses the window: full-width lists, a main column with a facts column beside it on detail
+ * screens. Every rule sits under the console's page (`.page.operator`) and its own parts carry an `op-` name, so
+ * nothing here reaches another page. Imported into Tailwind's components layer after design-pages.css. The phone
+ * breakpoint is the product's 767px, where the shell turns into a drawer, in place of the mockup's 760px.
+ */
+
+.page.operator {
+    max-width: 1680px;
+    padding: 28px 40px 72px;
+    container: console / inline-size;
+}
+/* A reading page keeps the console's left edge, so nothing jumps sideways between sections; only its measure is shorter. */
+.operator .op-read > * {
+    max-width: 1120px;
+}
+
+/* The head: a title (or the answer), a count beside it, the facts under it, the page's actions at the end. */
+.operator .page-head {
+    align-items: flex-start;
+}
+.operator .page-head > div:first-child {
+    min-width: 0;
+}
+.operator .page-head .actions {
+    min-height: 36px;
+}
+.operator .page-head h1 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.operator .page-head h1 > .op-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .page-head h1 .chip,
+.operator .page-head h1 .status {
+    flex: none;
+}
+.operator .page-head h1 .op-count {
+    margin-left: 8px;
+    font-size: var(--t-14);
+    font-weight: 400;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+}
+/* The answer: a page that reports a state leads with it, a filled mark before the words. */
+.operator .op-answer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.operator .op-answer > svg,
+.operator .op-answer > .loader {
+    width: 22px;
+    height: 22px;
+    flex: none;
+}
+.operator .op-head-id {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+.operator .op-head-id > .avatar {
+    width: 48px;
+    height: 48px;
+    font-size: var(--t-16);
+}
+.operator .op-head-id > .avatar.op-org {
+    border-radius: 14px;
+}
+.operator .op-head-id > div {
+    min-width: 0;
+}
+/* While a page loads: the head's lines at their own height, so nothing moves when they fill in. */
+.operator .op-head-skeleton {
+    display: grid;
+    gap: 8px;
+    padding: 4px 0;
+}
+
+/* Read-only notice: why nothing here can be changed, once, above the page. */
+.operator .op-notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 6px 8px 6px 12px;
+    margin-bottom: 20px;
+    border-radius: var(--r-lg);
+    background: var(--warn-soft);
+    color: var(--warn-text);
+    font-size: var(--t-13);
+}
+.operator .op-notice > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+.operator .op-notice > span {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+}
+.operator .op-notice .btn {
+    flex: none;
+}
+
+/* Columns: the main work and a facts column beside it; one column when the page is narrow. Each column stacks its
+   sections with one gap, so both columns start on the same line and stay in step whatever a state hides. */
+.operator .op-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 27%, 420px);
+    gap: 36px 48px;
+    align-items: start;
+}
+.operator .op-cols.op-even {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.operator .op-cols > * {
+    min-width: 0;
+}
+.operator .op-col {
+    display: grid;
+    gap: 36px;
+    align-content: start;
+}
+.operator .op-cols .section,
+.operator .op-col .section {
+    margin-top: 0;
+    min-width: 0;
+}
+@container console (width < 940px) {
+    .operator .op-cols,
+    .operator .op-cols.op-even {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+.operator .section-head .count {
+    color: var(--ink-3);
+    font-size: var(--t-13);
+    font-variant-numeric: tabular-nums;
+}
+.operator .section-head .count.mono {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+}
+.operator .section-head .actions {
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+/* Label and value rows. A row without a link keeps the chevron's place, so every number ends on one edge. */
+.operator .op-kv {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 14px;
+    min-height: 44px;
+    color: var(--ink);
+    position: relative;
+}
+.operator .op-kv > :first-child {
+    margin-right: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .op-kv code,
+.operator .op-kv .op-key {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+}
+.operator .op-kv .op-val {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.operator .op-kv .op-val.op-plain {
+    font-family: inherit;
+    font-size: var(--t-13);
+}
+.operator .op-kv .op-val.op-id > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: clamp(96px, 12cqi, 220px);
+}
+.operator a.op-kv {
+    transition: background var(--fast);
+}
+.operator a.op-kv:hover {
+    background: var(--hover);
+}
+.operator .op-kv > .op-chevron {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+    margin-left: -8px;
+    flex: none;
+}
+.operator .list-group:has(> a.op-kv) > .op-kv:not(a):not(:has(.op-copy)) {
+    padding-right: 36px;
+}
+.operator .op-kv .op-copy {
+    margin-right: -6px;
+}
+.operator .op-group-label {
+    padding: 10px 14px 6px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.operator .list-group > .op-group-label + .op-kv {
+    border-top: 0;
+}
+
+/* A state's mark (dot, loader, icon) takes one 14px slot, so the words after it start on one edge. */
+.operator .status > .dot:first-child {
+    margin: 0 3.5px;
+}
+.operator .status > .loader:first-child {
+    width: 12px;
+    height: 12px;
+    margin: 0 1px;
+}
+.operator .status > svg:first-child {
+    width: 14px;
+    height: 14px;
+    flex: none;
+}
+.operator .op-off {
+    color: var(--ink-3);
+}
+.operator .op-scope,
+.operator .op-stage {
+    color: var(--ink-3);
+    font-weight: 400;
+}
+
+/* Rows of a list that are no table: a mark, what it is and what follows, the end (Overview, an Organization's
+   members). */
+.operator .op-attn {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 14px;
+}
+.operator .op-attn > svg,
+.operator .op-attn > .loader {
+    width: 16px;
+    height: 16px;
+    justify-self: center;
+}
+.operator .op-attn > .dot {
+    justify-self: center;
+}
+.operator .op-attn .op-what {
+    font-weight: 500;
+}
+.operator .op-attn .op-what,
+.operator .op-attn .op-next {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .op-attn .op-what .op-muted {
+    font-weight: 400;
+    color: var(--ink-3);
+}
+.operator .op-attn .op-what a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.operator .op-attn .op-next {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    margin-top: 2px;
+}
+.operator .op-attn .op-end {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.operator .op-attn .op-time {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Lists: search, filters and the column menu stay in reach while the list scrolls under them. */
+.operator .op-tools {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 12px 0;
+    margin-top: -12px;
+    background: var(--panel);
+}
+.operator .op-tools .op-search {
+    width: 280px;
+}
+.operator .op-tools .op-end {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.operator .op-tools .op-shown {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.operator .op-tools .picker,
+.operator .op-tools .btn-sm {
+    height: var(--h-md);
+}
+.operator .op-table-wrap {
+    border-radius: var(--r-lg);
+    box-shadow: 0 0 0 1px var(--line);
+    background: var(--surface);
+    overflow: clip;
+}
+.operator .op-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--t-13);
+}
+.operator .op-table th {
+    position: sticky;
+    top: var(--tools-h, 0px);
+    z-index: 2;
+    height: 36px;
+    padding: 0 14px;
+    text-align: left;
+    font-size: var(--t-12);
+    font-weight: 500;
+    color: var(--ink-3);
+    white-space: nowrap;
+    background: var(--surface);
+    box-shadow: inset 0 -1px 0 var(--line);
+}
+.operator .op-table td {
+    height: 52px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+}
+.operator .op-table.op-dense td {
+    height: 44px;
+}
+.operator .op-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+.operator .op-table tbody tr {
+    transition: background var(--fast);
+}
+.operator .op-table tbody tr:hover {
+    background: var(--hover);
+}
+.operator .op-table tr[data-href] {
+    cursor: pointer;
+}
+.operator .op-table .op-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.operator .op-table td.op-grow,
+.operator .op-table th.op-grow {
+    width: 99%;
+}
+.operator .op-table td.op-menu,
+.operator .op-table th.op-menu {
+    width: 44px;
+    padding-left: 0;
+}
+.operator .op-table td.c-line {
+    display: none;
+}
+.operator .op-table .row-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+/* Row menus stay visible in the console: the place they hold at the end of a row is never empty. */
+.operator .op-table .row-actions .icon-btn,
+.operator .op-person .row-actions .icon-btn {
+    color: var(--ink-4);
+}
+.operator .row-actions .icon-btn:hover,
+.operator .row-actions .icon-btn[data-state="open"] {
+    color: var(--ink);
+}
+/* Wide pages spread a table's columns instead of leaving the room to the first one. */
+.operator .op-table th:not(.op-grow):not(.op-menu):not(:first-child),
+.operator .op-table td:not(.op-grow):not(.op-menu):not(.c-line):not(:first-child) {
+    padding-left: clamp(12px, 1.5cqi, 26px);
+}
+.operator .op-table th:not(.op-grow):not(.op-menu):not(:last-child),
+.operator .op-table td:not(.op-grow):not(.op-menu):not(.c-line):not(:nth-last-child(2)):not(:last-child) {
+    padding-right: clamp(12px, 1.5cqi, 26px);
+}
+/* On a wide page the first column stops at about two fifths and the others share the rest. */
+@container console (width > 1280px) {
+    .operator .op-table td.op-grow,
+    .operator .op-table th.op-grow {
+        width: 40%;
+    }
+}
+.operator .op-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    margin: 0 -6px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    color: inherit;
+    font: inherit;
+}
+.operator .op-sort:hover {
+    color: var(--ink);
+    background: var(--hover);
+}
+.operator .op-sort svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0;
+}
+.operator .op-sort:hover svg {
+    opacity: 0.6;
+}
+.operator th[aria-sort="ascending"] .op-sort,
+.operator th[aria-sort="descending"] .op-sort {
+    color: var(--ink);
+}
+.operator th[aria-sort="ascending"] .op-sort svg,
+.operator th[aria-sort="descending"] .op-sort svg {
+    opacity: 1;
+}
+.operator th[aria-sort="ascending"] .op-sort svg {
+    transform: rotate(180deg);
+}
+.operator th.op-num .op-sort {
+    flex-direction: row-reverse;
+}
+.operator .op-foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 2px 0;
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    font-variant-numeric: tabular-nums;
+}
+.operator .op-foot .op-grow {
+    flex: 1;
+}
+
+.operator .op-idcell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    max-width: 420px;
+}
+.operator .op-idcell .stack-2 > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .op-idcell a {
+    color: inherit;
+}
+.operator .op-idcell a:hover,
+.operator .op-person .stack-2 a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.operator .op-idcell .op-name {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* A stack with one line is a title, not a caption */
+.operator .stack-2 > :only-child {
+    font-size: var(--t-13);
+    font-weight: 500;
+    color: var(--ink);
+}
+.operator .avatar.op-org {
+    border-radius: 7px;
+}
+.operator .op-err,
+.operator .op-subline {
+    font-size: var(--t-12);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 520px;
+}
+.operator .op-err {
+    color: var(--danger-text);
+}
+.operator .op-subline {
+    color: var(--ink-3);
+}
+.operator .op-id-long {
+    display: inline-block;
+    max-width: clamp(112px, 16cqi, 270px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+/* Rows that do one thing: a title, what it does, the button */
+.operator .op-task {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 60px;
+    padding: 10px 14px;
+}
+.operator .op-task .stack-2 {
+    flex: 1;
+}
+.operator .op-task .stack-2 > :last-child {
+    white-space: normal;
+}
+.operator .op-task > .btn {
+    flex: none;
+    min-width: 64px;
+}
+.operator .op-task-pick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    color: var(--ink-3);
+    font-size: var(--t-13);
+}
+.operator .op-task-pick .picker {
+    max-width: 320px;
+}
+
+/* People and memberships as rows. Role and date keep their own columns, so they line up down the list. */
+.operator .op-person {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 14px;
+    position: relative;
+}
+.operator .op-person .stack-2 {
+    flex: 1;
+}
+.operator .op-person .stack-2 > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .op-person .op-when {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.operator .op-person .op-role {
+    flex: none;
+    width: 72px;
+    display: flex;
+    justify-content: flex-end;
+}
+.operator .op-person .op-role + .op-when {
+    flex: none;
+    width: 84px;
+    text-align: right;
+}
+.operator .op-person .op-row-menu {
+    flex: none;
+    width: 28px;
+    margin-right: -6px;
+}
+
+/* Fastploy OS update runs: one row per Compute, its Servers inside. Name, Organization, version, state and time
+   each keep a column. */
+.operator .op-run > summary {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 5fr) minmax(0, 5fr) 52px minmax(0, 7fr) 104px;
+    column-gap: 12px;
+    align-items: center;
+    min-height: 52px;
+    padding: 8px 14px;
+    cursor: pointer;
+    list-style: none;
+}
+.operator .op-run > summary::-webkit-details-marker {
+    display: none;
+}
+.operator .op-run > summary:hover {
+    background: var(--hover);
+}
+.operator .op-run > summary > svg:first-child {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+    transition: transform var(--fast);
+}
+.operator .op-run[open] > summary > svg:first-child {
+    transform: rotate(90deg);
+}
+.operator .op-run > summary .op-name {
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .op-run > summary .op-org {
+    color: var(--ink-3);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .op-run > summary .op-ver {
+    color: var(--ink-3);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+}
+.operator .op-run > summary .op-st {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.operator .op-run > summary .op-when {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+    white-space: nowrap;
+    text-align: right;
+}
+.operator .op-run-steps {
+    display: grid;
+    padding: 2px 14px 12px 38px;
+}
+.operator .op-run-step {
+    display: grid;
+    grid-template-columns: 120px 72px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    min-height: 32px;
+    font-size: var(--t-12);
+}
+.operator .op-run-step .op-srv {
+    font-family: var(--mono);
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.operator .op-run-step .op-part {
+    color: var(--ink-3);
+}
+.operator .op-run-step .op-state {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.operator .op-run-step .op-state .op-subline,
+.operator .op-run-step .op-state .op-err {
+    max-width: none;
+}
+
+/* Dependencies: the list, and the selected one beside it (under its row when the page is narrow). The list's three
+   columns (name, version, state) are shared by every section, so versions and states line up down the page. */
+.operator .op-dep-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    gap: 48px;
+    align-items: start;
+}
+.operator .op-dep-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 20px;
+    row-gap: 28px;
+}
+.operator .op-dep-list > section,
+.operator .op-dep-list .list-group,
+.operator .op-dep {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+}
+.operator .op-dep-list .section-head,
+.operator .op-dep-inline {
+    grid-column: 1 / -1;
+}
+.operator .op-dep-list .section-head {
+    margin-bottom: 0;
+}
+.operator .op-dep-list > section {
+    row-gap: 12px;
+}
+.operator .op-dep {
+    align-items: center;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 14px;
+    text-align: left;
+    transition: background var(--fast);
+}
+.operator .op-dep:hover {
+    background: var(--hover);
+}
+.operator .op-dep[aria-expanded="true"] {
+    background: var(--selected);
+}
+.operator .op-dep .stack-2 > :last-child {
+    text-wrap: pretty;
+}
+.operator .op-dep .op-ver {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-2);
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.operator .op-dep .op-ver svg {
+    width: 12px;
+    height: 12px;
+    color: var(--ink-4);
+}
+.operator .op-dep .op-ver b {
+    font-weight: 500;
+    color: var(--ink);
+}
+.operator .op-dep .op-chips {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+}
+.operator .op-dep-inline {
+    display: none;
+    padding: 14px 14px 16px;
+    background: var(--selected);
+}
+.operator .op-dep-pane {
+    position: sticky;
+    top: 24px;
+    min-width: 0;
+}
+.operator .op-dep-pane .section-head h2 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.operator .op-dep-pane > .list-group {
+    display: grid;
+    gap: 16px;
+    padding: 16px;
+    max-height: calc(100vh - var(--topbar) - 104px);
+    overflow: auto;
+}
+.operator .op-dep-pane > .list-group > * + * {
+    border-top: 0;
+}
+.operator .op-dep-detail {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+.operator .op-dep-detail p {
+    color: var(--ink-2);
+}
+.operator .op-dep-detail p .mono {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+.operator .op-dep-detail .op-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.operator .op-dep-detail .op-prompt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 6px 6px 12px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--line);
+}
+.operator .op-dep-detail .op-prompt > span {
+    flex: 1;
+    min-width: 0;
+}
+.operator .op-rel > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 12px;
+    cursor: pointer;
+    list-style: none;
+    flex-wrap: wrap;
+}
+.operator .op-rel > summary::-webkit-details-marker {
+    display: none;
+}
+.operator .op-rel > summary:hover {
+    background: var(--hover);
+}
+.operator .op-rel > summary > svg:first-child {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-4);
+    transition: transform var(--fast);
+}
+.operator .op-rel[open] > summary > svg:first-child {
+    transform: rotate(90deg);
+}
+.operator .op-rel > summary .op-when {
+    color: var(--ink-3);
+    font-size: var(--t-12);
+}
+.operator .op-rel > summary a {
+    margin-left: auto;
+}
+.operator .op-rel .op-notes {
+    padding: 0 12px 12px 36px;
+    color: var(--ink-2);
+    font-size: var(--t-13);
+    display: grid;
+    gap: 4px;
+}
+.operator .op-rel .op-notes li {
+    margin-left: 16px;
+    list-style: disc;
+}
+@container console (width < 1040px) {
+    .operator .op-dep-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .operator .op-dep-pane {
+        display: none;
+    }
+    .operator .op-dep-inline.op-open {
+        display: block;
+    }
+}
+
+/* Settings rows in the console: the name and what it does, the control at the end */
+.operator .op-set-section {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 32px;
+    padding: 4px 0 28px;
+}
+.operator .op-set-section > header h2 {
+    font-size: var(--t-14);
+    font-weight: 600;
+}
+.operator .op-set-section > header p {
+    color: var(--ink-3);
+    margin-top: 4px;
+    font-size: var(--t-13);
+}
+.operator .op-set-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 64px;
+    padding: 12px 14px;
+}
+.operator .op-set-row .stack-2 {
+    flex: 1;
+}
+.operator .op-set-row .stack-2 > :last-child {
+    white-space: normal;
+}
+.operator .op-set-row a.mono {
+    color: var(--ink-2);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+}
+.operator .op-set-row a.mono:hover {
+    color: var(--ink);
+}
+
+/* A line of facts joined by dots: when it wraps, no dot is left at the end of a line. */
+.operator .op-dots {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+}
+.operator .op-dots > span {
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: -17px;
+}
+.operator .op-dots > span > span {
+    white-space: nowrap;
+}
+.operator .op-dots > span > span::before {
+    content: "·";
+    display: inline-block;
+    width: 17px;
+    text-align: center;
+    color: var(--ink-4);
+}
+
+/* Narrow pages: a table row becomes two lines (who or what, its state; then the rest as one line of text). */
+@container console (width < 700px) {
+    .operator .op-table-wrap {
+        overflow: visible;
+    }
+    .operator .op-table thead {
+        display: none;
+    }
+    .operator .op-table,
+    .operator .op-table tbody {
+        display: block;
+    }
+    .operator .op-table tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 2px 12px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        align-items: center;
+    }
+    .operator .op-table tr:last-child {
+        border-bottom: 0;
+    }
+    .operator .op-table td {
+        display: none;
+        height: auto;
+        padding: 0;
+        border: 0;
+        white-space: normal;
+    }
+    .operator .op-table td.c-title {
+        display: block;
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+    }
+    .operator .op-table td.c-end {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        grid-column: 2;
+        grid-row: 1;
+    }
+    .operator .op-table td.c-line {
+        display: block;
+        grid-column: 1 / 3;
+        grid-row: 2;
+        font-size: var(--t-12);
+        color: var(--ink-3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .operator .op-table td.op-menu {
+        display: block;
+        width: auto;
+        grid-column: 3;
+        grid-row: 1 / span 2;
+        align-self: center;
+        margin-right: -6px;
+    }
+    .operator .op-table tr:not(:has(td.op-menu)) {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .operator .op-table tr:has(td.c-title .avatar) td.c-line {
+        padding-left: 34px;
+    }
+    .operator .op-idcell {
+        max-width: none;
+    }
+    .operator .op-tools {
+        position: static;
+    }
+    .operator .op-tools .op-search {
+        width: 100%;
+    }
+    .operator .op-run > summary {
+        grid-template-columns: 14px minmax(0, 1fr) auto;
+        row-gap: 2px;
+        padding-block: 10px;
+    }
+    .operator .op-run > summary .op-name {
+        grid-column: 2;
+        grid-row: 1;
+    }
+    .operator .op-run > summary .op-when {
+        grid-column: 3;
+        grid-row: 1;
+    }
+    .operator .op-run > summary .op-org {
+        grid-column: 2;
+        grid-row: 2;
+        font-size: var(--t-12);
+    }
+    .operator .op-run > summary .op-ver {
+        grid-column: 3;
+        grid-row: 2;
+        text-align: right;
+    }
+    .operator .op-run > summary .op-st {
+        grid-column: 2 / -1;
+        grid-row: 3;
+        margin-top: 2px;
+    }
+    .operator .op-run-steps {
+        padding-left: 40px;
+        row-gap: 0;
+    }
+    .operator .op-run-step {
+        grid-template-columns: minmax(0, 1fr) auto;
+        min-height: 0;
+        padding: 7px 0;
+        row-gap: 2px;
+    }
+    .operator .op-run-step + .op-run-step {
+        border-top: 1px solid var(--line);
+    }
+    .operator .op-run-step .op-part {
+        text-align: right;
+    }
+    .operator .op-run-step .op-state {
+        grid-column: 1 / -1;
+        flex-wrap: wrap;
+        row-gap: 2px;
+    }
+    .operator .op-run-step .op-state .op-subline,
+    .operator .op-run-step .op-state .op-err {
+        white-space: normal;
+    }
+    .operator .op-task {
+        align-items: flex-start;
+    }
+    .operator .op-set-section {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+    }
+}
+@container console (width < 560px) {
+    .operator .op-person .op-role {
+        width: auto;
+    }
+    .operator .op-person .op-role + .op-when {
+        display: none;
+    }
+    .operator .op-dep-list {
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 12px;
+    }
+    .operator .op-dep {
+        row-gap: 2px;
+    }
+    .operator .op-dep .op-ver {
+        grid-column: 1;
+        grid-row: 2;
+    }
+    .operator .op-dep .op-chips {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        flex-direction: column;
+        align-items: flex-end;
+    }
+    .operator .op-rel > summary {
+        flex-wrap: nowrap;
+    }
+    .operator .op-rel > summary a .op-t {
+        display: none;
+    }
+    .operator .op-attn .op-end:not(:has(.op-time:not(:empty), .chip, .status)) {
+        display: none;
+    }
+}
+@media (max-width: 767px) {
+    .page.operator {
+        padding: 20px 16px 56px;
+    }
+    .operator .op-answer {
+        font-size: var(--t-20);
+        align-items: flex-start;
+    }
+    .operator .op-answer > svg,
+    .operator .op-answer > .loader {
+        margin-top: 2px;
+    }
+    .operator .op-head-id > .avatar {
+        width: 40px;
+        height: 40px;
+    }
+}

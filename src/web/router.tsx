@@ -91,6 +91,8 @@ declare module "@tanstack/react-router" {
     interface StaticDataRouteOption {
         /** The page fills the whole panel, like a Project's canvas, instead of sitting in the page column. */
         fullPanel?: boolean;
+        /** A Platform console page: the console's wider page column (design-console.css). */
+        console?: boolean;
     }
 }
 
@@ -139,6 +141,7 @@ const operatorConsoleRoute = createRoute({
     getParentRoute: root,
     path: "operator",
     component: Outlet,
+    staticData: { console: true },
     ...notFoundHere,
 });
 const operatorConsoleLayout = createRoute({
@@ -258,7 +261,7 @@ const routeTree = rootRoute.addChildren([
                 console_,
                 "/",
                 () => import("./pages/operator/console/page"),
-                () => [read(api.getOperatorOverview)],
+                () => [read(api.getOperatorOverview), read(api.listOperatorComputes)],
             ),
             pageRoute(
                 console_,
