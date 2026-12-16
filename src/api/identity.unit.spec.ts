@@ -59,6 +59,24 @@ describe("identify", () => {
         expect(mocks.session).toHaveBeenLastCalledWith(read.headers, { cache: false });
     });
 
+    it("keeps the cookie cache a read from the database wrote out of its answer, but passes a clear", async () => {
+        const cached = "better-auth.session_data=eyJvbGQifQ; Max-Age=300; Path=/; HttpOnly";
+        const secure = "__Secure-better-auth.session_data=eyJvbGQifQ; Max-Age=300; Path=/; HttpOnly; Secure";
+        const token = "better-auth.session_token=abc.def; Max-Age=604800; Path=/; HttpOnly";
+        const cleared = "better-auth.session_data=; Max-Age=0; Path=/; HttpOnly";
+        mocks.session.mockResolvedValue({ session, setCookie: [cached, secure, token] });
+        const read = request({ cookie: "session=1" });
+
+        // A GET reads the cookie cache, and refreshes it when it ran out.
+        expect((await identify(read, contract("app", "GET"))).setCookie).toEqual([cached, secure, token]);
+        // A change, or a stream that answers once its first state is ready, read the session before a newer
+        // answer, such as an Organization switch, may have rewritten the cache: theirs must not undo it.
+        expect((await identify(read, contract("app", "POST"))).setCookie).toEqual([token]);
+
+        mocks.session.mockResolvedValue({ session: null, setCookie: [cleared, token] });
+        expect((await identify(read, contract("app", "POST"))).setCookie).toEqual([cleared, token]);
+    });
+
     it("refuses an API key on /api/app, even beside a session cookie, without reading the session", async () => {
         expect(
             await identify(request({ authorization: "Bearer fp_key", cookie: "s=1" }), contract("app", "GET")),

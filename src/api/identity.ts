@@ -39,9 +39,30 @@ export async function identify(request: Request, contract: Contract): Promise<Id
             : read;
     return {
         identity: person.session && { type: "session", session: person.session },
-        setCookie: [...read.setCookie, ...(person === read ? [] : person.setCookie)],
+        setCookie: cookiesOf([read, person], cache && !operator),
         ...(operatorRead ? { operator: operatorOf(operatorRead.person) } : {}),
     };
+}
+
+/** Better Auth's cookie cache of the session, `better-auth.session_data`, with `__Secure-` in production. */
+const SESSION_CACHE_COOKIE = /^(?:__Secure-)?[\w-]+\.session_data=([^;]*)/;
+
+/** The reads' `Set-Cookie` values, each once; only a read from the cookie cache may refresh that cache. */
+function cookiesOf(reads: { setCookie: string[] }[], fromCache: boolean) {
+    const setCookie = [...new Set(reads)].flatMap((read) => read.setCookie);
+    return fromCache ? setCookie : withoutCacheRefresh(setCookie);
+}
+
+/**
+ * A read that checks the session in the database leaves the cookie cache alone, unless it clears it. Such a read can
+ * answer after a newer one: a stream sends its headers only once its first state is ready, so a cache it wrote from
+ * the session it read before an Organization switch would undo the switch for every cached read after it.
+ */
+function withoutCacheRefresh(setCookie: string[]) {
+    return setCookie.filter((cookie) => {
+        const cache = SESSION_CACHE_COOKIE.exec(cookie);
+        return !cache || cache[1] === "" || /;\s*max-age=0(?:;|$)/i.test(cookie);
+    });
 }
 
 function operatorOf(person: AuthenticatedIdentity | undefined): PlatformSession | undefined {
