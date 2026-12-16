@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.87.0](https://github.com/Fastploy/fastploy/compare/v0.86.0...v0.87.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's Monitoring ([#165](https://github.com/Fastploy/fastploy/issues/165)) ([cfc61ff](https://github.com/Fastploy/fastploy/commit/cfc61ff5c6bc5649d7d34da54a84b3ea07e2beb6))
+
 ## [0.86.0](https://github.com/Fastploy/fastploy/compare/v0.85.0...v0.86.0) (2026-12-16)
 
 ### Features
