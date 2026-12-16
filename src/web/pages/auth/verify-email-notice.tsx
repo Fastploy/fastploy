@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { IconMailFilled } from "@tabler/icons-react";
+import { useState } from "react";
 import { PublicMark, PublicTakeover, PublicTitle } from "@/web/components/custom/public-page";
 import { Button } from "@/web/components/ui/button";
 import { authClient } from "@/web/lib/auth-client";

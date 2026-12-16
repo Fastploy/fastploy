@@ -2883,6 +2883,8 @@ button.stat[aria-selected="true"] .stat-label {
 .public .pb-card h1 {
     font-size: var(--t-20);
     font-weight: 600;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
     line-height: 1.25;
 }
 .public .pb-lede {
@@ -3266,6 +3268,8 @@ button.stat[aria-selected="true"] .stat-label {
 .pb-state h1 {
     font-size: var(--t-20);
     font-weight: 600;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
 }
 .pb-state .pb-state-text {
     display: grid;
@@ -3287,6 +3291,15 @@ button.stat[aria-selected="true"] .stat-label {
     justify-content: center;
     gap: 8px;
     margin-top: 4px;
+}
+/* On a phone the card spans the page, so both ways on stay on one line */
+@media (max-width: 767px) {
+    .pb-state {
+        padding-inline: 0;
+    }
+    .pb-state .pb-state-card {
+        padding: 32px 20px;
+    }
 }
 
 /* ---------------------------------------------------------------------------------------------------------------
@@ -3362,6 +3375,8 @@ button.stat[aria-selected="true"] .stat-label {
 .pb-nf h1 {
     font-size: var(--t-24);
     font-weight: 600;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
 }
 .pb-nf p {
     max-width: 100%;

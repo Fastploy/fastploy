@@ -5,6 +5,8 @@ import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { type Permissions, usePermissions } from "./use-permissions";
 
+const CRUMBS = [{ name: "No access" }];
+
 type Capability = Exclude<keyof Permissions["can"], "operator">;
 
 /** The page in place of one the person may not open: the server would refuse what it shows. */
@@ -15,6 +17,7 @@ export function NoAccess() {
         <StatePage
             icon={IconLockFilled}
             title="No access"
+            crumbs={CRUMBS}
             actions={
                 <>
                     <Button asChild>

@@ -1,11 +1,14 @@
 import { IconArrowLeft, IconSearchFilled } from "@tabler/icons-react";
 import { useLocation } from "@tanstack/react-router";
+import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import { appContracts } from "@/shared/contracts/app";
 import { Button } from "@/web/components/ui/button";
 import { Kbd } from "@/web/components/ui/kbd";
 import { Link } from "@/web/components/ui/link";
-import { appContracts } from "@/shared/contracts/app";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useCommandPalette } from "@/web/lib/states/zustand.states";
+
+const CRUMBS = [{ name: "Not found" }];
 
 /**
  * A page that is not here, such as a Project that was deleted or belongs to another Organization (the design's
@@ -18,6 +21,7 @@ export default function NotFound() {
     const openPalette = useCommandPalette((state) => state.setOpen);
     return (
         <div className="pb-nf">
+            <BreadcrumbSetter items={CRUMBS} />
             <div className="pb-nf-inner">
                 <svg className="pb-nf-art" viewBox="0 0 280 120" role="img" aria-label="A node with its link cut off">
                     <rect className="pb-nf-node" x="24" y="38" width="84" height="44" rx="10" />
