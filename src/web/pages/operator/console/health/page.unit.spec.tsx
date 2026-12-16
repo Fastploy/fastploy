@@ -23,6 +23,8 @@ const health = (
 let answer: unknown;
 const render = () => consoleHtml(<OperatorHealthPage />, (api) => api.answer(appContracts.getOperatorHealth, answer));
 const ready = [{ status: "READY", count: 1 }];
+/** The page's answer: its heading's words. */
+const heading = (html: string) => new DOMParser().parseFromString(html, "text/html").querySelector("h1")?.textContent;
 
 it("leads with missing configuration and flags slow database latency", async () => {
     answer = health(
@@ -34,8 +36,8 @@ it("leads with missing configuration and flags slow database latency", async () 
         ],
     );
     const html = await render();
-    expect(html).toContain(">1 required setting missing</h1>");
-    expect(html).toMatch(/text-danger[^>]*>300 ms</);
+    expect(heading(html)).toBe("1 required setting missing");
+    expect(html).toMatch(/danger-text[^>]*>300 ms</);
     expect(html).toContain("KEY_1");
     expect(html).toContain(">Missing<");
     expect(html).toContain(">Needs attention<");
@@ -44,20 +46,20 @@ it("leads with missing configuration and flags slow database latency", async () 
 
 it("names the first problem in order: slow database, unready Compute, then slower than usual", async () => {
     answer = health(300, [true], ready);
-    expect(await render()).toContain(">The database is slow</h1>");
+    expect(heading(await render())).toBe("The database is slow");
     answer = health(20, [true], [{ status: "CONNECTING", count: 1 }, ...ready]);
-    expect(await render()).toContain(">1 of 2 Compute not connected</h1>");
+    expect(heading(await render())).toBe("1 of 2 Compute not connected");
     answer = health(150, [], []);
     const html = await render();
-    expect(html).toContain(">The database is slower than usual</h1>");
-    expect(html).toMatch(/text-warning[^>]*>150 ms</);
+    expect(heading(html)).toBe("The database is slower than usual");
+    expect(html).toMatch(/warn-text[^>]*>150 ms</);
 });
 
 it("reports a healthy control plane", async () => {
     answer = health(20, [true], ready);
     const html = await render();
-    expect(html).toContain(">Everything is healthy</h1>");
-    expect(html).toMatch(/text-muted-foreground[^>]*>20 ms</);
+    expect(heading(html)).toBe("Everything is healthy");
+    expect(html).toMatch(/<span>20 ms</);
     expect(html).toContain(">Configured<");
 });
 
@@ -65,12 +67,12 @@ it("says when the worker cannot reach the API's Agent gateway, and so no Compute
     const since = new Date("2019-12-31T23:55:00Z");
     answer = health(20, [true], ready, { ...beating, gatewayUnreachableSince: since, gatewayDown: true });
     const html = await render();
-    expect(html).toContain(">The worker cannot reach any Compute</h1>");
+    expect(heading(html)).toBe("The worker cannot reach any Compute");
     expect(html).toContain("Unreachable since 31 Dec 2019, 23:55:00 UTC");
 
     // Briefly, as while the API restarts: noted, not yet the page's answer.
     answer = health(20, [true], ready, { ...beating, gatewayUnreachableSince: since, gatewayDown: false });
-    expect(await render()).toContain(">Everything is healthy</h1>");
+    expect(heading(await render())).toBe("Everything is healthy");
 
     answer = health(20, [true], ready, null);
     expect(await render()).toMatch(/Worker<\/span>.*>Missing</);

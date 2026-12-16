@@ -48,13 +48,15 @@ export default function FastployOsUpdates({ view }: { view: OperatorMaintenanceV
             title="Fastploy OS updates"
             count={view.target ? <span className="mono">{view.target.version}</span> : ""}
             help={
-                view.target ? (
-                    <HelpDot tip="Every Server moves to this Fastploy OS version" sub="The canary Compute goes first." />
-                ) : (
-                    <HelpDot tip="This release pins no Fastploy OS, so no Server updates" />
+                view.target && (
+                    <HelpDot
+                        tip="Every Server moves to this Fastploy OS version"
+                        sub="The canary Compute goes first."
+                    />
                 )
             }
         >
+            {!view.target && <p className="op-note">This release pins no Fastploy OS, so no Server updates.</p>}
             {view.fleetWaitingFor && <p className="op-note">{view.fleetWaitingFor}</p>}
             {view.runs.length ? (
                 <div className="list-group">
@@ -104,10 +106,16 @@ function RunRow({ run, open }: { run: MaintenanceRunView; open: boolean }) {
                 {run.steps.map((step) => (
                     <div key={step.id} className="op-run-step">
                         <span className="op-srv">{step.serverName}</span>
-                        <span className="op-part">{step.component ? maintenanceComponentLabels[step.component] : ""}</span>
+                        <span className="op-part">
+                            {step.component ? maintenanceComponentLabels[step.component] : ""}
+                        </span>
                         <span className="op-state">
                             <StateWord
-                                state={run.state !== "RUNNING" && step.state === "PENDING" ? NOT_RUN : STEP_STATES[step.state]}
+                                state={
+                                    run.state !== "RUNNING" && step.state === "PENDING"
+                                        ? NOT_RUN
+                                        : STEP_STATES[step.state]
+                                }
                             />
                             {step.waitingFor && <span className="op-subline">{step.waitingFor}</span>}
                             {step.error && <span className="op-err">{step.error}</span>}

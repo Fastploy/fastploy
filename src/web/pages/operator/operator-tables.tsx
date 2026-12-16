@@ -22,9 +22,11 @@ import { type ConsoleColumn, type ConsoleFilter, ConsoleList } from "./console-l
 import {
     AccountState,
     ComputeState,
+    fmt,
     IdCell,
     OnOff,
     OrganizationState,
+    plural,
     RowMenu,
     RunState,
     Tip,
@@ -36,8 +38,6 @@ import { useAuditReason } from "./use-audit-reason";
 import { useOperatorChange } from "./use-operator-change";
 import { useOperatorStepUp } from "./use-operator-step-up";
 
-const fmt = (count: number) => count.toLocaleString("en");
-const plural = (count: number, word: string) => `${fmt(count)} ${word}${count === 1 ? "" : "s"}`;
 const ALL_OPTION = { value: "", label: "All" };
 
 /** A person by name when they set one, else by email; the email under a real name. */
@@ -984,8 +984,8 @@ export function OperationsTable({
                     grow: true,
                     phone: "title",
                     cell: (item) => (
-                        <div className="stack-2" title={item.resourceId}>
-                            <span>{item.resource}</span>
+                        <div className="stack-2">
+                            <span title={item.resourceId}>{item.resource}</span>
                             {item.errorMessage && (
                                 <span className="op-err" title={item.errorMessage}>
                                     {item.errorMessage}

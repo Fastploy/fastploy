@@ -19,7 +19,7 @@ export function OrganizationDetail({ organization, canManage }: { organization: 
                 lead={<Avatar name={organization.name} className="xl op-org" />}
                 title={
                     <>
-                        <span className="truncate">{organization.name}</span>
+                        <span className="truncate">{organization.name}</span>{" "}
                         <OrganizationState status={organization.platformStatus} reason={organization.suspendedReason} />
                     </>
                 }

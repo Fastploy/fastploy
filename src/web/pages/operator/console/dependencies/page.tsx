@@ -8,7 +8,14 @@ import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { ConsoleHead, ConsoleSection, Dots, HelpDot } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
-import { AllReleases, DependencyDetail, type DependencyOverview, DependencyRow, hasSecurityFix, newerOf } from "./dependency-row";
+import {
+    AllReleases,
+    DependencyDetail,
+    type DependencyOverview,
+    DependencyRow,
+    hasSecurityFix,
+    newerOf,
+} from "./dependency-row";
 
 const GROUPS: DependencyOverview["group"][] = ["Server runtime", "Builds and registry", "Databases", "Control plane"];
 
@@ -30,8 +37,11 @@ function summary(dependencies: DependencyOverview[]) {
 
 /** The one opened first: one with a security fix, else one with a newer release, else the first. */
 const firstPick = (dependencies: DependencyOverview[]) =>
-    (dependencies.find(hasSecurityFix) ?? dependencies.find((dependency) => newerOf(dependency).length) ?? dependencies[0])
-        ?.id ?? null;
+    (
+        dependencies.find(hasSecurityFix) ??
+        dependencies.find((dependency) => newerOf(dependency).length) ??
+        dependencies[0]
+    )?.id ?? null;
 
 /**
  * Every pinned dependency against upstream, by what it serves. The one picked shows beside the list; on a narrow page
@@ -68,7 +78,13 @@ function DependencyList({ data }: { data: DependencyOverview[] }) {
                     );
                 })}
             </div>
-            <section ref={pane} id="dependency-pane" className="op-dep-pane" aria-live="polite" aria-label="Selected dependency">
+            <section
+                ref={pane}
+                id="dependency-pane"
+                className="op-dep-pane"
+                aria-live="polite"
+                aria-label="Selected dependency"
+            >
                 {open && (
                     <>
                         <div className="section-head">

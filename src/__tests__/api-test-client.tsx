@@ -4,6 +4,7 @@ import { createApiClient } from "@/shared/api/client";
 import { type Contract, surfacePrefix } from "@/shared/api/contract";
 import { mapDateSchemaToStringDate } from "@/shared/api/dates";
 import { ApiProblem } from "@/shared/api/problem";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import { LiveAnnouncer } from "@/web/lib/accessibility/live-announcer";
 import { ApiProvider } from "@/web/lib/api/api-provider";
 
@@ -58,7 +59,7 @@ function problemResponse(problem: ApiProblem) {
 /**
  * The dashboard's API in a test, with no network: answers by contract, each parsed through the contract's response
  * as the real client parses it, and every change's body through the contract's body. `wrapper` gives hooks and
- * components a fresh `QueryClient`, the fake client and the live announcer.
+ * components a fresh `QueryClient`, the fake client, the live announcer and, as the app's root gives them, tooltips.
  */
 export function createTestApi() {
     const answers = new Map<Contract, Answer>();
@@ -98,7 +99,9 @@ export function createTestApi() {
         wrapper: ({ children }: { children: ReactNode }) => (
             <QueryClientProvider client={queryClient}>
                 <ApiProvider client={client}>
-                    <LiveAnnouncer>{children}</LiveAnnouncer>
+                    <TooltipProvider>
+                        <LiveAnnouncer>{children}</LiveAnnouncer>
+                    </TooltipProvider>
                 </ApiProvider>
             </QueryClientProvider>
         ),

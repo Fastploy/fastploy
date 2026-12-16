@@ -14,8 +14,10 @@ import {
     ConsoleSection,
     Dots,
     Flag,
+    fmt,
     GroupLabel,
     Kv,
+    plural,
     RowMark,
     Tip,
     When,
@@ -27,9 +29,6 @@ type Overview = OutputOf<typeof appContracts.getOperatorOverview>;
 type Health = OutputOf<typeof appContracts.getOperatorHealth>;
 type ComputeRow = OutputOf<typeof appContracts.listOperatorComputes>[number];
 type StatusCount = { status: string; count: number };
-
-const fmt = (count: number) => count.toLocaleString("en");
-const plural = (count: number, word: string) => `${fmt(count)} ${word}${count === 1 ? "" : "s"}`;
 
 /**
  * The Overview's title: whether every Compute is connected, in the words of the counts below it and of each

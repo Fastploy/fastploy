@@ -1,6 +1,6 @@
 import { Outlet } from "@tanstack/react-router";
-import { canManagePlatform, isPlatformRole } from "@/shared/utils/platform-role.utils";
 import { enumLabel } from "@/shared/utils/enum-label.utils";
+import { canManagePlatform, isPlatformRole } from "@/shared/utils/platform-role.utils";
 import { Link } from "@/web/components/ui/link";
 import { NoAccess } from "@/web/lib/permissions/can";
 import { TOPBAR_ACTIONS_SLOT_ID } from "@/web/shell/breadcrumbs-generator";

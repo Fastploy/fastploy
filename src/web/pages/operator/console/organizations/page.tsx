@@ -1,7 +1,7 @@
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { ConsoleHead } from "../../console-ui";
+import { ConsoleHead, fmt } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
 import { OrganizationsTable } from "../../operator-tables";
 import { useOperatorAccess } from "../../use-operator-access";
@@ -14,7 +14,7 @@ export default function OperatorOrganizationsPage() {
     return (
         <>
             <BreadcrumbSetter items={[{ name: "Platform console", url: "/operator" }, { name: "Organizations" }]} />
-            <ConsoleHead title="Organizations" count={count ? count.toLocaleString("en") : undefined} />
+            <ConsoleHead title="Organizations" count={count ? fmt(count) : undefined} />
             <OperatorQuery query={organizations}>
                 {(data) => <OrganizationsTable canManage={canManage} data={data} />}
             </OperatorQuery>

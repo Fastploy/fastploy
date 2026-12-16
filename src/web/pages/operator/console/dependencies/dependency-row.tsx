@@ -17,7 +17,8 @@ const UPDATE_LABELS: Record<Exclude<Checked["update"], "CURRENT">, string> = {
 };
 
 export const newerOf = (dependency: DependencyOverview) => ("error" in dependency ? [] : dependency.newer);
-export const hasSecurityFix = (dependency: DependencyOverview) => newerOf(dependency).some((release) => release.security);
+export const hasSecurityFix = (dependency: DependencyOverview) =>
+    newerOf(dependency).some((release) => release.security);
 
 function UpdateState({ dependency }: { dependency: DependencyOverview }) {
     if ("error" in dependency) return <span className="chip">Not checked</span>;
@@ -99,7 +100,7 @@ export function DependencyDetail({ dependency, inline }: { dependency: Dependenc
                 <>
                     <div className="op-prompt">
                         <span>Prompt for a coding agent, with every release note</span>
-                        <CopyButton value={dependency.agentPrompt ?? ""} label="Copy agent prompt" />
+                        <CopyButton value={dependency.agentPrompt ?? ""} label="agent prompt" />
                     </div>
                     <div className="list-group">
                         {newer.map((release, index) => (

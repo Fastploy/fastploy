@@ -50,7 +50,7 @@ export function UserDetail({
                 }
                 title={
                     <>
-                        <span className="truncate">{label}</span>
+                        <span className="truncate">{label}</span>{" "}
                         <AccountState banned={user.banned} deleted={deleted} />
                     </>
                 }
@@ -112,7 +112,11 @@ export function UserDetail({
                     <ConsoleSection title="Details">
                         <div className="list-group">
                             <IdKv label="User ID" id={user.id} />
-                            <Kv plain label="Platform role" value={user.role === "user" ? "None" : enumLabel(user.role)} />
+                            <Kv
+                                plain
+                                label="Platform role"
+                                value={user.role === "user" ? "None" : enumLabel(user.role)}
+                            />
                             <Kv
                                 plain
                                 label="Email"

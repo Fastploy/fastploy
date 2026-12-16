@@ -3,7 +3,7 @@ import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { Link } from "@/web/components/ui/link";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
-import { ConsoleHead, HelpDot } from "../../console-ui";
+import { ConsoleHead, HelpDot, plural } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
 import { OperationsTable } from "../../operator-tables";
 
@@ -28,7 +28,9 @@ export default function OperatorOperationsPage() {
                     <OperationsTable
                         data={rows}
                         pager={{
-                            text: before ? `${rows.length} older operations` : `The newest ${rows.length} operations`,
+                            text: before
+                                ? `${plural(rows.length, "older operation")}`
+                                : `The newest ${plural(rows.length, "operation")}`,
                             actions: (before || nextCursor) && (
                                 <nav aria-label="Operations pages" className="flex gap-2">
                                     {before && (

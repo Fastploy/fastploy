@@ -1,7 +1,7 @@
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { ConsoleHead } from "../../console-ui";
+import { ConsoleHead, fmt } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
 import { ComputesTable } from "../../operator-tables";
 
@@ -12,7 +12,7 @@ export default function OperatorComputesPage() {
     return (
         <>
             <BreadcrumbSetter items={[{ name: "Platform console", url: "/operator" }, { name: "Compute" }]} />
-            <ConsoleHead title="Compute" count={count ? count.toLocaleString("en") : undefined} />
+            <ConsoleHead title="Compute" count={count ? fmt(count) : undefined} />
             <OperatorQuery query={computes}>{(data) => <ComputesTable data={data} />}</OperatorQuery>
         </>
     );

@@ -141,7 +141,7 @@ describe("OrganizationsTable", () => {
         render(<OrganizationsTable data={[organization("a", "ACTIVE")]} canManage />);
         const link = screen.getByRole("link", { name: "org-a" });
         expect(link.getAttribute("href")).toBe("/operator/organizations/a");
-        expect(link.hasAttribute("data-row-link")).toBe(true);
+        expect(link.closest("tr")?.getAttribute("data-href")).toBe("/operator/organizations/a");
         expect(screen.getAllByRole("link")).toHaveLength(1);
     });
 });
@@ -184,12 +184,12 @@ describe("UsersTable", () => {
     });
 
     it("finds an account on a later page by its name or email", async () => {
-        const users = Array.from({ length: 12 }, (_, index) => user(`person-${index}`));
+        const users = Array.from({ length: 30 }, (_, index) => user(`person-${index}`));
         render(<UsersTable data={users} canManage={false} />);
-        expect(screen.queryByText("person-11@example.com")).toBeNull();
-        const search = screen.getByPlaceholderText("Search…");
-        fireEvent.change(search, { target: { value: "person-11@example.com" } });
-        expect(await screen.findByText("person-11@example.com")).toBeTruthy();
+        expect(screen.queryByText("person-29@example.com")).toBeNull();
+        const search = screen.getByPlaceholderText("Search users…");
+        fireEvent.change(search, { target: { value: "person-29@example.com" } });
+        expect(await screen.findByText("person-29@example.com")).toBeTruthy();
         fireEvent.change(search, { target: { value: "User person-10" } });
         expect(await screen.findByText("person-10@example.com")).toBeTruthy();
     });

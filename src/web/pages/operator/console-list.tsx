@@ -16,6 +16,7 @@ import {
 import { usePageLocation } from "@/web/lib/hooks/use-page-location";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { cn } from "@/web/lib/utils/utils";
+import { fmt } from "./console-ui";
 
 export interface ConsoleColumn<T> {
     key: string;
@@ -133,7 +134,9 @@ export function ConsoleList<T>({
     // The header sticks under the tools, whose height changes as they wrap.
     useLayoutEffect(() => {
         const element = tools.current;
-        if (!element) return;
+        // Without ResizeObserver (a test DOM) the header keeps its first offset; it only matters once rows scroll.
+        if (!element || typeof ResizeObserver === "undefined") return;
+        wrap.current?.style.setProperty("--tools-h", `${element.offsetHeight}px`);
         const observer = new ResizeObserver(() =>
             wrap.current?.style.setProperty("--tools-h", `${element.offsetHeight}px`),
         );
@@ -185,16 +188,14 @@ export function ConsoleList<T>({
                         value={picked[f.id] || ALL}
                         choices={f.options.map((o, index) => ({
                             value: index === 0 ? ALL : o.value,
-                            label: o.count !== undefined ? `${o.label} · ${o.count.toLocaleString("en")}` : o.label,
+                            label: o.count !== undefined ? `${o.label} · ${fmt(o.count)}` : o.label,
                         }))}
                         onChange={(value) => setFilter(f.id, value)}
                     />
                 ))}
                 <div className="op-end">
                     <span className="op-shown" aria-live="polite">
-                        {filtered && view.length > 0
-                            ? `${view.length.toLocaleString("en")} of ${rows.length.toLocaleString("en")}`
-                            : ""}
+                        {filtered && view.length > 0 ? `${fmt(view.length)} of ${fmt(rows.length)}` : ""}
                     </span>
                     {columns.some((c) => c.optional) && (
                         <DropdownMenu>
@@ -302,11 +303,7 @@ export function ConsoleList<T>({
                         </table>
                     </section>
                     <div className="op-foot" hidden={bare}>
-                        <span>
-                            {pager
-                                ? pager.text
-                                : `Showing ${count.toLocaleString("en")} of ${view.length.toLocaleString("en")}`}
-                        </span>
+                        <span>{pager ? pager.text : `Showing ${fmt(count)} of ${fmt(view.length)}`}</span>
                         <span className="op-grow" />
                         {pager
                             ? pager.actions

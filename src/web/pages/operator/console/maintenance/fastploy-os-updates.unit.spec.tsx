@@ -1,9 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render as renderDom, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import {
     type MaintenanceRunView,
     type OperatorMaintenanceView,
     updatesRunning,
 } from "@/shared/model/maintenance.model";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 import FastployOsUpdates from "./fastploy-os-updates";
 
 const run = (overrides: Partial<MaintenanceRunView> = {}): MaintenanceRunView => ({
@@ -47,12 +49,14 @@ const view = (overrides: Partial<OperatorMaintenanceView> = {}): OperatorMainten
 });
 
 afterEach(cleanup);
+const render = (ui: ReactElement) => renderDom(<TooltipProvider>{ui}</TooltipProvider>);
 
 describe("FastployOsUpdates", () => {
     it("shows the version, what the fleet waits for and each Server's step", () => {
         render(<FastployOsUpdates view={view()} />);
 
-        expect(screen.getByText(/Every Server moves to Fastploy OS 0\.64\.0/)).toBeTruthy();
+        expect(screen.getByText("0.64.0", { selector: ".count .mono" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Every Server moves to this Fastploy OS version" })).toBeTruthy();
         expect(screen.getByText("The canary Compute internal-compute updates to 0.64.0 first.")).toBeTruthy();
         expect(screen.getByText("Canary")).toBeTruthy();
         expect(screen.getByText("Proxy")).toBeTruthy();

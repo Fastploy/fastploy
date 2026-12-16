@@ -25,18 +25,22 @@ export function OperatorQuery<T>({
                 <ErrorBlock presentation={presentFailure(query.error)} />
             </>
         );
-    if (query.data === undefined)
-        return (
-            <>
-                {answer && <ConsoleHead loading />}
-                <div className="list-group" role="status" aria-label="Loading">
-                    {["a", "b", "c", "d", "e"].map((row) => (
-                        <div key={row} className="op-kv">
-                            <Skeleton className="h-4 w-48" />
-                        </div>
-                    ))}
-                </div>
-            </>
-        );
+    if (query.data === undefined) return <ConsoleLoading answer={answer} />;
     return children(query.data);
+}
+
+/** A console page while its reads load: the head's place when it is the answer, and rows at their own height. */
+export function ConsoleLoading({ answer }: { answer?: boolean }) {
+    return (
+        <>
+            {answer && <ConsoleHead loading />}
+            <div className="list-group" role="status" aria-label="Loading">
+                {["a", "b", "c", "d", "e"].map((row) => (
+                    <div key={row} className="op-kv">
+                        <Skeleton className="h-4 w-48" />
+                    </div>
+                ))}
+            </div>
+        </>
+    );
 }

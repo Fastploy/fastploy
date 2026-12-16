@@ -1,7 +1,7 @@
 import { appContracts } from "@/shared/contracts/app";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { useApiQuery } from "@/web/lib/api/use-api";
-import { ConsoleHead } from "../../console-ui";
+import { ConsoleHead, fmt } from "../../console-ui";
 import { OperatorQuery } from "../../operator-query";
 import { UsersTable } from "../../operator-tables";
 import { useOperatorAccess } from "../../use-operator-access";
@@ -14,7 +14,7 @@ export default function OperatorUsersPage() {
     return (
         <>
             <BreadcrumbSetter items={[{ name: "Platform console", url: "/operator" }, { name: "Users" }]} />
-            <ConsoleHead title="Users" count={count ? count.toLocaleString("en") : undefined} />
+            <ConsoleHead title="Users" count={count ? fmt(count) : undefined} />
             <OperatorQuery query={users}>
                 {(data) => <UsersTable canManage={canManage} currentUserId={userId} data={data} />}
             </OperatorQuery>

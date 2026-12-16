@@ -46,6 +46,11 @@ export function HelpDot({ tip, sub }: { tip: string; sub?: string }) {
     );
 }
 
+/** A count as the console writes it, with thousands separated. */
+export const fmt = (count: number) => count.toLocaleString("en");
+/** A count and its noun: "1 Server", "3 Servers". */
+export const plural = (count: number, word: string) => `${fmt(count)} ${word}${count === 1 ? "" : "s"}`;
+
 export type AnswerTone = "ok" | "warn" | "danger" | "busy";
 
 const ANSWER_MARK: Record<AnswerTone, ReactNode> = {
@@ -83,25 +88,25 @@ export function ConsoleHead({
 }) {
     return (
         <div className="page-head">
-            <div className={cn(lead && "op-head-id")}>
+            <div className={lead ? "op-head-id" : undefined}>
                 {!loading && lead}
                 <div>
-                {loading ? (
-                    <div className="op-head-skeleton" role="status" aria-label="Loading">
-                        <Skeleton className="h-7 w-72 max-w-full" />
-                        <Skeleton className="h-4 w-96 max-w-full" />
-                    </div>
-                ) : (
-                    <>
-                        <h1 className={cn(tone !== undefined && "op-answer")}>
-                            {tone && ANSWER_MARK[tone]}
-                            <span className="op-title">{title}</span>
-                            {count !== undefined && <span className="op-count">{count}</span>}
-                            {help}
-                        </h1>
-                        {sub && <div className="sub">{sub}</div>}
-                    </>
-                )}
+                    {loading ? (
+                        <div className="op-head-skeleton" role="status" aria-label="Loading">
+                            <Skeleton className="h-7 w-72 max-w-full" />
+                            <Skeleton className="h-4 w-96 max-w-full" />
+                        </div>
+                    ) : (
+                        <>
+                            <h1 className={cn(tone !== undefined && "op-answer")}>
+                                {tone && ANSWER_MARK[tone]}
+                                <span className="op-title">{title}</span>
+                                {count !== undefined && <span className="op-count">{count}</span>}
+                                {help}
+                            </h1>
+                            {sub && <div className="sub">{sub}</div>}
+                        </>
+                    )}
                 </div>
             </div>
             {actions && <div className="actions">{actions}</div>}
