@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.84.0](https://github.com/Fastploy/fastploy/compare/v0.83.1...v0.84.0) (2026-12-16)
+
+### Features
+
+* **ui:** the redesign's Deployments ([#162](https://github.com/Fastploy/fastploy/issues/162)) ([5b7e457](https://github.com/Fastploy/fastploy/commit/5b7e4575b92638bea7c72cb8e34eb6426b59c9f0))
+
 ## [0.83.1](https://github.com/Fastploy/fastploy/compare/v0.83.0...v0.83.1) (2026-12-16)
 
 ### Bug Fixes
