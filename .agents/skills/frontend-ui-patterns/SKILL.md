@@ -32,7 +32,7 @@ All tokens live in `src/web/globals.css`. There is no `tailwind.config.*`; Tailw
 Never write a literal value:
 
 - No hex in components, no `bg-[#...]`/`text-[rgb(...)]`/`bg-[var(--x)]` arbitrary colours.
-- No stock Tailwind palette colours (`bg-zinc-800`, `text-emerald-500`). Use semantic colours: `brand`, `success`, `warning`, `danger`, `info`, `muted`, `accent`, `destructive`.
+- No stock Tailwind palette colours (`bg-zinc-800`, `text-emerald-500`). Use the design's colours (`ink-2`, `ink-3`, `line`, `ok`, `warn`, `danger`, `accent`, `deploy`), see `docs/design-system.md`. Primitives draw the design's component classes (`src/web/design-components.css`); never restyle one at its call site.
 - No off-scale font sizes (`text-[13px]`), hand-rolled shadows (`shadow-[...]`), numeric radii (`rounded-[4px]`), numeric durations (`duration-150`), or literal scrims (`bg-black/80`; use `SCRIM_CLASS` from `@/components/ui/overlay`).
 - No forced `uppercase`, and no title-case action labels ("Add Port"); only product terms from `docs/product-language.md` stay capitalised.
 

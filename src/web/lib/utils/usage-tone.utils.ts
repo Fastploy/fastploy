@@ -1,9 +1,8 @@
 import type { ProgressTone } from "@/web/components/ui/progress";
 
 /**
- * Traffic-light usage: green while healthy, amber from the warn threshold, red when critical.
- * A resource that is filling up changes colour before it runs out. Never brand orange, which
- * means deploy.
+ * Usage in the design's terms: plain ink while healthy, amber from the warn threshold, red when critical. A meter
+ * takes a colour only when its value means something, so a filling disk stands out. Never orange, which means deploy.
  */
 export function usageTone(
     percent: number,
@@ -11,22 +10,29 @@ export function usageTone(
 ): ProgressTone {
     if (percent >= thresholds.critical) return "danger";
     if (percent >= thresholds.warn) return "warning";
-    return "success";
+    return "neutral";
 }
+
+const TONE_COLOR: Record<ProgressTone, string> = {
+    neutral: "var(--ink-2)",
+    success: "var(--ok)",
+    warning: "var(--warn)",
+    danger: "var(--danger)",
+    info: "var(--accent)",
+};
 
 /** The same traffic light as a chart colour. */
 export function usageColor(percentage: number, thresholds?: { warn: number; critical: number }) {
-    return `var(--${usageTone(percentage, thresholds)})`;
+    return TONE_COLOR[usageTone(percentage, thresholds)];
 }
 
 const TONE_TEXT = {
-    success: "text-success",
-    warning: "text-warning",
-    danger: "text-danger",
+    warning: "text-warn-text",
+    danger: "text-danger-text",
 } as const;
 
 /** The percentage wears the same colour as its bar, so a filling disk is read before it is full. */
 export function usageTextClass(percent: number, thresholds?: { warn: number; critical: number }) {
     const tone = usageTone(percent, thresholds);
-    return tone === "success" || tone === "warning" || tone === "danger" ? TONE_TEXT[tone] : undefined;
+    return tone === "warning" || tone === "danger" ? TONE_TEXT[tone] : undefined;
 }

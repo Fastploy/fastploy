@@ -1,4 +1,4 @@
-import { IconArrowRight, IconChevronDown, IconLoader2, IconX } from "@tabler/icons-react";
+import { IconArrowRight, IconChevronDown, IconX } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
@@ -15,6 +15,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/web/components/ui/dialog";
+import { Loader } from "@/web/components/ui/loader";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
@@ -139,8 +140,7 @@ export function ReviewChangesDialog({
                         Cancel
                     </Button>
                     <Button variant="brand" disabled={pending || !selectedCount} onClick={onDeploy}>
-                        {pending && <IconLoader2 className="animate-spin" />}Deploy {selectedCount}{" "}
-                        {selectedCount === 1 ? "App" : "Apps"}
+                        {pending && <Loader />}Deploy {selectedCount} {selectedCount === 1 ? "App" : "Apps"}
                     </Button>
                 </DialogFooter>
             </DialogContent>
@@ -187,7 +187,7 @@ function ReviewApp({
                 </label>
                 {canDiscardAll && (
                     <Button variant="ghost" size="sm" disabled={disabled || !!discarding} onClick={() => onDiscard()}>
-                        {discarding === change.appId && <IconLoader2 className="animate-spin" />}
+                        {discarding === change.appId && <Loader />}
                         Discard all
                     </Button>
                 )}
@@ -238,7 +238,7 @@ function ChangeList({
     if (loading)
         return (
             <p className="flex items-center gap-2 py-2 text-copy-13 text-muted-foreground" role="status">
-                <IconLoader2 className="size-4 animate-spin" aria-hidden="true" /> Loading changes…
+                <Loader className="size-4" /> Loading changes…
             </p>
         );
     return (
@@ -283,7 +283,7 @@ function StagedChangeRow({
                     disabled={disabled}
                     onClick={onDiscard}
                 >
-                    {busy ? <IconLoader2 className="animate-spin" /> : <IconX />}
+                    {busy ? <Loader /> : <IconX />}
                 </Button>
             )}
         </li>

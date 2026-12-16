@@ -6,7 +6,6 @@ import {
     IconGitPullRequest,
     IconLock,
     IconNetwork,
-    IconRocket,
     IconTag,
 } from "@tabler/icons-react";
 import { isConfiguredSource, isGitSource } from "@/shared/utils/git-source.utils";
@@ -162,7 +161,7 @@ function deploySection(props: AppTabProps): SettingsSectionItem {
     return {
         id: "deploy",
         title: "Deploy",
-        icon: <IconRocket />,
+        icon: <ProductIcon.deployment />,
         content: (
             <>
                 <GeneralAppContainerConfig readonly={readonly} app={app} privilegedAllowed={props.privilegedAllowed} />

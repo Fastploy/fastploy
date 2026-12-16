@@ -1,16 +1,10 @@
-import {
-    IconAlertCircleFilled,
-    IconChevronDown,
-    IconCircleCheckFilled,
-    IconLoader2,
-    IconRocket,
-    IconX,
-} from "@tabler/icons-react";
+import { IconAlertCircleFilled, IconChevronDown, IconCircleCheckFilled, IconX } from "@tabler/icons-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { appContracts } from "@/shared/contracts/app";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
 import { describeStatus } from "@/shared/status/registry";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -18,6 +12,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
+import { Loader } from "@/web/components/ui/loader";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useAppStatus, useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -259,7 +254,7 @@ function PendingChangesBar({
                 onClick={onDeploy}
                 aria-keyshortcuts="Shift+Enter"
             >
-                {pending ? <IconLoader2 className="animate-spin" /> : <IconRocket />}
+                {pending ? <Loader /> : <ProductIcon.deployment />}
                 {count > 1 ? `Deploy all ${count}` : "Deploy"}
                 <kbd className="ml-1 hidden font-sans text-label-12 md:inline">⇧↵</kbd>
             </Button>

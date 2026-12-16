@@ -4,39 +4,37 @@ import {
     IconCircleCheckFilled,
     IconCircleDashed,
     IconInfoCircleFilled,
-    IconLoader2,
 } from "@tabler/icons-react";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { describeStatus, type StatusObject } from "@/shared/status/registry";
 import type { StatusTone } from "@/shared/status/tone";
 import { cn } from "@/web/lib/utils/utils";
+import { Loader } from "./loader";
 
 // Never narrower than its words: a tight column or grid cell must not push the text out of the tint.
-const statusBadgeVariants = cva(
-    "inline-flex min-w-max shrink-0 items-center whitespace-nowrap rounded-chip font-medium",
-    {
-        variants: {
-            tone: {
-                // The tint carries the state; no ring, so a row of chips reads as labels, not buttons.
-                neutral: "bg-hover text-ink-2 ring-1 ring-inset ring-line",
-                outline: "bg-transparent text-ink-2 ring-1 ring-inset ring-line",
-                info: "bg-accent-soft text-accent-text",
-                warning: "bg-warn-soft text-warn-text",
-                success: "bg-ok-soft text-ok-text",
-                destructive: "bg-danger-soft text-danger-text",
-            },
-            size: {
-                default: "h-5 gap-1 px-2 text-label-12",
-                sm: "h-[18px] gap-1 px-2 text-label-12",
-            },
+// The design's `.chip` (design-components.css): neutral with a hairline, a tint only for what needs action.
+const statusBadgeVariants = cva("chip min-w-max shrink-0", {
+    variants: {
+        tone: {
+            neutral: "",
+            outline: "bg-transparent",
+            info: "chip-accent",
+            warning: "chip-warn",
+            success: "chip-ok",
+            destructive: "chip-danger",
         },
-        defaultVariants: {
-            tone: "neutral",
-            size: "default",
+        size: {
+            default: "",
+            // A chip inside a dense row or beside small text.
+            sm: "h-5",
         },
     },
-);
+    defaultVariants: {
+        tone: "neutral",
+        size: "default",
+    },
+});
 
 /** The shape beside each tone's word, so a state never rests on colour alone. */
 const TONE_ICON: Record<StatusTone, React.ComponentType<{ "aria-hidden"?: boolean }>> = {
@@ -66,15 +64,37 @@ type StatusBadgeProps =
           status: string | null | undefined;
       });
 
+// Work in progress is the design's warn colour, the loader's own; connecting and setting up stay in accent.
+const SETTING_UP = new Set(["ENROLLING", "VERIFYING", "CONNECTING"]);
+
+function busyTone(tone: StatusTone, busy: boolean | undefined, status: string | null | undefined): StatusTone {
+    if (!busy || tone !== "info" || SETTING_UP.has(status?.toUpperCase() ?? "")) return tone;
+    return "warning";
+}
+
 function chipContent(props: StatusBadgeProps) {
     if (props.object === undefined) {
         const { busy, icon, tone, children, ...rest } = props;
-        return { rest, tone, busy, icon, children, title: undefined };
+        return {
+            rest,
+            tone: tone === "info" ? busyTone(tone, busy, null) : tone,
+            busy,
+            icon,
+            children,
+            title: undefined,
+        };
     }
     const { object, status, ...rest } = props;
     const { label, tone, description, busy } = describeStatus(object, status);
     const Icon = TONE_ICON[tone];
-    return { rest, tone, busy, icon: busy ? undefined : <Icon aria-hidden />, children: label, title: description };
+    return {
+        rest,
+        tone: busyTone(tone, busy, status),
+        busy,
+        icon: busy ? undefined : <Icon aria-hidden />,
+        children: label,
+        title: description,
+    };
 }
 
 /**
@@ -91,8 +111,8 @@ const StatusBadge = React.forwardRef<HTMLSpanElement, StatusBadgeProps>((props, 
             className={cn(statusBadgeVariants({ tone, size }), className)}
             {...spanProps}
         >
-            {busy && <IconLoader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />}
-            {icon && <span className="flex shrink-0 items-center [&_svg]:size-3">{icon}</span>}
+            {busy && <Loader size="sm" className="text-current" />}
+            {icon && <span className="flex shrink-0 items-center">{icon}</span>}
             {children}
         </span>
     );

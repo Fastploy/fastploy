@@ -1,5 +1,4 @@
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
-import { IconCheck as Check } from "@tabler/icons-react";
 import * as React from "react";
 
 import { cn } from "@/web/lib/utils/utils";
@@ -11,15 +10,12 @@ const Checkbox = React.forwardRef<
     <CheckboxPrimitive.Root
         ref={ref}
         className={cn(
-            "peer size-4 shrink-0 rounded-xs border border-input bg-input-surface ring-offset-background focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground",
+            // The design's `.check`: the light fill with its tick drawn in CSS when checked.
+            "check peer focus-visible:focus-ring",
             className,
         )}
         {...props}
-    >
-        <CheckboxPrimitive.Indicator className={cn("flex items-center justify-center text-current")}>
-            <Check className="size-3.5" />
-        </CheckboxPrimitive.Indicator>
-    </CheckboxPrimitive.Root>
+    />
 ));
 Checkbox.displayName = CheckboxPrimitive.Root.displayName;
 

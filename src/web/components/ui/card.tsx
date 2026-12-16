@@ -3,14 +3,9 @@ import * as React from "react";
 
 import { cn } from "@/web/lib/utils/utils";
 
-// Clip full-bleed children to the card radius; overlays render through portals.
+// The design's `.card`, 16px inside. Clip full-bleed children to its radius; overlays render through portals.
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
-    <div
-        ref={ref}
-        data-slot="card"
-        className={cn("overflow-hidden rounded-xl border bg-card text-card-foreground", className)}
-        {...props}
-    />
+    <div ref={ref} data-slot="card" className={cn("card overflow-hidden", className)} {...props} />
 ));
 Card.displayName = "Card";
 
@@ -28,7 +23,7 @@ const CardHeader = React.forwardRef<HTMLDivElement, CardHeaderProps>(
                 <div
                     ref={ref}
                     data-slot="card-header"
-                    className={cn("flex flex-col space-y-1 px-6 pb-3 pt-6", className)}
+                    className={cn("flex flex-col space-y-1 px-4 pb-3 pt-4", className)}
                     {...props}
                 >
                     {children}
@@ -39,7 +34,7 @@ const CardHeader = React.forwardRef<HTMLDivElement, CardHeaderProps>(
             <div
                 ref={ref}
                 data-slot="card-header"
-                className={cn("flex flex-row flex-wrap items-start gap-x-4 gap-y-3 px-6 pb-3 pt-6", className)}
+                className={cn("flex flex-row flex-wrap items-start gap-x-4 gap-y-3 px-4 pb-3 pt-4", className)}
                 {...props}
             >
                 {leading && <div className="flex shrink-0 items-center">{leading}</div>}
@@ -62,7 +57,7 @@ const cardTitleVariants = cva("", {
             /** Standard section heading. Pairs with CardDescription. */
             default: "text-heading-14",
             /** Small muted label for stat and chart panels. */
-            muted: "text-copy-13 text-muted-foreground",
+            muted: "text-copy-13 text-ink-3",
         },
     },
     defaultVariants: {
@@ -78,15 +73,13 @@ const CardTitle = React.forwardRef<HTMLParagraphElement, CardTitleProps>(({ clas
 CardTitle.displayName = "CardTitle";
 
 const CardDescription = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-    ({ className, ...props }, ref) => (
-        <div ref={ref} className={cn("text-copy-13 text-muted-foreground", className)} {...props} />
-    ),
+    ({ className, ...props }, ref) => <div ref={ref} className={cn("text-copy-13 text-ink-3", className)} {...props} />,
 );
 CardDescription.displayName = "CardDescription";
 
 const CardContent = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
     ({ className, ...props }, ref) => (
-        <div ref={ref} data-slot="card-content" className={cn("px-6 pb-6 pt-0", className)} {...props} />
+        <div ref={ref} data-slot="card-content" className={cn("px-4 pb-4 pt-0", className)} {...props} />
     ),
 );
 CardContent.displayName = "CardContent";
@@ -96,7 +89,7 @@ const CardFooter = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDiv
         <div
             ref={ref}
             data-slot="card-footer"
-            className={cn("flex items-center px-6 pb-6 pt-0", className)}
+            className={cn("flex items-center px-4 pb-4 pt-0", className)}
             {...props}
         />
     ),

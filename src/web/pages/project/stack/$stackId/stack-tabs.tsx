@@ -2,7 +2,6 @@ import {
     IconAlertCircleFilled as AlertCircle,
     IconChevronDown as ChevronDown,
     IconPlayerPlay as Play,
-    IconRocket as Rocket,
 } from "@tabler/icons-react";
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
@@ -15,6 +14,7 @@ import { enumLabel } from "@/shared/utils/enum-label.utils";
 import { ComposeEditor } from "@/web/components/custom/compose-editor";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
@@ -101,7 +101,7 @@ function StackDeploymentItem({
                 <CollapsibleTrigger asChild>
                     <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left">
                         <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
-                        <Rocket className="size-4" />
+                        <ProductIcon.deployment className="size-4" />
                         <div className="min-w-0">
                             <p className="text-copy-14 tabular-nums">Deployment #{deployment.releaseVersion}</p>
                             <p className="text-copy-13 tabular-nums text-muted-foreground">

@@ -2,14 +2,15 @@ import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "@/web/lib/utils/utils";
 
-const surfaceVariants = cva("rounded-lg border border-border", {
+// The design's grouped block: --surface with one hairline, 12px corners.
+const surfaceVariants = cva("rounded-xl", {
     variants: {
         variant: {
-            default: "bg-card text-card-foreground",
-            subtle: "border bg-card text-card-foreground",
+            default: "bg-surface text-ink shadow-hairline",
+            subtle: "bg-surface text-ink shadow-hairline",
             interactive:
-                "bg-card text-card-foreground transition-colors hover:bg-accent hover:text-accent-foreground active:bg-accent/80 focus-visible:focus-ring",
-            floating: "bg-popover text-popover-foreground shadow-sm",
+                "bg-surface text-ink shadow-hairline transition-colors duration-fast hover:bg-hover focus-visible:focus-ring",
+            floating: "menu",
         },
     },
     defaultVariants: {

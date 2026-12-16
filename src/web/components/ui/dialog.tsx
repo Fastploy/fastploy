@@ -20,18 +20,18 @@ const DialogOverlay = React.forwardRef<
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 /**
- * Modal width scale, so two dialogs doing the same job are the same size.
+ * Modal width scale, so two dialogs doing the same job are the same size. The design's dialog is 480 wide and its
+ * wide one 640; tables and logs keep the room they need.
  *
- *   sm    confirmations, single field
- *   md    standard form (the default)
- *   lg    multi-column or multi-section form
- *   xl    tables and pickers
- *   full  logs, terminals, editors
+ *   sm, md  confirmations and forms (the design's `.dialog`)
+ *   lg      multi-section forms (the design's `.dialog.wide`)
+ *   xl      tables and pickers
+ *   full    logs, terminals, editors
  */
 const DIALOG_SIZES = {
-    sm: "max-w-[420px]",
-    md: "max-w-[560px]",
-    lg: "max-w-[760px]",
+    sm: "max-w-[480px]",
+    md: "max-w-[480px]",
+    lg: "max-w-[640px]",
     xl: "max-w-[1000px]",
     full: "max-w-[1300px]",
 } as const;
@@ -48,7 +48,7 @@ const DialogContent = React.forwardRef<
             ref={ref}
             onOpenAutoFocus={(event) => focusPanelOnOpen(event, onOpenAutoFocus)}
             className={cn(
-                "fixed left-[50%] top-[50%] z-dialog isolate flex max-h-[calc(100dvh-4rem)] w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-xl border bg-card shadow-xl outline-none",
+                "dialog fixed left-[50%] top-[50%] z-dialog isolate flex max-h-[calc(100dvh-4rem)] w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] flex-col outline-none",
                 DIALOG_SIZES[size],
                 className,
             )}
@@ -67,13 +67,13 @@ interface DialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 const DialogHeader = ({ className, leading, actions, hideClose, children, ...props }: DialogHeaderProps) => (
-    <div className={cn("flex shrink-0 items-start gap-3 px-6 pb-4 pt-6", className)} {...props}>
+    <div className={cn("dialog-head shrink-0", className)} {...props}>
         {leading && <div className="flex shrink-0 items-center pt-1">{leading}</div>}
         <div className="min-w-0 flex-1 space-y-1">{children}</div>
         {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
         {!hideClose && (
-            <DialogPrimitive.Close className="-mr-2 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors duration-fast hover:bg-surface-hover hover:text-foreground focus-visible:focus-ring disabled:pointer-events-none">
-                <X className="size-4" />
+            <DialogPrimitive.Close className="icon-btn sm focus-visible:focus-ring">
+                <X />
                 <span className="sr-only">Close</span>
             </DialogPrimitive.Close>
         )}
@@ -83,18 +83,12 @@ DialogHeader.displayName = "DialogHeader";
 
 // min-h-0 lets this flex child shrink so only the body scrolls.
 const DialogBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto border-y px-6 py-6", className)} {...props} />
+    <div className={cn("dialog-body min-h-0 flex-1 overflow-y-auto", className)} {...props} />
 );
 DialogBody.displayName = "DialogBody";
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-    <div
-        className={cn(
-            "flex shrink-0 flex-col-reverse gap-2 px-6 pb-6 pt-4 md:flex-row md:items-center md:justify-end",
-            className,
-        )}
-        {...props}
-    />
+    <div className={cn("dialog-foot shrink-0 flex-wrap items-center", className)} {...props} />
 );
 DialogFooter.displayName = "DialogFooter";
 
@@ -111,7 +105,7 @@ const DialogDescription = React.forwardRef<
     React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ children, className, ...props }, ref) => (
     <DialogPrimitive.Description {...props} asChild>
-        <div ref={ref} className={cn("text-copy-14 text-muted-foreground", className)}>
+        <div ref={ref} className={cn("text-copy-13 text-ink-3", className)}>
             {children}
         </div>
     </DialogPrimitive.Description>

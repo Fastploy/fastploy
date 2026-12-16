@@ -1,6 +1,6 @@
 import * as React from "react";
 import { cn } from "@/web/lib/utils/utils";
-import { tabsListVariants, tabsTriggerVariants } from "./tabs.variants";
+import { useSlidingPill } from "./use-sliding-pill";
 
 /**
  * One choice among a few options shown side by side, such as a time zone or a chart range: native radio buttons in
@@ -19,9 +19,11 @@ type SegmentedControlProps = Omit<React.ComponentPropsWithoutRef<"div">, "onChan
 function SegmentedControl({ value, onValueChange, className, children, ...props }: SegmentedControlProps) {
     const name = React.useId();
     const context = React.useMemo(() => ({ name, value, choose: onValueChange }), [name, value, onValueChange]);
+    const { listRef, pillRef } = useSlidingPill<HTMLDivElement>();
     return (
         <SegmentedControlContext.Provider value={context}>
-            <div role="radiogroup" className={cn(tabsListVariants({ variant: "segmented" }), className)} {...props}>
+            <div ref={listRef} role="radiogroup" className={cn("seg", className)} {...props}>
+                <span ref={pillRef} className="seg-pill" aria-hidden />
                 {children}
             </div>
         </SegmentedControlContext.Provider>
@@ -42,14 +44,7 @@ function SegmentedControlItem({ value, disabled, className, children, ...props }
     if (!context) throw new Error("SegmentedControlItem must be inside a SegmentedControl.");
     const checked = context.value === value;
     return (
-        <label
-            data-state={checked ? "active" : "inactive"}
-            className={cn(
-                tabsTriggerVariants({ variant: "segmented" }),
-                "relative cursor-pointer has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:focus-ring",
-                className,
-            )}
-        >
+        <label data-state={checked ? "active" : "inactive"} className={className}>
             <input
                 type="radio"
                 className="absolute inset-0 cursor-pointer opacity-0"

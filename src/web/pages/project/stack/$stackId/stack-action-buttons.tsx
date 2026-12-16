@@ -3,7 +3,6 @@ import {
     IconPlayerPlay as Play,
     IconRefresh as Refresh,
     IconRotateClockwise as Restart,
-    IconRocket as Rocket,
     IconPlayerStop as Square,
     IconTrash as Trash,
     IconUnlink as Unlink,
@@ -14,6 +13,7 @@ import { toast } from "sonner";
 import { appContracts } from "@/shared/contracts/app";
 import type { FileStackWorkspaceModel } from "@/shared/model/file-stack.model";
 import { environmentPath } from "@/shared/utils/dashboard-paths.utils";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,
@@ -25,7 +25,6 @@ import {
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useConfirmDialog, useInputDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
-
 import { canApply, isStackBusy, orphansToDelete } from "./stack-status";
 
 const appCount = (count: number) => `${count} ${count === 1 ? "App" : "Apps"}`;
@@ -221,7 +220,7 @@ function PrimaryAction({
     const plan = stack.plan;
     return (
         <Button variant="brand" disabled={!plan || !canApply(plan) || running} onClick={() => plan && onApply(plan.id)}>
-            <Rocket />
+            <ProductIcon.deployment />
             {plan?.services.some(({ action }) => action !== "unchanged") ? "Apply" : "Redeploy"}
         </Button>
     );

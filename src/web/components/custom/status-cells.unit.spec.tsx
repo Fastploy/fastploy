@@ -14,21 +14,21 @@ describe("BuildStatusBadge", () => {
     it("says Queued, Building and Built, and spins only while a build is in progress", () => {
         render(badgeFor("RUNNING"));
         const badge = screen.getByText("Building");
-        expect(badge.className).toContain("bg-accent-soft");
-        expect(badge.querySelector(".animate-spin")).toBeTruthy();
+        expect(badge.className).toContain("chip-warn");
+        expect(badge.querySelector(".loader")).toBeTruthy();
         cleanup();
         render(badgeFor("PENDING"));
-        expect(screen.getByText("Queued").querySelector(".animate-spin")).toBeTruthy();
+        expect(screen.getByText("Queued").querySelector(".loader")).toBeTruthy();
         cleanup();
         render(badgeFor("SUCCEEDED"));
-        expect(screen.getByText("Built").querySelector(".animate-spin")).toBeNull();
+        expect(screen.getByText("Built").querySelector(".loader")).toBeNull();
     });
 
     it("shows a succeeded build as failed when its deployment failed", () => {
         render(badgeFor("SUCCEEDED", true));
         const badge = screen.getByText("Failed");
-        expect(badge.className).toContain("bg-danger-soft");
-        expect(badge.querySelector(".rounded-full, .animate-spin")).toBeNull();
+        expect(badge.className).toContain("chip-danger");
+        expect(badge.querySelector(".rounded-full, .loader")).toBeNull();
     });
 
     it("falls back to Unknown for a status it has no label for", () => {

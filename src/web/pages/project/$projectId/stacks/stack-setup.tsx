@@ -5,7 +5,6 @@ import {
     IconFileCode,
     IconStack2,
     IconVariable,
-    IconLoader2 as Loader2,
     IconSearch as Search,
     IconUpload as Upload,
 } from "@tabler/icons-react";
@@ -32,6 +31,7 @@ import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
 import { Link } from "@/web/components/ui/link";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { Loader } from "@/web/components/ui/loader";
 import { SegmentedControl, SegmentedControlItem } from "@/web/components/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/web/components/ui/select";
 import { Switch } from "@/web/components/ui/switch";
@@ -466,7 +466,7 @@ function ImportFooter({
                 {readiness.message}
             </p>
             <Button disabled={!readiness.ready || saving} onClick={onImport}>
-                {saving && <Loader2 className="animate-spin" />}
+                {saving && <Loader />}
                 {count ? `Import ${count} ${count === 1 ? "App" : "Apps"}` : "Import"}
             </Button>
         </div>
@@ -543,7 +543,7 @@ function ComposeCheck({
     if (checking || !analysis) {
         return (
             <p className="flex items-center gap-2 text-copy-13 text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" /> Checking…
+                <Loader className="size-4" /> Checking…
             </p>
         );
     }

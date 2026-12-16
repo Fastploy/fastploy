@@ -2,7 +2,6 @@ import {
     IconEye as Eye,
     IconEyeOff as EyeOff,
     type TablerIcon as IconComponent,
-    IconLoader2 as Loader2,
     IconRefresh as RefreshCw,
 } from "@tabler/icons-react";
 import { type ComponentProps, useId } from "react";
@@ -10,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/web/components/ui/alert";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
+import { Loader } from "@/web/components/ui/loader";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
 
@@ -91,7 +91,7 @@ export function BranchLoadingState({
     if (loading) {
         return (
             <div className="flex items-center gap-2 rounded-md border p-3 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader className="h-4 w-4" />
                 Loading branches…
             </div>
         );

@@ -1,4 +1,4 @@
-import { IconChevronRight, IconLoader2, IconPlus, IconStack2, IconX } from "@tabler/icons-react";
+import { IconChevronRight, IconPlus, IconStack2, IconX } from "@tabler/icons-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
     type ComponentProps,
@@ -28,6 +28,7 @@ import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import EmptyState from "@/web/components/custom/empty-state";
 import { confirmDiscardUnsavedChanges, hasUnsavedChanges } from "@/web/components/custom/settings-form-group.utils";
 import { Button } from "@/web/components/ui/button";
+import { Loader } from "@/web/components/ui/loader";
 import { usePhoneScreen } from "@/web/lib/hooks/use-project-route";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { usePermissions } from "@/web/lib/permissions/use-permissions";
@@ -251,9 +252,7 @@ function CanvasToolbar({
         >
             <div className="pointer-events-auto flex shrink-0 items-center gap-2">
                 {createActions}
-                {selection.pending && !panelOpen && (
-                    <IconLoader2 className="size-4 animate-spin text-muted-foreground" aria-label="Loading" />
-                )}
+                {selection.pending && !panelOpen && <Loader label="Loading" className="size-4 text-muted-foreground" />}
             </div>
             {/* On a phone the deploy bar takes its own row under the add menu. */}
             <div className="pointer-events-auto min-w-0 basis-full md:ml-auto md:basis-auto">

@@ -37,7 +37,7 @@ export function AppEventsDialog({
                         What happened to this App and its Replicas in the last 7 days.
                     </DialogDescription>
                 </DialogHeader>
-                <DialogBody className="p-0">
+                <DialogBody className="mt-4 border-t p-0">
                     <AppEventsList appId={app.id} />
                 </DialogBody>
             </DialogContent>

@@ -12,10 +12,10 @@ import {
     IconHammer,
     IconLock,
     IconNetwork,
-    IconRocket,
     IconTrash,
 } from "@tabler/icons-react";
 import { type ComponentType, type ReactNode, useState } from "react";
+import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
 import { Label } from "@/web/components/ui/label";
@@ -31,7 +31,7 @@ type SectionSpec = { id: string; title: string; icon: ComponentType<{ className?
 const SECTIONS: SectionSpec[] = [
     { id: "source", title: "Source", icon: IconCode },
     { id: "build", title: "Build", icon: IconHammer },
-    { id: "deploy", title: "Deploy", icon: IconRocket },
+    { id: "deploy", title: "Deploy", icon: ProductIcon.deployment },
     { id: "scale", title: "Scale", icon: IconArrowsMaximize },
     { id: "networking", title: "Networking", icon: IconNetwork },
     { id: "access", title: "Access", icon: IconLock },
@@ -282,7 +282,7 @@ function AppHeader() {
             </div>
             <div className="flex shrink-0 gap-2">
                 <Button variant="brand">
-                    <IconRocket /> Deploy
+                    <ProductIcon.deployment /> Deploy
                 </Button>
                 <Button variant="outline" size="icon" aria-label="More actions">
                     <IconDots />

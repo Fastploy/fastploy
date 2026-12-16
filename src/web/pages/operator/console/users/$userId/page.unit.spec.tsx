@@ -106,8 +106,8 @@ it("shows a suspended account without credentials, memberships or sessions", asy
     );
     for (const text of ["Suspended", "Not verified", "None"]) expect(html).toContain(text);
     // Empty sections show the shared empty state.
-    expect(screen.getByText("Not in any Organization").closest(".border-dashed")).toBeTruthy();
-    expect(screen.getByText("No active sessions").closest(".border-dashed")).toBeTruthy();
+    expect(screen.getByText("Not in any Organization").closest(".empty")).toBeTruthy();
+    expect(screen.getByText("No active sessions").closest(".empty")).toBeTruthy();
     // A read-only role has nothing to manage, so the section is left out.
     expect(screen.queryByRole("heading", { name: "Manage" })).toBeNull();
     expect(mocks.management).not.toHaveBeenCalled();

@@ -4,7 +4,6 @@ import {
     IconDownload as Download,
     IconPencil as EditIcon,
     IconHistory as HistoryIcon,
-    IconLoader2 as Loader,
     IconArrowsExchange as MoveIcon,
     IconPlus as Plus,
     IconShare3 as Share2,
@@ -22,6 +21,7 @@ import { formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
 import { Button } from "@/web/components/ui/button";
 import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
+import { Loader } from "@/web/components/ui/loader";
 import { Popover, PopoverContent, PopoverTrigger } from "@/web/components/ui/popover";
 import { Progress } from "@/web/components/ui/progress";
 import { StatusBadge } from "@/web/components/ui/status-badge";
@@ -406,7 +406,7 @@ function DownloadVolume({ volume, disabled }: { volume: AppVolumeWithCapacity; d
                     onClick={prepare}
                     disabled={disabled || preparing}
                 >
-                    {preparing ? <Loader className="animate-spin" /> : <Download />}
+                    {preparing ? <Loader /> : <Download />}
                     {preparing && received}
                 </Button>
             </TooltipTrigger>

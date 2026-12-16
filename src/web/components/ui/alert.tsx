@@ -2,16 +2,16 @@ import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "@/web/lib/utils/utils";
 
+// A message in a block of its own: a grouped surface, or the soft tint of its state, never a red frame.
 const alertVariants = cva(
-    "relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground",
+    "relative w-full rounded-xl p-4 text-copy-13 [&>svg~*]:pl-6 [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:size-4 [&>svg]:text-ink-3",
     {
         variants: {
             variant: {
-                default: "bg-background text-foreground",
-                // Its text is `danger`, which reads on the page; `destructive` itself read at 3.7:1.
-                destructive: "border-destructive/50 text-danger dark:border-destructive [&>svg]:text-danger",
+                default: "bg-surface text-ink shadow-hairline",
+                destructive: "bg-danger-soft text-danger-text [&>svg]:text-danger-text",
                 // Needs attention, but nothing is broken yet.
-                warning: "border-warning/30 bg-warning/5 text-foreground [&>svg]:text-warning",
+                warning: "bg-warn-soft text-ink [&>svg]:text-warn-text",
             },
         },
         defaultVariants: {
@@ -29,16 +29,12 @@ const Alert = React.forwardRef<
 Alert.displayName = "Alert";
 
 const AlertTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLHeadingElement>>(
-    ({ className, ...props }, ref) => (
-        <h5 ref={ref} className={cn("mb-1 font-medium leading-none tracking-tight", className)} {...props} />
-    ),
+    ({ className, ...props }, ref) => <h5 ref={ref} className={cn("mb-1 font-medium", className)} {...props} />,
 );
 AlertTitle.displayName = "AlertTitle";
 
 const AlertDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLParagraphElement>>(
-    ({ className, ...props }, ref) => (
-        <div ref={ref} className={cn("text-sm [&_p]:leading-relaxed", className)} {...props} />
-    ),
+    ({ className, ...props }, ref) => <div ref={ref} className={cn("text-copy-13", className)} {...props} />,
 );
 AlertDescription.displayName = "AlertDescription";
 

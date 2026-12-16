@@ -1,7 +1,6 @@
 import {
     IconFileCode as FileCode2,
     IconFolder as Folder,
-    IconLoader2 as Loader2,
     IconTrain as Train,
     IconWand as Wand,
 } from "@tabler/icons-react";
@@ -12,6 +11,7 @@ import {
     buildMethodLabels,
 } from "@/shared/model/app-source-info.model";
 import { type ChoiceTileOption, ChoiceTiles } from "@/web/components/custom/wizard";
+import { Loader } from "@/web/components/ui/loader";
 import { IconInput } from "./source-wizard-fields";
 import { defaultDockerfilePath } from "./types";
 
@@ -71,8 +71,7 @@ export function BuildStep({
                     <p className="flex items-center gap-2 text-copy-13 text-muted-foreground">
                         {isDetecting ? (
                             <>
-                                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> Looking for a
-                                Dockerfile…
+                                <Loader className="size-3.5" /> Looking for a Dockerfile…
                             </>
                         ) : missingOnBranch ? (
                             `${missingOnBranch} has no Dockerfile. Enter its path, or use Automatic build.`

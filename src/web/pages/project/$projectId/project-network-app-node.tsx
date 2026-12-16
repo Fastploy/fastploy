@@ -1,8 +1,4 @@
-import {
-    IconAlertCircleFilled as AlertCircle,
-    IconCircleCheckFilled as CircleCheck,
-    IconLoader2 as Loader,
-} from "@tabler/icons-react";
+import { IconAlertCircleFilled as AlertCircle, IconCircleCheckFilled as CircleCheck } from "@tabler/icons-react";
 import { Handle, Position } from "@xyflow/react";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { PendingAppChange } from "@/shared/contracts/app/projects";
@@ -14,6 +10,7 @@ import { AppNodeLogo } from "@/web/components/custom/app-node-logo";
 import AppStatusIndicator from "@/web/components/custom/app-status-indicator";
 import { DeletingIcon } from "@/web/components/custom/deleting-icon";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { Loader } from "@/web/components/ui/loader";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
@@ -92,7 +89,7 @@ function CardDeployState({ deployment, onOpen }: { deployment: CardDeployment; o
                 onClick={open}
                 className="nodrag flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm text-label-13 text-info outline-none hover:underline focus-visible:focus-ring"
             >
-                <Loader className="size-3.5 animate-spin" aria-hidden="true" />
+                <Loader className="size-3.5" />
                 {describeStatus("app", deployment.status).label}
                 {deployment.elapsed !== undefined && (
                     <span className="tabular-nums text-info/80">· {formatClock(deployment.elapsed)}</span>

@@ -58,7 +58,7 @@ export default function HealthCheckSettings({ app, readonly }: AppSettingsProps)
                         }}
                         className="w-full"
                     >
-                        <TabsList variant="segmented" aria-label="Check type">
+                        <TabsList aria-label="Check type">
                             <TabsTrigger value="HTTP" disabled={readonly}>
                                 HTTP
                             </TabsTrigger>

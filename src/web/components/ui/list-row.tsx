@@ -3,20 +3,16 @@ import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 import { cn } from "@/web/lib/utils/utils";
 
-/**
- * A row inside a bordered or divided list. Shares `TableCell`'s px-3 inset so a hand-built list and a real table line
- * up on the same grid.
- */
-const listRowVariants = cva("flex items-center gap-3", {
+/** A row of a hairline-split list (the design's `.row`: 48px tall, 14px in). */
+const listRowVariants = cva("row", {
     variants: {
         density: {
-            /** Matches TableCell. The default for anything list-shaped. */
-            default: "px-3 py-3",
+            default: "",
             /** For rows that carry a title and a subtitle. */
-            comfortable: "px-3 py-3",
+            comfortable: "",
         },
         interactive: {
-            true: "transition-colors hover:bg-muted/40",
+            true: "clickable",
             false: "",
         },
     },
@@ -40,9 +36,7 @@ const ListRow = React.forwardRef<HTMLDivElement, ListRowProps>(
 ListRow.displayName = "ListRow";
 
 const ListRowGroup = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-    ({ className, ...props }, ref) => (
-        <div ref={ref} className={cn("divide-y rounded-lg border", className)} {...props} />
-    ),
+    ({ className, ...props }, ref) => <div ref={ref} className={cn("list-group", className)} {...props} />,
 );
 ListRowGroup.displayName = "ListRowGroup";
 
