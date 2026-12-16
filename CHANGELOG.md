@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.78.0](https://github.com/Fastploy/fastploy/compare/v0.77.0...v0.78.0) (2026-12-16)
+
+### Features
+
+* **ui:** draw every shared component from the redesign ([#156](https://github.com/Fastploy/fastploy/issues/156)) ([88dfc44](https://github.com/Fastploy/fastploy/commit/88dfc4485609a833981c8efdd97d44a35d4340b2))
+
 ## [0.77.0](https://github.com/Fastploy/fastploy/compare/v0.76.0...v0.77.0) (2026-12-16)
 
 ### Features
