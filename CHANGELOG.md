@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.89.1](https://github.com/Fastploy/fastploy/compare/v0.89.0...v0.89.1) (2026-12-17)
+
+### Bug Fixes
+
+* **ui:** one screen-tall frame, one list limit, and the redesign's Backups rows ([#171](https://github.com/Fastploy/fastploy/issues/171)) ([9225e0b](https://github.com/Fastploy/fastploy/commit/9225e0b7807a520b475dc4a76d8c03f3d3679617))
+
 ## [0.89.0](https://github.com/Fastploy/fastploy/compare/v0.88.0...v0.89.0) (2026-12-17)
 
 ### Features
