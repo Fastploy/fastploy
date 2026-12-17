@@ -47,8 +47,7 @@ describe("docs Markdown", () => {
     afterEach(cleanup);
 
     it("renders a page for people: title and lead apart, anchored headings, steps, tables and callouts", () => {
-        const { title, lead, body, headings } = renderMarkdown(markdown);
-        expect(title).toBe("The title");
+        const { lead, body, headings } = renderMarkdown(markdown);
         expect(headings).toEqual([
             { id: "first-section", text: "First section" },
             { id: "second-section", text: "Second section" },
@@ -81,6 +80,16 @@ describe("docs Markdown", () => {
         expect(screen.getByRole("separator")).toBeTruthy();
     });
 
+    it("keeps a link to a section of the page on the page, and names each copy button by its language", () => {
+        const { body } = renderMarkdown(
+            "# T\n\nThe lead.\n\nSee [below](#later).\n\n```yaml\na: 1\n```\n\n```\nplain\n```\n",
+        );
+        render(<div>{body}</div>);
+        expect(screen.getByRole("link", { name: "below" }).getAttribute("href")).toBe("#later");
+        expect(screen.getByRole("button", { name: "Copy yaml code" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Copy code" })).toBeTruthy();
+    });
+
     it("keeps a link inside a heading as text, since the heading is already a link", () => {
         const { body } = renderMarkdown("# Notes\n\n## Fixed [PR 7](https://github.com/acme/app/pull/7)\n");
         const { container } = render(<div>{body}</div>);
@@ -108,6 +117,8 @@ describe("docs Markdown", () => {
         expect(docsHref("secrets.md#zeeli-vault")).toBe("/docs/secrets#zeeli-vault");
         expect(docsHref("/llms.txt")).toBe("/llms.txt");
         expect(headingId("Deploy on push!")).toBe("deploy-on-push");
-        expect(renderMarkdown("No title").title).toBe("");
+        cleanup();
+        const { container } = render(<div>{renderMarkdown("No title").body}</div>);
+        expect(container.textContent).toBe("No title");
     });
 });

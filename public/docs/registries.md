@@ -1,4 +1,4 @@
-# Private images and registries
+# Private images
 
 An App can run a container image instead of building a repository. Public images need nothing. For a private image, connect its registry once for the Organization; every App whose image that connection covers pulls with it, whether you created the App in the dashboard, in `fastploy.yaml`, or deploy it later.
 

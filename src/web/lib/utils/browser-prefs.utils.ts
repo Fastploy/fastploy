@@ -66,9 +66,12 @@ export function documentCookies(): RequestCookies {
     return { get: (name) => (values.has(name) ? { value: values.get(name) ?? "" } : undefined) };
 }
 
-export function rememberPref(name: string, value: string) {
+/** A year, how long a preference is kept unless it says otherwise. */
+const PREF_MAX_AGE = 31536000;
+
+export function rememberPref(name: string, value: string, maxAge = PREF_MAX_AGE) {
     // biome-ignore lint/suspicious/noDocumentCookie: one first-party preference; the Cookie Store API is not in every browser.
-    document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=31536000; samesite=lax`;
+    document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; samesite=lax`;
 }
 
 /** The Projects page as cards or as a list, as the person last left it. */

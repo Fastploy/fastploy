@@ -78,6 +78,13 @@ describe("docs pages", () => {
         expect(findDocsPage("missing")).toBeUndefined();
     });
 
+    it("titles each page as its Markdown does, so people and agents read the same title", async () => {
+        for (const page of DOCS_PAGES) {
+            const markdown = await readFile(path.join(docsFolder, `${page.slug}.md`), "utf8");
+            expect(markdown.split("\n")[0], page.slug).toBe(`# ${page.title}`);
+        }
+    });
+
     it("renders a page with its group, title, the nav with its sections, and its neighbours", async () => {
         await show(slugPage("quickstart"));
         expect(await screen.findByRole("heading", { level: 1, name: "Quickstart" })).toBeTruthy();

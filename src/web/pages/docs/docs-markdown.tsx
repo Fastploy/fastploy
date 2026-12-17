@@ -39,8 +39,9 @@ export function docsHref(href: string) {
 
 function DocsLink({ href, children }: { href: string; children: ReactNode }) {
     const target = docsHref(href);
-    const page = target.startsWith("#") || /^\/docs(\/[\w-]+)?(#.*)?$/.test(target);
-    if (page) return <Link href={target}>{children}</Link>;
+    // A section of this page is a plain anchor: the router would resolve a bare `#…` against the site's root.
+    if (target.startsWith("#")) return <a href={target}>{children}</a>;
+    if (/^\/docs(\/[\w-]+)?(#.*)?$/.test(target)) return <Link href={target}>{children}</Link>;
     return (
         <a href={target} rel="noreferrer">
             {children}
@@ -84,7 +85,7 @@ function CodeBlock({ code, language = "" }: { code: string; language?: string })
         <div className="dc-code">
             <div className="dc-code-head">
                 <span>{language}</span>
-                <CopyButton value={code} label="code" className="dc-code-copy" />
+                <CopyButton value={code} label={language ? `${language} code` : "code"} className="dc-code-copy" />
             </div>
             <pre>
                 <code>{each(highlighted, (part) => part)}</code>
@@ -219,13 +220,13 @@ function leadIndex(tokens: Token[], title: number) {
 }
 
 /**
- * A page of Markdown as React: its first heading as the title, the paragraph after it as the lead, the rest as the
- * body, and the second-level headings for "On this page".
+ * A page of Markdown as React, without its title (the page shows the nav's name for it, which the Markdown's first
+ * heading matches): the paragraph after the title as the lead, the rest as the body, and the second-level headings
+ * for "On this page".
  */
 export function renderMarkdown(markdown: string) {
     const tokens = Lexer.lex(markdown);
     const first = tokens.findIndex((token) => token.type === "heading" && (token as Tokens.Heading).depth === 1);
-    const title = first === -1 ? "" : plainText((tokens[first] as Tokens.Heading).tokens);
     const context: RenderContext = { headings: [] };
     const leadAt = leadIndex(tokens, first);
     const lead = leadAt === -1 ? undefined : inline((tokens[leadAt] as Tokens.Paragraph).tokens, context);
@@ -233,5 +234,5 @@ export function renderMarkdown(markdown: string) {
         tokens.filter((_, index) => index !== first && index !== leadAt),
         context,
     );
-    return { title, lead, body, headings: context.headings };
+    return { lead, body, headings: context.headings };
 }

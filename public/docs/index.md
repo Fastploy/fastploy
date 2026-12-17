@@ -1,4 +1,4 @@
-# Fastploy
+# Introduction
 
 Fastploy runs your applications on your own Servers and operates everything underneath them: the container runtime, storage, the private network, HTTPS, backups, monitoring and updates, so they need no Docker. You connect Servers once. After that you deploy Apps, databases and cron jobs, and Fastploy keeps them running.
 
