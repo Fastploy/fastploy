@@ -111,12 +111,7 @@ describe("openLabel", () => {
     });
 
     it("names the Compute when the link opens the whole Compute", () => {
-        const offline = alert(
-            "SERVER_OFFLINE",
-            "Server eu-server-2 on Compute eu-server-1",
-            null,
-            "/compute/c-1",
-        );
+        const offline = alert("SERVER_OFFLINE", "Server eu-server-2 on Compute eu-server-1", null, "/compute/c-1");
         expect(openLabel(offline)).toBe("Open Compute eu-server-1");
     });
 });
