@@ -113,11 +113,14 @@ function Meter({
 }) {
     const value = view[measure];
     const past = value !== undefined && value >= levels[measure];
+    // How much is used shows on hover; screen readers hear it with the share, from inside the row's link.
+    const amount = measure === "disk" && past ? amountOf(server, "disk") : undefined;
     const label = (
         <span className="cp-m">
             <span className="mlabel">
                 {MEASURE_NAMES[measure]}{" "}
                 <b className={cn(past && "text-warn-text")}>{value === undefined ? "—" : `${value}%`}</b>
+                {amount && <span className="sr-only">, {amount}</span>}
             </span>
             <Progress
                 aria-label={MEASURE_NAMES[measure]}
@@ -126,7 +129,6 @@ function Meter({
             />
         </span>
     );
-    const amount = measure === "disk" && past ? amountOf(server, "disk") : undefined;
     if (!amount) return label;
     return (
         <Tooltip>
@@ -136,12 +138,19 @@ function Meter({
     );
 }
 
-/** The Server's name, with its address and system in the tooltip. */
+/**
+ * A Server's name, with its address and system on hover. The name sits inside the row's link, which keyboard focus
+ * reaches instead, so screen readers also hear them in its text; the details it opens show both.
+ */
 function ServerName({ view }: { view: ServerView }) {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <span className="mono">{view.name}</span>
+                <span className="mono">
+                    {view.name}
+                    {view.ip && <span className="sr-only">, {view.ip}</span>}
+                    {view.system && <span className="sr-only">, {view.system}</span>}
+                </span>
             </TooltipTrigger>
             <TooltipContent>
                 {view.ip ?? view.name}
