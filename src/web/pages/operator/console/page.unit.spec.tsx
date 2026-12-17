@@ -1,6 +1,8 @@
 vi.mock("@/web/components/breadcrumbs-setter", () => ({ default: () => null }));
 
-import { consoleHtml } from "@/__tests__/operator-console-test.utils";
+import { waitFor } from "@testing-library/react";
+import { consoleHtml, renderConsole } from "@/__tests__/operator-console-test.utils";
+import { ApiProblem } from "@/shared/api/problem";
 import { appContracts } from "@/shared/contracts/app";
 import OperatorOverviewPage from "./page";
 
@@ -139,4 +141,18 @@ it("shows a refused 2FA confirmation in Recent activity", async () => {
     });
     expect(html).toContain("Confirm identity with 2FA");
     expect(html).not.toContain("No activity yet");
+});
+
+it("says a failed read on its own, with no head still loading above it", async () => {
+    const { view } = renderConsole(<OperatorOverviewPage />, {
+        answer: (api) => {
+            api.answer(
+                appContracts.getOperatorOverview,
+                new ApiProblem(500, { title: "Internal Server Error", detail: "The overview failed." }),
+            );
+            api.answer(appContracts.listOperatorComputes, []);
+        },
+    });
+    await waitFor(() => expect(view.container.textContent).toContain("Something failed on our side."));
+    expect(view.container.querySelector('[aria-label="Loading"]')).toBeNull();
 });

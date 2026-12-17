@@ -105,7 +105,7 @@ export default function OperatorDependenciesPage() {
         <>
             <BreadcrumbSetter items={[{ name: "Platform console", url: "/operator" }, { name: "Dependencies" }]} />
             <ConsoleHead
-                loading={dependencies.data === undefined}
+                loading={dependencies.isPending}
                 title="Dependencies"
                 help={
                     <HelpDot

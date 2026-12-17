@@ -7,7 +7,8 @@ import { ConsoleHead } from "./console-ui";
 
 /**
  * A console read: its page's shape while it loads, the problem when it failed, and the page once it is there. A page
- * whose head is the answer (`answer`) holds the head's place too, so the answer lands where its placeholder was.
+ * whose head is the answer (`answer`) holds the head's place too, so the answer lands where its placeholder was; a
+ * failed read says so on its own, with no head still loading above it.
  */
 export function OperatorQuery<T>({
     query,
@@ -18,13 +19,7 @@ export function OperatorQuery<T>({
     answer?: boolean;
     children: (data: T) => ReactNode;
 }) {
-    if (query.isError)
-        return (
-            <>
-                {answer && <ConsoleHead loading />}
-                <ErrorBlock presentation={presentFailure(query.error)} />
-            </>
-        );
+    if (query.isError) return <ErrorBlock presentation={presentFailure(query.error)} />;
     if (query.data === undefined) return <ConsoleLoading answer={answer} />;
     return children(query.data);
 }
