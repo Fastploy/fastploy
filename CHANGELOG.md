@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.90.0](https://github.com/Fastploy/fastploy/compare/v0.89.1...v0.90.0) (2026-12-17)
+
+### Features
+
+* **ui:** the redesign's Projects cards, filled icons everywhere, and a better App panel ([#172](https://github.com/Fastploy/fastploy/issues/172)) ([94d8be4](https://github.com/Fastploy/fastploy/commit/94d8be409b73cbe87cb25e35bd91004cd12d29c5))
+
 ## [0.89.1](https://github.com/Fastploy/fastploy/compare/v0.89.0...v0.89.1) (2026-12-17)
 
 ### Bug Fixes
