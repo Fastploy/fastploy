@@ -119,3 +119,24 @@ it("says when nothing is connected yet, and when only some Compute is ready", as
         ),
     ).toBe("1 of 3 Compute needs attention");
 });
+
+it("shows a refused 2FA confirmation in Recent activity", async () => {
+    const html = await render({
+        recentAudit: [
+            {
+                id: "a-2",
+                action: "operator.step_up",
+                actorEmail: null,
+                actorRole: null,
+                targetType: "USER",
+                targetId: "u-1",
+                reason: null,
+                ipAddress: null,
+                createdAt: new Date("2020-01-01T00:00:00Z"),
+                outcome: "DENIED",
+            },
+        ],
+    });
+    expect(html).toContain("Confirm identity with 2FA");
+    expect(html).not.toContain("No activity yet");
+});
