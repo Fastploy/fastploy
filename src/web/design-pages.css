@@ -6347,3 +6347,530 @@ button.stat[aria-selected="true"] .stat-label {
         padding: 18px 14px;
     }
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Docs (docs.html): the home lists every page under its group; a page reads beside the nav of every page, with its
+   own sections under its name, which folds into a menu above the page on a narrow screen. Visitors get a slim header.
+   --------------------------------------------------------------------------------------------------------------- */
+.docs.dc-visitor {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 32px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+}
+.docs .dc-visitor-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--t-16);
+    font-weight: 600;
+    color: var(--ink);
+}
+
+/* Home */
+.docs .dc-hero {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 36px;
+}
+.docs .dc-hero h1 {
+    font-size: var(--t-24);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+.docs .dc-lede {
+    color: var(--ink-3);
+    font-size: var(--t-14);
+    max-width: 620px;
+}
+.docs .dc-agents {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.docs .dc-agents .sep-dot::before {
+    margin: 0;
+}
+.docs .dc-agents-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.docs .dc-agents-label svg {
+    width: 14px;
+    height: 14px;
+}
+.docs .dc-agents code {
+    font-family: var(--mono);
+    color: var(--ink-2);
+    background: var(--hover);
+    padding: 1px 6px;
+    border-radius: var(--r-xs);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.docs .dc-group + .dc-group {
+    margin-top: 32px;
+}
+.docs .dc-group h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--t-14);
+    font-weight: 600;
+    margin-bottom: 10px;
+}
+.docs .dc-links {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 16px;
+}
+.docs .dc-links a {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    padding: 10px 12px;
+    margin: 0 -12px;
+    border-radius: var(--r-lg);
+    transition: background var(--fast);
+}
+.docs .dc-links a:hover {
+    background: var(--hover);
+}
+.docs .dc-links b {
+    font-weight: 500;
+    color: var(--ink);
+    font-size: var(--t-13);
+}
+.docs .dc-links span {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    line-height: 1.45;
+}
+
+/* Page: the nav beside the article; the page column's own padding plus the design's 4px more above */
+.docs.dc-article {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 680px);
+    gap: 56px;
+    justify-content: center;
+    align-items: start;
+    padding: 4px 0 32px;
+}
+.docs .dc-toc {
+    position: sticky;
+    top: calc(var(--topbar) + 24px);
+    display: grid;
+    gap: 1px;
+    font-size: var(--t-13);
+}
+/* A nav taller than the window scrolls on its own, so its last pages stay in reach */
+.docs.dc-article > .dc-toc {
+    max-height: calc(100svh - var(--topbar) - 48px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.docs .dc-toc-group {
+    display: grid;
+    gap: 1px;
+}
+.docs .dc-toc .nav-label {
+    margin-top: 16px;
+}
+.docs .dc-toc-group:first-child .nav-label {
+    margin-top: 0;
+}
+.docs .dc-toc a {
+    display: block;
+    padding: 5px 10px;
+    border-radius: var(--r-sm);
+    color: var(--ink-3);
+}
+.docs .dc-toc a:hover {
+    color: var(--ink);
+    background: var(--hover);
+}
+.docs .dc-toc a[aria-current="page"] {
+    color: var(--ink);
+    background: var(--selected);
+    font-weight: 500;
+}
+.docs .dc-toc-sub {
+    display: grid;
+    margin: 2px 0 6px 10px;
+    padding-left: 10px;
+    border-left: 1px solid var(--line-strong);
+}
+.docs .dc-toc-sub a {
+    min-height: 24px;
+    padding: 3px 10px;
+    font-size: var(--t-12);
+}
+.docs .dc-toc-sub a.on {
+    color: var(--ink);
+}
+.docs .dc-menu {
+    display: none;
+}
+.docs .dc-menu summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-size: var(--t-13);
+    font-weight: 500;
+    color: var(--ink);
+}
+.docs .dc-menu summary::-webkit-details-marker {
+    display: none;
+}
+.docs .dc-menu summary svg {
+    margin-left: auto;
+    width: 14px;
+    height: 14px;
+    color: var(--ink-3);
+    transition: transform var(--fast);
+}
+.docs .dc-menu[open] summary svg {
+    transform: rotate(180deg);
+}
+.docs .dc-menu .dc-toc {
+    position: static;
+    margin-top: 8px;
+    padding: 8px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The article's type; its column stands while the nav beside it waits for the page's sections */
+.docs .dc-prose {
+    grid-column: 2;
+    min-width: 0;
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--ink-2);
+}
+.docs .dc-kicker {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.docs .dc-kicker svg {
+    width: 14px;
+    height: 14px;
+}
+.docs .dc-prose h1 {
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+}
+.docs .dc-lead {
+    margin-top: 12px;
+    font-size: 17px;
+    color: var(--ink-3);
+}
+.docs .dc-copy h2 {
+    margin: 44px 0 10px;
+    font-size: var(--t-20);
+    font-weight: 600;
+    color: var(--ink);
+    scroll-margin-top: calc(var(--topbar) + 24px);
+}
+.docs .dc-copy h3 {
+    margin: 28px 0 8px;
+    font-size: var(--t-16);
+    font-weight: 600;
+    color: var(--ink);
+    scroll-margin-top: calc(var(--topbar) + 24px);
+}
+.docs .dc-copy :is(h2, h3) a {
+    color: inherit;
+    text-decoration: none;
+}
+.docs .dc-copy p {
+    margin: 12px 0;
+}
+.docs .dc-copy :is(ol, ul) {
+    margin: 12px 0;
+    padding-left: 22px;
+}
+.docs .dc-copy ul {
+    list-style: disc;
+}
+.docs .dc-copy ul ::marker {
+    color: var(--ink-4);
+}
+.docs .dc-copy li {
+    margin: 6px 0;
+}
+.docs .dc-copy li > p {
+    margin: 0;
+}
+.docs .dc-copy a {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--ink-4);
+    text-underline-offset: 3px;
+    transition: text-decoration-color var(--fast);
+}
+.docs .dc-copy a:hover {
+    text-decoration-color: var(--ink-2);
+}
+.docs .dc-copy :not(pre) > code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    padding: 1px 5px;
+    border-radius: var(--r-xs);
+    background: var(--hover);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+.docs .dc-copy strong {
+    color: var(--ink);
+    font-weight: 600;
+}
+.docs .dc-copy hr {
+    margin: 44px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+/* Numbered lists as steps, each number in a circle */
+.docs .dc-copy .dc-steps {
+    list-style: none;
+    padding: 0;
+}
+.docs .dc-steps > li {
+    position: relative;
+    margin: 14px 0;
+    padding-left: 36px;
+}
+.docs .dc-steps > li::before {
+    content: counter(list-item);
+    position: absolute;
+    left: 0;
+    top: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: var(--t-12);
+    font-weight: 600;
+    line-height: 1;
+    color: var(--ink);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+/* Code blocks: a head with the language and the copy button over the code */
+.docs .dc-code {
+    margin: 16px 0;
+    border-radius: var(--r-lg);
+    background: var(--frame);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.docs .dc-code-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 6px 0 14px;
+    border-bottom: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink-3);
+}
+.docs .dc-code-head .dc-code-copy {
+    margin-left: auto;
+}
+/* Long lines wrap rather than scroll, so nothing in a block is out of reach of the keyboard */
+.docs .dc-code pre {
+    margin: 0;
+    padding: 12px 14px;
+    font-family: var(--mono);
+    font-size: var(--t-13);
+    line-height: 1.7;
+    color: var(--ink-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.docs .dc-code .tok-propertyName {
+    color: var(--accent-text);
+}
+/* Strings in the success text colour: the design's --chart-2 falls short of AA contrast on the dark ground */
+.docs .dc-code .tok-string {
+    color: var(--ok-text);
+}
+.docs .dc-code .tok-comment {
+    color: var(--ink-3);
+}
+.docs .dc-code .tok-punctuation {
+    color: var(--ink-3);
+}
+/* Tables wrap within their frame rather than scroll; the first column names things, in the code font */
+.docs .dc-table {
+    margin: 16px 0;
+    overflow: clip;
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+.docs .dc-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--t-13);
+}
+.docs .dc-table th {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    text-align: left;
+    font-size: var(--t-12);
+    font-weight: 500;
+    color: var(--ink-3);
+}
+.docs .dc-table td {
+    overflow-wrap: break-word;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    line-height: 1.5;
+    color: var(--ink-2);
+}
+.docs .dc-table tr:last-child td {
+    border-bottom: 0;
+}
+.docs .dc-table td.dc-key {
+    font-family: var(--mono);
+    font-size: var(--t-12);
+    color: var(--ink);
+    white-space: nowrap;
+}
+.docs .dc-table td.dc-key code {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    font-size: inherit;
+}
+/* A Markdown quote is a callout */
+.docs .dc-callout {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 10px;
+    margin: 20px 0;
+    padding: 12px 14px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-size: var(--t-14);
+    line-height: 1.6;
+}
+.docs .dc-callout > svg {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    color: var(--accent-text);
+}
+.docs .dc-callout p {
+    margin: 0;
+}
+.docs .dc-callout p + p {
+    margin-top: 8px;
+}
+/* Previous and next */
+.docs .dc-foot {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 56px;
+}
+.docs .dc-foot a {
+    display: grid;
+    gap: 2px;
+    padding: 14px 16px;
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 0 0 1px var(--line);
+    text-decoration: none;
+    transition: background var(--fast);
+}
+.docs .dc-foot a:hover {
+    background: var(--hover);
+}
+.docs .dc-foot a.next {
+    text-align: right;
+}
+.docs .dc-foot small {
+    font-size: var(--t-12);
+    color: var(--ink-3);
+    line-height: 1.5;
+}
+.docs .dc-foot b {
+    font-weight: 500;
+    color: var(--ink);
+    font-size: var(--t-14);
+    line-height: 1.5;
+}
+@media (max-width: 1000px) {
+    .docs .dc-links {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .docs.dc-article {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+        padding: 0 0 16px;
+    }
+    .docs.dc-article > .dc-toc {
+        display: none;
+    }
+    .docs .dc-prose {
+        grid-column: 1;
+    }
+    .docs .dc-menu {
+        display: block;
+        margin-bottom: 20px;
+    }
+}
+@media (max-width: 767px) {
+    .docs .dc-links {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+    .docs.dc-article {
+        padding-bottom: 16px;
+    }
+    .docs .dc-prose h1 {
+        font-size: var(--t-24);
+    }
+    .docs .dc-code pre {
+        font-size: var(--t-12);
+    }
+    .docs .dc-table :is(th, td) {
+        padding-inline: 10px;
+    }
+    .docs .dc-table td.dc-key {
+        white-space: normal;
+    }
+    .docs .dc-foot {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .docs .dc-foot a.next {
+        text-align: left;
+    }
+}

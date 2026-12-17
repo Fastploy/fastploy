@@ -13,6 +13,7 @@ import { Toaster } from "@/web/components/ui/sonner";
 import { TooltipProvider } from "@/web/components/ui/tooltip";
 import type { DashboardClients } from "@/web/lib/api/dashboard-clients";
 import { AppProviders, useSignedIn } from "@/web/lib/app-providers";
+import { useSignedInGuess } from "@/web/lib/hooks/use-signed-in-guess";
 import { documentCookies, readSidebarPrefs, readTimeZonePrefs } from "@/web/lib/utils/browser-prefs.utils";
 import { AppFrame } from "./shell/app-frame";
 import { BreadcrumbsGenerator } from "./shell/breadcrumbs-generator";
@@ -33,6 +34,8 @@ function Page() {
  * anyone without a session cookie from any other page to sign-in, so another page almost always opens signed in.
  */
 const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(\/|$)/;
+/** The docs read the same signed in or not, so they paint at once, in the frame they will most likely end in. */
+const DOCS = /^\/docs(\/|$)/;
 
 /**
  * The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. A standalone page (sign-in,
@@ -41,6 +44,7 @@ const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(\/|$)/;
  */
 function Frame() {
     const signedIn = useSignedIn();
+    const guess = useSignedInGuess(signedIn);
     const pathname = useLocation({ select: (location) => location.pathname });
     const standalone = useMatches({ select: (matches) => matches.some((match) => match.staticData?.standalone) });
     if (standalone)
@@ -49,6 +53,7 @@ function Frame() {
                 <Outlet />
             </Suspense>
         );
+    const docs = DOCS.test(pathname);
     // While /me answers, a dashboard page already stands in its frame, so nothing moves when it arrives.
     if (signedIn === undefined && !PUBLIC_PAGES.test(pathname))
         return (
@@ -59,7 +64,14 @@ function Frame() {
                 </PageViewport>
             </AppFrame>
         );
-    if (signedIn === undefined) return <PageSkeleton />;
+    if (signedIn === undefined && docs && guess)
+        return (
+            <AppFrame prefs={readSidebarPrefs(documentCookies())} sidebar={null}>
+                <header className="topbar" />
+                <Page />
+            </AppFrame>
+        );
+    if (signedIn === undefined && !docs) return <PageSkeleton />;
     if (!signedIn)
         return (
             <main className="flex min-h-svh min-w-0 flex-col">

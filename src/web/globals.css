@@ -789,23 +789,6 @@
         position: relative;
         z-index: 10;
     }
-
-    /* Docs code blocks: YAML keys, strings and comments in the product's state colours, never orange. */
-    .docs-code .tok-propertyName {
-        color: var(--info);
-    }
-
-    .docs-code .tok-string {
-        color: var(--success);
-    }
-
-    .docs-code .tok-comment {
-        color: var(--text-tertiary);
-    }
-
-    .docs-code .tok-punctuation {
-        color: var(--muted-foreground);
-    }
 }
 
 @keyframes canvas-progress {

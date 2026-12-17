@@ -45,7 +45,7 @@ vi.mock("./shell/breadcrumbs-generator", () => ({ BreadcrumbsGenerator: () => <i
 
 import RootLayout from "./root";
 
-async function renderRoot(staticData: { standalone?: boolean } = {}) {
+async function renderRoot(url = "/", staticData: { standalone?: boolean } = {}) {
     const rootRoute = createRootRoute({ component: RootLayout });
     const page = createRoute({
         getParentRoute: () => rootRoute,
@@ -53,9 +53,10 @@ async function renderRoot(staticData: { standalone?: boolean } = {}) {
         staticData,
         component: () => <p>page</p>,
     });
+    const docs = createRoute({ getParentRoute: () => rootRoute, path: "/docs", component: () => <p>docs</p> });
     const router = createRouter({
-        routeTree: rootRoute.addChildren([page]),
-        history: createMemoryHistory({ initialEntries: ["/"] }),
+        routeTree: rootRoute.addChildren([page, docs]),
+        history: createMemoryHistory({ initialEntries: [url] }),
     });
     render(<RouterProvider router={router} />);
     await router.load();
@@ -63,7 +64,8 @@ async function renderRoot(staticData: { standalone?: boolean } = {}) {
 
 beforeEach(() => {
     // biome-ignore lint/suspicious/noDocumentCookie: expiring the test's own cookies between cases.
-    for (const name of ["fp-sidebar-collapsed", "fp-time-zone"]) document.cookie = `${name}=; max-age=0; path=/`;
+    for (const name of ["fp-sidebar-collapsed", "fp-time-zone", "fp-signed-in"])
+        document.cookie = `${name}=; max-age=0; path=/`;
 });
 afterEach(cleanup);
 
@@ -103,11 +105,34 @@ describe("RootLayout", () => {
         "shows a standalone page alone and at once, signed in or still asking (%s)",
         async (signedIn) => {
             mocks.signedIn = signedIn;
-            await renderRoot({ standalone: true });
+            await renderRoot("/", { standalone: true });
             expect(await screen.findByText("page")).toBeTruthy();
             expect(screen.queryByTestId("frame")).toBeNull();
             expect(screen.queryByText("sidebar")).toBeNull();
             expect(screen.queryByText("live-status")).toBeNull();
         },
     );
+
+    it("paints the docs at once while /me answers, in the frame this browser was last in", async () => {
+        mocks.signedIn = undefined;
+        await renderRoot("/docs");
+        // Never signed in here: the docs alone, as a visitor reads them.
+        expect(await screen.findByText("docs")).toBeTruthy();
+        expect(screen.queryByTestId("frame")).toBeNull();
+        cleanup();
+        // biome-ignore lint/suspicious/noDocumentCookie: the hint under test.
+        document.cookie = "fp-signed-in=1; path=/";
+        await renderRoot("/docs");
+        // Signed in last time: the product's frame, its sidebar still to come, around the page.
+        expect(await screen.findByText("docs")).toBeTruthy();
+        expect(screen.getByTestId("frame")).toBeTruthy();
+        expect(screen.queryByText("sidebar")).toBeNull();
+    });
+
+    it("remembers whether this browser is signed in once /me answers", async () => {
+        mocks.signedIn = true;
+        await renderRoot();
+        await screen.findByText("page");
+        expect(document.cookie).toContain("fp-signed-in=1");
+    });
 });

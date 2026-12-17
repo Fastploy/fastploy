@@ -14,7 +14,7 @@ import { appContracts } from "@/shared/contracts/app";
 import DocsPage from "./$slug/page";
 import { DOCS_GROUPS, DOCS_PAGES, docsPath, findDocsPage } from "./docs-pages";
 import DocsLayout from "./layout";
-import DocsIndexPage from "./page";
+import DocsHomePage from "./page";
 
 const docsFolder = path.join(process.cwd(), "public", "docs");
 
@@ -73,32 +73,47 @@ describe("docs pages", () => {
         for (const page of DOCS_PAGES)
             expect(existsSync(path.join(docsFolder, `${page.slug}.md`)), page.slug).toBe(true);
         expect(DOCS_GROUPS).toEqual(["Get started", "Guides", "Reference"]);
-        expect(docsPath("index")).toBe("/docs");
+        expect(docsPath("index")).toBe("/docs/index");
         expect(docsPath("cli")).toBe("/docs/cli");
         expect(findDocsPage("missing")).toBeUndefined();
     });
 
-    it("renders a page with its title, the Markdown link, on this page, and its neighbours", async () => {
+    it("renders a page with its group, title, the nav with its sections, and its neighbours", async () => {
         await show(slugPage("quickstart"));
         expect(await screen.findByRole("heading", { level: 1, name: "Quickstart" })).toBeTruthy();
-        expect(screen.getByRole("link", { name: "This page as Markdown, for agents" }).getAttribute("href")).toBe(
-            "/docs/quickstart.md",
-        );
-        expect(screen.getByText("On this page")).toBeTruthy();
-        expect(screen.getByRole("link", { name: "Previous: Introduction" }).getAttribute("href")).toBe("/docs");
-        expect(screen.getByRole("link", { name: "Next: AI agents" }).getAttribute("href")).toBe("/docs/agents");
+        expect(screen.getAllByText("Get started").length).toBeGreaterThan(0);
+        // The nav beside the page and the menu that stands for it on a narrow screen both mark it; the nav lists its sections.
+        const current = screen.getAllByRole("link", { name: "Quickstart" });
+        expect(current.every((link) => link.getAttribute("aria-current") === "page")).toBe(true);
+        await waitFor(() => expect(document.querySelectorAll(".dc-toc-sub").length).toBe(1));
+        const sections = [...document.querySelectorAll(".dc-toc-sub")];
+        expect(sections[0].querySelectorAll("a").length).toBeGreaterThan(1);
+        expect(screen.getByRole("link", { name: "Previous Introduction" }).getAttribute("href")).toBe("/docs/index");
+        expect(screen.getByRole("link", { name: "Next AI agents" }).getAttribute("href")).toBe("/docs/agents");
         expect(document.title).toBe("Quickstart · Fastploy docs");
     });
 
-    it("renders the introduction at /docs, and nothing for unknown pages or the index slug", async () => {
-        await show(<DocsIndexPage />);
-        expect(await screen.findByRole("heading", { level: 1, name: "Fastploy" })).toBeTruthy();
-        expect(screen.queryByRole("link", { name: /^Previous/ })).toBeNull();
+    it("lists every page under its group at /docs, with where agents start", async () => {
+        await show(<DocsHomePage />);
+        expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeTruthy();
+        expect(screen.getByText("/llms.txt")).toBeTruthy();
+        for (const group of DOCS_GROUPS) expect(screen.getByRole("region", { name: group })).toBeTruthy();
+        for (const page of DOCS_PAGES)
+            expect(screen.getByRole("link", { name: `${page.title} ${page.description}` }).getAttribute("href")).toBe(
+                docsPath(page.slug),
+            );
         expect(document.title).toBe("Fastploy docs");
+    });
+
+    it("renders the introduction at /docs/index, and nothing for unknown pages", async () => {
+        await show(slugPage("index"));
+        expect(await screen.findByRole("heading", { level: 1, name: "Introduction" })).toBeTruthy();
+        await waitFor(() => expect(screen.getByText(/runs your applications/)).toBeTruthy());
+        expect(screen.queryByRole("link", { name: /^Previous/ })).toBeNull();
+        expect(document.title).toBe("Introduction · Fastploy docs");
         cleanup();
         const silenced = vi.spyOn(console, "error").mockImplementation(() => undefined);
         await expect(show(slugPage("missing"))).rejects.toMatchObject({ isNotFound: true });
-        await expect(show(slugPage("index"))).rejects.toMatchObject({ isNotFound: true });
         silenced.mockRestore();
         cleanup();
         await show(slugPage("api"));
@@ -106,11 +121,10 @@ describe("docs pages", () => {
         expect(screen.queryByRole("link", { name: /^Next/ })).toBeNull();
     });
 
-    it("shows visitors a header with sign in, and the index with the current page marked", async () => {
+    it("shows visitors a header with sign in", async () => {
         await showLayout("/docs/quickstart");
         expect((await screen.findByRole("link", { name: "Sign in" })).getAttribute("href")).toBe("/auth");
-        const current = screen.getAllByRole("link", { name: "Quickstart" });
-        expect(current.every((link) => link.getAttribute("aria-current") === "page")).toBe(true);
+        expect(document.cookie).toContain("fp-signed-in=0");
     });
 
     it("leaves the header out for someone signed in, who reads the docs inside the product", async () => {
@@ -133,6 +147,6 @@ describe("docs pages", () => {
         });
         await showLayout("/elsewhere");
         await waitFor(() => expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull());
-        expect(screen.getByText("Documentation")).toBeTruthy();
+        expect(document.cookie).toContain("fp-signed-in=1");
     });
 });
