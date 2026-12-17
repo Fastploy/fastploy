@@ -58,8 +58,8 @@ export function PublicIntro({ children }: { children: ReactNode }) {
 }
 
 /**
- * A step that replaces the card's intro and form: a notice, a code to enter, an outcome. Outside a public card, such
- * as in the sign-in dialog, it is only its contents.
+ * A step that replaces the card's intro and form: a notice, a code to enter, an outcome. In the sign-in dialog it is
+ * the dialog's body, under the dialog's own title.
  */
 export function PublicTakeover({ children, className }: { children: ReactNode; className?: string }) {
     return <div className={cn("pb-takeover", className)}>{children}</div>;
