@@ -15,7 +15,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/too
 import { cn } from "@/web/lib/utils/utils";
 import { RoleChips, useForgetServer } from "./$computeId/compute-servers";
 import {
-    diskAmount,
+    amountOf,
+    downLine,
     failover,
     MEASURE_NAMES,
     type Measure,
@@ -80,14 +81,18 @@ function RollupBit({
 }
 
 function RollupLine({ computeId, state }: { computeId: string; state: Rollup }) {
-    const first = state.tone === "danger" || state.lost.length > 0 ? state.lost : state.warn;
     return (
         <>
-            <RollupBit computeId={computeId} text={state.text} tone={state.tone} list={first} />
+            <RollupBit computeId={computeId} text={state.text} tone={state.tone} list={state.servers} />
             {state.also && (
                 <>
                     <span className="sep-dot" />
-                    <RollupBit computeId={computeId} text={state.also} tone="warn" list={state.warn} />
+                    <RollupBit
+                        computeId={computeId}
+                        text={state.also.text}
+                        tone={state.also.tone}
+                        list={state.also.servers}
+                    />
                 </>
             )}
         </>
@@ -121,7 +126,7 @@ function Meter({
             />
         </span>
     );
-    const amount = measure === "disk" && past ? diskAmount(server) : undefined;
+    const amount = measure === "disk" && past ? amountOf(server, "disk") : undefined;
     if (!amount) return label;
     return (
         <Tooltip>
@@ -150,10 +155,13 @@ function ServerName({ view }: { view: ServerView }) {
 function ServerRow({
     computeId,
     server,
+    othersUp,
     levels,
 }: {
     computeId: string;
     server: ComputeServerModel;
+    /** Whether another of the Compute's Servers is up to take a down one's Replicas. */
+    othersUp: boolean;
     levels: UsageLevels;
 }) {
     const view = serverView(server);
@@ -166,7 +174,9 @@ function ServerRow({
         </>
     );
     if (view.state !== "online")
-        return <DownRow computeId={computeId} server={server} view={view} href={href} about={about} />;
+        return (
+            <DownRow computeId={computeId} server={server} view={view} href={href} about={about} othersUp={othersUp} />
+        );
     return (
         <Link className="cp-srv" href={href}>
             <span className="name">
@@ -199,12 +209,14 @@ function DownRow({
     view,
     href,
     about,
+    othersUp,
 }: {
     computeId: string;
     server: ComputeServerModel;
     view: ServerView;
     href: string;
     about: ReactNode;
+    othersUp: boolean;
 }) {
     const forget = useForgetServer(
         computeId,
@@ -227,11 +239,7 @@ function DownRow({
             <span className="nodata">No data</span>
             <IconChevronRight className="chev" aria-hidden="true" />
             <div className="lost-line">
-                <span>
-                    {lost
-                        ? "Its Replicas are replaced on the other Servers until it is back"
-                        : "Fastploy has not heard from it; it counts as lost after 5 minutes"}
-                </span>
+                <span>{downLine(lost ? "lost" : "offline", othersUp)}</span>
                 {server.forgettable && (
                     <span className="acts">
                         <Button size="xs" variant="outline" onClick={() => void forget()}>
@@ -251,7 +259,7 @@ function ordered(servers: ComputeServerModel[], levels: UsageLevels) {
         const view = serverView(server);
         if (view.state === "lost") return 3;
         if (view.state === "offline") return 2;
-        return pastLevel(view, levels) ? RANK.warn : RANK.ok;
+        return view.problems.length > 0 || pastLevel(view, levels) ? RANK.warn : RANK.ok;
     };
     return [...servers].sort((a, b) => rank(b) - rank(a));
 }
@@ -417,7 +425,8 @@ function ServerRows({ compute, page, levels }: { compute: ComputeSummary; page?:
         );
     }
     if (!page.servers) {
-        return <div className="list-group cp-none">Can't reach its Servers right now.</div>;
+        // Only a Compute being removed answers without its Servers.
+        return <div className="list-group cp-none">Its Servers are being cleaned and removed.</div>;
     }
     if (page.servers.length === 0) {
         return (
@@ -441,7 +450,13 @@ function ServerRows({ compute, page, levels }: { compute: ComputeSummary; page?:
                 limit={SERVERS_SHOWN}
                 noun="Servers"
                 rows={ordered(page.servers, levels).map((server) => (
-                    <ServerRow key={server.name} computeId={compute.id} server={server} levels={levels} />
+                    <ServerRow
+                        key={server.name}
+                        computeId={compute.id}
+                        server={server}
+                        othersUp={page.servers?.some((other) => other.connected && other.name !== server.name) ?? false}
+                        levels={levels}
+                    />
                 ))}
             />
         </div>
@@ -504,8 +519,8 @@ export function FleetLine({
         </span>,
         ...(state.also
             ? [
-                  <span key="also" className="text-warn-text">
-                      {state.also}
+                  <span key="also" className={state.also.tone === "danger" ? "text-danger-text" : "text-warn-text"}>
+                      {state.also.text}
                   </span>,
               ]
             : []),

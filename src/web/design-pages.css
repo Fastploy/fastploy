@@ -6168,7 +6168,8 @@ button.stat[aria-selected="true"] .stat-label {
     .compute .cp-show-sm {
         display: inline;
     }
-    .compute .cp-res.folded > :nth-child(n + 4) {
+    /* A Server still installing or being removed carries what to do, so the fold never hides it. */
+    .compute .cp-res.folded > :nth-child(n + 4):not(.cp-keep) {
         display: none;
     }
     .compute .cp-res-more {

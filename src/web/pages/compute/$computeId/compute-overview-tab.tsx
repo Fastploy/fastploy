@@ -1,4 +1,10 @@
-import { IconInfoCircle, IconPlus, IconShieldCheckFilled } from "@tabler/icons-react";
+import {
+    IconAlertCircle,
+    IconAlertTriangle,
+    IconInfoCircle,
+    IconPlus,
+    IconShieldCheckFilled,
+} from "@tabler/icons-react";
 import type { OutputOf } from "@/shared/api/client";
 import type { computeContracts } from "@/shared/contracts/app/compute";
 import EmptyState from "@/web/components/custom/empty-state";
@@ -17,10 +23,10 @@ function FailoverNotice({ page }: { page: ComputePage }) {
     const servers = page.servers ?? [];
     const down = servers.filter(({ connected }) => !connected);
     if (servers.length !== 1 && down.length === 0) return null;
-    const { text, detail } = failover(servers);
+    const { tone, text, detail } = failover(servers);
     return (
-        <div className="cp-notice">
-            <IconInfoCircle aria-hidden="true" />
+        <div className={cn("cp-notice", tone === "danger" && "danger")}>
+            {tone === "danger" ? <IconAlertCircle aria-hidden="true" /> : <IconInfoCircle aria-hidden="true" />}
             <div className="grow">
                 <div className="what">{down.length > 0 ? text : "No failover"}</div>
                 <div className="next">{detail}</div>
@@ -37,15 +43,23 @@ function FailoverNotice({ page }: { page: ComputePage }) {
     );
 }
 
+/** The failover line's mark: a shield while it holds, a warning while it is used up, an alert with nothing up. */
+function FailoverMark({ tone }: { tone: ReturnType<typeof failover>["tone"] }) {
+    if (tone === "danger") return <IconAlertCircle aria-hidden="true" className="text-danger-text" />;
+    if (tone === "warn") return <IconAlertTriangle aria-hidden="true" className="text-warn-text" />;
+    return <IconShieldCheckFilled aria-hidden="true" className="text-ok-text" />;
+}
+
 /** The Compute's Overview tab: its Servers, each a column that opens its details, and what losing one would do. */
 export default function ComputeOverviewTab({ page, levels }: { page: ComputePage; levels: UsageLevels }) {
     const [openServer, setOpenServer] = useServerParam();
     if (!page.servers) {
+        // Only a Compute being removed answers without its Servers.
         return (
             <EmptyState
                 size="sm"
-                title="Can't load Servers"
-                description="Fastploy can't reach this Compute. Refresh to try again."
+                title="Removing this Compute"
+                description="Its Servers are being cleaned and removed."
             />
         );
     }
@@ -85,10 +99,7 @@ export default function ComputeOverviewTab({ page, levels }: { page: ComputePage
                 {page.servers.length > 1 && (
                     <div className="cp-res-cap">
                         <span className="cap-main">
-                            <IconShieldCheckFilled
-                                aria-hidden="true"
-                                className={cn(tone === "ok" ? "text-ok-text" : "text-warn-text")}
-                            />
+                            <FailoverMark tone={tone} />
                             <span className="what">
                                 {text}: {detail}
                             </span>

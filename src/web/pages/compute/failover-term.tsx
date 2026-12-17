@@ -7,7 +7,14 @@ export function FailoverTerm({ state }: { state: ReturnType<typeof failover> }) 
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <button type="button" className={cn("cp-term", state.tone === "warn" && "text-warn-text")}>
+                <button
+                    type="button"
+                    className={cn(
+                        "cp-term",
+                        state.tone === "warn" && "text-warn-text",
+                        state.tone === "danger" && "text-danger-text",
+                    )}
+                >
                     {state.text}
                 </button>
             </TooltipTrigger>
