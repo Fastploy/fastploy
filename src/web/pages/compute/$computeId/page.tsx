@@ -5,6 +5,7 @@ import { computeContracts } from "@/shared/contracts/app/compute";
 import { describeStatus } from "@/shared/status/registry";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
 import { ErrorBlock } from "@/web/components/custom/error-block";
+import { LearnMore } from "@/web/components/custom/learn-more";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
@@ -35,18 +36,30 @@ export default function ComputeDetailPage({ computeId }: { computeId: string }) 
 
 type ComputePage = OutputOf<typeof computeContracts.getCompute>;
 
-/** The head while the Compute loads, at the size it will have, so nothing moves when it arrives. */
-function LoadingHead() {
+const COLUMNS = ["first", "second", "third"];
+
+/** The head, the tabs and the Server columns while the Compute loads, at their sizes, so nothing moves. */
+function LoadingPage() {
     return (
-        <div className="page-head" role="status" aria-label="Loading the Compute">
-            <div className="min-w-0">
-                <div className="cp-head-title">
-                    <Skeleton className="mark lg" />
-                    <Skeleton className="h-6 w-40" />
+        <div role="status" aria-label="Loading the Compute">
+            <div className="page-head">
+                <div className="min-w-0">
+                    <div className="cp-head-title">
+                        <Skeleton className="mark lg" />
+                        <Skeleton className="h-6 w-40" />
+                    </div>
+                    <div className="sub">
+                        <Skeleton className="h-3.5 w-72 max-w-full" />
+                    </div>
                 </div>
-                <p className="sub">
-                    <Skeleton className="h-3.5 w-72 max-w-full" />
-                </p>
+            </div>
+            <div className="cp-page-tabs">
+                <Skeleton className="h-8 w-80 max-w-full" />
+            </div>
+            <div className="cp-res">
+                {COLUMNS.map((column) => (
+                    <Skeleton key={column} className="h-56" />
+                ))}
             </div>
         </div>
     );
@@ -58,7 +71,8 @@ function ComputeDetail({ computeId }: { computeId: string }) {
     if (!page.data) {
         return (
             <div className="compute">
-                {page.error ? <ErrorBlock presentation={presentFailure(page.error)} /> : <LoadingHead />}
+                <BreadcrumbSetter items={[{ name: "Compute", url: "/compute" }]} />
+                {page.error ? <ErrorBlock presentation={presentFailure(page.error)} /> : <LoadingPage />}
             </div>
         );
     }
@@ -112,7 +126,15 @@ function ComputeDetail({ computeId }: { computeId: string }) {
 
                 {/* Destructive actions live last, never on the tab people land on. */}
                 <TabsContent value="settings" className="mt-0">
-                    <SetSection title="Build capacity" description="How much CPU and memory each build gets.">
+                    <SetSection
+                        title="Build capacity"
+                        description={
+                            <>
+                                How much CPU and memory each build gets. Leave blank for defaults.{" "}
+                                <LearnMore href="/docs/builds" />
+                            </>
+                        }
+                    >
                         <BuildCapacitySettings computeId={compute.id} servers={servers ?? []} />
                     </SetSection>
                     <SetSection
@@ -153,7 +175,7 @@ function SetSection({
     children,
 }: {
     title: string;
-    description: string;
+    description: React.ReactNode;
     children: React.ReactNode;
 }) {
     return (

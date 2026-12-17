@@ -7,7 +7,6 @@ import { BUILD_RESOURCE_DEFAULTS, buildSettingsZodModel } from "@/shared/model/b
 import type { ServerInfoModel } from "@/shared/model/server-info.model";
 import { Constants } from "@/shared/utils/constants";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
-import { LearnMore } from "@/web/components/custom/learn-more";
 import { CoresInput, MegabytesInput } from "@/web/components/custom/resource-inputs";
 import { formatCores, formatMegabytes } from "@/web/components/custom/resource-inputs.utils";
 import { SettingsFormCard } from "@/web/components/custom/settings-form-card";
@@ -62,18 +61,7 @@ function BuildCapacityForm({
     });
 
     return (
-        <SettingsFormCard
-            title="Build capacity"
-            description={
-                <>
-                    How much CPU and memory each build gets. Leave blank for defaults. <LearnMore href="/docs/builds" />
-                </>
-            }
-            form={form}
-            mutation={save}
-            saved="Build settings saved"
-            contentClassName="space-y-6"
-        >
+        <SettingsFormCard form={form} mutation={save} saved="Build settings saved" contentClassName="space-y-6">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <BuildServerField form={form} servers={servers} />
             </div>

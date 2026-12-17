@@ -41,13 +41,7 @@ function RegistryStorageForm({
     });
 
     return (
-        <SettingsFormCard
-            title="Image storage"
-            description="Where built images are kept. Switching starts empty, so redeploy your Apps afterwards."
-            form={form}
-            mutation={save}
-            saved="Image storage saved"
-        >
+        <SettingsFormCard form={form} mutation={save} saved="Image storage saved">
             <SelectFormField
                 form={form}
                 name="registryStorageLocation"
