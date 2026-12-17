@@ -403,9 +403,9 @@ function ListFoot({
     onMore: () => void;
 }) {
     return (
-        <div className="op-foot" hidden={hidden}>
+        <div className="list-foot" hidden={hidden}>
             <span>{pager ? pager.text : `Showing ${fmt(count)} of ${fmt(total)}`}</span>
-            <span className="op-grow" />
+            <span className="grow" />
             {pager
                 ? pager.actions
                 : count < total && (

@@ -6,8 +6,8 @@ import {
 import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { RegistryConnectionView } from "@/shared/contracts/app/integrations";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useDeleteCredential } from "../integration-actions";
 import { EditDeleteMenu, IntegrationRow, IntegrationRows, RowMark } from "../integration-card";
 import { RegistryConnectionDialog } from "./registry-connection-dialog";
@@ -20,15 +20,15 @@ const providers: Record<string, { label: string; icon: React.ComponentType }> = 
 const genericProvider = { label: "Other registry", icon: ProductIcon.containerRegistry };
 
 export function RegistryConnectionsList({ connections }: { connections: RegistryConnectionView[] }) {
-    const paged = usePagedItems(connections);
+    const paged = useShowAll(connections, { limit: 5, noun: "registries" });
     return (
         <div>
             <IntegrationRows>
                 {paged.items.map((connection) => (
                     <RegistryConnectionRow key={connection.id} connection={connection} />
                 ))}
+                {paged.more}
             </IntegrationRows>
-            {paged.pager}
         </div>
     );
 }

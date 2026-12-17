@@ -14,7 +14,7 @@ import {
 } from "@/shared/model/system-updates.model";
 import { formatWindowStart, weekdayNames } from "@/shared/utils/restart-window.utils";
 import { FilterPicker, SearchPicker } from "@/web/components/custom/filter-picker";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusWord } from "@/web/components/custom/status-word";
 import type { WordTone } from "@/web/components/custom/status-word.utils";

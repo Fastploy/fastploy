@@ -1,4 +1,4 @@
-import { IconChevronDown } from "@tabler/icons-react";
+import { ShowAllButton } from "@/web/components/custom/list-limit";
 import { cn } from "@/web/lib/utils/utils";
 import type { RowLimit } from "./monitoring-tables.utils";
 
@@ -8,15 +8,7 @@ export function TableMore({ limit, noun, columns }: { limit: RowLimit; noun: str
     return (
         <tr className={cn("more-row", limit.open && "open")}>
             <td colSpan={columns}>
-                <button
-                    type="button"
-                    className="focus-visible:focus-ring-inset"
-                    aria-expanded={limit.open}
-                    onClick={limit.toggle}
-                >
-                    <IconChevronDown aria-hidden="true" />
-                    <span>{limit.open ? "Show fewer" : `Show all ${limit.total} ${noun}`}</span>
-                </button>
+                <ShowAllButton open={limit.open} total={limit.total} noun={noun} onToggle={limit.toggle} />
             </td>
         </tr>
     );

@@ -1,4 +1,4 @@
-import { IconCirclePlusFilled as PlusIcon, IconUnlink as UnlinkIcon } from "@tabler/icons-react";
+import { IconPlus as PlusIcon, IconUnlink as UnlinkIcon } from "@tabler/icons-react";
 import { appContracts } from "@/shared/contracts/app";
 import type { DateFormat } from "@/shared/format/date";
 import type { CloudflareConnectionItem, CloudflareConnectionView } from "@/shared/model/cloudflare.model";

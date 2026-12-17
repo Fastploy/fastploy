@@ -19,3 +19,19 @@ export function docsPath(slug: string) {
 export function findDocsPage(slug: string) {
     return DOCS_PAGES.find((page) => page.slug === slug);
 }
+
+/** The page's Markdown, as `public/docs` serves it to agents; it changes only with a release. */
+async function fetchDocsMarkdown(slug: string) {
+    const response = await fetch(`/docs/${slug}.md`);
+    if (!response.ok) throw new Error(`The docs page ${slug} answered ${response.status}.`);
+    return response.text();
+}
+
+/** One page's Markdown as a query: its route's loader starts it, so the page opens with its text. */
+export function docsMarkdownQuery(slug: string) {
+    return {
+        queryKey: ["docs", slug],
+        queryFn: () => fetchDocsMarkdown(slug),
+        staleTime: Number.POSITIVE_INFINITY,
+    } as const;
+}

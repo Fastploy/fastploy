@@ -5,9 +5,9 @@ import { formatBytes } from "@/shared/format/number";
 import { scopingOf } from "@/shared/utils/storage-scoping.utils";
 import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import FastployLogo from "@/web/components/custom/fastploy-logo";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Progress } from "@/web/components/ui/progress";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { usageTone } from "@/web/lib/utils/usage-tone.utils";
 
 /** What the Organization's backups take on Fastploy Backups, against its allowance. */
@@ -26,7 +26,7 @@ export function StorageConnectionsList({
     backupsUsage?: StorageUsage;
     computeStorage?: ComputeStorageUsageView[];
 }) {
-    const paged = usePagedItems(connections);
+    const paged = useShowAll(connections, { limit: 5, noun: "connections" });
     const keptIn = (connection: StorageConnectionView) =>
         computeStorage.filter(
             ({ storageConnectionId }) => storageConnectionId === (connection.managed ? null : connection.id),
@@ -46,8 +46,8 @@ export function StorageConnectionsList({
                         <OwnStorageRow key={connection.id} connection={connection} computes={keptIn(connection)} />
                     ),
                 )}
+                {paged.more}
             </IntegrationRows>
-            {paged.pager}
         </div>
     );
 }

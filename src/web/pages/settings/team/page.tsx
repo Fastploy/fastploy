@@ -1,4 +1,4 @@
-import { IconCirclePlusFilled as PlusIcon } from "@tabler/icons-react";
+import { IconPlus as PlusIcon } from "@tabler/icons-react";
 import { useState } from "react";
 import type { OutputOf } from "@/shared/api/client";
 import { appContracts } from "@/shared/contracts/app";

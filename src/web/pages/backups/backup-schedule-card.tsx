@@ -3,7 +3,7 @@ import {
     IconDownload as Download,
     IconDots as More,
     IconPlayerPlay as Play,
-    IconRotate as Restore,
+    IconHistory as Restore,
     IconServer2 as ServerIcon,
     IconTrash as Trash,
 } from "@tabler/icons-react";
@@ -11,6 +11,7 @@ import { useId, useState } from "react";
 import { BACKUP_ENGINE_BY_APP_TYPE } from "@/shared/model/backup-policy-edit.model";
 import type { BackupPolicyRow } from "@/shared/model/backup-policy-row.model";
 import { describeStatus } from "@/shared/status/registry";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { RestoreElsewhereDialog } from "@/web/components/custom/restore-elsewhere-dialog";
@@ -21,10 +22,8 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
-import { ListRowGroup } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { resolveAppIconSource } from "@/web/lib/utils/app-icon.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -51,23 +50,21 @@ const TICKS = 14;
 
 /**
  * One Backup schedule as the design's row: what it backs up and where, its latest Backups as ticks, when the last
- * ended, then its size and next run, or its actions under the pointer. It opens to list its Backups.
+ * ended, then its size and next run, or its actions under the pointer. It starts closed and opens to list its Backups.
  */
 export function BackupScheduleCard({
     policy,
     actions,
-    defaultOpen,
     app,
     environmentName,
 }: {
     policy: BackupPolicyRow;
     /** None for a person who sees these Backups but can't change their App. */
     actions?: BackupActions;
-    defaultOpen: boolean;
     app?: ScheduleApp;
     environmentName?: string;
 }) {
-    const [open, setOpen] = useState(defaultOpen);
+    const [open, setOpen] = useState(false);
     const runsId = useId();
     return (
         <li className={cn("bk-item", policy.keptUntil && "deleted")}>
@@ -147,13 +144,16 @@ function ScheduleTicks({ policy }: { policy: BackupPolicyRow }) {
         .reverse()
         .map(({ status }) => describeStatus("backupRun", status).label);
     const counts = [...new Set(labels)].map((label) => `${labels.filter((each) => each === label).length} ${label}`);
+    // A young schedule keeps the strip's length: its slots before the first Backup stand empty, so every row lines up.
+    const ticks = runTicks(policy.runs, TICKS);
+    const empty = TICKS - ticks.length;
     return (
         <>
             <span className="bk-ticks" aria-hidden="true">
-                {runTicks(policy.runs, TICKS).map((tick, index) => (
+                {[...Array<"none">(empty).fill("none"), ...ticks].map((tick, index) => (
                     // The ticks never reorder: each is the nth latest Backup.
                     // biome-ignore lint/suspicious/noArrayIndexKey: a position, not an item
-                    <span key={index} className={cn("bk-tick", tick)} title={labels[index]} />
+                    <span key={index} className={cn("bk-tick", tick)} title={labels[index - empty]} />
                 ))}
             </span>
             {labels.length > 0 && (
@@ -203,29 +203,30 @@ function ScheduleMark({ policy, app }: { policy: BackupPolicyRow; app?: Schedule
 function ScheduleActions({ policy, actions }: { policy: BackupPolicyRow; actions: BackupActions }) {
     const [elsewhere, setElsewhere] = useState(false);
     const lost = policy.serverLost && policy.appId && !policy.keptUntil ? policy.appId : undefined;
+    const latest = latestRestorable(policy, actions.busy);
     return (
         <>
             {!policy.keptUntil && (
                 <Button
                     variant="outline"
                     size="xs"
-                    className="shrink-0"
+                    className="bk-act"
                     disabled={actions.busy}
                     onClick={Actions.handler(() => actions.backUpNow(policy))}
-                    aria-label="Back up now"
                 >
-                    <Play /> <span className="bk-act-label">Back up now</span>
+                    <Play /> Back up now
                 </Button>
             )}
-            {lost && (
+            {latest && (
                 <Button
                     variant="outline"
                     size="xs"
-                    className="shrink-0"
-                    aria-label="Restore on another Server"
-                    onClick={() => setElsewhere(true)}
+                    className="bk-act"
+                    disabled={latest.disabled}
+                    aria-label="Restore latest Backup"
+                    onClick={Actions.handler(() => actions.restore(policy, latest.artifact))}
                 >
-                    <ServerIcon /> <span className="bk-act-label">Restore on another Server</span>
+                    Restore
                 </Button>
             )}
             <ScheduleMenu policy={policy} actions={actions} onRestoreElsewhere={lost && (() => setElsewhere(true))} />
@@ -241,9 +242,6 @@ function ScheduleActions({ policy, actions }: { policy: BackupPolicyRow; actions
     );
 }
 
-/** The menu holds the row's buttons too, for the phone width where only the menu shows. */
-const NARROW_ONLY = "min-[761px]:hidden";
-
 function ScheduleMenu({
     policy,
     actions,
@@ -256,19 +254,13 @@ function ScheduleMenu({
     return (
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="shrink-0"
-                    aria-label={`More actions for ${policy.name}`}
-                >
+                <Button variant="ghost" size="icon-xs" aria-label={`More actions for ${policy.name}`}>
                     <More />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
                 {!policy.keptUntil && (
                     <DropdownMenuItem
-                        className={NARROW_ONLY}
                         disabled={actions.busy}
                         onSelect={Actions.handler(() => actions.backUpNow(policy))}
                     >
@@ -276,7 +268,7 @@ function ScheduleMenu({
                     </DropdownMenuItem>
                 )}
                 {onRestoreElsewhere && (
-                    <DropdownMenuItem className={NARROW_ONLY} onSelect={onRestoreElsewhere}>
+                    <DropdownMenuItem onSelect={onRestoreElsewhere}>
                         <ServerIcon /> Restore on another Server
                     </DropdownMenuItem>
                 )}
@@ -300,22 +292,30 @@ function ScheduleMenu({
     );
 }
 
-/** Restores the newest completed Backup, the one most often wanted, without opening the schedule first. */
-function RestoreLatest({ policy, actions }: { policy: BackupPolicyRow; actions: BackupActions }) {
+/** The newest completed Backup, the one most often wanted, when it can be restored: the row's Restore restores it. */
+function latestRestorable(policy: BackupPolicyRow, busy: boolean) {
     const artifact = policy.runs.find((run) => run.status === "COMPLETED" && run.artifact)?.artifact;
-    if (!artifact) return null;
-    const { restorable, restoreDisabled } = recoveryPointActions(policy, artifact, actions.busy);
-    if (!restorable) return null;
+    if (!artifact) return undefined;
+    const { restorable, restoreDisabled } = recoveryPointActions(policy, artifact, busy);
+    return restorable ? { artifact, disabled: restoreDisabled } : undefined;
+}
+
+/** Restores the newest completed Backup without opening the schedule first. */
+function RestoreLatest({ policy, actions }: { policy: BackupPolicyRow; actions: BackupActions }) {
+    const latest = latestRestorable(policy, actions.busy);
+    if (!latest) return null;
     return (
         <DropdownMenuItem
-            disabled={restoreDisabled}
-            onSelect={Actions.handler(() => actions.restore(policy, artifact))}
+            disabled={latest.disabled}
+            onSelect={Actions.handler(() => actions.restore(policy, latest.artifact))}
         >
             <Restore /> Restore latest Backup
         </DropdownMenuItem>
     );
 }
 
+/** An open schedule shows its latest Backups, then "Show all". */
+const RUNS_SHOWN = 5;
 /** The page lists a schedule's latest 50 Backups; past that it says so instead of a count. */
 const RUNS_LISTED = 50;
 
@@ -330,7 +330,7 @@ function runsHeading({ runs, storageName }: BackupPolicyRow) {
 }
 
 function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions?: BackupActions }) {
-    const recoveryPoints = usePagedItems(policy.runs);
+    const recoveryPoints = useShowAll(policy.runs, { limit: RUNS_SHOWN, noun: "Backups" });
     return (
         <div className="bk-runs">
             {!actions && (
@@ -344,12 +344,14 @@ function ScheduleDetails({ policy, actions }: { policy: BackupPolicyRow; actions
             ) : (
                 <div>
                     <p className="bk-runs-head">{runsHeading(policy)}</p>
-                    <ListRowGroup aria-label={`Backups of ${policy.name}`} className="bk-run-list">
-                        {recoveryPoints.items.map((run) => (
-                            <RecoveryPointRow key={run.id} policy={policy} run={run} actions={actions} />
-                        ))}
-                    </ListRowGroup>
-                    {recoveryPoints.pager}
+                    <div className="bk-run-list">
+                        <ul aria-label={`Backups of ${policy.name}`}>
+                            {recoveryPoints.items.map((run) => (
+                                <RecoveryPointRow key={run.id} policy={policy} run={run} actions={actions} />
+                            ))}
+                        </ul>
+                        {recoveryPoints.more}
+                    </div>
                 </div>
             )}
         </div>

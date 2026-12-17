@@ -1,7 +1,7 @@
 import { IconArrowRight, IconChevronRight } from "@tabler/icons-react";
 import { environmentLabel } from "@/shared/format/environment";
 import type { DeploymentStatus } from "@/shared/model/deployment-info.model";
-import { appPath, projectPath } from "@/shared/utils/dashboard-paths.utils";
+import { appPath, environmentPath, projectPath } from "@/shared/utils/dashboard-paths.utils";
 import { AppCell, MoreCell } from "@/web/components/custom/app-cell";
 import EmptyState from "@/web/components/custom/empty-state";
 import { ProductIcon } from "@/web/components/custom/product-icons";
@@ -11,7 +11,7 @@ import { Link } from "@/web/components/ui/link";
 import { LIST_ROW_LINK } from "@/web/components/ui/list-row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { type AppState, cellLayout, cellState } from "@/web/lib/utils/app-state.utils";
-import { SUMMARY_ROWS } from "@/web/lib/utils/pagination.utils";
+import { SUMMARY_ROWS } from "@/web/lib/utils/list-limit.utils";
 import { cn } from "@/web/lib/utils/utils";
 import {
     appsByEnvironment,
@@ -104,9 +104,15 @@ function FleetRow({ project, facts }: { project: OverviewProject; facts: FleetFa
                 </div>
             </div>
             <div className="envs">
-                {environments.slice(0, SHOWN_ENVIRONMENTS).map(({ environmentName, apps }) => (
-                    <div key={environmentName} className="env">
-                        <span className="env-name truncate">{environmentLabel(environmentName)}</span>
+                {environments.slice(0, SHOWN_ENVIRONMENTS).map(({ environmentId, environmentName, apps }) => (
+                    // The whole line opens its own Environment; the row around it opens the Project's default one.
+                    <div key={environmentId} className="env">
+                        <Link
+                            href={environmentPath({ projectId: project.id, environmentId })}
+                            className={cn("env-name truncate focus-visible:focus-ring", LIST_ROW_LINK)}
+                        >
+                            {environmentLabel(environmentName)}
+                        </Link>
                         <Cells projectId={project.id} environmentName={environmentName} apps={apps} facts={facts} />
                     </div>
                 ))}

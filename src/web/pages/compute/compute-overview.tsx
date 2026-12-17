@@ -5,7 +5,7 @@ import type { computeContracts } from "@/shared/contracts/app/compute";
 import type { ComputeServerModel } from "@/shared/model/compute-management.model";
 import { describeStatus } from "@/shared/status/registry";
 import { projectPath } from "@/shared/utils/dashboard-paths.utils";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";

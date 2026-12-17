@@ -15,6 +15,7 @@ import { enumLabel } from "@/shared/utils/enum-label.utils";
 import { ComposeEditor } from "@/web/components/custom/compose-editor";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { useLoadMore, useShowAll } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { StatusWord } from "@/web/components/custom/status-word";
@@ -31,7 +32,6 @@ import { StatusBadge } from "@/web/components/ui/status-badge";
 import { Switch } from "@/web/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useTabNavigation } from "@/web/lib/hooks/use-tab-navigation";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -59,7 +59,7 @@ const memberKind = (appType: string) => (appType === "APP" ? "App" : databaseEng
 /** Each App the file declares and how its last deployment went. */
 function StackServices({ stack }: { stack: FileStackWorkspaceModel }) {
     const latest = stack.deployments[0];
-    const members = usePagedItems(stack.members);
+    const members = useShowAll(stack.members, { limit: 5, noun: "Apps" });
     if (stack.members.length === 0)
         return <EmptyState title="Nothing applied yet" description="Apply the plan to create the Apps." />;
     return (
@@ -96,8 +96,8 @@ function StackServices({ stack }: { stack: FileStackWorkspaceModel }) {
                         </ListRow>
                     );
                 })}
+                {members.more}
             </ListRowGroup>
-            {members.pager}
         </section>
     );
 }
@@ -300,7 +300,7 @@ export default function StackTabs({ stack, canWrite }: { stack: FileStackWorkspa
         () => new Set(stack.deployments.slice(0, 1).map(({ id }) => id)),
     );
     const running = isStackBusy(stack);
-    const deployments = usePagedItems(stack.deployments);
+    const deployments = useLoadMore(stack.deployments);
 
     const retryDeployment = useApiMutation(appContracts.retryStackDeployment, { problems: "caller" });
     const retry = (deploymentId: string) =>
@@ -358,7 +358,7 @@ export default function StackTabs({ stack, canWrite }: { stack: FileStackWorkspa
                                 />
                             ))}
                         </div>
-                        {deployments.pager}
+                        {deployments.foot}
                     </CardContent>
                 </Card>
             </TabsContent>

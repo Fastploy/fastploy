@@ -81,26 +81,36 @@ describe("the dashboard's routes", () => {
             client: { call: () => new Promise(() => undefined) } as unknown as ApiClient,
             onProblem: { current: () => undefined },
         };
-        const load = (cause: "preload" | "enter" | "stay") => {
+        const load = (cause: "preload" | "enter" | "stay", pathname = "/alerts") => {
             let settled = false;
             const loader = router.routesById["/alerts"].options.loader as (context: unknown) => Promise<void>;
-            void loader({ context: { clients }, params: {}, deps: { search: {} }, cause }).then(() => {
-                settled = true;
-            });
+            void loader({ context: { clients }, params: {}, deps: { search: {} }, cause, location: { pathname } }).then(
+                () => {
+                    settled = true;
+                },
+            );
             return () => settled;
         };
         // Nothing loaded yet, so this is the first load: the frame shows at once.
         const first = load("enter");
-        const stay = load("stay");
         await vi.advanceTimersByTimeAsync(0);
         expect(first()).toBe(true);
-        expect(stay()).toBe(true);
+        // Once a page shows, a change on it (a tab, a search) shows at once.
+        const shown = router.stores.resolvedLocation.get();
+        router.stores.resolvedLocation.set({ ...router.state.location, pathname: "/alerts" });
+        const stay = load("stay");
+        // The same route at another path, such as the next docs page, is a switch: it waits, at most the wait.
+        const next = load("stay", "/alerts/other");
         // A hovered link waits for its reads, at most the wait.
         const hovered = load("preload");
         await vi.advanceTimersByTimeAsync(0);
+        expect(stay()).toBe(true);
+        expect(next()).toBe(false);
         expect(hovered()).toBe(false);
         await vi.advanceTimersByTimeAsync(300);
+        expect(next()).toBe(true);
         expect(hovered()).toBe(true);
+        router.stores.resolvedLocation.set(shown);
         vi.useRealTimers();
     });
 });

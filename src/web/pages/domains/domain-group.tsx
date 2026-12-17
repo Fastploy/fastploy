@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import type { AppDomainRow, BuiltInDomainRow, DomainRow } from "@/shared/contracts/app/domains";
 import { alertKindLabels } from "@/shared/model/alert.model";
 import FastployLogo from "@/web/components/custom/fastploy-logo";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { Button } from "@/web/components/ui/button";
 import {
     DropdownMenu,

@@ -39,6 +39,7 @@ import { describeStatus } from "@/shared/status/registry";
 import { isGitSource } from "@/shared/utils/git-source.utils";
 import BuildLogsStreamed from "@/web/components/custom/build-logs-streamed";
 import EmptyState from "@/web/components/custom/empty-state";
+import { useLoadMore } from "@/web/components/custom/list-limit";
 import { ProductIcon } from "@/web/components/custom/product-icons";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { TechnicalDetails } from "@/web/components/custom/technical-details";
@@ -58,7 +59,6 @@ import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation, useApiQuery } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { useElapsedSeconds } from "@/web/lib/hooks/use-elapsed-seconds";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useSearchParams } from "@/web/lib/hooks/use-search-params";
 import { useCanvasPanel } from "@/web/lib/states/canvas-panel.context";
 import { useAppStatus, useConfirmDialog, useDeploymentActivity } from "@/web/lib/states/zustand.states";
@@ -357,7 +357,7 @@ function DeploymentHistory({
 }) {
     const { formatDate } = useDateFormat();
     // A Deployment opened by its link shows on whichever page it is.
-    const paged = usePagedItems(deployments ?? [], { reveal: (item) => item.deploymentId === expandedId });
+    const paged = useLoadMore(deployments ?? [], { reveal: (item) => item.deploymentId === expandedId });
     if (error) {
         return (
             <Alert variant="destructive">
@@ -415,7 +415,7 @@ function DeploymentHistory({
                     </ol>
                 </Fragment>
             ))}
-            {paged.pager}
+            {paged.foot}
         </div>
     );
 }

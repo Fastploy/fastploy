@@ -18,6 +18,7 @@ import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
 import { InputFormField } from "@/web/components/custom/input-form-field";
 import { LabeledFormField } from "@/web/components/custom/labeled-form-field";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { DialogBody } from "@/web/components/ui/dialog";
@@ -26,7 +27,6 @@ import { Input } from "@/web/components/ui/input";
 import { useApiContext } from "@/web/lib/api/api-provider";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiForm } from "@/web/lib/api/use-api-form";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { cn } from "@/web/lib/utils/utils";
@@ -48,7 +48,7 @@ export default function FirewallRules({
 }) {
     const own = view.rules.filter((rule) => !rule.locked);
     const locked = view.rules.filter((rule) => rule.locked);
-    const paged = usePagedItems(own);
+    const paged = useShowAll(own, { limit: 5, noun: "rules" });
     const row = (rule: FirewallRuleView) => (
         <FirewallRuleRow key={rule.id} computeId={computeId} rule={rule} note={sshRuleNote(rule, reported)} />
     );
@@ -90,8 +90,8 @@ export default function FirewallRules({
                         )}
                     </tbody>
                 </table>
+                {paged.more}
             </div>
-            {paged.pager}
             <p className="cp-fw-note">
                 <IconInfoCircle aria-hidden="true" />A firewall at your hosting provider must allow these ports too.
             </p>

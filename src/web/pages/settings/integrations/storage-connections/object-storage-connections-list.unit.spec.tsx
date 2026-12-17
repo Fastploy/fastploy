@@ -123,14 +123,16 @@ describe("StorageConnectionsList", () => {
         );
     });
 
-    it("pages more than ten connections", () => {
+    it("shows five connections, then all of them on request", () => {
         const many = Array.from({ length: 11 }, (_, index) => ({
             ...connections[0],
             id: `s${index}`,
             name: `Connection ${index}`,
         }));
         render(<StorageConnectionsList connections={many as never} />, { wrapper: api.wrapper });
-        expect(screen.getAllByText(/^Connection \d+$/)).toHaveLength(10);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+        expect(screen.getAllByText(/^Connection \d+$/)).toHaveLength(5);
+        fireEvent.click(screen.getByRole("button", { name: "Show all 11 connections" }));
+        expect(screen.getAllByText(/^Connection \d+$/)).toHaveLength(11);
+        expect(screen.getByRole("button", { name: "Show fewer" })).toBeTruthy();
     });
 });

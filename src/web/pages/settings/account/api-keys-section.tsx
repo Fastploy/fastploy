@@ -1,6 +1,6 @@
 import {
     IconKey as KeyIcon,
-    IconCirclePlusFilled as PlusIcon,
+    IconPlus as PlusIcon,
     IconRocket as RocketIcon,
     IconTerminal2 as TerminalIcon,
     IconTrash as TrashIcon,
@@ -10,13 +10,13 @@ import { appContracts } from "@/shared/contracts/app";
 import type { RestApiKeyMetadata } from "@/shared/model/rest-api-key.model";
 import EmptyState from "@/web/components/custom/empty-state";
 import { LearnMore } from "@/web/components/custom/learn-more";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
 import { Button } from "@/web/components/ui/button";
 import { HelpHint } from "@/web/components/ui/help-hint";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useInputDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
 import { Toast } from "@/web/lib/utils/toast.utils";
@@ -60,7 +60,7 @@ export default function ApiKeysSection({
     const [creating, setCreating] = useState(false);
     const openInputDialog = useInputDialog((state) => state.openInputDialog);
     const deleteKey = useApiMutation(appContracts.deleteApiKey, { problems: "caller" });
-    const paged = usePagedItems(apiKeys);
+    const paged = useShowAll(apiKeys, { limit: 5, noun: "keys" });
 
     const handleDelete = async (key: RestApiKeyMetadata) => {
         const confirmation = await openInputDialog({
@@ -156,7 +156,7 @@ export default function ApiKeysSection({
                             })}
                         </tbody>
                     </table>
-                    {paged.pager}
+                    {paged.more}
                 </div>
             )}
             <div>

@@ -776,19 +776,6 @@
     .console-surface {
         @apply rounded-lg;
     }
-
-    /*
-     * SimpleDataTable: a row that opens from its first column is one target. The link's overlay spans the
-     * row; the row's other controls sit above it. In the components layer, so a control's own position wins.
-     */
-    [data-row-target] {
-        position: relative;
-    }
-
-    [data-row-target] :is(a, button, input, select, [role="button"], [role="checkbox"]):not([data-row-link]) {
-        position: relative;
-        z-index: 10;
-    }
 }
 
 @keyframes canvas-progress {
@@ -823,11 +810,6 @@
 }
 
 /* Unlayered, so these beat the utilities on the elements they restyle (ScrollArea is `relative`, Card has a border). */
-/* The top bar sticks to the top of every page, so sticky page content sits below it. */
-.page-frame {
-    --settings-sticky-top: var(--topbar);
-}
-
 /* Settings keep their tab bar in reach while the panel scrolls; the settings filter sticks below it. */
 .canvas-panel-scroll {
     --settings-sticky-top: 2.5rem;
@@ -914,93 +896,4 @@
 [data-settings-section] [data-slot="card"] > [data-slot="card-footer"] {
     margin-top: 1.25rem;
     padding-bottom: 0;
-}
-
-/*
- * SimpleDataTable in a narrow container, such as a phone: each row stacks into a card instead of
- * scrolling sideways. The first column is its title, actions sit beside it, and every other visible
- * column is a line with the column's name as its label. Unlayered, so it beats the cells' own padding.
- */
-@container data-table (width < 36rem) {
-    [data-simple-table] :is(table, tbody) {
-        display: block;
-    }
-
-    [data-simple-table] thead {
-        display: none;
-    }
-
-    [data-simple-table] tbody tr {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: center;
-        gap: 0.375rem 0.75rem;
-        height: auto;
-        padding: 0.75rem;
-        border-bottom: 1px solid var(--line);
-    }
-
-    [data-simple-table] tbody tr:last-child {
-        border-bottom: 0;
-    }
-
-    [data-simple-table] tbody tr:has(> [data-cell="select"]) {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-    }
-
-    [data-simple-table] tbody td {
-        display: block;
-        min-width: 0;
-        height: auto;
-        padding: 0;
-        border-bottom: 0;
-    }
-
-    [data-simple-table] td[data-cell="select"] {
-        grid-area: 1 / 1;
-    }
-
-    [data-simple-table] td[data-cell="primary"] {
-        grid-row: 1;
-        grid-column: 1;
-    }
-
-    [data-simple-table] tr:has(> [data-cell="select"]) td[data-cell="primary"] {
-        grid-column: 2;
-    }
-
-    [data-simple-table] td[data-cell="actions"] {
-        grid-row: 1;
-        grid-column: -2;
-    }
-
-    [data-simple-table] td[data-label] {
-        grid-column: 1 / -1;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        text-align: right;
-    }
-
-    [data-simple-table] tr:has(> [data-cell="select"]) td[data-label] {
-        grid-column: 2 / -1;
-    }
-
-    [data-simple-table] td[data-label]::before {
-        content: attr(data-label);
-        flex-shrink: 0;
-        font-size: var(--text-copy-13);
-        line-height: var(--text-copy-13--line-height);
-        color: var(--muted-foreground);
-        text-align: left;
-    }
-
-    [data-simple-table] td[data-label] > * {
-        min-width: 0;
-    }
-
-    [data-simple-table] td[data-label]:empty {
-        display: none;
-    }
 }

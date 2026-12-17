@@ -11,6 +11,11 @@
     overflow: hidden;
     background-color: var(--canvas);
 }
+/* While the Environment loads, the canvas is its ground alone, as tall as the canvas it stands for */
+.canvas-loading {
+    height: 100%;
+    min-height: 420px;
+}
 .canvas .fastploy-canvas {
     --xy-background-color: transparent;
 }

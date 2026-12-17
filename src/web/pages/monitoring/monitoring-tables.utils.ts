@@ -2,6 +2,7 @@ import type { OutputOf } from "@/shared/api/client";
 import type { monitoringContracts } from "@/shared/contracts/app/monitoring";
 import { formatMetricBytes } from "@/shared/format/number";
 import type { AppMonitoringUsageModel } from "@/shared/model/app-monitoring-usage.model";
+import { foldsAt } from "@/web/lib/utils/list-limit.utils";
 
 /** Running Replicas of the wanted number, or of the autoscaling range: "2 of 3", "2 of 1–3". */
 export function replicaSummary(item: AppMonitoringUsageModel) {
@@ -37,6 +38,6 @@ export type RowLimit = { total: number; shown: number; folds: boolean; open: boo
  * keeps a table as it was.
  */
 export function rowLimit(total: number, limit: number, open: boolean, toggle: () => void): RowLimit {
-    const folds = total > limit + 1;
+    const folds = foldsAt(total, limit);
     return { total, shown: folds && !open ? limit : total, folds, open, toggle };
 }

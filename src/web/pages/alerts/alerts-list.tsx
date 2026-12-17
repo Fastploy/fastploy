@@ -1,14 +1,11 @@
-import { type KeyboardEvent, useState } from "react";
+import type { KeyboardEvent } from "react";
 import type { AlertRow } from "@/shared/contracts/app/alerts";
 import { alertKindLabels, splitDetail } from "@/shared/model/alert.model";
+import { useLoadMore } from "@/web/components/custom/list-limit";
 import { RelativeTime } from "@/web/components/custom/relative-time";
-import { Button } from "@/web/components/ui/button";
 import { cn } from "@/web/lib/utils/utils";
 import { AlertGlyph } from "./alert-detail";
 import { isRowRead, splitSubject } from "./alerts.utils";
-
-/** A queue shows this many rows, then a button for the next as many. */
-const QUEUE_PAGE = 25;
 
 /**
  * One of the Alerts page's two queues: each row the Alert's kind and subject, where the subject lives, and when; an
@@ -29,9 +26,8 @@ export function AlertQueue({
     onSelect: (id: string, how: "click" | "key") => void;
     emptyNote: string;
 }) {
-    const [shown, setShown] = useState(QUEUE_PAGE);
+    const { items: page, foot } = useLoadMore(rows);
     if (rows.length === 0) return <p className="a-list-note">{emptyNote}</p>;
-    const page = rows.slice(0, shown);
     const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
         const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
         const next = page[index + step];
@@ -55,19 +51,7 @@ export function AlertQueue({
                     </li>
                 ))}
             </ul>
-            {rows.length > QUEUE_PAGE && (
-                <div className="list-foot">
-                    <span>
-                        {rows.length > page.length ? `Showing ${page.length} of ${rows.length}` : `All ${rows.length}`}
-                    </span>
-                    <span className="grow" />
-                    {rows.length > page.length && (
-                        <Button size="sm" variant="outline" onClick={() => setShown(shown + QUEUE_PAGE)}>
-                            Load more
-                        </Button>
-                    )}
-                </div>
-            )}
+            {foot}
         </>
     );
 }

@@ -143,6 +143,11 @@ const menuItem = (name: string) => screen.getByRole("menuitem", { name });
 const isDisabled = (element: HTMLElement) =>
     element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true";
 
+/** Opens each schedule of that name to list its Backups: every schedule starts closed. */
+function openSchedules(name = `${policy.name}, ${policy.appName}`) {
+    for (const toggle of screen.getAllByRole("button", { name })) fireEvent.click(toggle);
+}
+
 describe("Continuous PostgreSQL Backups", () => {
     afterEach(cleanup);
     it("say up to when the schedule is restorable once a Test restore replayed its WAL", () => {
@@ -166,6 +171,7 @@ describe("Continuous PostgreSQL Backups", () => {
         render(
             <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
         );
+        openSchedules();
         expect(screen.queryByText(/isn't available/)).toBeNull();
         expect(isDisabled(screen.getByRole("button", { name: "Restore database" }))).toBe(false);
         openMenu("More Backup actions");
@@ -262,6 +268,7 @@ describe("a restore that failed", () => {
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({ restores: [restore] }) })]}
             />,
         );
+        openSchedules();
         openMenu("More Backup actions");
         expect(screen.queryByRole("menuitem", { name: "Undo restore" }) !== null).toBe(undoable);
     });
@@ -293,6 +300,7 @@ describe("Backup recovery actions", () => {
                 ]}
             />,
         );
+        openSchedules();
         openMenu("More Backup actions");
         expect(isDisabled(menuItem("Test restore"))).toBe(true);
         expect(isDisabled(screen.getByRole("button", { name: "Restore Volume" }))).toBe(true);
@@ -330,6 +338,7 @@ describe("Backup recovery actions", () => {
                 ]}
             />,
         );
+        openSchedules();
         expect(screen.getByText(/Test failed/)).toBeTruthy();
         expect(screen.getByText("This Backup has 3 tables; the one before it had 4.")).toBeTruthy();
     });
@@ -352,6 +361,7 @@ describe("Backup recovery actions", () => {
                 ]}
             />,
         );
+        openSchedules();
         expect(screen.queryByRole("button", { name: "Cancel restore" })).toBeNull();
         openMenu("More Backup actions");
         expect(isDisabled(menuItem("Test restore"))).toBe(true);
@@ -367,6 +377,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({}, { status: "RUNNING" })]}
             />,
         );
+        openSchedules();
         const cancel = screen.getByRole("button", { name: "Cancel backup" });
         fireEvent.click(cancel);
         await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
@@ -391,7 +402,9 @@ describe("Backup recovery actions", () => {
                 data={[withRun({}, { status: "FAILED" }), { ...withRun({ appId: undefined }, {}), id: "p2" }]}
             />,
         );
+        openSchedules();
         expect(screen.queryByRole("button", { name: "Restore database" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Restore latest Backup" })).toBeNull();
     });
 
     it("restores a live database's Backup into a new database unless the person chooses to replace its data", async () => {
@@ -405,6 +418,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) })]}
             />,
         );
+        openSchedules();
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
         expect(within(dialog).getByRole("combobox", { name: "Restore into" }).textContent).toBe("A new database");
@@ -444,6 +458,7 @@ describe("Backup recovery actions", () => {
         render(
             <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[deleted]} />,
         );
+        openSchedules("Production, Deleted database");
         expect(screen.getByText("Deleted")).toBeTruthy();
         expect(screen.getByText(/restorable until/)).toBeTruthy();
         expect(screen.queryByRole("button", { name: /Back up now/ })).toBeNull();
@@ -467,6 +482,7 @@ describe("Backup recovery actions", () => {
         render(
             <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[deleted]} />,
         );
+        openSchedules();
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
         expect(
@@ -498,6 +514,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) })]}
             />,
         );
+        openSchedules();
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         await screen.findByRole("dialog");
         const name = within(screen.getByRole("dialog")).getByLabelText("Name") as HTMLInputElement;
@@ -537,6 +554,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({ restores: [restore] }) })]}
             />,
         );
+        openSchedules();
         expect(screen.getByText(new RegExp(words))).toBeTruthy();
     });
 
@@ -550,6 +568,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({ restores: [restore] }) })]}
             />,
         );
+        openSchedules();
         const restored = screen.getByTitle("11 Sep 2026, 10:02 UTC");
         expect(restored.tagName).toBe("TIME");
         expect(restored.parentElement?.textContent).toMatch(/Restored .*ago$/);
@@ -565,6 +584,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({ kind: "VOLUME", volumeId: "volume-1" }, { artifact: artifact({}) })]}
             />,
         );
+        openSchedules();
         fireEvent.click(screen.getByRole("button", { name: "Restore Volume" }));
         await waitFor(() => expect(mocks.restoreVolume).toHaveBeenCalledWith("artifact-1", "volume-1"));
         expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Restore this Volume?" }));
@@ -581,6 +601,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({}, {})]}
             />,
         );
+        openSchedules();
         fireEvent.click(screen.getByRole("button", { name: "Restore database" }));
         const dialog = await screen.findByRole("dialog");
         expect(mocks.confirm).not.toHaveBeenCalled();
@@ -611,6 +632,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({}, {})]}
             />,
         );
+        openSchedules();
         expect(screen.getByText(/data as of/)).toBeTruthy();
     });
 
@@ -628,6 +650,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({}, { artifact: artifact({ restores: [latest] }) })]}
             />,
         );
+        openSchedules();
         expect(screen.getByText(new RegExp(`data as of .+, ${words}$`))).toBeTruthy();
     });
 
@@ -642,6 +665,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({}, { artifact: artifact({ restores: [idle] }) })]}
             />,
         );
+        openSchedules();
         expect(screen.getByText(/data as of 11 Sep 2026, .+, last written 11 Sep 2026, /)).toBeTruthy();
     });
 
@@ -655,6 +679,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({}, {})]}
             />,
         );
+        openSchedules();
         openMenu("More Backup actions");
         fireEvent.click(menuItem("Undo restore"));
         await waitFor(() => expect(mocks.rollback).toHaveBeenCalledWith("restore-1"));
@@ -693,6 +718,7 @@ describe("Backup recovery actions", () => {
                 ]}
             />,
         );
+        openSchedules();
         expect(screen.getByText(/Test passed · 12 files/)).toBeTruthy();
         openMenu("More Backup actions");
         fireEvent.click(menuItem("Test restore"));
@@ -708,6 +734,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({ kind: "VOLUME", volumeId: undefined, appId: undefined }, { artifact: artifact({}) })]}
             />,
         );
+        openSchedules();
         expect(screen.queryByRole("button", { name: "More Backup actions" })).toBeNull();
     });
 
@@ -720,6 +747,7 @@ describe("Backup recovery actions", () => {
                 data={[withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) })]}
             />,
         );
+        openSchedules();
         openMenu("More Backup actions");
         fireEvent.click(menuItem("Test restore"));
         await waitFor(() => expect(mocks.verify).toHaveBeenCalledWith("artifact-1"));
@@ -772,10 +800,10 @@ describe("Backup schedules", () => {
                 data={[{ ...policy, runs: [failedRun] }]}
             />,
         );
-        expect(screen.getByText("The Server could not download the backup tool (x).")).toBeTruthy();
+        openSchedules();
+        const backups = within(screen.getByLabelText("Backups of Production"));
+        expect(backups.getByText("The Server could not download the backup tool (x).").className).toBe("problem");
         expect(screen.getByText(/^Last run:/).textContent).toMatch(/^Last run: Failed .*ago$/);
-        // The schedule's title, and again under "Needs attention".
-        expect(screen.getAllByText("Production")).toHaveLength(2);
     });
 
     it("marks the copy a restore took of the data it replaced", () => {
@@ -792,6 +820,7 @@ describe("Backup schedules", () => {
                 data={[{ ...policy, runs: [completedRun, safetyRun] }]}
             />,
         );
+        openSchedules();
         expect(screen.getAllByText("Saved before restore")).toHaveLength(1);
         cleanup();
         // Activity marks it too.
@@ -833,6 +862,7 @@ describe("Backup schedules", () => {
                 data={[{ ...policy, serverLost: true }]}
             />,
         );
+        openSchedules();
         expect(screen.getByText(/^Only people who can change Database can restore, test or stop/)).toBeTruthy();
         const schedules = within(screen.getByRole("region", { name: "Backup schedules" }));
         expect(schedules.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
@@ -840,7 +870,7 @@ describe("Backup schedules", () => {
         ]);
     });
 
-    it("offers Restore on another Server on a schedule whose App's Server was lost", () => {
+    it("offers Restore on another Server in the menu of a schedule whose App's Server was lost", () => {
         render(
             <BackupsTable
                 canChange={() => true}
@@ -849,22 +879,28 @@ describe("Backup schedules", () => {
                 data={[{ ...policy, serverLost: true }]}
             />,
         );
-        expect(screen.getByRole("button", { name: "Restore on another Server" })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
+        openMenu("More actions for Production");
+        expect(menuItem("Restore on another Server")).toBeTruthy();
         cleanup();
         render(
             <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
         );
-        expect(screen.queryByRole("button", { name: "Restore on another Server" })).toBeNull();
+        openMenu("More actions for Production");
+        expect(screen.queryByRole("menuitem", { name: "Restore on another Server" })).toBeNull();
     });
 
-    it("restores a schedule's newest Backup from its menu, and offers it only once one is done", async () => {
+    it("restores a schedule's newest Backup from its row or its menu, and offers it only once one is done", async () => {
         Element.prototype.scrollIntoView = vi.fn();
         const done = withRun({ kind: "DATABASE_LOGICAL" }, { artifact: artifact({}) });
         render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={[done]} />);
+        fireEvent.click(screen.getByRole("button", { name: "Restore latest Backup" }));
+        expect(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Restore into" })).toBeTruthy();
+        cleanup();
+        render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={[done]} />);
         openMenu(`More actions for ${done.name}`);
         fireEvent.click(menuItem("Restore latest Backup"));
-        const dialog = await screen.findByRole("dialog");
-        expect(within(dialog).getByRole("combobox", { name: "Restore into" })).toBeTruthy();
+        expect(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Restore into" })).toBeTruthy();
         cleanup();
         render(
             <BackupsTable
@@ -874,11 +910,12 @@ describe("Backup schedules", () => {
                 data={[{ ...policy, runs: [] }]}
             />,
         );
+        expect(screen.queryByRole("button", { name: "Restore latest Backup" })).toBeNull();
         openMenu("More actions for Production");
         expect(screen.queryByRole("menuitem", { name: "Restore latest Backup" })).toBeNull();
     });
 
-    it("keeps Back up now and Restore on another Server in the menu, for the phone width that hides the buttons", async () => {
+    it("backs up and restores on another Server from the schedule menu", async () => {
         mocks.runPolicy.mockResolvedValue({ status: "success" });
         render(
             <BackupsTable
@@ -909,7 +946,7 @@ describe("Backup schedules", () => {
         expect(screen.getByRole("tab", { name: /Schedules/ }).textContent).toBe("Schedules 1");
     });
 
-    it("lists a schedule that needs someone first and open, so an Alert's link lands on it", () => {
+    it("lists a schedule that needs someone first, so an Alert's link lands on it, closed until it is opened", () => {
         const many = Array.from({ length: 12 }, (_, index) => ({
             ...policy,
             id: `policy-${index}`,
@@ -917,8 +954,12 @@ describe("Backup schedules", () => {
             runs: index === 11 ? [{ ...completedRun, id: "bad", status: "FAILED" }] : [],
         }));
         render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={many} />);
-        const first = within(screen.getByLabelText("Backup schedules")).getAllByRole("button", { expanded: true });
-        expect(first[0]?.getAttribute("aria-label")).toBe("Schedule 11, Database");
+        const [first] = within(screen.getByLabelText("Backup schedules")).getAllByRole("button", { expanded: false });
+        expect(first?.getAttribute("aria-label")).toBe("Schedule 11, Database");
+        expect(screen.queryByLabelText("Backups of Schedule 11")).toBeNull();
+        fireEvent.click(first as HTMLElement);
+        expect(first?.getAttribute("aria-expanded")).toBe("true");
+        expect(screen.getByLabelText("Backups of Schedule 11")).toBeTruthy();
     });
 
     it("says what each tick stands for to a screen reader, in the status words the product uses", () => {
@@ -994,11 +1035,15 @@ describe("Backup schedules", () => {
         expect(mocks.overrideFields).toHaveBeenCalledBefore(mocks.deletePolicy);
     });
 
-    it("folds a schedule's recovery points away and opens them again", () => {
+    it("opens a schedule's recovery points and folds them away again", () => {
         render(
             <BackupsTable canChange={() => true} databases={databases} environments={environments} data={[policy]} />,
         );
         const toggle = screen.getByRole("button", { name: "Production, Database" });
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(screen.queryByLabelText("Backups of Production")).toBeNull();
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute("aria-expanded")).toBe("true");
         expect(screen.getByLabelText("Backups of Production")).toBeTruthy();
         fireEvent.click(toggle);
         expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -1090,15 +1135,16 @@ describe("Backup schedules", () => {
         mocks.tab = "schedules";
     });
 
-    it("pages schedules and Activity past ten", () => {
+    it("shows each Project's first 3 of many schedules and a schedule's first 5 Backups, then Show all", () => {
         const many = Array.from({ length: 11 }, (_, index) => ({ ...policy, id: `policy-${index}`, runs: [] }));
         render(<BackupsTable canChange={() => true} databases={databases} environments={environments} data={many} />);
-        expect(within(screen.getByLabelText("Backup schedules")).getAllByRole("listitem")).toHaveLength(10);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+        const schedules = screen.getByLabelText("Backup schedules of Project");
+        expect(schedules.querySelectorAll(".bk-item")).toHaveLength(3);
+        fireEvent.click(within(schedules).getByRole("button", { name: "Show all 11 schedules" }));
+        expect(schedules.querySelectorAll(".bk-item")).toHaveLength(11);
         cleanup();
 
-        mocks.tab = "activity";
-        const runs = Array.from({ length: 11 }, (_, index) => ({
+        const runs = Array.from({ length: 8 }, (_, index) => ({
             ...completedRun,
             id: `run-${index}`,
             artifact: artifact({}),
@@ -1111,8 +1157,40 @@ describe("Backup schedules", () => {
                 data={[{ ...policy, runs }]}
             />,
         );
-        expect(screen.getByLabelText("Backup activity").querySelectorAll(".bk-tl-item")).toHaveLength(10);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+        openSchedules();
+        const backups = screen.getByLabelText("Backups of Production");
+        expect(backups.querySelectorAll(".run")).toHaveLength(5);
+        fireEvent.click(screen.getByRole("button", { name: "Show all 8 Backups" }));
+        expect(backups.querySelectorAll(".run")).toHaveLength(8);
+    });
+
+    it("shows Activity a week of days at a time, and each day's first 6 events, then Show all", () => {
+        mocks.tab = "activity";
+        const backup = (id: string, createdAt: string) => ({ ...completedRun, id, createdAt, artifact: artifact({}) });
+        // Eight Backups on 20 Sep, and one on each of the eight days from 10 Sep: nine days.
+        const runs = [
+            ...Array.from({ length: 8 }, (_, index) => backup(`busy-${index}`, `2026-09-20T1${index}:00:00.000Z`)),
+            ...Array.from({ length: 8 }, (_, index) => backup(`quiet-${index}`, `2026-09-1${index}T10:00:00.000Z`)),
+        ];
+        render(
+            <BackupsTable
+                canChange={() => true}
+                databases={databases}
+                environments={environments}
+                data={[{ ...policy, runs }]}
+            />,
+        );
+        const activity = screen.getByLabelText("Backup activity");
+        expect(activity.querySelectorAll(".day-label")).toHaveLength(7);
+        expect(within(activity).getByText("Showing 7 of 9 days")).toBeTruthy();
+        fireEvent.click(within(activity).getByRole("button", { name: "Load more" }));
+        expect(activity.querySelectorAll(".day-label")).toHaveLength(9);
+        expect(within(activity).queryByRole("button", { name: "Load more" })).toBeNull();
+
+        const busyDay = screen.getByRole("list", { name: "20 Sep 2026" });
+        expect(busyDay.querySelectorAll(".bk-tl-item")).toHaveLength(6);
+        fireEvent.click(within(busyDay).getByRole("button", { name: "Show all 8 events" }));
+        expect(busyDay.querySelectorAll(".bk-tl-item")).toHaveLength(8);
         mocks.tab = "schedules";
     });
 

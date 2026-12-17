@@ -157,12 +157,17 @@ const screens: Screen[] = [
     ),
 ];
 
-/** A reference screen scrolls inside its own layer: the window grows to its height so the picture holds all of it. */
-async function fitReference(page: Page) {
-    await expect(page.locator("#reference")).toHaveCount(1);
+/**
+ * The frame is one screen tall and only its page (`#page-scroll`), or a reference screen's own layer, scrolls: the window
+ * grows by what that scroller hides, so the picture holds the whole page. A page outside the frame scrolls the document.
+ */
+async function fitPage(page: Page, reference: boolean) {
+    if (reference) await expect(page.locator("#reference")).toHaveCount(1);
+    const scroller = page.locator(reference ? "#reference" : "#page-scroll");
+    if ((await scroller.count()) === 0) return;
     const viewport = page.viewportSize();
-    const height = await page.locator("#reference").evaluate((element) => element.scrollHeight);
-    if (viewport && height > viewport.height) await page.setViewportSize({ width: viewport.width, height });
+    const hidden = await scroller.evaluate((element) => element.scrollHeight - element.clientHeight);
+    if (viewport && hidden > 0) await page.setViewportSize({ width: viewport.width, height: viewport.height + hidden });
 }
 
 test.beforeAll(async ({ browser }, testInfo) => {
@@ -186,7 +191,7 @@ for (const viewport of VIEWPORTS) {
                     for (const content of screen.ready(page, seed, viewport.name))
                         await expect(content.first()).toBeVisible();
                     await page.evaluate(() => document.fonts.ready);
-                    if (screen.reference) await fitReference(page);
+                    await fitPage(page, screen.reference === true);
                     await expectNoViolations(page, testInfo);
                     // An App's private domain, svc-<appId>, names the seed's random App ID, and the CLI's commands name
                     // the dashboard's address, whose port is chosen per run.

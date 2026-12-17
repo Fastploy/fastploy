@@ -10,9 +10,11 @@ import {
 import type { ReactNode } from "react";
 import { appContracts as api } from "@/shared/contracts/app";
 import { CatchUtils } from "@/shared/utils/catch.utils";
+import { PAGE_SCROLL_ID } from "./components/custom/page-viewport";
 import { createDashboardClients, type DashboardClients } from "./lib/api/dashboard-clients";
-import { type PageRead, read, readPages, startPageData } from "./lib/api/page-data";
-import { DEPLOYMENTS_PAGE_SIZE } from "./pages/deployments/deployments-paging";
+import { type PageRead, read, readPages, readQuery, startPageData } from "./lib/api/page-data";
+import { LOAD_MORE_STEP } from "./lib/utils/list-limit.utils";
+import { docsMarkdownQuery } from "./pages/docs/docs-pages";
 import PageError from "./pages/error";
 import Loading from "./pages/loading";
 import NotFound from "./pages/not-found";
@@ -66,11 +68,13 @@ function loads<P>(reads: PageReads<P> = () => [], code?: () => Promise<unknown> 
             params,
             deps,
             cause,
+            location,
         }: {
             context: RouterContext;
             params: unknown;
             deps: { search: Record<string, string | undefined> };
             cause: "preload" | "enter" | "stay";
+            location: { pathname: string };
         }) => {
             // The first load leaves the page to load itself: starting its reads early only competes with the frame's
             // and the page's own requests for the browser's connections, and shows the page later.
@@ -80,8 +84,10 @@ function loads<P>(reads: PageReads<P> = () => [], code?: () => Promise<unknown> 
                 startPageData(context.clients, reads({ params: params as P, search: deps.search })),
             ]);
             // A change on the page on screen (a tab, a search) shows at once; a switch to another page, or a hovered
-            // link to one, waits.
-            if (cause === "stay") CatchUtils.detach(ready, "Loading the page");
+            // link to one, waits. TanStack calls a route that stays matched with other params, such as the next docs
+            // page or Environment, a stay too, so only a path that is unchanged counts as the same page.
+            const samePage = cause === "stay" && location.pathname === router.state.resolvedLocation?.pathname;
+            if (samePage) CatchUtils.detach(ready, "Loading the page");
             else await ready;
         },
     };
@@ -170,11 +176,14 @@ const canvasReads: PageReads<{ projectId: string; environmentId?: string }> = ({
     // The trail's Project switcher.
     read(api.listProjects),
 ];
+/** The canvas's code and its graph's, which loads apart (project-overview.tsx): a switch waits for both, then draws once. */
+const canvasCode = () =>
+    Promise.all([environmentPage.preload?.(), import("./pages/project/$projectId/project-network-graph")]);
 const environmentRoute = createRoute({
     getParentRoute: root,
     path: "$projectId/$environmentId",
     component: environmentPage,
-    ...loads(canvasReads),
+    ...loads(canvasReads, canvasCode),
     ...notFoundHere,
 });
 const environment = () => environmentRoute;
@@ -230,10 +239,7 @@ const routeTree = rootRoute.addChildren([
             read(api.getDeploymentsSummary),
             ...(search.view === "builds"
                 ? [read(api.listBuilds), read(api.listProjects)]
-                : [
-                      readPages(api.listDeployments, { query: { limit: DEPLOYMENTS_PAGE_SIZE } }),
-                      read(api.listProjects),
-                  ]),
+                : [readPages(api.listDeployments, { query: { limit: LOAD_MORE_STEP } }), read(api.listProjects)]),
         ],
     ),
     pageRoute(root, "dev/gallery", () => import("./pages/dev/gallery/page")),
@@ -241,7 +247,12 @@ const routeTree = rootRoute.addChildren([
     pageRoute(root, "device", () => import("./pages/device/page"), undefined, alone),
     docsRoute.addChildren([
         pageRoute(docs, "/", () => import("./pages/docs/page")),
-        pageRoute(docs, "$slug", () => import("./pages/docs/$slug/page")),
+        pageRoute(
+            docs,
+            "$slug",
+            () => import("./pages/docs/$slug/page"),
+            ({ params }) => [readQuery(docsMarkdownQuery(params.slug))],
+        ),
     ]),
     pageRoute(
         root,
@@ -389,7 +400,7 @@ const routeTree = rootRoute.addChildren([
         getParentRoute: root,
         path: "$projectId",
         component: environmentPage,
-        ...loads(canvasReads),
+        ...loads(canvasReads, canvasCode),
         ...notFoundHere,
     }),
     environmentRoute.addChildren([
@@ -412,4 +423,6 @@ export const router = createRouter({
     defaultPendingComponent: Loading,
     defaultErrorComponent: PageError,
     scrollRestoration: true,
+    // The frame never scrolls; the page does, inside it (PageViewport).
+    scrollToTopSelectors: [`#${PAGE_SCROLL_ID}`],
 });

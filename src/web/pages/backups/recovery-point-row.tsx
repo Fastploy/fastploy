@@ -1,6 +1,6 @@
 import {
     IconDots as More,
-    IconRotate as Restore,
+    IconHistory as Restore,
     IconArrowBackUp as RollBack,
     IconPlayerStop as Stop,
     IconCircleCheck as Verify,
@@ -16,7 +16,6 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/web/components/ui/dropdown-menu";
-import { ListRow } from "@/web/components/ui/list-row";
 import { StatusBadge } from "@/web/components/ui/status-badge";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
 import { Actions } from "@/web/lib/utils/actions.utils";
@@ -33,15 +32,7 @@ import {
 } from "./backup-view.utils";
 import type { BackupActions } from "./use-backup-actions";
 
-const DOT_CLASS = {
-    success: "bg-success",
-    destructive: "bg-danger",
-    info: "bg-info animate-pulse",
-    warning: "bg-warning",
-    neutral: "bg-muted-foreground",
-} as const;
-
-/** One Backup: when, how big and whether it restores, plus what can be done with it. */
+/** One Backup, as the design's `.run` row: when, how big and whether it restores, then what can be done with it. */
 export function RecoveryPointRow({
     policy,
     run,
@@ -57,39 +48,37 @@ export function RecoveryPointRow({
     const latestRestore = run.artifact?.restores[0];
     const test = latestTest(run);
     return (
-        <ListRow density="comfortable" className="items-start">
-            <span aria-hidden="true" className={cn("mt-2 size-2 shrink-0 rounded-full", DOT_CLASS[tone])} />
-            <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-heading-14" title={formatDateTime(run.createdAt, true)}>
-                        {formatDateTime(run.createdAt)}
-                    </span>
+        <li className="run">
+            <span aria-hidden="true" className={cn("run-dot", tone, tone === "info" && "animate-pulse")} />
+            <div className="stack-2 min-w-0">
+                <span className="when">
+                    <span title={formatDateTime(run.createdAt, true)}>{formatDateTime(run.createdAt)}</span>
                     {run.status !== "COMPLETED" && <StatusBadge object="backupRun" status={run.status} size="sm" />}
                     {isSafetyBackup(policy, run) && (
                         <StatusBadge tone="neutral" size="sm">
                             Saved before restore
                         </StatusBadge>
                     )}
-                </div>
-                <p className="text-copy-13 text-muted-foreground">
-                    {facts}
-                    {latestRestore && (
-                        <>
-                            {facts && " · "}
-                            <RestoreSummary restore={latestRestore} />
-                        </>
-                    )}
-                </p>
-                <Waiting>{recoveryPointWait(run)}</Waiting>
+                </span>
+                {(facts || latestRestore) && (
+                    <span className="facts-line">
+                        {facts}
+                        {latestRestore && (
+                            <>
+                                {facts && " · "}
+                                <RestoreSummary restore={latestRestore} />
+                            </>
+                        )}
+                    </span>
+                )}
+                <Note>{recoveryPointWait(run)}</Note>
                 <Problem>{run.status === "FAILED" ? run.errorMessage : undefined}</Problem>
                 <Problem>{latestRestore?.status === "FAILED" ? latestRestore.errorMessage : undefined}</Problem>
                 <Problem>{test?.status === "FAILED" ? test.errorMessage : undefined}</Problem>
-                {run.artifact?.restoreBlockedReason && (
-                    <p className="text-copy-13 text-muted-foreground">{run.artifact.restoreBlockedReason}</p>
-                )}
+                <Note>{run.artifact?.restoreBlockedReason}</Note>
             </div>
             {actions && <RowActions policy={policy} run={run} actions={actions} />}
-        </ListRow>
+        </li>
     );
 }
 
@@ -122,15 +111,15 @@ function RestoreSummary({ restore }: { restore: NonNullable<BackupRunRow["artifa
     );
 }
 
-function Waiting({ children }: { children?: string }) {
+function Note({ children }: { children?: string | null }) {
     if (!children) return null;
-    return <p className="wrap-anywhere text-copy-13 text-muted-foreground">{children}</p>;
+    return <span className="facts-line wrap-anywhere">{children}</span>;
 }
 
 /** A failure in full, wrapping inside the row instead of widening it. */
 function Problem({ children }: { children?: string | null }) {
     if (!children) return null;
-    return <p className="wrap-anywhere text-copy-13 text-danger">{children}</p>;
+    return <span className="problem">{children}</span>;
 }
 
 function RowActions({ policy, run, actions }: { policy: BackupPolicyRow; run: BackupRunRow; actions: BackupActions }) {
@@ -147,7 +136,7 @@ function RowActions({ policy, run, actions }: { policy: BackupPolicyRow; run: Ba
     const { activeVerification, cancellableRestore, recovering, restoreDisabled, rollback, restorable, testable } =
         recoveryPointActions(policy, artifact, actions.busy);
     return (
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="run-actions">
             {activeVerification && (
                 <CancelButton
                     label="Cancel test restore"
@@ -165,12 +154,12 @@ function RowActions({ policy, run, actions }: { policy: BackupPolicyRow; run: Ba
             {restorable && (
                 <Button
                     variant="outline"
-                    size="sm"
+                    size="xs"
                     disabled={restoreDisabled}
                     aria-label={policy.kind === "VOLUME" ? "Restore Volume" : "Restore database"}
                     onClick={Actions.handler(() => actions.restore(policy, artifact))}
                 >
-                    <Restore /> <span className="hidden md:inline">Restore</span>
+                    <Restore /> Restore
                 </Button>
             )}
             <RecoveryMenu
@@ -195,7 +184,7 @@ function RecoveryMenu({ verify, rollback }: { verify?: MenuAction; rollback?: Me
     return (
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="More Backup actions">
+                <Button variant="ghost" size="icon-xs" aria-label="More Backup actions">
                     <More />
                 </Button>
             </DropdownMenuTrigger>
@@ -219,7 +208,7 @@ function CancelButton({ label, disabled, onClick }: { label: string; disabled: b
     return (
         <Button
             variant="ghost"
-            size="sm"
+            size="xs"
             className="text-danger"
             disabled={disabled}
             onClick={onClick}
@@ -232,5 +221,5 @@ function CancelButton({ label, disabled, onClick }: { label: string; disabled: b
 
 /** Keeps buttons in one column when a row has no ⋯ menu. */
 function MenuSlot() {
-    return <span aria-hidden="true" className="size-8 shrink-0" />;
+    return <span aria-hidden="true" className="size-6 shrink-0" />;
 }

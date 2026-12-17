@@ -94,7 +94,7 @@ describe("StackTabs", () => {
         expect(screen.getByText("No deployments yet")).toBeTruthy();
     });
 
-    it("pages services and deployments past ten", () => {
+    it("shows five services, then all of them, and 25 deployments, then more on request", () => {
         const base = createTestStack();
         const stack = createTestStack({
             members: Array.from({ length: 11 }, (_, index) => ({
@@ -102,19 +102,23 @@ describe("StackTabs", () => {
                 id: `member-${index}`,
                 serviceName: `service-${index}`,
             })),
-            deployments: Array.from({ length: 11 }, (_, index) => ({
+            deployments: Array.from({ length: 27 }, (_, index) => ({
                 ...base.deployments[0],
                 id: `deployment-${index}`,
                 releaseVersion: index + 1,
             })),
         });
         show("overview", stack);
-        expect(screen.getAllByText(/^service-\d+$/)).toHaveLength(10);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+        expect(screen.getAllByText(/^service-\d+$/)).toHaveLength(5);
+        fireEvent.click(screen.getByRole("button", { name: "Show all 11 Apps" }));
+        expect(screen.getAllByText(/^service-\d+$/)).toHaveLength(11);
         cleanup();
         show("deployments", stack);
-        expect(screen.getAllByText(/^Deployment #\d+$/)).toHaveLength(10);
-        expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+        expect(screen.getAllByText(/^Deployment #\d+$/)).toHaveLength(25);
+        expect(screen.getByText("Showing 25 of 27")).toBeTruthy();
+        fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+        expect(screen.getAllByText(/^Deployment #\d+$/)).toHaveLength(27);
+        expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
     });
 
     it("switches deploying on push, leaving where the file lives to the page header", async () => {

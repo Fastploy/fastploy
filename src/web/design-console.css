@@ -497,19 +497,6 @@
 .operator th.op-num .op-sort {
     flex-direction: row-reverse;
 }
-.operator .op-foot {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 2px 0;
-    color: var(--ink-3);
-    font-size: var(--t-12);
-    font-variant-numeric: tabular-nums;
-}
-.operator .op-foot .op-grow {
-    flex: 1;
-}
-
 .operator .op-idcell {
     display: flex;
     align-items: center;

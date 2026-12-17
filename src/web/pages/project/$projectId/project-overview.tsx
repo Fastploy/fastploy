@@ -57,11 +57,12 @@ import { PANEL_MIN, PANEL_WIDTH_COOKIE, panelRightInset, panelWidth } from "./pr
 import StackSetup from "./stacks/stack-setup";
 import { type AppSelectMode, useAppSelectMode } from "./use-bulk-app-actions";
 
+// The canvas's route starts loading this code too (router.tsx), so a switch to a Project draws its canvas once.
 const LazyProjectNetworkGraph = lazy(() => import("./project-network-graph"));
 
 function ProjectNetworkGraph(props: ComponentProps<typeof LazyProjectNetworkGraph>) {
     return (
-        <Suspense fallback={<CanvasSkeleton toolbar={false} />}>
+        <Suspense fallback={<CanvasSkeleton />}>
             <LazyProjectNetworkGraph {...props} />
         </Suspense>
     );
@@ -908,28 +909,12 @@ function CanvasPanel({ label, expanded, children }: { label: string; expanded?: 
     );
 }
 
-/** Where the canvas's cards and toolbar will be, while the Environment loads: shaped like them, never a spinner. */
-export function CanvasSkeleton({ toolbar = true }: { toolbar?: boolean }) {
-    return (
-        <div
-            className="relative h-full min-h-[420px] overflow-hidden"
-            role="status"
-            aria-busy="true"
-            aria-label="Loading the canvas"
-        >
-            {toolbar && (
-                <div className="flex items-center gap-2 p-3 md:p-4">
-                    <span className="h-8 w-40 animate-pulse rounded-md bg-surface-active" />
-                    <span className="h-8 w-20 animate-pulse rounded-md bg-surface-active" />
-                </div>
-            )}
-            <div className="grid w-fit grid-cols-1 gap-6 p-12 md:grid-cols-2">
-                {[0, 1, 2].map((card) => (
-                    <span key={card} className="block h-[92px] w-[240px] animate-pulse rounded-lg border bg-card" />
-                ))}
-            </div>
-        </div>
-    );
+/**
+ * The canvas while its Environment or its code loads: the canvas's own ground, empty. Nodes stand where the layout puts
+ * them, which nothing knows before the Environment answers, so no stand-in boxes appear and jump.
+ */
+export function CanvasSkeleton() {
+    return <div className="canvas canvas-loading" role="status" aria-busy="true" aria-label="Loading the canvas" />;
 }
 
 /** The tabs every App has (`appTabs`); a database adds Connect, and PostgreSQL Extensions, before Settings. */

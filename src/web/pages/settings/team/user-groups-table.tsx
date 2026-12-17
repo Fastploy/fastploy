@@ -8,11 +8,11 @@ import { useState } from "react";
 import { appContracts } from "@/shared/contracts/app";
 import type { TeamGroup, TeamMember, TeamProject } from "@/shared/contracts/app/team";
 import { memberGroupName } from "@/shared/model/role-extended.model";
+import { useShowAll } from "@/web/components/custom/list-limit";
 import { Avatar } from "@/web/components/ui/avatar";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/web/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { useApiMutation } from "@/web/lib/api/use-api";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Toast } from "@/web/lib/utils/toast.utils";
 import { IntegrationMenu } from "../integrations/integration-card";
@@ -32,7 +32,7 @@ export default function UserGroupsTable({
     /** The members, to show who is in each group. */
     members?: TeamMember[];
 }) {
-    const paged = usePagedItems(userGroups);
+    const paged = useShowAll(userGroups, { limit: 5, noun: "groups" });
     return (
         <div>
             <div className="list-group">
@@ -46,8 +46,8 @@ export default function UserGroupsTable({
                         )}
                     />
                 ))}
+                {paged.more}
             </div>
-            {paged.pager}
         </div>
     );
 }

@@ -605,9 +605,9 @@ describe("Deployments timeline", () => {
         expect(await screen.findByText("No deployments yet")).toBeTruthy();
     });
 
-    it("pages more than ten deploys", async () => {
+    it("shows 25 deploys, then more on request", async () => {
         mocks.history.mockResolvedValue(
-            Array.from({ length: 11 }, (_, index) => ({
+            Array.from({ length: 27 }, (_, index) => ({
                 deploymentId: `d${index}`,
                 status: "SHUTDOWN",
                 createdAt: minutesAgo(index + 1),
@@ -615,8 +615,11 @@ describe("Deployments timeline", () => {
             })),
         );
         renderTab();
-        expect(await screen.findByText("Page 1 of 2")).toBeTruthy();
-        expect(screen.getAllByRole("button", { name: /^Deployment options/ })).toHaveLength(10);
+        expect(await screen.findByText("Showing 25 of 27")).toBeTruthy();
+        expect(screen.getAllByRole("button", { name: /^Deployment options/ })).toHaveLength(25);
+        fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+        expect(screen.getAllByRole("button", { name: /^Deployment options/ })).toHaveLength(27);
+        expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
     });
 
     it("groups the Deployments by day, and shows only the failed ones on request", async () => {

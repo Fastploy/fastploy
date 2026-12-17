@@ -102,8 +102,7 @@ services:
   postgres:
     image: fastploy/postgres:18.7-alpine-hardened
     build:
-      context: .
-      dockerfile: infra/postgres/Dockerfile
+      context: infra/postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Run Compose through the yarn dev commands}

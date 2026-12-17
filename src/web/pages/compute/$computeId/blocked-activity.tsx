@@ -2,7 +2,7 @@ import type { TrafficBlockingView } from "@/shared/model/traffic-blocking.model"
 import { CountryFlag } from "@/web/components/custom/country";
 import { countryName } from "@/web/components/custom/country.utils";
 import WorldMap from "@/web/components/custom/lazy-world-map";
-import { MoreRows } from "@/web/components/custom/more-rows";
+import { MoreRows } from "@/web/components/custom/list-limit";
 import { Button } from "@/web/components/ui/button";
 import { ACTIVITY_STEPS, activityStep } from "./blocked-activity.utils";
 import { SecuritySubHead } from "./security-layout";
