@@ -6,6 +6,7 @@ import type { ComputeLockdownView } from "@/shared/model/compute-lockdown.model"
 import type { ServerAccessView } from "@/shared/model/server-access.model";
 import type { ComputeSecurityView } from "@/shared/model/server-security.model";
 import type { ServerTerminalView } from "@/shared/model/server-terminal.model";
+import { TooltipProvider } from "@/web/components/ui/tooltip";
 
 /** What `GET /computes/:computeId/security` answers, with every part empty unless given. */
 export function computeSecurity(
@@ -39,7 +40,9 @@ export function renderWithApi(ui: ReactElement, answer: (api: TestApi) => void =
     const routing = createTestRouter();
     const wrapper = ({ children }: { children: ReactNode }) => (
         <routing.wrapper>
-            <api.wrapper>{children}</api.wrapper>
+            <api.wrapper>
+                <TooltipProvider>{children}</TooltipProvider>
+            </api.wrapper>
         </routing.wrapper>
     );
     const rendered = render(ui, { wrapper });

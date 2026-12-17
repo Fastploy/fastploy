@@ -1,4 +1,4 @@
-import { cleanup, renderHook, screen, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { createTestApi } from "@/__tests__/api-test-client";
 import { ApiProblem } from "@/shared/api/problem";
 import { securityContracts } from "@/shared/contracts/app/security";
@@ -62,7 +62,12 @@ it("shows every Security section from the Compute's security reads, its activity
         test.answer(
             securityContracts.getComputeSecurity,
             computeSecurity({
-                security: { servers: [reported], score: 46, state: "NEEDS_ATTENTION" },
+                security: {
+                    servers: [reported],
+                    score: 46,
+                    state: "NEEDS_ATTENTION",
+                    counts: { critical: 0, high: 1, medium: 0, low: 0 },
+                },
                 terminal: {
                     enabled: true,
                     servers: [],
@@ -97,8 +102,14 @@ it("shows every Security section from the Compute's security reads, its activity
         test.answer(securityContracts.getTrafficBlocking, blocking);
     });
 
-    expect(await screen.findByText("46")).toBeTruthy();
-    expect(screen.getByText("Hardening for every Server's operating system.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "1 high finding on 1 Server" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Score 46" })).toBeTruthy();
+    expect(
+        within(screen.getByRole("navigation", { name: "Security sections" }))
+            .getAllByRole("link")
+            .map((link) => link.textContent),
+    ).toEqual(["Summary", "Findings1", "Lockdown", "Firewall", "Blocking", "Server access", "Activity"]);
+    expect(screen.getByRole("radio", { name: "Standard" })).toBeTruthy();
     expect(screen.getByText("Check the disk")).toBeTruthy();
     expect(screen.getByText("No SSH keys on the Servers")).toBeTruthy();
     expect(await screen.findByText("Set the lockdown to Standard")).toBeTruthy();

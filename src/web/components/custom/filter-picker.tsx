@@ -19,9 +19,12 @@ export function FilterPicker({
     value,
     choices,
     onChange,
+    hideLabel = false,
 }: {
     /** What it filters, such as "Project"; with the choice, the trigger's accessible name. */
     label: string;
+    /** Shows only the choice, where the row around it already says what it picks. */
+    hideLabel?: boolean;
     value: string;
     choices: readonly (FilterChoice | FilterGroup)[];
     onChange: (value: string) => void;
@@ -34,9 +37,11 @@ export function FilterPicker({
                 aria-label={chosen ? `${label}: ${chosen.label}` : label}
                 className="picker focus-visible:focus-ring"
             >
-                <span className="picker-label" aria-hidden>
-                    {label}
-                </span>
+                {!hideLabel && (
+                    <span className="picker-label" aria-hidden>
+                        {label}
+                    </span>
+                )}
                 <span className="picker-value">{chosen?.label}</span>
                 <IconSelector aria-hidden />
             </SelectPrimitive.Trigger>

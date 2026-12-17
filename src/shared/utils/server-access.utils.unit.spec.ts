@@ -1,4 +1,4 @@
-import { describeSignIn, shortFingerprint, signInKey } from "./server-access.utils";
+import { describeSignIn, shortFingerprint, signInKey, signInMethod } from "./server-access.utils";
 
 it("describes each way of signing in", () => {
     const signIn = { account: "root", source: "203.0.113.4", identity: "" };
@@ -30,4 +30,10 @@ it("keys a sign-in by its second, account and source, not by how it was found", 
 it("shortens a SHA256 fingerprint and leaves anything short alone", () => {
     expect(shortFingerprint("SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU")).toBe("SHA256:+DiY3wvv…vCOqU");
     expect(shortFingerprint("SHA256:short")).toBe("SHA256:short");
+});
+
+it("says how someone signed in, without who or from where", () => {
+    expect(signInMethod({ method: "SSH_KEY", identity: "maya@laptop" })).toBe("SSH key as maya@laptop");
+    expect(signInMethod({ method: "SSH_PASSWORD", identity: "" })).toBe("Password");
+    expect(signInMethod({ method: "CONSOLE", identity: "" })).toBe("The console");
 });

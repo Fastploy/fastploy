@@ -1,11 +1,11 @@
 import { securityContracts } from "@/shared/contracts/app/security";
 import type { CloudflareOnlyImpact, TrafficBlockingView } from "@/shared/model/traffic-blocking.model";
-import { Card, CardContent } from "@/web/components/ui/card";
+import { CloudflareLogo } from "@/web/components/custom/cloudflare-logo";
 import { Switch } from "@/web/components/ui/switch";
 import { useConfirmDialog } from "@/web/lib/states/zustand.states";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { SecuritySubHead } from "./security-layout";
 import { useSecurityChange } from "./security-queries";
-import { BlockingNotices, CloudflareOnlyIllustration } from "./traffic-blocking-parts";
 
 const LISTED = 5;
 
@@ -31,39 +31,36 @@ export default function CloudflareOnly({ computeId, view }: { computeId: string;
     };
 
     return (
-        <Card>
-            <CardContent className="space-y-6">
-                <BlockingNotices view={{ lockdownOff: view.lockdownOff, outdatedServers: [] }} />
-                <div className="flex flex-col gap-6 md:flex-row md:items-center">
-                    <CloudflareOnlyIllustration />
-                    <p className="max-w-prose text-copy-13 text-muted-foreground">
-                        Ports 80 and 443 accept connections only from Cloudflare's edge, so nobody can skip Cloudflare's
-                        protection by connecting to a Server's address. Public databases and App TCP/UDP ports are not
-                        affected.
-                    </p>
-                </div>
-                <div className="flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
-                    <span>
-                        <span className="block text-label-14 text-foreground">
-                            Only accept web traffic from Cloudflare
-                        </span>
-                        <span className="block text-copy-13 text-muted-foreground">
+        <>
+            <SecuritySubHead
+                title="Only Cloudflare"
+                help="Ports 80 and 443 accept connections only from Cloudflare's edge, so nobody can skip Cloudflare's protection by connecting to a Server's address. Public databases and App TCP/UDP ports are not affected."
+            />
+            <div className="list-group">
+                <div className="row">
+                    <span className="mark sm" aria-hidden="true">
+                        <CloudflareLogo alt="" className="cp-cf-mark" />
+                    </span>
+                    <label htmlFor={`cloudflare-only-${computeId}`} className="cp-cf-text">
+                        <span>Only accept web traffic from Cloudflare</span>
+                        <span className="cp-quiet">
                             {view.cloudflareOnly
                                 ? "On: domains Cloudflare does not proxy do not answer."
                                 : cutOff
                                   ? `${impact.generatedDomains.length + impact.unproxiedHostnames.length} domains would stop answering.`
-                                  : "Every domain on this Compute goes through Cloudflare."}
+                                  : "Anyone can reach ports 80 and 443 directly. Every domain on this Compute goes through Cloudflare."}
                         </span>
-                    </span>
+                    </label>
                     <Switch
+                        id={`cloudflare-only-${computeId}`}
                         checked={view.cloudflareOnly}
                         disabled={save.pending}
                         onCheckedChange={Actions.handler(change)}
                         aria-label="Only accept web traffic from Cloudflare"
                     />
                 </div>
-            </CardContent>
-        </Card>
+            </div>
+        </>
     );
 }
 

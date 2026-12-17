@@ -10,7 +10,6 @@ import { Button } from "@/web/components/ui/button";
 import { Link } from "@/web/components/ui/link";
 import { Skeleton } from "@/web/components/ui/skeleton";
 import { TabsContent, TabsList, TabsTrigger } from "@/web/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/web/components/ui/tooltip";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiQuery } from "@/web/lib/api/use-api";
 import { NoAccess } from "@/web/lib/permissions/can";

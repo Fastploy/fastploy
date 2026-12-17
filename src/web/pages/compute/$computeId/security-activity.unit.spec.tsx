@@ -45,5 +45,5 @@ it("lists what happened, who did it and on which Server, newest first", async ()
 
 it("says when nothing happened yet", async () => {
     renderActivity([]);
-    expect(await screen.findByText("No security activity yet")).toBeTruthy();
+    expect(await screen.findByText(/^No security activity yet/)).toBeTruthy();
 });

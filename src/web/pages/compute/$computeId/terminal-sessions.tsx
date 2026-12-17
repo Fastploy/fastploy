@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { IconPlayerPlay, IconTerminal2 } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -12,12 +13,13 @@ import {
     type ServerTerminalView,
 } from "@/shared/model/server-terminal.model";
 import { CatchUtils } from "@/shared/utils/catch.utils";
+import { ChoiceSelect } from "@/web/components/custom/choice-select";
 import { DialogFormFooter } from "@/web/components/custom/dialog-form-footer";
-import EmptyState from "@/web/components/custom/empty-state";
 import { InputFormField } from "@/web/components/custom/input-form-field";
+import { MoreRows } from "@/web/components/custom/more-rows";
 import { RelativeTime } from "@/web/components/custom/relative-time";
+import { Avatar } from "@/web/components/ui/avatar";
 import { Button } from "@/web/components/ui/button";
-import { Card, CardContent } from "@/web/components/ui/card";
 import {
     Dialog,
     DialogBody,
@@ -27,14 +29,13 @@ import {
     DialogTitle,
 } from "@/web/components/ui/dialog";
 import { Form } from "@/web/components/ui/form";
-import { ListRow, ListRowGroup } from "@/web/components/ui/list-row";
-import { StatusBadge } from "@/web/components/ui/status-badge";
+import { Label } from "@/web/components/ui/label";
 import { Switch } from "@/web/components/ui/switch";
 import { presentFailure } from "@/web/lib/api/problem-ui";
 import { useApiMutation } from "@/web/lib/api/use-api";
 import { useDateFormat } from "@/web/lib/hooks/use-date-format";
-import { usePagedItems } from "@/web/lib/hooks/use-paged-items";
 import { Actions } from "@/web/lib/utils/actions.utils";
+import { SecuritySubHead } from "./security-layout";
 import { useSecurityChange } from "./security-queries";
 
 const ServerTerminal = lazy(() => import("./server-terminal"));
@@ -48,28 +49,45 @@ export default function TerminalSessions({ computeId, view }: { computeId: strin
             enabled ? "Server terminal turned on" : "Server terminal turned off",
         );
     return (
-        <Card>
-            <CardContent className="space-y-6">
-                <div className="flex items-center justify-between gap-6">
-                    <label htmlFor={`server-terminal-${computeId}`} className="text-label-14 text-foreground">
-                        Allow the Server terminal
-                    </label>
-                    <Switch
-                        id={`server-terminal-${computeId}`}
-                        checked={view.enabled}
-                        disabled={setEnabled.pending}
-                        onCheckedChange={Actions.handler(toggle)}
-                    />
-                </div>
-                <SessionList computeId={computeId} sessions={view.sessions} />
-            </CardContent>
-        </Card>
+        <>
+            <SecuritySubHead
+                first
+                title="Server terminal"
+                help="A recorded root shell from the dashboard, without SSH. It needs a reason and a fresh two-factor code; the output is recorded."
+                actions={
+                    <>
+                        <label htmlFor={`server-terminal-${computeId}`} className="cp-switch-line">
+                            Allow
+                            <Switch
+                                id={`server-terminal-${computeId}`}
+                                aria-label="Allow the Server terminal"
+                                checked={view.enabled}
+                                disabled={setEnabled.pending}
+                                onCheckedChange={Actions.handler(toggle)}
+                            />
+                        </label>
+                        {view.enabled && view.servers.length > 0 && (
+                            <OpenTerminalButton computeId={computeId} servers={view.servers} />
+                        )}
+                    </>
+                }
+            />
+            <SessionList computeId={computeId} sessions={view.sessions} />
+        </>
     );
 }
 
-/** Opens a recorded root shell on one Server, after a reason and a two-factor code. */
-export function OpenTerminalButton({ computeId, server }: { computeId: string; server: { id: string; name: string } }) {
+/** Opens a recorded root shell on one of the Servers, after a reason and a two-factor code. */
+export function OpenTerminalButton({
+    computeId,
+    servers,
+}: {
+    computeId: string;
+    servers: { id: string; name: string }[];
+}) {
     const [open, setOpen] = useState(false);
+    const [serverId, setServerId] = useState<string>();
+    const server = servers.find(({ id }) => id === serverId) ?? servers[0];
     const [session, setSession] = useState<string>();
     const queryClient = useQueryClient();
     const openTerminal = useApiMutation(securityContracts.openServerTerminal, { problems: "caller" });
@@ -105,12 +123,15 @@ export function OpenTerminalButton({ computeId, server }: { computeId: string; s
     return (
         <>
             <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+                <IconTerminal2 />
                 Open terminal
             </Button>
             <Dialog open={open} onOpenChange={close}>
                 <DialogContent size={session ? "full" : "sm"} className={session ? "h-[min(85dvh,820px)]" : undefined}>
                     <DialogHeader>
-                        <DialogTitle>Terminal on {server.name}</DialogTitle>
+                        <DialogTitle>
+                            {servers.length > 1 && !session ? "Open a terminal" : `Terminal on ${server.name}`}
+                        </DialogTitle>
                         <DialogDescription>
                             {session
                                 ? "Close this window to end the session."
@@ -127,6 +148,17 @@ export function OpenTerminalButton({ computeId, server }: { computeId: string; s
                         <Form {...form}>
                             <form onSubmit={Actions.handler(submit)} className="contents">
                                 <DialogBody className="space-y-4">
+                                    {servers.length > 1 && (
+                                        <div className="space-y-2">
+                                            <Label htmlFor={`terminal-server-${computeId}`}>Server</Label>
+                                            <ChoiceSelect
+                                                value={server.id}
+                                                onValueChange={setServerId}
+                                                triggerProps={{ id: `terminal-server-${computeId}` }}
+                                                options={servers.map(({ id, name }) => ({ value: id, label: name }))}
+                                            />
+                                        </div>
+                                    )}
                                     <InputFormField
                                         control={form.control}
                                         name="reason"
@@ -154,47 +186,59 @@ export function OpenTerminalButton({ computeId, server }: { computeId: string; s
     );
 }
 
+const SESSIONS_SHOWN = 3;
+
 function SessionList({ computeId, sessions }: { computeId: string; sessions: ServerTerminalSessionView[] }) {
-    const paged = usePagedItems(sessions);
     if (sessions.length === 0) {
-        return <EmptyState size="sm" title="No terminal sessions yet" />;
+        return (
+            <div className="list-group">
+                <p className="cp-empty-line">No terminal sessions yet</p>
+            </div>
+        );
     }
     return (
-        <div>
-            <ListRowGroup>
-                {paged.items.map((session) => (
-                    <ListRow key={session.id} density="comfortable" className="items-start">
-                        <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className="font-mono text-copy-13 text-foreground">{session.serverName}</span>
-                                <span className="text-copy-13 text-muted-foreground">{session.userEmail}</span>
-                                {session.state !== "ENDED" && (
-                                    <StatusBadge size="sm" busy>
-                                        {session.state === "ACTIVE" ? "Open" : "Connecting"}
-                                    </StatusBadge>
-                                )}
-                            </div>
-                            <p className="text-copy-13 text-foreground">{session.reason}</p>
-                            <p className="text-copy-13 text-muted-foreground">
-                                <RelativeTime at={session.createdAt} />
-                                {session.startedAt &&
-                                    session.endedAt &&
-                                    ` · ${duration(session.startedAt, session.endedAt)}`}
-                                {session.endReason && ` · ${session.endReason}`}
-                            </p>
-                        </div>
-                        {session.hasRecording && <RecordingButton computeId={computeId} session={session} />}
-                    </ListRow>
+        <div className="list-group">
+            <MoreRows
+                limit={SESSIONS_SHOWN}
+                noun="sessions"
+                rows={sessions.map((session) => (
+                    <div key={session.id} className="row cp-sess">
+                        <Avatar name={session.userEmail} size="sm" />
+                        <span className="cp-sess-text">
+                            <span className="cp-why">{session.reason}</span>
+                            <span className="cp-meta-l">
+                                {session.userEmail}
+                                {session.state !== "ENDED"
+                                    ? ` · ${session.state === "ACTIVE" ? "Open" : "Connecting"}`
+                                    : session.endReason
+                                      ? ` · ${session.endReason}`
+                                      : ""}
+                            </span>
+                        </span>
+                        <span className="cp-s-srv mono">{session.serverName}</span>
+                        <span className="cp-len">
+                            {session.state !== "ENDED" ? (
+                                <span className="ok-text">Live</span>
+                            ) : session.startedAt && session.endedAt ? (
+                                duration(session.startedAt, session.endedAt)
+                            ) : (
+                                "—"
+                            )}
+                        </span>
+                        <RelativeTime at={session.createdAt} className="cp-when" />
+                        <span className="cp-rec">
+                            {session.hasRecording && <RecordingButton computeId={computeId} session={session} />}
+                        </span>
+                    </div>
                 ))}
-            </ListRowGroup>
-            {paged.pager}
+            />
         </div>
     );
 }
 
 function duration(start: string, end: string) {
     const minutes = Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60_000));
-    return minutes < 1 ? "under a minute" : `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+    return minutes < 1 ? "Under 1 min" : `${minutes} min`;
 }
 
 function RecordingButton({ computeId, session }: { computeId: string; session: ServerTerminalSessionView }) {
@@ -211,7 +255,8 @@ function RecordingButton({ computeId, session }: { computeId: string; session: S
     };
     return (
         <>
-            <Button variant="outline" size="sm" disabled={fetchRecording.isPending} onClick={Actions.handler(load)}>
+            <Button variant="ghost" size="sm" disabled={fetchRecording.isPending} onClick={Actions.handler(load)}>
+                <IconPlayerPlay />
                 Recording
             </Button>
             <Dialog open={recording !== undefined} onOpenChange={(open) => !open && setRecording(undefined)}>

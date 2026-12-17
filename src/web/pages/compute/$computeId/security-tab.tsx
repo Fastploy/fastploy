@@ -1,91 +1,73 @@
-import { IconAlertTriangle, IconHistory, IconKey, IconLock, IconLogin2, IconShieldCheck } from "@tabler/icons-react";
-import { ProductIcon } from "@/web/components/custom/product-icons";
-import { SettingsSections } from "@/web/components/custom/settings-sections";
+import {
+    IconAlertTriangle,
+    IconFlame,
+    IconGauge,
+    IconHistory,
+    IconLock,
+    IconMap,
+    IconTerminal2,
+} from "@tabler/icons-react";
 import FirewallRules from "./firewall-rules";
 import LockdownSettings from "./lockdown-settings";
 import SecurityActivity from "./security-activity";
+import { SecurityLayout, type SecurityNavItem, SecuritySection } from "./security-layout";
 import { Loaded, useComputeSecurity } from "./security-queries";
 import SecuritySummary from "./security-summary";
 import { ServerSignIns, SshKeys } from "./server-access";
-import { ServerFindings } from "./server-security-details";
+import { SecurityFindings } from "./server-security-details";
 import TerminalSessions from "./terminal-sessions";
-import { trafficBlockingSections } from "./traffic-blocking";
+import TrafficBlocking from "./traffic-blocking";
 
-/** The Security tab: the summary, each Server's findings, lockdown, firewall, Server access, Security activity and blocking. */
+/** The Security tab: the summary, the findings, lockdown, firewall, blocking, Server access and the activity. */
 export function ComputeSecurityTab({ computeId }: { computeId: string }) {
     const query = useComputeSecurity(computeId);
     return (
         <Loaded query={query}>
-            {({ security, lockdown, terminal, access }) => (
-                <SettingsSections
-                    filterable={false}
-                    sections={[
-                        {
-                            id: "security-summary",
-                            mergeHeading: true,
-                            title: "Summary",
-                            icon: <IconShieldCheck />,
-                            content: <SecuritySummary computeId={computeId} view={security} />,
-                        },
-                        {
-                            id: "findings",
-                            title: "Findings",
-                            description: "What each Server reported, worst first.",
-                            icon: <IconAlertTriangle />,
-                            content: <ServerFindings servers={security.servers} />,
-                        },
-                        {
-                            id: "lockdown",
-                            title: "Lockdown",
-                            description: "Hardening for every Server's operating system.",
-                            icon: <IconLock />,
-                            content: (
-                                <LockdownSettings computeId={computeId} view={lockdown} reported={security.servers} />
-                            ),
-                        },
-                        {
-                            id: "firewall",
-                            title: "Firewall",
-                            description:
-                                "Closed to the internet unless listed; the private network and Tailscale reach every port.",
-                            icon: <ProductIcon.firewall />,
-                            content: (
-                                <FirewallRules computeId={computeId} view={lockdown} reported={security.servers} />
-                            ),
-                        },
-                        {
-                            id: "server-terminal",
-                            title: "Server terminal",
-                            description: "Recorded root shell, opened with a reason and a 2FA code.",
-                            icon: <ProductIcon.terminal />,
-                            content: <TerminalSessions computeId={computeId} view={terminal} />,
-                        },
-                        {
-                            id: "sign-ins",
-                            title: "Sign-ins",
-                            description:
-                                "Who signed in to each Server in the last 30 days, other than the Server terminal.",
-                            icon: <IconLogin2 />,
-                            content: <ServerSignIns view={access} />,
-                        },
-                        {
-                            id: "ssh-keys",
-                            title: "SSH keys",
-                            description: "The keys each account on the Servers accepts.",
-                            icon: <IconKey />,
-                            content: <SshKeys computeId={computeId} view={access} />,
-                        },
-                        {
-                            id: "security-activity",
-                            title: "Activity",
-                            description: "Security changes and sign-ins, newest first, kept for a year.",
-                            icon: <IconHistory />,
-                            content: <SecurityActivity computeId={computeId} />,
-                        },
-                        ...trafficBlockingSections(computeId),
-                    ]}
-                />
-            )}
+            {({ security, lockdown, terminal, access }) => {
+                const findings = security.servers.reduce((sum, server) => sum + server.findings.length, 0);
+                const rules = lockdown.rules.filter((rule) => !rule.locked).length;
+                const nav: SecurityNavItem[] = [
+                    { id: "summary", title: "Summary", icon: <IconGauge /> },
+                    {
+                        id: "findings",
+                        title: "Findings",
+                        icon: <IconAlertTriangle />,
+                        meta: findings || undefined,
+                        danger: security.counts.critical > 0,
+                    },
+                    { id: "lockdown", title: "Lockdown", icon: <IconLock /> },
+                    { id: "firewall", title: "Firewall", icon: <IconFlame />, meta: rules || undefined },
+                    { id: "blocking", title: "Blocking", icon: <IconMap /> },
+                    { id: "access", title: "Server access", icon: <IconTerminal2 /> },
+                    { id: "activity", title: "Activity", icon: <IconHistory /> },
+                ];
+                return (
+                    <SecurityLayout nav={nav}>
+                        <SecuritySection id="summary">
+                            <SecuritySummary computeId={computeId} view={security} lockdown={lockdown} />
+                        </SecuritySection>
+                        <SecuritySection
+                            id="findings"
+                            title="Findings"
+                            count={findings || undefined}
+                            help="Worst first. A Server starts at 100 and loses 30 per critical, 12 per high, 5 per medium and 1 per low finding. The Compute shows its weakest Server."
+                        >
+                            <SecurityFindings servers={security.servers} />
+                        </SecuritySection>
+                        <LockdownSettings computeId={computeId} view={lockdown} reported={security.servers} />
+                        <FirewallRules computeId={computeId} view={lockdown} reported={security.servers} />
+                        <TrafficBlocking computeId={computeId} />
+                        <SecuritySection id="access" title="Server access">
+                            <TerminalSessions computeId={computeId} view={terminal} />
+                            <ServerSignIns view={access} />
+                            <SshKeys computeId={computeId} view={access} />
+                        </SecuritySection>
+                        <SecuritySection id="activity" title="Activity" count="Who changed what">
+                            <SecurityActivity computeId={computeId} />
+                        </SecuritySection>
+                    </SecurityLayout>
+                );
+            }}
         </Loaded>
     );
 }

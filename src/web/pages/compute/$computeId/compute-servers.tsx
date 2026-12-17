@@ -1,5 +1,11 @@
-import { IconAlertCircle, IconAlertTriangle, IconChevronRight, IconInfoCircle } from "@tabler/icons-react";
-import { Fragment } from "react";
+import {
+    IconAlertCircle,
+    IconAlertTriangle,
+    IconChevronDown,
+    IconChevronRight,
+    IconInfoCircle,
+} from "@tabler/icons-react";
+import { Fragment, useState } from "react";
 import type { ServerInstallState } from "@/shared/agent-protocol/v1/enroll";
 import { computeContracts } from "@/shared/contracts/app/compute";
 import { formatMetricBytes } from "@/shared/format/number";
@@ -37,6 +43,8 @@ type TerminalServer = { id: string; name: string };
 
 const MEASURES: Measure[] = ["cpu", "memory", "disk"];
 
+const PHONE_COLUMNS = 3;
+
 /**
  * The Compute's Servers as columns, each its state, size and roles over its CPU, memory and disk, and those still
  * installing or being removed after them. A column opens the Server's details, which `?server=` names.
@@ -64,10 +72,13 @@ export default function ComputeServers({
     const lifecycleByName = new Map(lifecycleNodes.map((node) => [node.name, node]));
     const open = servers.find(({ name }) => name === openServer);
     const count = servers.length + pending.length;
+    // A phone shows the first three columns, then "Show all", as a list does; side by side they fit everywhere else.
+    const [shown, setShown] = useState(false);
+    const folds = count > PHONE_COLUMNS + 1;
 
     return (
         <>
-            <div className={cn("cp-res", count === 1 && "one", count > 6 && "many")}>
+            <div className={cn("cp-res", count === 1 && "one", count > 6 && "many", folds && !shown && "folded")}>
                 {servers.map((server) => (
                     <ServerColumn
                         key={server.name}
@@ -86,6 +97,19 @@ export default function ComputeServers({
                     ),
                 )}
             </div>
+            {folds && (
+                <div className={cn("more-row cp-res-more", shown && "open")}>
+                    <button
+                        type="button"
+                        className="focus-visible:focus-ring-inset"
+                        aria-expanded={shown}
+                        onClick={() => setShown(!shown)}
+                    >
+                        <IconChevronDown aria-hidden="true" />
+                        <span>{shown ? "Show fewer" : `Show all ${count} Servers`}</span>
+                    </button>
+                </div>
+            )}
             <ServerDrawer
                 computeId={computeId}
                 server={open}
@@ -558,7 +582,7 @@ function ServerDetails({
                     </div>
                 )}
                 <div className="cp-s-actions">
-                    {terminal && <OpenTerminalButton computeId={computeId} server={terminal} />}
+                    {terminal && <OpenTerminalButton computeId={computeId} servers={[terminal]} />}
                     <Button variant="outline" size="sm" asChild>
                         <Link href="/monitoring">
                             <ProductIcon.monitoring aria-hidden="true" />
