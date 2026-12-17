@@ -29,7 +29,7 @@ const PLACES = [
     "public/docs/concepts.md",
     "docs/development-environment.md",
     "docs/drills/00-prerequisites.md",
-    "src/web/pages/compute/compute-dialogs.tsx",
+    "src/web/pages/compute/add/requirements.tsx",
 ];
 
 describe("Server requirements", () => {
@@ -43,7 +43,7 @@ describe("Server requirements", () => {
     });
 
     it("gives a Builds Server the larger free disk its reserve needs, as a minimum", () => {
-        const dialog = read("src/web/pages/compute/compute-dialogs.tsx");
+        const dialog = read("src/web/pages/compute/add/requirements.tsx");
         expect(dialog).toContain(`${volumeGiB + buildsReserveGiB} GiB free`);
         expect(dialog).toMatch(/at least \{/);
         expect(dialog).toContain("more on a larger disk");

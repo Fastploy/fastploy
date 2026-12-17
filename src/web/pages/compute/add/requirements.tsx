@@ -43,7 +43,12 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                 <Fact
                     icon={<IconDeviceFloppy />}
                     name="Free disk"
-                    value={`${roles.includes("build") ? "60" : "40"} GiB on an ext4 or XFS root disk, more on a larger disk`}
+                    value={
+                        <>
+                            at least {roles.includes("build") ? "60 GiB free" : "40 GiB free"} on an ext4 or XFS root
+                            disk, more on a larger disk
+                        </>
+                    }
                 />
             </div>
             <div className="list-group">
@@ -97,7 +102,7 @@ export function Requirements({ roles, first = false }: { roles: readonly ServerR
                     }
                 />
                 <Fact icon={<IconArrowUpRight />} name="Outbound" value="HTTPS and WSS on 443 to Fastploy" />
-                <Fact icon={<IconBox />} name="Docker" value="Not needed; one already installed can stay" />
+                <Fact icon={<IconBox />} name="Docker" value="No Docker needed; one already installed can stay" />
                 <Fact icon={<IconNetwork />} name="Between Servers" value="UDP 51820 open to each other" />
             </div>
         </div>

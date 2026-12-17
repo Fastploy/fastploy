@@ -60,7 +60,9 @@ describe("Add Server", () => {
         fireEvent.click(screen.getByRole("radio", { name: "Builds" }));
         fireEvent.click(screen.getByRole("switch"));
         expect(screen.getByText("Runs builds and no Apps, and serves no web traffic.")).toBeTruthy();
-        expect(screen.getByText("60 GiB on an ext4 or XFS root disk, more on a larger disk")).toBeTruthy();
+        expect(
+            screen.getByText("at least 60 GiB free on an ext4 or XFS root disk, more on a larger disk"),
+        ).toBeTruthy();
         // Without Web traffic, the internet needs no ports open to it.
         expect(screen.queryByText("10000–65535")).toBeNull();
 
