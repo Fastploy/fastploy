@@ -24,6 +24,8 @@ vi.mock("@/web/lib/app-providers", () => ({
     AppProviders: ({ children }: { children: ReactNode }) => children,
     useSignedIn: () => mocks.signedIn,
 }));
+// `/me` as the guess reads it: the answer itself comes from `useSignedIn` above.
+vi.mock("@/web/lib/api/use-api", () => ({ useApiQuery: () => ({ error: undefined }) }));
 vi.mock("./shell/sidebar", () => ({ Sidebar: () => <i>sidebar</i> }));
 vi.mock("./shell/app-frame", () => ({
     AppFrame: ({
@@ -54,8 +56,9 @@ async function renderRoot(url = "/", staticData: { standalone?: boolean } = {}) 
         component: () => <p>page</p>,
     });
     const docs = createRoute({ getParentRoute: () => rootRoute, path: "/docs", component: () => <p>docs</p> });
+    const other = createRoute({ getParentRoute: () => rootRoute, path: "/auth/other", component: () => <p>other</p> });
     const router = createRouter({
-        routeTree: rootRoute.addChildren([page, docs]),
+        routeTree: rootRoute.addChildren([page, docs, other]),
         history: createMemoryHistory({ initialEntries: [url] }),
     });
     render(<RouterProvider router={router} />);
@@ -127,6 +130,17 @@ describe("RootLayout", () => {
         expect(await screen.findByText("docs")).toBeTruthy();
         expect(screen.getByTestId("frame")).toBeTruthy();
         expect(screen.queryByText("sidebar")).toBeNull();
+    });
+
+    it("holds a dashboard page's frame while /me answers, and reads any other public page as a visitor's", async () => {
+        mocks.signedIn = undefined;
+        await renderRoot("/");
+        expect(screen.getByTestId("frame")).toBeTruthy();
+        expect(screen.queryByText("page")).toBeNull();
+        cleanup();
+        await renderRoot("/auth/other");
+        expect(await screen.findByText("other")).toBeTruthy();
+        expect(screen.queryByTestId("frame")).toBeNull();
     });
 
     it("remembers whether this browser is signed in once /me answers", async () => {

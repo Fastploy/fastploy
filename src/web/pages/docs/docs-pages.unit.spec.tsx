@@ -100,6 +100,40 @@ describe("docs pages", () => {
         expect(document.title).toBe("Quickstart · Fastploy docs");
     });
 
+    it("marks the section being read, and names the phone menu for what it holds", async () => {
+        await show(slugPage("quickstart"));
+        // jsdom lays nothing out, so every section sits at the top: one of them is marked, by class and for readers.
+        await waitFor(() =>
+            expect(document.querySelectorAll('.dc-toc-sub a[aria-current="location"]')).toHaveLength(1),
+        );
+        expect(document.querySelector('.dc-toc-sub a[aria-current="location"]')?.className).toBe("on");
+        expect(document.querySelector(".dc-menu summary")?.textContent).toBe("Docs pages: Quickstart");
+    });
+
+    it("brings the section a link names into view once the page is in", async () => {
+        const scrolled = vi.fn();
+        Element.prototype.scrollIntoView = scrolled;
+        window.history.replaceState(null, "", "#2-log-in");
+        await show(slugPage("quickstart"));
+        await waitFor(() => expect(scrolled).toHaveBeenCalled());
+        expect((scrolled.mock.contexts[0] as Element).id).toBe("2-log-in");
+        window.history.replaceState(null, "", window.location.pathname);
+    });
+
+    it("says when a page didn't load, and loads it again on Retry", async () => {
+        let failing = true;
+        vi.stubGlobal("fetch", (url: RequestInfo | URL) =>
+            failing ? Promise.resolve(new Response("", { status: 503 })) : serveDocs(url),
+        );
+        await show(slugPage("quickstart"));
+        expect(await screen.findByText("This page didn't load.")).toBeTruthy();
+        expect(screen.getByRole("heading", { level: 1, name: "Quickstart" })).toBeTruthy();
+        failing = false;
+        await act(async () => screen.getByRole("button", { name: "Retry" }).click());
+        await waitFor(() => expect(document.querySelector(".dc-copy")).toBeTruthy());
+        expect(screen.queryByText("This page didn't load.")).toBeNull();
+    });
+
     it("lists every page under its group at /docs, with where agents start", async () => {
         await show(<DocsHomePage />);
         expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeTruthy();

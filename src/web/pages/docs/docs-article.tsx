@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import BreadcrumbSetter from "@/web/components/breadcrumbs-setter";
+import RetryNotice from "@/web/components/custom/retry-notice";
 import { Link } from "@/web/components/ui/link";
 import { docsPageIcon } from "./docs-icons";
 import { renderMarkdown } from "./docs-markdown";
@@ -40,7 +41,11 @@ async function fetchDocsMarkdown(slug: string) {
  * group above its title.
  */
 export function DocsArticle({ page }: { page: DocsPage }) {
-    const { data: markdown } = useQuery({
+    const {
+        data: markdown,
+        isError,
+        refetch,
+    } = useQuery({
         queryKey: ["docs", page.slug],
         queryFn: () => fetchDocsMarkdown(page.slug),
         staleTime: Number.POSITIVE_INFINITY,
@@ -49,6 +54,11 @@ export function DocsArticle({ page }: { page: DocsPage }) {
         document.title = `${page.title} · Fastploy docs`;
     }, [page]);
     const rendered = useMemo(() => (markdown === undefined ? undefined : renderMarkdown(markdown)), [markdown]);
+    // A link to a section arrives before the section does: once the page is in, its section is brought into view.
+    useEffect(() => {
+        const id = rendered && decodeURIComponent(window.location.hash.slice(1));
+        if (id) document.getElementById(id)?.scrollIntoView();
+    }, [rendered]);
     const headings = useMemo(() => rendered?.headings ?? [], [rendered]);
     const reading = useReadingHeading(headings);
     const crumbs = useMemo(() => [{ name: "Docs", url: "/docs" }, { name: page.title }], [page]);
@@ -66,6 +76,7 @@ export function DocsArticle({ page }: { page: DocsPage }) {
                 </div>
                 {/* The nav's name for the page, so the title stands before the page's Markdown arrives. */}
                 <h1>{page.title}</h1>
+                {isError && !rendered && <RetryNotice message="This page didn't load." onRetry={refetch} />}
                 {rendered && (
                     <>
                         <div className="dc-copy">

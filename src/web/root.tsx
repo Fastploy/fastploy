@@ -33,9 +33,7 @@ function Page() {
  * Pages reached before a session exists, as the server lists them (src/api/host/sign-in-redirect.ts). The server sends
  * anyone without a session cookie from any other page to sign-in, so another page almost always opens signed in.
  */
-const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(\/|$)/;
-/** The docs read the same signed in or not, so they paint at once, in the frame they will most likely end in. */
-const DOCS = /^\/docs(\/|$)/;
+const PUBLIC_PAGES = /^\/(auth|accept-invitation|route-auth|docs)(?:\/|$)/;
 
 /**
  * The frame for someone signed in; a visitor sees the page alone, such as sign-in or the docs. A standalone page (sign-in,
@@ -53,9 +51,9 @@ function Frame() {
                 <Outlet />
             </Suspense>
         );
-    const docs = DOCS.test(pathname);
+    const publicPage = PUBLIC_PAGES.exec(pathname)?.[1];
     // While /me answers, a dashboard page already stands in its frame, so nothing moves when it arrives.
-    if (signedIn === undefined && !PUBLIC_PAGES.test(pathname))
+    if (signedIn === undefined && !publicPage)
         return (
             <AppFrame prefs={readSidebarPrefs(documentCookies())} sidebar={null}>
                 <header className="topbar" />
@@ -64,14 +62,15 @@ function Frame() {
                 </PageViewport>
             </AppFrame>
         );
-    if (signedIn === undefined && docs && guess)
+    // The docs read the same signed in or not, so they paint at once, in the frame they will most likely end in.
+    if (signedIn === undefined && publicPage === "docs" && guess)
         return (
             <AppFrame prefs={readSidebarPrefs(documentCookies())} sidebar={null}>
                 <header className="topbar" />
                 <Page />
             </AppFrame>
         );
-    if (signedIn === undefined && !docs) return <PageSkeleton />;
+    // Every other public page stands alone (`standalone`); what is left reads as a visitor until `/me` says otherwise.
     if (!signedIn)
         return (
             <main className="flex min-h-svh min-w-0 flex-col">

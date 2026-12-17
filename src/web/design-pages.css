@@ -6496,6 +6496,11 @@ button.stat[aria-selected="true"] .stat-label {
     color: var(--ink);
     background: var(--hover);
 }
+/* The ring sits inside each link: the nav scrolls on its own, and its overflow would clip a ring outside */
+.docs .dc-toc a:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
 .docs .dc-toc a[aria-current="page"] {
     color: var(--ink);
     background: var(--selected);
